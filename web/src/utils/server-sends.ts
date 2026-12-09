@@ -47,5 +47,30 @@ export async function serverTakes(cap: string): Promise<boolean> {
   return !!caps?.includes(cap);
 }
 
+/** A Branch out (src/core/org/box-ref.ts THREAD_BRANCH_CAP): a request whole as a sub-thread, or a card's words as one. */
+export const THREAD_BRANCH_CAP = 'thread-branch-v1';
+
+/** What a Branch out says when the server cannot make the sub-thread: nothing was sent or moved. */
+export const BRANCH_SERVER_OLD = 'Not branched out: Walnut is updating. Try again in a minute.';
+export const BRANCH_LAYERS_OFF = 'Not branched out: sub-threads are off now (Settings, Experimental). Nothing was moved.';
+
+/**
+ * Why a Branch out must not be sent now, or null when it may: the server says it takes a Branch out
+ * (an older one would split one message, or file a plain Reply), and sub-threads are on there (with
+ * them off it refuses). Read fresh at each press, the switch can change without a reconnect; unsure
+ * is no. Never throws.
+ */
+export async function branchOutRefusal(): Promise<string | null> {
+  try {
+    const { apiGet } = await import('@/api/client');
+    const res = await apiGet<{ sendCapabilities?: unknown; experimentalEffective?: Record<string, unknown> }>('/api/config', undefined, { timeoutMs: 8_000 });
+    const caps = Array.isArray(res?.sendCapabilities) ? res.sendCapabilities : [];
+    if (!caps.includes(THREAD_BRANCH_CAP)) return BRANCH_SERVER_OLD;
+    return res?.experimentalEffective?.threads_layers === true ? null : BRANCH_LAYERS_OFF;
+  } catch {
+    return BRANCH_SERVER_OLD;
+  }
+}
+
 /** Tests only: forget what was known. */
 export function _forgetServerSends(): void { forget(); }

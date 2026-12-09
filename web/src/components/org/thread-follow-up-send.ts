@@ -17,8 +17,11 @@ import { SERVER_UPDATING, serverTakes, THREAD_BOX_CAP } from '@/utils/server-sen
  */
 export interface ThreadBox { re: string; at?: string; replies?: string[] }
 
-/** Send a message filed under a thread (from one of its boxes: `box`); null when the node has no chat yet. */
-export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>) | null;
+/**
+ * Send a message filed under a thread (from one of its boxes: `box`); null when the node has no chat
+ * yet. `onAnswer`: the send's id as the server answered it (its filed message's `key`).
+ */
+export type OnFollowUp = ((threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox, onAnswer?: (messageId: string) => void) => Promise<boolean>) | null;
 
 type Send = (sessionId: string, message: string, images?: ImageAttachment[], opts?: SessionSendOptions) => Promise<boolean>;
 
@@ -38,10 +41,10 @@ const SAYS_WHY = /^Not sent: /;
  * would read the whole card. Then nothing is sent and the send throws FollowUpRefused with why.
  */
 export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFollowUp> {
-  return async (threadId, text, images, box) => {
+  return async (threadId, text, images, box, onAnswer) => {
     if (box && !(await serverTakes(THREAD_BOX_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
     let why: string | null = null;
-    const ok = await send(sessionId, text, images, { threadId, ...(box ? { threadBox: box, onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } } : {}) });
+    const ok = await send(sessionId, text, images, { threadId, ...(onAnswer ? { onAnswer } : {}), ...(box ? { threadBox: box, onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } } : {}) });
     if (!ok && why) throw new FollowUpRefused(why);
     return ok;
   };

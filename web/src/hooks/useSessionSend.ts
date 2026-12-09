@@ -56,6 +56,11 @@ export interface SessionSendOptions {
   threadBox?: { re: string; at?: string; replies?: string[] };
   /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
   onRefused?: (reason: string) => void;
+  /**
+   * The RPC took it: the id its answer names (the queue row's, which a thread filing keeps as its
+   * message's `key`: core/hints/hint-send.ts rowId). A card's Branch out finds what this send made by it.
+   */
+  onAnswer?: (messageId: string) => void;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
    *  send settles that draft (utils/drafts.ts settleRetriedDraft). Only its `dictation` (ids and box text) is sent. */
   draftOrigin?: DraftOrigin;
@@ -545,7 +550,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       // Adopt dedupText when the server augmented the text (image refs) — the
       // bubble keeps rendering the user's original, but dedups against what was
       // actually enqueued. See OptimisticMessage.dedupText.
-      if (res?.messageId) adoptAnswer(tempId, res);
+      if (res?.messageId) { adoptAnswer(tempId, res); opts?.onAnswer?.(res.messageId); }
       return true;
     } catch (e) {
       const err = e as Error;

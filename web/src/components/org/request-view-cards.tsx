@@ -19,6 +19,9 @@ import { usePageViewOf } from '@/utils/view-memory';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { Answer, Words, clock } from './thread-card-text';
 import { FollowUp } from './thread-card-answer';
+import { FollowUpRefused } from './thread-follow-up-send';
+import { ThreadLayerMenu } from './ThreadLayerMenu';
+import { branchOutRefusal } from '@/utils/server-sends';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
 import { useOpenerFrom } from './thread-opener-from';
 import { showInChat } from './thread-chat-jump';
@@ -79,13 +82,15 @@ function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
 }
 
 function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardProps & { c: Extract<ReplyCard, { kind: 'reply' | 'compact' }>; owner: Task | undefined; leave: CardLeave; primary: boolean }) {
-  const [writing, setWriting] = useState(false);
-  // His Branch out on this card: the same field, its words a new sub-thread from this reply (request-view-tree.tsx).
-  const [branching, setBranching] = useState(false);
-  // What the node held when he sent it: the sub-thread it makes is the one that was not there (branchResult).
-  const [branchSent, setBranchSent] = useState<{ before: ReadonlySet<string>; seen: ReadonlySet<string> } | null>(null);
+  // The field open under the card: his Reply, or his Branch out's words (a new sub-thread from this reply).
+  const [field, setField] = useState<'reply' | 'branch' | null>(null);
+  const writing = field !== null;
+  // His Branch out from this card, apart from the field: on its way (`pending`), then THIS send's id
+  // (`key`, kept by his filed words), by which branchResult finds what it made (request-view-tree-model.ts).
+  const [branch, setBranch] = useState<{ pending: boolean; key: string | null } | null>(null);
   const [sent, setSent] = useState(false);
-  const [held, setHeld] = useState<number | null>(null);
+  // The height a sent field is held at while the card stays, and whose it is (his Reply's field, or his Branch out's place).
+  const [held, setHeld] = useState<{ h: number; of: 'reply' | 'branch' } | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   // The open field's height as the page last drew it (a ResizeObserver reports after a frame is laid
   // out, so at his send it still holds the height with his words in it).
@@ -102,7 +107,8 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const [more, setMore] = usePageViewOf(REQUEST_VIEW_PAGE, 'earlier', `${acts.node}|${e.key}|${cardKey(c)}`, false, isFlag);
   const word = stay.word(e.key, namesOf(c));
   // A Reply sent keeps its field drawn (greyed with the card) till the stay ends: nothing below moves.
-  useEffect(() => { if (!stay.until && sent) { setWriting(false); setBranching(false); setBranchSent(null); setSent(false); setHeld(null); } }, [stay.until, sent]);
+  const settled = sent || (!!branch && !branch.pending);
+  useEffect(() => { if (!stay.until && settled) { setField(null); setBranch(null); setSent(false); setHeld(null); } }, [stay.until, settled]);
   // A "started from" link to one of the replies this card folds: it opens them.
   useRevealed(acts.reveal, e, (c.kind === 'compact' ? c.replies : c.earlier).map((r) => r.name), () => setMore(true));
   // A numbered request names its replies; one before numbers names what the server's card holds (ackPatchOf).
@@ -119,8 +125,10 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   // on (a sub-thread's own would hang on the root: one level is stored).
   const canBranch = !!acts.tree && acts.canSend && e.r.no !== undefined && !e.r.node && !e.t.closed && !acts.tree.isBranch(e.t.id);
   // "Branched out" only once the sub-thread is here; his words kept as a reply here say so (branchResult).
-  const result: BranchResult = branchSent && acts.tree ? branchResult(acts.tree.threads(), e, shownName(c), branchSent.before, branchSent.seen) : null;
-  const said = word === BRANCHING_WORD && result ? ('made' in result ? BRANCHED_WORD : REPLIED_WORD) : word;
+  // Meanwhile no word and no tick: the pending line says it is on its way.
+  const result: BranchResult = branch && !branch.pending && acts.tree ? branchResult(acts.tree.threads(), e, branch.key) : null;
+  const said = word === BRANCHING_WORD ? (result ? ('made' in result ? BRANCHED_WORD : REPLIED_WORD) : undefined) : word;
+  const toggle = (to: 'reply' | 'branch') => setField((f) => (f === to ? null : to));
   return (
     <li className={`ask-card org-request-card org-request-frame${c.unread && !word ? ' is-unread' : ''}`} data-testid="org-request-card" data-key={cardKey(c)} {...cardData(c, word, stay.until)}>
       <Answer text={newest.text} at={newest.at} by={label} known={!c.unread || !!word} now={now} testId="org-request-reply" source={sourceOf(newest)} />
@@ -138,26 +146,42 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         <Stayed word={said} {...(undo ? { undo } : {})} />
         {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
-        {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing && !branching} onClick={() => { setBranching(false); setWriting((v) => !(v && !branching)); }}>Reply</button>}
-        {canBranch && <button type="button" className="btn" data-testid="org-request-branch-reply" aria-expanded={writing && branching} onClick={() => { setBranching(true); setWriting((v) => !(v && branching)); }}>Branch out</button>}
+        {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={field === 'reply'} onClick={() => toggle('reply')}>Reply</button>}
+        {canBranch && !branch && <button type="button" className="btn" data-testid="org-request-branch-reply" aria-expanded={field === 'branch'} onClick={() => toggle('branch')}>Branch out</button>}
       </div>
-      {writing && branching && !branchSent && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
+      {field === 'branch' && !branch && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
+      {/* His Branch out, apart from the field: on its way, then what it came to (the sub-thread's link).
+          It holds the field's height as he sent (nothing below moves); his Reply opens under it at once. */}
+      {branch && acts.tree && (
+        <div className="org-request-field" data-stay-live="" style={held?.of === 'branch' ? { minHeight: held.h } : undefined}>
+          <BranchSent result={result} pending={branch.pending} bound={!!branch.key} nav={acts.tree.nav} />
+        </div>
+      )}
       {writing && (
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
-        <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>
-          {/* A Branch out sent: the field gives its place to what it came to (the sub-thread's link). */}
-          {branchSent && sent ? <BranchSent result={result} nav={acts.tree!.nav} /> : <FollowUp key={branching ? 'branch' : 'reply'} threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}${branching ? '|branch' : ''}`, name: branching ? `new sub-thread from ${shownName(c)}` : c.name }}
+        // A Branch out on its way: the field is hidden (not gone, so a refused send puts his words back), no box to type in.
+        <div className="org-request-field" data-stay-live="" ref={fieldRef} style={field === 'branch' && branch ? { display: 'none' } : held?.of === 'reply' ? { minHeight: held.h } : undefined}>
+          <FollowUp key={field} threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}${field === 'branch' ? '|branch' : ''}`, name: field === 'branch' ? `new sub-thread from ${shownName(c)}` : c.name }}
             onSend={async (text, images) => {
               // Held from the press at its height as last drawn (the composer empties itself before this
               // runs), so it is never drawn shorter; let go if the send did not go.
               const h = drawnH.current ?? fieldRef.current?.getBoundingClientRect().height;
-              if (h) setHeld(h);
-              const tree = branching ? acts.tree : null;
-              const snap = tree ? { before: new Set(tree.threads().map((t) => t.id)), seen: new Set(e.t.messages.map((m) => m.id)) } : null;
-              const ok = await pressed(acts.press(e, namesOf(c), tree ? BRANCHING_WORD : REPLIED_WORD), sendTo(acts, leave, e, c, text, images, false, !!tree));
-              if (ok) { setSent(true); if (snap) setBranchSent(snap); } else setHeld(null);
+              if (field === 'branch') {
+                // Only to a server that makes a sub-thread now (its words why on the box's line, his words kept).
+                const why = await branchOutRefusal();
+                if (why) throw new FollowUpRefused(why);
+                if (h) setHeld({ h, of: 'branch' });
+                let key: string | null = null;
+                setBranch({ pending: true, key: null });
+                const ok = await pressed(acts.press(e, namesOf(c), BRANCHING_WORD), sendTo(acts, leave, e, c, text, images, false, (id) => { key = id; }));
+                if (ok) { setBranch({ pending: false, key }); setField(null); } else { setBranch(null); setHeld(null); }
+                return ok;
+              }
+              if (h) setHeld({ h, of: 'reply' });
+              const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images));
+              if (ok) setSent(true); else setHeld(null);
               return ok;
-            }} />}
+            }} />
         </div>
       )}
     </li>
@@ -262,6 +286,8 @@ export function ThreadHeader({ t, elsewhere, onOpen, state, tree }: { t: OrgThre
         <button type="button" className="btn btn-link org-request-thread-title" data-testid="org-request-thread-open" onClick={onOpen}>{tno ? `T${tno} ` : ''}{t.title}</button>
         {elsewhere > 0 && <span className="org-request-note" data-testid="org-request-elsewhere">{elsewhere} more {elsewhere === 1 ? 'request' : 'requests'} in this thread</span>}
         {t.closed && <button type="button" className="btn btn-sm org-request-reopen" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>}
+        {/* Move under... and Take out, as every card has them (threads_layers; nothing where no layers are drawn). */}
+        {tree && <ThreadLayerMenu t={t} />}
       </header>
       {/* A sub-thread says its parent under its title (request-view-tree.tsx). */}
       {tree && <RequestParentLine line={tree.parents.get(t.id)} from={startedFrom(t)} nav={tree.nav} />}

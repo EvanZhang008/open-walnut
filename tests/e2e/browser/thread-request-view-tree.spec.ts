@@ -8,6 +8,9 @@
  *   Compost       #95 with its answer A1 (a Branch out whose second write the server refuses)
  *   Hedge         a thread under a named parent "Boundary" (tp-...), which has a page of its own
  *   Pond / Fish   Fish started from Pond's #97 A1, which he has read (folded on Pond's page)
+ *   Mulch         put under Compost by Walnut (via walnut): with threads_layers_auto off drawn at the
+ *                 top, yet a sub-thread by its stored parent, so no Branch out key on it
+ *   Old trellis   a closed thread on its own: the Tree folds it under "Closed"
  *
  * Off (threads_request_view off): the side panel is the cards as before, the old "Parent:" line on
  * the sub-thread's card, no List / Tree bar. On: the sub-thread's header says "Parent: Garden plan",
@@ -18,7 +21,10 @@
  * sub-thread (no Branch out inside it) and leaves "#92 branched out into" on the parent; Branch out
  * on A1 with his words says "Branched out into T.." with a link once the sub-thread is made, or that
  * only the reply went when the server refuses the second write; a named parent's row opens its page,
- * listing its sub-threads. Never production.
+ * listing its sub-threads. A Branch out goes only to a server that says it makes a sub-thread now
+ * (sendCapabilities thread-branch-v1, sub-threads on): else it says why and nothing is sent or moved.
+ * After a card's Branch out its Reply opens a box at once; the page's own menu keeps Move under... and
+ * Take out. Never production.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -47,6 +53,8 @@ const HEDGE = 'th-e2d0000000a4'
 const BOUNDARY = 'tp-e2d0000000b1'
 const POND = 'th-e2d0000000a5'
 const FISH = 'th-e2d0000000a6'
+const MULCH = 'th-e2d0000000a7'
+const TRELLIS = 'th-e2d0000000a8'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -88,6 +96,19 @@ function threadsFile(node: string) {
         id: FISH, title: `Pond fish ${STAMP}`, titled: true, state: 'working', tno: 15, createdAt: at(46), updatedAt: at(44),
         branchOf: { id: POND, name: `Pond liner ${STAMP}`, by: 'human', at: at(46), via: 'split', from: { req: 97, name: 'A1' } },
         messages: [{ id: 'tm-e2d00f01', at: at(46), text: 'Which fish suit an EPDM pond?', via: 'chat', readsNothing: true, req: 98, round: 'A', replies: [] }],
+      },
+      {
+        id: MULCH, title: `Mulch ${STAMP}`, titled: true, state: 'answered', tno: 16, createdAt: at(44), updatedAt: at(42),
+        branchOf: { id: COMPOST, name: `Compost bins ${STAMP}`, by: 'walnut', at: at(44), via: 'walnut' },
+        messages: [
+          { id: 'tm-e2d01001', at: at(44), text: 'Bark or straw mulch?', via: 'chat', readsNothing: true, req: 101, round: 'A', replies: [reply('A1', 43, 'answer', 'Straw for the vegetables.')] },
+          { id: 'tm-e2d01002', at: at(43), text: 'How thick a layer?', via: 'chat', readsNothing: true, req: 102, round: 'B', replies: [reply('B1', 42, 'answer', 'About 5 cm.')] },
+        ],
+      },
+      {
+        id: TRELLIS, title: `Old trellis ${STAMP}`, titled: true, state: 'answered', tno: 17, createdAt: at(200), updatedAt: at(150),
+        closed: { how: 'acked', at: at(150), by: 'human' },
+        messages: [{ id: 'tm-e2d01101', at: at(200), text: 'Take the old trellis down?', via: 'chat', readsNothing: true, req: 103, round: 'A', replies: [{ ...reply('A1', 160, 'answer', 'Done, it is in the shed.'), acted: { at: at(150), how: 'ack' } }] }],
       },
     ],
   }
@@ -132,6 +153,24 @@ type Listed = { id: string; title: string; branchOf?: { id: string; from?: { req
 async function threadsOf(request: APIRequestContext): Promise<Listed[]> {
   return ((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads?: Listed[] }).threads ?? []
 }
+
+/**
+ * The page's config read with the flags the page pins (page-flags.ts) and `edit` over it: a server
+ * that does not say it takes a Branch out, or one whose sub-threads read on at the page's check while
+ * the server's write finds them off. Registered after preparePage, so it answers first.
+ */
+async function fakeConfig(page: Page, pinned: Record<string, boolean>, edit: (body: Record<string, unknown>) => void): Promise<void> {
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch().catch(() => null)
+    if (!res) return
+    const body = await res.json().catch(() => ({})) as Record<string, unknown> & { config?: { experimental?: Record<string, boolean> } }
+    body.config = { ...body.config, experimental: { ...body.config?.experimental, ...pinned } }
+    edit(body)
+    await route.fulfill({ response: res, json: body }).catch(() => {})
+  })
+}
+const PINNED_ON: Record<string, boolean> = { ...Object.fromEntries([...PAGE_FLAGS, 'threads_request_view'].map((f) => [f, true])), ...Object.fromEntries(OFF.map((f) => [f, false])) }
 
 const listOf = (root: Locator) => root.locator('[data-testid="org-requests"][data-view="list"]')
 const pageOf = (root: Locator, id: string) => root.locator(`[data-testid="org-requests"][data-view="thread"][data-thread-id="${id}"]`)
@@ -190,7 +229,14 @@ test('on: Parent opens the parent, its page lists the sub-thread, the Tree opens
   const top = tree.locator(`[data-testid="org-request-tree-row"][data-thread-id="${PLAN}"][data-depth="0"]`)
   await expect(top).toBeVisible()
   await expect(top.locator(`[data-testid="org-request-tree-row"][data-thread-id="${SEEDS}"][data-depth="1"]`)).toBeVisible()
+  // A closed thread on its own is in the Tree too, folded under Closed.
+  const trellis = tree.locator(`[data-testid="org-request-tree-row"][data-thread-id="${TRELLIS}"]`)
+  await expect(trellis).toHaveCount(0)
+  await expect(tree.getByTestId('org-request-tree-closed-toggle')).toContainText('Closed')
+  await tree.getByTestId('org-request-tree-closed-toggle').click()
+  await expect(trellis).toBeVisible()
   await still(page, 't3-tree', rail)
+  await tree.getByTestId('org-request-tree-closed-toggle').click()
   await pause(page)
   await top.locator(`[data-testid="org-request-tree-row"][data-thread-id="${SEEDS}"] [data-testid="org-request-tree-open"]`).click()
   const sub = pageOf(rail, SEEDS)
@@ -233,6 +279,40 @@ test('on: a named parent\'s row in the Tree opens its page, listing its sub-thre
   await rail.getByTestId('org-request-view-list').click()
 })
 
+test('on: a server that does not say it makes a sub-thread gets no Branch out: the request and the card say so, nothing moves', async ({ page, request }) => {
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  await fakeConfig(page, PINNED_ON, (body) => { body.sendCapabilities = ((body.sendCapabilities as string[] | undefined) ?? []).filter((c) => c !== 'thread-branch-v1') })
+  const rail = await openLeadRail(page)
+  const list = listOf(rail)
+  await expect(list).toBeVisible({ timeout: 30_000 })
+  await list.locator(`[data-testid="org-request-thread"][data-thread-id="${PLAN}"] [data-testid="org-request-thread-open"]`).first().click()
+  const plan = pageOf(rail, PLAN)
+  await expect(plan).toBeVisible()
+  await plan.locator('[data-testid="org-request"][data-no="92"] [data-testid="org-request-branch"]').click()
+  const ask = plan.locator('[data-testid="org-request"][data-no="92"] [data-testid="org-request-branch-ask"]')
+  await ask.getByTestId('org-request-branch-go').click()
+  await expect(ask.getByTestId('org-request-branch-refused')).toContainText('Not branched out')
+  await expect(ask.getByTestId('org-request-branch-go')).toBeEnabled()
+  // A card's Branch out: refused before sending, his words still in the box.
+  const a1 = plan.locator('[data-testid="org-request"][data-no="91"] [data-testid="org-request-card"][data-name="A1"]')
+  await a1.getByTestId('org-request-branch-reply').click()
+  const words = `Raised beds or flat? ${STAMP}`
+  await a1.getByTestId('org-thread-box-follow-input').click()
+  await page.keyboard.type(words)
+  await page.keyboard.press('Enter')
+  await expect(a1.getByTestId('org-thread-follow-failed')).toContainText('Not branched out')
+  await expect(a1.getByTestId('org-thread-box-follow-input')).toHaveValue(words)
+  await expect(a1.getByTestId('org-request-branch-sent')).toHaveCount(0)
+  const now = await threadsOf(request)
+  expect(now.find((t) => t.id === PLAN)!.messages.map((m) => m.id), 'nothing moved, nothing filed').toEqual(['tm-e2d00a01', 'tm-e2d00a02'])
+  expect(now.some((t) => t.messages.some((m) => m.text === words))).toBe(false)
+  await still(page, 't5b-refused-old-server', rail)
+  // His words stay in the box's draft: empty it, so the next test's box starts empty.
+  await a1.getByTestId('org-thread-box-follow-input').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Backspace')
+})
+
 test('on: Branch out on #92 moves it into a new sub-thread, whose page opens under Garden plan', async ({ page, request }) => {
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
   const rail = await openLeadRail(page)
@@ -248,6 +328,10 @@ test('on: Branch out on #92 moves it into a new sub-thread, whose page opens und
   // It says what it moves before it moves it; a second click while it works does nothing.
   const ask = plan.locator('[data-testid="org-request"][data-no="92"] [data-testid="org-request-branch-ask"]')
   await expect(ask).toContainText('Moves #92 and its follow-ups into a new sub-thread')
+  // Its two keys stay side by side, however the note wraps.
+  const goBox = (await ask.getByTestId('org-request-branch-go').boundingBox())!
+  const cancelBox = (await ask.getByTestId('org-request-branch-cancel').boundingBox())!
+  expect(Math.abs(goBox.y - cancelBox.y), 'Move and Cancel on one line').toBeLessThan(2)
   await ask.getByTestId('org-request-branch-go').dblclick()
   let made92 = ''
   await expect.poll(async () => (made92 = (await threadsOf(request)).find((t) => t.messages.some((m) => m.id === 'tm-e2d00a02'))?.id ?? ''), { timeout: 15_000 }).not.toBe(PLAN)
@@ -303,8 +387,17 @@ test('on: Branch out on A1 with his words greys the card and the server makes a 
   await expect(sent).toHaveAttribute('data-result', 'made', { timeout: 30_000 })
   await expect(a1.getByTestId('org-request-branch-made')).toHaveAttribute('data-thread-id', made)
   await expect(a1).toContainText('Branched out')
+  await expect(a1, 'no tick said it before the sub-thread was here').not.toContainText('Branching out')
   await expect(a1.getByTestId('org-thread-box-follow-input')).toHaveCount(0)
+  // The page's Sub-threads lists the one the card links, during the stay too.
+  await expect(plan.locator(`[data-testid="org-request-subthread"][data-thread-id="${made}"]`)).toBeVisible()
   await still(page, 't8-branch-reply-greyed', rail)
+  // His Reply on the card opens its box at once, the Branch out's result kept beside it.
+  await a1.getByTestId('org-request-reply-key').click()
+  await expect(a1.getByTestId('org-thread-box-follow-input')).toBeVisible()
+  await expect(a1.getByTestId('org-request-branch-sent')).toHaveAttribute('data-result', 'made')
+  await still(page, 't8b-reply-after-branch', rail)
+  await a1.getByTestId('org-request-reply-key').click()
   // The parent's page lists it under #91 as started there.
   await expect(plan.locator('[data-testid="org-request"][data-no="91"] [data-testid="org-request-started-here-link"]')).toHaveCount(2, { timeout: 30_000 })
   await plan.locator(`[data-testid="org-request-started-here-link"][data-thread-id="${made}"]`).click()
@@ -332,8 +425,8 @@ test('on: started from a reply he has read unfolds it on the parent and focuses 
   await still(page, 't9b-jump-to-read-a1', rail)
 })
 
-test('on: a Branch out from a card whose second write the server refuses says only the reply went', async ({ page, request }) => {
-  // The server keeps no sub-threads now (threads_layers off there), the page still offers Branch out.
+test('on: with sub-threads off on the server a card\'s Branch out is not sent; when they go off between the check and the write only the reply went', async ({ page, request }) => {
+  // The server keeps no sub-threads now (threads_layers off there), the page still draws them.
   await releaseServer?.(request)
   releaseServer = await holdServerFlags(request, walnutHomeOfRun, { threads_requests: true, threads_layers: false, threads_layers_auto: false, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_box_input: false, threads_modes: true, top_thread: false })
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
@@ -344,13 +437,76 @@ test('on: a Branch out from a card whose second write the server refuses says on
   await expect(compost).toBeVisible()
   const a1 = compost.locator('[data-testid="org-request"][data-no="95"] [data-testid="org-request-card"][data-name="A1"]')
   await a1.getByTestId('org-request-branch-reply').click()
-  const words = `Is a tumbler better? ${STAMP}`
+  const first = `Wooden or plastic bins? ${STAMP}`
   await a1.getByTestId('org-thread-box-follow-input').click()
+  await page.keyboard.type(first)
+  await page.keyboard.press('Enter')
+  await expect(a1.getByTestId('org-thread-follow-failed')).toContainText('sub-threads are off')
+  await expect(a1.getByTestId('org-thread-box-follow-input')).toHaveValue(first)
+  expect((await threadsOf(request)).some((t) => t.messages.some((m) => m.text === first)), 'nothing sent').toBe(false)
+  await still(page, 't10-branch-refused-layers-off', rail)
+})
+
+test('on: when sub-threads go off between the page\'s check and the write, the card says only the reply went', async ({ page, request }) => {
+  await releaseServer?.(request)
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, { threads_requests: true, threads_layers: false, threads_layers_auto: false, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_box_input: false, threads_modes: true, top_thread: false })
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  // The page's check reads them on; the server's write finds them off and files a Reply.
+  await fakeConfig(page, PINNED_ON, (body) => { body.experimentalEffective = { ...(body.experimentalEffective as Record<string, boolean> | undefined), threads_layers: true } })
+  const rail = await openLeadRail(page)
+  await expect(listOf(rail)).toBeVisible({ timeout: 30_000 })
+  await listOf(rail).locator(`[data-testid="org-request-thread"][data-thread-id="${COMPOST}"] [data-testid="org-request-thread-open"]`).first().click()
+  const compost = pageOf(rail, COMPOST)
+  await expect(compost).toBeVisible()
+  const a1 = compost.locator('[data-testid="org-request"][data-no="95"] [data-testid="org-request-card"][data-name="A1"]')
+  await a1.getByTestId('org-request-branch-reply').click()
+  // The box keeps the draft the test before left: start from empty.
+  await a1.getByTestId('org-thread-box-follow-input').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Backspace')
+  const words = `Is a tumbler better? ${STAMP}`
   await page.keyboard.type(words)
   await page.keyboard.press('Enter')
   await expect(a1.getByTestId('org-request-branch-sent')).toHaveAttribute('data-result', 'reply', { timeout: 60_000 })
   await expect(a1.getByTestId('org-request-branch-sent')).toContainText('Sent as a reply here')
   await expect(a1).not.toContainText('Branched out')
   expect((await threadsOf(request)).find((t) => t.messages.some((m) => m.text === words))?.id, 'his words stay in the thread').toBe(COMPOST)
-  await still(page, 't10-branch-reply-only', rail)
+  await still(page, 't10b-branch-reply-only', rail)
+})
+
+test('on: a thread Walnut put under a parent, drawn at the top with its auto placing off, offers no Branch out (the server would refuse)', async ({ page }) => {
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  const rail = await openLeadRail(page)
+  await expect(listOf(rail)).toBeVisible({ timeout: 30_000 })
+  const row = listOf(rail).locator(`[data-testid="org-request-thread"][data-thread-id="${MULCH}"]`).first()
+  await expect(row.getByTestId('org-request-parent'), 'drawn at the top').toHaveCount(0)
+  await row.getByTestId('org-request-thread-open').click()
+  const mulch = pageOf(rail, MULCH)
+  await expect(mulch).toBeVisible()
+  await expect(mulch.locator('[data-testid="org-request"][data-no="102"]')).toBeVisible()
+  await expect(mulch.getByTestId('org-request-branch')).toHaveCount(0)
+  await expect(mulch.getByTestId('org-request-branch-reply')).toHaveCount(0)
+  await still(page, 't11-walnut-placed-no-branch', rail)
+})
+
+test('on: the new screen keeps the cards\' Move under... and Take out, on a thread\'s header and its page', async ({ page, request }) => {
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  const rail = await openLeadRail(page)
+  const list = listOf(rail)
+  await expect(list).toBeVisible({ timeout: 30_000 })
+  const head = list.locator(`[data-testid="org-request-thread"][data-thread-id="${POND}"]`).first()
+  await head.getByTestId('org-thread-layer-menu-btn').click()
+  const menu = page.getByTestId('org-thread-layer-menu')
+  await expect(menu).toContainText('Move under')
+  await expect(menu).toContainText('Take out')
+  await page.keyboard.press('Escape')
+  await list.locator(`[data-testid="org-request-thread"][data-thread-id="${HEDGE}"] [data-testid="org-request-thread-open"]`).first().click()
+  const hedge = pageOf(rail, HEDGE)
+  await expect(hedge.getByTestId('org-request-parent')).toContainText('Boundary')
+  await hedge.getByTestId('org-thread-layer-menu-btn').click()
+  await expect(menu).toBeVisible()
+  await still(page, 't12-layer-menu-on-page', rail)
+  await menu.getByRole('menuitem', { name: /Take out/ }).click()
+  await expect(hedge.getByTestId('org-request-parent'), 'taken out: no parent line').toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(async () => (await threadsOf(request)).find((t) => t.id === HEDGE)?.branchOf?.id ?? null, { timeout: 15_000 }).toBeNull()
 })

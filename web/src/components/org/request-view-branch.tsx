@@ -13,34 +13,51 @@ import type { TreeNav } from './request-view-tree';
 /**
  * A request's Branch out: the first press says what moves (the request with its follow-ups, into a
  * new sub-thread under this one); the second moves it, the key busy meanwhile (a second click does
- * nothing), and the sub-thread's page opens; a refusal is said on the thread (ThreadWriteFailure).
+ * nothing), and the sub-thread's page opens. A refusal by the server is said on the thread
+ * (ThreadWriteFailure); one the page made before sending (the server cannot make a sub-thread now)
+ * is said here, and nothing moved.
  */
 export function BranchOutKey({ e, tree }: { e: RequestEntry; tree: RequestTreeActs }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
   const no = `#${e.r.no}`;
   const go = () => {
     if (busy) return;
     setBusy(true);
-    void tree.branchOut(e).then((ok) => { if (!ok) { setBusy(false); setAsking(false); } });
+    setWhy(null);
+    void tree.branchOut(e).then((ok) => {
+      if (ok === true) return;
+      setBusy(false);
+      if (typeof ok === 'string') setWhy(ok); else setAsking(false);
+    });
   };
   return (
     <>
-      <button type="button" className="btn org-request-branch-key" data-testid="org-request-branch" aria-expanded={asking} onClick={() => setAsking((v) => !v)}>Branch out</button>
+      <button type="button" className="btn org-request-branch-key" data-testid="org-request-branch" aria-expanded={asking} onClick={() => { setWhy(null); setAsking((v) => !v); }}>Branch out</button>
       {asking && (
         <div className="org-request-branch-ask" data-testid="org-request-branch-ask">
           <span className="org-request-note">Moves {no} and its follow-ups into a new sub-thread under this thread.</span>
-          <button type="button" className="btn btn-primary" data-testid="org-request-branch-go" aria-busy={busy || undefined} onClick={go}>{busy ? 'Branching out\u2026' : `Move ${no}`}</button>
-          <button type="button" className="btn btn-ghost" data-testid="org-request-branch-cancel" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+          {/* Both keys side by side, however narrow the panel: the note wraps above them. */}
+          <span className="org-request-branch-acts">
+            <button type="button" className="btn btn-primary" data-testid="org-request-branch-go" aria-busy={busy || undefined} onClick={go}>{busy ? 'Branching out\u2026' : `Move ${no}`}</button>
+            <button type="button" className="btn btn-ghost" data-testid="org-request-branch-cancel" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+          </span>
+          {why && <span className="org-thread-error" data-testid="org-request-branch-refused" role="alert">{why}</span>}
         </div>
       )}
     </>
   );
 }
 
-/** What a Branch out from one card came to, where its field was: the sub-thread (a link), his words kept here as a reply, or on its way. */
-export function BranchSent({ result, nav }: { result: BranchResult; nav: TreeNav }) {
-  if (!result) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="sending" role="status">Making the sub-thread{'\u2026'}</p>;
+/**
+ * What a Branch out from one card came to, in a place of its own beside the card's field: on its way
+ * (no tick, no box to type in), the sub-thread (a link), his words kept here as a reply; or, when no
+ * id came back to know it by (`bound` false), where the sub-thread will show.
+ */
+export function BranchSent({ result, pending, bound, nav }: { result: BranchResult; pending: boolean; bound: boolean; nav: TreeNav }) {
+  if (pending) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="pending" role="status" aria-busy="true">Creating the sub-thread{'\u2026'}</p>;
+  if (!result) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="sending" role="status">{bound ? <>Creating the sub-thread{'\u2026'}</> : 'Sent. The sub-thread shows under Sub-threads once it is made.'}</p>;
   if ('replyOnly' in result) return <p className="org-request-note" data-testid="org-request-branch-sent" data-result="reply" role="status">Sent as a reply here: no sub-thread was made.</p>;
   return (
     <p className="org-request-note" data-testid="org-request-branch-sent" data-result="made" role="status">

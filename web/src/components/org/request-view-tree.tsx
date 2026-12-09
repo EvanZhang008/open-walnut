@@ -9,7 +9,7 @@
  *   Sub-threads   on a parent's page: each branch, a link to its page, with its requests' counts; under
  *                 the request a branch started from, "Sub-thread started here".
  *   Tree          one click from the list (List / Tree): every top-level thread with its branches, each
- *                 row its counts and a link to its page.
+ *                 row its counts and a link to its page; closed ones with no branch folded at its end.
  *
  * Branch out itself is on the request's head and on a reply card (request-view-cards.tsx).
  */
@@ -17,10 +17,14 @@ import { Fragment } from 'react';
 import type { BranchFrom, ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
+import { DisclosureButton } from '@/components/controls';
+import { usePageViewOf } from '@/utils/view-memory';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
-import { entriesOf } from './request-view-model';
+import { entriesOf, REQUEST_VIEW_PAGE } from './request-view-model';
 import { pageCounts } from './request-view-watching';
-import { startedFrom, threadLabel, type MovedOut, type TreeNode } from './request-view-tree-model';
+import { closedAlone, startedFrom, threadLabel, type MovedOut, type TreeNode } from './request-view-tree-model';
+
+const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 
 /** What a parent line or a row opens: a thread's page (at a request, at one of its replies), a named parent's page, or the tree. */
 export interface TreeNav { open: (threadId: string, no?: number, name?: string) => void; tree: () => void }
@@ -111,9 +115,14 @@ export function NamedParentPage({ n, nav, onBack }: { n: TreeNode; nav: TreeNav;
   );
 }
 
-/** The whole tree: each top-level thread and its branches, each a whole row (its title and counts) that opens it. */
-export function RequestTree({ tree, nav }: { tree: readonly TreeNode[]; nav: TreeNav }) {
-  if (!tree.length) return <EmptyState size="section" title="No open threads" testId="org-request-tree-empty" />;
+/**
+ * The whole tree: each top-level thread and its branches, each a whole row (its title and counts) that
+ * opens it. A closed thread with no branch is folded under one "Closed" line at the end (as the
+ * list's Done is), so the tree holds every thread of the node and says so.
+ */
+export function RequestTree({ tree, nav, node }: { tree: readonly TreeNode[]; nav: TreeNav; node: string }) {
+  const [closedOpen, setClosedOpen] = usePageViewOf(REQUEST_VIEW_PAGE, 'tree-closed', node, false, isFlag);
+  if (!tree.length) return <EmptyState size="section" title="No threads yet" testId="org-request-tree-empty" />;
   const row = (n: TreeNode, depth: number) => (
     <li key={n.id} className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={n.id} data-depth={depth}>
       <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={() => nav.open(n.id)}>
@@ -123,5 +132,17 @@ export function RequestTree({ tree, nav }: { tree: readonly TreeNode[]; nav: Tre
       {n.branches.length > 0 && <ul className="org-request-tree-branches">{n.branches.map((b) => row(b, depth + 1))}</ul>}
     </li>
   );
-  return <ul className="org-request-tree" data-testid="org-request-tree">{tree.map((n) => row(n, 0))}</ul>;
+  const shown = tree.filter((n) => !closedAlone(n));
+  const closed = tree.filter(closedAlone);
+  return (
+    <>
+      {shown.length > 0 ? <ul className="org-request-tree" data-testid="org-request-tree">{shown.map((n) => row(n, 0))}</ul> : <EmptyState size="row" title="No open threads" testId="org-request-tree-empty" />}
+      {closed.length > 0 && (
+        <div className="org-request-tree-closed" data-testid="org-request-tree-closed">
+          <DisclosureButton expanded={closedOpen} data-testid="org-request-tree-closed-toggle" trailing={<span className="org-request-count">{closed.length} {closed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setClosedOpen((v) => !v)}>Closed</DisclosureButton>
+          {closedOpen && <ul className="org-request-tree">{closed.map((n) => row(n, 0))}</ul>}
+        </div>
+      )}
+    </>
+  );
 }

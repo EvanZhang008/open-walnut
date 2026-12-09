@@ -62,8 +62,12 @@ export interface RequestTreeActs {
   nav: TreeNav;
   /** The thread is a sub-thread here: it offers no Branch out (one level is stored). */
   isBranch: (threadId: string) => boolean;
-  /** His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose page opens; false when refused. */
-  branchOut: (e: RequestEntry) => Promise<boolean>;
+  /**
+   * His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose
+   * page opens. False when the server refused it (said on the thread); the words why when it was not
+   * sent at all (the server cannot make a sub-thread now: utils/server-sends.ts branchOutRefusal).
+   */
+  branchOut: (e: RequestEntry) => Promise<boolean | string>;
   /** What the node holds now, for a Branch out from one card to find what it made (request-view-tree-model.ts branchResult). */
   threads: () => readonly OrgThread[];
 }
@@ -136,13 +140,15 @@ export function replyRe(e: RequestEntry): string | null {
  * new request that says "Follow-up to #n", and no reply or decision of #n is read or answered.
  * Else as every card sends them (useLeaveCard.ts words).
  */
-export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[], follow = false, branch = false): Promise<boolean> {
+export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[], follow = false, branch?: (messageId: string) => void): Promise<boolean> {
   const re = c || (follow && e.r.no !== undefined) ? replyRe(e) : null;
   const go = acts.onFollowUp;
-  // His Branch out from card `c`: its Reply's box, naming BRANCH_OUT too, so the server makes his words a sub-thread (core/org/thread-branch-out.ts).
+  // His Branch out from card `c`: its Reply's box, naming BRANCH_OUT too (a mark, no reply's place:
+  // core/org/box-ref.ts), so the server makes his words a sub-thread (core/org/thread-branch-out.ts).
   // The reply the card shows comes first: the sub-thread records it as where it started (thread-branch-out.ts branchFromOf).
+  // `branch` hears the send's id, which his filed words keep (their `key`): the card finds what THIS send made by it.
   const replies = c ? (e.r.no !== undefined ? (branch ? [BRANCH_OUT, shownName(c), ...namesOf(c).filter((n) => n !== shownName(c))] : namesOf(c)) : []) : re ? [FOLLOW_ONLY] : [];
-  const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }) : go(e.t.id, text, images));
+  const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }, branch) : go(e.t.id, text, images));
   if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
   const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));
   return leave.boxWords({ re, seen }, text, send);

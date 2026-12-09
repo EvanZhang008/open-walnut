@@ -158,6 +158,7 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-subthread-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-xs); }
 .org-request-tree, .org-request-tree-branches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .org-request-tree { gap: 6px; }
+.org-request-tree-closed { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .org-request-tree-row { display: flex; flex-direction: column; min-width: 0; }
 .org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 8px; min-width: 0; text-align: left; white-space: normal; height: auto; }
 .org-request-tree-title { color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; }
@@ -167,6 +168,8 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 /* A request's Branch out asks first, on its own line under the request's head. */
 .org-request-branch-ask { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .org-request-branch-ask .org-request-note { flex: 1 1 200px; }
+.org-request-branch-acts { display: inline-flex; flex-wrap: nowrap; gap: 8px; }
+.org-request-branch-ask .org-thread-error { flex: 1 1 100%; }
 .org-request-moved { margin: 0; padding: 4px 0; }
 /* A request's Branch out key stands at the end of its head, after Follow up when that is there. */
 .org-request-head .org-request-branch-key { margin-left: auto; }

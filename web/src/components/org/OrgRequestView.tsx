@@ -203,7 +203,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     id = requestAnimationFrame(look);
     return () => cancelAnimationFrame(id);
   }, [reveal, pageId]);
-  // The sub-threads a page lists, held as drawn while a press stays (a new one would push his card down).
+  // The sub-threads a page lists, held in their order while a press stays.
   const heldBranches = useRef<{ id: string; list: OrgThread[] } | null>(null);
   // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
   // its head brought into view (the head carries its id) and the page marked a moment.
@@ -219,7 +219,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   if (open) {
     const entries = entriesOf(open);
     const fresh = tree ? tree.branches(open.id) : [];
-    const branches = stay.until && heldBranches.current?.id === open.id ? heldBranches.current.list : fresh;
+    // While a press stays the rows drawn keep their order; one made meanwhile (a card's Branch out links it) joins at the end.
+    const kept = stay.until && heldBranches.current?.id === open.id ? heldBranches.current.list : null;
+    const branches = kept ? [...kept.map((k) => fresh.find((f) => f.id === k.id) ?? k), ...fresh.filter((f) => !kept.some((k) => k.id === f.id))] : fresh;
     heldBranches.current = { id: open.id, list: branches };
     const movedOut = movedOutOf(fresh);
     const tno = (open as typeof open & { tno?: number }).tno;
@@ -264,7 +266,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="tree">
         {bar}
-        <RequestTree tree={treeRows} nav={tree.nav} />
+        <RequestTree tree={treeRows} nav={tree.nav} node={node} />
       </div>
     );
   }

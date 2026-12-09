@@ -491,31 +491,44 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   (`parentLines`); the title opens the parent's page (a named parent, `tp-...`, gets a page of its
   own listing its sub-threads). One level only, as stored (`thread-layers.ts` rule 1): a sub-thread
   offers no Branch out, and the server refuses one there (409, `NESTED_STAYS`), so nothing is silently
-  re-hung on the root. A parent's page lists its "Sub-threads", each a link with its requests' counts
-  (held as drawn while a press stays, so a new one never pushes his card down). The list's bar switches
-  List / Tree (kept per node, `usePageViewOf`; the search box goes beside it): the Tree is every
-  top-level thread that is open or has branches, and every named parent, each with its branches under
-  it, read from the same list as the Parent line; each row is one whole-row key (its title and counts,
-  44 px on a phone's width) opening its page, and Back gives the focus to that row. **Branch out**, two
-  ways, both through writes a session has too:
+  re-hung on the root. Both read one rule on the STORED parent (`isSubThread`, `thread-branch-set.ts`):
+  a thread Walnut placed is a sub-thread with `threads_layers_auto` off too, though the screen then draws
+  it at the top. A parent's page lists its "Sub-threads", each a link with its requests' counts (kept in
+  their order while a press stays; one made meanwhile, a card's Branch out links it, joins at the end).
+  The list's bar switches List / Tree (kept per node, `usePageViewOf`; the search box goes beside it):
+  the Tree is every top-level thread and every named parent, each with its branches under it, read from
+  the same list as the Parent line, a closed thread with no branch folded under one "Closed" line at its
+  end; each row is one whole-row key (its title and counts, 44 px on a phone's width) opening its page,
+  and Back gives the focus to that row. Its thread headers and pages keep the cards' ⋯ menu (Move
+  under..., Take out: the shared `ThreadLayerMenu`). **Branch out**, two ways, both through writes a
+  session has too, and only to a server that makes a sub-thread now: the page reads `/api/config` at
+  each press (`branchOutRefusal`, `utils/server-sends.ts`): its `sendCapabilities` names
+  `thread-branch-v1` (`THREAD_BRANCH_CAP`, the console's config only) and `threads_layers` is on there;
+  else it says why ("Not branched out: ...") and sends nothing, so an older server never splits one
+  message or files a plain Reply in its place:
   - on a request that is not its thread's first (the first is the thread): the split door with
     `request: true` (`POST .../split`, op `thread_split` `request`) moves the request, his reactions to it
     and the requests that follow it up into one new thread under this one (`via` split), numbers and
     reply names kept, the source kept open (the web also sends `keep_open: true`, for an older leader that
     does not know `request`); refused 409: the first request (`first_request`), one whose moving set holds
-    a decision waiting on him, a sub-thread's request. The key offers only what the server takes (one
+    a decision waiting on him, a sub-thread's request, and any request with `threads_layers` off (it
+    would be a thread under no parent: refused whole, nothing moves). The key offers only what the server takes (one
     rule, `thread-branch-set.ts`), says what it moves before it moves it, and is busy while it does. The
     new sub-thread's page opens once the node's threads hold it, and the parent's page keeps a line where
     the request was ("#92 branched out into T12", a link).
   - on a reply card: "Branch out" opens the card's field ("A new sub-thread from A1"); his words go as a
     Reply on the card whose box also names `BRANCH_OUT` (`Z0`, `box-ref.ts`, a reply name no reply
-    holds, so every hop carries it as a Reply's box) with the reply the card shows first (a fold's
-    newest). The filing reads that reply as a Reply does, then a second write moves the new request into
+    holds, so every hop carries it as a Reply's box; a mark, not a reply: it takes none of the box's
+    50 reply places) with the reply the card shows first (a fold's newest). The filing reads that reply as a Reply does, then a second write moves the new request into
     a sub-thread under the thread with where it started (`branchOf.from`: `{ req, name }`, the shown
     reply; additive, an older build drops it); the screen hears of it once both writes are done. The card
-    greys "Branching out" and its field gives its place to what it came to: "Branched out into T13"
-    (a link) once the sub-thread is here, or "Sent as a reply here: no sub-thread was made" when the
-    second write was refused. The capture plans both writes, so the node is told the sub-thread as his
+    finds what THIS send made by the send's id: the id the send's answer names is the key his filed
+    words keep (`ThreadMessage.key`, `hint-send.ts` rowId), so another window's Branch out from the same
+    reply is never taken for it. While it goes the card greys with no word and no tick, the field is
+    hidden (kept, so a refused send puts his words back) and a line says "Creating the sub-thread...";
+    then, in a place of its own beside the field: "Branched out into T13" (a link) once the sub-thread is
+    here, or "Sent as a reply here: no sub-thread was made" when the second write was refused. His Reply
+    on the card opens its box at once under that line. The capture plans both writes, so the node is told the sub-thread as his
     words' thread, under the id the store gives it, which question his words follow, and no thread to
     merge it into (that would undo his Branch out). With `threads_layers` off, or a server that does not know `Z0`, his words
     stay a Reply in the thread. The sub-thread's Parent line adds "started from #57 · A1": it opens the

@@ -36,6 +36,8 @@ export interface OrgThreadMessage {
   re?: string;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */
   chose?: true;
+  /** The send's own id it was filed under (src/core/org/threads-model.ts ThreadMessage.key): a card's Branch out finds its words by it. */
+  key?: string;
   /** His reply from a card above the task that owns the thread, on its way there (src/core/org/thread-reply.ts). */
   delivery?: {
     state: 'pending' | 'claimed' | 'delivered' | 'dropped'; at: string; via?: string

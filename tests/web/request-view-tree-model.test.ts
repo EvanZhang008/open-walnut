@@ -1,12 +1,12 @@
 /**
  * Sub-threads on the new Threads screen, the model (web/src/components/org/request-view-tree-model.ts):
  * the tree is the top-level threads with their branches (one level, as stored), a named parent heads its
- * branches, a closed thread on its own is left out, a parent no longer here leaves its branch at the
+ * branches, a closed thread on its own is kept (folded by the view), a parent no longer here leaves its branch at the
  * top; a page lists its branches and the ones started from a request; Branch out is offered on a
  * later request only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { branchableRequest, branchesOf, branchResult, movedOutOf, namedParent, parentsHere, requestHome, shownName, startedAt, startedFrom, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { branchableRequest, branchesOf, branchResult, closedAlone, isBranchStored, movedOutOf, namedParent, parentsHere, requestHome, shownName, startedAt, startedFrom, threadTree } from '../../web/src/components/org/request-view-tree-model'
 import { BRANCH_OUT } from '../../src/core/org/box-ref'
 import { entriesOf } from '../../web/src/components/org/request-view-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -33,17 +33,28 @@ describe('the tree', () => {
   const orphan = thread('th-aaaaaa000007', 'Frost cover', under('th-ffffff999999'))
   const all = [plan, roses, water, shed, oldDone, named1, orphan]
 
-  it('draws each top-level thread with its branches, oldest branch first; a named parent heads its own; a closed thread alone is left out', () => {
+  it('draws each top-level thread with its branches, oldest branch first; a named parent heads its own; a closed thread alone is kept, marked to fold', () => {
     const tree = threadTree(all, true)
     // Newest change for him first (his words on the shed came last), then by id; the named parent after the threads.
     expect(tree.map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([
       ['th-aaaaaa000004', []],
       ['th-aaaaaa000001', ['th-aaaaaa000002', 'th-aaaaaa000003']],
       ['th-aaaaaa000007', []],
+      ['th-aaaaaa000005', []],
       ['tp-abcdef123456', ['th-aaaaaa000006']],
     ])
-    expect(tree[3]!.t).toBeUndefined()
-    expect(tree[3]!.title).toBe('Boundary')
+    expect(tree.filter(closedAlone).map((x) => x.id), 'the view folds these under Closed').toEqual(['th-aaaaaa000005'])
+    expect(tree[4]!.t).toBeUndefined()
+    expect(tree[4]!.title).toBe('Boundary')
+  })
+
+  it('a thread Walnut placed under a parent is a sub-thread by its stored parent with threads_layers_auto off too (no Branch out key), though drawn at the top', () => {
+    const placed = thread('th-aaaaaa000008', 'Bulb depth', { branchOf: { id: 'th-aaaaaa000001', by: 'walnut', at: at(5), via: 'walnut' } } as never)
+    const list = [plan, placed]
+    expect(parentsHere(list, false).has(placed.id), 'drawn at the top with auto off').toBe(false)
+    expect(isBranchStored(list, placed.id), 'the server refuses a Branch out there: no key').toBe(true)
+    expect(isBranchStored(list, plan.id)).toBe(false)
+    expect(isBranchStored(all, named1.id), 'a named parent with no name line counts too').toBe(true)
   })
 
   it('names each sub-thread\'s parent here, and none for a parent that is no longer here', () => {
@@ -117,16 +128,20 @@ describe('a Branch out from one reply card', () => {
     expect(shownName({ kind: 'reply', name: 'A2', reply: reply('A2'), earlier: [reply('A1')] } as never)).toBe('A2')
   })
 
-  it('came to the sub-thread made from that reply, else to his words kept here as a reply, else to nothing yet', () => {
-    const e = { t: plan, r: { ...entriesOf(plan)[0]!.r, no: 7 } }
-    const before = new Set([plan.id])
-    const seen = new Set(plan.messages.map((m) => m.id))
-    expect(branchResult([plan], e, 'A1', before, seen)).toBeNull()
-    const made = thread('th-cccccc000002', 'Seed trays', under(plan.id, { req: 7, name: 'A1' }))
-    expect(branchResult([plan, made], e, 'A1', before, seen)).toEqual({ made })
-    expect(branchResult([plan, made], e, 'A2', before, seen), 'from another reply: not this one').toBeNull()
-    const stayed = { ...plan, messages: [...plan.messages, { id: 'tm-cccc000199', at: at(1), text: 'Seed trays?', via: 'chat', re: plan.messages[0]!.id, reReplies: [BRANCH_OUT, 'A1'] }] } as unknown as OrgThread
-    expect(branchResult([stayed], { ...e, t: stayed }, 'A1', before, seen)).toEqual({ replyOnly: true })
+  it('came to what THIS send made, found by its id: the sub-thread holding his words, else his words kept here as a reply, else nothing yet', () => {
+    const e = { t: plan }
+    const words = (id: string, key: string) => ({ id, at: at(1), text: 'Seed trays?', via: 'chat', key, re: plan.messages[0]!.id, reReplies: [BRANCH_OUT, 'A1'] })
+    expect(branchResult([plan], e, 'qm-mine')).toBeNull()
+    const made = { ...thread('th-cccccc000002', 'Seed trays', under(plan.id, { req: 7, name: 'A1' })), messages: [words('tm-cccc000201', 'qm-mine')] } as unknown as OrgThread
+    expect(branchResult([plan, made], e, 'qm-mine')).toEqual({ made })
+    // Another window's Branch out from the same reply: its sub-thread is not this send's result.
+    const theirs = { ...thread('th-cccccc000003', 'Seed trays too', under(plan.id, { req: 7, name: 'A1' })), messages: [words('tm-cccc000301', 'qm-theirs')] } as unknown as OrgThread
+    expect(branchResult([plan, theirs], e, 'qm-mine'), 'another send: not this one').toBeNull()
+    const stayedTheirs = { ...plan, messages: [...plan.messages, words('tm-cccc000198', 'qm-theirs')] } as unknown as OrgThread
+    expect(branchResult([stayedTheirs], { t: stayedTheirs }, 'qm-mine'), 'another send kept as a reply: not this one').toBeNull()
+    const stayed = { ...plan, messages: [...plan.messages, words('tm-cccc000199', 'qm-mine')] } as unknown as OrgThread
+    expect(branchResult([stayed], { t: stayed }, 'qm-mine')).toEqual({ replyOnly: true })
+    expect(branchResult([plan, made], e, null), 'no id came back: not known').toBeNull()
   })
 })
 

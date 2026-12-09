@@ -11,8 +11,7 @@ import { parentLines, type BranchFrom, type ParentLine } from '@open-walnut/thre
 import { changedForHimAt } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { entriesOf, liveHere, threadNo, type ReplyCard, type RequestEntry } from './request-view-model';
-import { branchSetOf } from '../../../../src/core/org/thread-branch-set';
-import { BRANCH_OUT } from '../../../../src/core/org/box-ref';
+import { branchSetOf, isSubThread } from '../../../../src/core/org/thread-branch-set';
 import type { RequestThread } from '../../../../src/core/org/thread-requests';
 
 /** One row of the tree: a thread, or a named parent (a name a session gave sibling threads, no thread of its own). */
@@ -43,9 +42,9 @@ export function parentsHere(all: readonly OrgThread[], walnutOn: boolean): Map<s
 }
 
 /**
- * The tree: every top-level thread that is open or has branches, and every named parent, each with
- * its branches (any state) under it, oldest branch first; a closed thread on its own is left out (the
- * list's Done holds it). Pure.
+ * The tree: every top-level thread, open or closed, and every named parent, each with its branches
+ * (any state) under it, oldest branch first. The view draws the closed ones on their own (no branch)
+ * folded under one line (request-view-tree.tsx RequestTree), as the list's Done is. Pure.
  */
 export function threadTree(all: readonly OrgThread[], walnutOn: boolean): TreeNode[] {
   const parents = parentsHere(all, walnutOn);
@@ -59,11 +58,24 @@ export function threadTree(all: readonly OrgThread[], walnutOn: boolean): TreeNo
     if (p.named) named.set(p.id, p.title);
   }
   const branchesOf = (id: string): TreeNode[] => (under.get(id) ?? []).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)).map((t) => ({ id: t.id, title: t.title, t, branches: [] }));
-  const tops = live.filter((t) => !parents.has(t.id) && (!t.closed || under.has(t.id))).sort(byNewest);
+  const tops = live.filter((t) => !parents.has(t.id)).sort(byNewest);
   return [
     ...tops.map((t) => ({ id: t.id, title: t.title, t, branches: branchesOf(t.id) })),
     ...[...named].map(([id, title]) => ({ id, title, branches: branchesOf(id) })),
   ];
+}
+
+/** A row of the tree that is a closed thread with no branch: drawn folded, under "Closed" (the list's Done holds them too). */
+export const closedAlone = (n: TreeNode): boolean => !!n.t?.closed && !n.branches.length;
+
+/**
+ * The thread is a sub-thread by its STORED parent, the rule the server's Branch out reads
+ * (core/org/thread-branch-set.ts isSubThread): one Walnut placed counts with threads_layers_auto off
+ * too, though the screen then draws it at the top. No Branch out key shows on it. Pure.
+ */
+export function isBranchStored(all: readonly OrgThread[], id: string): boolean {
+  const t = all.find((x) => x.id === id);
+  return !!t && isSubThread(all, t);
 }
 
 /** The threads that hang under `id` here, oldest first (a page's "Sub-threads"). Pure. */
@@ -103,16 +115,18 @@ export const shownName = (c: ReplyCard): string => (c.kind === 'compact' ? c.rep
 export type BranchResult = { made: OrgThread } | { replyOnly: true } | null;
 
 /**
- * His Branch out from reply `name` of request `e`, sent when the node's threads were `before` (their
- * ids) and the thread's messages were `seen`: the new sub-thread it made, starting there; else his
- * words filed here as a Reply that stayed (the second write was refused); else not yet. Pure.
+ * His Branch out from a card of thread `e.t`, by THIS send's id (`key`: the id the server answered
+ * the send with, which his filed words keep; another window's Branch out has another): the live
+ * sub-thread under `e.t` that holds his words; else his words still in `e.t` (the second write was
+ * refused: they stayed a Reply); else not known yet (the filing not read yet, or no id came back). Pure.
  */
-export function branchResult(all: readonly OrgThread[], e: Pick<RequestEntry, 't' | 'r'>, name: string, before: ReadonlySet<string>, seen: ReadonlySet<string>): BranchResult {
-  const made = all.find((t) => !before.has(t.id) && t.branchOf?.id === e.t.id && t.branchOf.from?.req === e.r.no && t.branchOf.from?.name === name);
+export function branchResult(all: readonly OrgThread[], e: Pick<RequestEntry, 't'>, key: string | null): BranchResult {
+  if (!key) return null;
+  const holds = (t: OrgThread) => t.messages.some((m) => m.key === key);
+  const made = liveOf(all).find((t) => t.branchOf?.id === e.t.id && holds(t));
   if (made) return { made };
   const here = all.find((t) => t.id === e.t.id);
-  const stayed = here?.messages.some((m) => !seen.has(m.id) && ((m as { reReplies?: string[] }).reReplies ?? []).includes(BRANCH_OUT));
-  return stayed ? { replyOnly: true } : null;
+  return here && holds(here) ? { replyOnly: true } : null;
 }
 
 /**

@@ -8,7 +8,8 @@
 import type { OrgThread } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { RequestTreeActs } from './request-view-parts';
-import { branchesOf, parentsHere, requestHome } from './request-view-tree-model';
+import { branchesOf, isBranchStored, parentsHere, requestHome } from './request-view-tree-model';
+import { branchOutRefusal } from '@/utils/server-sends';
 
 export interface TreeActsInput {
   all: readonly OrgThread[];
@@ -25,13 +26,17 @@ export function treeActs({ all, walnutOn, state, go, showTree }: TreeActsInput):
   return {
     parents,
     branches: (id) => under.get(id) ?? under.set(id, branchesOf(all, id, walnutOn)).get(id)!,
-    isBranch: (id) => parents.has(id),
+    // By the stored parent, as the server refuses (never by what the screen draws: threads_layers_auto off hides Walnut's).
+    isBranch: (id) => isBranchStored(all, id),
     threads: () => all,
     // A request named by number may have moved since (a later Branch out, a merge): its page is where it is now.
     nav: { open: (id, no, name) => go(no === undefined ? id : requestHome(all, id, no), no, name), tree: showTree },
     branchOut: async (e) => {
       const head = e.r.messageIds[0];
       if (!head) return false;
+      // Only to a server that makes the whole request a sub-thread now; never a one-message split.
+      const why = await branchOutRefusal();
+      if (why) return why;
       return state.split(e.t.id, head, { request: true, made: (t) => go(t.id) });
     },
   };
