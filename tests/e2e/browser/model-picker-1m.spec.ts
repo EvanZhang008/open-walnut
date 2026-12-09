@@ -22,6 +22,7 @@ import { test, expect } from '@playwright/test'
 import path from 'node:path'
 import { presetPanelView } from './todo-panel-helpers'
 import { REAL_PANEL } from './draft-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SCREENSHOT_DIR = '/tmp/test-and-verify'
 // Its own session per browser (test-server.ts): other specs pick models on
@@ -116,7 +117,10 @@ async function openSessionPanel(page: import('@playwright/test').Page) {
   // Preset both axes to "All" before the first render.
   await presetPanelView(page)
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  // The rows are read once the board list is in, never on network idle: the console draws in
+  // slices after load and the network goes quiet between them, so idle came before the list was
+  // even asked for, and the 5 s row check below ran out under load (2026-12-09).
+  await waitForBoardList(page)
 
   // Plain click on a task row with a session opens the SessionPanel inline.
   const taskItem = page.locator('.todo-panel-item', { hasText: TASK_TITLE }).first()

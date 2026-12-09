@@ -14,6 +14,7 @@
 import { test, expect } from '@playwright/test'
 import { presetPanelView } from './todo-panel-helpers'
 import { REAL_PANEL } from './draft-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 /**
  * Opens the SessionPanel for the model-switch test task.
@@ -26,7 +27,9 @@ import { REAL_PANEL } from './draft-helpers'
 async function openSessionPanel(page: import('@playwright/test').Page) {
   await presetPanelView(page)
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  // The rows are read once the board list is in, never on network idle: the console draws in
+  // slices after load and the network goes quiet between them (browser-networkidle-row-read-guard).
+  await waitForBoardList(page)
 
   // Plain click on a task row with a session opens the SessionPanel inline.
   const taskItem = page.locator('.todo-panel-item', { hasText: 'Model switch test task' }).first()
