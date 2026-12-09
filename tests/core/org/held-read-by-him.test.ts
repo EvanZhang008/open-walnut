@@ -1,13 +1,14 @@
 /**
  * Holding words that carry real words are read only by his own act on their box (heldForHisAct,
- * threads_holding_ack in force, filed from HELD_READ_BY_HIM_FROM on): a later message of his
+ * threads_holding_ack in force, filed from its recorded moment on: heldReadMoment): a later message of his
  * elsewhere, the node's known mark or a node's ack_answer never read them, and the box keeps its
  * Acknowledge; his press reads them. Bare holding words and words filed before the cutoff read as
  * before. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, heldForHisAct, setHoldingAckRead, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
-import { HELD_READ_BY_HIM_FROM } from '../../../src/core/org/thread-answer-facts'
+// The switch came on before the first release of the rule, so the rule counts from that release's instant.
+const FIRST_RELEASE_FROM = '2026-12-09T00:00:00.000Z'
 import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack'
 import { ackSeenFor, ThreadError, type OrgThread } from '../../../src/core/org/threads-model'
 import { boxFootOf, boxesOfCard } from '../../../web/src/components/org/thread-card-boxes-model'
@@ -36,7 +37,7 @@ describe('held words with words: only his act on the box reads them', () => {
     expect(heldForHisAct(held(BARE))).toBe(false)
     expect(heldForHisAct({ ...held(LONG), interim: undefined })).toBe(false)
     expect(heldForHisAct(held(LONG, '2026-12-08T23:59:59.000Z'))).toBe(false)
-    expect(heldForHisAct(held(LONG, HELD_READ_BY_HIM_FROM))).toBe(true)
+    expect(heldForHisAct(held(LONG, FIRST_RELEASE_FROM))).toBe(true)
     on = false
     expect(heldForHisAct(held(LONG))).toBe(false)
   })

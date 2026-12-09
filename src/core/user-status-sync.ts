@@ -1730,11 +1730,15 @@ export async function syncHoldingAck(m: typeof import('./org/holding-ack-switch.
   m.setHoldingAck(on, boxed);
   const moment = m.holdingAckMoment(m.holdingAckNow(), config.experimental_on?.[m.HOLDING_ACK_ID], new Date().toISOString());
   m.setHoldingAck(on, boxed, moment.since);
+  // The moment holding words with real words are read only by his act from: recorded once, never taken off.
+  const heldRecorded = config.experimental_on?.[m.HELD_READ_BY_HIM_KEY];
+  const held = m.heldReadWrite(m.holdingAckSince(), heldRecorded);
+  m.setHeldReadFrom(held ?? heldRecorded);
   // A replica's copy brings the leader's moment (replication/config-allowlist.ts): only the leader records it.
-  if (moment.write !== undefined && !(await import('./server-role.js')).isFollower()) {
+  if ((moment.write !== undefined || held !== undefined) && !(await import('./server-role.js')).isFollower()) {
     const { updateConfig } = await import('./config-manager.js');
     const { emitConfigChanged } = await import('./config-broadcast.js');
-    const experimental_on = { [m.HOLDING_ACK_ID]: moment.write } as Record<string, string>;
+    const experimental_on = { ...(moment.write !== undefined ? { [m.HOLDING_ACK_ID]: moment.write } : {}), ...(held !== undefined ? { [m.HELD_READ_BY_HIM_KEY]: held } : {}) } as Record<string, string>;
     await updateConfig({ experimental_on });
     // The page reads the moment with the switch (useExperimental.ts): it follows the server's word.
     emitConfigChanged({ experimental_on }, ['web-ui'], { source: 'holding-ack' });

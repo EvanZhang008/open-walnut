@@ -118,9 +118,10 @@ function bindConfigChanges() {
  * When the server says an experiment came on for this install (config.yaml `experimental_on`, written
  * by the server only: core/org/holding-ack-switch.ts), from the page's last read, else as the page kept
  * it at its last visit; undefined when none is recorded or known. Read with the flags, so a view that
- * redraws on them sees it.
+ * redraws on them sees it. `threads_held_read_by_him`: no experiment, the moment recorded beside one
+ * (core/org/thread-answer-facts.ts HELD_READ_BY_HIM_KEY).
  */
-export function experimentOnAt(id: ExperimentalFeatureId): string | undefined {
+export function experimentOnAt(id: ExperimentalFeatureId | 'threads_held_read_by_him'): string | undefined {
   const v = moments()[id];
   return typeof v === 'string' ? v : undefined;
 }

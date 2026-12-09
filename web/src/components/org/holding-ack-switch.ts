@@ -7,7 +7,11 @@
  * the reply-is-card switch (reads-nothing-switch.ts), so every web file that draws or counts threads
  * reads it as the server does.
  */
-import { replyIsCardWith, setHoldingAckRead } from '@open-walnut/thread-view';
+import { HELD_READ_BY_HIM_KEY, replyIsCardWith, setHeldReadRecorded, setHoldingAckRead } from '@open-walnut/thread-view';
 import { experimentOnAt, experimentalOn } from '@/hooks/useExperimental';
+
+// The moment holding words with real words are read only by his act from, as the server recorded it
+// (until it has, the same first record the server writes: thread-answer-facts.ts heldReadMoment).
+setHeldReadRecorded(() => experimentOnAt(HELD_READ_BY_HIM_KEY));
 
 setHoldingAckRead(() => (experimentalOn('threads_holding_ack') && experimentalOn('threads_card_boxes') && replyIsCardWith((id) => experimentalOn(id)) ? experimentOnAt('threads_holding_ack') : undefined));

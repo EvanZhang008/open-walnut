@@ -266,26 +266,60 @@ export function heldBeforeSwitch(a: { at: string; filedAt?: string }): boolean {
 }
 
 /**
- * Holding words filed from this moment on are read only by his own act on their box (heldForHisAct).
- * Marks written before it read as they did: older data is judged on its own later, never by this rule.
+ * The key of the moment heldForHisAct counts from, in config.yaml `experimental_on` beside the
+ * switch's own moment (holding-ack-switch.ts): written once, by the leader's status sync, the first
+ * time it reads the switch in force with none recorded, and never taken off (an older release keeps
+ * the key as it is and reads nothing from it).
  */
-export const HELD_READ_BY_HIM_FROM = '2026-12-09T00:00:00.000Z';
+export const HELD_READ_BY_HIM_KEY = 'threads_held_read_by_him';
+/**
+ * The first release of the rule counted from this fixed instant. An install whose switch came on
+ * before it ran that release, so its first recorded moment is this one, and nothing read or unread
+ * there changes on upgrade; an install whose switch comes on later records its switch's moment.
+ */
+const FIRST_RELEASE_FROM = '2026-12-09T00:00:00.000Z';
+
+/**
+ * The moment heldForHisAct counts from: the one recorded (`recorded`, a time that parses), else what
+ * the first record writes: the switch's moment (`since`), never before FIRST_RELEASE_FROM; undefined
+ * while the switch is not in force. The ONE rule for the record (the server's status sync) and the
+ * readers before it is written (the server's boot read, the page). Pure.
+ */
+export function heldReadMoment(recorded: unknown, since: string | undefined): string | undefined {
+  if (typeof recorded === 'string' && Number.isFinite(Date.parse(recorded))) return recorded;
+  if (since === undefined || !Number.isFinite(Date.parse(since))) return undefined;
+  return Date.parse(since) >= Date.parse(FIRST_RELEASE_FROM) ? since : FIRST_RELEASE_FROM;
+}
+
+let heldReadIn: () => string | undefined = () => undefined;
+/**
+ * Where the recorded moment of HELD_READ_BY_HIM_KEY is read, undefined while none is recorded: the
+ * server's switch sync (holding-ack-switch.ts) and the web (web/src/components/org/holding-ack-switch.ts)
+ * each hand theirs in, as for setHoldingAckRead.
+ */
+export function setHeldReadRecorded(fn: () => string | undefined): void {
+  heldReadIn = fn;
+}
 
 /**
  * Holding words that carry real words (not bareHold), threads_holding_ack in force, filed after the
- * switch came on (heldBeforeSwitch) and from HELD_READ_BY_HIM_FROM on: read ONLY by his own act on
- * their box (2026-12-08, the user, paraphrased: every reply is read by him, each with its own
- * Acknowledge). His Acknowledge of it (alone, or with the card's "Acknowledge n replies"), his reply
- * typed in that box, his choice there, or his close of the card read them; a seen mark, a later message
- * of his elsewhere, a later answer or the node never do. The ONE reading of it for the view
+ * switch came on (heldBeforeSwitch) and from heldReadMoment on: read ONLY by his own act on their box
+ * (2026-12-08, the user, paraphrased: every reply is read by him, each with its own Acknowledge). His
+ * Acknowledge of it (alone, or with the card's "Acknowledge n replies"), his reply typed in that box,
+ * or his Acknowledge or close of the card read them; a seen mark, a later message of his elsewhere (a
+ * choice is one), a later answer or the node never do. The ONE reading of it for the view
  * (thread-view.ts exchangesOf) and every writer of a read mark (threads-model.ts recordReaction,
- * markSeen, the known mark, thread-answer-ack.ts for a node's write). Pure but for the switch.
+ * markSeen, the known mark, preserveReaction; thread-answer-ack.ts legacyReadMarks; a node's
+ * ack_answers, threads-model.ts ackSeenFor) and of an act on a reply (thread-requests-write.ts heldReply).
+ * Pure but for the switch.
  */
 export function heldForHisAct(a: { interim?: boolean; text?: string; at: string; filedAt?: string } | undefined): boolean {
   if (!a || a.interim !== true || !holdingAckRead() || bareHold(a.text) || heldBeforeSwitch(a)) return false;
+  const from = Date.parse(heldReadMoment(heldReadIn(), holdingAckIn()) ?? '');
+  if (!Number.isFinite(from)) return false;
   const filed = a.filedAt ? Date.parse(a.filedAt) : NaN;
   const at = Math.max(Date.parse(a.at), Number.isFinite(filed) ? filed : -Infinity);
-  return at >= Date.parse(HELD_READ_BY_HIM_FROM);
+  return at >= from;
 }
 
 /**

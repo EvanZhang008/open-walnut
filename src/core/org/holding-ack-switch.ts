@@ -11,10 +11,16 @@
  * moves the moment forward. It lives in the config, so it survives a restart and syncs with the
  * setting; readers ask the value the sync keeps in memory, never the file. Holding words filed before
  * it read as read (thread-answer-facts.ts heldBeforeSwitch). No store import here.
+ *
+ * Beside it, the moment holding words with real words are read only by his own act from
+ * (`experimental_on.threads_held_read_by_him`, thread-answer-facts.ts heldReadMoment): written once, in
+ * the same write, the first time the switch is read in force with none recorded, and never taken off.
  */
 import { experimentCache } from '../experimental-cache.js';
 import { replyIsCardNow, replyIsCardOn } from './reply-is-card-switch.js';
-import { setHoldingAckRead } from './thread-answer-facts.js';
+import { HELD_READ_BY_HIM_KEY, heldReadMoment, setHeldReadRecorded, setHoldingAckRead } from './thread-answer-facts.js';
+
+export { HELD_READ_BY_HIM_KEY };
 
 /** The experiment's id, the key of its moment in config.yaml `experimental_on`. */
 export const HOLDING_ACK_ID = 'threads_holding_ack';
@@ -22,6 +28,8 @@ export const HOLDING_ACK_ID = 'threads_holding_ack';
 const flag = experimentCache(HOLDING_ACK_ID);
 const boxes = experimentCache('threads_card_boxes');
 let since: string | undefined;
+/** The recorded moment of HELD_READ_BY_HIM_KEY as last read from the config (undefined: none recorded). */
+let heldRecorded: string | undefined;
 
 /** In force, as last read: the experiment, the boxes, and the reply as the card. */
 export const holdingAckNow = (): boolean => flag.now() && boxes.now() && replyIsCardNow();
@@ -38,6 +46,22 @@ export function holdingAckMoment(inForce: boolean, recorded: unknown, now: strin
   if (typeof recorded === 'string' && Number.isFinite(Date.parse(recorded))) return { since: recorded };
   return { since: now, write: now };
 }
+
+/**
+ * What config.yaml should get for HELD_READ_BY_HIM_KEY: the first record (heldReadMoment) while the
+ * switch is in force (`since`) and none that parses is recorded; else nothing (undefined). Never a
+ * removal: the moment stays when the switch goes off. Pure.
+ */
+export function heldReadWrite(since: string | undefined, recorded: unknown): string | undefined {
+  if (since === undefined || heldReadMoment(recorded, undefined) !== undefined) return undefined;
+  return heldReadMoment(undefined, since);
+}
+
+/** The recorded moment of HELD_READ_BY_HIM_KEY, as the config last read says (a value that is no time reads as none). */
+export function setHeldReadFrom(recorded: unknown): void {
+  heldRecorded = heldReadMoment(recorded, undefined);
+}
+setHeldReadRecorded(() => heldRecorded);
 
 /** One clock-slack minute: a moment a client sends may be this far ahead of this server's clock. */
 export const MOMENT_SLACK_MS = 60_000;
@@ -86,7 +110,9 @@ export async function readHoldingAck(readConfig: () => Promise<{ experimental_on
   setHoldingAck(on, boxed);
   const recorded = config.experimental_on?.[HOLDING_ACK_ID];
   setHoldingAck(on, boxed, holdingAckMoment(holdingAckNow(), recorded === undefined ? was : recorded, new Date().toISOString()).since);
-  return was !== holdingAckSince();
+  const heldWas = heldRecorded;
+  setHeldReadFrom(config.experimental_on?.[HELD_READ_BY_HIM_KEY]);
+  return was !== holdingAckSince() || heldWas !== heldRecorded;
 }
 
 /**
@@ -104,4 +130,5 @@ export function forgetHoldingAck(): void {
   flag.forget();
   boxes.forget();
   since = undefined;
+  heldRecorded = undefined;
 }
