@@ -43,6 +43,8 @@ let hostC: WitnessMachine | null = null
 let replicaC: ChildProcess | null = null
 let w: World
 const port = 5150 + (process.pid % 20) * 4
+/** The red control's interval of A alone: a minute (A's sweeps) and a 15 s routine period, so each of its writers comes at least once. */
+const CONTROL_MS = 75_000
 
 afterAll(async () => {
   for (const m of [w?.a, w?.b]) if (m) await w.side(m).stopServer(10_000).catch(() => {})
@@ -201,6 +203,16 @@ describe('a switch whose candidate has no leader link, on two dev boxes and the 
   }, 600_000)
 
   it('red control: with the companion and dev box 2\'s door down the candidate reaches one of three (w-c only over A\'s link), the preflight names what is missing and changes nothing', async () => {
+    // The control interval, before the switch: what A's home changes by itself over a whole cycle of its own writers.
+    // A runs on its own meanwhile: the seeded routine fires every 15 s and its sessions start and run (the first one
+    // reads this machine as a host once: hosts/__local__.json, local/fleet-cache.json), and its sweeps write once a
+    // minute (session-requests.ts session-request-clock.json, usage-watch record.ts usage-watch.sqlite). An interval as
+    // long as the refused switch (some 12 s) holds a 60 s writer only now and then, and the first session's writes
+    // that come once never: a refused switch that met one of them failed for a write that was A's own (runs of
+    // 2026-12-09). The interval runs before the doors go down, from the seed's first fire on, for a minute and a margin.
+    const quiet0 = files(w.a.home)
+    await new Promise((r) => setTimeout(r, CONTROL_MS))
+    const quiet = new Set(changed(quiet0, files(w.a.home)))
     // A keeps leading meanwhile, on w-a and its link to w-c: what B lacks is only what B itself reaches.
     doorK.setUp(false)
     doorC.setUp(false)
@@ -219,10 +231,10 @@ describe('a switch whose candidate has no leader link, on two dev boxes and the 
       // There only A's own server writes meanwhile: its permission log, and its log (LocalSide started it).
       const switchDiff = changed(beforeSwitch, files(path.join(w.a.home, 'local', 'leader-switch')))
       expect(switchDiff.filter((p) => !/^(may-act|server-leader\.log$)/.test(p)), switchDiff.join(', ')).toEqual([])
-      // The control interval: what A's home changes by itself over as long, with no switch.
-      const quiet0 = files(w.a.home)
+      // And over as long again after it, with no switch.
+      const after0 = files(w.a.home)
       await new Promise((r) => setTimeout(r, elapsed + 1_000))
-      const quiet = new Set(changed(quiet0, files(w.a.home)))
+      for (const p of changed(after0, files(w.a.home))) quiet.add(p)
       const diff = changed(beforeA, files(w.a.home))
       const live = /^(local\/leader-switch\/(may-act|server-leader\.log)|local\/health-monitor\/|logs\/|cache\/|tmp\/|sync\/|\.git\/|.*\.(sqlite|db)-(wal|shm)$|.*\.log$)/
       expect(diff.filter((p) => !quiet.has(p) && !live.test(p)), `changed by the refused switch: ${diff.join(', ')}; by A alone: ${[...quiet].join(', ')}`).toEqual([])
@@ -233,7 +245,7 @@ describe('a switch whose candidate has no leader link, on two dev boxes and the 
     }
     // w-k missed A's renews meanwhile: wait until it holds A's latest again (the next renew brings it).
     expect(await caughtUp([['w-a', rootA], ['w-c', rootC], ['w-k', rootK]])).not.toBeNull()
-  }, 300_000)
+  }, 400_000)
 
   it('the switch completes with dev box 2 down: B commits on w-a (A\'s standby\'s door) and w-k by their doors, and renews there', async () => {
     await waitForBatch(w.b.standbyDir, Date.now(), 120_000)
