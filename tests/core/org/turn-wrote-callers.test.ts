@@ -19,6 +19,7 @@ const READERS = new Set(['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeVi
 
 const INSIDE_CARDS = 'inside: reached only from writeCards or applyNeedsCard, which the turn\'s end and its Stop check run inside writtenByTurn'
 const INSIDE_OPEN = 'inside: reached only from POST /threads/open, which runs it inside writtenByTurn'
+const INSIDE_LETTER = 'inside: reached only from fileLetterAsThreadUpdate, whose callers (the inbox send route, the relay) run it inside writtenByTurn'
 const BOOK = 'quiet: Walnut\'s own bookkeeping (a read, told, buzzed or recheck mark, a delivery, kept quotes or ids): no summary, state or new thread'
 const SETTLE = 'quiet: Walnut\'s own settle, close or sweep, never a thread op of a turn'
 const MERGE = 'quiet: a merge, which closes a thread and never links'
@@ -89,6 +90,8 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-for-now.ts mergeThread': [1, MERGE],
   'src/core/topics/topic-host.ts openNodeThread': [1, 'quiet: a topic host\'s own thread, opened by Walnut'],
   'src/core/topics/topic-host.ts moveThread': [1, MOVE],
+  'src/core/human-inbox/letter-to-thread.ts patchThread': [2, INSIDE_LETTER],
+  'src/core/human-inbox/letter-to-thread.ts openNodeThread': [1, INSIDE_LETTER],
 }
 
 /** The store's writers, from its exports. */
@@ -147,7 +150,10 @@ describe('every caller of a thread writer is seen by the link', () => {
 
   it('the thread ops\' doors and the inbox update run their writes inside writtenByTurn', () => {
     for (const w of ['patchThread', 'openNodeThread', 'splitThread']) expect(found.has(`src/web/routes/org-threads-v1.ts ${w}`), `org-threads-v1.ts ${w}`).toBe(false)
-    expect([...found.keys()].some((k) => k.startsWith('src/core/human-inbox/letter-to-thread.ts'))).toBe(false)
+    // The inbox update: every call of fileLetterAsThreadUpdate runs inside writtenByTurn on its line.
+    const letterCalls = files.flatMap(({ rel, text }) => text.split('\n').filter((l) => /\bfileLetterAsThreadUpdate\(/.test(l) && !/function fileLetterAsThreadUpdate\(/.test(l)).map((l) => `${rel}: ${l.trim()}`))
+    expect(letterCalls.length).toBeGreaterThanOrEqual(2)
+    for (const c of letterCalls) expect(c, c).toMatch(/writtenByTurn\(opTurn\(\{ sid[^}]*\}, 'human_inbox_send'\), \(\) => fileLetterAsThreadUpdate\(/)
   })
 
   it('an unwrapped call fails it, and a wrap elsewhere in the handler is no wrap', () => {

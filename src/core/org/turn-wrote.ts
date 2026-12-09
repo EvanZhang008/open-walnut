@@ -43,7 +43,7 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'POST /tasks/:id/threads/:thread/split': 'links: thread_split (a new thread of its own; into another one only with a new summary or state)',
   'reply card lines': 'links: the card lines of the turn\'s last words, applied at its end',
   'reply card lines at stop': 'links: a decision line the check before the turn\'s end puts up',
-  'inbox update filed as a thread': 'links: a human_inbox_send update filed as its thread\'s new summary or a new thread (human-inbox/letter-to-thread.ts)',
+  'inbox update filed as a thread': 'links: a human_inbox_send update filed as its thread\'s new summary or a new thread (the inbox send route and the relay run human-inbox/letter-to-thread.ts inside writtenByTurn)',
   'POST /tasks/:id/threads': 'quiet: thread_file files his own words, the node writes no answer there',
   'PUT /tasks/:id/threads/:thread/follow-ups/:messageId': 'quiet: his follow-up from a card, never a session\'s',
   'POST /tasks/:id/threads/:thread/move': 'quiet: thread_move hands the thread on, its summary and state unchanged',

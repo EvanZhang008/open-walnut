@@ -139,7 +139,9 @@ export async function handleHumanInboxRelayAction(
       const sid = typeof callerSid === 'string' ? callerSid : undefined;
       // A routine update from a task that keeps Threads goes to its thread, as on the primary.
       const { fileLetterAsThreadUpdate, filedAnswer } = await import('./letter-to-thread.js');
-      const filed = await fileLetterAsThreadUpdate(input as unknown as Omit<NewLetter, 'sender'>, sid);
+      // reply_turn_threads: an update filed as a thread is linked to the sending session's turn (org/turn-wrote.ts).
+      const { opTurn, writtenByTurn } = await import('../org/turn-wrote.js');
+      const filed = await writtenByTurn(opTurn({ sid }, 'human_inbox_send'), () => fileLetterAsThreadUpdate(input as unknown as Omit<NewLetter, 'sender'>, sid));
       if (filed) return filedAnswer(filed) as unknown as Record<string, unknown>;
       // The away thread (away-thread.ts) and the info rule (info-letter-rule.ts) answer the same
       // through a replica as on the primary.

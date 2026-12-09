@@ -158,12 +158,9 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const { ThreadError, THREAD_REPLY_MAX } = await import('../org/threads-model.js');
   const { textSimilarity, SIMILAR_SUBJECT_MIN } = await import('./duplicate-letter.js');
   const { resolveThreadCaller } = await import('../org/thread-caller.js');
-  const { opTurn, writtenByTurn } = await import('../org/turn-wrote.js');
   // One update at a time per task: two at once with one subject must not open two threads.
   return oneSendPerNode(taskId, async () => {
     const { by, source } = await resolveThreadCaller(sender.sessionId);
-    // reply_turn_threads: an update the session's turn filed as a thread is linked to that turn's reply (org/turn-wrote.ts).
-    const turn = opTurn(source, 'human_inbox_send');
     const hit = threadForUpdate((await threads.readThreads(taskId)).threads, subject, named, textSimilarity, SIMILAR_SUBJECT_MIN);
     const ignored = named && hit?.id !== named ? { ignoredThread: named } : {};
     const done = async (thread: OrgThread, reply: string): Promise<FiledUpdate> => {
@@ -183,10 +180,12 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
         // waiting on his decision keeps waiting (threads-model.ts updateThread).
         const reply = updateSummary(input);
         // An update asks nothing new: a card waiting on him keeps its decision (thread-return.ts).
-        return done(await writtenByTurn(turn, () => threads.patchThread(taskId, hit.id, { reply, ...(hit.state === 'needs' ? { decision: 'same' as const } : {}), ...(tasks.length ? { add_tasks: tasks } : {}) }, by, source)), reply);
+        return done(await threads.patchThread(taskId, hit.id, { reply, ...(hit.state === 'needs' ? { decision: 'same' as const } : {}), ...(tasks.length ? { add_tasks: tasks } : {}) }, by, source), reply);
       }
-      const first = { title: subject, text: str(input.markdown) || str(input.text) || subject, from: 'node' as const, state: 'answered' as const, ...(tasks.length ? { tasks } : {}) };
-      opened = await writtenByTurn(turn, () => threads.openNodeThread(taskId, first, by, source));
+      opened = await threads.openNodeThread(taskId, {
+        title: subject, text: str(input.markdown) || str(input.text) || subject, from: 'node', state: 'answered',
+        ...(tasks.length ? { tasks } : {}),
+      }, by, source);
     } catch (err) {
       // A thread write the store refused (the thread gone under it): the letter goes as before.
       if (!(err instanceof ThreadError)) throw err;
@@ -195,7 +194,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
     }
     // The new thread holds the whole update as its first post; its summary is the short line.
     const reply = str(input.text) || subject;
-    const summarized = await writtenByTurn(turn, () => threads.patchThread(taskId, opened.id, { reply }, by, source)).catch((err: unknown) => {
+    const summarized = await threads.patchThread(taskId, opened.id, { reply }, by, source).catch((err: unknown) => {
       log.notif.warn('human-inbox: a filed update\'s thread kept no summary', { taskId, threadId: opened.id, error: err instanceof Error ? err.message : String(err) });
       return opened;
     });
