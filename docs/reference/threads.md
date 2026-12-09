@@ -684,22 +684,36 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
   `thread_parent`. A status answer's lines are not a turn's chat reply and link nothing.
 - **Where a mark lands**: at read, on the reply (the last word row, an answer with words) of the
   turn it belongs to, turns split by the history's one turn rule (`turnStartsOf`, `spanEndsInAnswer`:
-  a message delivered while a turn worked, or a Stop hook's sent-back note, stays inside it). The turn
-  is found by the mark's `row` (card lines name the turn's last streamed message), else by its `op`'s
-  own tool call row near it (a `walnut tools call` Bash row or the MCP tool) when all such rows are in
-  one turn, else by time: the turn whose rows span it, else the one turn within 5 s of it (two within
-  it: none; a wrong line is worse than none). A turn whose opening is not among the rows read is never
-  found by time. It holds after a reload and a restart; nothing is kept in memory. A served row gets
-  `wrote: ReplyThread[]` (the threads besides its own `thread`) where the read opts in (`turnThreads`:
-  the web's history and `/api/v1/sessions/:id/history`, additive); the phone's transcript read does
-  none of it. It is its own step in the read's time left: running out drops `wrote`, never `thread`.
-  Linked, never filed: no answer is filed, no read mark, state, summary or order moves.
+  a message delivered while a turn worked, or a Stop hook's sent-back note, stays inside it). A line is
+  drawn only where that turn is known; whenever placing needs a guess there is none (`turnOfMark`):
+  1. `row`: card lines name the turn's last streamed message; a row not among those served places
+     the mark nowhere, never by time.
+  2. `call`: an op's mark keeps its call's id (`x-walnut-op-id` carries it, `src/lib/op-call-id.ts`);
+     the turn holding a tool row that shows that id (a re-run's `_call_id`, or output naming it).
+  3. `op`: otherwise the one turn holding every tool call of that op (a `walnut tools call` Bash row
+     or the MCP tool) from 10 s before the mark to 5 s after it, when no other turn's rows span the
+     mark. No such call (a subagent's, a script's, a call that waited longer) is no line, never the
+     next turn's call of the same op.
+  4. by time (the Stop check's decision line, which knows no row): the one whole turn within 5 s of
+     the mark; two within it is none, so a host whose clock is off by a few seconds gets no line.
+  By op or by time, a mark earlier than 5 s after the first row served goes nowhere unless the rows
+  begin at the session's first (a full history: `fromStart`), since a turn before the page may hold it.
+  It holds after a reload and a restart; nothing is kept in memory. A served row gets
+  `wrote: ReplyThread[]` (the threads besides its own `thread`) only on the web's history read
+  (`turnThreads`); the phone's reads (`/api/v1/sessions/:id/history` and the transcript) do none of
+  it and serve no `wrote`, as the frozen contract lists none. It is its own step in the read's time
+  left: running out drops `wrote`, never `thread`. Linked, never filed: no answer is filed, no read
+  mark, state, summary or order moves.
 - **Every caller of a store writer** runs inside `writtenByTurn` on its own line or is listed with why
   it links nothing (`tests/core/org/turn-wrote-callers.test.ts`); a decision letter's or Board choice's
   held thread is listed as not linked yet.
 - **Not covered**: a lead's write on a thread of a task below that was never on the lead's own
   Threads (no record there to follow): its mark is on that task's thread, which the lead's chat read
   does not open.
+- **Not covered**: a thread that moved off the chat's node before the first row served, then was
+  written by this session at its new holder, has no line. Its marks are on the holder's copy, and
+  finding them would read every node a thread ever moved to on each chat read; a move after the
+  first row (or a mark made here before the move) is still followed. No line, never a wrong one.
 
 ## Experiments that change Threads
 
