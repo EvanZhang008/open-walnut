@@ -24,7 +24,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, boxOf, cardSel, endTimer, preparePage, resting, type View } from './thread-leave-stay-helpers'
+import { RAIL, boxOf, cardSel, endTimer, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
@@ -303,9 +303,14 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   await expect(decision).toHaveAttribute('data-ack-stay-box', '')
   const other = boxOf(card, mid(OWN_TWO, 2))
   await expect(other.getByTestId('org-thread-entry-ack')).toBeVisible()
-  // Pressing it follows the box rules: it greys, and the card is still drawn in its place.
-  await other.getByTestId('org-thread-entry-ack').click()
+  // Pressing it follows the box rules (it greys, or the card greys whole when the server reads it as the
+  // card's last), the server's answer landed: the decision box still says what he chose, and the card's
+  // top and height do not move on any frame for two seconds (2026-12-09 review M1: the card moved).
+  const pressed = (await boxOfCard(card))!
+  expect(await press(page, other.getByTestId('org-thread-entry-ack'), tid(OWN_TWO))).toBe(200)
+  heldPlace('two seconds after the server read the other box', pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))))
   const greyed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(OWN_TWO, 2)}"][data-ack-stay-box]`)
-  await expect.poll(async () => (await card.getAttribute('data-ack-stay')) !== null || (await greyed.count()) > 0, { timeout: 15_000 }).toBe(true)
-  await expect(card).toHaveCount(1)
+  const whole = (await card.getAttribute('data-ack-stay')) !== null
+  expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
+  await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
 })

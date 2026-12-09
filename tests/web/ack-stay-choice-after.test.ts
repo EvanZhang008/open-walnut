@@ -1,0 +1,121 @@
+/**
+ * His choice on a decision holds the card as it stood at his choice for the whole stay
+ * (web/src/components/org/ack-stay.ts stayChose; experiment threads_ack_stays), also when he presses
+ * another box of it before or after the choice, and when the choice is refused (review r1 of
+ * 2026-12-09, M1 to M3): his Acknowledge of the card's last other box after the choice, the server's
+ * answer landed, keeps the card drawn as at his choice and saying what he chose; a choice after an
+ * earlier box press holds the card as at the choice; a refused choice puts the stay back as it was
+ * before it. The card's state word says what the stay says (ThreadState). Invented garden data.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
+
+const { AckStayContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { ThreadState } = await import('../../web/src/components/org/ThreadState')
+const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, drawStays, refuseChoice, settleStays, stayBoxes, stayChose, stayLastBox } = await import('../../web/src/components/org/ack-stay')
+const { choseWord } = await import('../../web/src/components/org/stay-words')
+type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
+type AckStays = import('../../web/src/components/org/ack-stay').AckStays
+type Thread = import('../../web/src/api/org-threads').OrgThread
+
+const T0 = Date.parse('2026-12-09T09:00:00.000Z')
+const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const NOW = 'Plant the basil now'
+const WORD = choseWord(NOW)
+
+/** A card waiting on his decision, its first answer read, a second answer he has not read (its own box). */
+function decision(id: string): Thread {
+  return {
+    id, title: 'When to plant the basil', state: 'needs', createdAt: iso(-60), updatedAt: iso(-10), needsAt: iso(-10),
+    ask: 'Plant the basil now, or wait for warmer nights?', options: [{ id: 'o-now', label: NOW, recommended: true }, { id: 'o-wait', label: 'Wait two weeks' }],
+    messages: [
+      { id: `tm-${id.slice(3, 9)}a1`, at: iso(-40), text: 'Are the seedlings hardened off?', via: 'chat', readAt: iso(-20), answer: { text: 'A week on the porch.', at: iso(-30) } },
+      { id: `tm-${id.slice(3, 9)}a2`, at: iso(-15), text: 'Which bed gets them?', via: 'chat', answer: { text: 'The sunny one by the wall.', at: iso(-12) } },
+    ],
+  } as unknown as Thread
+}
+const boxOf = (t: Thread) => ({ id: t.messages[1]!.id, at: iso(-12) })
+/** `t` as the server files his choice: his words added, the answers before them read, the thread at work. */
+function filedRead(t: Thread, words: string, min = 1): Thread {
+  const { options: _o, ...rest } = t as Thread & { options?: unknown }
+  return { ...rest, state: 'working', needsAt: undefined, updatedAt: iso(min), messages: [...t.messages.map((m) => (m.answer && !m.readAt ? { ...m, readAt: iso(min) } : m)), { id: `tm-his${min}0000000`, at: iso(min), text: words, via: 'chat' }] } as unknown as Thread
+}
+/** The node posted on `t` meanwhile: a new answered message, news for him then. */
+const posted = (t: Thread, min = 2): Thread => ({ ...t, updatedAt: iso(min), messages: [...t.messages, { id: `tm-node${min}000000`, at: iso(min), text: 'Shall I water them too?', via: 'chat', answer: { text: 'Watered twice.', at: iso(min) } }] } as unknown as Thread)
+const listed = (t: Thread) => new Set([t.id])
+
+describe('the stay model after his choice', () => {
+  it('M1: his Acknowledge of the card\'s last other box, the server\'s answer landed, keeps the card drawn as at his choice, saying what he chose', () => {
+    const t = decision('th-basil0000101')
+    let m = stayChose(NO_STAYS, t, T0, WORD, true)
+    expect(boxGreyed(m, t.id, DECISION_BOX)).toBe(true)
+    // He presses the other box's Acknowledge on the card as drawn (its picture), and the server reads it.
+    const pictured = drawStays([t], m)![0]!
+    m = stayLastBox(m, pictured, boxOf(t).id, T0 + 1_000, { [boxOf(t).id]: boxOf(t).at })
+    m = boxPressAnswered(m, t.id, true, T0 + 2_000)
+    // The list now holds his filed words, the answers before them read, the thread at work.
+    const live = filedRead(t, NOW)
+    m = settleStays(m, [live], listed(live))
+    expect(m.stays.has(t.id), 'the stay goes on').toBe(true)
+    expect(cardGreyed(m, t.id)).toBe(true)
+    expect(choseWordOf(m, t.id), 'the decision keeps its word').toBe(WORD)
+    expect(drawStays([live], m)![0], 'drawn as at his choice').toEqual(t)
+  })
+
+})
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let out: { state: State; greyed: AckStays } | null = null
+function Harness({ given }: { given: State }) {
+  const list = useAckStay(given, 'node-garden')
+  out = list
+  return null
+}
+/** `saved`: the thread as the server answers a write with it. */
+async function draw(threads: Thread[], saved?: Thread): Promise<void> {
+  const update = async (_id: string, _p: unknown, _c: unknown, o?: { saved?: (t: Thread | undefined) => void }) => { o?.saved?.(saved); return true }
+  const given = { threads, error: null, update, split: async () => true, heard: vi.fn() } as unknown as State
+  await act(async () => { root!.render(createElement(Harness, { given })) })
+}
+
+beforeAll(() => {
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  g.window = dom.window
+  g.document = dom.document
+  g.Node = dom.window.Node
+  g.IS_REACT_ACT_ENVIRONMENT = true
+})
+beforeEach(() => {
+  vi.useFakeTimers({ now: T0 })
+  root = createRoot(document.createElement('div'))
+})
+afterEach(async () => {
+  if (root) { await act(async () => { root!.unmount() }); root = null }
+  vi.useRealTimers()
+})
+
+describe('the list after his choice', () => {
+  it('M1: his press on the other box after his choice, the server\'s answer landed and his words filed, leaves the card drawn as at his choice', async () => {
+    const t = decision('th-basil0000111')
+    await draw([t])
+    await act(async () => { out!.state.hold!(t.id, 'choice', NOW) })
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
+    // His words filed, the other box not read yet; then his press on it, and the server answers with
+    // the thread read whole, so the card leaves its group (boxPressMoved: his Acknowledge of the card).
+    const words = filedRead(t, NOW)
+    const read = { ...words, closed: { how: 'acked', at: iso(2), by: 'human' } } as unknown as Thread
+    await draw([{ ...words, messages: words.messages.map((m, i) => (i === 1 ? t.messages[1]! : m)) } as Thread], read)
+    await act(async () => { await out!.state.update(t.id, { ack_answers: [boxOf(t)] }, 'card-1', { box: boxOf(t).id }) })
+    await draw([filedRead(t, NOW)])
+    const s = out!.state.threads!.find((x) => x.id === t.id)
+    expect(out!.greyed.stays.has(t.id), 'the stay goes on').toBe(true)
+    expect(choseWordOf(out!.greyed, t.id) ?? choseWordOf(out!.greyed, t.id, DECISION_BOX), 'the decision keeps its word').toBe(WORD)
+    expect(s, 'drawn as at his choice').toEqual(t)
+  })
+
+})

@@ -103,11 +103,16 @@ export const pressKey = (id: string, boxes?: readonly string[]): string => (boxe
 const NO_BOXES: ReadonlySet<string> = new Set();
 const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay => ({ row, base: readBase(row), filed: false, done: false, whole, boxes });
 
-/** His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and the timer starts again at `now`. Pure. */
+/**
+ * His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and the timer starts
+ * again at `now`. A card held by his choice (`said`) stays drawn as at his choice, saying what he
+ * chose: his Acknowledge of its last other box greys it whole, nothing else (2026-12-09 review M1:
+ * the stay was dropped, his filed words read as news, and the card moved). Pure.
+ */
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : { ...withoutWord(was), row, base: readBase(row), whole: true });
+  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...was, whole: true } : { ...withoutWord(was), row, base: readBase(row), whole: true });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
 }
