@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cardView, exchangesOf, heldForHisAct, setHoldingAckRead, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 // The switch came on before the first release of the rule, so the rule counts from that release's instant.
-const FIRST_RELEASE_FROM = '2026-12-09T00:00:00.000Z'
+import { HELD_READ_BY_HIM_FROM as FIRST_RELEASE_FROM } from '../../../src/core/org/thread-answer-facts'
 import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack'
 import { ackSeenFor, ThreadError, type OrgThread } from '../../../src/core/org/threads-model'
 import { boxFootOf, boxesOfCard } from '../../../web/src/components/org/thread-card-boxes-model'

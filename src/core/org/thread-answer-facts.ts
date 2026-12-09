@@ -276,19 +276,21 @@ export const HELD_READ_BY_HIM_KEY = 'threads_held_read_by_him';
  * The first release of the rule counted from this fixed instant. An install whose switch came on
  * before it ran that release, so its first recorded moment is this one, and nothing read or unread
  * there changes on upgrade; an install whose switch comes on later records its switch's moment.
+ * Exported: the phone falls back to the same instant while no moment is recorded
+ * (tests/web/ios-holding-ack-guard.test.ts holds the two equal).
  */
-const FIRST_RELEASE_FROM = '2026-12-09T00:00:00.000Z';
+export const HELD_READ_BY_HIM_FROM = '2026-12-09T00:00:00.000Z';
 
 /**
  * The moment heldForHisAct counts from: the one recorded (`recorded`, a time that parses), else what
- * the first record writes: the switch's moment (`since`), never before FIRST_RELEASE_FROM; undefined
+ * the first record writes: the switch's moment (`since`), never before HELD_READ_BY_HIM_FROM; undefined
  * while the switch is not in force. The ONE rule for the record (the server's status sync) and the
  * readers before it is written (the server's boot read, the page). Pure.
  */
 export function heldReadMoment(recorded: unknown, since: string | undefined): string | undefined {
   if (typeof recorded === 'string' && Number.isFinite(Date.parse(recorded))) return recorded;
   if (since === undefined || !Number.isFinite(Date.parse(since))) return undefined;
-  return Date.parse(since) >= Date.parse(FIRST_RELEASE_FROM) ? since : FIRST_RELEASE_FROM;
+  return Date.parse(since) >= Date.parse(HELD_READ_BY_HIM_FROM) ? since : HELD_READ_BY_HIM_FROM;
 }
 
 let heldReadIn: () => string | undefined = () => undefined;
