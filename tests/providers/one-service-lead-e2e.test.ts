@@ -136,7 +136,7 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a machine that leads as i
     expect(said).toMatchObject({ ok: true, serves: 'walnut-serve', serviceRoles: [], cronSupervision: { managed: true, startup: 'service' } })
     // The older daemon's follower was stopped before the leader served, and its pid file went.
     await oldFollowerGone
-    expect(first.out()).toContain('the follower an older daemon started was stopped')
+    expect(first.out()).toContain('the follower an older build started was stopped')
     // The follower of the Walnut it leads is not started again: the supervisor says so, no pid file, no such process.
     const daemonLog = () => fs.readdirSync(daemonDir).filter((n) => /^daemon-.*\.log$/.test(n)).map((n) => readOr(path.join(daemonDir, n))).join('\n')
     await until('the supervisor to skip the follower', () => daemonLog().includes('this machine leads this Walnut; its follower is not started'), 20_000)

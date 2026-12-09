@@ -54,7 +54,7 @@ describe('removeServiceSetDir (drill D5)', () => {
   it('keeps it, saying why, while its daemon, a CLI of it or its follower lives, or its registry does not read', async () => {
     const set = await layout()
     await fs.writeFile(path.join(set.runtimeDir, 'daemon.pid'), '5001\n')
-    expect(await removeServiceSetDir(home, set, 1000, table({ 5001: '1' }))).toMatchObject({ removed: false, why: 'its daemon still runs (pid 5001)' })
+    expect(await removeServiceSetDir(home, set, 1000, table({ 5001: '1' }))).toMatchObject({ removed: false, why: 'its Walnut server still runs (pid 5001)' })
     await fs.rm(path.join(set.runtimeDir, 'daemon.pid'))
     await fs.writeFile(path.join(set.installRoot, 'sessions.json'), JSON.stringify({ version: 1, sessions: { sid1: { pid: 5002, startTime: '7' } } }))
     expect(await removeServiceSetDir(home, set, 1000, table({ 5002: '7' }))).toMatchObject({ removed: false, why: expect.stringMatching(/1 CLI of the set still runs \(sid1\)/) })
@@ -120,7 +120,7 @@ describe('removeServiceSetDir (drill D5)', () => {
     await fs.mkdir(pinned, { recursive: true })
     try {
       await fs.writeFile(path.join(pinned, 'daemon.pid'), '8001\n')
-      expect(await removeServiceSetDir(home, set, 1000, { ...table({ 8001: '1' }), unitRuntimeDir: pinned })).toMatchObject({ removed: false, why: 'its daemon still runs (pid 8001)' })
+      expect(await removeServiceSetDir(home, set, 1000, { ...table({ 8001: '1' }), unitRuntimeDir: pinned })).toMatchObject({ removed: false, why: 'its Walnut server still runs (pid 8001)' })
       expect(await removeServiceSetDir(home, set, 1000, { ...table({}), unitRuntimeDir: pinned })).toMatchObject({ removed: true })
       expect(await exists(pinned)).toBe(false)
     } finally { await fs.rm(pinned, { recursive: true, force: true }) }

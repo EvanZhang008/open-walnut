@@ -66,9 +66,9 @@ export class DaemonLockConflictError extends Error {
 
   constructor(reason: DaemonLockConflictReason, port: number, detail?: string) {
     super(
-      `daemon instance lock ${DAEMON_LOCK_HOST}:${port} is unavailable (${reason})`
+      `the instance lock ${DAEMON_LOCK_HOST}:${port} of the Walnut server is unavailable (${reason})`
       + (detail ? `: ${detail}` : '')
-      + '. Refusing to start a second daemon for this runtime dir.',
+      + '. Refusing to start a second Walnut server for this runtime dir.',
     )
     this.name = 'DaemonLockConflictError'
     this.reason = reason
@@ -263,7 +263,7 @@ async function probeExistingOwner(
   deadlineMs: number,
 ): Promise<DaemonLockOwnerInfo> {
   const banner = parseDaemonLockBanner(await readBannerLine(netApi, port, deadlineMs))
-  if (!banner) throw new DaemonLockConflictError('malformed', port, 'holder is not a walnut daemon lock')
+  if (!banner) throw new DaemonLockConflictError('malformed', port, 'holder is not a Walnut server lock')
   if (banner.uid !== uid || banner.dir !== dir) {
     throw new DaemonLockConflictError('foreign', port, `holder uid=${banner.uid} dir=${banner.dir}`)
   }

@@ -355,7 +355,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
         if (!ENV_KEY.test(k) || typeof v !== 'string' || v.length > 8192) throw new Error(`server.configure: ${name}.${k} must be a string`)
         out[k] = v
       }
-      if ('WALNUT_FOLLOWER_TOKEN' in out) throw new Error('server.configure: the daemon sets WALNUT_FOLLOWER_TOKEN itself')
+      if ('WALNUT_FOLLOWER_TOKEN' in out) throw new Error('server.configure: this host\'s process manager sets WALNUT_FOLLOWER_TOKEN itself')
       return out
     }
     const env = envOf(s.env, 'env')

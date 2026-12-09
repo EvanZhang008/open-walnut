@@ -2925,7 +2925,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (triggerOf(home, id)?.hold?.deleted) return fail('not_found', `Trigger ${id} was deleted on this host; nothing to change`)
     // Its fires are delivered into this Walnut's sessions, whichever data dir the follower named.
     const def: OfflineTrigger = { ...given, ...(given.deliver ? { deliver: { ...given.deliver, home } } : {}) }
-    const checked = deps.triggers!.validate ? deps.triggers!.validate(def) : { ok: false as const, error: 'this daemon cannot check a trigger' }
+    const checked = deps.triggers!.validate ? deps.triggers!.validate(def) : { ok: false as const, error: 'this host\'s Walnut server cannot check a trigger' }
     if (!checked.ok) return fail('bad_request', checked.error)
     const saved = refusal(append(home, { kind: 'op', op: 'trigger_update', args: replay, callerSid: sid, trigger: def, armed: a.on }, false, { opId, admit: () => admitWrite(sid) ?? roomFor(home) }))
     if (saved) return saved
@@ -3615,7 +3615,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     const parsed = result.parsed as { warnings?: unknown } | null | undefined
     const warnings = Array.isArray(parsed?.warnings) ? parsed!.warnings.map(String) : []
-    const repaired = warnings.length ? ` The daemon had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.` : ''
+    const repaired = warnings.length ? ` Walnut had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.` : ''
     const outcome = parsed
       ? result.wouldFire
         ? `The script parsed and WOULD fire now (${Number(result.newItemCount ?? 0)} new item(s)).${repaired}`
@@ -3666,7 +3666,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const outcome = name === 'trigger_pause'
       ? `Paused ${label} on this host: it is not checked from now on; Walnut records the pause when the server reconnects.`
       : name === 'trigger_update'
-        ? `Updated ${label} in place on this host: same id, it keeps the items it has seen and the script's cursor${on ? `, and the daemon here runs the new settings from its next check (every ${everyLabel(def.everyMs)})` : '; it is still paused: trigger_resume starts it again'}. Walnut makes the same change when the server reconnects.`
+        ? `Updated ${label} in place on this host: same id, it keeps the items it has seen and the script's cursor${on ? `, and this host runs the new settings from its next check (every ${everyLabel(def.everyMs)})` : '; it is still paused: trigger_resume starts it again'}. Walnut makes the same change when the server reconnects.`
       : name === 'trigger_resume'
         ? `Resumed ${label} on this host: the first check runs within seconds, every ${everyLabel(def.everyMs)} after that; Walnut records it when the server reconnects.`
         : `Deleted ${label} on this host: nothing checks it any more; Walnut deletes the trigger when the server reconnects. Its check script file is untouched.`
@@ -3811,7 +3811,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       ...(typeof p.max === 'number' ? { limits: { maxFiresPerDay: p.max > 0 ? p.max : 1_000_000 } } : {}),
       deliver: { home, taskId: p.taskId, prompt: p.prompt },
     }
-    const checked = table.validate ? table.validate(def) : { ok: false as const, error: 'this daemon cannot check a trigger' }
+    const checked = table.validate ? table.validate(def) : { ok: false as const, error: 'this host\'s Walnut server cannot check a trigger' }
     if (!checked.ok) return { error: fail('bad_request', checked.error) }
     // What the server is asked to store, all of it decided here: the same id, the task (not
     // "this": the session could be replaced by then), this host, the cwd it runs in.
@@ -3845,7 +3845,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return ok({
       id, triggerId: id, name: p.name, host: here, queued: true, offline: true, ...(duplicate ? { duplicate: true } : {}),
       job: { id, name: p.name, description: p.description, schedule: { kind: 'every', everyMs: p.everyMs }, check: { run: p.run, ...(p.cwd ? { cwd: p.cwd } : {}), host: here }, executor: { type: 'session', config: { target: p.taskId } } },
-      outcome: `Trigger armed on this host: the daemon here runs the check every ${everyLabel(p.everyMs)} from now on and delivers the prompt into the task's session when it fires, while the Walnut server is away too. Walnut records trigger ${id} under this id when the server is back.${parked}`,
+      outcome: `Trigger armed on this host: this host runs the check every ${everyLabel(p.everyMs)} from now on and delivers the prompt into the task's session when it fires, even while your main Walnut server is away. Walnut records trigger ${id} under this id when it is back.${parked}`,
       next: `Do not create it again. Tell the user in one line what is watched and how often. Turn it off with trigger_delete '{"id":"${id}"}' once it has done its job.`,
     })
   }
@@ -4031,7 +4031,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function triggerTargetOf(home: string, taskId: string): HostTriggerTarget {
     const slice = slices.get(home)
     if (!slice) return { ok: false, reason: 'no host copy for this Walnut' }
-    if (!deps.triggerTarget) return { ok: false, reason: 'this daemon has no rule for a trigger fire\'s session' }
+    if (!deps.triggerTarget) return { ok: false, reason: 'this host\'s Walnut server has no rule for a trigger fire\'s session' }
     const task = tasksWithOverlay(home).find((t) => t.id === taskId)
     const slot = task?.session_id
     const here: HostTriggerSession[] = slice.sessions

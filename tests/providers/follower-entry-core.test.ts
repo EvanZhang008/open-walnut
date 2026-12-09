@@ -145,7 +145,7 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
   it('op: the leader first, then the directory owner, then the journal; a refusal keeps its kind, detail and retry', async () => {
     expect(await make(rig({ live: true }).deps).op(HOME, { op: 'task_update' })).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
     expect(await make(rig({ owner: false }).deps).op(HOME, { op: 'task_update' })).toEqual({
-      ok: false, error: 'follower.op: this daemon no longer owns its directory', extra: { errorKind: 'journal_unwritable', detail: { why: 'not_owner' } },
+      ok: false, error: 'follower.op: this Walnut server no longer owns its directory', extra: { errorKind: 'journal_unwritable', detail: { why: 'not_owner' } },
     })
     const r = rig()
     const e = make(r.deps)

@@ -151,7 +151,7 @@ export const JOURNAL_STORE_STATE: Record<string, { fold: string } | { stays: str
   startSeen: { stays: 'keyed by a lock holder\'s pid' },
   blobSizes: { stays: 'keyed by a body\'s sha256 (bodies are shared by every home of the dir)' },
   released: { stays: 'keyed by a body\'s sha256' },
-  migrating: { stays: 'a v1 file a daemon older than journal v2 left (older than aliases too): retried for the home it was read for' },
+  migrating: { stays: 'a v1 file a build older than journal v2 left (older than aliases too): retried for the home it was read for' },
   unknownHome: { stays: 'keyed by a v1 file\'s key, claimed by the home whose key it is' },
   aliasFolds: { stays: 'keyed by an alias home: the sweep\'s backoff after its fold failed, and the one log of a refused copy left as it is' },
 }
@@ -1031,7 +1031,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
   /** A daemon whose dir daemon.pid no longer names refuses every write (a newer daemon runs there). */
   function ownerRefusal(): JournalRefusal | null {
     if (!deps.isOwner || deps.isOwner()) return null
-    return refuse('journal_unwritable', 'this daemon no longer owns its directory (a newer daemon runs there)', { why: 'not_owner' })
+    return refuse('journal_unwritable', 'this Walnut server no longer owns its directory (a newer one runs there)', { why: 'not_owner' })
   }
 
   /**
@@ -2014,7 +2014,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     if (opts.v1Seq !== undefined) return null
     claimUnknown(home)
     if (!retryMigrating(home)) return null
-    return refuse('journal_unwritable', 'this host is still moving the journal an older daemon left for this Walnut into v2', { why: 'migrating' })
+    return refuse('journal_unwritable', 'this host is still moving the journal an older build left for this Walnut into v2', { why: 'migrating' })
   }
 
   /** JSON with sorted keys: the same record always gives the same text. */

@@ -627,14 +627,14 @@ describe('NetDaemonUpdater', () => {
       void u.request()
       await vi.advanceTimersByTimeAsync(1_000)
       expect(over).toEqual([false])
-      expect(u.state.message).toBe(`waiting: the host's daemon is busy (open there: 2 ACP workers, 14 relay requests); host_daemon_update studio-mac with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
+      expect(u.state.message).toBe(`waiting: the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests); host_daemon_update studio-mac with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
       // With over_busy: past the run, the CLI goes over the daemon's work; refused once, the next automatic try goes over it too.
       execRun = true
       refusals = 1
       void u.request(undefined, undefined, { overBusy: true })
       await vi.advanceTimersByTimeAsync(1_000)
       expect(over).toEqual([false, true])
-      expect(u.state.message).toBe('waiting: the host\'s daemon is busy (open there: 2 ACP workers, 14 relay requests)')
+      expect(u.state.message).toBe('waiting: the host\'s Walnut server is busy (open there: 2 ACP workers, 14 relay requests)')
       await vi.advanceTimersByTimeAsync(60_000)
       expect(over).toEqual([false, true, true])
       expect(u.state.phase).toBe('updated')

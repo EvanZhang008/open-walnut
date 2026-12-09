@@ -675,7 +675,7 @@ export function parseCheckStdout(stdout: string): ParsedCheck {
       const raw = (it as Record<string, unknown>).id as string;
       const id = shortItemId(raw);
       if (id !== raw) {
-        warn(`items[${i}].id was ${raw.length} chars (over ${CHECK_ITEM_ID_MAX}); the daemon shortened it to a stable id and kept the original in "fullId"`);
+        warn(`items[${i}].id was ${raw.length} chars (over ${CHECK_ITEM_ID_MAX}); Walnut shortened it to a stable id and kept the original in "fullId"`);
       }
       if (!byId.has(id)) byId.set(id, { ...(it as Record<string, unknown>), id, ...(id !== raw ? { fullId: raw } : {}) });
     }
@@ -1434,7 +1434,7 @@ export function runCheckProcess(
     if ((opts.maySpawn && !opts.maySpawn()) || opts.signal?.aborted) {
       resolve({
         exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false,
-        durationMs: 0, spawnError: 'check not started: this daemon is stopping',
+        durationMs: 0, spawnError: 'check not started: this host\'s Walnut server is stopping',
       });
       return;
     }

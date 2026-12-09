@@ -228,8 +228,8 @@ describe('one rule in every reader: the TS CLI, the daemon and its user shim', (
 
   it('the daemon writes the mark first on a stop, answers `stopping` while closing, and removes it once listening', () => {
     expect(standalone).toMatch(/noteRestarting\(\);?\n\s+releaseGatewayWaiters\(\)/)
-    expect(standalone).toMatch(/'daemon is shutting down; retry after reconnecting', \{ stopping: true \}\)/)
-    expect(standalone).toMatch(/'the daemon is restarting; nothing was sent, try again', \{ stopping: true \}\)/)
+    expect(standalone).toMatch(/'this host\\'s Walnut server is shutting down; retry after reconnecting', \{ stopping: true \}\)/)
+    expect(standalone).toMatch(/'the Walnut server on this host is restarting; nothing was sent, try again', \{ stopping: true \}\)/)
     expect(standalone).toMatch(/startGatewayListener\(\);?\n\s+writeWalnutShim\(\);?\n(\s+\/\/[^\n]*\n)?\s+try \{ fs\.unlinkSync\(RESTART_MARK_FILE\);? \} catch \{\}/)
     // A service update or handover pauses the gateway (it then answers `stopping`) up to
     // 15 s before stopDaemon: the mark goes down with the pause, and comes off when it resumes.

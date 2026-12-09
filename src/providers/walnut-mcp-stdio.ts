@@ -564,10 +564,11 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
       const away = resp.error.code === 'hub_unreachable' ? awayLines(name, args) : []
       return toolError([message, ...away].join('\n'), resp.error.detail)
     } catch (err) {
+      // The words usage-watch sorts by (normalize.ts): a leader-side build older than this host knows only these.
       const message = `walnut: no answer from the Walnut daemon: ${err instanceof Error ? err.message : String(err)}`
       noAnswer(name, 'no_daemon')
       // Refused before a byte left: nothing ran. A socket that broke after the request went: it may have.
-      if (neverSent(err)) return toolError([message, ...awayLines(name, args, "this host's Walnut daemon")].join('\n'))
+      if (neverSent(err)) return toolError([message, ...awayLines(name, args, "this host's Walnut server")].join('\n'))
       return toolError(lost(message))
     } finally {
       clearTimeout(notice)

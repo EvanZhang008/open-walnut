@@ -108,7 +108,7 @@ export function buildTriggerBody(
   // Last, and only when there is something: the script still worked, but the
   // daemon had to repair what it printed, and the session is who can fix it.
   if (warnings.length > 0) {
-    parts.push(`The check script broke the output contract, and the daemon repaired it (fix the script):\n${warnings.map((w) => `- ${w}`).join('\n')}`);
+    parts.push(`The check script broke the output contract, and Walnut repaired it (fix the script):\n${warnings.map((w) => `- ${w}`).join('\n')}`);
   }
   return parts.join('\n\n');
 }

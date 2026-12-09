@@ -409,7 +409,7 @@ describe.each(['linux', 'darwin'] as const)('managed executable update on %s', (
     const failure = expectFailure(await h.manager.update())
 
     expect(failure.code).toBe('bootProof')
-    expect(failure.message).toBe('the new daemon did not start in a trial run, so nothing was changed: it listened, then exited with 1: no boot identity')
+    expect(failure.message).toBe('the new build did not start in a trial run, so nothing was changed: it listened, then exited with 1: no boot identity')
     expect(failure.rollback).toBeUndefined()
     expect(h.writes).toEqual([])
     expect(h.timeline).not.toContain('prepareUpdate')
@@ -766,7 +766,7 @@ describe('install on linux, user scope', () => {
 
     expect(failure.code).toBe('notReady')
     expect(failure.message).toContain(LINUX_EXE)
-    expect(failure.rollback).toBe('put the previous config back and a managed daemon is responding; the previous executable identity was not verified')
+    expect(failure.rollback).toBe('put the previous config back and a managed Walnut server is responding; the previous executable identity was not verified')
     expect(h.timeline.slice(h.timeline.indexOf('ready'))).toEqual([
       'ready',
       `write:${UNIT_USER}`,
@@ -1112,7 +1112,7 @@ describe('install on darwin', () => {
     const h = harness({ platform: 'darwin', present: true, owned: true, darkWake: 'probe' })
     const failure = expectFailure(await h.manager.update())
     expect(failure.code).toBe('launchdNotSpawning')
-    expect(failure.message).toBe('update deferred: launchd is starting no jobs in this login session now (a dark wake with the lid closed, or a login not finished); nothing was changed, and the running daemon keeps serving')
+    expect(failure.message).toBe('update deferred: launchd is starting no jobs in this login session now (a dark wake with the lid closed, or a login not finished); nothing was changed, and the running Walnut server keeps serving')
     expect(h.timeline).toContain('spawn-probe')
     expect(h.writes).toEqual([])
     expect(h.timeline).not.toContain(`run:${BOOTOUT}`)

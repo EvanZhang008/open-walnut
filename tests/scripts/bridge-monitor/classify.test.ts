@@ -228,7 +228,10 @@ describe('classifyDrop (M1-M5)', () => {
     expect(classify(link('closed', { close: { code: 1001 } }), {}).mech).toBe('M1')
     // The daemon's own close frame (it says "daemon closed") is not the far end's.
     expect(classify(link('closed', { close: { code: 1000, wasClean: true, lastError: 'uplink queue overflow (daemon closed)' } }), {}))
-      .toMatchObject({ mech: 'M?', basis: 'the daemon closed it: uplink queue overflow' })
+      .toMatchObject({ mech: 'M?', basis: 'Walnut closed it: uplink queue overflow' })
+    // A current host says it in new words; the same reading.
+    expect(classify(link('closed', { close: { code: 1000, wasClean: true, lastError: 'uplink queue overflow (this host closed it)' } }), {}))
+      .toMatchObject({ mech: 'M?', basis: 'Walnut closed it: uplink queue overflow' })
     expect(classify(link('closed', { close: { code: 1006 } }), {}).mech).toBe('M?')
     expect(classify(link('closed'), {})).toMatchObject({ mech: 'M?', basis: 'no corroborating evidence' })
   })

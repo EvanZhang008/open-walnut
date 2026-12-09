@@ -226,19 +226,23 @@ function heldElsewhereText(host: string, kind: SessionHeldElsewhereError['kind']
 }
 
 /**
- * The daemon's session_live refusal names a CLI another process started: a
- * terminal's `claude -r`, another Walnut's daemon. Not its own CLI ("started by
- * this daemon") and not another daemon's start in progress ("is starting this
- * session now"), which a retry gets past.
+ * The host's session_live refusal names a CLI another process started: a
+ * terminal's `claude -r`, another Walnut's server. Not its own CLI ("started by
+ * this daemon") and not a start in progress ("is being started now"), which a
+ * retry gets past. The words are cli-owner-core.ts's, on another machine and
+ * maybe in another version: tests/providers/delivery-failure.test.ts reads them
+ * from its source.
  */
 export function heldByAnotherProcess(text: unknown): boolean {
   const t = typeof text === 'string' ? text : '';
-  return /already has a running CLI \(pid \d+, started by /.test(t) && !/started by this daemon\)/.test(t);
+  // Hosts say "this daemon" and "no Walnut daemon" today; a later version may say "this Walnut server",
+  // "this host's Walnut server" and "no Walnut server", and this build already reads those.
+  return /already has a running CLI \(pid \d+, started by /.test(t) && !/started by this (?:daemon|Walnut server|host's Walnut server)\)/.test(t);
 }
 
 /** Who the refusal names: a process no Walnut daemon recorded (a terminal) or another Walnut. */
 export function holderKindOf(text: unknown): 'terminal' | 'walnut' {
-  return typeof text === 'string' && /started by a process no Walnut daemon recorded/.test(text) ? 'terminal' : 'walnut';
+  return typeof text === 'string' && /started by a process no Walnut (?:daemon|server) recorded/.test(text) ? 'terminal' : 'walnut';
 }
 
 /** The holder's pid from the daemon's refusal text ("… a running CLI (pid 4087, …"). */

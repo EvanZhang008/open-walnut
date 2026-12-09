@@ -49,6 +49,7 @@ describe('the code of a failed call, from what the agent read', () => {
     expect(toolErrorCode('MCP error -32000: Connection closed')).toBe('mcp_disconnected')
     // No server answered (2026-11-23 audit: these read 'other', which a shell command never counts).
     expect(toolErrorCode('Exit code 1\nno answer from the Walnut daemon: connect ENOENT /tmp/open-walnut/agent-gateway.sock')).toBe('no_daemon')
+    expect(toolErrorCode("Exit code 1\nwalnut: no answer from this host's Walnut server: connect ECONNREFUSED")).toBe('no_daemon')
     expect(toolErrorCode('Exit code 1\nthe hub gave no answer in 660 s (hub_timeout); the call may still run')).toBe('hub_timeout')
     expect(toolErrorCode('Exit code 1\nWalnut server not running')).toBe('hub_unreachable')
     expect(toolErrorCode('Exit code 127\nzsh: command not found: walnut')).toBe('cli_missing')
@@ -287,5 +288,20 @@ describe('usage_watch errors reads them grouped', () => {
     flushUsage(Date.now())
     pruneStore(Date.now())
     expect(readToolErrors({ since: 0 }).map((r) => r.op)).toEqual(['y'])
+  })
+})
+
+describe('what a host says when its own Walnut gives a session no answer', () => {
+  it('walnut-mcp-stdio.ts says it in the words every leader-side build sorts by', () => {
+    // Written on the host, sorted where the usage watch runs, which can be an older build than the host
+    // (a companion deployed days ago, a leader rolled back): builds up to a3049c7702 know only "the
+    // Walnut daemon" here, and a sentence they do not know falls to 'other', which is never counted.
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/providers/walnut-mcp-stdio.ts'), 'utf8')
+    const said = [...src.matchAll(/`(walnut: no answer from [^`$]*)\$\{/g)].map((m) => m[1])
+    expect(said.length).toBeGreaterThan(0)
+    for (const head of said) {
+      expect(toolErrorCode(`${head}connect ECONNREFUSED`), head).toBe('no_daemon')
+      expect(/no answer from the Walnut daemon|agent-gateway\.sock/.test(head), head).toBe(true)
+    }
   })
 })

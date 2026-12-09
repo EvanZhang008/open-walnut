@@ -76,7 +76,7 @@ const NATIVE_ROUTES: Record<AgentOp, string | null> = {
 
 const NATIVE_UNSUPPORTED_REASON: Record<string, string> = {
   cancel: 'native interrupts ride sendRaw control frames',
-  respond: 'native permission resolution happens over the CLI control protocol, not a daemon command',
+  respond: 'native permission resolution happens over the CLI control protocol, not a host command',
   newSession: 'native sessions are created via start',
   subscribe: 'native subscription is implicit in start/attach',
 }

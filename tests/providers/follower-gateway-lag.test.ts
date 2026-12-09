@@ -161,7 +161,7 @@ describe('a hand-back while the follower\'s view of the leader lags', () => {
     d.state.now += 500
     d.fire()
     expect(d.sock.sent).toHaveLength(1)
-    expect(dc.respond).toHaveBeenCalledWith({ ok: false, error: { code: 'hub_unreachable', message: 'daemon is shutting down; retry after reconnecting', detail: { stopping: true } } })
+    expect(dc.respond).toHaveBeenCalledWith({ ok: false, error: { code: 'hub_unreachable', message: 'this host\'s Walnut server is shutting down; retry after reconnecting', detail: { stopping: true } } })
     expect(dc.offline).not.toHaveBeenCalled()
     expect(dc.relayed).not.toHaveBeenCalled()
   })

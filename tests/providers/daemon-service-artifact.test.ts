@@ -80,7 +80,7 @@ async function refuses(run: () => Promise<unknown>, code: DaemonArtifactErrorCod
   const caught: unknown = await run().then(() => null, (err: unknown) => err)
   expect(caught, `expected a ${code} failure`).toBeInstanceOf(DaemonArtifactError)
   expect((caught as DaemonArtifactError).code).toBe(code)
-  expect((caught as Error).message).toMatch(/^daemon service artifact: /)
+  expect((caught as Error).message).toMatch(/^Walnut service build: /)
   return caught as Error
 }
 
@@ -142,7 +142,7 @@ describe('stageDaemonServiceArtifact', () => {
       await refuses(() => stage(bad), 'invalidInput')
       await refuses(() => stageDaemonServiceArtifact({ sourceExecutable: source, installRoot: bad }), 'invalidInput')
     }
-    expect((await refuses(() => stage(path.join(home, 'nope')), 'unusableSource')).message).toContain('no daemon binary')
+    expect((await refuses(() => stage(path.join(home, 'nope')), 'unusableSource')).message).toContain('no Walnut build')
     await fs.symlink(path.join(home, 'nope'), path.join(home, 'dangling'))
     await refuses(() => stage(path.join(home, 'dangling')), 'unusableSource')
     const empty = await sourceFile(home, Buffer.alloc(0), 'empty')

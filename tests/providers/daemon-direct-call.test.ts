@@ -74,7 +74,7 @@ describe.skipIf(!BUN)('direct calls to the daemon runtime in this process', () =
   it('answers no command twice, and calls none it does not answer by function', () => {
     expect(out.extra).toEqual([])
     expect((out.cases as Record<string, Pair>).listNotDirect).toEqual([{ ok: true, sessions: [] }, 'not-direct'])
-    expect(out.callAfterClose).toBe('in-process daemon client is closed')
+    expect(out.callAfterClose).toBe('in-process client of the Walnut server is closed')
     expect([out.stopA, out.stopD]).toEqual([0, 0])
   })
 

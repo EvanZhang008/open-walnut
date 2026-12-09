@@ -432,13 +432,13 @@ export function createTransferCore(deps: TransferCoreDeps) {
     var bound = typeof ctx.boundHome === 'string' ? ctx.boundHome : ''
     if (!bound || !deps.path.isAbsolute(bound)) throw fail('not_owner', 'this connection has not described its Walnut (leader.configure)')
     if (!deps.getuid || !deps.ownerStamp || typeof deps.instanceId !== 'string' || !deps.instanceId) {
-      throw fail('not_supported', 'this daemon cannot write private files')
+      throw fail('not_supported', 'this host\'s Walnut server cannot write private files')
     }
     var raw = deps.ownerStamp()
     if (raw === null) return deps.path.join(deps.home, REMOTE_ROOT)
     var stamped = stampedHome(raw, deps.instanceId)
     if (stamped === null || deps.path.resolve(stamped) !== deps.path.resolve(bound)) {
-      throw fail('topology_unknown', 'this daemon was not started by the Walnut on this connection')
+      throw fail('topology_unknown', 'this host\'s Walnut server was not started by the Walnut on this connection')
     }
     return deps.path.resolve(bound) + '-transfers'
   }
@@ -457,7 +457,7 @@ export function createTransferCore(deps: TransferCoreDeps) {
   /** Open flags for an existing name: never follows a link, never waits on a FIFO, never takes a tty. */
   function existingFlags(access: number): number {
     var C = deps.fs.constants
-    if (typeof C.O_NONBLOCK !== 'number' || typeof C.O_NOFOLLOW !== 'number') throw fail('not_supported', 'this daemon cannot open files without blocking')
+    if (typeof C.O_NONBLOCK !== 'number' || typeof C.O_NOFOLLOW !== 'number') throw fail('not_supported', 'this host\'s Walnut server cannot open files without blocking')
     return access | C.O_NOFOLLOW | C.O_NONBLOCK | (typeof C.O_NOCTTY === 'number' ? C.O_NOCTTY : 0)
   }
 

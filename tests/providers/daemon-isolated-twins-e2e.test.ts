@@ -127,7 +127,7 @@ describe.skipIf(!BUN)('isolated daemon: standalone daemon (bun)', () => {
     const code = await exitOf(p, 20_000)
     expect(code).not.toBe(0)
     expect(code).not.toBe('running')
-    expect(err).toMatch(/isolated daemon: refusing to start it in the production daemon dir/)
+    expect(err).toMatch(/isolated Walnut server: refusing to start it in the production runtime dir/)
     expect(fs.existsSync(path.join(prod, 'daemon.pid'))).toBe(false)
   })
 

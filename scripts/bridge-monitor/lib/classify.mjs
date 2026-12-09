@@ -36,6 +36,9 @@
 import { isPowerEvent, powerStateAt } from './parse-net.mjs'
 import { tcpEnding } from './parse-tcp.mjs'
 
+/** The note a host adds to a close it made itself, in the words of an older and of the current version. */
+const SELF_CLOSED = /\s*\((?:daemon closed|this host closed it)\)/
+
 export const MECH_LABELS = {
   M1: 'reset or closed from the far side',
   M2: 'network path drop',
@@ -268,7 +271,7 @@ export function classifyDrop(link, c) {
   const lastError = String(link.close?.lastError ?? '')
   // The daemon closes the socket itself (code 1000, clean) and says so; that
   // close frame is the Mac's, never evidence of the far end.
-  const daemonClosed = /\(daemon closed\)/.test(lastError)
+  const daemonClosed = SELF_CLOSED.test(lastError)
   if (link.cause === 'silence' || /inbound silence/.test(lastError)) {
     if (c.slept) return { mech: 'M3', basis: `silence watchdog, Mac ${c.power}` }
     if (!c.covered) return { mech: 'M?', basis: 'silence watchdog, Mac state unknown (no collector samples through the silence)' }
@@ -291,7 +294,7 @@ export function classifyDrop(link, c) {
   if (ending === 'drop') return { mech: 'M2', basis: 'kernel gave up on the socket' }
   // The daemon reset it itself; retransmits say whether the path had stopped delivering first.
   if (ending === 'local-abort') return { mech: 'M?', basis: `kernel: the Mac side aborted the socket${c.tcp.rxmit ? ` after ${c.tcp.rxmit} retransmits` : ''}` }
-  if (daemonClosed) return { mech: 'M?', basis: `the daemon closed it: ${lastError.replace(/\s*\(daemon closed\)/, '')}` }
+  if (daemonClosed) return { mech: 'M?', basis: `Walnut closed it: ${lastError.replace(SELF_CLOSED, '')}` }
   if (ending === 'peer-reset' || ending === 'peer-fin') return { mech: 'M1', basis: `kernel: ${ending}` }
   const code = link.close?.code
   if (code != null && SERVER_CLOSE_CODES.has(Number(code))) return { mech: 'M1', basis: `close code ${code}` }

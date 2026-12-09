@@ -343,7 +343,7 @@ export function selectSnapshotState(input: SnapshotSelectInput): TriggerStateSna
   if (!('ok' in parsed)) return parsed;
   const state = parsed.state;
   if (r.mtimeMs > input.nowMs + TRIGGER_STATE_SNAPSHOT_MTIME_SKEW_MS) return refuse('mtime_in_future');
-  if (input.nowMs - r.mtimeMs > TRIGGER_STATE_TTL_MS) return refuse('state_stale', 'past the state TTL; the daemon may prune it');
+  if (input.nowMs - r.mtimeMs > TRIGGER_STATE_TTL_MS) return refuse('state_stale', 'past the state TTL; Walnut may prune it');
   // Same rule as readTriggerState: a newer shared copy (an older daemon ran it there) wins.
   if (state.sharedCopy && input.sharedCopyMtimeMs !== undefined && input.sharedCopyMtimeMs > r.mtimeMs + 1) {
     return refuse('shared_copy_newer');

@@ -140,7 +140,7 @@ export async function serviceSetNetId(i: NetIdInput): Promise<{ set: string; ans
   // The hello first, alone: a daemon that is not this set's (the machine's default one) is asked nothing more.
   const hello = (await askDoor(port, [{ cmd: 'hello' }], left(15_000)))?.[0]
   if (!hello) return { set: set.id, answer: refuse('no_answer', 'this Walnut\'s own service did not answer on its door') }
-  if (hello.serviceSet !== set.id) return { set: set.id, answer: refuse('not_set_daemon', `the daemon on ${path.join(set.runtimeDir, 'daemon.port')} is not this Walnut's own service`) }
+  if (hello.serviceSet !== set.id) return { set: set.id, answer: refuse('not_set_daemon', `the Walnut server on ${path.join(set.runtimeDir, 'daemon.port')} is not this Walnut's own service`) }
   // The command last: a `cmd` key in the request never changes what is asked.
   const conf = (await askDoor(port, [{ ...i.request, cmd: 'net.configure' }], left(NET_UP_WAIT_MS)))?.[0]
   if (!conf) return { set: set.id, answer: refuse('no_answer', 'this Walnut\'s own service did not answer net.configure') }

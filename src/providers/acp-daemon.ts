@@ -622,7 +622,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     await adopting.get(sid)
     return !keptRows.has(sid) || workers.has(sid)
   }
-  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting', error: `the ACP session ${sid} is still being recovered after a daemon restart (its surviving worker checked, or its journal closed); try again shortly` })
+  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting', error: `the ACP session ${sid} is still being recovered after a restart of Walnut here (its surviving worker checked, or its journal closed); try again shortly` })
 
   /** The startup repair of `sid`'s journal, started now if its turn has not come yet; none once done. */
   function repairOf(sid: string): Promise<void> | undefined {
@@ -1114,10 +1114,10 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     outOfTime(deadline, STRICT_PS_STEP_MS)
     const judged = await judgeStraggler(sid, straggler.row, { strict: true }).catch(() => ({ verdict: 'unknown' as const, pid: 0 }))
     if (judged.verdict === 'unknown') {
-      throw new Error(`the ACP worker for ${sid} from the last daemon life could not be checked (ps gave no answer); its process may still run`)
+      throw new Error(`the ACP worker for ${sid} from before the last restart could not be checked (ps gave no answer); its process may still run`)
     }
     if (judged.verdict === 'unproved') {
-      throw new Error(`the ACP worker for ${sid} from the last daemon life is not proved to be process ${judged.pid} (no start time recorded and its journal is not in that process's command, or only its group is left); not signalled`)
+      throw new Error(`the ACP worker for ${sid} from before the last restart is not proved to be process ${judged.pid} (no start time recorded and its journal is not in that process's command, or only its group is left); not signalled`)
     }
     if (judged.verdict !== 'leave') await termProvedGroup(judged.pid, deadline)
     if (stragglers.get(sid) === straggler) stragglers.delete(sid)

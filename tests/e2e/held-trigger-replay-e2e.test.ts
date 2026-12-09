@@ -11,7 +11,7 @@
  *
  *   the record holdWrite makes (no host, no session), replayed as a session on host devbox:
  *     past the check-host policy with devbox; the furthest real point here is the next step, the
- *     daemon on devbox (none is linked in this test): "daemon on devbox is not connected", a 503,
+ *     daemon on devbox (none is linked in this test): "the Walnut server on devbox is not connected", a 503,
  *     the kind the drain tries again, never the policy's refusal
  *   the round 1 record (session: the task id, no host): the policy's refusal, as the review's probe showed
  */
@@ -113,7 +113,7 @@ describe('a held trigger_create replayed through the real trigger route', () => 
     const r = await replay(rec)
     // Past the policy: its next step looks for the daemon on devbox (the caller's host), which this test does not link.
     expect(r.refused).toBeNull()
-    expect(r.failed ?? '').toMatch(new RegExp(`daemon on ${HOST} is not connected`))
+    expect(r.failed ?? '').toMatch(new RegExp(`Walnut server on ${HOST} is not connected`))
     expect(r.failed ?? '').not.toMatch(/accepted only from a caller on/)
     // A 503 is the kind tried again: nothing acked, nothing told.
     expect(r.acks).toEqual([])

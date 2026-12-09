@@ -475,7 +475,7 @@ describe('plugin job caller vouching', () => {
   it('daemon: name the job from the run record alone; a run id no live run holds is refused', () => {
     const branch = jobBranch(standalone)
     expect(branch).toMatch(/pluginJobs\.callerOfRun\(req\.sid\)/)
-    expect(branch).toContain("gatewayError('unknown_caller', 'no plugin job of this daemon runs under this id')")
+    expect(branch).toContain("gatewayError('unknown_caller', 'no plugin job of this host runs under this id')")
   })
 
   it('the daemon vouches only on its check of the socket\'s process', () => {

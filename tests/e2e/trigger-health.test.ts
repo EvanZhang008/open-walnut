@@ -405,7 +405,7 @@ describe('output the daemon repaired', () => {
       () => textsToSessions().map((c) => c.text).find((t) => t.includes('<walnut-message kind="trigger"') && t.includes('Trigger: repaired fire')),
       (t) => !!t,
     )
-    expect(envelope).toContain('The check script broke the output contract, and the daemon repaired it (fix the script):')
+    expect(envelope).toContain('The check script broke the output contract, and Walnut repaired it (fix the script):')
     expect(envelope).toContain('acme/approval~0123456789abcdef')
     const job = await jobState(id)
     expect(job.state.fireLog[0]).toMatchObject({ outcome: 'fired', warnings })

@@ -327,7 +327,7 @@ describe('cron boot install', () => {
     const failure = expectFailure(await h.manager.install())
 
     expect(failure.code).toBe('notReady')
-    expect(failure.rollback).toBe('put the previous boot script back and the previous daemon is responding')
+    expect(failure.rollback).toBe('put the previous boot script back and the previous Walnut server is responding')
     expect(h.files.get(SCRIPT)!.text).toBe(bootScript(OLD_EXE))
     expect(h.procs.daemon?.executable).toBe(OLD_EXE)
     expect(h.readyCalls.at(-1)?.expected).toBe(OLD_EXE)
@@ -413,7 +413,7 @@ describe('cron boot update', () => {
     const failure = expectFailure(await h.manager.update())
 
     expect(failure.code).toBe('notReady')
-    expect(failure.rollback).toBe('put the previous boot script back and started its supervisor again; the previous daemon is responding')
+    expect(failure.rollback).toBe('put the previous boot script back and started its supervisor again; the previous Walnut server is responding')
     expect(h.files.get(SCRIPT)!.text).toBe(bootScript(OLD_EXE))
     expect(h.procs.supervisor).not.toBeNull()
     expect(h.procs.daemon?.executable).toBe(OLD_EXE)
@@ -440,7 +440,7 @@ describe('cron boot update', () => {
     const failure = expectFailure(await manager.update())
 
     expect(failure.code).toBe('bootProof')
-    expect(failure.message).toBe('the new daemon did not start in a trial run, so nothing was changed: it exited with 3 before it listened: boom')
+    expect(failure.message).toBe('the new build did not start in a trial run, so nothing was changed: it exited with 3 before it listened: boom')
     expect(proved).toEqual([NEW_EXE])
     expectUntouched(h)
     expect(h.timeline).not.toContain('prepareUpdate')
@@ -458,7 +458,7 @@ describe('cron boot update', () => {
     const failure = expectFailure(await h.manager.update())
 
     expect(failure.code).toBe('updateRefused')
-    expect(failure.rollback).toBe('Restored the previous boot script without restarting the running daemon')
+    expect(failure.rollback).toBe('Restored the previous boot script without restarting the running Walnut server')
     expect(h.writes).toHaveLength(2)
     expect(h.writes[1].text).toBe(previous)
     expect(h.files.get(SCRIPT)!.text).toBe(previous)
@@ -473,7 +473,7 @@ describe('cron boot uninstall', () => {
     const status = expectOk(await h.manager.uninstall())
 
     expect(status).toMatchObject({ installed: false, active: false, enabled: false, startup: 'unavailable' })
-    expect(status.detail).toBe('the daemon data and any running CLI sessions were left alone')
+    expect(status.detail).toBe('the Walnut server\'s data and any running CLI sessions were left alone')
     expect(h.crontab()).toBe(USER_TAB)
     expect(h.files.has(SCRIPT)).toBe(false)
     expect(h.procs.daemon).toBeNull()

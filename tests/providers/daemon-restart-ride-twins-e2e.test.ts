@@ -298,7 +298,7 @@ describe.skipIf(!BUN)('a walnut call while the daemon is replaced, standalone da
     expect(fs.existsSync(dirs().mark)).toBe(false)
     const r = await cli()
     expect(r.code).toBe(6)
-    expect(r.err).toContain('Walnut daemon socket unreachable')
+    expect(r.err).toContain('Walnut server socket unreachable')
     expect(r.err).not.toContain('restarting')
     expect(r.ms).toBeLessThan(10 * plain)
   }, 120_000)

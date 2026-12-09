@@ -43,7 +43,7 @@ export interface CheckedConfig {
 }
 
 function fail(message: string): never {
-  throw new Error(`daemon service config: ${message}`)
+  throw new Error(`Walnut service config: ${message}`)
 }
 
 function checkText(label: string, value: unknown): string {
@@ -186,7 +186,7 @@ export function renderDaemonSystemdUnit(
   if (scope !== 'user' && scope !== 'system') fail(`unknown systemd scope ${JSON.stringify(scope)}`)
   const checked = checkConfig(config, 'linux')
   if (scope === 'system' && !checked.user) {
-    fail('a system-scope unit needs config.user so the daemon keeps running as the original user')
+    fail('a system-scope unit needs config.user so the Walnut server keeps running as the original user')
   }
 
   const launcher = opts.launcher === undefined ? null : checkAbsolutePath('launcher', opts.launcher)

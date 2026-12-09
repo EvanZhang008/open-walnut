@@ -232,7 +232,7 @@ function daemonStateSinceBoot(dir: string, deps: DaemonDirDeps): number {
 function sharedDirProblem(deps: DaemonDirDeps): string | null {
   const state = dirState(SHARED_DAEMON_DIR, deps)
   if (state === 'ours') return null
-  if (state === 'absent') return otherAccountPinsDir(SHARED_DAEMON_DIR, deps) ? `another user's login service runs its session daemon from ${SHARED_DAEMON_DIR}` : null
+  if (state === 'absent') return otherAccountPinsDir(SHARED_DAEMON_DIR, deps) ? `another user's login service runs its Walnut server from ${SHARED_DAEMON_DIR}` : null
   return state === 'not-a-directory' ? `${SHARED_DAEMON_DIR} is not a directory` : `${SHARED_DAEMON_DIR} belongs to another user`
 }
 
@@ -259,16 +259,16 @@ export function chooseLocalDaemonDir(env: Env = process.env, deps: DaemonDirDeps
   if (!user) return shared('this account has no home dir of its own for it')
   const home = (why: string): DaemonDirLocalChoice => ({ dir: user, explicit: false, why })
 
-  if (liveDaemonIn(SHARED_DAEMON_DIR, deps)) return shared('a session daemon is running there')
-  if (liveDaemonIn(user, deps)) return home('a session daemon is running there')
+  if (liveDaemonIn(SHARED_DAEMON_DIR, deps)) return shared('a Walnut server is running there')
+  if (liveDaemonIn(user, deps)) return home('a Walnut server is running there')
 
-  if (servicePinsDir(user, env, deps)) return home('the login service runs the session daemon from there')
+  if (servicePinsDir(user, env, deps)) return home('the login service runs the Walnut server from there')
   const sharedProblem = sharedDirProblem(deps)
-  if (!sharedProblem && servicePinsDir(SHARED_DAEMON_DIR, env, deps)) return shared('the login service runs the session daemon from there')
+  if (!sharedProblem && servicePinsDir(SHARED_DAEMON_DIR, env, deps)) return shared('the login service runs the Walnut server from there')
 
   const usedShared = daemonStateSinceBoot(SHARED_DAEMON_DIR, deps)
   const usedHome = daemonStateSinceBoot(user, deps)
-  const since = 'a session daemon ran there since this machine started, and its sessions may still run'
+  const since = 'a Walnut server ran there since this machine started, and its sessions may still run'
   if (usedShared > usedHome) return shared(since)
   if (usedHome > 0) return home(since)
 

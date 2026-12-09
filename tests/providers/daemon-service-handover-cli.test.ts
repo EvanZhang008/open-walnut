@@ -179,7 +179,7 @@ describe('managed daemon update transport', () => {
     expect(await requestDaemonServiceUpdate(runtime, state, { force: true, plainMs: 0, busyMs: 5_000, note: (text) => notes.push(text) })).toBe('unprepared')
     expect(frames.filter((frame) => frame.cmd === 'service.update')).toHaveLength(1)
     expect(notes.at(-1)).toContain('restarting it instead')
-    expect(notes.at(-1)).toContain('Daemon handover response timed out')
+    expect(notes.at(-1)).toContain('Walnut server handover response timed out')
   }, 30_000)
 
   it('overdue, a disconnect after the request is a restart too; without force it stays pending', async () => {
@@ -214,7 +214,7 @@ describe('daemon service handover CLI transport', () => {
 
   it.each(['-1', '0', '1', '1.5', 'not-a-pid'])('never probes invalid PID %s', async (pid) => {
     await fs.writeFile(path.join(runtime, 'daemon.pid'), pid)
-    await expect(requestDaemonServiceHandover(runtime, state)).rejects.toThrow('Invalid daemon PID')
+    await expect(requestDaemonServiceHandover(runtime, state)).rejects.toThrow('Invalid pid in `daemon.pid`')
     expect(kill).not.toHaveBeenCalled()
   })
 
@@ -385,6 +385,7 @@ describe('every refusal a daemon gives a handover is classified', () => {
   // which it is (2026-11-02: "has active operations" ended the join's install on a busy daemon).
   const KNOWN: Record<string, boolean> = {
     'service.handover: daemon mode or instance does not match the requested operation': false,
+    'service.handover: the mode or instance of the Walnut server here does not match the requested operation': false,
     'service.handover: active ACP workers or relay requests must finish first': true,
     // 2026-11-03: a daemon swap ended a running iOS test run; the run's end is asked again for.
     'service.handover: running host_exec jobs must finish first': true,
@@ -392,6 +393,7 @@ describe('every refusal a daemon gives a handover is classified', () => {
     'Service preparation timed out; existing work is still running, retry after it finishes': false,
     'Daemon is shutting down; retry after reconnecting': false,
     'Daemon has active operations; retry after they finish': true,
+    'The Walnut server here has active operations; retry after they finish': true,
   }
   const root = path.resolve(__dirname, '../..')
   const body = (file: string, start: RegExp) => {

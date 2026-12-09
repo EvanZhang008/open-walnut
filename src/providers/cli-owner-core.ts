@@ -154,9 +154,9 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
   function refusal(sid: string, holder: CliOwnerHolder): Error {
     const who = holder.self ? 'this daemon'
       : holder.unrecorded ? 'a process no Walnut daemon recorded'
-        : holder.home ? `the Walnut at ${holder.home}` : 'another Walnut daemon'
+        : holder.home ? `the Walnut at ${holder.home}` : 'another Walnut server'
     const text = holder.kind === 'starting'
-      ? `start: another daemon is starting this session now (${who}); not started twice`
+      ? `start: this session is being started now (by ${who}); not started twice`
       : `start: this session already has a running CLI (pid ${holder.pid}, started by ${who}); not started a second time. Send to it through its owner, or retry once it has ended`
     return Object.assign(new Error(text), { code: 'SESSION_LIVE', errorKind: 'session_live', holder, sid })
   }

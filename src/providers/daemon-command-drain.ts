@@ -31,7 +31,7 @@ export function createDaemonCommandDrain() {
     pause(except?: unknown, opts: { force?: boolean } = {}) {
       check()
       // The refusal counts the requests still open (busyOpenWords), for the asker's answer.
-      if (!opts.force && [...admitted].some((work) => !pending.has(work))) throw new Error('Daemon has active operations; retry after they finish' + busyOpenWords([[[...admitted].filter((work) => !pending.has(work)).length, 'request']]))
+      if (!opts.force && [...admitted].some((work) => !pending.has(work))) throw new Error('The Walnut server here has active operations; retry after they finish' + busyOpenWords([[[...admitted].filter((work) => !pending.has(work)).length, 'request']]))
       paused = true
       return {
         drained: Promise.allSettled([...pending].filter((work) => work !== except)).then(() => {}),

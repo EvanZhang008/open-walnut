@@ -22,10 +22,10 @@ describe('daemon service CLI mutation boundary', () => {
   })
 
   it('rejects unknown operations and malformed options before any command', async () => {
-    await expect(runDaemonServiceArgs(['unknown', '--yes'])).rejects.toThrow('Expected daemon')
+    await expect(runDaemonServiceArgs(['unknown', '--yes'])).rejects.toThrow('Expected `walnut daemon`')
     await expect(runDaemonServiceArgs(['install', '--scope'])).rejects.toThrow('--scope requires')
     await expect(runDaemonServiceArgs(['install', '--executable'])).rejects.toThrow('--executable requires')
-    await expect(runDaemonServiceArgs(['install', '--administrator'])).rejects.toThrow('Unknown daemon option')
+    await expect(runDaemonServiceArgs(['install', '--administrator'])).rejects.toThrow('Unknown `walnut daemon` option')
     await expect(runDaemonServiceArgs(['install', '--sudo', '--yes'])).rejects.toThrow('--sudo requires')
     await expect(runDaemonServiceCli('install', { yes: true, scope: 'global' as never })).rejects.toThrow('Scope must')
     // Review round 1, low 2: a set with the system scope is refused before the sudo preflight runs anything.

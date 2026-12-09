@@ -351,7 +351,7 @@ describe('buildTriggerMessage', () => {
       { atMs: 1, items: [{ id: 'a' }], warnings: [slip] },
       { atMs: 2, items: [{ id: 'b' }], warnings: [slip, '1 item dropped, the first because items[3].id must be a non-empty string'] },
     ], 'look'))!;
-    expect(parsed.body).toContain('The check script broke the output contract, and the daemon repaired it (fix the script):');
+    expect(parsed.body).toContain('The check script broke the output contract, and Walnut repaired it (fix the script):');
     expect(parsed.body.split(slip)).toHaveLength(2);
     expect(parsed.body).toContain('- 1 item dropped');
     expect(parsed.body.indexOf('New items:')).toBeLessThan(parsed.body.indexOf('broke the output contract'));

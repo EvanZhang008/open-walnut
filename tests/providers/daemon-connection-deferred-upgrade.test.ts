@@ -334,7 +334,7 @@ describe('the background update of a service-managed daemon', () => {
         live(c)
         await priv(c).recheckPostponedUpgrade()
         const postponed = warn.mock.calls.filter(([m]) => m === 'DaemonConnection: daemon update postponed; checking again').pop()
-        expect(String((postponed?.[1] as { reason?: string }).reason)).toContain("the host's daemon is busy")
+        expect(String((postponed?.[1] as { reason?: string }).reason)).toContain("the host's Walnut server is busy")
         return (postponed?.[1] as { retryInMs?: number }).retryInMs
       }
       // Overdue, an older daemon too is updated with --over-busy (the CLI restarts it through its
@@ -475,7 +475,7 @@ describe('the background update of a service-managed daemon', () => {
       const delays: number[] = []
       for (let i = 0; i < 8; i++) {
         const said = await ask(c)
-        expect(said.reason).toContain("the host's daemon is busy")
+        expect(said.reason).toContain("the host's Walnut server is busy")
         delays.push(said.retryInMs)
         vi.setSystemTime(Date.now() + said.retryInMs)
       }

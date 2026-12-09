@@ -273,7 +273,7 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
    */
   function open(from: L, sid: string, msg: Record<string, unknown>): void {
     const refuse = (error: string) => deps.send(from, 'stream-close', { sid, error })
-    if (!deps.spawn) return refuse('this daemon has no pty (it runs on Node), so it opens no terminal; a daemon on bun does')
+    if (!deps.spawn) return refuse('this host\'s Walnut server has no pty (it runs on Node), so it opens no terminal; one on bun does')
     const command = msg.command
     if (typeof command !== 'string' || !command.trim() || command.length > MAX_COMMAND_CHARS || command.includes('\0')) {
       return refuse('a terminal stream needs a command of at most 64 KB')

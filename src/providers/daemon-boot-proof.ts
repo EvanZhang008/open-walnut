@@ -136,7 +136,7 @@ export const STALE_PROOF_MS = 15 * 60_000
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** A serve proof's verdict when the file ran as the session daemon instead (its ready mark has no `serves=walnut-serve`). */
-export const SERVED_AS_DAEMON = 'it wrote the launcher\'s ready mark as the session daemon, not as the Walnut service'
+export const SERVED_AS_DAEMON = 'it wrote the launcher\'s ready mark as the process manager alone, not as the Walnut server'
 
 /**
  * The proof of a version about to be staged, as the mode file says it will run: `asked`, its

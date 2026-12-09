@@ -149,7 +149,7 @@ describe.skipIf(!BUN)('a check with one bad item on the real standalone daemon',
     expect((fire.items as Array<{ id: string }>).map((i) => i.id)).toEqual(['run-41', shortItemId(LONG_ID)])
     expect((fire.items as Array<Record<string, unknown>>)[1]).toMatchObject({ fullId: LONG_ID, title: 'approve' })
     expect(fire.warnings).toEqual([
-      `items[1].id was ${LONG_ID.length} chars (over ${CHECK_ITEM_ID_MAX}); the daemon shortened it to a stable id and kept the original in "fullId"`,
+      `items[1].id was ${LONG_ID.length} chars (over ${CHECK_ITEM_ID_MAX}); Walnut shortened it to a stable id and kept the original in "fullId"`,
       '1 item dropped, the first because items[2].id must be a non-empty string',
     ])
     await server.cmd({ cmd: 'triggers.ack', triggerId: TRIGGER, seq: fire.seq })

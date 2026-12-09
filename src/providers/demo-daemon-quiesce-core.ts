@@ -102,19 +102,19 @@ export function createDemoDaemonQuiesce(deps: DemoQuiesceDeps) {
   async function quiesce(origin: unknown, params: Record<string, unknown>): Promise<DemoQuiesceReply> {
     if (origin) return refused('demo.quiesce: only the Demo server\'s own socket may send it')
     var data = demoData()
-    if (data === null) return refused('demo.quiesce: this daemon is not a Demo\'s own isolated daemon')
+    if (data === null) return refused('demo.quiesce: this Walnut server is not a Demo\'s own isolated one')
     if (typeof params.home !== 'string' || params.home !== data) return refused('demo.quiesce: home is not this Demo generation\'s data dir')
     // Closed before the first await, never reopened; the daemon's own timers stop in the same tick.
     fenced = true
     var stopError = stopInternal(data)
-    if (stopError !== null) return notQuiet('Demo daemon could not stop its own background work (' + stopError + '); keep the Demo data and retry')
+    if (stopError !== null) return notQuiet('The Demo\'s Walnut server could not stop its own background work (' + stopError + '); keep the Demo data and retry')
     var deadline = now() + DEADLINE_MS
     if (!await within(deps.settle(), deadline)) {
-      return notQuiet('Demo daemon is still finishing work it accepted before the stop; keep the Demo data and retry')
+      return notQuiet('The Demo\'s Walnut server is still finishing work it accepted before the stop; keep the Demo data and retry')
     }
     // Work the drain accepted before the fence may have armed more.
     stopError = stopInternal(data)
-    if (stopError !== null) return notQuiet('Demo daemon could not stop its own background work (' + stopError + '); keep the Demo data and retry')
+    if (stopError !== null) return notQuiet('The Demo\'s Walnut server could not stop its own background work (' + stopError + '); keep the Demo data and retry')
     deps.endWarmPool()
     for (;;) {
       var shots = deps.oneShot()

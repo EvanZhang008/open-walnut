@@ -78,7 +78,7 @@ export async function resolveDaemonServiceScope(action: string, explicit: Daemon
     const probed = await deps.run('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])
     const boot = probed.code === 0 ? parseCronBootProbe(probed.stdout) : { ok: false as const, reason: 'could not tell whether a cron daemon starts at boot' }
     if (boot.ok) {
-      notes.push(`${systemd}, so the daemon starts at boot from this account's crontab instead (${boot.via})`)
+      notes.push(`${systemd}, so the Walnut server starts at boot from this account's crontab instead (${boot.via})`)
       return { scope: 'cron', notes }
     }
     cron = boot.reason
@@ -86,7 +86,7 @@ export async function resolveDaemonServiceScope(action: string, explicit: Daemon
   return {
     failure: {
       code: 'noBootStart',
-      message: `this account cannot start the daemon at boot without root: ${systemd}, and ${cron}. `
+      message: `this account cannot start the Walnut server at boot without root: ${systemd}, and ${cron}. `
         + `An administrator can run "loginctl enable-linger ${deps.user}" once (or enable a cron daemon), then Walnut sets the rest up by itself`,
     },
   }

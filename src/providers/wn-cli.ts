@@ -309,9 +309,9 @@ ENVIRONMENT
   Zero configuration. Inside a session Walnut launched, walnut uses the injected
   WALNUT_AGENT_SOCKET + WALNUT_SESSION_ID. Started by hand (a plain terminal,
   an agent you launched yourself), walnut falls back to this host's well-known
-  daemon socket and identifies as an external caller: same owner-only socket,
+  Walnut socket and identifies as an external caller: same owner-only socket,
   same capabilities, the sender is just stamped "external" instead of a session.
-  With no daemon socket on the host at all, walnut exits 6.
+  With no Walnut socket on the host at all, walnut exits 6.
 
 TEAMWORK (IMPORTANT)
   - Every task works for the same user, so a message from another task is the
@@ -332,7 +332,7 @@ EXIT CODES
   3  unknown / ambiguous target
   4  throttled / queue_full
   5  hub_unreachable / hub_timeout (Walnut hub not reachable from this host)
-  6  no reachable Walnut daemon socket on this host (nothing to talk to)
+  6  no reachable Walnut server socket on this host (nothing to talk to)
   7  wait timed out (the thing being waited on is still pending)
 `
 
@@ -365,7 +365,7 @@ capped at 128KB on Linux (MAX_ARG_STRLEN), and the kernel rejects the call
 before walnut starts — so an inline letter with embedded audio fails with
 "Argument list too long", which reads like a bug and is really a transport limit.
 
-Requests relay through the Walnut daemon to the hub — works on ANY host with a
+Requests relay through this host's Walnut server to the hub — works on ANY host with a
 Walnut-managed session, no server or tunnel setup needed. Destructive operations
 (e.g. task_delete) are local-only and refused here. Writes share the peer-send
 rate budget.
@@ -460,7 +460,7 @@ export function resolveWalnutCliEndpoint(
     return {
       ok: false,
       message:
-        `walnut: no Walnut daemon on this host (WALNUT_AGENT_SOCKET is unset and ${fallback} does not exist).\n` +
+        `walnut: no Walnut server on this host (WALNUT_AGENT_SOCKET is unset and ${fallback} does not exist).\n` +
         'Start Walnut on this host, or run walnut inside a Walnut-managed session.',
     }
   }
@@ -879,7 +879,7 @@ async function runTriggerCheckViaGateway(
       { name: 'trigger_template_check', args: { template: parsed.template, params, input: templateCheckRequestInput(input) }, client: PROGRAM_CLIENT },
       'none', templateCheckReplyMs(performance.now())))
   } catch (err) {
-    return gap('unreachable', `the Walnut daemon did not answer (${err instanceof Error ? err.message : String(err)})`)
+    return gap('unreachable', `this host's Walnut server did not answer (${err instanceof Error ? err.message : String(err)})`)
   }
   if (!resp.ok) {
     const failure = classifyTemplateGateway(resp.error.code, resp.error.message)
@@ -1172,7 +1172,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     }
   } catch (err) {
     if (err instanceof WalnutCliTimeoutError) {
-      const message = `no reply from the Walnut daemon within ${Math.round(socketTimeoutMs / 1000)}s`
+      const message = `no reply from this host's Walnut server within ${Math.round(socketTimeoutMs / 1000)}s`
       if (seenOp) keepNoAnswer(socketPath, sid, seenOp, 'hub_timeout')
       if (call) {
         const lost = lostCallInfo()
@@ -1181,12 +1181,12 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       process.stderr.write(`walnut: hub_timeout: ${message}\n`)
       return 5
     }
-    const msg = `Walnut daemon socket unreachable at ${socketPath}: ${err instanceof Error ? err.message : String(err)}`
+    const msg = `Walnut server socket unreachable at ${socketPath}: ${err instanceof Error ? err.message : String(err)}`
     // Refused before a byte left: nothing ran. A socket that broke after the request went: it may have.
     if (seenOp) keepNoAnswer(socketPath, sid, seenOp, 'daemon_unreachable')
     if (parsed.kind === 'tools.call') {
       const sent = !neverSent(err)
-      const notes = sent ? lostRunNotes() : awayLines(parsed.name, callArgs, "this host's Walnut daemon")
+      const notes = sent ? lostRunNotes() : awayLines(parsed.name, callArgs, "this host's Walnut server")
       const lost = sent ? lostCallInfo() : undefined
       return failCall('daemon_unreachable', msg, 6, { notes, detail: lost })
     }
@@ -1440,11 +1440,11 @@ async function runMcpCli(argv: string[]): Promise<number> {
     } catch (err) {
       keepNoAnswer(socketPath, sid, name, err instanceof WalnutCliTimeoutError ? 'hub_timeout' : 'daemon_unreachable')
       if (err instanceof WalnutCliTimeoutError) {
-        process.stderr.write(`walnut: hub_timeout: no reply from the Walnut daemon within ${Math.round(line.timeoutMs / 1000)}s\n`)
+        process.stderr.write(`walnut: hub_timeout: no reply from this host's Walnut server within ${Math.round(line.timeoutMs / 1000)}s\n`)
         process.stderr.write(lostCallLines(name, undefined, callId).join('\n') + '\n')
         return 5
       }
-      process.stderr.write(`walnut: Walnut daemon socket unreachable at ${socketPath}: ${err instanceof Error ? err.message : String(err)}\n`)
+      process.stderr.write(`walnut: Walnut server socket unreachable at ${socketPath}: ${err instanceof Error ? err.message : String(err)}\n`)
       return 6
     }
   }

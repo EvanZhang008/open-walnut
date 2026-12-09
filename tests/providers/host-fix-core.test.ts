@@ -1043,7 +1043,7 @@ describe('cancel(): a stopping daemon stops the fix in flight at once', () => {
       expect(kills).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']])
       const r = await done
       expect(r).toMatchObject({ ok: false, error: 'cancelled', manualCommand: INSTALL })
-      expect(r.log).toContain('the session daemon is shutting down')
+      expect(r.log).toContain('this host\'s Walnut server is shutting down')
       // Nothing started after the cancel: no checksum, no copy, no `claude install`.
       expect(h.calls.filter((c) => c.file !== CURL && c.file !== '/usr/bin/uname' && c.file !== '/usr/bin/ldd')).toEqual([])
       expect(h.files.get(partOf(V))!.length).toBe(1000)

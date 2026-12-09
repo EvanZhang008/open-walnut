@@ -20,7 +20,7 @@ export async function persistCronHooks(stateDir: string, config: unknown): Promi
   await fs.mkdir(stateDir, { recursive: true, mode: 0o700 })
   const stat = await fs.lstat(stateDir)
   if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077)
-    || (process.getuid && stat.uid !== process.getuid())) throw new Error('Daemon hook directory is not private')
+    || (process.getuid && stat.uid !== process.getuid())) throw new Error('Walnut hook directory is not private')
   const target = path.join(stateDir, 'hooks.json')
   const temporary = `${target}.${randomUUID()}.tmp`
   const file = await fs.open(temporary, 'wx', 0o600)

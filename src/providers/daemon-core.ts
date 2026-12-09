@@ -820,7 +820,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       ) {
         return data.sessions as Record<string, RegistryEntry>
       }
-      if (deps.bootId) throw new Error('Invalid managed daemon registry')
+      if (deps.bootId) throw new Error('Invalid managed session registry')
     } catch (error) {
       if (deps.bootId && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
@@ -1961,7 +1961,7 @@ export function shouldAutoRespond(mode: SessionMode, toolName: string | undefine
 export function buildControlResponse(requestId: string, request: Record<string, unknown>, allow: boolean, message?: string): string {
   const result = allow
     ? { behavior: 'allow' as const, updatedInput: request.input ?? {} }
-    : { behavior: 'deny' as const, message: message ?? 'Permission denied by daemon policy' }
+    : { behavior: 'deny' as const, message: message ?? 'Permission denied by Walnut policy' }
   return JSON.stringify({
     type: 'control_response',
     response: {

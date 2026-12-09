@@ -90,7 +90,7 @@ export function awayLines(name: string, args: Record<string, unknown>, missed = 
 
 function runAwayLines(name: string, args: Record<string, unknown>, missed: string): string[] {
   const host = String(args.host ?? 'that host')
-  const short = missed.replace(' Walnut ', ' ')
+  const short = missed === 'the Walnut server' ? 'the server' : missed
   if (Object.hasOwn(RUN_OPS, name) && RUN_OPS[name].copy) return [`walnut: ${name} did not reach ${missed}, so nothing was copied; call it again once ${short} answers.`]
   if (Object.hasOwn(RUN_OPS, name)) return [`walnut: ${name} did not reach ${missed}, so nothing ran on ${host}; call it again once ${short} answers.`]
   if (!JOB_OPS.has(name)) return []

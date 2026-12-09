@@ -98,7 +98,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   const refused = (name: string, e: Refusal): FollowerAnswer => no(name + ': ' + e.message, {
     errorKind: e.code, ...(e.detail !== undefined ? { detail: e.detail } : {}), ...(e.retryAfterMs !== undefined ? { retryAfterMs: e.retryAfterMs } : {}),
   })
-  const notOwner = (name: string): FollowerAnswer => no(name + ': this daemon no longer owns its directory', { errorKind: 'journal_unwritable', detail: { why: 'not_owner' } })
+  const notOwner = (name: string): FollowerAnswer => no(name + ': this Walnut server no longer owns its directory', { errorKind: 'journal_unwritable', detail: { why: 'not_owner' } })
   const leaderAnswers = (name: string, what = 'write through it'): FollowerAnswer => no(name + ': your Mac answers again; ' + what, { errorKind: 'leader_answers' })
   const errorText = (err: unknown) => (err as Error | null | undefined)?.message
 

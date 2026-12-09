@@ -68,7 +68,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
 async function stillRuns(set: ServiceSet, runtimeDirs: string[], d: Checks): Promise<string | null> {
   for (const dir of runtimeDirs) {
     const pid = Number((await fs.readFile(path.join(dir, 'daemon.pid'), 'utf8').catch(() => '')).trim())
-    if (Number.isSafeInteger(pid) && pid > 1 && d.isAlive(pid)) return `its daemon still runs (pid ${pid})`
+    if (Number.isSafeInteger(pid) && pid > 1 && d.isAlive(pid)) return `its Walnut server still runs (pid ${pid})`
   }
   let registry
   try { registry = await readJson(path.join(set.installRoot, 'sessions.json')) } catch (e) {

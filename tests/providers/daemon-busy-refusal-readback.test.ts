@@ -42,7 +42,7 @@ describe('a busy refusal read back from the runner record', () => {
 
   it('finds the refusals in the source (the enumeration itself still works)', () => {
     expect(refusals.length).toBeGreaterThanOrEqual(3)
-    expect(refusals).toContain('Daemon has active operations; retry after they finish')
+    expect(refusals).toContain('The Walnut server here has active operations; retry after they finish')
   })
 
   it.each(refusals)('"%s" is a hold: nothing done, no failure, no build hold', (text) => {

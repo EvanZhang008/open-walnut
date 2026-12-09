@@ -92,14 +92,14 @@ describe('an SSH host\'s daemon asked for with over_busy', () => {
     const answer = await c.requestDaemonUpdate()
     expect(over).toEqual([false])
     expect(answer).toMatchObject({ phase: 'postponed', expected: EXPECTED })
-    expect(answer!.message).toBe(`waiting: the host's daemon is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`)
+    expect(answer!.message).toBe(`waiting: the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`)
   })
 
   it('with the option the asked build goes over the work, on its next automatic try too, and its busy answer offers nothing more', async () => {
     const { c, over, refuse } = make()
     refuse(1)
     const answer = await c.requestDaemonUpdate(undefined, { overBusy: true })
-    expect(answer!.message).toBe('waiting: the host\'s daemon is busy (open there: 2 ACP workers, 14 relay requests)')
+    expect(answer!.message).toBe('waiting: the host\'s Walnut server is busy (open there: 2 ACP workers, 14 relay requests)')
     await nextAutomaticTry(c)
     expect(over).toEqual([true, true])
   })
@@ -147,7 +147,7 @@ describe('an SSH host\'s daemon asked for with over_busy', () => {
     // The route's wait, short: the answer comes while the try still runs.
     const requested = state(c)._requested as { request(waitMs: number): Promise<{ phase: string; message: string }> }
     expect(await requested.request(10)).toMatchObject({
-      phase: 'checking', message: `checking the host's Walnut server; the last try: the host's daemon is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`,
+      phase: 'checking', message: `checking the host's Walnut server; the last try: the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`,
     })
     release()
   })
@@ -185,7 +185,7 @@ describe('an over_busy ask ends', () => {
     // Its busy answer offers over_busy again, and someone asking with it starts the bound over.
     const answer = await c.requestDaemonUpdate(undefined, { overBusy: true })
     expect(over.at(-1)).toBe(true)
-    expect(answer!.message).toBe('waiting: the host\'s daemon is busy (open there: 2 ACP workers, 14 relay requests)')
+    expect(answer!.message).toBe('waiting: the host\'s Walnut server is busy (open there: 2 ACP workers, 14 relay requests)')
   })
 
   it('when the asker\'s grant is revoked: the automatic retry after it neither forces nor goes past the gap', async () => {
@@ -249,19 +249,19 @@ describe('the busy refusal\'s words', () => {
     drain.admit(() => new Promise<void>((r) => { end = r }))
     let said = ''
     try { drain.pause() } catch (err) { said = (err as Error).message }
-    expect(said).toBe('Daemon has active operations; retry after they finish (open: 1 request)')
+    expect(said).toBe('The Walnut server here has active operations; retry after they finish (open: 1 request)')
     expect(DAEMON_BUSY_WORDS.test(said)).toBe(true)
     end()
   })
 
   it('names the daemon\'s counts, or an older daemon\'s refusal as it said it, and offers over_busy only when not already going over', () => {
-    expect(daemonBusyWhy(new Error(BUSY), { host: 'devbox', forced: false })).toBe(`the host's daemon is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`)
-    expect(daemonBusyWhy(new Error(BUSY), { host: 'devbox', forced: true })).toBe('the host\'s daemon is busy (open there: 2 ACP workers, 14 relay requests)')
+    expect(daemonBusyWhy(new Error(BUSY), { host: 'devbox', forced: false })).toBe(`the host's Walnut server is busy (open there: 2 ACP workers, 14 relay requests)${HINT}`)
+    expect(daemonBusyWhy(new Error(BUSY), { host: 'devbox', forced: true })).toBe('the host\'s Walnut server is busy (open there: 2 ACP workers, 14 relay requests)')
     const older = 'Managed daemon update failed: Daemon has active operations; retry after they finish'
-    expect(daemonBusyWhy(new Error(older), { host: 'devbox', forced: true })).toBe(`the host's daemon is busy (${older})`)
+    expect(daemonBusyWhy(new Error(older), { host: 'devbox', forced: true })).toBe(`the host's Walnut server is busy (${older})`)
     // Two refusals in one answer (the CLI's plain asks): each count once.
     const both = `${BUSY}\nthen: Daemon has active operations; retry after they finish (open: 3 requests)`
-    expect(daemonBusyWhy(both, { host: 'devbox', forced: true })).toBe('the host\'s daemon is busy (open there: 2 ACP workers, 14 relay requests; 3 requests)')
+    expect(daemonBusyWhy(both, { host: 'devbox', forced: true })).toBe('the host\'s Walnut server is busy (open there: 2 ACP workers, 14 relay requests; 3 requests)')
   })
 })
 

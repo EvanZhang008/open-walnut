@@ -617,7 +617,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
     const dir = runDir(e.home, e.spec)
     const sock = e.spec.serves ? serveSocketFor(e) : undefined
     if (sock === null) {
-      refuse(e, deps.door ? 'no path for its routes socket fits the 100 bytes a unix socket path takes on this machine' : 'this daemon cannot serve a job\'s routes')
+      refuse(e, deps.door ? 'no path for its routes socket fits the 100 bytes a unix socket path takes on this machine' : 'this host\'s Walnut server cannot serve a job\'s routes')
       return
     }
     let fd: number
@@ -1061,7 +1061,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
   }
 
   async function forwardHttp(home: string, raw: unknown): Promise<Record<string, unknown>> {
-    if (!deps.door) throw refusal('unsupported', 'this daemon cannot forward to a job')
+    if (!deps.door) throw refusal('unsupported', 'this host\'s Walnut server cannot forward to a job')
     const plugin = (raw as { plugin?: unknown } | null)?.plugin
     if (typeof plugin !== 'string' || !ID.test(plugin)) throw refusal('bad_request', 'jobs.http: plugin is not a plugin id')
     let e: Entry | undefined

@@ -335,7 +335,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       // As the first hand checks (the twins' handleGatewayLine, routeJob's `again`): a daemon that
       // stops answers it so, and a caller that left is not handed again, nor routed on.
       if (deps.stopping?.() === true) {
-        e.respond({ ok: false, error: { code: 'hub_unreachable', message: 'daemon is shutting down; retry after reconnecting', detail: { stopping: true } } })
+        e.respond({ ok: false, error: { code: 'hub_unreachable', message: 'this host\'s Walnut server is shutting down; retry after reconnecting', detail: { stopping: true } } })
         return
       }
       if (e.call.left?.() === true) {

@@ -379,13 +379,13 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
     if (typeof sid !== 'string' || !OPENER_SID.test(sid)) return
     const refuse = (error: string) => deps.send(from, 'stream-close', { sid, error })
     if (sidInUse(from, sid)) return refuse('that stream id is already in use')
-    if (!deps.connect) return refuse('this daemon opens no port streams')
+    if (!deps.connect) return refuse('this host\'s Walnut server opens no port streams')
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
       return refuse(`not a TCP port: ${String(port).slice(0, 24)}`)
     }
     const hosts = loopbackHosts(host)
     if (!hosts) return refuse('a port stream reaches only this host\'s own loopback (127.0.0.1, localhost or ::1)')
-    if (daemonSocketPort(port)) return refuse(`port ${port} is a Walnut session daemon's own socket on this host, which a port stream never reaches`)
+    if (daemonSocketPort(port)) return refuse(`port ${port} is a Walnut server's own socket on this host, which a port stream never reaches`)
     if ((portsByLink.get(from)?.size ?? 0) >= MAX_PORTS_PER_LINK) return refuse('too many port streams on this link')
     const end = newPortEnd(from, sid, port, null, null)
     let m = portsByLink.get(from)
@@ -407,7 +407,7 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
   function openPty(from: L, sid: unknown, msg: Record<string, unknown>): void {
     if (typeof sid !== 'string' || !OPENER_SID.test(sid)) return
     if (sidInUse(from, sid)) { deps.send(from, 'stream-close', { sid, error: 'that stream id is already in use' }); return }
-    if (!deps.ptys) { deps.send(from, 'stream-close', { sid, error: 'this daemon opens no terminal streams' }); return }
+    if (!deps.ptys) { deps.send(from, 'stream-close', { sid, error: 'this host\'s Walnut server opens no terminal streams' }); return }
     deps.ptys.open(from, sid, msg)
   }
 

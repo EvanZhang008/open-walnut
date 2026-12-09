@@ -146,7 +146,7 @@ export function followerSpecsFor(stateDir: string, home: string, f: FsLike = fs)
 export function noFollowerSpecWhy(stateDir: string, home: string, walnutId: string | undefined, f: FsLike = fs): string {
   const elsewhere = walnutId ? followerSpecsOfWalnut(stateDir, walnutId, f).map((s) => s.saved.spec?.home).filter((h): h is string => typeof h === 'string' && h !== home) : []
   if (!elsewhere.length) return `no follower spec for ${home}`
-  return `no follower spec for ${home}; this Walnut's follower spec here names ${elsewhere.join(', ')}: this machine's daemon is too old to keep it under the new leader's home (host-server-other-home-v1), update Walnut on this machine`
+  return `no follower spec for ${home}; this Walnut's follower spec here names ${elsewhere.join(', ')}: this machine's Walnut server is too old to keep it under the new leader's home (host-server-other-home-v1), update Walnut on this machine`
 }
 
 /** The follower specs of Walnut `walnutId`, whatever home they follow (none when the dir does not read). */

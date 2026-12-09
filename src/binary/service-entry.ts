@@ -120,7 +120,7 @@ export function decideServiceEntry(env: NodeJS.ProcessEnv, execPath: string, f: 
   if (saved.fallback) return { kind: 'daemon', why: 'the follower runs its fallback program (it crash-looped)' }
   if (str('WALNUT_ROLE') !== 'replica') return { kind: 'daemon', why: 'the follower spec is not the replica program' }
   if (!absolute(str('OPEN_WALNUT_HOME')) || !absolute(str('WALNUT_DAEMON_DIR'))) return { kind: 'daemon', why: 'the follower spec names no data dir and run dir of its own' }
-  if (same(str('WALNUT_DAEMON_DIR'), runtimeDir, f)) return { kind: 'daemon', why: 'the follower run dir is the daemon dir' }
+  if (same(str('WALNUT_DAEMON_DIR'), runtimeDir, f)) return { kind: 'daemon', why: 'the follower run dir is the service\'s own run dir' }
   if (!absolute(spec.cwd)) return { kind: 'daemon', why: 'the follower spec has no cwd' }
   for (const [k, v] of Object.entries(specEnv)) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) || typeof v !== 'string') return { kind: 'daemon', why: `the follower spec's env ${k} is not a string` }
@@ -216,10 +216,10 @@ async function enterService(d: ServeDecision | LeadDecision, runtimeRoot: string
   // (daemon-older-release-door.ts), makes the runtime refuse just the same.
   const owner = uid >= 0 ? await readDaemonInstanceHolder({ runtimeDir: d.runtimeDir, uid }) : null
   if (owner && owner.pid !== process.pid && !standInIs(d.runtimeDir, owner.pid)) {
-    // The words in-process-daemon.ts says for a second service, so both refusals read alike.
-    const who = owner.service ? `Another Walnut service (pid ${owner.pid}) runs the session daemon of ${d.runtimeDir}: one service per machine and data dir`
-      : owner.daemonDir ? `this account's session daemon (pid ${owner.pid}) runs from ${owner.daemonDir} and keeps ${d.runtimeDir} for older releases`
-        : `daemon ${owner.pid} still holds ${d.runtimeDir}`
+    // A second service is refused here as in-process-daemon.ts refuses one in its own process.
+    const who = owner.service ? `Another Walnut service (pid ${owner.pid}) already serves ${d.runtimeDir}: one service per machine and data dir`
+      : owner.daemonDir ? `this account's Walnut server (pid ${owner.pid}) runs from ${owner.daemonDir} and keeps ${d.runtimeDir} for older releases`
+        : `the Walnut server with pid ${owner.pid} still holds ${d.runtimeDir}`
     process.stderr.write(`walnut --service: ${who}${d.kind === 'serve' ? '; its follower is left running' : ''}\n`)
     process.exitCode = 1
     return false

@@ -54,6 +54,10 @@ describe('a drain refusal means the command ran not at all', () => {
     expect(isDaemonDrainRefusal({ ok: false, error: `internal daemon error handling fs.read: ${said}` })).toBe(true)
     const sayers = sources('src').filter((rel) => read(rel).includes('Daemon is shutting down; retry after reconnecting'))
     expect(sayers.sort()).toEqual(['src/providers/daemon-command-drain.ts', 'src/providers/daemon-drain-resend.ts'])
+    // The words a later version may say: the reader accepts them already, and no host says them yet
+    // (an older leader-side build would not read them as a drain).
+    const later = sources('src').filter((rel) => read(rel).includes('The Walnut server here is shutting down; retry after reconnecting'))
+    expect(later).toEqual(['src/providers/daemon-drain-resend.ts'])
   })
 
   it('work reaches the drain before any await, so a refusal comes before any of it ran', () => {

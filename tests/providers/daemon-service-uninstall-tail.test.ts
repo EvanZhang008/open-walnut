@@ -71,7 +71,7 @@ describe('afterServiceUninstall', () => {
       const unitConfig = `[Service]\nEnvironment=WALNUT_DAEMON_DIR=${pinned}\nEnvironment=WALNUT_DAEMON_STATE_DIR=${set.installRoot}\n`
       const alive = { ...none, isAlive: (pid: number) => pid === 9001, startTimeOf: () => '1' }
       expect(await afterServiceUninstall({ home, uid: 1000, platform: 'linux', set, unitConfig, say, removeDeps: alive }))
-        .toMatchObject({ removed: false, why: 'its daemon still runs (pid 9001)' })
+        .toMatchObject({ removed: false, why: 'its Walnut server still runs (pid 9001)' })
       expect(said.join('')).toMatch(/kept the service set's dir/)
       expect(await afterServiceUninstall({ home, uid: 1000, platform: 'linux', set, unitConfig, say, removeDeps: none })).toMatchObject({ removed: true })
       expect(fs.existsSync(serviceSetBase(home, id))).toBe(false)

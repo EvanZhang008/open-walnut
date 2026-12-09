@@ -29,7 +29,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-hando
 afterAll(() => { if (root.includes('walnut-handover-busy-twins-')) fs.rmSync(root, { recursive: true, force: true }) })
 const BUN: string | undefined = testBun()
 /** What a resumable run's log ends with when the daemon stops (RESUMABLE_RUN_ENDED). */
-const RESUMABLE_NOTE = '[walnut] the daemon on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'
+const RESUMABLE_NOTE = '[walnut] the Walnut server on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
 
 let proc: ChildProcess | null = null

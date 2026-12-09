@@ -287,7 +287,7 @@ export function createDaemonCloudBridgeDial<W extends { data: WsData }>(deps: Da
         clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
         onOverflow: (queuedBytes) => {
           logMsg('error', 'bridge: uplink queue overflow, closing the socket', { connId, queuedBytes })
-          link.lastError = 'uplink queue overflow (daemon closed)'
+          link.lastError = 'uplink queue overflow (this host closed it)'
           abandonBridgeSocket(client)
         },
       })
@@ -330,7 +330,7 @@ export function createDaemonCloudBridgeDial<W extends { data: WsData }>(deps: Da
             // tells a counted watchdog from the old wall-clock one by it.
             limitMs: BRIDGE_CHECKS_PER_PING * BRIDGE_SILENT_PINGS * Math.round(BRIDGE_PING_INTERVAL_MS / BRIDGE_CHECKS_PER_PING),
           })
-          link.lastError = 'inbound silence (daemon closed)'
+          link.lastError = 'inbound silence (this host closed it)'
           onClose({ code: null, reason: 'inbound silence', wasClean: false })
           abandonBridgeSocket(client)
           return

@@ -123,10 +123,10 @@ describe('createInProcessClient: commands and replies', () => {
   it('answers a command whose handler throws with an error reply, and warns', async () => {
     const { client, calls, frames } = setup(() => { throw new Error('kaput') })
     const reply = await client.request('bad')
-    expect(reply).toEqual({ id: -1, ok: false, error: 'daemon command failed: kaput' })
+    expect(reply).toEqual({ id: -1, ok: false, error: 'command failed in the Walnut server: kaput' })
     client.send({ id: 3, cmd: 'bad2' })
     await settle()
-    expect(frames).toEqual([{ id: 3, ok: false, error: 'daemon command failed: kaput' }])
+    expect(frames).toEqual([{ id: 3, ok: false, error: 'command failed in the Walnut server: kaput' }])
     expect(calls.warn.map((w) => [w.msg, w.data.cmd])).toEqual([
       ['in-process client: command handler threw', 'bad'],
       ['in-process client: command handler threw', 'bad2'],
@@ -225,7 +225,7 @@ describe('createInProcessClient: closing', () => {
   it('send after close throws; request after close resolves client closed without a command', async () => {
     const { client, calls } = setup(echo)
     client.close()
-    expect(() => client.send({ id: 1, cmd: 'x' })).toThrow('in-process daemon client is closed')
+    expect(() => client.send({ id: 1, cmd: 'x' })).toThrow('in-process client of the Walnut server is closed')
     expect(await client.request('y')).toEqual({ ok: false, error: 'client closed' })
     expect(calls.commands).toEqual([])
   })
@@ -316,9 +316,9 @@ describe('createInProcessClient: direct calls', () => {
 
   it('a direct call that throws or rejects is one error reply, warned', async () => {
     const thrown = direct(() => { throw new Error('boom') })
-    expect(await thrown.client.call({ id: 3, cmd: 'fs.read' })).toEqual({ id: 3, ok: false, error: 'daemon command failed: boom' })
+    expect(await thrown.client.call({ id: 3, cmd: 'fs.read' })).toEqual({ id: 3, ok: false, error: 'command failed in the Walnut server: boom' })
     const rejected = direct(() => Promise.reject(new Error('late boom')))
-    expect(await rejected.client.call({ id: 4, cmd: 'fs.read' })).toEqual({ id: 4, ok: false, error: 'daemon command failed: late boom' })
+    expect(await rejected.client.call({ id: 4, cmd: 'fs.read' })).toEqual({ id: 4, ok: false, error: 'command failed in the Walnut server: late boom' })
     expect([...thrown.calls.warn, ...rejected.calls.warn]).toEqual(['in-process client: command handler threw', 'in-process client: command handler threw'])
   })
 
@@ -331,6 +331,6 @@ describe('createInProcessClient: direct calls', () => {
     for (const release of releases) release({})
     expect(await called).toBeNull()
     expect(await asked).toEqual({ ok: false, error: 'client closed' })
-    expect(() => client.call({ id: 10, cmd: 'fs.read' })).toThrow('in-process daemon client is closed')
+    expect(() => client.call({ id: 10, cmd: 'fs.read' })).toThrow('in-process client of the Walnut server is closed')
   })
 })

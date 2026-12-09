@@ -126,7 +126,7 @@ const BINARY_ENV_KEYS = new Set(['CODEX_PATH', 'PI_ACP_PI_COMMAND'])
 /** Why a spec from the primary is not one this daemon runs, or null. */
 function specProblem(spec: AcpHostAdapterSpec): string | null {
   if (!spec || typeof spec.binary !== 'string' || !BARE_NAME.test(spec.binary)) return 'the engine CLI is not a bare command name'
-  if (spec.source === 'bundled' && (!spec.bundle || !Object.hasOwn(ACP_HOST_FILES, spec.bundle))) return 'its adapter is not one the daemon ships'
+  if (spec.source === 'bundled' && (!spec.bundle || !Object.hasOwn(ACP_HOST_FILES, spec.bundle))) return 'its adapter is not one Walnut ships'
   if (spec.binaryEnv && !BINARY_ENV_KEYS.has(spec.binaryEnv)) return `${spec.binaryEnv} is not an adapter binary variable`
   if (spec.source !== 'bundled' && spec.source !== 'cli') return 'its adapter kind is unknown'
   return null
@@ -140,7 +140,7 @@ export function resolveHostAcpArtifacts(spec: AcpHostAdapterSpec, deps: AcpHostR
   const exec = deps.execPath ?? process.execPath
   const fileIn = (hostName: string): string => path.join(dir ?? '', deps.artifactNames?.[hostName] ?? hostName)
   if (!dir || !fs.existsSync(fileIn(ACP_HOST_WORKER))) {
-    return { ok: false, error: `${name} cannot run on this host: its daemon has no ACP worker (it updates on the next connect)`, errorKind: 'acp_unsupported' }
+    return { ok: false, error: `${name} cannot run on this host: its Walnut server has no ACP worker (it updates on the next connect)`, errorKind: 'acp_unsupported' }
   }
   const workerCmd = [exec, fileIn(ACP_HOST_WORKER)]
   const found = findHostBinary(spec, deps)
@@ -148,7 +148,7 @@ export function resolveHostAcpArtifacts(spec: AcpHostAdapterSpec, deps: AcpHostR
   if (spec.source === 'bundled') {
     const bundle = spec.bundle ? fileIn(spec.bundle) : ''
     if (!bundle || !fs.existsSync(bundle)) {
-      return { ok: false, error: `${name} cannot run on this host: its adapter was not deployed with the daemon`, errorKind: 'acp_unsupported' }
+      return { ok: false, error: `${name} cannot run on this host: its adapter was not deployed with Walnut`, errorKind: 'acp_unsupported' }
     }
     return { ok: true, workerCmd, adapterCmd: [exec, bundle], env: spec.binaryEnv ? { [spec.binaryEnv]: found.path } : {} }
   }

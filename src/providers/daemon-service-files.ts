@@ -161,7 +161,7 @@ function createFiles(
   }
 
   const change = <T>(what: string, run: () => Promise<T>): Promise<T> =>
-    locked ? run() : Promise.reject(new Error(`${what} needs the daemon service install lock`))
+    locked ? run() : Promise.reject(new Error(`${what} needs the Walnut service install lock`))
 
   return {
     async inspectConfig(target) {
@@ -204,11 +204,11 @@ function createFiles(
 }
 
 async function checkRoot(options: DaemonServiceFilesOptions): Promise<void> {
-  if (!path.isAbsolute(options.root)) throw new Error('Daemon service directory must be absolute')
+  if (!path.isAbsolute(options.root)) throw new Error('The Walnut service directory must be absolute')
   try {
     const stat = await fsp.lstat(options.root)
     if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== options.uid || (stat.mode & 0o077)) {
-      throw new Error('Daemon service directory is not private')
+      throw new Error('The Walnut service directory is not private')
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error

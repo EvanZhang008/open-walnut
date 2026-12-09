@@ -264,7 +264,7 @@ describe('a port stream through the daemon', () => {
     const plain = createStreamRelay<string>({ send: (l, ev, d) => sent.push([l, ev, d]), log: () => {} })
     plain.openPort('a', 'o1', 8080, '127.0.0.1')
     plain.openPort('a', 'r1', 8080, '127.0.0.1')
-    expect(sent).toEqual([['a', 'stream-close', { sid: 'o1', error: 'this daemon opens no port streams' }]])
+    expect(sent).toEqual([['a', 'stream-close', { sid: 'o1', error: 'this host\'s Walnut server opens no port streams' }]])
     const sent2: Array<[string, string, Record<string, unknown>]> = []
     const never = () => ({ on() { return this }, write: () => true, end() {}, destroy() {}, pause() {}, resume() {} }) as unknown as PortSocket
     const relay = createStreamRelay<string>({ send: (l, ev, d) => sent2.push([l, ev, d]), log: () => {}, connect: never, connectTimeoutMs: 60_000 })

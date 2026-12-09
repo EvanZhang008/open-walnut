@@ -158,7 +158,7 @@ export function createInProcessClient<Ws>(
   // The handler answers its own errors; one that escapes it is answered here, never thrown at the caller.
   const failed = (frame: Frame, err: unknown): Frame => {
     deps.warn('in-process client: command handler threw', { cmd: frame.cmd, error: err instanceof Error ? (err.stack ?? err.message) : String(err) })
-    return { id: frame.id, ok: false, error: `daemon command failed: ${err instanceof Error ? err.message : String(err)}` }
+    return { id: frame.id, ok: false, error: `command failed in the Walnut server: ${err instanceof Error ? err.message : String(err)}` }
   }
   const handOver = (frame: Frame) => {
     checked(frame, 'to the runtime')
@@ -169,7 +169,7 @@ export function createInProcessClient<Ws>(
     }
   }
   const call = (frame: Frame): Promise<Frame | null> | null => {
-    if (ws.readyState !== OPEN) throw new Error('in-process daemon client is closed')
+    if (ws.readyState !== OPEN) throw new Error('in-process client of the Walnut server is closed')
     if (!deps.direct?.has(frame.cmd)) return null
     checked(frame, 'to the runtime')
     deps.heardFrom(socket)
@@ -181,7 +181,7 @@ export function createInProcessClient<Ws>(
   }
   const client: InProcessClient = {
     send(frame) {
-      if (ws.readyState !== OPEN) throw new Error('in-process daemon client is closed')
+      if (ws.readyState !== OPEN) throw new Error('in-process client of the Walnut server is closed')
       handOver(frame)
     },
     call,

@@ -285,7 +285,7 @@ export function buildAlertLetter(alert, { drops = [], tz, context = [] }) {
     const dur = `${fmtDur(alert.durS)}${alert.ongoing ? ' and counting' : ''}`
     subject = since != null ? `Bridge alert: down since ${hm(since)} (${dur})` : `Bridge alert: down for ${dur}`
     const silent = all.length === 1 && all[0].cause === 'silence' && all[0].silentMs
-      ? `; nothing had arrived for ${Math.round(all[0].silentMs / 1000)} s when the daemon closed it` : ''
+      ? `; nothing had arrived for ${Math.round(all[0].silentMs / 1000)} s when Walnut closed it` : ''
     lead = `The Mac to cloud bridge has been down${since != null ? ` since ${hms(since)}` : ''} (${dur}) while the Mac was awake${silent}.`
   }
   const known = all.filter((d) => (d.mech && d.mech !== 'M?') || knownBasis(d.basis))

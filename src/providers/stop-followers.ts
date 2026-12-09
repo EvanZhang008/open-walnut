@@ -43,7 +43,7 @@ export async function stopOldFollowers(pidFiles: string[], deps: StopFollowerDep
     })
     if (stopped !== 'none') {
       const what = stopped === 'stays' ? 'did not stop' : stopped === 'unknown' ? 'may still run (its start time did not read); its pid file is kept' : 'was stopped'
-      process.stderr.write(`${deps.says?.by ?? 'walnut --service'}: the ${deps.says?.what ?? 'follower'} ${deps.says?.whose ?? 'an older daemon'} started ${what}\n`)
+      process.stderr.write(`${deps.says?.by ?? 'walnut --service'}: the ${deps.says?.what ?? 'follower'} ${deps.says?.whose ?? 'an older build'} started ${what}\n`)
     }
     if (stopped === 'stays' || stopped === 'unknown') {
       if (!deps.tryEach) return false

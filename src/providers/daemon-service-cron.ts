@@ -107,9 +107,9 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
       : err instanceof DaemonServiceUpdateRefusedError ? 'updateRefused' : 'hostError', errText(err)))
 
   function refusal(): DaemonServiceResult | null {
-    if (deps.platform !== 'linux') return fail('unsupportedScope', 'the cron boot start is for Linux; macOS starts the daemon as a login agent')
+    if (deps.platform !== 'linux') return fail('unsupportedScope', 'the cron boot start is for Linux; macOS starts the Walnut server as a login agent')
     if (deps.uid === 0 || deps.user === 'root') {
-      return fail('missingUser', 'The daemon must run as the original non-root account; root-owned service installation is not supported')
+      return fail('missingUser', 'The Walnut server must run as the original non-root account; root-owned service installation is not supported')
     }
     return null
   }
@@ -161,7 +161,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     const note = detail
       ?? (p.line === 'unreadable' ? 'could not read this account\'s crontab, so a boot start cannot be confirmed'
         : installed && p.line === 'stale' ? 'the crontab line is not the one this build writes; install again to put it right'
-          : installed && !enabled ? 'the @reboot line is not in this account\'s crontab, so the daemon will not start at boot'
+          : installed && !enabled ? 'the @reboot line is not in this account\'s crontab, so the Walnut server will not start at boot'
             : enabled && !p.boot.ok ? `the @reboot line is in place, but ${p.boot.reason}, so it will not run at boot`
               : enabled ? `started at boot by this account's crontab (${p.boot.ok ? p.boot.via : ''})` : undefined)
     return {
@@ -182,7 +182,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     const daemon = await deps.serviceDaemon()
     if (!daemon) return null
     await deps.signal(daemon.pid, 'SIGTERM')
-    return await deps.waitGone(daemon.pid, timeoutMs) ? null : `the daemon (pid ${daemon.pid}) did not exit within ${Math.round(timeoutMs / 1000)}s`
+    return await deps.waitGone(daemon.pid, timeoutMs) ? null : `the Walnut server (pid ${daemon.pid}) did not exit within ${Math.round(timeoutMs / 1000)}s`
   }
 
   async function stopSupervisor(): Promise<string | null> {
@@ -232,7 +232,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
       await deps.signal(daemon.pid, 'SIGTERM')
       if (!(await deps.waitGone(daemon.pid, DAEMON_STOP_WAIT_MS))) {
         await deps.signal(daemon.pid, 'SIGKILL')
-        if (!(await deps.waitGone(daemon.pid, 5_000))) return `the daemon (pid ${daemon.pid}) did not exit`
+        if (!(await deps.waitGone(daemon.pid, 5_000))) return `the Walnut server (pid ${daemon.pid}) did not exit`
       }
     }
     if (!(await deps.supervisor())) await deps.spawnDetached('/bin/sh', [script])
@@ -243,14 +243,14 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     const opened = await probe()
     if (!opened.present || !opened.owned) return fail('verifyFailed', `${script} is not in place after the write`)
     if (!(await deps.ready(statusOf(opened), expectedExecutable))) {
-      return fail('notReady', `the daemon never answered ${expectedExecutable ? `as ${expectedExecutable}` : 'as ready'}`)
+      return fail('notReady', `the Walnut server never answered ${expectedExecutable ? `as ${expectedExecutable}` : 'as ready'}`)
     }
     const after = await probe()
     if (!after.present || !after.owned) return fail('verifyFailed', `${script} is not in place after the write`)
     if (phase !== 'restart' && after.line !== 'ours') return fail('verifyFailed', 'the @reboot line is not in this account\'s crontab after the write')
-    if (!after.daemon) return fail('verifyFailed', 'the daemon is not running from this install after the start')
+    if (!after.daemon) return fail('verifyFailed', 'the Walnut server is not running from this install after the start')
     if (expectedExecutable && after.daemon.executable !== expectedExecutable) {
-      return fail('verifyFailed', `the running daemon is ${after.daemon.executable}, not ${expectedExecutable}`)
+      return fail('verifyFailed', `the running Walnut server is ${after.daemon.executable}, not ${expectedExecutable}`)
     }
     // An update's daemon must stay serving, not only answer once (DaemonServiceDeps.stay).
     const left = phase === 'update' && deps.stay ? await deps.stay(statusOf(after)) : null
@@ -265,7 +265,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     // The previous daemon published its sessions for the service and exited: taking the script away would leave
     // them with nobody to adopt them. Keep it, as the systemd manager does, and let the caller install again.
     if (undo.handedOver || result.failure.code === 'handoverPending') {
-      return { ok: false, failure: { ...result.failure, rollback: 'Kept the boot script, its @reboot line and the session state because the previous daemon may have exited; retry installation to finish the handover' } }
+      return { ok: false, failure: { ...result.failure, rollback: 'Kept the boot script, its @reboot line and the session state because the previous Walnut server may have exited; retry installation to finish the handover' } }
     }
     let rollback: string
     try {
@@ -308,7 +308,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
 
   /** The previous boot script is back on disk: its daemon runs again (left running when the update never started). */
   async function rollBackTo(previous: string, keepRunning: boolean): Promise<string> {
-    if (keepRunning) return 'Restored the previous boot script without restarting the running daemon'
+    if (keepRunning) return 'Restored the previous boot script without restarting the running Walnut server'
     const restarted = await startFromScript()
     if (restarted) return `put the previous boot script back, but ${restarted}`
     // A launcher's EXEC is its first version, not necessarily the one it runs.
@@ -319,10 +319,10 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     if (!back.ok && !(await deps.supervisor())) {
       await deps.spawnDetached('/bin/sh', [script])
       back = await confirm('restart', executable)
-      if (back.ok) return 'put the previous boot script back and started its supervisor again; the previous daemon is responding'
+      if (back.ok) return 'put the previous boot script back and started its supervisor again; the previous Walnut server is responding'
     }
-    return back.ok ? 'put the previous boot script back and the previous daemon is responding'
-      : `put the previous boot script back, but the previous daemon did not come back: ${back.failure.message}`
+    return back.ok ? 'put the previous boot script back and the previous Walnut server is responding'
+      : `put the previous boot script back, but the previous Walnut server did not come back: ${back.failure.message}`
   }
 
   async function rollFirstInstall(): Promise<string> {
@@ -347,13 +347,13 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     if (refused) return refused
     for (const unit of units) {
       if ((await deps.inspectConfig(unit)).present) {
-        return fail('foreignConfig', `${unit} is installed, so the daemon already has a service; walnut will not add a cron start beside it`)
+        return fail('foreignConfig', `${unit} is installed, so the Walnut server already has a service; walnut will not add a cron start beside it`)
       }
     }
     const tab = await readCrontab()
     if ('failure' in tab) return tab.failure
     const boot = await cronBoot()
-    if (!boot.ok && !updateOnly) return fail('cronUnavailable', `cron cannot start the daemon at boot here: ${boot.reason}`)
+    if (!boot.ok && !updateOnly) return fail('cronUnavailable', `cron cannot start the Walnut server at boot here: ${boot.reason}`)
     const found = await deps.inspectConfig(script)
     if (found.present && !found.owned) return fail('foreignConfig', `${script} was not written by this tool; remove it yourself before installing`)
     const ours = found.present && found.owned
@@ -371,11 +371,11 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
 
     const prepared = await deps.prepareExecutable()
     if (!prepared.args.includes(FOREGROUND_ARG)) {
-      return fail('invalidArgv', `the service argv must run the daemon in the foreground (${FOREGROUND_ARG}), got ${JSON.stringify(prepared.args)}`)
+      return fail('invalidArgv', `the service argv must run the Walnut server in the foreground (${FOREGROUND_ARG}), got ${JSON.stringify(prepared.args)}`)
     }
     // Before the old daemon is asked to stop: a new one that cannot serve never replaces it.
     const unproven = await deps.proveBoot?.(prepared)
-    if (unproven) return fail('bootProof', `the new daemon did not start in a trial run, so nothing was changed: ${unproven}`)
+    if (unproven) return fail('bootProof', `the new build did not start in a trial run, so nothing was changed: ${unproven}`)
     const config: DaemonServiceConfig = {
       platform: 'linux', home: deps.home, executable: prepared.executable, args: prepared.args,
       runtimeDir: deps.runtimeDir, stateDir: deps.stateDir, path: deps.path,
@@ -429,7 +429,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
       // it, and the supervisor starts the new script (daemon-over-busy.ts).
       if (prepared_ === 'unprepared') {
         const stuck = await replaceDaemon()
-        if (stuck) return fail('verifyFailed', `the running daemon could not be replaced: ${stuck}`)
+        if (stuck) return fail('verifyFailed', `the running Walnut server could not be replaced: ${stuck}`)
         return confirm('update', prepared.executable)
       }
       if (!(await deps.supervisor())) await deps.spawnDetached('/bin/sh', [script])
@@ -440,7 +440,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     const wrote = await putOurLines(false, undo)
     if (wrote) return wrote
     const stuck = await startFromScript()
-    if (stuck) return fail('verifyFailed', `the running daemon could not be replaced: ${stuck}`)
+    if (stuck) return fail('verifyFailed', `the running Walnut server could not be replaced: ${stuck}`)
     return confirm('install', prepared.executable)
   }
 
@@ -506,7 +506,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     // not prepare) and a first install's are stopped for it. A launcher stops its own daemon.
     if (!wasLauncher && (prepared_ === 'unprepared' || !updateOnly)) {
       const stuck = updateOnly ? await replaceDaemon() : await startFromScript()
-      if (stuck) return fail('verifyFailed', `the running daemon could not be replaced: ${stuck}`)
+      if (stuck) return fail('verifyFailed', `the running Walnut server could not be replaced: ${stuck}`)
     }
     if (!(await deps.supervisor())) await deps.spawnDetached('/bin/sh', [script])
     if (id) {
@@ -546,7 +546,7 @@ export function createCronDaemonServiceManager(deps: CronServiceDeps): DaemonSer
     if (after.present) return fail('verifyFailed', `${script} is still in place after the removal`)
     if (after.line === 'unreadable') return fail('verifyFailed', 'the boot script is gone, but the crontab could not be read back to confirm the @reboot line is out')
     if (after.line !== 'none' && after.line !== 'foreign') return fail('verifyFailed', 'the @reboot line is still in this account\'s crontab')
-    return { ok: true, status: statusOf(after, 'the daemon data and any running CLI sessions were left alone') }
+    return { ok: true, status: statusOf(after, 'the Walnut server\'s data and any running CLI sessions were left alone') }
   }
 
   async function restart(): Promise<DaemonServiceResult> {

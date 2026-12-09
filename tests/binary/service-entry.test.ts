@@ -90,7 +90,7 @@ describe('decideServiceEntry: every doubt is the daemon', () => {
     spec.spec.env.WALNUT_DAEMON_DIR = l.env.WALNUT_DAEMON_DIR
     fs.writeFileSync(path.join(l.state, 'host-server', 'server-0123456789abcdef.json'), JSON.stringify(spec))
     const d = decideServiceEntry(withMode(l).env, l.exe)
-    expect(d.kind === 'daemon' && d.why).toMatch(/run dir is the daemon dir/)
+    expect(d.kind === 'daemon' && d.why).toMatch(/run dir is the service's own run dir/)
   })
 })
 
@@ -172,7 +172,7 @@ describe('runHostService while a daemon still holds the runtime dir', () => {
       const result = await promisify(execFile)(process.execPath, [runner, JSON.stringify(decision)], { timeout: 60_000 })
         .then(() => ({ code: 0, stderr: '' }), (err: { code?: number; stderr?: string }) => ({ code: err.code, stderr: String(err.stderr ?? '') }))
       expect(result.code).toBe(1)
-      expect(result.stderr).toContain(`daemon ${process.pid} still holds ${runtimeDir}`)
+      expect(result.stderr).toContain(`the Walnut server with pid ${process.pid} still holds ${runtimeDir}`)
       expect(() => process.kill(pid, 0), 'the follower runs on').not.toThrow()
       expect(fs.existsSync(pidFile)).toBe(true)
     } finally {

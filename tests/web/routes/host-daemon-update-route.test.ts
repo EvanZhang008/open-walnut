@@ -61,6 +61,6 @@ describe('the host_daemon_update op', () => {
     expect(schema.properties.over_busy).toMatchObject({ type: 'boolean' })
     expect(schema.required ?? []).not.toContain('over_busy')
     expect(op.description).toMatch(/over_busy: true/)
-    expect(op.description).toMatch(/CLI sessions keep running and the next daemon adopts them/)
+    expect(op.description).toMatch(/CLI sessions keep running and the Walnut server that starts next adopts them/)
   })
 })

@@ -274,7 +274,7 @@ describe('terminal streams in the daemon', () => {
     expect(h.ptys.count('a')).toBe(32)
     const none = createStreamRelay<string>({ send: (link, ev, data) => h.sent.push({ link, ev, data }), log: () => {} })
     none.openPty('a', 'o9', { command: 'true', cols: 80, rows: 24 })
-    expect(h.sent.at(-1)!.data).toEqual({ sid: 'o9', error: 'this daemon opens no terminal streams' })
+    expect(h.sent.at(-1)!.data).toEqual({ sid: 'o9', error: 'this host\'s Walnut server opens no terminal streams' })
     const noPty = createPtyStreams<string>({ send: (link, ev, data) => h.sent.push({ link, ev, data }), log: () => {}, user: () => ({}), env: {} })
     noPty.open('a', 'o8', { command: 'true', cols: 80, rows: 24 })
     expect(String(h.sent.at(-1)!.data.error)).toMatch(/no pty \(it runs on Node\)/)

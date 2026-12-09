@@ -62,7 +62,7 @@ export function validateClockSpec(raw: unknown): { ok: true; spec: TriggerClockS
   if (!s || typeof s !== 'object') return { ok: false, error: 'clock.schedule is required' };
   if (s.kind === 'cron' && (typeof s.tz !== 'string' || !s.tz.trim())) return { ok: false, error: 'clock.schedule.tz is required for a cron schedule' };
   if (s.kind === 'every' && typeof s.anchorMs !== 'number') return { ok: false, error: 'clock.schedule.anchorMs is required for an every schedule' };
-  if (!schedules.supports(s)) return { ok: false, error: 'clock.schedule is not a schedule this daemon can run' };
+  if (!schedules.supports(s)) return { ok: false, error: 'clock.schedule is not a schedule this host\'s Walnut server can run' };
   const schedule: ClockScheduleSpec = s.kind === 'at'
     ? { kind: 'at', at: String(s.at) }
     : s.kind === 'every'

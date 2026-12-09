@@ -239,10 +239,10 @@ describe.skipIf(!BUN)('port streams, standalone daemon (bun)', () => {
     }
     const { ep } = await link(port)
     // Its own WebSocket port, which takes no token: refused with a sentence, never dialled.
-    await expect(ep.openPort(port, '127.0.0.1')).rejects.toThrow(new RegExp(`port ${port} is a Walnut session daemon's own socket on this host`))
-    await expect(ep.openPort(port, 'localhost')).rejects.toThrow(/session daemon's own socket/)
+    await expect(ep.openPort(port, '127.0.0.1')).rejects.toThrow(new RegExp(`port ${port} is a Walnut server's own socket on this host`))
+    await expect(ep.openPort(port, 'localhost')).rejects.toThrow(/Walnut server's own socket/)
     for (const sib of ports) {
-      await expect(ep.openPort(sib, '127.0.0.1')).rejects.toThrow(new RegExp(`port ${sib} is a Walnut session daemon's own socket`))
+      await expect(ep.openPort(sib, '127.0.0.1')).rejects.toThrow(new RegExp(`port ${sib} is a Walnut server's own socket`))
     }
     // Any other port on the loopback still opens.
     const svc = await listen((c) => { c.end() })

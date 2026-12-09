@@ -51,7 +51,7 @@ type BunServe = <W>(options: BunServeOptions<W>) => DaemonDoor
 /** Opens the door on 127.0.0.1, a port the OS picks. Throws when Bun cannot listen (or this is no Bun). */
 export function openDaemonDoor<W>(handlers: DoorHandlers<W>, data: () => unknown): DaemonDoor {
   const serve = (globalThis as { Bun?: { serve: BunServe } }).Bun?.serve
-  if (!serve) throw new Error('the daemon door needs Bun')
+  if (!serve) throw new Error('the Walnut server\'s door needs Bun')
   return serve<W>({
     port: 0,
     hostname: '127.0.0.1',

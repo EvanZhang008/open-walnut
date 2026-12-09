@@ -188,7 +188,7 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     const root = path.join(dir, 'daemon')
     fs.mkdirSync(path.join(root, 'launcher'), { recursive: true })
     fs.writeFileSync(path.join(root, 'launcher', 'state'), `current=${process.execPath}\n`)
-    expect(() => setServiceRole(root, { role: 'replica', home: newHome, walnutId: WALNUT })).toThrow(/no_follower_spec: no follower spec for .*daemon is too old.*host-server-other-home-v1/)
+    expect(() => setServiceRole(root, { role: 'replica', home: newHome, walnutId: WALNUT })).toThrow(/no_follower_spec: no follower spec for .*Walnut server is too old.*host-server-other-home-v1/)
     expect((await removeSwitchHostService({ daemon, home: oldHome })).ok).toBe(true)
     expect(specsOf()).toEqual([])
     // A link that cannot say what its daemon takes (no hasCapability) is taken for an older daemon.

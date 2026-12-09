@@ -285,7 +285,7 @@ describe('the daemon', () => {
     const ending = stop.search(/endForUpdate\(RESUMABLE_RUN_ENDED, 'resumable'\)/)
     expect(ending).toBeGreaterThan(0)
     expect(ending).toBeLessThan(stop.search(/daemonCommands\.close\(\)/))
-    expect(src).toContain("RESUMABLE_RUN_ENDED = 'the daemon on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'")
+    expect(src).toContain("RESUMABLE_RUN_ENDED = 'the Walnut server on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'")
   })
 
   it('the refusal reads as a busy daemon to every caller that waits one out', async () => {

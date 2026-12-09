@@ -179,7 +179,7 @@ describe('walnut.http', () => {
     expect(await createPluginJobHarness(deps(job, { env: { WALNUT_PLUGIN_JOB: info({ serveSocket: path.join(dir, 'run', 's.sock') }) } })).run(['/b.mjs', 'worker'])).toBe(0)
     expect(tried).toEqual([
       'the job "worker" does not serve routes: give it "serves": true in manifest.json (a long-running job, at most one per plugin)',
-      'the Walnut daemon on this machine cannot serve a job\'s routes yet; it is upgraded on its next connect',
+      'the Walnut server on this machine cannot serve a job\'s routes yet; it updates on its next connect',
     ])
     expect(fs.existsSync(path.join(dir, 'run', 's.sock'))).toBe(false)
   })
@@ -266,7 +266,7 @@ describe('the run', () => {
     advance(30 * 60_000)
     await run
     expect(aborted).toBe(true)
-    expect(lines.find((l) => String(l.msg).startsWith('stopping'))?.msg).toBe('stopping (no Walnut daemon has looked after it for 6 hours)')
+    expect(lines.find((l) => String(l.msg).startsWith('stopping'))?.msg).toBe('stopping (no Walnut server has looked after it for 6 hours)')
     expect(exits).toEqual([])
   })
 

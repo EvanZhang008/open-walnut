@@ -152,7 +152,7 @@ export async function requestDaemonServiceHandover(
       if (!handoverBusy(error) || performance.now() >= deadline) throw error
       if (!noted) {
         noted = true
-        ;(wait.note ?? ((text) => process.stderr.write(`walnut daemon: ${text}\n`)))(`the running daemon is busy (${error instanceof Error ? error.message : String(error)}); asking again`)
+        ;(wait.note ?? ((text) => process.stderr.write(`walnut daemon: ${text}\n`)))(`the running Walnut server is busy (${error instanceof Error ? error.message : String(error)}); asking again`)
       }
       await delay(pause())
     }
@@ -186,23 +186,23 @@ export async function requestDaemonServiceUpdate(
       // Overdue, a daemon that took the update and never answered, or prepared and never exited,
       // is restarted by its service too (daemon-over-busy.ts step 3); it may never come back otherwise.
       if (wait.force === true && error instanceof DaemonServiceHandoverPendingError) {
-        say(`the running daemon did not finish the update (${error.message}); restarting it instead, and the CLI sessions keep running`)
+        say(`the running Walnut server did not finish the update (${error.message}); restarting it instead, and the CLI sessions keep running`)
         return 'unprepared'
       }
       // Overdue, a drain that ran out (it resumed and changed nothing) is asked again too, and so is
       // a daemon that does not answer before the request (its hello): both end in a restart.
       const busy = error instanceof DaemonServiceUpdateRefusedError
-        && (handoverBusy(error) || (wait.force === true && /Service preparation timed out|Daemon handover (connection|response) (timed out|closed)/.test(error.message)))
+        && (handoverBusy(error) || (wait.force === true && /Service preparation timed out|(Daemon|Walnut server) handover (connection|response) (timed out|closed)/.test(error.message)))
       if (!busy) throw error
       if (performance.now() >= deadline) {
         if (wait.force !== true) throw error
         // Bounded: the service is restarted without the daemon's preparation (daemon-over-busy.ts step 3).
-        say(`the running daemon is still busy (${error.message}); restarting it instead, and the CLI sessions keep running`)
+        say(`the running Walnut server is still busy (${error.message}); restarting it instead, and the CLI sessions keep running`)
         return 'unprepared'
       }
       if (!noted) {
         noted = true
-        say(`the running daemon is busy (${error.message}); asking again`)
+        say(`the running Walnut server is busy (${error.message}); asking again`)
       }
       // Overdue, the first forced ask goes on time (OVER_BUSY_PLAIN_MS) whatever the pause grew to.
       const toForce = wait.force === true ? started + (wait.plainMs ?? OVER_BUSY_PLAIN_MS) - performance.now() : 0
@@ -219,7 +219,7 @@ export async function requestDaemonServiceUpdate(
 export async function refuseInProcessOwner(runtimeDir: string, read = readDaemonInstanceOwner): Promise<void> {
   const owner = await read({ runtimeDir, uid: os.userInfo().uid }).catch(() => null)
   if (owner?.inProcess && !owner.service) {
-    throw new Error('A Walnut server runs the session daemon inside its own process for this dir (experiment in_process_daemon, pid '
+    throw new Error('A Walnut server runs the process manager of this dir inside its own process (experiment in_process_daemon, pid '
       + `${owner.pid}). Turn the experiment off in Settings and restart Walnut, then install the service.`)
   }
 }
@@ -240,13 +240,13 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
       if (!updating && (error as NodeJS.ErrnoException).code === 'ENOENT') return pending
       throw error
     }
-    if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error('Invalid daemon PID; service handover was not attempted')
+    if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error('Invalid pid in `daemon.pid`; service handover was not attempted')
     const alive = () => {
       try { process.kill(pid, 0); return true }
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error }
     }
     if (!alive()) {
-      if (updating) throw new Error('The managed daemon is not running; update was not attempted')
+      if (updating) throw new Error('The managed Walnut server is not running; update was not attempted')
       return pending
     }
     // A daemon still starting has its pid and port written before its instance.
@@ -255,7 +255,7 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
         throw error.code === 'ENOENT' ? Object.assign(error, { beforeRequest: true }) : error
       })))
     const port = Number(portText)
-    if (!Number.isInteger(port) || port <= 0 || port > 65535 || !instanceId) throw new Error('Invalid daemon handover endpoint')
+    if (!Number.isInteger(port) || port <= 0 || port > 65535 || !instanceId) throw new Error('Invalid handover endpoint of the running Walnut server')
     const socket = connection = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 128 * 1024 })
     await new Promise<void>((resolve, reject) => {
       const finish = (error?: Error) => {
@@ -266,8 +266,8 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
         else resolve()
       }
       const opened = () => finish()
-      const closed = () => finish(Object.assign(new Error('Daemon handover connection closed'), { beforeRequest: true }))
-      const timer = setTimeout(() => finish(Object.assign(new Error('Daemon handover connection timed out'), { beforeRequest: true })), 5000)
+      const closed = () => finish(Object.assign(new Error('Walnut server handover connection closed'), { beforeRequest: true }))
+      const timer = setTimeout(() => finish(Object.assign(new Error('Walnut server handover connection timed out'), { beforeRequest: true })), 5000)
       socket.once('open', opened)
       socket.once('close', closed)
       socket.on('error', (error) => finish(Object.assign(error, { beforeRequest: true })))
@@ -285,23 +285,23 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
       }
       const receive = (raw: unknown) => {
         try { const value = JSON.parse(String(raw)); if (value?.id === id) finish(null, value) }
-        catch { finish(new Error('Invalid daemon handover response')) }
+        catch { finish(new Error('Invalid Walnut server handover response')) }
       }
-      const closed = () => finish(new Error('Daemon handover connection closed'))
+      const closed = () => finish(new Error('Walnut server handover connection closed'))
       const failed = (error: Error) => finish(error)
-      const timer = setTimeout(() => finish(new Error('Daemon handover response timed out')), timeout)
+      const timer = setTimeout(() => finish(new Error('Walnut server handover response timed out')), timeout)
       socket.on('message', receive)
       socket.once('close', closed)
       socket.once('error', failed)
       socket.send(JSON.stringify({ ...command, id }))
     })
     const hello = await rpc({ cmd: 'hello' }, 5000).catch((error: Error) => { throw Object.assign(error, { beforeRequest: true }) })
-    if (hello.ok !== true || hello.instanceId !== instanceId) throw new Error('Daemon instance changed before service handover')
+    if (hello.ok !== true || hello.instanceId !== instanceId) throw new Error('The running Walnut server changed its instance before service handover')
     const managed = (hello.cronSupervision as { managed?: unknown })?.managed === true
-    if (updating && !managed) throw new Error('Only a managed daemon can prepare a service update')
+    if (updating && !managed) throw new Error('Only a managed Walnut server can prepare a service update')
     if (!updating && managed) return false
     if (!Array.isArray(hello.capabilities) || !hello.capabilities.includes(updating ? 'service-update-v1' : 'service-handover-v1')) {
-      throw new Error('This daemon cannot hand over running sessions; update the unmanaged daemon before installing its service')
+      throw new Error('This Walnut server cannot hand over running sessions; update the unmanaged Walnut server before installing its service')
     }
     requested = true
     // `force` (an update only): the daemon goes over its own requests and runs instead of refusing as busy.
@@ -310,13 +310,13 @@ export async function requestRunningDaemonHandover(runtimeDir: string, stateDir:
     const result = await rpc({ cmd: updating ? 'service.update' : 'service.handover', instanceId, stateDir, adopts: [...ADOPTED_WORK_CAPABILITIES], ...(updating && force ? { force: true } : {}) }, replyMs)
     if (result.ok !== true && !(updating && result.updateStarted === true)) {
       refused = true
-      throw new Error(String(result.error ?? 'Daemon refused service handover'))
+      throw new Error(String(result.error ?? 'The running Walnut server refused service handover'))
     }
     if (result.instanceId !== instanceId || (result.ok === true && result.prepared !== true)) throw new Error('Service handover was not confirmed')
     socket.close()
     const deadline = performance.now() + 30_000
     while (alive()) {
-      if (performance.now() >= deadline) throw new Error('Previous daemon has not exited after preparing handover')
+      if (performance.now() >= deadline) throw new Error('The previous Walnut server has not exited after preparing handover')
       await delay(100)
     }
     exited = true
@@ -345,7 +345,7 @@ async function runtimeDaemonAlive(runtimeDir: string): Promise<boolean> {
 }
 
 async function reportMoved(names: string[], where: string): Promise<void> {
-  if (names.length) process.stderr.write(`walnut daemon: moved the daemon's ${names.join(', ')} ${where}\n`)
+  if (names.length) process.stderr.write(`walnut daemon: moved the Walnut server's ${names.join(', ')} ${where}\n`)
 }
 
 /** The executable a service config runs, or null when it cannot be read. */
@@ -395,17 +395,17 @@ export function parseDaemonServiceArgs(args: string[]): { action: string; option
       if (!args[i + 1]) throw new Error('--executable requires a path')
       options.executable = args[++i]
     }
-    else throw new Error(`Unknown daemon option: ${args[i]}`)
+    else throw new Error(`Unknown \`walnut daemon\` option: ${args[i]}`)
   }
   return { action, options }
 }
 
 export async function runDaemonServiceCli(action: string, options: DaemonServiceCliOptions): Promise<number> {
-  if (!['status', 'install', 'update', 'uninstall', 'restart', 'handback'].includes(action)) throw new Error('Expected daemon status, install, update, uninstall, restart, handback, net-id or net-forget')
-  if (process.platform !== 'linux' && process.platform !== 'darwin') throw new Error('Daemon services require Linux or macOS')
+  if (!['status', 'install', 'update', 'uninstall', 'restart', 'handback'].includes(action)) throw new Error('Expected `walnut daemon` status, install, update, uninstall, restart, handback, net-id or net-forget')
+  if (process.platform !== 'linux' && process.platform !== 'darwin') throw new Error('The Walnut service requires Linux or macOS')
   if (action !== 'status' && !options.yes) throw new Error('This changes the host service. Repeat with --yes to confirm; running CLI sessions are not terminated.')
   if (options.scope && !['user', 'system', 'cron'].includes(options.scope)) throw new Error('Scope must be user, system or cron')
-  if (options.scope === 'cron' && process.platform !== 'linux') throw new Error('The cron scope is for Linux; macOS starts the daemon as a login agent')
+  if (options.scope === 'cron' && process.platform !== 'linux') throw new Error('The cron scope is for Linux; macOS starts the Walnut server as a login agent')
   if (options.sudo && (process.platform !== 'linux' || options.scope !== 'system')) throw new Error('--sudo requires --scope system on Linux')
   // A service set is the account's own (user unit, LaunchAgent, cron): refused before any sudo preflight (review round 1, low 2).
   if (options.walnut && options.scope === 'system' && action !== 'status') throw new Error('A Walnut\'s own service set runs as a user service: --walnut takes --scope user or cron, never system')
@@ -436,12 +436,12 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
   const scope = resolved.scope
   for (const note of resolved.notes) process.stderr.write(`walnut daemon: ${note}\n`)
   const systemScope = process.platform === 'linux' && scope === 'system'
-  if (systemScope && action !== 'status' && !options.sudo) throw new Error('System service changes require --sudo --yes; the daemon still runs as your current account')
+  if (systemScope && action !== 'status' && !options.sudo) throw new Error('System service changes require --sudo --yes; the Walnut server still runs as your current account')
   const root = set.installRoot
   try {
     const stat = await fs.lstat(root)
     if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== user.uid || (stat.mode & 0o077)) {
-      throw new Error('Daemon service directory is not private')
+      throw new Error('The Walnut service directory is not private')
     }
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   const runtimeDir = set.runtimeDir
@@ -486,9 +486,9 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
             // A leading machine's role only the leader switch changes: the mode stays, and a later
             // version that can lead takes it up again (the entry reads another version's mode as the daemon).
             const dropped = await dropServiceMode(root, prepared.executable)
-            if (dropped === 'leader') process.stderr.write(`walnut daemon: ${prepared.executable} runs only as the session daemon; the leader mode stays for the next version that can lead\n`)
+            if (dropped === 'leader') process.stderr.write(`walnut daemon: ${prepared.executable} runs only as the process manager; the leader mode stays for the next version that can lead\n`)
             if (dropped === 'dropped') {
-              process.stderr.write(`walnut daemon: ${prepared.executable} runs only as the session daemon; the service mode it was carried over with is dropped\n`)
+              process.stderr.write(`walnut daemon: ${prepared.executable} runs only as the process manager; the service mode it was carried over with is dropped\n`)
               modeWritten = null
             }
           },
@@ -504,7 +504,7 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
       },
       prepareUpdate: () => requestDaemonServiceUpdate(runtimeDir, root, options.overBusy ? { busyMs: OVER_BUSY_WAIT_MS, force: true } : {}),
       prepareExecutable: async () => {
-        if (!options.executable) throw new Error('No standalone daemon binary supplied; build the daemon before installing')
+        if (!options.executable) throw new Error('No standalone Walnut build supplied; build one before installing')
         const staged = await stageDaemonServiceArtifact({ sourceExecutable: options.executable, installRoot: root, clearQuarantine: quarantineClearer(execFile) })
         const next = await stageServiceMode(root, options.serve, staged.executable)
         modeBefore = next.before
@@ -546,7 +546,7 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
       keep.push(...await launcherKeeps(root).catch(() => []))
       if (keep.length) {
         await pruneDaemonServiceVersions(root, keep, { execFile: execFile }).catch((error) => {
-          process.stderr.write(`walnut daemon: old daemon versions were not pruned: ${String(error)}\n`)
+          process.stderr.write(`walnut daemon: old Walnut builds were not pruned: ${String(error)}\n`)
         })
       }
     }
@@ -556,7 +556,7 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
     }
     if (result.ok && action === 'uninstall' && !(await runtimeDaemonAlive(runtimeDir))) {
       await forgetRestartMark(runtimeDir)
-      if (!set.id) await reportMoved(await moveDaemonState(root, unmanagedStateRoot(home)).catch(() => []), 'back for the daemon Walnut starts over SSH')
+      if (!set.id) await reportMoved(await moveDaemonState(root, unmanagedStateRoot(home)).catch(() => []), 'back for the Walnut server that Walnut starts over SSH')
     }
     if (result.ok && action === 'uninstall') {
       // The launcher's files, the mode, the boot-setup marker, then the default's claim or the set's own dir.

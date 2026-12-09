@@ -10,6 +10,8 @@
  *   - too wide → a plain ssh outage strands a message the user must retry by hand
  */
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { BudgetCheckingError, BudgetPausedError, classifyDeliveryFailure, heldByAnotherProcess, holderKindOf, holderPidOf, isPermanentDeliveryFailure, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SessionHeldElsewhereError } from '../../src/providers/delivery-failure.js';
 import { isHeldElsewhereReason } from '../../src/core/sessions/undelivered-requests.js';
 import { CwdMissingError } from '../../src/providers/cwd-check.js';
@@ -155,7 +157,29 @@ describe('classifyDeliveryFailure — the host refuses the session (another proc
     expect(heldByAnotherProcess(TERMINAL)).toBe(true);
     expect(heldByAnotherProcess('start: this session already has a running CLI (pid 5, started by this daemon); not started a second time')).toBe(false);
     expect(heldByAnotherProcess('start: another daemon is starting this session now (another Walnut daemon); not started twice')).toBe(false);
+    // The start in progress as a host says it now, and the words a later version may use for the other two.
+    expect(heldByAnotherProcess('start: this session already has a running CLI (pid 5, started by this host\'s Walnut server); not started a second time')).toBe(false);
+    expect(heldByAnotherProcess('start: this session is being started now (by another Walnut server); not started twice')).toBe(false);
+    expect(heldByAnotherProcess('start: this session already has a running CLI (pid 4087, started by a process no Walnut server recorded); not started a second time')).toBe(true);
+    expect(holderKindOf('start: this session already has a running CLI (pid 4087, started by a process no Walnut server recorded); not started a second time')).toBe('terminal');
+    expect(heldByAnotherProcess('start: this session already has a running CLI (pid 5, started by this Walnut server); not started a second time')).toBe(false);
     expect(heldByAnotherProcess(undefined)).toBe(false);
+  });
+  it('reads the holder words cli-owner-core.ts writes, taken from its source', () => {
+    // The refusal is written on the host and read here, maybe by another version: a reword of "this daemon"
+    // that this reader does not know would make a host's own CLI read as held by another process.
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/providers/cli-owner-core.ts'), 'utf8');
+    const said = (re: RegExp) => re.exec(src)?.[1].replace(/\\'/g, "'");
+    const self = said(/holder\.self \? '((?:[^'\\]|\\.)+)'/);
+    const unrecorded = said(/holder\.unrecorded \? '((?:[^'\\]|\\.)+)'/);
+    expect(self).toBeTruthy();
+    expect(unrecorded).toBeTruthy();
+    expect(src).toContain('started by ${who}); not started a second time');
+    const refusal = (who: string) => `start: this session already has a running CLI (pid 5, started by ${who}); not started a second time`;
+    expect(heldByAnotherProcess(refusal(self!))).toBe(false);
+    expect(heldByAnotherProcess(refusal(unrecorded!))).toBe(true);
+    expect(holderKindOf(refusal(unrecorded!))).toBe('terminal');
+    expect(holderKindOf(refusal('another Walnut server'))).toBe('walnut');
   });
   it('reads the holder pid only from a pid mention', () => {
     expect(holderPidOf('a running CLI (pid 12, started by')).toBe(12);

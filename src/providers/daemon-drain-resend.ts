@@ -34,8 +34,9 @@ export const DRAIN_RETRY_EVERY_MS = 1_000
 /** After the last refusal a swap counts as under way this long: a draining daemon closes its socket within its 45 s shutdown cap. */
 export const DRAIN_SWAP_WINDOW_MS = 60_000
 
-// The drain's own words (daemon-command-drain.ts), case and all: the gateway's lowercase line is another path's.
-const DRAIN_WORDS = /Daemon is shutting down; retry after reconnecting/
+// The drain's own words (daemon-command-drain.ts), case and all, as a host says them today and as
+// a later version may: the gateway's lowercase line is another path's.
+const DRAIN_WORDS = /Daemon is shutting down; retry after reconnecting|The Walnut server here is shutting down; retry after reconnecting/
 
 /** The daemon refused the command because it is shutting down (it ran nothing of it). */
 export function isDaemonDrainRefusal(reply: unknown): boolean {

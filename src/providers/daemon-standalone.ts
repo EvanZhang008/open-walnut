@@ -2038,7 +2038,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
         .then((result) => sendOk(ws, id as number, result), (error) => sendError(ws, id as number, error.message))
     }
     case 'acpHostEngines': {
-      if (!acp.hostEngines) return sendError(ws, id as number, 'acpHostEngines: this daemon has no ACP engine files')
+      if (!acp.hostEngines) return sendError(ws, id as number, 'acpHostEngines: the Walnut server here has no ACP engine files')
       if (!Array.isArray(cmd.specs)) return sendError(ws, id as number, 'acpHostEngines: missing specs')
       return acp.hostEngines(cmd.specs)
         .then((engines) => sendOk(ws, id as number, { engines }), (error) => sendError(ws, id as number, error.message))
@@ -2151,14 +2151,14 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
 }
 
 // The line a resumable host_exec run's log ends with when this daemon stops (stopDaemon;
-const RESUMABLE_RUN_ENDED = 'the daemon on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'
+const RESUMABLE_RUN_ENDED = 'the Walnut server on this host stopped (an update or a restart); this run was marked resumable, so run it again to go on waiting.'
 // The host_exec work a handover waits for: every run but a resumable one (it only waits, and its caller runs it again), and plugin scripts.
 const execHolds = (): number => hostExec.holding() + (hostExec.scripts?.() ?? 0)
 
 async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const updating = cmd.cmd === 'service.update'
   if (updating !== SERVICE_MODE || !requestDaemonShutdown || typeof cmd.stateDir !== 'string' || cmd.instanceId !== DAEMON_INSTANCE_ID) {
-    return sendError(ws, id, 'service.handover: daemon mode or instance does not match the requested operation')
+    return sendError(ws, id, 'service.handover: the mode or instance of the Walnut server here does not match the requested operation')
   }
   // force: an update overdue for hours (daemon-update-behind.ts) goes over this daemon's own
   // work instead of refusing. The CLI sends it only after plain asks were refused for 30 s
@@ -2209,7 +2209,7 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
     throw error
   } finally { clearTimeout(timer) }
   // Drained, the swap goes ahead: each run it ends says why in its own log (the resumable ones: stopDaemon).
-  if (force && (hostExec.running() || hostExec.scripts?.())) hostExec.endForUpdate?.('the daemon on this host is being replaced by an update that had waited hours for its work to end, and this run was stopped with it. Run it again if it is still needed.')
+  if (force && (hostExec.running() || hostExec.scripts?.())) hostExec.endForUpdate?.('the Walnut server on this host is being replaced by an update that had waited hours for its work to end, and this run was stopped with it. Run it again if it is still needed.')
   // What runs detached is adopted by the next daemon, unless the one asking for this daemon's place
   // cannot (an older version: a rollback, its request names no `adopts`): it ends, saying why, once
   // this daemon is surely going (never on a prepare that fails and leaves it serving).
@@ -3229,11 +3229,11 @@ function cmdFollowerHello(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   // whatever token it holds (review A3b S56-L3).
   const held = followerSockets.get(home)
   if (held && seatSockets.has(held)) {
-    return sendFrame(ws, { id, ok: false, error: 'the follower of that Walnut runs in this daemon\'s own process', errorKind: 'not_started_here' })
+    return sendFrame(ws, { id, ok: false, error: 'the follower of that Walnut runs in this Walnut server\'s own process', errorKind: 'not_started_here' })
   }
   // Only the server this daemon started for that Walnut: no stray process takes its place.
   if (!hostServers.tokenMatches(home, cmd.token)) {
-    return sendFrame(ws, { id, ok: false, error: 'this daemon did not start that server', errorKind: 'not_started_here' })
+    return sendFrame(ws, { id, ok: false, error: 'the process manager here did not start that server', errorKind: 'not_started_here' })
   }
   if (ws.data) { ws.data.origin = 'follower'; ws.data.followerHome = home; ws.data.answersLocal = cmd.answersLocal === true; ws.data.deliversTriggers = cmd.deliversTriggers === true; ws.data.answersOnline = cmd.answersOnline === true }
   if (ws.data) ws.data.callSocket = cmd.answersLocal === true ? hostCallTokens.socketOf(cmd.callSocket) : undefined
@@ -3296,7 +3296,7 @@ function cmdFollowerGateway(ws: ServerWebSocket<WsData>, id: number, cmd: Record
   // and this door has no socket peer: its line goes back, nothing ran, and its client sends the same
   // line on the socket (the entry answers entry_unavailable). Else every start it makes is capped.
   if (pluginJobs.isRunSid(sid)) {
-    return safeSend(ws, JSON.stringify({ id, ok: false, error: 'follower.gateway: a plugin job\'s call is vouched for on the daemon socket; use it', errorKind: 'job_on_socket' }))
+    return safeSend(ws, JSON.stringify({ id, ok: false, error: 'follower.gateway: a plugin job\'s call is vouched for on the socket of the Walnut server here; use it', errorKind: 'job_on_socket' }))
   }
   let line: string
   try { line = JSON.stringify(request) } catch { return sendError(ws, id, 'follower.gateway: the request does not serialize') }
@@ -4768,7 +4768,7 @@ function releaseGatewayWaiters(): void {
     gatewayWaiting.delete(w)
     clearTimeout(w.timer)
     // `stopping`: a CLI that finds the restart mark waits for the next daemon (wn-cli.ts requestRidingRestart).
-    w.respond(gatewayError('hub_unreachable', 'the daemon is restarting; nothing was sent, try again', { stopping: true }))
+    w.respond(gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; nothing was sent, try again', { stopping: true }))
   }
 }
 
@@ -4789,8 +4789,8 @@ function releaseGatewayRelays(): void {
     clearTimeout(entry.timer)
     const read = !!entry.call && (entry.call.readable || !!entry.call.readOnly)
     entry.respond(read
-      ? gatewayError('hub_unreachable', 'the daemon is restarting; this read was not answered, try again', { stopping: true })
-      : gatewayError('hub_timeout', 'the daemon restarted while the Walnut server had this call: it may have run, so check before running it again'))
+      ? gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; this read was not answered, try again', { stopping: true })
+      : gatewayError('hub_timeout', 'the Walnut server on this host restarted while the leader had this call: it may have run, so check before running it again'))
   }
 }
 
@@ -5172,7 +5172,7 @@ function sendPluginJobGatewayRequest(home: string, capability: string, payload: 
     if (caller) {
       const again = () => {
         // The job's process left, or this daemon stops: nobody to answer, and a write relayed now would run for no one.
-        if (daemonCommands.closed) return respond(gatewayError('hub_unreachable', 'daemon is shutting down; retry after reconnecting', { stopping: true }))
+        if (daemonCommands.closed) return respond(gatewayError('hub_unreachable', 'this host\'s Walnut server is shutting down; retry after reconnecting', { stopping: true }))
         if (gatewayCallerLeft.get(respond)?.()) return logMsg('info', 'gateway: a plugin job\'s waiting call ends, its caller left', { home, op: payload.name })
         sendPluginJobGatewayRequest(home, capability, payload, respond, caller, deadline, true)
       }
@@ -5192,7 +5192,7 @@ function sendPluginJobGatewayRequest(home: string, capability: string, payload: 
  * socket's own (undefined when unknown), or null for a host call entry line its token proved.
  */
 function handleGatewayLine(line: string, respond: (resp: GatewayResponse) => void, fd: number | null | undefined, openedAt = Date.now()) {
-  if (daemonCommands.closed) return respond(gatewayError('hub_unreachable', 'daemon is shutting down; retry after reconnecting', { stopping: true }))
+  if (daemonCommands.closed) return respond(gatewayError('hub_unreachable', 'this host\'s Walnut server is shutting down; retry after reconnecting', { stopping: true }))
   const parsed = parseGatewayLine(line)
   if (!parsed.ok) return respond({ ok: false, error: parsed.error })
   const req = parsed.request
@@ -5222,7 +5222,7 @@ function handleGatewayLine(line: string, respond: (resp: GatewayResponse) => voi
   }
   if (pluginJobs.isRunSid(req.sid)) {
     const home = pluginJobs.homeOfRun(req.sid)
-    if (!home) return respond(gatewayError('unknown_caller', 'no plugin job of this daemon runs under this id'))
+    if (!home) return respond(gatewayError('unknown_caller', 'no plugin job of this host runs under this id'))
     const caller = pluginJobs.callerOfRun(req.sid)
     if (!caller) return sendPluginJobGatewayRequest(home, req.op, req.args, respond)
     // The run's id names the job; `vouched` says the process on the socket is that run or one of its
@@ -5252,7 +5252,7 @@ function handleGatewayLine(line: string, respond: (resp: GatewayResponse) => voi
   if (!callerSid) {
     // Unknown sid (CLI adopted from before a daemon restart) — refuse locally,
     // the request never leaves this host. A respawn self-heals (plan §5).
-    return respond(gatewayError('unknown_caller', 'session is not tracked by this daemon (a respawn self-heals)'))
+    return respond(gatewayError('unknown_caller', 'session is not tracked by the Walnut server on this host (a respawn self-heals)'))
   }
   // The call's time runs from now, not from when its caller was read.
   const plan = gatewayCallPlan(req.waitMs, gatewayHubTimeoutMs(), Date.now())
@@ -5531,7 +5531,7 @@ function startGatewayListener() {
           // end the server); a daemon program still goes on to its crash handler, as it always did.
           try { handleGatewayLine(line, respond, socket.fd, d.openedAt) } catch (err) {
             logMsg('error', 'agent gateway request threw', { error: err instanceof Error ? (err.stack ?? err.message) : String(err) })
-            try { respond(gatewayError('internal', 'the request failed in the daemon')) } catch { /* the caller went away */ }
+            try { respond(gatewayError('internal', 'the request failed in the Walnut server on this host')) } catch { /* the caller went away */ }
             if (LISTEN) throw err
           }
         },
@@ -6422,7 +6422,7 @@ const commandAnswers: Answers<WsOf> = (() => {
   ]
   for (const [area, answers] of areas) {
     for (const [name, answerFn] of Object.entries(answers)) {
-      if (name in table) throw new Error(`daemon command ${name} is answered twice (${area})`)
+      if (name in table) throw new Error(`command ${name} is answered twice (${area})`)
       table[name] = answerFn
     }
   }
@@ -6934,7 +6934,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   }
   // A test server's daemon never runs as, or in the place of, the production one.
   if (ISOLATED_FOR && (IS_PROD_DAEMON_DIR || SERVICE_MODE)) {
-    throw new Error('isolated daemon: refusing to start it in the production daemon dir or as a service (WALNUT_DAEMON_ISOLATED_FOR names a test server)')
+    throw new Error('isolated Walnut server: refusing to start it in the production runtime dir or as a service (WALNUT_DAEMON_ISOLATED_FOR names a test server)')
   }
   fs.mkdirSync(DAEMON_DIR, { recursive: true, mode: 0o700 })
   // A daemon started from a session's shell or terminal is no session's: what it spawns
@@ -6989,8 +6989,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (lock.kind === 'existing') {
     // Held by this account's daemon in another dir, for older releases' sake (daemon-older-release-door.ts):
     // nothing of it is in this dir, so nothing is written back here and no port of it is handed on.
-    if (lock.owner.daemonDir) throw new Error(`This account's session daemon runs from ${lock.owner.daemonDir} (pid ${lock.owner.pid}) and keeps ${DAEMON_DIR} for older releases; nothing starts here. Name its dir in WALNUT_DAEMON_DIR to reach it.`)
-    if (SERVICE_MODE || lock.owner.wsPort === null) throw new Error('An existing daemon owns this runtime directory; service handover is required')
+    if (lock.owner.daemonDir) throw new Error(`This account's Walnut server runs from ${lock.owner.daemonDir} (pid ${lock.owner.pid}) and keeps ${DAEMON_DIR} for older releases; nothing starts here. Name its dir in WALNUT_DAEMON_DIR to reach it.`)
+    if (SERVICE_MODE || lock.owner.wsPort === null) throw new Error('An existing Walnut server owns this runtime directory; service handover is required')
     // The live owner's door files are gone (a temp cleaner): every starter that waits for them
     // (a server's spawn, the remote start's poll) would wait forever, so they are written back
     // from the lock first (daemon-lost-files.ts).
@@ -7033,7 +7033,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       alive = false
     }
     if (alive) {
-      if (SERVICE_MODE) throw new Error('A legacy daemon is running; service handover is required')
+      if (SERVICE_MODE) throw new Error('An older Walnut server is running; service handover is required')
       return { kind: 'existing', port: legacyPort }
     }
   }

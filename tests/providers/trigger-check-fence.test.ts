@@ -74,7 +74,7 @@ describe('runCheckProcess fence options', () => {
     open = false
     const late = runCheckProcess({ run: 'true' }, '{}', { maySpawn, children: pids })
     expect(spawnMock).toHaveBeenCalledTimes(1)
-    expect(await late).toMatchObject({ exitCode: null, spawnError: 'check not started: this daemon is stopping' })
+    expect(await late).toMatchObject({ exitCode: null, spawnError: 'check not started: this host\'s Walnut server is stopping' })
     expect(pids.size).toBe(0)
   })
 

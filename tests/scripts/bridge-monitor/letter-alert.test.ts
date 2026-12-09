@@ -209,7 +209,7 @@ describe('daily letter', () => {
     const rows = letter.markdown.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Time'))
     expect(rows).toEqual(['| 10:00:00 | 26m | silence | M5 |'])
     for (const cell of rows.flatMap((r) => r.split('|').map((c) => c.trim()).filter(Boolean))) expect(cell.length).toBeLessThanOrEqual(8)
-    expect(letter.markdown).toContain('while the Mac was awake; nothing had arrived for 276 s when the daemon closed it.')
+    expect(letter.markdown).toContain('while the Mac was awake; nothing had arrived for 276 s when Walnut closed it.')
     expect(letter.markdown).toContain('- M5 silent while awake: 1 drop (silence watchdog while the Mac was awake, no drift data).')
     // The context is a paragraph of its own, not merged into the list above.
     expect(letter.markdown).toContain('no drift data).\n\nMac network changes in the last 15 minutes: 1.\n\nThe daily summary')
@@ -273,7 +273,7 @@ describe('daily letter', () => {
     expect(homeSafe(`kept in ${home}/Library/Logs/x, and ${home}.`)).toBe('kept in ~/Library/Logs/x, and ~.')
     expect(homeSafe(`${home}extra/y`)).toBe(`${home}extra/y`) // a different directory that only starts the same
     expect(homeSafe('/Users/alex/a', '/Users/alex')).toBe('~/a')
-    const drops = [{ downMs: T0, upS: 50, cause: 'closed', mech: 'M?', basis: `the daemon closed it: cannot read ${home}/.open-walnut/bridge.json` }]
+    const drops = [{ downMs: T0, upS: 50, cause: 'closed', mech: 'M?', basis: `Walnut closed it: cannot read ${home}/.open-walnut/bridge.json` }]
     const alert = buildAlertLetter({ reason: 'storm', count: 1 }, { drops, tz: 'UTC' })
     expect(alert.markdown).toContain('cannot read ~/.open-walnut/bridge.json')
     const { a } = sampleAnalysis()

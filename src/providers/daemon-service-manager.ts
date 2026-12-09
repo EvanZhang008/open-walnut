@@ -149,7 +149,7 @@ export function launcherSwitchFailure(answer: LauncherResult | null, exe: string
   if (answer.outcome === 'refused') return { code: 'launcherRefused', message: `the launcher refused ${exe}: ${answer.reason}` }
   // Cut off by a power loss or a stop, not the build's fault: retried as any unfinished update is.
   if (answer.outcome === 'interrupted') return { code: 'notReady', message: `the switch to ${exe} was cut off: ${answer.reason}` }
-  return { code: 'launcherRolledBack', message: `the new daemon did not start: ${answer.reason}`, rollback: `the launcher put ${running} back` }
+  return { code: 'launcherRolledBack', message: `the new build did not start: ${answer.reason}`, rollback: `the launcher put ${running} back` }
 }
 
 export interface DaemonServiceOptions {
@@ -430,14 +430,14 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     if (deps.platform === 'darwin' && scope === 'system') {
       return fail(
         'unsupportedScope',
-        'macOS starts the daemon as a login agent; a system-wide LaunchDaemon is not supported here',
+        'macOS starts the Walnut server as a login agent; a system-wide LaunchDaemon is not supported here',
       )
     }
     if (deps.uid === 0 || deps.user === 'root') {
-      return fail('missingUser', 'The daemon must run as the original non-root account; root-owned service installation is not supported')
+      return fail('missingUser', 'The Walnut server must run as the original non-root account; root-owned service installation is not supported')
     }
     if (scope === 'system' && deps.user.trim() === '') {
-      return fail('missingUser', 'a system-scope unit needs the account name so the daemon keeps running as that user')
+      return fail('missingUser', 'a system-scope unit needs the account name so the Walnut server keeps running as that user')
     }
     return null
   }
@@ -464,7 +464,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     if (early) return { ok: false, failure: early }
     if (!(await deps.ready(statusOf(scope, opened), expectedExecutable))) {
       const asWhat = expectedExecutable ? `as ${expectedExecutable}` : 'as ready'
-      return fail('notReady', `the daemon never answered ${asWhat}`)
+      return fail('notReady', `the Walnut server never answered ${asWhat}`)
     }
     // Probe once more after the answer: the registered copy may have been swapped while waiting, and then hello does not prove it is the one running now.
     const after = await probe(scope)
@@ -524,7 +524,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     if (after.active !== was.active || after.enabled !== was.enabled) {
       return `the service is ${describeState(after)} instead of ${describeState(was)} as before`
     }
-    if (was.active && !(await deps.ready(statusOf(scope, after), executable))) return 'the daemon never answered as ready'
+    if (was.active && !(await deps.ready(statusOf(scope, after), executable))) return 'the Walnut server never answered as ready'
     return null
   }
 
@@ -551,7 +551,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     const again = await confirmRestored(scope, was, executable)
     if (again) return `${put}, but the previous version did not come back: ${again}`
     return was.active
-      ? executable ? `${put} and the previous executable is responding` : `${put} and a managed daemon is responding; the previous executable identity was not verified`
+      ? executable ? `${put} and the previous executable is responding` : `${put} and a managed Walnut server is responding; the previous executable identity was not verified`
       : `${put} and left the service ${describeState(was)}, as it was before`
   }
 
@@ -604,13 +604,13 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     if (result.ok || !undo.wrote) return result
     const ran = deps.platform === 'darwin' ? undo.was.registered : undo.was.active
     if (undo.handedOver || result.failure.code === 'handoverPending') {
-      return withKept(scope, ran, { ...result.failure, rollback: 'Kept the service config and session state because the previous daemon may have exited; retry installation to finish the handover' })
+      return withKept(scope, ran, { ...result.failure, rollback: 'Kept the service config and session state because the previous Walnut server may have exited; retry installation to finish the handover' })
     }
     let rollback: string
     try {
       if (updateOnly && !undo.updateStarted && undo.previous !== null) {
         await deps.writeConfig(cfgPath(scope), undo.previous)
-        rollback = 'Restored the previous config without restarting the running daemon'
+        rollback = 'Restored the previous config without restarting the running Walnut server'
       } else if (!undo.ours) rollback = await undoFirstInstall(scope)
       else if (undo.previous === null) {
         rollback = 'the previous config could not be read before the write, so it was left as this install wrote it'
@@ -693,7 +693,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
       if (before.override === 'disabled') {
         return fail(
           'disabledOverride',
-          `launchd has ${LABEL} disabled for this login session, so the daemon would not start; run "launchctl enable ${target()}" yourself, then install again`,
+          `launchd has ${LABEL} disabled for this login session, so the Walnut server would not start; run "launchctl enable ${target()}" yourself, then install again`,
           before.overrideCommand,
           before.overrideStderr,
         )
@@ -716,12 +716,12 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     if (!prepared.args.includes(FOREGROUND_ARG)) {
       return fail(
         'invalidArgv',
-        `the service argv must run the daemon in the foreground (${FOREGROUND_ARG}), got ${JSON.stringify(prepared.args)}`,
+        `the service argv must run the Walnut server in the foreground (${FOREGROUND_ARG}), got ${JSON.stringify(prepared.args)}`,
       )
     }
     // Before the old daemon is asked to stop: a new one that cannot serve never replaces it.
     const unproven = await deps.proveBoot?.(prepared)
-    if (unproven) return fail('bootProof', `the new daemon did not start in a trial run, so nothing was changed: ${unproven}`)
+    if (unproven) return fail('bootProof', `the new build did not start in a trial run, so nothing was changed: ${unproven}`)
 
     const config: DaemonServiceConfig = {
       platform: deps.platform,
@@ -936,7 +936,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     let seen = await ask()
     if (seen === 'unknown') seen = await ask()
     if (seen !== 'none') return null
-    return fail('launchdNotSpawning', `update deferred: ${LAUNCHD_NOT_SPAWNING}; nothing was changed, and the running daemon keeps serving`)
+    return fail('launchdNotSpawning', `update deferred: ${LAUNCHD_NOT_SPAWNING}; nothing was changed, and the running Walnut server keeps serving`)
   }
 
   function uninstall(options: DaemonServiceOptions = {}): Promise<DaemonServiceResult> {
@@ -995,7 +995,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
     }
     return {
       ok: true,
-      status: statusOf(scope, after, 'the daemon data and any running CLI sessions were left alone'),
+      status: statusOf(scope, after, 'the Walnut server\'s data and any running CLI sessions were left alone'),
     }
   }
 
@@ -1044,7 +1044,7 @@ export function createDaemonServiceManager(deps: DaemonServiceDeps): DaemonServi
         active: false,
         enabled: false,
         startup: 'unavailable',
-        detail: 'macOS starts the daemon as a login agent; there is no system scope here',
+        detail: 'macOS starts the Walnut server as a login agent; there is no system scope here',
       }
     }
     return statusOf(scope, await probe(scope))

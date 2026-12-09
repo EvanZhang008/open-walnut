@@ -84,8 +84,8 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
   })
 
   it('a running daemon keeps its dir: /tmp/open-walnut, or the home dir', () => {
-    expect(chooseLocalDaemonDir(env, deps(daemonIn(SHARED_DAEMON_DIR, 11), [11]))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, why: 'a session daemon is running there' })
-    expect(chooseLocalDaemonDir(env, deps(daemonIn(CACHE, 4242), [4242]))).toEqual({ dir: CACHE, explicit: false, why: 'a session daemon is running there' })
+    expect(chooseLocalDaemonDir(env, deps(daemonIn(SHARED_DAEMON_DIR, 11), [11]))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, why: 'a Walnut server is running there' })
+    expect(chooseLocalDaemonDir(env, deps(daemonIn(CACHE, 4242), [4242]))).toEqual({ dir: CACHE, explicit: false, why: 'a Walnut server is running there' })
   })
 
   it('a live daemon in /tmp/open-walnut wins over one in the home dir', () => {
@@ -100,7 +100,7 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
 
   // The class of 2026-11-25: deciding "no daemon here" from files the cleanup took, then starting one elsewhere.
   describe('sessions started since this machine booted keep their dir', () => {
-    const since = 'a session daemon ran there since this machine started, and its sessions may still run'
+    const since = 'a Walnut server ran there since this machine started, and its sessions may still run'
 
     it('a daemon that runs inside the server (no pid file) keeps /tmp/open-walnut across the server\'s restart', () => {
       expect(chooseLocalDaemonDir(env, deps(stateIn(SHARED_DAEMON_DIR)))).toEqual({ dir: SHARED_DAEMON_DIR, explicit: false, why: since })
@@ -174,7 +174,7 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
   })
 
   it('follows this user\'s login service to the dir it pins, either one', () => {
-    const pinned = 'the login service runs the session daemon from there'
+    const pinned = 'the login service runs the Walnut server from there'
     expect(chooseLocalDaemonDir(env, deps({ [USER_UNIT]: { kind: 'file', uid: ME, text: unitPinning(CACHE) } }))).toEqual({ dir: CACHE, explicit: false, why: pinned })
     const mac = chooseLocalDaemonDir(env, deps({ [PLIST]: { kind: 'file', uid: ME, text: `<key>WALNUT_DAEMON_DIR</key>\n\t\t<string>${CACHE}</string>` } }, [], ME, 'darwin'))
     expect(mac.dir).toBe(CACHE)
@@ -204,7 +204,7 @@ describe('chooseLocalDaemonDir: the session daemon\'s own dir', () => {
       fs.mkdirSync(cache, { recursive: true })
       fs.writeFileSync(path.join(cache, 'daemon.pid'), String(process.pid))
       fs.writeFileSync(path.join(cache, 'daemon.port'), '1')
-      expect(chooseLocalDaemonDir({ HOME: home }, real).why).toBe('a session daemon is running there')
+      expect(chooseLocalDaemonDir({ HOME: home }, real).why).toBe('a Walnut server is running there')
       fs.writeFileSync(path.join(cache, 'daemon.pid'), '999999999')
       expect(chooseLocalDaemonDir({ HOME: home }, real).why).toMatch(/since this machine started/)
       // A home dir this user cannot write, or one too deep for a socket path: /tmp/open-walnut.

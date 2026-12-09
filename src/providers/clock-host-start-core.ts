@@ -160,7 +160,7 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
       // A CLI ran for this run and no record names it (its records were refused, and it was
       // stopped): its session id is spent, so the run is the Mac's.
       if (deps.ran(ids.sid)) return refuse(key, data, 'start_failed', 'a session for this run started here and its record was not kept')
-      if (!deps.ownsDir()) return refuse(key, data, 'journal_unwritable', 'this daemon no longer owns its directory')
+      if (!deps.ownsDir()) return refuse(key, data, 'journal_unwritable', 'this Walnut server no longer owns its directory')
       const room = deps.offline.checkRoutineRun(home, ids.sid)
       if (!room.ok) return refuse(key, data, room.error.code, room.error.message)
       const planned = deps.hostStart.planRoutine(home, {

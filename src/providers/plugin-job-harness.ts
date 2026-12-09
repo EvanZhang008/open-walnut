@@ -174,16 +174,16 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
         const text = Buffer.concat(chunks).toString('utf8')
         finish(() => {
           let reply: Parameters<typeof fromReply>[0]
-          try { reply = JSON.parse(text) } catch { reject(new Error('malformed answer from the Walnut daemon')); return }
+          try { reply = JSON.parse(text) } catch { reject(new Error('malformed answer from this host\'s Walnut server')); return }
           try { resolve(fromReply(reply)) } catch (err) { reject(err) }
         })
       })
       sock.on('error', (err: Error) => finish(() => {
-        const e = new Error(`cannot reach this machine's Walnut daemon: ${err.message}`) as Error & { code?: string }
+        const e = new Error(`cannot reach this machine's Walnut server: ${err.message}`) as Error & { code?: string }
         e.code = 'daemon_unreachable'
         reject(e)
       }))
-      sock.on('close', () => finish(() => reject(new Error('the Walnut daemon closed the connection without an answer'))))
+      sock.on('close', () => finish(() => reject(new Error('this host\'s Walnut server closed the connection without an answer'))))
     })
     if (!deps.hostCall) return viaSocket()
     // The entry first; nothing ran there unless it answered, or the line left and no answer came (lost).
@@ -258,12 +258,12 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
       ops: {
         call: async (name: string, args?: Record<string, unknown>): Promise<Record<string, unknown>> => {
           if (typeof name !== 'string' || !name) throw new Error('ops.call needs an op name')
-          if (!socketPath) throw new Error('this job has no Walnut daemon to ask (WALNUT_AGENT_SOCKET is unset)')
+          if (!socketPath) throw new Error('this job has no Walnut server to ask (WALNUT_AGENT_SOCKET is unset)')
           // A job reads the answer as data: whole ('program', lib/tool-answer-size.ts PROGRAM_CLIENT; no import here).
           return gateway(socketPath, sid, 'tools.call', { name, args: args && typeof args === 'object' ? args : {}, client: 'program' })
         },
         list: async (): Promise<unknown[]> => {
-          if (!socketPath) throw new Error('this job has no Walnut daemon to ask (WALNUT_AGENT_SOCKET is unset)')
+          if (!socketPath) throw new Error('this job has no Walnut server to ask (WALNUT_AGENT_SOCKET is unset)')
           const r = await gateway(socketPath, sid, 'tools.list', {})
           return Array.isArray(r.ops) ? r.ops : []
         },
@@ -274,7 +274,7 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
         route: (method: string, routePath: string, handler: DoorRouteHandler) => {
           if (door) return door.route(method, routePath, handler)
           throw new Error(info.serveSocket
-            ? 'the Walnut daemon on this machine cannot serve a job\'s routes yet; it is upgraded on its next connect'
+            ? 'the Walnut server on this machine cannot serve a job\'s routes yet; it updates on its next connect'
             : `the job "${info.job}" does not serve routes: give it "serves": true in manifest.json (a long-running job, at most one per plugin)`)
         },
       },
@@ -326,7 +326,7 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
     }
     const info = readInfo()
     if (!info) {
-      line('error', 'a plugin job is started by the Walnut daemon (WALNUT_PLUGIN_JOB is missing or unreadable)')
+      line('error', 'a plugin job is started by Walnut (WALNUT_PLUGIN_JOB is missing or unreadable)')
       return 2
     }
     if (info.job !== name) {
@@ -378,7 +378,7 @@ export function createPluginJobHarness(deps: PluginJobHarnessDeps) {
       let at = NaN
       try { at = Number(fs.readFileSync(path.join(info.stateDir, 'supervised'), 'utf8')) } catch { /* none: stale */ }
       stale = Number.isFinite(at) && deps.now() - at <= BEAT_STALE_MS ? 0 : stale + 1
-      if (stale >= 2) { stop(`no Walnut daemon has looked after it for ${BEAT_STALE_MS / 3_600_000} hours`); return }
+      if (stale >= 2) { stop(`no Walnut server has looked after it for ${BEAT_STALE_MS / 3_600_000} hours`); return }
       beatTimer = deps.setTimer(checkBeat, BEAT_CHECK_MS)
     }
     beatTimer = deps.setTimer(checkBeat, BEAT_CHECK_MS)

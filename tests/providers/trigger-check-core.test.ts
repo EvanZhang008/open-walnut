@@ -78,7 +78,7 @@ describe('parseCheckStdout', () => {
       // The state still goes through.
       expect(p.output.state).toEqual({ c: 7 });
       expect(p.output.warnings).toEqual([
-        `items[1].id was ${raw.length} chars (over ${CHECK_ITEM_ID_MAX}); the daemon shortened it to a stable id and kept the original in "fullId"`,
+        `items[1].id was ${raw.length} chars (over ${CHECK_ITEM_ID_MAX}); Walnut shortened it to a stable id and kept the original in "fullId"`,
       ]);
       // Same id in, same id out (the seen set dedups it next run); a different
       // tail behind the same long head is a different id.

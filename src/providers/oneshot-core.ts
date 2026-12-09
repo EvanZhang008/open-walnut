@@ -194,7 +194,7 @@ export function createOneShotCore<W>(deps: OneShotDeps<W>) {
   function prewarm(raw: Record<string, unknown>): { ok: true; warm: 'kept' | 'spawned' } {
     var key = str(raw.warmKey)
     if (!key) throw new Error('warmKey is required')
-    if (poolClosed) throw new Error('one-shot runs are closed on this daemon')
+    if (poolClosed) throw new Error('one-shot runs are closed on this host\'s Walnut server')
     var existing = pool.get(key)
     if (existing && alive(existing.child)) return { ok: true, warm: 'kept' }
     disposePooled(key)
@@ -257,7 +257,7 @@ export function createOneShotCore<W>(deps: OneShotDeps<W>) {
   function run(ws: W, raw: Record<string, unknown>): { ok: true; runId: string; warm: boolean; pid?: number } {
     var id = str(raw.runId)
     if (!id) throw new Error('runId is required')
-    if (poolClosed) throw new Error('one-shot runs are closed on this daemon')
+    if (poolClosed) throw new Error('one-shot runs are closed on this host\'s Walnut server')
     if (runs.has(id)) throw new Error('run ' + id + ' already exists')
     var spec = cleanSpec(raw)
     var warmKey = str(raw.warmKey)

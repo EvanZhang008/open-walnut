@@ -83,7 +83,7 @@ export async function daemonStays(runtimeDir: string, stayMs = SERVICE_STAY_MS, 
   const read = (name: string) => fs.readFile(path.join(runtimeDir, name), 'utf8').then((value) => value.trim(), () => '')
   const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
   let [instance, pidText] = await Promise.all([read('daemon.instance'), read('daemon.pid')])
-  if (!instance) return 'the new daemon left no instance in its runtime dir after it answered'
+  if (!instance) return 'the new build left no instance in its runtime dir after it answered'
   // The instance watched from now on (tests: a swap comes only after the check holds the one before).
   watching?.(instance)
   let pid = Number(pidText)

@@ -28,7 +28,7 @@ export class DaemonArtifactError extends Error {
   readonly code: DaemonArtifactErrorCode
 
   constructor(code: DaemonArtifactErrorCode, message: string, cause?: unknown) {
-    super(`daemon service artifact: ${message}`, cause === undefined ? undefined : { cause })
+    super(`Walnut service build: ${message}`, cause === undefined ? undefined : { cause })
     this.name = 'DaemonArtifactError'
     this.code = code
   }
@@ -159,7 +159,7 @@ async function syncPath(target: string, flags: number): Promise<void> {
 async function readSource(requested: string): Promise<{ source: string; facts: FileFacts }> {
   const source = await fsp
     .realpath(requested)
-    .catch((err) => fail('unusableSource', `no daemon binary at ${requested}`, err))
+    .catch((err) => fail('unusableSource', `no Walnut build at ${requested}`, err))
   const facts = await readFacts(source, 'unusableSource')
   if (facts.size === 0) fail('unusableSource', `${requested} is empty`)
   if (facts.head.subarray(0, 2).toString('latin1') === '#!') {

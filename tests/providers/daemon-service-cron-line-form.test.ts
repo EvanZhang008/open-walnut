@@ -141,7 +141,7 @@ describe('a rollback whose crontab write fails', () => {
     expect(h.files.get(BOOT)).toBe(plainScript())
     // The supervisor runs the restored script once the daemon it watches exits.
     expect(h.events).toContain('signal 4242 SIGTERM')
-    expect(result.failure.rollback).toMatch(/previous daemon is responding; its crontab lines could not be put back: crontab - exited with 1/)
+    expect(result.failure.rollback).toMatch(/previous Walnut server is responding; its crontab lines could not be put back: crontab - exited with 1/)
   })
 })
 

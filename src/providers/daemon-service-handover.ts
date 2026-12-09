@@ -85,7 +85,7 @@ export async function prepareDaemonServiceHandover(input: HandoverLocation & {
   if (await readPrivate(target, input.uid) !== null) throw new Error('An earlier service handover is still pending')
   const deadline = AbortSignal.timeout(45_000)
   const bootId = await readCronBootId(input.platform, deadline, input.childProcess)
-  if (!bootId || !input.startTime) throw new Error('Service handover requires a host boot and daemon process identity')
+  if (!bootId || !input.startTime) throw new Error('Service handover requires a host boot and Walnut server process identity')
   const entries: Record<string, RegistryEntry> = {}
   for (const [sid, entry] of Object.entries(input.entries)) {
     deadline.throwIfAborted()
@@ -115,27 +115,27 @@ export async function consumeDaemonServiceHandover(input: HandoverLocation & { p
     || snapshot.registry?.version !== 1 || !snapshot.registry.sessions || Array.isArray(snapshot.registry.sessions)
     || typeof snapshot.registry.sessions !== 'object'
     || (snapshot.hooks !== null && (snapshot.hooks?.version !== 1 || !Array.isArray(snapshot.hooks.hooks) || typeof snapshot.hooks.hash !== 'string'))) {
-    throw new Error('Invalid daemon service handover snapshot')
+    throw new Error('Invalid Walnut service handover snapshot')
   }
   if (!snapshot.owner || typeof snapshot.owner.bootId !== 'string' || typeof snapshot.owner.startTime !== 'string') {
-    throw new Error('Invalid daemon service handover owner')
+    throw new Error('Invalid Walnut service handover owner')
   }
   const bootId = await readCronBootId(input.platform, AbortSignal.timeout(5000), input.childProcess)
   const owner = await probeCronProcess(snapshot.owner, bootId, input.platform, AbortSignal.timeout(5000), input.childProcess)
-  if (owner.status !== 'dead') throw new Error('The previous daemon has not confirmed its exit')
+  if (owner.status !== 'dead') throw new Error('The previous Walnut server has not confirmed its exit')
   for (const entry of Object.values(snapshot.registry.sessions)) {
     if (!entry || !Number.isSafeInteger(entry.pid) || entry.pid <= 1 || !entry.bootId || !entry.startTime
       || typeof entry.cwd !== 'string' || !Array.isArray(entry.args) || entry.args.some((arg) => typeof arg !== 'string')) {
-      throw new Error('Invalid daemon service handover process')
+      throw new Error('Invalid Walnut service handover process')
     }
   }
   // The old daemon still receives CLI results and permission requests before it exits, so an early snapshot must not overwrite the final state.
   if (bootId === snapshot.owner.bootId) {
     const rawRegistry = await readPrivate(snapshot.registryFile, input.uid)
-    if (rawRegistry === null) throw new Error('The previous daemon final registry is missing')
+    if (rawRegistry === null) throw new Error('The final registry of the previous Walnut server is missing')
     const latest = JSON.parse(rawRegistry) as HandoverSnapshot['registry']
     if (latest?.version !== 1 || !latest.sessions || typeof latest.sessions !== 'object' || Array.isArray(latest.sessions)) {
-      throw new Error('Invalid previous daemon final registry')
+      throw new Error('Invalid final registry of the previous Walnut server')
     }
     for (const [sid, entry] of Object.entries(snapshot.registry.sessions)) {
       const final = latest.sessions[sid]

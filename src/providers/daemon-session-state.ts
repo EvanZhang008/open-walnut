@@ -73,7 +73,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
   }
 
   async function cmdCronSupervision(ws: W, id: number, cmd: Record<string, unknown>) {
-    if (!cronRuntime()) return sendError(ws, id, 'cron supervision requires a managed daemon service')
+    if (!cronRuntime()) return sendError(ws, id, 'cron supervision requires the Walnut server here to run as a managed service')
     const sid = cmd.sid
     if (typeof sid !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return sendError(ws, id, 'cron.supervision: invalid sid')
     if (cmd.enabled !== undefined) {

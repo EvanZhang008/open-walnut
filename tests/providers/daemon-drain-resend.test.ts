@@ -47,6 +47,7 @@ describe('the resend loop', () => {
   it('reads the drain refusal by its words or its kind, never another error', () => {
     expect(isDaemonDrainRefusal(REFUSAL('upload.part'))).toBe(true)
     expect(isDaemonDrainRefusal({ ok: false, error: 'upload.part failed: Daemon is shutting down; retry after reconnecting', code: 'shutting_down' })).toBe(true)
+    expect(isDaemonDrainRefusal({ ok: false, error: 'internal daemon error handling upload.part: The Walnut server here is shutting down; retry after reconnecting' })).toBe(true)
     expect(isDaemonDrainRefusal({ ok: false, errorKind: 'daemon_draining' })).toBe(true)
     expect(isDaemonDrainRefusal({ ok: false, error: 'Daemon has active operations; retry after they finish' })).toBe(false)
     expect(isDaemonDrainRefusal({ ok: false, error: 'not found' })).toBe(false)

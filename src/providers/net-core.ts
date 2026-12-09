@@ -115,7 +115,7 @@ export function createNetSupervisor(deps: NetDeps) {
         throw new Error(lastError)
       }
       const got = deps.bin()
-      if (!got) throw new Error('walnut-net downloaded, but it is not where this daemon looks')
+      if (!got) throw new Error('walnut-net downloaded, but it is not where Walnut on this host looks')
       return got
     })().finally(() => { downloading = null })
     return downloading

@@ -151,7 +151,7 @@ export async function chooseServiceSet(input: ServiceSetChoiceInput): Promise<Se
     const mode = byMode()
     if (mode) return mode
     const other = await sharedWithAnother(input.defaultRuntimeDir, input.serveHome ? walnutKeyOf(input.serveHome) : null, (input.now ?? Date.now)())
-    if (other) return { set: own, why: `the default daemon serves another Walnut (${other})` }
+    if (other) return { set: own, why: `the default Walnut server serves another Walnut (${other})` }
     return { set: def, why: 'the default set is free' }
   }
   const first = await decide()

@@ -49,7 +49,7 @@ export async function handBackStandIn(d: HandbackDeps): Promise<HandbackResult> 
   const standIn = await readNumber(path.join(d.runtimeDir, STANDIN_PID_NAME))
   const serving = await readNumber(path.join(d.runtimeDir, 'daemon.pid'))
   if (!Number.isSafeInteger(standIn) || standIn <= 1 || standIn !== serving || !d.alive(standIn)) {
-    return fail('noStandIn', `no stand-in daemon serves ${d.runtimeDir}`)
+    return fail('noStandIn', `no stand-in Walnut server serves ${d.runtimeDir}`)
   }
   const job = await d.job()
   if (!job) return fail('notLoaded', 'handback deferred: launchd has no job of the service loaded; the stand-in keeps serving until it has one')
@@ -65,7 +65,7 @@ export async function handBackStandIn(d: HandbackDeps): Promise<HandbackResult> 
     return fail('updateRefused', `the stand-in keeps serving: ${error instanceof Error ? error.message : String(error)}`)
   }
   await d.kickstart()
-  if (!(await d.ready(instance))) return fail('notReady', 'the stand-in handed over, and no daemon of the job answered in time')
+  if (!(await d.ready(instance))) return fail('notReady', 'the stand-in handed over, and no Walnut server of the job answered in time')
   await fs.rm(path.join(d.runtimeDir, STANDIN_PID_NAME), { force: true }).catch(() => {})
   return { ok: true, message: "the stand-in handed over, and launchd's job serves" }
 }

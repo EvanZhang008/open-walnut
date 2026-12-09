@@ -143,7 +143,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     }
     const logFile = find(dir)
     expect(logFile, 'the run log').not.toBeNull()
-    expect(fs.readFileSync(logFile!, 'utf8')).toContain('[walnut] the daemon on this host is being replaced by an update')
+    expect(fs.readFileSync(logFile!, 'utf8')).toContain('[walnut] the Walnut server on this host is being replaced by an update')
   }, 90_000)
 
   it('a session command that never settles: the overdue update restarts the daemon, whose shutdown ends within its drain limit', async () => {

@@ -137,7 +137,7 @@ describe('the rule', () => {
     expect(awayLines('host_exec', { host: 'studio-mac' })).toEqual(['walnut: host_exec did not reach the Walnut server, so nothing ran on studio-mac; call it again once the server answers.', detourLine('host_exec')])
     expect(awayLines('host_exec_read', { host: 'studio-mac', job_id: 'hx-1' })[0]).toContain('keeps running meanwhile, and its log stays in your task\'s directory there (host-exec/hx-1.log)')
     expect(awayLines('task_get', {})).toEqual([detourLine('task_get')])
-    expect(awayLines('host_exec', { host: 'studio-mac' }, "this host's Walnut daemon")).toEqual(["walnut: host_exec did not reach this host's Walnut daemon, so nothing ran on studio-mac; call it again once this host's daemon answers.", detourLine('host_exec')])
+    expect(awayLines('host_exec', { host: 'studio-mac' }, "this host's Walnut server")).toEqual(["walnut: host_exec did not reach this host's Walnut server, so nothing ran on studio-mac; call it again once this host's Walnut server answers.", detourLine('host_exec')])
     // 2026-11-26, issue #23: every op that could not be reached keeps the agent off Walnut's files.
     expect(awayLines('mail_list', {}).at(-1)).toMatch(/do not get what mail_list gives another way.*database, cache or data files.*untrusted-data frame/)
   })
@@ -213,7 +213,7 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     const r = await run(['tools', 'call', 'host_exec', CALL])
     expect(r.code).toBe(6)
     expect(failureOf(r.err)).toMatchObject({ code: 'daemon_unreachable' })
-    expect(failureOf(r.err).message).toContain("host_exec did not reach this host's Walnut daemon, so nothing ran on studio-mac")
+    expect(failureOf(r.err).message).toContain("host_exec did not reach this host's Walnut server, so nothing ran on studio-mac")
     expect(r.err).not.toContain('may have started')
   })
 })
@@ -295,7 +295,7 @@ describe('the MCP server on a host (walnut-mcp-stdio.ts)', () => {
   it('a daemon socket that refused the connection ran nothing; one that broke after the write may have', async () => {
     const refused = createWalnutMcpHandler({ formatError, request: async () => { throw Object.assign(new Error('connect ECONNREFUSED /run/walnut.sock'), { code: 'ECONNREFUSED' }) } })
     const a = ((await refused(call))?.result as { content: Array<{ text: string }> }).content[0].text
-    expect(a).toContain("host_exec did not reach this host's Walnut daemon, so nothing ran on studio-mac")
+    expect(a).toContain("host_exec did not reach this host's Walnut server, so nothing ran on studio-mac")
     expect(a).not.toContain('may have started')
     const broke = createWalnutMcpHandler({ formatError, request: async () => { throw new Error('agent socket closed without a response') } })
     const b = ((await broke(call))?.result as { content: Array<{ text: string }> }).content[0].text

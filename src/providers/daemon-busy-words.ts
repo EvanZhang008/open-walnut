@@ -34,5 +34,5 @@ export function daemonBusyWhy(error: unknown, o: { host: string; forced: boolean
   const text = error instanceof Error ? error.message : String(error)
   const open = [...new Set([...text.matchAll(OPEN_WORDS)].map((m) => m[1].trim()))]
   const held = open.length ? `open there: ${open.join('; ')}` : text.split('\n')[0].slice(0, 200)
-  return `the host's daemon is busy (${held})` + (o.forced ? '' : `; host_daemon_update ${o.host} with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
+  return `the host's Walnut server is busy (${held})` + (o.forced ? '' : `; host_daemon_update ${o.host} with over_busy goes ahead now: ${OVER_BUSY_GOES_OVER}`)
 }
