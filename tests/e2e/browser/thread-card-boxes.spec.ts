@@ -36,6 +36,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { mainComposer } from './threads-helpers'
+import { NO_ANSWER_YET, STILL_WORKING } from '../../../src/core/org/thread-card-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -267,7 +268,10 @@ async function readThenLeave(page: Page, view: Locator): Promise<Locator> {
   await expect(held).toBeInViewport({ ratio: 0.5 })
   await expect(held).toHaveAttribute('data-kind', 'holding')
   await expect(held.getByTestId('org-thread-entry-ack')).toHaveCount(0)
-  await expect(held.locator('.org-thread-entry-by')).toContainText('No answer yet')
+  // The node answered his next question after these words (b0e2), so the box no longer says it waits
+  // (thread-answer-facts.ts stillWaits): its time alone. The question is still owed in the record.
+  await expect(held.locator('.org-thread-entry-by')).not.toContainText(NO_ANSWER_YET)
+  await expect(held.locator('.org-thread-entry-by')).not.toContainText(STILL_WORKING)
   // About 8 s of reading for these words: the clock jumps past it with the box in front of him.
   await page.clock.fastForward(30_000)
   await cardIn(view, T.a).scrollIntoViewIfNeeded()
