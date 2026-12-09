@@ -10,7 +10,9 @@
  *     Acknowledge naming one box, or a field that only qualifies one.
  *
  * And every door into fileMessage (by the source file calling it) and every `via` a filed message
- * carries: each files `chose` with a walk, or says why it files none.
+ * carries: each files `chose` with a walk, or says why it files none. A door's input that answers the
+ * decision another way (his words in the decision's own box of the new Threads screen, `re` naming its
+ * reply) is listed with its walk and why it files no `chose`.
  *
  * Each has a walk through the store on a temp home: a card holding three unread boxes (the node's
  * opening post, an answer to his question, the node's update), his act on one, and every other box is
@@ -37,6 +39,7 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { forgetChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { answerMark } from '../../../src/core/org/thread-requests.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const NODE = 'node-one-box-acts'
@@ -50,13 +53,26 @@ const M1 = 'tm-b50001'
  * decision, asked after the update (a box of its own, drawn from no entry); `needs-update`: asked
  * before the update was written, so the decision is drawn from the update and his choice reads it.
  */
-type CardState = 'answered' | 'needs' | 'needs-update'
+/**
+ * `numbered`: the same `needs` card as the new Threads screen stores it (threads_request_view): the first
+ * post is request 1 (its reply A1), his question request 2 (its answer B1, the decision B2).
+ */
+type CardState = 'answered' | 'needs' | 'needs-update' | 'numbered'
+const ASK = 'Green netting or string for the peas?'
+const OPENER = 'The peas are up and reaching for something to climb.'
 const card = (state: CardState) => ({
   id: ID, title: 'Pea netting', titled: true, createdAt: at(0), updatedAt: at(6), state: state === 'answered' ? 'answered' : 'needs', by: `task:${NODE}`,
-  ...(state !== 'answered' ? { ask: 'Green netting or string for the peas?', needsAt: at(state === 'needs' ? 6 : 4), options: [{ id: 'o-net', label: 'Green netting' }, { id: 'o-str', label: 'String' }] } : {}),
-  opener: { text: 'The peas are up and reaching for something to climb.', at: at(0), from: 'node', by: `task:${NODE}` },
+  ...(state !== 'answered' ? { ask: ASK, needsAt: at(state === 'needs-update' ? 4 : 6), options: [{ id: 'o-net', label: 'Green netting' }, { id: 'o-str', label: 'String' }] } : {}),
+  ...(state === 'numbered' ? { askId: 'ask-b5num', tno: 1 } : {}),
+  opener: { text: OPENER, at: at(0), from: 'node', by: `task:${NODE}`, ...(state === 'numbered' ? { req: 1, round: 'A', replies: [{ name: 'A1', at: at(0), filedAt: at(0), kind: 'update', text: OPENER, from: 'opener' }] } : {}) },
   reply: 'Netting goes up in ten minutes; string takes an hour.', replyAt: at(5),
-  messages: [{ id: M1, at: at(1), text: 'How high do they climb?', via: 'chat', readsNothing: true, answer: { text: 'About five feet.', at: at(3), part: true } }],
+  messages: [{
+    id: M1, at: at(1), text: 'How high do they climb?', via: 'chat', readsNothing: true, answer: { text: 'About five feet.', at: at(3), part: true },
+    ...(state === 'numbered' ? { req: 2, round: 'B', answerFiled: answerMark({ text: 'About five feet.', at: at(3) }), replies: [
+      { name: 'B1', at: at(3), filedAt: at(3), kind: 'answer', text: 'About five feet.', from: 'answer' },
+      { name: 'B2', at: at(6), filedAt: at(6), kind: 'ask', text: ASK, from: 'ask', ask: ASK, options: ['Green netting', 'String'], askId: 'ask-b5num' },
+    ] } : {}),
+  }],
 })
 const ALL = ['opener', M1, 'description']
 
@@ -70,8 +86,8 @@ const boxes = (t: OrgThread) => (cardView(t, new Set(), { reply: true }).entries
 const follow = (text: string, more: object = {}) => store.fileThreadMessage(NODE, { text, via: 'follow-up', threadId: ID, at: at(20), ...more })
 
 /** One walk: the card it starts from, his act, and the box it was about (null: none of the three). */
-/** `chose`: his message is filed as his choice (a door's walk). */
-type Walk = { state: CardState; act: () => Promise<unknown>; box: string | null; chose?: true }
+/** `chose`: his message is filed as his choice (true, a door's walk) or is not (false, a listed input). */
+type Walk = { state: CardState; act: () => Promise<unknown>; box: string | null; chose?: boolean; then?: (t: OrgThread) => void }
 
 /** A walk for each mark of ONE_BOX_MARKS. */
 const MARK_WALKS: Record<string, Walk[]> = {
@@ -117,6 +133,23 @@ const DOORS: Record<string, { walks: Walk[] } | { reason: string }> = {
   'src/web/routes/org-threads-v1.ts': { reason: 'a post on the node\'s own thread is filed `via: import` (an agent\'s or an import, never his answer from the card); his reply on a thread below goes through replyOnThread (thread-reply.ts)' },
 }
 
+/**
+ * Inputs of a door above that answer the decision and file no `chose`, each with its walk and why.
+ * His words sent to the decision's own box (the new Threads screen's field on the decision's card,
+ * Change answer: `re` with `reReplies` naming the decision's reply, thread-requests-ack.ts
+ * boxAnswersDecision) answer it on both layers and move the thread to working, but the message is a box
+ * message (`re`, `inBox`): it already reads that box alone (readsOneBox), and reads the old entries the
+ * named replies hold (replyBoxSeen; a decision holds none). It files no `chose`, so a box it left
+ * unread does not keep the card listed (thread-view.ts choiceLeftUnread) the way an option click does.
+ */
+const ANSWER_INPUTS: Record<string, { helper: string; walks: Walk[]; reason: string }> = {
+  'decision box (re + reReplies)': {
+    helper: 'boxAnswersDecision',
+    reason: 'a box message of the new Threads screen: it reads its named replies alone (replyBoxSeen), filed through thread-capture.ts with `re` and `reReplies`; no `chose` (see the report on whether it should)',
+    walks: [{ state: 'numbered', box: null, chose: false, act: () => follow('Green netting', { re: M1, reReplies: ['B2'] }), then: (t) => expect(t.state, 'his answer moved the thread').toBe('working') }],
+  },
+}
+
 /** Every `via` a filed message can carry (thread-row-words.ts ThreadVia): files `chose`, or why not. */
 const VIAS: Record<string, string> = {
   'follow-up': 'chose: a Follow up named on a thread in needs, from its card (DOORS)',
@@ -157,11 +190,22 @@ const ACK_WALKS: Record<string, Walk[]> = {
     { state: 'answered', box: 'opener', act: () => store.patchThread(NODE, ID, { ack_answers: [{ id: 'opener', at: at(0) }], ack_skip_stale: true }, 'human') },
   ],
   ack_answer: [{ state: 'answered', box: M1, act: () => store.patchThread(NODE, ID, { ack_answer: M1, ack_answer_at: at(3) }, 'human') }],
+  // His Acknowledge by reply name on the new Threads screen: B1 is the answer to his question, A1 the first post.
+  ack_replies: [
+    { state: 'numbered', box: M1, act: () => store.patchThread(NODE, ID, { ack_replies: [{ req: 2, name: 'B1' }] }, 'human') },
+    { state: 'numbered', box: 'opener', act: () => store.patchThread(NODE, ID, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human') },
+  ],
 }
 /** The `ack_*` fields that name no box of their own, and why. */
 const ACK_QUALIFIERS: Record<string, string> = {
   ack_answer_at: 'the time of the box ack_answer names, as his card drew it',
   ack_skip_stale: 'how a press on one box is answered when that box changed; it names no box',
+}
+
+/** The helpers threads-model.ts imports that judge a message his answer to the decision another way than `chose`. */
+function decisionAnswerHelpers(): string[] {
+  const src = fs.readFileSync(path.join(ROOT, 'src/core/org/threads-model.ts'), 'utf8')
+  return [...new Set([...src.matchAll(/\b(\w*[Aa]nswers?Decision\w*)\(/g)].map((m) => m[1]!))].sort()
 }
 
 /** The `ack_*` fields the threads route reads. */
@@ -198,6 +242,11 @@ describe('every act of his on one box is enumerated', () => {
     expect(vias).toContain('follow-up')
     expect(vias).toEqual(Object.keys(VIAS).sort())
   })
+  it('each other way the filing reads his answer to the decision is listed with its walk', () => {
+    const helpers = decisionAnswerHelpers()
+    expect(helpers).toContain('boxAnswersDecision')
+    expect(helpers).toEqual(Object.values(ANSWER_INPUTS).map((d) => d.helper).sort())
+  })
   it('each ack field of the threads route has a walk, or says why it names no box', () => {
     const fields = routeAckFields()
     expect(fields.length).toBeGreaterThan(0)
@@ -207,15 +256,17 @@ describe('every act of his on one box is enumerated', () => {
 
 describe('after each act, every other unread box is still unread on the server', () => {
   const doorWalks = Object.entries(DOORS).flatMap(([file, d]) => ('walks' in d ? [[file, d.walks.map((w) => ({ ...w, chose: true as const }))] as const] : []))
-  const walks = [...Object.entries(MARK_WALKS), ...Object.entries(ACK_WALKS), ...doorWalks].flatMap(([name, ws]) => ws.map((w, i) => [`${name} #${i + 1}`, w] as const))
+  const inputWalks = Object.entries(ANSWER_INPUTS).map(([name, d]) => [name, d.walks] as const)
+  const walks = [...Object.entries(MARK_WALKS), ...Object.entries(ACK_WALKS), ...doorWalks, ...inputWalks].flatMap(([name, ws]) => ws.map((w, i) => [`${name} #${i + 1}`, w] as const))
   for (const [name, w] of walks) {
     it(name, async () => {
       await seed(w.state)
       expect(boxes(await read())).toEqual(ALL)
       const r = await w.act()
-      if (w.chose) expect((r as { message?: { chose?: boolean } }).message?.chose, 'filed as his choice').toBe(true)
+      if (w.chose !== undefined) expect((r as { message?: { chose?: boolean } }).message?.chose === true, 'filed as his choice').toBe(w.chose)
       const left = ALL.filter((b) => b !== w.box)
       expect(boxes(await read())).toEqual(left)
+      w.then?.(await read())
       closeThreadsDb()
       expect(boxes(await read()), 'after a reload').toEqual(left)
     })
