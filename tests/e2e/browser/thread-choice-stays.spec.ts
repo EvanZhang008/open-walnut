@@ -10,6 +10,12 @@
  * switches the walk needs are pinned on the page, each one production has on; the shared fixture
  * server holds only the flags its reads need, inside the test. Every wait is for an end value.
  * Never production.
+ *
+ * The same on the cards of a task below the lead (threads_pop_up) and on a card of the lead's own
+ * with another box still waiting for him (ack-stay.ts pictureOf, othersWait): after his choice or his
+ * typed answer, with the server's write landed, the card's top and height are read on every frame for
+ * two seconds and once more after the page's next read of the list: nothing leaves the card, nothing
+ * new is drawn on it, and only its decision box greys while another box still has its Acknowledge.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -18,9 +24,9 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, cardSel, endTimer, preparePage, resting, type View } from './thread-leave-stay-helpers'
+import { RAIL, boxOf, cardSel, endTimer, preparePage, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
-import { choseWord } from '../../../web/src/components/org/stay-words'
+import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Herb garden ${STAMP}`
@@ -29,16 +35,24 @@ const STILLS = process.env.CHOICE_STILLS ?? 'test-results/choice-stays'
 /** The page's switches the walk reads, each one production has on (at most eight). */
 const PAGE_FLAGS = ['threads_ack_stays', 'threads_card_boxes', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_leave_at_once', 'threads_close_motion']
 /** What the server's reads of these cards need. */
-const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter']
+const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter', 'threads_pop_up']
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''
-const ids = { lead: '' }
+const ids = { lead: '', below: '' }
 const tid = (k: string) => `th-d7${k}`.padEnd(15, '0')
 const mid = (k: string, i: number) => `tm-d7${k}${i}`.padEnd(15, '0')
 const FILLER = 'a1'
 const DECIDE = 'c1'
 const FIRST = 'Plant the basil now'
+/** Cards of the task below: one decision box (an option, or words typed), three unread answers above it, his question it answers. */
+const B_ONE = 'b1'
+const B_TYPED = 'b2'
+const B_THREE = 'b3'
+const B_ASKED = 'b4'
+/** The lead's own card with another answer still unread on it. */
+const OWN_TWO = 'e1'
+const TYPED = 'Sow them under the cloche'
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
@@ -68,7 +82,33 @@ test.beforeAll(async ({ request }) => {
     // His earlier question, answered and read: the box he acknowledged.
     messages: [{ id: mid(DECIDE, 1), at: at(40), text: 'Are the basil seedlings hardened off?', via: 'chat', readsNothing: true, readAt: at(20), answer: { text: 'Yes, a week on the porch.', at: at(30), part: true } }],
   }
-  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [filler, decide] }))
+  // The lead's own card, an answer still unread above its decision: that box keeps its Acknowledge.
+  const ownTwo = {
+    ...asks(OWN_TWO, `Where the squash goes ${STAMP}`, 'Squash in the far bed, or along the fence?', ['The far bed', 'Along the fence']),
+    messages: [
+      { id: mid(OWN_TWO, 1), at: at(40), text: 'Is the far bed dug?', via: 'chat', readsNothing: true, readAt: at(20), answer: { text: 'Dug and manured.', at: at(30), part: true } },
+      { id: mid(OWN_TWO, 2), at: at(15), text: 'How much sun does the fence get?', via: 'chat', readsNothing: true, answer: { text: 'Six hours in high summer.', at: at(12), part: true } },
+    ],
+    known: { through: mid(OWN_TWO, 1), at: at(20) },
+  }
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [filler, decide, ownTwo] }))
+  // A task below the lead, its cards waiting on his decision: listed on the lead's rail (thread-popup.ts).
+  ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Sow the beans ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(ids.below)
+  await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
+  // An earlier exchange read through the known mark alone (no read time on it): no box waits for him.
+  const readOnce = (k: string) => ({ messages: [{ id: mid(k, 1), at: at(40), text: 'Are the bean poles up?', via: 'chat', readsNothing: true, answer: { text: 'Up along the north row.', at: at(30), part: true } }], known: { through: mid(k, 1), at: at(20) } })
+  const below = [
+    { ...asks(B_ONE, `Bean variety ${STAMP}`, 'Runner beans or French beans this year?', ['Runner beans', 'French beans']), ...readOnce(B_ONE) },
+    { ...asks(B_TYPED, `Bean sowing ${STAMP}`, 'Sow the beans in pots first, or straight in the ground?', ['In pots first', 'Straight in the ground']), ...readOnce(B_TYPED) },
+    { ...asks(B_THREE, `Bean supports ${STAMP}`, 'Canes or netting for the beans?', ['Canes', 'Netting']),
+      messages: ['Are the canes dry?', 'Is the netting long enough?', 'Which is cheaper?'].map((q, i) => ({ id: mid(B_THREE, i + 1), at: at(30 - i), text: q, via: 'chat', readsNothing: true, answer: { text: `Answer ${i + 1}: checked in the shed.`, at: at(20 - i), part: true } })) },
+    // His question the decision answers: his bubble leads the decision box.
+    { ...asks(B_ASKED, `Bean spacing ${STAMP}`, 'Space them a hand apart or two?', ['One hand', 'Two hands']),
+      messages: [{ id: mid(B_ASKED, 1), at: at(15), text: 'How far apart do the beans go?', via: 'chat', readsNothing: true }] },
+  ]
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: below }))
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.length ?? 0, { timeout: 30_000 }).toBe(below.length)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
 })
@@ -86,9 +126,18 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
+/** A thread waiting on his decision, asked ten minutes ago, its first choice recommended. */
+function asks(k: string, title: string, ask: string, labels: [string, string]) {
+  const asked = at(10)
+  return {
+    id: tid(k), title, titled: true, state: 'needs', createdAt: at(120), updatedAt: asked, ask, reply: 'Both work in this soil; the beds are ready.', replyAt: asked, replyIs: 'reply', needsAt: asked,
+    options: labels.map((label, i) => ({ id: `o-${k}${i}`, label, ...(i === 0 ? { recommended: true } : {}) })),
+  }
+}
+
 type Row = { id: string; state: string; messages?: Array<{ text?: string }> }
-async function rowOf(request: import('@playwright/test').APIRequestContext, id: string): Promise<Row | undefined> {
-  return (((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads?: Row[] }).threads ?? []).find((t) => t.id === id)
+async function rowOf(request: import('@playwright/test').APIRequestContext, id: string, node = ids.lead): Promise<Row | undefined> {
+  return (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Row[] }).threads ?? []).find((t) => t.id === id)
 }
 
 /** The card's box on the page (top and height), rounded to a tenth of a pixel. */
@@ -153,4 +202,110 @@ test('his choice on a decision box greys the card in place, says what he chose, 
   expect(await endTimer(page)).toBeGreaterThan(0)
   // At the stay's end it leaves its place as an acknowledged card does: no card of it greyed is left.
   await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${id}"][data-ack-stay]`), 'its greyed card gone at the stay\'s end').toHaveCount(0, { timeout: 15_000 })
+})
+
+/** The card's top and height on every frame for `ms` (performance clock), and the frames it was not drawn in. */
+async function framesOfCard(page: Page, sel: string, ms = 2_000): Promise<{ frames: number; missing: number; tops: number[]; heights: number[] }> {
+  return page.evaluate(({ sel, ms }) => new Promise((resolve) => {
+    const out = { frames: 0, missing: 0, tops: [] as number[], heights: [] as number[] }
+    const since = performance.now()
+    const step = () => {
+      const el = document.querySelector(sel)
+      out.frames++
+      if (!el) out.missing++
+      else { const r = el.getBoundingClientRect(); out.tops.push(r.top); out.heights.push(r.height) }
+      if (performance.now() - since < ms) requestAnimationFrame(step); else resolve(out)
+    }
+    requestAnimationFrame(step)
+  }), { sel, ms })
+}
+
+/** Every frame read kept the card's top and height as at his press, within a pixel. */
+function heldPlace(label: string, before: { top: number; height: number }, f: { frames: number; missing: number; tops: number[]; heights: number[] }): void {
+  expect(f.frames, `${label}: frames read`).toBeGreaterThan(10)
+  expect(f.missing, `${label}: frames with no card`).toBe(0)
+  const off = (xs: number[], y: number) => Math.max(...xs.map((x) => Math.abs(x - y)))
+  expect(off(f.tops, before.top), `${label}: its top as at his press`).toBeLessThanOrEqual(1)
+  expect(off(f.heights, before.height), `${label}: its height as at his press`).toBeLessThanOrEqual(1)
+}
+
+type Act = { kind: 'option'; label: string } | { kind: 'typed'; words: string }
+
+/**
+ * His choice (or typed answer) on the decision of card `k` (of the task below when `node` is it):
+ * the card's place read before, then on every frame for two seconds once the server filed it, then
+ * after the page's next read of the list. Returns the card and its decision box.
+ */
+async function chooseAndHold(page: Page, request: import('@playwright/test').APIRequestContext, k: string, act: Act, node: string, stills?: string): Promise<{ card: Locator; decision: Locator }> {
+  const id = tid(k)
+  await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).toBe('needs')
+  await preparePage(page, V, PAGE_FLAGS)
+  await openLeadThreads(page, tid(FILLER))
+  const sel = cardSel(id)
+  const card = page.locator(sel)
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  const decision = card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
+  await expect(decision).toBeVisible({ timeout: 30_000 })
+  if (act.kind === 'typed') {
+    await decision.getByTestId('org-thread-popped-input').click()
+    await page.keyboard.type(act.words, { delay: 10 })
+  }
+  await framesDrawn(page, 6)
+  const before = (await boxOfCard(card))!
+  if (stills) await still(page, `${stills}-before`)
+  const read = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 60_000 })
+  if (act.kind === 'option') await decision.getByTestId('org-answer-option').filter({ hasText: act.label }).click()
+  else await decision.getByTestId('org-thread-popped-send').click()
+  // The server filed it: the thread waits on him no more.
+  await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).not.toBe('needs')
+  heldPlace('two seconds after the server filed it', before, await framesOfCard(page, sel))
+  if (stills) await still(page, `${stills}-after-2s`)
+  await read
+  heldPlace('after the page read the list again', before, await framesOfCard(page, sel, 500))
+  await expect(card.getByTestId('org-thread-popped-sent'), 'no Sent line drawn on it').toHaveCount(0)
+  return { card, decision }
+}
+
+test('his choice on a card of a task below greys it whole in place, and nothing on it moves through the server\'s write and the next read', async ({ page, request }) => {
+  const { card } = await chooseAndHold(page, request, B_ONE, { kind: 'option', label: 'Runner beans' }, ids.below, 'below-1')
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Runner beans'))
+})
+
+test('his answer typed in the decision field of a card of a task below greys it whole in place, saying Replied', async ({ page, request }) => {
+  const { card } = await chooseAndHold(page, request, B_TYPED, { kind: 'typed', words: TYPED }, ids.below)
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+})
+
+test('on a card of a task below with three unread answers, only the decision box greys and the three keep their Acknowledge', async ({ page, request }) => {
+  const { card, decision } = await chooseAndHold(page, request, B_THREE, { kind: 'option', label: 'Canes' }, ids.below, 'below-3')
+  await expect(card).not.toHaveAttribute('data-ack-stay', '')
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Canes'))
+  for (let i = 1; i <= 3; i++) {
+    const box = boxOf(card, mid(B_THREE, i))
+    await expect(box, `unread box ${i} still on the card`).toHaveCount(1)
+    await expect(box.getByTestId('org-thread-entry-ack'), `unread box ${i} keeps its Acknowledge`).toBeVisible()
+  }
+})
+
+test('on a card of a task below whose decision answers his question, nothing new is drawn on it after his choice', async ({ page, request }) => {
+  const { card } = await chooseAndHold(page, request, B_ASKED, { kind: 'option', label: 'One hand' }, ids.below)
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+})
+
+test('on a card of the lead\'s own with another unread answer, his choice greys only the decision box, and that answer keeps its Acknowledge', async ({ page, request }) => {
+  const { card, decision } = await chooseAndHold(page, request, OWN_TWO, { kind: 'option', label: 'The far bed' }, ids.lead)
+  await expect(card).not.toHaveAttribute('data-ack-stay', '')
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  const other = boxOf(card, mid(OWN_TWO, 2))
+  await expect(other.getByTestId('org-thread-entry-ack')).toBeVisible()
+  // Pressing it follows the box rules: it greys, and the card is still drawn in its place.
+  await other.getByTestId('org-thread-entry-ack').click()
+  const greyed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(OWN_TWO, 2)}"][data-ack-stay-box]`)
+  await expect.poll(async () => (await card.getAttribute('data-ack-stay')) !== null || (await greyed.count()) > 0, { timeout: 15_000 }).toBe(true)
+  await expect(card).toHaveCount(1)
 })

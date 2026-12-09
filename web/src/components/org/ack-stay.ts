@@ -326,7 +326,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // before the server filed his words (a send held while a host is away) is no news.
     // His choice greyed it: his own words filed since are no news, only something newer for him (stayChose).
     const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base;
-    const back = s.kept ? listed.has(id) && changed : s.filed && listed.has(id);
+    // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
+    const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
     const news = ((s.whole || !!s.said) && changed) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).

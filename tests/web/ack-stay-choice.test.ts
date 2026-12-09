@@ -221,6 +221,16 @@ describe('his choice on a decision', () => {
     expect(choseWordOf(out!.greyed, u.id)).toBe(choseWord(NOW))
   })
 
+  it('a card greyed whole by his choice stays so when the list holds it out of his view and then lists it again, nothing newer for him on it', async () => {
+    const t = decision('th-basil0000014', false, 'task-below-1')
+    await draw([t])
+    await act(async () => { out!.state.leave!(t.id, 'choice', NOW, 'card-1') })
+    await draw([filed(t, NOW)])
+    await draw([{ ...filed(t, NOW), state: 'answered' } as Thread])
+    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
+    expect(drawn(t.id)).toEqual(t)
+  })
+
   it('a box he greyed before his choice counts as no box waiting for him', async () => {
     const t = decision('th-basil0000013', true)
     const box = { id: t.messages[1]!.id, at: iso(-12) }
