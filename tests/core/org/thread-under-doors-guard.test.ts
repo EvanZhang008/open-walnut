@@ -35,7 +35,7 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts mergePair mergeThread': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeThread #2': KNOWS,
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
-  'src/core/org/thread-for-now.ts joinJudged mergeThread': 'the turn end\'s judge merges only its SAME; its fourth word BRANCH (judgeJoin) never merges, so its call is never reached for a branch',
+  'src/core/org/thread-for-now.ts judgeEach mergeThread': 'the turn end\'s judge merges only its SAME; its fourth word BRANCH (judgeJoin) never merges, so its call is never reached for a branch',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the thread check already let through (never one layer)',
   'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the call a notice would name goes through; one-layer pairs are left out before it (repeatCandidates)',
