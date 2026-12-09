@@ -19,7 +19,7 @@ import type { MailBodyStore } from './bodies.js'
 import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
 import { MAIL_WRITE_SEND } from './counted-write.js'
-import { MailBodySnapshotError, MailBodyTooLargeError, MAX_BODY_BYTES, snippetOf } from './bodies.js'
+import { MailBodySnapshotError, MailBodyTooLargeError, MAX_BODY_BYTES, snippetOverStored } from './bodies.js'
 import { keyOfMessage } from './message-tasks.js'
 import {
   bodyBelongsTo,
@@ -1457,7 +1457,7 @@ export class MailService {
       fromAddr: from?.address ?? '',
       subject: envelope.subject ?? '',
       // An envelope with no preview must not wipe a snippet the body already produced.
-      snippet: envelope.snippet ? snippetOf(envelope.snippet) : existing?.snippet ?? '',
+      snippet: envelope.snippet ? snippetOverStored(envelope.snippet, existing?.snippet) : existing?.snippet ?? '',
       sentAt: sentAtOf(envelope),
       receivedAt: envelope.receivedAt ?? null,
       flagsJson: JSON.stringify(envelope.flags ?? []),

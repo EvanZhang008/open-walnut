@@ -24,6 +24,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { MailBody } from './types.js'
 import { plainTextOf } from '../../lib/message-text.js'
+import { withoutMarkup } from '../../lib/mail-preview-text.js'
 export { htmlToText, plainTextOf } from '../../lib/message-text.js'
 
 /** Above this, a body is never parsed and never stored. Providers refuse it as `too-large`. */
@@ -91,9 +92,41 @@ function clip(value: string, limit: number): { value: string; truncated: boolean
   return { value: buffer.subarray(0, limit).toString('utf8'), truncated: true }
 }
 
-/** The row's snippet: one line, whitespace collapsed, cut at the byte budget. */
-export function snippetOf(text: string): string {
+/**
+ * How much of a mail's text the snippet is made from. A style sheet some senders put in their plain
+ * text part runs to tens of KB before the first word, so the cut is far past the snippet's own
+ * budget; it is a cut at all because the cleaner runs on the event loop, on a stranger's text (its
+ * work grows with the text, never faster: src/lib/mail-preview-text.ts). A sheet longer than this
+ * leaves an empty snippet, never a piece of the sheet.
+ */
+const SNIPPET_SOURCE_CHARS = 64 * 1024
+
+/** One line, cut at the byte budget: what a snippet was before it was cleaned (until 2026-12-09). */
+function uncleanedSnippetOf(text: string): string {
   return clip(text.replace(/\s+/g, ' ').trim(), SNIPPET_MAX_BYTES).value
+}
+
+/**
+ * The row's snippet: the mail's own words on one line, cut at the byte budget. What a sender left in
+ * its plain text (tags, a style sheet, picture addresses, drawn lines) is dropped here, when the
+ * snippet is stored, so the list, search, the router and an agent all read clean words (until
+ * 2026-12-09 only the mail list cleaned it, each time it drew a row).
+ */
+export function snippetOf(text: string): string {
+  return clip(withoutMarkup(text.slice(0, SNIPPET_SOURCE_CHARS)), SNIPPET_MAX_BYTES).value
+}
+
+/**
+ * The snippet an envelope gives a row that may already hold one. On a row with no body the snippet
+ * is part of the delivery version the router keys on (router-source.ts), so a snippet that differs
+ * only by how it was cleaned must never read as a new delivery. The stored one stays when it is what
+ * the version before the cleaning stored for this very text, or when it cleans to the same words
+ * (a later change of the cleaner). Such a row is cleaned when its body is stored.
+ */
+export function snippetOverStored(fresh: string, stored: string | undefined): string {
+  const clean = snippetOf(fresh)
+  if (!stored || stored === clean) return clean
+  return stored === uncleanedSnippetOf(fresh) || snippetOf(stored) === clean ? stored : clean
 }
 
 /**

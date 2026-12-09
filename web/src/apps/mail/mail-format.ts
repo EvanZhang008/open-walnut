@@ -9,6 +9,7 @@ import type { MailAddress, MailAttachmentMeta } from '@/api/mail';
 import { formatSize } from '@/utils/format';
 import { dayDate, fullTime, timeAgo } from '@/utils/time';
 import { cleanAttachmentName, safeFilename } from '../../../../src/integrations/mail/attachment-name';
+import { withoutMarkup } from '../../../../src/lib/mail-preview-text';
 
 /** Past this, an age stops answering "when" and the date is what the reader wants. */
 const AGE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -162,59 +163,6 @@ function isOutsideWarning(sentence: string): boolean {
   }
   const alarmed = afterAlarm.length < sentence.length;
   return (alarmed || OPENS_ABOUT_THE_MAIL.test(afterAlarm)) && saysMailCameFromOutside(afterAlarm);
-}
-
-/** An HTML tag left in a mail's plain text (`<img title="..." src="...">`), whole or cut off by the snippet's end. */
-const MARKUP_TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?(?:>|$)/gi;
-
-/** What a mail program writes where a picture, a link or a rule was: `[cid:logo@01D]`,
-    `[https://img.example/a.png]`, `[image: Logo]`, `<https://...>`, a tracking address too long to read
-    (40 characters past `https://`), and a drawn line (`--------`, `========`, `~~//~~`). None of it is
-    the sender's words; a short address (`https://ferry.example/times`) is, and stays. */
-const MACHINE_TEXT = /\[(?:cid:|image:|https?:\/\/)[^\]]*(?:\]|$)|<https?:\/\/[^<>\s]*(?:>|$)|\bhttps?:\/\/\S{40,}|[-_=~*]{4,}|~{2,}\/*~*/gi;
-
-/* A style sheet in front of the words (`#outlook a {padding:0;}body{width:100%}`). A rule opens with a
-   real selector: a tag name, `.class`, `#id`, `*`, with attribute and pseudo parts, joined by
-   combinators and commas. A sentence with braces ("Totals {draft: 3}", "see table {a:b}") opens with
-   words that are not one, so it is never taken for a rule. */
-const STYLE_TAG = '(?:html|body|table|tbody|thead|tfoot|tr|td|th|div|span|p|a|img|h[1-6]|ul|ol|li|font|center|blockquote|pre|code|strong|em|small|sup|sub|hr|br)(?![\\w-])';
-const STYLE_PART = '(?:[.#][a-z_-][\\w-]*|\\[[^\\]{}<>]*\\]|::?[a-z-]+(?:\\([^(){}]*\\))?)';
-const STYLE_COMPOUND = `(?:(?:${STYLE_TAG}|\\*)${STYLE_PART}*|${STYLE_PART}+)`;
-const STYLE_SELECTOR = `${STYLE_COMPOUND}(?:\\s*[>+~]\\s*${STYLE_COMPOUND}|\\s+${STYLE_COMPOUND})*`;
-const STYLE_SELECTORS = `${STYLE_SELECTOR}(?:\\s*,\\s*${STYLE_SELECTOR})*`;
-/** `{padding:0; mso-line-height-rule:exactly}`: property names, never words with spaces (`{of the letter: attached}`). */
-const STYLE_BLOCK = '\\{\\s*(?:[*_]?[-a-z]+\\s*:[^{};]*;?\\s*|;\\s*)*\\}';
-const STYLE_RULE = new RegExp(`^${STYLE_SELECTORS}\\s*${STYLE_BLOCK}\\s*`, 'i');
-/** `@media screen {` (its rules follow, then a `}`), `@import url(...);`, and a comment mark. */
-const STYLE_AT_RULE = /^@(?:media|supports|font-face|page|import|charset|namespace|(?:-[a-z]+-)?keyframes)\b[^{};]*(?:;|\{)\s*/i;
-const STYLE_COMMENT = /^(?:<!--|-->|\/\*.*?\*\/)\s*/;
-/** What is left when the snippet's end cut the sheet: selectors, a piece of one, an open rule or at-rule. */
-const STYLE_CUT = new RegExp(
-  `^(?:@[a-z-]+[^{};]*|(?:${STYLE_SELECTORS})?[\\s,>+~]*(?:[.#\\[:*][^\\s{}]*)?\\s*(?:\\{[^{}]*)?)$`, 'i',
-);
-
-/** `words` without the style sheet it opens with; itself when it opens with anything else. */
-function withoutLeadingStyle(words: string): string {
-  let rest = words;
-  let open = 0;
-  for (;;) {
-    const at = STYLE_AT_RULE.exec(rest);
-    const piece = at ?? STYLE_RULE.exec(rest) ?? STYLE_COMMENT.exec(rest) ?? (open > 0 ? /^\}\s*/.exec(rest) : null);
-    if (!piece) break;
-    if (at?.[0].trimEnd().endsWith('{')) open += 1;
-    else if (piece[0].startsWith('}')) open -= 1;
-    rest = rest.slice(piece[0].length);
-  }
-  if (rest.length === words.length) return words;
-  return STYLE_CUT.test(rest) ? '' : rest;
-}
-
-/** A mail's text without what some senders leave in it: tags, picture addresses, drawn lines, and a
-    style sheet before the first word. */
-function withoutMarkup(text: string): string {
-  const words = text.replace(MARKUP_TAG, ' ').replace(/\s+/g, ' ').trim();
-  // The brackets a dropped rule or address stood in go with it (`[-----]`, `( )`).
-  return withoutLeadingStyle(words).replace(MACHINE_TEXT, ' ').replace(/[[(]\s*[\])]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /**

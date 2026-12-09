@@ -37,6 +37,7 @@ import { registerMailRoutes } from '../../src/integrations/mail/routes.js';
 import { MailSync, type MailSyncHost } from '../../src/integrations/mail/sync.js';
 import { mailSyncForTesting } from '../../src/integrations/mail/sync.js';
 import type { MailListUnsubscribe } from '../../src/integrations/mail/types.js';
+import { withoutMarkup } from '../../src/lib/mail-preview-text.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 
 const FIXTURE_ID = 'mail-sync-fixture';
@@ -790,6 +791,53 @@ describe('bodies', () => {
       if (!filesBefore.has(file)) await fsp.rm(path.join(BODY_DIR(), file), { force: true });
     }
     delete marks().messages.Digest;
+  });
+
+  it('store a snippet without the markup a sender left in its plain text', async () => {
+    // Some senders' plain text part is their HTML: a style sheet, tags, picture addresses and drawn
+    // lines. Until 2026-12-09 the row stored all of it and only the mail list cleaned it, each time
+    // it drew a row; search, the router and an agent read the sheet.
+    const sentAt = Date.UTC(2026, 2, 4, 8, 0, 0);
+    const filesBefore = new Set(await bodyFiles());
+    const sheet = '#outlook a {padding:0;} body{width:100% !important;} .ReadMsgBody{width:100%}';
+    marks().messages.Sheet = [{
+      uid: 1,
+      from: 'alice@example.invalid',
+      subject: 'Tide table',
+      text: `${sheet}\n<img src="https://img.example/logo.png" alt="logo">\nThe tide table moved to the notice board.\n--------\n[cid:footer@01D]`,
+      html: '',
+      sentAt,
+    }];
+    await mailDatabaseForTesting()!.run(
+      'INSERT INTO messages (account_id, message_id, rfc_message_id, mailbox_id, from_addr,'
+      + ' subject, snippet, sent_at, flags_json, attachments_json, updated_at, envelope_hash)'
+      + ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        ACCOUNT_ID, 'Sheet:100:1', '<sheet@example.invalid>', 'Sheet', 'alice@example.invalid',
+        'Tide table', '', sentAt, '[]', '[]', sentAt, 'hash-sheet',
+      ],
+    );
+
+    const read = await getJson<{ message: { snippet: string }; body: { text?: string } | null }>(
+      `/messages/${encodeURIComponent(ACCOUNT_ID)}/${encodeURIComponent('Sheet:100:1')}`,
+    );
+    expect(read.status).toBe(200);
+    expect(read.body.message.snippet).toBe('The tide table moved to the notice board.');
+    // Only the SNIPPET changes: the stored body keeps every byte the sender wrote.
+    expect(read.body.body?.text).toContain(sheet);
+    expect(read.body.body?.text).toContain('[cid:footer@01D]');
+
+    // The row itself, not only the answer: and no other row of this cache holds a snippet the
+    // cleaner would still change, whichever path wrote it.
+    const stored = await rows<{ message_id: string; snippet: string }>('SELECT message_id, snippet FROM messages');
+    expect(stored.find((row) => row.message_id === 'Sheet:100:1')?.snippet).toBe('The tide table moved to the notice board.');
+    expect(stored.filter((row) => withoutMarkup(row.snippet) !== row.snippet).map((row) => row.message_id)).toEqual([]);
+
+    await mailDatabaseForTesting()!.run("DELETE FROM messages WHERE mailbox_id = 'Sheet'");
+    for (const file of await bodyFiles()) {
+      if (!filesBefore.has(file)) await fsp.rm(path.join(BODY_DIR(), file), { force: true });
+    }
+    delete marks().messages.Sheet;
   });
 });
 
