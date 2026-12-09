@@ -271,7 +271,8 @@ export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: n
 /**
  * An answer of the node's that he has not read is left on `t` (the server's row after his press).
  * Closed by his press, nothing is left: a read that closes the card is filed as his Acknowledge's
- * close, with no read mark on its answers. Holding words alone are no answer (waitsForAnswer). Pure.
+ * close, with no read mark on its answers. Holding words alone are no answer (waitsForAnswer: the
+ * record's reading, never stillWaits, as every reader of what is unread). Pure.
  */
 export function unreadAnswerLeft(t: OrgThread): boolean {
   if (t.closed) return false;

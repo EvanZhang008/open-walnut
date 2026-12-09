@@ -1741,6 +1741,7 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // then only words that ask for a close do (thread-seen-check.ts closeAsked), never a thanks for another answer.
   if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
   // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3).
+  // The record's reading, never stillWaits: whether the node may close moves a card to Done.
   const held = t.messages.find((m) => heldOpen(t, m));
   if (held) throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(held.text, 120))} has only your holding words so far: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
   const lastIdx = t.messages.length - 1;

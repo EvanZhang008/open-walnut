@@ -500,7 +500,9 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
 /**
  * `hold_replaced` (additive, 2026-12-06): his messages whose holding words (or hand-off row) a later
  * result on the thread replaced (thread-answer-facts.ts holdReplaced), judged here on the whole thread:
- * a client reads them as answered history, never as "No answer yet", with no rule of its own.
+ * a client reads them as answered history, never as "No answer yet", with no rule of its own. The
+ * record's reading, never stillWaits: the phone reads these as known (read), and the told fact must
+ * change nothing unread; a client tells a later result by stillWaits' own rule.
  */
 function replacedHolds(t: OrgThread): ReadonlySet<string> {
   const ids = t.messages.filter((m) => holdReplaced(t, m)).map((m) => m.id)
