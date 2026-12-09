@@ -316,6 +316,34 @@ describe('the transcript of a host-run session, the Mac away', () => {
     expect(reads(), 'a delta: reused').toBe(4)
   })
 
+  // 2026-12-09, a real absence: the Mac's bridge was up for a moment while this companion still led the
+  // host, the route relayed the phone's rich read to it first, and each read took the relay's 10 s.
+  it('a rich read, or an older page, is not asked of a Mac that is heard but away: the host\'s read answers, and no relay goes out', async () => {
+    k.macHere = true
+    k.stillLeads = true
+    k.readHistory = () => ({ ok: true, main: jsonl([
+      { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'asked while the Mac slept' } },
+    ]) })
+    const toMac = () => k.calls.filter((c) => c[0] === '__local__')
+    const newest = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=20`)
+    expect(newest.status, JSON.stringify(newest.body)).toBe(200)
+    expect((newest.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['asked while the Mac slept'])
+    expect(newest.body.degraded).toBeUndefined()
+    const older = await get(`/sessions/${SID}/transcript?rich=1&before=${encodeURIComponent('2026-12-08T10:30:00.000Z')}`)
+    expect(older.status).toBe(503)
+    expect(older.body.error.code).toBe('page_unavailable')
+    expect(toMac()).toEqual([])
+    // A session no host judges is still read from the Mac in that stretch, as before.
+    await get(`/sessions/${NOHOST}/transcript?fresh=1&rich=1&visible=20`)
+    expect(toMac().map((c) => [c[1], c[2].action])).toContainEqual(['session.control', 'transcript'])
+  })
+
+  it('with the Mac here, a host-run session\'s rich read is relayed to it as before', async () => {
+    k.macHere = true
+    await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=20`)
+    expect(k.calls.filter((c) => c[0] === '__local__').map((c) => [c[1], c[2].action])).toContainEqual(['session.control', 'transcript'])
+  })
+
   it('a read that did not ask for fresh rows is the copy as before, unmarked', async () => {
     const res = await get(`/sessions/${SID}/transcript`)
     expect(res.status).toBe(200)

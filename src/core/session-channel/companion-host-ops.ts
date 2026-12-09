@@ -6,7 +6,8 @@
  *                   session list and its push feed while the Mac is away, over the copy's own fields
  *                   (overCopy), and answer its detail with the prompts of the `live` state
  *   reads           the queue and the controls, and a parked row's actions (companion-host-rows.ts),
- *                   only while the Mac is away, in the Mac's own answer shape. Every session read
+ *                   only while the Mac is away, in the Mac's own answer shape; the transcript skips
+ *                   its relay to the Mac then (hostRunWhileAway) and reads the host. Every session read
  *                   route says how it answers such a session:
  *                   tests/core/session-channel/host-run-reads-ratchet.test.ts
  *   operate         only while the Mac is away (macAway: quiet, or this companion still leads a
@@ -105,6 +106,16 @@ export async function hostRoute(sid: string): Promise<HostRoute> {
   // `bridge_offline`: the code the phone retries on its own with the same message id (ios-native
   // Models.swift leaderAwayCodes, SendRetryPolicy), and the host's queue takes an id once (review M6).
   return { kind: 'refuse', status: 503, code: 'bridge_offline', message: hostUnreachableSentence(hostDisplayName(alias)) }
+}
+
+/**
+ * Is `sid` a session its host judges, read while the Mac is away? Such a read is not asked of the Mac:
+ * the host is the one that knows, and the Mac's bridge can look connected while it sleeps or before it
+ * took the lead back, so a relay held the read its whole deadline (2026-12-09: the phone's chat of a
+ * host-run session took the transcript relay's 10 s twice in one absence).
+ */
+export async function hostRunWhileAway(sid: string): Promise<boolean> {
+  return !!(await hostJudgedAlias(sid)) && await macAway()
 }
 
 /** The stream of `sid` comes from its host's link (reading is no authority): a linked host stands for it, sessions kept here. */

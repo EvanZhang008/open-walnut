@@ -4277,15 +4277,19 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
       // The phone reads the replica, but only the primary can build a page (and the
       // rich fields): relay, and answer with the primary's own build.
-      const { relayTranscriptToPrimary } = await import('./session-transcript-relay.js')
-      const relayed = await relayTranscriptToPrimary(sessionId, {
-        rich: wantRich,
-        ...(wantIds ? { ids: true } : {}),
-        ...(rawBefore ? { before: rawBefore } : {}),
-        ...(rawBeforeId ? { beforeId: rawBeforeId } : {}),
-        ...(rawSince ? { since: rawSince } : {}),
-        ...(visible ? { visible } : {}),
-      })
+      // A session its host judges is not asked of a Mac that is away: the newest page then comes from
+      // the host's bridge below, at once, and an older page says the Mac cannot be reached.
+      const [{ relayTranscriptToPrimary }, { hostRunWhileAway }] = await Promise.all([import('./session-transcript-relay.js'), import('../../core/session-channel/companion-host-ops.js')])
+      const relayed: import('./session-transcript-relay.js').RelayedTranscript = await hostRunWhileAway(sessionId)
+        ? { ok: false, reason: 'the session\'s host judges it and the Mac is away' }
+        : await relayTranscriptToPrimary(sessionId, {
+          rich: wantRich,
+          ...(wantIds ? { ids: true } : {}),
+          ...(rawBefore ? { before: rawBefore } : {}),
+          ...(rawBeforeId ? { beforeId: rawBeforeId } : {}),
+          ...(rawSince ? { since: rawSince } : {}),
+          ...(visible ? { visible } : {}),
+        })
       // An empty newest page is not an answer the replica can trust over its own
       // copies (the primary builds empty for a session whose JSONL is gone, and
       // the synced file may still hold it), so it falls through below.
