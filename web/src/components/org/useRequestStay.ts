@@ -12,11 +12,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
-import { REQUEST_GROUPS, type RequestGroups } from './request-view-model';
+import { REQUEST_GROUPS, rowOrder, type RequestGroups } from './request-view-model';
 
 interface StayState {
   /** Each request's group as drawn at his first press. */
   placed: Map<string, RequestStatus>;
+  /** Each thread row's place in its group as drawn at his first press (request-view-model.ts rowOrder). */
+  order: Map<string, number>;
   /** Per request key: the reply names he acted on, with the words the grey says. */
   kept: Map<string, Map<string, string>>;
   deadline: number;
@@ -26,6 +28,7 @@ interface StayState {
 
 export interface RequestStay {
   placed: ReadonlyMap<string, RequestStatus> | undefined;
+  order: ReadonlyMap<string, number> | undefined;
   /** The reply names kept drawn for this request. */
   kept: (key: string) => ReadonlySet<string>;
   /** What a greyed card says, by one of its reply names; undefined when it is not greyed. */
@@ -34,8 +37,14 @@ export interface RequestStay {
   until: number | null;
   /** The clock the cards' folds read: held still while it stays. */
   clock: (now: number) => number;
-  /** He acted on these replies of this request: greyed now; the returned undo takes it off (a write that failed). */
-  press: (groups: RequestGroups, key: string, names: readonly string[], word: string) => () => void;
+  /**
+   * He acted on these replies of this request: greyed now; the returned undo takes it off (a write that
+   * failed, his Undo). `drawnAt`: the clock the page drew with, frozen for the folds (never the press's
+   * own time: a fold due inside that minute would happen under his hand).
+   */
+  press: (groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => () => void;
+  /** His Undo went: these replies of this request are no longer greyed, whatever they said (the stay itself runs on). */
+  release: (key: string, names: readonly string[]) => void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -44,15 +53,16 @@ export function useRequestStay(): RequestStay {
   const [s, setS] = useState<StayState | null>(null);
   // One timeout to the stay's end, read again when the page is shown again (stay-clock.ts).
   useEffect(() => (s ? armDeadline(s.deadline, () => setS(null)) : undefined), [s?.deadline]);
-  const press = useCallback((groups: RequestGroups, key: string, names: readonly string[], word: string) => {
+  const press = useCallback((groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => {
     const now = Date.now();
     setS((cur) => {
       const placed = cur?.placed ?? new Map(REQUEST_GROUPS.flatMap((g) => groups[g].flatMap((row) => row.requests.map((e) => [e.key, g] as const))));
+      const order = cur?.order ?? rowOrder(groups);
       const kept = new Map(cur?.kept ?? []);
       const mine = new Map(kept.get(key) ?? []);
       for (const n of names) mine.set(n, word);
       kept.set(key, mine);
-      return { placed, kept, deadline: now + ACK_STAY_MS, at: cur?.at ?? now };
+      return { placed, order, kept, deadline: now + ACK_STAY_MS, at: cur?.at ?? drawnAt };
     });
     return () => setS((cur) => {
       if (!cur) return cur;
@@ -63,12 +73,22 @@ export function useRequestStay(): RequestStay {
       return { ...cur, kept };
     });
   }, []);
+  const release = useCallback((key: string, names: readonly string[]) => setS((cur) => {
+    if (!cur) return cur;
+    const kept = new Map(cur.kept);
+    const mine = new Map(kept.get(key) ?? []);
+    for (const n of names) mine.delete(n);
+    if (mine.size) kept.set(key, mine); else kept.delete(key);
+    return { ...cur, kept };
+  }), []);
   return useMemo<RequestStay>(() => ({
     placed: s?.placed,
+    order: s?.order,
     kept: (key) => { const m = s?.kept.get(key); return m ? new Set(m.keys()) : NONE; },
     word: (key, names) => { const m = s?.kept.get(key); if (!m) return undefined; for (const n of names) { const w = m.get(n); if (w) return w; } return undefined; },
     until: s?.deadline ?? null,
     clock: (now) => s?.at ?? now,
     press,
-  }), [s, press]);
+    release,
+  }), [s, press, release]);
 }

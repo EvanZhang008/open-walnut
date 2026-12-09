@@ -21,8 +21,12 @@ import { requestKey, requestsOf, type RequestStatus, type RequestThread, type Th
 import { wordsMark, type ReadableVersion } from '../../../../src/core/org/thread-readable';
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersPatch } from './thread-card-ack';
+import { replyAcks } from './thread-card-actions';
 import type { CardEntry } from '../../../../src/core/org/thread-card-entries';
 import { FOR_INFO_LABEL, THREAD_GROUP_LABELS } from '@open-walnut/thread-groups';
+
+/** Where the screen keeps its views (view-memory.ts): the thread page open, Done and Snoozed unfolded, each fold. */
+export const REQUEST_VIEW_PAGE = 'threads-requests';
 
 /** The groups, in the order the list draws them. */
 export const REQUEST_GROUPS: readonly RequestStatus[] = ['needs', 'fyi', 'working', 'done'];
@@ -72,11 +76,32 @@ export const threadNo = (t: OrgThread): string | null => {
 export const requestNo = (r: Pick<ThreadRequestView, 'no'>): string | null => (r.no !== undefined ? `#${r.no}` : null);
 
 /** A thread record the screen draws: the node's own, live (no merged or moved copy, no pointer, no task's thread popped up here). */
-function drawnHere(t: OrgThread, now: number): boolean {
+function liveHere(t: OrgThread): boolean {
   if (t.owner || t.mergedInto || t.movedTo) return false;
-  if (!t.messages.length && !t.opener) return false;
-  if (t.snoozed && !t.closed && Date.parse(t.snoozed.until) > now) return false;
-  return true;
+  return !!t.messages.length || !!t.opener;
+}
+
+/** Put aside by his Snooze until a later time (the Snoozed list draws it instead). */
+export const snoozedNow = (t: OrgThread, now: number): boolean => !!t.snoozed && !t.closed && Date.parse(t.snoozed.until) > now;
+
+function drawnHere(t: OrgThread, now: number): boolean {
+  return liveHere(t) && !snoozedNow(t, now);
+}
+
+/** His snoozed threads, the soonest back first (the Snoozed list at the bottom). Pure. */
+export function snoozedThreads(threads: readonly OrgThread[], now: number): OrgThread[] {
+  return threads.filter((t) => liveHere(t) && snoozedNow(t, now)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until));
+}
+
+/**
+ * The record the thread page draws for `id`: the live one, following a merge to the thread it went
+ * into; none when it is no longer the node's own here (moved away, a task's thread), so the page
+ * falls back to the list instead of drawing a copy whose keys write to a merged record. Pure.
+ */
+export function pageThread(threads: readonly OrgThread[], id: string): OrgThread | undefined {
+  let t = threads.find((x) => x.id === id);
+  for (let hops = 0; t?.mergedInto && hops < 4; hops++) { const into = t.mergedInto.id; t = threads.find((x) => x.id === into); }
+  return t && liveHere(t) ? t : undefined;
 }
 
 /** The requests of a thread as the screen keys them. Pure. */
@@ -91,7 +116,7 @@ const lastAt = (r: ThreadRequestView): string => r.replies.reduce((m, x) => (x.a
  * The node's requests in their groups, each group's threads newest first, each thread's requests in
  * its own order. `placed`: a request's group held by the page's stay (useRequestStay.ts). Pure.
  */
-export function requestGroups(threads: readonly OrgThread[], now: number, placed?: ReadonlyMap<string, RequestStatus>): RequestGroups {
+export function requestGroups(threads: readonly OrgThread[], now: number, placed?: ReadonlyMap<string, RequestStatus>, order?: ReadonlyMap<string, number>): RequestGroups {
   const out: RequestGroups = { needs: [], fyi: [], working: [], done: [] };
   const newest = new Map<ThreadInGroup, string>();
   for (const t of threads) {
@@ -108,25 +133,59 @@ export function requestGroups(threads: readonly OrgThread[], now: number, placed
       out[g].push(row);
     }
   }
-  for (const g of REQUEST_GROUPS) out[g].sort((a, b) => newest.get(b)!.localeCompare(newest.get(a)!) || a.t.id.localeCompare(b.t.id));
+  // While the page's stay holds (`order`: each row's place at his first press), the rows drawn then keep
+  // their order and anything new comes after them: nothing moves under his hand.
+  const at = (g: RequestStatus, row: ThreadInGroup) => order?.get(rowKey(g, row.t)) ?? Infinity;
+  for (const g of REQUEST_GROUPS) out[g].sort((a, b) => (at(g, a) - at(g, b)) || newest.get(b)!.localeCompare(newest.get(a)!) || a.t.id.localeCompare(b.t.id));
   return out;
 }
 
-/** How many requests each group holds. Pure. */
+/** A row's key in the stay's held order: its group and its thread. */
+export const rowKey = (g: RequestStatus, t: Pick<OrgThread, 'id'>): string => `${g}|${t.id}`;
+
+/** Each row's place in its group as drawn now (what the stay holds at his first press). Pure. */
+export function rowOrder(groups: RequestGroups): Map<string, number> {
+  return new Map(REQUEST_GROUPS.flatMap((g) => groups[g].map((row, i) => [rowKey(g, row.t), i] as const)));
+}
+
+/**
+ * How many requests each group holds, by their status as the server has it now: the ONE rule the
+ * group heads, the thread page and the header count read. A request the stay keeps drawn in the group
+ * it was in (greyed, his choice made) is no longer counted there. Pure.
+ */
 export function groupCounts(groups: RequestGroups): Record<RequestStatus, number> {
   const out = { needs: 0, fyi: 0, working: 0, done: 0 } as Record<RequestStatus, number>;
-  for (const g of REQUEST_GROUPS) out[g] = groups[g].reduce((n, x) => n + x.requests.length, 0);
+  for (const g of REQUEST_GROUPS) for (const row of groups[g]) for (const e of row.requests) out[e.r.status]++;
   return out;
+}
+
+/** The figures over the screen (the node's header and tab): its threads with a request for him (Needs you or For your information) and its requests that need him. Pure. */
+export function requestHeadCounts(threads: readonly OrgThread[], now: number): { shown: number; needs: number } {
+  let shown = 0;
+  let needs = 0;
+  for (const t of threads) {
+    if (!drawnHere(t, now)) continue;
+    const st = entriesOf(t).map((e) => e.r.status);
+    if (st.some((s) => s === 'needs' || s === 'fyi')) shown++;
+    needs += st.filter((s) => s === 'needs').length;
+  }
+  return { shown, needs };
 }
 
 /** A card under a request. */
 export type ReplyCard =
   /** One reply; `earlier`: the answers this one replaced, oldest first. */
   | { kind: 'reply'; name: string; reply: ThreadReply; earlier: ThreadReply[]; unread: boolean }
-  /** Unread replies folded into one: drawn with the newest's words, the originals one click away. */
+  /** Unread replies folded into one: drawn with the newest's words (said to be the newest, no summary), every original one click away. */
   | { kind: 'compact'; name: string; replies: ThreadReply[]; unread: true }
   /** The decision the request asks him; `open`: it still waits on him. */
   | { kind: 'decision'; name: string; reply: ThreadReply; open: boolean; unread: boolean };
+
+/**
+ * A card's key on the page that survives a newer answer (A2 becomes A3 with Earlier [A2]) and the fold
+ * (A1 and A2 become A(1,2)): the first reply of its chain. An open Reply field and its draft stay. Pure.
+ */
+export const cardKey = (c: ReplyCard): string => (c.kind === 'compact' ? c.replies[0]!.name : c.kind === 'reply' ? (c.earlier[0]?.name ?? c.name) : c.name);
 
 export interface RequestCards {
   /** The cards drawn in sight: unread ones, and ones kept by the stay. */
@@ -164,7 +223,8 @@ export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySe
     const x = replies[i]!;
     if (x.kind === 'working') continue;
     if (x.kind === 'ask') {
-      all.push({ kind: 'decision', name: x.name, reply: x, open: i === openAsk, unread: i === openAsk || unread(x) });
+      // A decision that no longer waits on him (settled by a later answer, asked again, taken back) is read: nothing on it to press.
+      all.push({ kind: 'decision', name: x.name, reply: x, open: i === openAsk, unread: i === openAsk });
       lastCardAt = x.at;
       continue;
     }
@@ -189,12 +249,16 @@ export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySe
   const kept = (c: ReplyCard) => namesOf(c).some((n) => keep.has(n));
   const inSight = all.filter((c) => c.unread || kept(c));
   const read = all.filter((c) => !c.unread && !kept(c));
-  return { cards: foldUnread(inSight, now), read, holding };
+  return { cards: foldUnread(inSight, now, kept), read, holding };
 }
 
-/** Unread reply cards left COMPACT_AFTER_MS: one card A(1,2,3) in the place of the first. A decision never folds. */
-function foldUnread(cards: ReplyCard[], now: number): ReplyCard[] {
-  const plain = cards.filter((c): c is Extract<ReplyCard, { kind: 'reply' }> => c.kind === 'reply' && !c.earlier.length);
+/**
+ * Unread reply cards left COMPACT_AFTER_MS: one card A(1,2,3) in the place of the first. A decision
+ * never folds, and neither does a card he acted on in this stay: a new reply is one more card, the
+ * greyed ones are not affected.
+ */
+function foldUnread(cards: ReplyCard[], now: number, kept: (c: ReplyCard) => boolean): ReplyCard[] {
+  const plain = cards.filter((c): c is Extract<ReplyCard, { kind: 'reply' }> => c.kind === 'reply' && !c.earlier.length && c.unread && !kept(c));
   if (plain.length < COMPACT_MIN) return cards;
   const oldest = Math.min(...plain.map((c) => Date.parse(c.reply.filedAt) || Date.parse(c.reply.at)));
   if (!(now - oldest >= COMPACT_AFTER_MS)) return cards;
@@ -290,9 +354,11 @@ export function ackPatchOf(e: Pick<RequestEntry, 'r'>, names: readonly string[],
 
 /** "Acknowledge n replies": the unread cards he can read here (not a decision), the names it reads and what it sends. Pure. */
 export function ackAllOf(e: Pick<RequestEntry, 't' | 'r'>, cards: readonly ReplyCard[], entries?: readonly LegacyEntry[]): { n: number; names: string[]; patch: AckPatch } | null {
-  const open = cards.filter((c) => c.unread && c.kind !== 'decision');
+  // The one rule of a reply's own Acknowledge (thread-card-actions.ts replyAcks: none on a closed thread).
+  const open = cards.filter((c) => c.kind !== 'decision' && replyAcks(e.t, { kind: (c.kind === 'compact' ? c.replies[c.replies.length - 1]! : c.reply).kind, unread: c.unread }));
   const n = open.reduce((k, c) => k + (c.kind === 'compact' ? c.replies.length : 1), 0);
-  if (n < 2) return null;
+  // Two cards at least: one card (a fold A(1,2,3) too) has its own Acknowledge, never a second key.
+  if (open.length < 2) return null;
   const newest = open[open.length - 1]!;
   const names = e.r.no !== undefined ? open.flatMap(namesOf) : readByAck(e.r, newest);
   const patch = ackPatchOf(e, names, e.r.no !== undefined ? null : ackSeenOf(e, newest, entries));
@@ -304,4 +370,34 @@ export function askedBy(e: Pick<RequestEntry, 't' | 'r'>, name: string): string 
   if (e.r.from === 'person') return 'You';
   const FROM: Record<string, string> = { mail: 'Mail', trigger: 'Trigger', task: 'A task', letter: 'A letter', cron: 'Cron' };
   return FROM[e.r.from] ?? name;
+}
+
+/** The request this one follows up (his words typed under another request's card: their `re`), as drawn ("#57"), or none. Pure. */
+export function followUpOf(e: Pick<RequestEntry, 't' | 'r'>): string | null {
+  const first = requestMessages(e)[0] as (OrgThreadMessage & { re?: string }) | undefined;
+  const re = first?.re;
+  if (!re) return null;
+  for (const x of entriesOf(e.t)) {
+    if (x.r.no === undefined || x.r.no === e.r.no) continue;
+    if (re === 'opener' ? !x.r.messageIds.length : x.r.messageIds.includes(re)) return `#${x.r.no}`;
+  }
+  return null;
+}
+
+/** The requests that follow this one up, as drawn ("#58"). Pure. */
+export function followUpsOf(e: Pick<RequestEntry, 't' | 'r'>): string[] {
+  const no = requestNo(e.r);
+  return no ? entriesOf(e.t).filter((x) => x.r.no !== e.r.no && followUpOf(x) === no).map((x) => `#${x.r.no}`) : [];
+}
+
+/** His final choice on a decision he answered: the words of his message that acted on it, or none. Pure. */
+export function choiceOf(e: Pick<RequestEntry, 't' | 'r'>, reply: ThreadReply): string | null {
+  if (reply.kind !== 'ask' || reply.acted?.how !== 'choice') return null;
+  const m = e.t.messages.find((x) => (x as OrgThreadMessage & { reactsTo?: { req: number } }).reactsTo?.req === e.r.no && x.at === reply.acted!.at);
+  return m?.text.trim() || null;
+}
+
+/** The boxes the server records for his Acknowledge by reply name (threads-store.ts pressBoxesOf): one per reply, "#57 A1" (another node's: "node#57 A1"). */
+export function pressBoxes(e: Pick<RequestEntry, 'r'>, names: readonly string[]): string[] {
+  return e.r.no === undefined ? [] : names.map((n) => `${e.r.node ? `${e.r.node}#` : '#'}${e.r.no} ${n}`);
 }

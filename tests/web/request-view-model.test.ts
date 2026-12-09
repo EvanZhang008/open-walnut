@@ -6,7 +6,7 @@
  * readable version shown only for the words it was made from. Invented garden data.
  */
 import { describe, expect, it } from 'vitest';
-import { ackAllOf, ackPatchOf, ackSeenOf, COMPACT_AFTER_MS, entriesOf, groupCounts, readableOf, readByAck, requestCards, requestGroups } from '../../web/src/components/org/request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, entriesOf, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
 import type { OrgThread } from '../../web/src/api/org-threads';
 import type { ThreadReply } from '../../src/core/org/thread-requests';
@@ -142,3 +142,85 @@ describe('the readable version of his words', () => {
     expect(readableOf(entriesOf(stale)[0]!)).toBeNull();
   });
 });
+
+describe('review round 1 of slice A: what stays put and what one rule counts', () => {
+  const herbs = (replies: ThreadReply[], more: Partial<OrgThread> = {}) => entriesOf(thread('th-h', [msg('tm-1', 300, 'Plan the herb bed', { req: 9, round: 'A', replies })], more))[0]!;
+
+  it('a decision that no longer waits on him is read: nothing on it to press, so it never stays in sight', () => {
+    const e = herbs([reply('A1', 30, 'ask', 'Sage or thyme?', { from: 'ask', options: ['Sage', 'Thyme'] }), reply('A2', 10, 'answer', 'Went with thyme.', { acted: { at: at(1), how: 'ack' } })]);
+    const c = requestCards(e.r, NOW);
+    expect(c.cards).toEqual([]);
+    expect(c.read.map((x) => x.name)).toEqual(['A1', 'A2']);
+  });
+
+  it('a card he greyed in this stay never folds with a new one: the new reply is one more card', () => {
+    const e = herbs([reply('A1', 200, 'update', 'Beds dug.', { acted: { at: at(1), how: 'ack' } }), reply('A2', 2, 'update', 'Compost in.')]);
+    const cards = requestCards(e.r, NOW, new Set(['A1'])).cards;
+    expect(cards.map((x) => `${x.kind}:${x.name}`)).toEqual(['reply:A1', 'reply:A2']);
+  });
+
+  it('a card keeps its key through a newer answer and through the fold, so an open Reply field stays', () => {
+    const one = requestCards(herbs([reply('A1', 30, 'answer', 'Mint in shade.')]).r, NOW).cards[0]!;
+    const two = requestCards(herbs([reply('A1', 30, 'answer', 'Mint in shade.'), reply('A2', 10, 'answer', 'Mint in half sun.')]).r, NOW).cards[0]!;
+    expect([cardKey(one), cardKey(two)]).toEqual(['A1', 'A1']);
+    const fold = requestCards(herbs([reply('A1', 200, 'update', 'a'), reply('A2', 190, 'update', 'b')]).r, NOW).cards[0]!;
+    expect(fold.kind).toBe('compact');
+    expect(cardKey(fold)).toBe('A1');
+  });
+
+  it('"Acknowledge n replies" needs two cards (a fold has its own key), and none on a closed thread', () => {
+    const fold = herbs([reply('A1', 200, 'update', 'a'), reply('A2', 190, 'update', 'b'), reply('A3', 180, 'update', 'c')]);
+    expect(ackAllOf(fold, requestCards(fold.r, NOW).cards)).toBeNull();
+    const two = herbs([reply('A1', 20, 'update', 'a'), reply('A2', 10, 'update', 'b')], { closed: { at: at(1), how: 'acked' } } as Partial<OrgThread>);
+    expect(ackAllOf(two, requestCards(two.r, NOW).cards)).toBeNull();
+  });
+
+  it('counts every request by its status as the server has it, wherever the stay keeps it drawn; the header counts threads for him', () => {
+    const t = thread('th-c', [msg('tm-1', 90, 'Order compost?', { req: 3, round: 'A', replies: [reply('A1', 80, 'answer', 'Ordered.')] })]);
+    const key = entriesOf(t)[0]!.key;
+    const held = requestGroups([t], NOW, new Map([[key, 'needs']]));
+    expect(held.needs).toHaveLength(1);
+    expect(groupCounts(held)).toEqual({ needs: 0, fyi: 1, working: 0, done: 0 });
+    expect(requestHeadCounts([t], NOW)).toEqual({ shown: 1, needs: 0 });
+  });
+
+  it('holds the order of the rows drawn at his first press; a newer thread comes after them', () => {
+    const a = thread('th-a1', [msg('tm-1', 90, 'Prune?', { req: 1, round: 'A', replies: [reply('A1', 50, 'answer', 'Pruned.')] })]);
+    const b = thread('th-b1', [msg('tm-2', 90, 'Mulch?', { req: 2, round: 'A', replies: [reply('A1', 40, 'answer', 'Mulched.')] })]);
+    const order = rowOrder(requestGroups([a, b], NOW));
+    expect(requestGroups([a, b], NOW).fyi.map((r) => r.t.id)).toEqual(['th-b1', 'th-a1']);
+    const newer = { ...a, messages: [msg('tm-1', 90, 'Prune?', { req: 1, round: 'A', replies: [reply('A1', 50, 'answer', 'Pruned.'), reply('A2', 1, 'update', 'Also the hedge.')] })] } as OrgThread;
+    const c = thread('th-c1', [msg('tm-3', 5, 'Seeds?', { req: 3, round: 'A', replies: [reply('A1', 1, 'answer', 'Sown.')] })]);
+    expect(requestGroups([newer, b, c], NOW, undefined, order).fyi.map((r) => r.t.id)).toEqual(['th-b1', 'th-a1', 'th-c1']);
+  });
+
+  it('the thread page follows a merge to the live thread, and draws no moved copy', () => {
+    const live = thread('th-live', [msg('tm-1', 10, 'Water?', { req: 1, round: 'A', replies: [] })]);
+    const merged = thread('th-old', [msg('tm-0', 20, 'Water?', { req: 1, round: 'A', replies: [] })], { mergedInto: { id: 'th-live', title: 'x', at: at(1), by: 'node' } });
+    const moved = thread('th-moved', [msg('tm-2', 20, 'Rake?', { req: 2, round: 'A', replies: [] })], { movedTo: { task: 't', title: 't', at: at(1), by: 'node' } });
+    expect(pageThread([live, merged, moved], 'th-old')?.id).toBe('th-live');
+    expect(pageThread([live, merged, moved], 'th-moved')).toBeUndefined();
+  });
+
+  it('says what a request follows up, his final choice, and the boxes an Acknowledge by name is recorded under', () => {
+    const t = thread('th-f', [
+      msg('tm-1', 300, 'Which roses for clay?', { req: 57, round: 'A', replies: [reply('A1', 200, 'ask', '180 or 240 litres?', { from: 'ask', options: ['180', '240'], acted: { at: at(150), how: 'choice' } })] }),
+      { ...msg('tm-c', 150, '180'), reactsTo: { req: 57 } } as Msg,
+      { ...msg('tm-2', 100, 'And for the shade bed?', { req: 58, round: 'B', replies: [] }), re: 'tm-1' } as Msg,
+    ]);
+    const [a, b] = entriesOf(t);
+    expect(followUpOf(b!)).toBe('#57');
+    expect(followUpsOf(a!)).toEqual(['#58']);
+    expect(choiceOf(a!, a!.r.replies[0]!)).toBe('180');
+    expect(pressBoxes(a!, ['A1', 'A2'])).toEqual(['#57 A1', '#57 A2']);
+    expect(pressBoxes({ r: { ...a!.r, node: 'nd-2' } }, ['A1'])).toEqual(['nd-2#57 A1']);
+  });
+
+  it('lists his snoozed threads apart, soonest back first', () => {
+    const base = [msg('tm-1', 30, 'Water the tulips?', { req: 1, round: 'A', replies: [] })];
+    const late = thread('th-late', base, { snoozed: { until: at(-120), at: at(5), by: 'human' } });
+    const soon = thread('th-soon', base, { snoozed: { until: at(-30), at: at(5), by: 'human' } });
+    expect(snoozedThreads([late, soon, thread('th-now', base)], NOW).map((t) => t.id)).toEqual(['th-soon', 'th-late']);
+  });
+});
+
