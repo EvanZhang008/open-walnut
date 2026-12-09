@@ -66,7 +66,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const on = useExperimental('threads_search') && !!node;
   const [kept, setKept] = usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
   /** The last answer, the view and the request it answers (another view's never shows here). */
-  const [got, setGot] = useState<{ node: string; key: string; q: string; answer: ThreadSearchAnswer } | null>(null);
+  const [got, setGot] = useState<{ node: string; key: string; q: string; within: string; answer: ThreadSearchAnswer } | null>(null);
   const [failed, setFailed] = useState(false);
   const [hitCard, setHitCard] = useState<string | null>(null);
   const [retries, setRetries] = useState(0);
@@ -95,7 +95,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     const timer = setTimeout(() => {
       searchThreadRows(q, { signal: controller.signal, ...(within ? { within: within.split(',') } : {}) }).then((a) => {
         if (controller.signal.aborted) return;
-        setGot({ node, key: askKey, q, answer: within ? keepListedHere(a, node, threadsNow.current) : a });
+        setGot({ node, key: askKey, q, within, answer: within ? keepListedHere(a, node, threadsNow.current) : a });
         setFailed(false);
       }, (err: unknown) => {
         if (controller.signal.aborted) return;
@@ -107,7 +107,9 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     return () => { clearTimeout(timer); controller.abort(); };
   }, [q, within, retries, node, askKey]);
 
-  const answer = got && got.node === node ? got.answer : null;
+  // An answer of another scope (All agents just switched) never shows: its rows would open the wrong
+  // agent's threads. Only more typing in one scope keeps the last answer up.
+  const answer = got && got.node === node && got.within === within ? got.answer : null;
   const answerQuery = answer ? got!.q : q;
   const busy = !!q && !failed && got?.key !== askKey;
   const showHits = open && !!q && hitCard === null;

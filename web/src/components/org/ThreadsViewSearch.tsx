@@ -43,7 +43,8 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
   // The count's place is kept while the field holds words (empty until the first answer), and it is
   // as wide as its longest text ("20+"): the field's width never moves while he types.
   const words = !!search.query.trim();
-  const count = search.answer ? foundThreadsLabel(search.answer.rows.length, search.answer.more) : '';
+  // No count for no hits: the empty state under the field already says so.
+  const count = search.answer?.rows.length ? foundThreadsLabel(search.answer.rows.length, search.answer.more) : '';
   return (
     <div className="threads-search-row" data-testid="threads-search-row">
       <SearchField small fieldClassName="threads-search-field" data-no-draft="search"

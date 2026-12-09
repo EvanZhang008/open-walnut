@@ -38,6 +38,9 @@
   padding: 4px 4px 12px;
   background: var(--bg);
 }
+/* Home's row look, without the task list's drag gesture: a finger on a hit scrolls the hits (as Home's
+   own list does, home-navigation.css). */
+.threads-search-layer .todo-panel-item { touch-action: pan-y; }
 
 /* A phone: the field takes the bar's row while it is open, the bar's other controls give way. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {

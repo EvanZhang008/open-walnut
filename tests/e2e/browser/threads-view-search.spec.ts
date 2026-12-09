@@ -233,6 +233,8 @@ test('All agents finds the other agent\'s thread and opens it there; no hits and
   // No hits: the words and Clear search.
   await field.fill(`nothinghere${STAMP}`)
   await expect(pane.getByTestId('thread-search-empty')).toContainText(`nothinghere${STAMP}`, { timeout: 15_000 })
+  // The empty state says it: no "0" beside the field too.
+  await expect(pane.getByTestId('threads-search-count')).toHaveText('')
   await still(pane, 'no-hits')
   await pane.getByTestId('thread-search-clear').click()
   await expect(field).toHaveValue('')
@@ -316,6 +318,8 @@ test.describe('at 390 wide', () => {
     const field = pane.getByRole('searchbox', { name: 'Search threads' })
     await field.fill(WORD)
     await expect(hits(pane).first()).toBeInViewport({ timeout: 15_000 })
+    // A finger on a hit scrolls the hits: no drag gesture of the task list's rows.
+    expect(await hits(pane).first().evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-y')
     await still(page.locator('body'), 'hits-390')
   })
 
