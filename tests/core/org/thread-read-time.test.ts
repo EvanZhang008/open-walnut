@@ -118,7 +118,7 @@ describe('reading time', () => {
     }
     // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts wroteAfter).
     expect([...new Set(writers)].sort()).toEqual(['markSeen', 'mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
-    expect(src).toMatch(/m\.answer && readAfter\(m\.answer, at\)/);
+    expect(src).toMatch(/m\.answer && !heldForHisAct\(m\.answer\) && readAfter\(m\.answer, at\)/);
     expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);
     // thread-answer-ack.ts: his own Acknowledge of one answer (threads_reply_is_card), a pure rule the
     // store and the web's drawing share: his act needs no time (as his Acknowledge of the card), and a
