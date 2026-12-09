@@ -282,7 +282,7 @@ export function CloudConfigureForm({
       {error && <SettingsNotice kind="error" role="alert">{error}</SettingsNotice>}
 
       <div className="cloud-actions settings-addons-actions">
-        <SettingsButton onClick={onBack} disabled={busy}>Back</SettingsButton>
+        <SettingsButton variant="ghost" onClick={onBack} disabled={busy}>Back</SettingsButton>
         <SettingsButton variant="primary" disabled={domainMissing} busy={busy} busyLabel="Starting..." onClick={() => { started.current = true; onStart(); }}>
           {provider.canProvision ? 'Start setup' : 'Generate the script'}
         </SettingsButton>

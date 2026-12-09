@@ -613,7 +613,7 @@ export function BackupSection({ config, onSave }: Props) {
             control={
               <span className="settings-inline-pair">
                 {!legacyMode && kept && (editing || !draftIsKept) && (
-                  <SettingsButton onClick={cancelEdit} data-testid="backup-dest-cancel">Cancel</SettingsButton>
+                  <SettingsButton variant="ghost" onClick={cancelEdit} data-testid="backup-dest-cancel">Cancel</SettingsButton>
                 )}
                 <SettingsButton onClick={() => void handleTest(Boolean(testResult?.askOtherKey))} busy={testing} busyLabel="Testing..." data-testid="backup-test-connection"
                   variant={!legacyMode && !draftIsSaved && missing.length === 0 && !problem ? 'primary' : undefined}
@@ -726,7 +726,7 @@ export function BackupSection({ config, onSave }: Props) {
             data-testid="backup-adopt-confirm"
             control={
               <span className="settings-inline-pair">
-                <SettingsButton onClick={() => { setConfirmAdopt(false); setRunError(null) }} data-testid="backup-adopt-cancel">Cancel</SettingsButton>
+                <SettingsButton variant="ghost" onClick={() => { setConfirmAdopt(false); setRunError(null) }} data-testid="backup-adopt-cancel">Cancel</SettingsButton>
                 <SettingsButton variant="primary" onClick={() => void handleAdopt()} busy={adopting} busyLabel="Moving..." data-testid="backup-adopt-yes">Back up this computer</SettingsButton>
               </span>
             }

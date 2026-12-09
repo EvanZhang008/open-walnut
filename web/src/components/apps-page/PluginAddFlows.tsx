@@ -134,7 +134,7 @@ export function LinkRequestCards({ store }: { store: PluginStore }) {
             error={linkError ?? undefined}
             control={
               <span className="settings-addons-inline">
-                <SettingsButton variant="text" disabled={store.busy === 'link'} onClick={() => { settlePendingInstall(linkRequest); setLinkRequest(null); setLinkError(null) }} data-testid="plugin-link-cancel">
+                <SettingsButton variant="ghost" disabled={store.busy === 'link'} onClick={() => { settlePendingInstall(linkRequest); setLinkRequest(null); setLinkError(null) }} data-testid="plugin-link-cancel">
                   Cancel
                 </SettingsButton>
                 <SettingsButton

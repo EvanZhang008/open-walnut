@@ -385,7 +385,7 @@ export function RestorePanel({ dest, restore, dataDir, blocked, blockedWhy, dest
             error={useError ?? undefined}
             control={
               <span className="settings-inline-pair">
-                <SettingsButton onClick={() => { setConfirmUse(false); setUseError(null) }} data-testid="backup-restore-use-cancel">Cancel</SettingsButton>
+                <SettingsButton variant="ghost" onClick={() => { setConfirmUse(false); setUseError(null) }} data-testid="backup-restore-use-cancel">Cancel</SettingsButton>
                 <SettingsButton variant="primary" onClick={() => void useRestored()} busy={using} busyLabel="Switching..." data-testid="backup-restore-use-yes">
                   {canRestart ? 'Switch and restart' : 'Switch at next start'}
                 </SettingsButton>

@@ -255,7 +255,7 @@ export function PluginPendingDependencies({
                 {`Install ${actionable.map((item) => nameFor(item.id)).join(', ')}`}
               </SettingsButton>
             )}
-            <SettingsButton data-testid="plugin-pending-dependencies-dismiss" onClick={onDismiss}>
+            <SettingsButton variant={actionable.length > 0 ? 'ghost' : 'default'} data-testid="plugin-pending-dependencies-dismiss" onClick={onDismiss}>
               Not now
             </SettingsButton>
           </>

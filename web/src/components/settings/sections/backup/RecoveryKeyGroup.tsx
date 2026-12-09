@@ -174,7 +174,7 @@ export function RecoveryKeyGroup({ dest, destinationLabel, ready, mismatch, save
               data-testid="backup-key-start-over-confirm"
               control={
                 <span className="settings-inline-pair">
-                  <SettingsButton onClick={() => setConfirmStartOver(false)} data-testid="backup-key-start-over-cancel">Cancel</SettingsButton>
+                  <SettingsButton variant="ghost" onClick={() => setConfirmStartOver(false)} data-testid="backup-key-start-over-cancel">Cancel</SettingsButton>
                   <SettingsButton variant="danger-confirm" onClick={() => void startOver()} busy={startingOver} busyLabel="Starting over..." data-testid="backup-key-start-over-yes">Start over</SettingsButton>
                 </span>
               }

@@ -62,7 +62,8 @@ export function SttSetupProgress({ job, onDone, onRetry, onCancel }: Props) {
           <span className="settings-control-cluster">
             {finished && onDone && <SettingsButton variant="primary" onClick={onDone}>Done, apply config</SettingsButton>}
             {failed && <SettingsButton variant="primary" onClick={onRetry}>Retry</SettingsButton>}
-            {!finished && <SettingsButton onClick={onCancel}>{failed ? 'Close' : 'Cancel'}</SettingsButton>}
+            {/* Close beside Retry is the quiet key; Cancel alone, while it runs, is the row's one key. */}
+            {!finished && <SettingsButton variant={failed ? 'ghost' : 'default'} onClick={onCancel}>{failed ? 'Close' : 'Cancel'}</SettingsButton>}
           </span>
         }
       />

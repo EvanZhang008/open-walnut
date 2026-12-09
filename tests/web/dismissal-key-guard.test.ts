@@ -9,7 +9,10 @@
  * What this reads (web/src, plugin-store, examples/plugins; comments removed): every `<button>`
  * whose words are only a dismissal word (or a `cond ? 'Cancel' : 'Close'` of two, or a shared
  * confirm's `{cancelLabel}`), drawn as a family key, with a `.btn-primary` key under the same parent
- * element. It must carry `btn-ghost`.
+ * element. It must carry `btn-ghost`. The Settings pages' key (`SettingsButton`) is read the same
+ * way: a dismissal with no `variant` beside a `primary` or `danger-confirm` key must be `ghost`
+ * (2026-12-09: seven Settings rows kept the grey Cancel, because their keys stand inside a row's
+ * `control` prop, which the scan did not open). Markup a prop holds is read as markup of the screen.
  * Left alone: a dismissal with no main action beside it (the plain grey key, as every other text
  * action); a key in an ask card's answer row (`.ask-card-answer`: its keys are grey by the
  * standard's own row for it); a link, an icon or a full-width key; and ALLOWED, with its reason.
@@ -18,7 +21,9 @@
  *
  * What it cannot see: a key that is quiet in only some states passes whatever its condition is, so
  * the condition is the author's to get right; a fragment is its own group (a `<>` arm of a choice is
- * not beside what stands outside it); a main key drawn by a component of its own is not a `<button>`.
+ * not beside what stands outside it); a main key drawn by a component other than `SettingsButton` is
+ * not read; a key that is the root of one prop is not beside the keys of another prop of the same row
+ * (`control` and `actions`); an apostrophe in the words of a prop's markup can end that prop early.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -94,23 +99,66 @@ const className = (attrs: string) => {
 const has = (cls: string, name: string) => new RegExp(`(^|[\\s'"\`])${name}(?=[\\s'"\`$]|$)`).test(cls)
 const under = (el: El): El[] => el.kids.flatMap((k) => [k, ...under(k)])
 
-/** `{ line, words }` of every grey dismissal that stands beside a main action. */
-export function findGreyDismissals(src: string): { line: number; words: string }[] {
-  const text = stripComments(src)
-  const out: { line: number; words: string }[] = []
-  for (const el of elements(src)) {
-    if (el.name !== 'button' || el.innerEnd < 0 || !el.parent) continue
-    const words = text.slice(el.innerStart, el.innerEnd)
-    if (!DISMISSAL.test(words)) continue
-    const cls = className(el.attrs)
-    if (!has(cls, 'btn') || ['btn-ghost', 'btn-link', 'btn-icon', 'btn-block'].some((c) => has(cls, c))) continue
-    let inAskCard = false
-    for (let p: El | null = el.parent; p; p = p.parent) if (p.attrs.includes('ask-card-answer')) inAskCard = true
-    if (inAskCard) continue
-    const main = under(el.parent).some((k) => k !== el && k.name === 'button' && has(className(k.attrs), 'btn-primary'))
-    if (main) out.push({ line: el.line, words: words.replace(/\s+/g, ' ').trim() })
+/** The Settings pages' key (`SettingsButton`): its `variant` picks the family class (ghost is `btn-ghost`). */
+const SETTINGS_KEY = 'SettingsButton'
+/** A Settings key's variant as written: its name, `default` with none, `varies` when it is an expression. */
+const settingsVariant = (attrs: string) =>
+  /(?:^|\s)variant="([\w-]+)"/.exec(attrs)?.[1] ?? (/(?:^|\s)variant=(?!\{\s*undefined\s*\})/.test(attrs) ? 'varies' : 'default')
+/** A main action: the blue key or the solid red confirm, drawn as a `<button>` or as a Settings key. */
+const isMainKey = (el: El) =>
+  el.name === 'button' ? has(className(el.attrs), 'btn-primary')
+    : el.name === SETTINGS_KEY && /(?:^|\s)variant=(?:"(?:primary|danger-confirm)"|\{[^}]*['"](?:primary|danger-confirm)['"])/.test(el.attrs)
+
+/** The `{...}` values among a tag's attributes, each with where its text starts in them: a prop may hold markup
+ *  (a Settings row's `control`, a dialog's `footer`), and its keys are keys of the screen. */
+const braceValues = (attrs: string): { at: number; text: string }[] => {
+  const out: { at: number; text: string }[] = []
+  let j = 0
+  while (j < attrs.length) {
+    const c = attrs[j]!
+    if (c === '"' || c === "'") j = valueEnd(attrs, j)
+    else if (c === '{') { const end = valueEnd(attrs, j); out.push({ at: j + 1, text: attrs.slice(j + 1, end - 1) }); j = end }
+    else j++
   }
   return out
+}
+
+/** `{ line, words }` of every grey dismissal that stands beside a main action. */
+export function findGreyDismissals(src: string, seen?: Seen): { line: number; words: string }[] {
+  const out: { line: number; words: string }[] = []
+  scanMarkup(stripComments(src), 0, false, out, seen, false)
+  return out.sort((x, y) => x.line - y.line)
+}
+
+/** What the scan read on its two later paths: dismissals drawn by the Settings key, and dismissals inside a prop. */
+interface Seen { settingsKeys: number; inProps: number }
+
+/** One piece of markup: the source, or the markup a prop holds (`lineBase` lines above it, `askCard` when the
+ *  element that holds it is in an ask card's answer row). */
+function scanMarkup(text: string, lineBase: number, askCard: boolean, out: { line: number; words: string }[], seen: Seen | undefined, inProp: boolean): void {
+  for (const el of elements(text)) {
+    let inAskCard = askCard
+    for (let p: El | null = el.parent; p; p = p.parent) if (p.attrs.includes('ask-card-answer')) inAskCard = true
+    if (el.attrs.includes('<')) {
+      const attrsAt = el.innerStart - 1 - el.attrs.length
+      for (const v of braceValues(el.attrs)) {
+        if (v.text.includes('<')) scanMarkup(v.text, lineBase + text.slice(0, attrsAt + v.at).split('\n').length - 1, inAskCard || el.attrs.includes('ask-card-answer'), out, seen, true)
+      }
+    }
+    if (!(el.name === 'button' || el.name === SETTINGS_KEY) || el.innerEnd < 0 || !el.parent) continue
+    const words = text.slice(el.innerStart, el.innerEnd)
+    if (!DISMISSAL.test(words)) continue
+    if (seen) { if (el.name === SETTINGS_KEY) seen.settingsKeys++; if (inProp) seen.inProps++ }
+    if (el.name === SETTINGS_KEY) {
+      // `text` is the link key, "only for a link inside a sentence" (SettingsButton.tsx): not a row's Cancel.
+      if (!['default', 'text'].includes(settingsVariant(el.attrs))) continue
+    } else {
+      const cls = className(el.attrs)
+      if (!has(cls, 'btn') || ['btn-ghost', 'btn-link', 'btn-icon', 'btn-block'].some((c) => has(cls, c))) continue
+    }
+    if (inAskCard) continue
+    if (under(el.parent).some((k) => k !== el && isMainKey(k))) out.push({ line: lineBase + el.line, words: words.replace(/\s+/g, ' ').trim() })
+  }
 }
 
 describe('a dismissal beside a main action is the quiet key', () => {
@@ -143,6 +191,18 @@ describe('a dismissal beside a main action is the quiet key', () => {
     // A comment is not markup. A generic is not a tag: read as one, it would take the Cancel away from its row.
     expect(findGreyDismissals('return <div>{/* <button className="btn">Cancel</button> */}<button className="btn btn-primary">Save</button></div>')).toEqual([])
     expect(findGreyDismissals('const [a] = useState<Foo>(x); if (a<b) {}\nreturn <div>{rows.map<El>((r) => <button className="btn">Cancel</button>)}<button className="btn btn-primary">Save</button></div>').length).toBe(1)
+    // The Settings pages' key: grey with no variant, quiet as `ghost`; its main action is `primary` or `danger-confirm`.
+    expect(findGreyDismissals('<span>\n<SettingsButton onClick={close}>Cancel</SettingsButton>\n<SettingsButton variant="danger-confirm">Remove</SettingsButton>\n</span>')).toEqual([{ line: 2, words: 'Cancel' }])
+    expect(findGreyDismissals('<span><SettingsButton variant="ghost">Cancel</SettingsButton><SettingsButton variant="primary">Save</SettingsButton></span>')).toEqual([])
+    expect(findGreyDismissals("<span><SettingsButton variant={quiet ? 'ghost' : 'default'}>Cancel</SettingsButton><SettingsButton variant=\"primary\">Save</SettingsButton></span>")).toEqual([])
+    expect(findGreyDismissals('<span><SettingsButton>Cancel</SettingsButton><SettingsButton variant="danger">Turn off</SettingsButton><SettingsButton>Test</SettingsButton></span>')).toEqual([])
+    expect(findGreyDismissals('<span><SettingsButton variant={undefined}>Cancel</SettingsButton><SettingsButton variant={ok ? "primary" : undefined}>Save</SettingsButton></span>').length).toBe(1)
+    expect(findGreyDismissals('<span><SettingsButton variant="text">Cancel</SettingsButton><SettingsButton variant="primary">Install</SettingsButton></span>').length).toBe(1)
+    expect(findGreyDismissals('<span><SettingsButton data-variant="ghost">Cancel</SettingsButton><SettingsButton variant="primary">Save</SettingsButton></span>').length).toBe(1)
+    // Markup a prop holds (a Settings row's control) is markup of the screen, at its own line.
+    expect(findGreyDismissals('<SettingsRow\n  label="Key"\n  control={\n    <>\n      <SettingsButton>Cancel</SettingsButton>\n      <SettingsButton variant="primary">Save</SettingsButton>\n    </>\n  }\n/>')).toEqual([{ line: 5, words: 'Cancel' }])
+    expect(findGreyDismissals('<Dialog footer={<div><button className="btn">Close</button><button className="btn btn-primary">Send</button></div>} />').length).toBe(1)
+    expect(findGreyDismissals('<Row className="ask-card-answer" control={<><button className="btn">Close</button><button className="btn btn-primary">Send</button></>} />')).toEqual([])
     // A tag in the words of its parent, an escaped quote in a value, a void tag: the row stays whole.
     expect(findGreyDismissals('<div><button className="btn btn-primary">Next<span aria-hidden="true">›</span></button><button className="btn">Back</button></div>').length).toBe(1)
     expect(findGreyDismissals("<div><button title={'the phone\\'s own'} className=\"btn\">Cancel</button><input type=\"text\"><button className=\"btn btn-primary\">Save</button></div>").length).toBe(1)
@@ -153,19 +213,23 @@ describe('a dismissal beside a main action is the quiet key', () => {
     expect(files.length, 'the scan sees the screens it guards').toBeGreaterThan(400)
     const rel = (f: string) => relative(ROOT, f)
     let dismissals = 0
+    const seen: Seen = { settingsKeys: 0, inProps: 0 }
     const hits: string[] = []
     const used = new Set<string>()
     for (const f of files) {
       const src = readFileSync(f, 'utf8')
       dismissals += [...stripComments(src).matchAll(new RegExp(`>\\s*${WORD}\\s*</button>`, 'g'))].length
-      for (const h of findGreyDismissals(src)) {
+      for (const h of findGreyDismissals(src, seen)) {
         const key = `${rel(f)}: ${h.words}`
         if (key in ALLOWED) used.add(key)
         else hits.push(`${rel(f)}:${h.line}: ${h.words}`)
       }
     }
     expect(dismissals, 'the scan sees the dismissals it guards').toBeGreaterThan(80)
-    expect(hits, 'a Cancel, Close, Back or Dismiss beside a main action is `btn btn-ghost` (standard.md, the key family); a grey one reads as a second action').toEqual([])
+    // The two later paths read real screens: a renamed Settings key or a prop the scan no longer opens fails here.
+    expect(seen.settingsKeys, 'the scan reads the Settings key').toBeGreaterThan(20)
+    expect(seen.inProps, 'the scan opens markup held by a prop').toBeGreaterThan(20)
+    expect(hits, 'a Cancel, Close, Back or Dismiss beside a main action is `btn btn-ghost` (a Settings key: `variant="ghost"`; standard.md, the key family); a grey one reads as a second action').toEqual([])
     expect(Object.keys(ALLOWED).filter((k) => !used.has(k)), 'an ALLOWED entry that no longer matches goes').toEqual([])
   })
 })
