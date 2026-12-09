@@ -6,6 +6,8 @@
  * Only these places set `--accent`, each for a reason the family accepts:
  * - the theme roots (light, dark, and the system's dark) in globals.css;
  * - a session's chat colour, which the person picks per session (chat-palette.css, draft-v6.css);
+ * - a Threads view's search row inside a chat, which takes the theme's own accent back from the
+ *   chat's grey (threads-view-search.css), so it is the family's colour again, as on Home;
  * - the browser extension's own panel, a surface of the extension and not a Walnut page
  *   (popout/ext-panel.css).
  * A new file that sets it fails here; give its keys the family's colour instead.
@@ -21,6 +23,7 @@ const ALLOWED: Record<string, string> = {
   'web/src/styles/globals.css': 'the theme roots',
   'web/src/styles/chat-palette.css': "a session's chat colour, picked per session",
   'web/src/styles/draft-v6.css': "a draft session's chat colour, picked per session",
+  'web/src/styles/threads-view-search.css': "a Threads view's search row inside a chat takes the theme's own accent back (chat-palette.css's --chat-hue-*), as Home's search row has it",
   'web/src/popout/ext-panel.css': "the browser extension's own panel",
 };
 

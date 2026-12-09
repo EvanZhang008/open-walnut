@@ -191,6 +191,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-entered.ts': { role: 'list', why: 'the store stamps when a thread entered its group, the group read as his list reads it (listedForHim, threadGroupOf); counts nothing' },
   'web/src/components/org/thread-left.ts': { role: 'list', why: 'a card he took away himself stays away until a fresh read shows it out of his sight (listedForHim); counts nothing' },
   'src/core/org/thread-group-fields.ts': { role: 'list', why: 'the `group` and `atWork` each thread of the v1 threads reads carries while threads_working_by_task is on, and the word an unread reply keeps (`stands`) (threadGroupWhy); counts nothing' },
+  'web/src/components/org/thread-hit-states.ts': { role: 'list', why: 'a Threads view\'s search hits say each thread\'s badge as its card does (listedForHim, threadBadge); counts nothing' },
   'web/src/components/org/thread-badge.ts': { role: 'list', why: 'a card\'s word and dot are its group\'s, or its state\'s when an unread reply draws it for him (threadGroupWhy); counts nothing' },
 }
 

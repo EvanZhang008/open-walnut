@@ -10,16 +10,18 @@ import { backingNode } from '@open-walnut/thread-groups';
 import { listedForHim } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useTaskListSelect } from '@/contexts/TasksContext';
+import { useMinuteNow } from '@/utils/minute-clock';
 import { useAtWork } from './at-work-hooks';
 import { threadBadge, type ThreadBadge } from './thread-badge';
 
 /** `on`: the hits are drawn; off, nothing is worked out. */
 export function useThreadHitStates(node: string, threads: readonly OrgThread[] | null, on: boolean): ReadonlyMap<string, ThreadBadge> | undefined {
   const working = useAtWork();
+  // The page's minute clock, as the list's own (a snooze or an archive ends on the next minute).
+  const now = useMinuteNow(on);
   const owner = useTaskListSelect(({ tasks }) => tasks.find((t) => t.id === node) ?? null);
   return useMemo(() => {
     if (!on || !threads?.length) return undefined;
-    const now = Date.now();
     const listed = new Set(listedForHim(threads, now).map((t) => t.id));
     const backing = backingNode(owner);
     const out = new Map<string, ThreadBadge>();
@@ -28,5 +30,5 @@ export function useThreadHitStates(node: string, threads: readonly OrgThread[] |
       out.set(`${t.owner?.task_id ?? node}/${t.id}`, threadBadge(t, listed.has(t.id), now, working, backing));
     }
     return out;
-  }, [on, threads, node, owner, working]);
+  }, [on, threads, node, owner, working, now]);
 }

@@ -55,7 +55,6 @@ const TASK_TITLE_CLASS = /(?:^|[\s`'"])(todo-item-title|todo-pinned-title|todo-d
 
 /** `file|expression` → why that raw `.title` render is not a task title. A stale entry fails. */
 const ALLOWED: Record<string, string> = {
-  'web/src/components/tasks/ThreadSearchRows.tsx|r.title': 'a thread hit\'s own title (the thread, not a task), in the search row look',
 }
 
 /** Attributes that carry data, not text on screen. */

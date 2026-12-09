@@ -26,6 +26,7 @@ const CALLERS: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the list and its cards: backingNode(owner)',
   'web/src/components/org/MergedThreadRow.tsx': 'a closed record: `backing`, the list\'s backingNode(owner)',
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',
+  'web/src/components/org/thread-hit-states.ts': 'a Threads view\'s search hits: backingNode of the view\'s task, as its list passes',
   'web/src/components/org/thread-left.ts': 'answersTakeCard: the group before and after his answers are read, compared with each other only',
 }
 // A call that rightly has no node, by its exact text, with its reason.
