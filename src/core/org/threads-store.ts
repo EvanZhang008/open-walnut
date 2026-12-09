@@ -1024,7 +1024,8 @@ export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be ta
  * page, his phone, an agent or a session acting for him) is answered the same and named in the log
  * (`by`): the press it names is his, the record says so, and a node's session that sends it takes
  * back his act just as his own click would (no refusal by role). A press with no record in reach
- * (taken back already, never filed, older than ACK_UNDO_MS) is refused `undo_gone`, nothing written.
+ * (taken back already, never filed, older than ACK_UNDO_MS, or a thread merged or moved away since) is
+ * refused `undo_gone`, nothing written.
  * Put back last (mutateThreads `last`), after every wrapper, so none reads it as a move of its own:
  * no push, no new decision id, no new entry time. The node hears it once when it had been told of
  * what the press did (rideToNode).

@@ -22,12 +22,17 @@
  * and it puts the Undo back in the same place: no wrapper sees the Undo as a new move (no push, no
  * new decision id, no new entry time).
  *
+ * A thread the press's own write merged into another or moved away keeps no record, and one merged or
+ * moved since is no longer the card he pressed: its Undo is refused (undoPress, `undone: false`). The
+ * merged record and the moved pointer never carry the field (thread-merged-record.ts, threads-model.ts).
+ *
  * Records are kept ACK_UNDO_MS after the press, at most ACK_UNDO_MAX per thread, dropped on every
  * read and write once out of reach; a reader is sent only each record's time and boxes
  * (recordsShown). An older release spreads the unknown field and keeps it unread (normalizeThread),
  * so a file it wrote reads the same. Pure.
  */
 import type { OrgThread } from './threads-model.js';
+import { mergedAway } from './thread-merged-record.js';
 
 /** How long a press can be taken back (ms): longer than the web's stay (ACK_STAY_MS), so its Undo never outlives its record. */
 export const ACK_UNDO_MS = 15 * 60_000;
@@ -75,6 +80,9 @@ function diff(a: Record<string, unknown>, b: Record<string, unknown>, skip: Read
 
 const NO_SKIP: ReadonlySet<string> = new Set(['id']);
 
+/** Merged into another thread, or moved to another node (threads-model.ts movedAway): no longer the card he pressed. */
+const goneAway = (t: Pick<OrgThread, 'closed' | 'mergedInto' | 'movedTo'>): boolean => mergedAway(t) || (!!t.closed && !!t.movedTo);
+
 /** The records of a list still in reach at `at` (ms ago at most ACK_UNDO_MS). */
 function inReach(list: readonly AckUndo[] | undefined, at: string | number): AckUndo[] {
   const now = typeof at === 'number' ? at : Date.parse(at);
@@ -96,6 +104,8 @@ export function recordsShown<T extends OrgThread>(t: T, now: number = Date.now()
  * the press changed nothing. Pure.
  */
 export function recordPress(before: OrgThread, after: OrgThread, at: string, boxes: readonly string[]): OrgThread {
+  // Merged or moved away by the same write (a join that waited on his decision): no press an Undo could take back.
+  if (goneAway(after)) return after.ackUndo ? withRecords(after, []) : after;
   const fields = diff(before as unknown as Record<string, unknown>, after as unknown as Record<string, unknown>, SKIP);
   const was = new Map(before.messages.map((m) => [m.id, m]));
   const messages: Record<string, Record<string, AckUndoField>> = {};
@@ -143,7 +153,7 @@ function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined)
  * gone; `told`: the node had been told of what the press did (its close, or Acknowledged). Pure.
  */
 export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean } {
-  const rec = pressRecord(t, target, now);
+  const rec = goneAway(t) ? undefined : pressRecord(t, target, now);
   if (!rec) return { thread: t, undone: false, reopened: false, told: false };
   const out = { ...t } as unknown as Record<string, unknown>;
   const cur = t as unknown as Record<string, unknown>;

@@ -105,7 +105,8 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   const into = validMerged(x.mergedInto);
   if (!into || messageCount || x.opener || x.movedTo || !x.closed || !isStr(x.id) || !isStr(x.title) || !isStr(x.updatedAt)) return null;
   const closedAt = isStr(x.closed.at) ? x.closed.at : x.updatedAt;
-  const { opened: rawOpened, apart: rawApart, ...rest } = x;
+  // No record of his presses: a merged card is no card he can take a press back on (thread-ack-undo.ts).
+  const { opened: rawOpened, apart: rawApart, ackUndo: _undo, ...rest } = x;
   const opened = validOpened(rawOpened);
   const apart = validApart(rawApart);
   return {

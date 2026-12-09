@@ -898,7 +898,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (record) return record;
   // A moved thread's pointer (relocateThreadOut): only where it lives now.
   if (!messages.length && !x.opener && validMove(x.movedTo) && x.closed && isStr(x.title) && isStr(x.updatedAt)) {
-    return { ...x, id: x.id, title: x.title, state: THREAD_STATES.includes(x.state as ThreadState) ? x.state as ThreadState : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt, closed: { ...x.closed, by: isStr(x.closed.by) ? x.closed.by : 'human', at: isStr(x.closed.at) ? x.closed.at : x.updatedAt } } as OrgThread;
+    // No record of his presses: a pointer is no card he can take a press back on (thread-ack-undo.ts).
+    const { ackUndo: _undo, ...kept } = x;
+    return { ...kept, id: x.id, title: x.title, state: THREAD_STATES.includes(x.state as ThreadState) ? x.state as ThreadState : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt, closed: { ...x.closed, by: isStr(x.closed.by) ? x.closed.by : 'human', at: isStr(x.closed.at) ? x.closed.at : x.updatedAt } } as OrgThread;
   }
   const o = x.opener;
   const opener = o && typeof o === 'object' && isStr(o.text) && isStr(o.at)
@@ -2325,7 +2327,8 @@ export function moveThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by: Th
   file = stampLegacyReplyAt(file);
   const cur = preserveReaction(find(file, id));
   checkMovable(cur);
-  const { watched: _w, snoozed: _s, recheck: _r, ...rest } = cur;
+  // His press records stay behind with nothing: a thread moved away is no card his Undo reaches (thread-ack-undo.ts).
+  const { watched: _w, snoozed: _s, recheck: _r, ackUndo: _u, ...rest } = cur;
   const movedTo: ThreadMove = { task: to.task, title: to.title, at, by, kind, ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}) };
   const closed: ThreadClosed = { how: 'dropped', at, by, told: true };
   // threads_pop_up: what stays is a pointer, never a copy: no message, no summary (relocateThreadOut).
@@ -2365,7 +2368,7 @@ export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
   // settle's keep (quoteKept): the move is something new that handed it on.
-  const { closed: _c, movedTo: _t, recheck: _r, handQuoted: _q, quoteKept: _k, ...rest } = thread;
+  const { closed: _c, movedTo: _t, recheck: _r, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
     ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}), ...(kind === 'hand' && owners !== undefined ? { owners } : {}),
