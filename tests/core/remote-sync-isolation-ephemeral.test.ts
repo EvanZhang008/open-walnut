@@ -84,6 +84,12 @@ describe('the plugin sync gate on an ephemeral server', () => {
     expect(registry.get('ms-todo')?.hasSync).toBe(false);
   });
 
+  it('turns it off on a data-copy home served with no flag at all', async () => {
+    await fsp.writeFile(path.join(WALNUT_HOME, DATA_COPY_MARKER), '{}');
+    await loadPlugins(registry);
+    expect(registry.get('own-sync')?.hasSync).toBe(false);
+  });
+
   it('turns it off again when that home carries the data-copy marker, flag or not', async () => {
     process.argv = [...argv, '--_ephemeral-child', OWN_ACCOUNTS_FLAG];
     await fsp.writeFile(path.join(WALNUT_HOME, DATA_COPY_MARKER), '{}');

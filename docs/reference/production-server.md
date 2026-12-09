@@ -192,7 +192,9 @@ server is isolated by construction, so nothing it does reaches the real Walnut:
   `accountIsolationReason` in `src/core/remote-sync-isolation.ts`: a snapshot the launcher marked
   with `data-copy.json`, or an ephemeral server; a server on a home of its own, a Playwright
   fixture server, the Demo or `scripts/walnut-sandbox.sh`, keeps its doors open with
-  `--_own-accounts`). A copy of the data dir made by hand on the same machine and served by a plain
+  `--_own-accounts`; the plugins installed in such a home sync there too, the Demo's included,
+  while a shipped or bundled plugin stays off on every test server: `loadPlugin` in
+  `src/core/integration-loader.ts`). A copy of the data dir made by hand on the same machine and served by a plain
   `walnut web` closes them too while the Walnut it was copied from runs here
   (`copyOfLiveHomeOnThisMachine` in `src/core/home-move.ts`: its `local/home.json` names another
   folder on this machine, by device and inode, that holds the same Walnut id and has a live server).
