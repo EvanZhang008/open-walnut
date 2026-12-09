@@ -24,6 +24,16 @@ describe('mail route line: words never take a fill colour', () => {
     expect(offenders).toEqual([]);
   });
 
+  // On a mail row a filled blue dot is the unread dot. A route state in blue is a ring.
+  it('no mark of the route line is a filled blue dot', () => {
+    const css = fs.readFileSync(SHEET, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const offenders = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((rule) => rule[1].includes('.mail-route-mark') && /background(?:-color)?\s*:[^;]*var\(--accent\)/.test(rule[2]))
+      .map((rule) => rule[1].trim());
+    expect(offenders).toEqual([]);
+    expect(css).toMatch(/\.mail-route-mark\[data-route-status='routing'\][^{]*\{ background: none; box-shadow: inset 0 0 0 1\.5px var\(--accent\)/);
+  });
+
   it('the marks still take the fills, so a state keeps its tone', () => {
     const css = fs.readFileSync(SHEET, 'utf8');
     expect(css).toMatch(/\.mail-route-mark\[data-route-status='failed'\] \{ background: var\(--error\)/);

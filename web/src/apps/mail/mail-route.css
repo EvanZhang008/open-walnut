@@ -57,12 +57,15 @@
   opacity: 0.6;
 }
 .mail-route-mark[data-route-status='routed'] { background: var(--success); opacity: 1; }
-.mail-route-mark[data-route-status='routing'] { background: var(--accent); opacity: 1; }
-.mail-route-mark[data-route-status='queued'] { background: var(--accent); opacity: 0.6; }
+/* The blue states are a ring, never a filled blue dot: on a mail row that dot means unread and
+   nothing else (2026-12-09: "Delivery not confirmed" read as a second unread dot). */
+.mail-route-mark[data-route-status='routing'],
+.mail-route-mark[data-route-status='queued'],
+.mail-route-mark[data-route-status='not_routed'][data-route-letter] { background: none; box-shadow: inset 0 0 0 1.5px var(--accent); opacity: 1; }
+.mail-route-mark[data-route-status='queued'] { opacity: 0.6; }
 .mail-route-mark[data-route-status='failed'] { background: var(--error); opacity: 1; }
 .mail-route-mark[data-route-status='unknown'] { background: var(--warning); opacity: 1; }
-/* A letter to the person: they have it, so it reads as handled (not the grey of nothing to do). */
-.mail-route-mark[data-route-status='not_routed'][data-route-letter] { background: var(--accent); opacity: 1; }
+/* A letter to the person takes the blue ring above: it went somewhere (not the grey of nothing to do). */
 
 .mail-route-lead,
 .mail-route-sep { flex: 0 0 auto; }
@@ -113,8 +116,13 @@
 }
 
 /* Words take the text twin of a tone, never its fill: at 12px the fills read 3.55:1 (red), 2.2:1
-   (orange) and 4.0:1 (blue) on the page, under the 4.5:1 small text needs. The mark keeps the fill. */
-.mail-route[data-route-status='failed'] .mail-route-lead { color: var(--btn-danger-text); }
+   (orange) and 4.0:1 (blue) on the page, under the 4.5:1 small text needs. The mark keeps the fill.
+   The red has no text twin on :root (a key keeps its own, on .btn), so the line mixes its own: 5.3:1
+   on the light page; the dark theme's red already reads on its ground. */
+.mail-route { --mail-route-failed-text: color-mix(in srgb, var(--error) 75%, var(--fg)); }
+:root[data-theme='dark'] .mail-route { --mail-route-failed-text: var(--error); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .mail-route { --mail-route-failed-text: var(--error); } }
+.mail-route[data-route-status='failed'] .mail-route-lead { color: var(--mail-route-failed-text); }
 .mail-route[data-route-status='unknown'] .mail-route-lead { color: var(--priority-important-text); }
 
 /* The reader's line foot: the next step on one row under the line's words (6px mark + 4px gap). */

@@ -75,6 +75,25 @@ async function wordsUnderContrast(line: import('@playwright/test').Locator): Pro
   });
 }
 
+/**
+ * A route mark is never the filled blue dot of an unread row (that dot means unread and nothing
+ * else), and it is still something the eye gets: a fill or a ring.
+ */
+async function expectMarkIsNotTheUnreadDot(line: import('@playwright/test').Locator) {
+  const seen = await line.locator('.mail-route-mark').evaluate((element) => {
+    const probe = document.createElement('span');
+    probe.className = 'mail-row-dot';
+    document.body.append(probe);
+    const unread = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const style = getComputedStyle(element);
+    return { unread, fill: style.backgroundColor, ring: style.boxShadow };
+  });
+  expect(seen.unread).not.toBe('rgba(0, 0, 0, 0)');
+  expect(seen.fill).not.toBe(seen.unread);
+  expect(seen.fill !== 'rgba(0, 0, 0, 0)' || seen.ring !== 'none').toBe(true);
+}
+
 async function enterMail(page: import('@playwright/test').Page) {
   await showAllMail(page);
   const root = `http://127.0.0.1:${fixture.port}/`;
@@ -162,6 +181,13 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     const words = quiet ? '' : (await route.textContent())!.replace(/\s+/g, ' ').trim();
     // 12px words: the state's tone is its text twin, never its fill (red 3.55:1, orange 2.2:1 until 2026-12-09).
     if (!quiet) expect(await wordsUnderContrast(route)).toEqual([]);
+    if (!quiet) await expectMarkIsNotTheUnreadDot(route);
+    if (status === 'failed' || status === 'unknown') {
+      // Readable is not enough: the state keeps a tone of its own (a colour the line could not
+      // resolve fell back to the grey of the rest, 2026-12-09).
+      const tones = await route.evaluate((line) => [getComputedStyle(line.querySelector('.mail-route-lead')!).color, getComputedStyle(line.querySelector('.mail-route-detail')!).color]);
+      expect(tones[0]).not.toBe(tones[1]);
+    }
     if (status === 'unknown') {
       // The check sees a fill used as words (what this line did before): it is not passing by seeing nothing.
       const lead = route.locator('.mail-route-lead');
@@ -184,6 +210,7 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     await expect(page.getByTestId('mail-reader-route')).toHaveAttribute('data-route-area', 'personal');
     expect(await wordsUnderContrast(page.getByTestId('mail-reader-route'))).toEqual([]);
     expect(await wordsUnderContrast(by)).toEqual([]);
+    await expectMarkIsNotTheUnreadDot(page.getByTestId('mail-reader-route'));
     if (status === 'failed') await expect(page.getByTestId('mail-reader-route')).toContainText('Receiver was not ready');
     if (status === 'not_routed') await expect(page.getByTestId('mail-reader-route')).toContainText('Newsletter');
     await capture(page, { path: `/tmp/router-mail/${status}.png` });
@@ -578,6 +605,8 @@ test('a letter to the person reads as one, under the router that processed it; b
   await expect(rowLine).toHaveText('Letter to you · Only the person can accept the invitation');
   await expect(rowLine).toHaveAttribute('data-route-letter', item.letterId!);
   await expect(rowLine).not.toContainText('Not routed');
+  await expectMarkIsNotTheUnreadDot(rowLine);
+  await capture(page, { path: '/tmp/router-mail/letter-row.png' });
   await row.click();
   const by = page.getByTestId('mail-reader-route-by');
   await expect(by).toContainText('Reviewed by Personal mail router');
