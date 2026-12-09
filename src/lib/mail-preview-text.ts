@@ -31,9 +31,10 @@ const MARKUP_TAG = new RegExp(
 /** What a mail program writes where a picture, a link or a rule was: `[cid:logo@01D]`,
     `[https://img.example/a.png]`, `[image: Logo]`, `<https://...>`, a tracking address too long to read
     (40 characters past `https://`), and a drawn line (`--------`, `========`, `~~//~~`). None of it is
-    the sender's words; a short address (`https://ferry.example/times`) is, and stays. A run that
-    touches a letter or a digit is not a drawn line: a masked number (`****1234`) stays whole. */
-const MACHINE_TEXT = /\[(?:cid:|image:|https?:\/\/)[^\]]*(?:\]|$)|<https?:\/\/[^<>\s]*(?:>|$)|\bhttps?:\/\/\S{40,}|(?<![A-Za-z0-9\-_=~*])[-_=~*]{4,}(?![A-Za-z0-9\-_=~*])|~{2,}\/*~*/gi;
+    the sender's words; a short address (`https://ferry.example/times`) is, and stays. A line is
+    dropped wherever it stands (`=====Dial-in details=====` keeps its words); only a run with stars
+    in it that touches a letter or a digit stays, because that is a masked number (`****1234`). */
+const MACHINE_TEXT = /\[(?:cid:|image:|https?:\/\/)[^\]]*(?:\]|$)|<https?:\/\/[^<>\s]*(?:>|$)|\bhttps?:\/\/\S{40,}|[-_=~]{4,}|(?<![A-Za-z0-9\-_=~*])[-_=~*]{4,}(?![A-Za-z0-9\-_=~*])|~{2,}\/*~*/gi;
 
 /* A style sheet in front of the words (`#outlook a {padding:0;}body{width:100%}`). A rule opens with a
    real selector: a tag name, `.class`, `#id`, `*`, with attribute and pseudo parts, joined by

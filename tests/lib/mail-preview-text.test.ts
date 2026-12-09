@@ -18,7 +18,7 @@ describe('withoutMarkup', () => {
       'a < b and b > c, so the tide table holds.',
       'Deploy when count<max is true and the queue drains by Friday.',
       'If x<y then z, and if depth<draft then wait for the tide.',
-      'The card ending ****1234 was charged, ref A-----B.',
+      'The card ending ****1234 was charged to account 55**9021.',
     ]) expect(withoutMarkup(words), words).toBe(words);
   });
 
@@ -35,6 +35,10 @@ describe('withoutMarkup', () => {
       .toBe('Mooring fees are due.');
     expect(withoutMarkup('[cid:logo@01D] Hello [https://img.example/banner.png] there -------- <https://track.example/abc> friend'))
       .toBe('Hello there friend');
+    // A line drawn against its words, as a meeting invite draws its headings.
+    expect(withoutMarkup('Blocking some time for the review. ==============Dial-in details============== Join by phone ____now____ or ~~~~later'))
+      .toBe('Blocking some time for the review. Dial-in details Join by phone now or later');
+    expect(withoutMarkup('Notice *-*-*-*-* ends here, and ***** too')).toBe('Notice ends here, and too');
   });
 
   it('leaves nothing of a sheet the end of the text cut', () => {
@@ -76,7 +80,7 @@ describe('withoutMarkup', () => {
       // Tags, comments and machine text that never end.
       shape('<a '), shape('<'), shape('</'), shape('<a b=c '), shape('<a b'), shape('<img '), shape('<!--'), shape('<!-- '), shape('--> '), shape('/*'), shape('/* a */ '),
       shape('<!-- ', '', 'td{a:b'), shape('/* a */', 'td{a:b '), shape('@import a; '), shape('@media a { } '),
-      shape('[cid:'), shape('[https://'), shape('<https://'), shape('https://'), shape('-'), shape('-', 'a'), shape('-a'), shape('~/'),
+      shape('[cid:'), shape('[https://'), shape('<https://'), shape('https://'), shape('-'), shape('-', 'a'), shape('-a'), shape('*', 'a'), shape('*-', 'a'), shape('=a'), shape('~/'),
       shape('[ '), shape('( '), shape(' '),
     ];
     let worst = 0;
