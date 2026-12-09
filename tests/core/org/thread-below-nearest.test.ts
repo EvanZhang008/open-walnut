@@ -3,7 +3,8 @@
  * Threads (experiment threads_below, src/core/org/thread-below-notice.ts tellBelow and nearestLeader).
  * Telling every leader up to Main woke Main and the VPs about every reply anywhere, each turn only an
  * acknowledgement (2026-12-09). Pinned here: the parent task alone is told; a parent that is closed,
- * keeps no Threads or has no session passes it up to the next one; nobody above: nobody told.
+ * keeps no Threads or has no session passes it up to the next one; a stopped one passes it up to the
+ * next one alive, and when none is alive the nearest holds it; nobody above: nobody told.
  * The org tree and its sessions are scripted; the held-notices store is real. Invented garden data.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -16,14 +17,15 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 })
 
 type FakeTask = { id: string; title: string; phase: string; org_role?: string; threads_on?: boolean; parent_task_id?: string }
-const org = vi.hoisted(() => ({ tasks: [] as FakeTask[], viewers: [] as string[], sessions: new Map<string, string>() }))
+const org = vi.hoisted(() => ({ tasks: [] as FakeTask[], viewers: [] as string[], sessions: new Map<string, string>(), stopped: new Set<string>() }))
 
 vi.mock('../../../src/core/org/org-store.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/org/org-store.js')>()
   return {
     ...actual,
     orgTasks: async () => org.tasks,
-    leadSession: async (id: string) => (org.sessions.has(id) ? { claudeSessionId: org.sessions.get(id)! } : null),
+    // A host's session: alive by the status its host reports.
+    leadSession: async (id: string) => (org.sessions.has(id) ? { claudeSessionId: org.sessions.get(id)!, host: 'garden-host', process_status: org.stopped.has(id) ? 'stopped' : 'idle' } : null),
   }
 })
 vi.mock('../../../src/core/org/thread-popup.js', async (importOriginal) => {
@@ -52,6 +54,7 @@ beforeEach(async () => {
   org.tasks = [OWNER, PARENT, VP, MAIN]
   org.viewers = [PARENT.id, VP.id, MAIN.id]
   org.sessions = new Map([[PARENT.id, 'sid-garden'], [VP.id, 'sid-vp'], [MAIN.id, 'sid-main']])
+  org.stopped = new Set()
 })
 
 afterEach(async () => {
@@ -82,16 +85,26 @@ describe('one leader is told: the nearest open one that keeps Threads', () => {
     expect(told()).toEqual(['sid-main'])
   })
 
+  it('a stopped parent passes it to the nearest one alive; none alive: the nearest holds it for its next message', async () => {
+    org.stopped = new Set([PARENT.id])
+    await tellBelow(OWNER.id, words())
+    expect(told()).toEqual(['sid-vp'])
+    await _resetHeldStoreForTesting(); _clearHeldNotices(); await startHeldNotices()
+    org.stopped = new Set([PARENT.id, VP.id, MAIN.id])
+    await tellBelow(OWNER.id, words())
+    expect(told()).toEqual(['sid-garden'])
+  })
+
   it('nobody above with a session: nobody is told', async () => {
     org.sessions.clear()
     expect(await tellBelow(OWNER.id, words())).toBe(0)
     expect(told()).toEqual([])
   })
 
-  it('nearestLeader keeps the given order and stops at the first session', async () => {
+  it('nearestLeader keeps the given order and stops at the first live session', async () => {
     const asked: string[] = []
-    const got = await nearestLeader(['a', 'b', 'c'], async (id) => { asked.push(id); return id === 'b' ? 'sid-b' : null })
-    expect(got).toEqual({ id: 'b', sid: 'sid-b' })
-    expect(asked).toEqual(['a', 'b'])
+    const got = await nearestLeader(['a', 'b', 'c', 'd'], async (id) => { asked.push(id); return id === 'a' ? null : { sid: `sid-${id}`, live: id !== 'b' } })
+    expect(got).toEqual({ id: 'c', sid: 'sid-c' })
+    expect(asked).toEqual(['a', 'b', 'c'])
   })
 })

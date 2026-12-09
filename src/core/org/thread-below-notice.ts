@@ -1,5 +1,5 @@
 /**
- * His words on a thread of a task below a leader reach that leader (experiment threads_below):
+ * His words on a thread of a task below a leader reach its nearest leader (experiment threads_below):
  * the leader holds every thread of its tasks below, and each message of his there is told to it in a
  * batch, never one wake per message (2026-12-08, the user: notify the leader, batched, sent after x
  * minutes or x messages, through Walnut's own robust mechanism; 15 minutes and 5 messages for now,
@@ -91,16 +91,22 @@ export async function holdBelowNotice(leaderSid: string, item: { messageId: stri
 
 /**
  * The one leader told of his words on a task's threads: the nearest of `viewerIds` (nearest first:
- * the parent tasks, then the node, its VP and Main) whose session `sessionOf` finds. Only that one:
- * telling every leader up to Main woke Main and the VPs about every reply anywhere, each turn only an
- * acknowledgement (2026-12-09, Mac log: 10 lone wakes each in three hours). Pure but for `sessionOf`.
+ * the parent tasks, then the node, its VP and Main) whose session `sessionOf` finds alive; when none
+ * is alive, the nearest with a session at all (it reads the notice on its next message). Only that
+ * one: telling every leader up to Main woke Main and the VPs about every reply anywhere, each turn
+ * only an acknowledgement (2026-12-09, Mac log: about 10 lone wakes each in three hours). A stopped
+ * nearest leader passes it up, so his words never wait days on a run that ended (review of the fix,
+ * finding 2). Pure but for `sessionOf`.
  */
-export async function nearestLeader(viewerIds: readonly string[], sessionOf: (id: string) => Promise<string | null>): Promise<{ id: string; sid: string } | null> {
+export async function nearestLeader(viewerIds: readonly string[], sessionOf: (id: string) => Promise<{ sid: string; live: boolean } | null>): Promise<{ id: string; sid: string } | null> {
+  let fallback: { id: string; sid: string } | null = null;
   for (const id of viewerIds) {
-    const sid = await sessionOf(id);
-    if (sid) return { id, sid };
+    const s = await sessionOf(id);
+    if (!s) continue;
+    if (s.live) return { id, sid: s.sid };
+    fallback ??= { id, sid: s.sid };
   }
-  return null;
+  return fallback;
 }
 
 /**
@@ -116,6 +122,7 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
   const { keepsThreads } = await import('./keeps-threads.js');
   const { orgDisplayTitle } = await import('./org-tree.js');
   const { getConfig } = await import('../config-manager.js');
+  const { sessionRunner } = await import('../../providers/claude-code-session.js');
   const all = await orgTasks();
   const ownerTask = all.find((t) => t.id === owner);
   if (!ownerTask) return 0;
@@ -125,7 +132,12 @@ export async function tellBelow(owner: string, words: readonly HeardWords[]): Pr
   const leader = await nearestLeader(await viewerIdsOf(owner, all), async (id) => {
     const v = byId.get(id);
     if (!v || id === owner || !keepsThreads(v) || !openTask(v)) return null;
-    return (await leadSession(id).catch(() => null))?.claudeSessionId ?? null;
+    const rec = await leadSession(id).catch(() => null);
+    if (!rec) return null;
+    // Alive as the held-notice sweep reads it (held-notices-sweep.ts): a host's session by its
+    // reported status, a local one by the runner holding its process.
+    const live = rec.host ? rec.process_status !== 'stopped' && rec.process_status !== 'error' : sessionRunner.holdsLiveSession(rec.claudeSessionId);
+    return { sid: rec.claudeSessionId, live };
   });
   if (!leader) return 0;
   let held = 0;

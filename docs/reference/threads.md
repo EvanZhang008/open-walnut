@@ -230,8 +230,9 @@ and his words on them reach it in batches.
   under it, a post on the task's own Threads, a reply from a card above, a follow-up, a letter
   answer) is found at the one threads write (`threads-store.ts` mutateThreads,
   `thread-below-heard.ts`) and held for the session of its NEAREST open leader that keeps Threads
-  (the parent task, else the node, its VP, Main; only that one: telling every leader up to Main
-  woke Main and the VPs on every reply anywhere, 2026-12-09) as ONE quiet notice
+  (the parent task, else the node, its VP, Main; a stopped one passes it to the nearest one alive,
+  and with none alive the nearest holds it; only that one: telling every leader up to Main woke Main
+  and the VPs on every reply anywhere, 2026-12-09) as ONE quiet notice
   (`thread-below-notice.ts`, key `quiet-note:threads-below`) quoting his words, its task and thread.
   An agent's words are never told as his (a card reply with `delivery.by`, a post whose caller is a
   session). It rides the leader's next message, or goes on its own once 5 of his messages wait or

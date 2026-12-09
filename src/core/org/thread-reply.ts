@@ -419,7 +419,7 @@ async function tellAbove(owner: string): Promise<void> {
     if (!ownerTask) return;
     const byId = new Map(all.map((t) => [t.id, t] as const));
     const name = orgDisplayTitle(ownerTask);
-    // threads_below: his words reached the leaders above when they were filed, batched
+    // threads_below: his words reached the nearest leader above when they were filed, batched
     // (threads-store.ts mutateThreads, thread-below-notice.ts): no line of its own here.
     if (threadsBelowNow()) return;
     for (const id of await viewerIdsOf(owner, all)) {

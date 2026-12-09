@@ -9,8 +9,9 @@
  *   1. off: `below=all` adds nothing; a reply at the leader gives each leader one riding line;
  *   2. on: `below=all` lists the owner's open threads that wait on nobody, with their owner, outside
  *      the counts; a plain read does not; closed ones never;
- *   3. on: his reply at the leader goes to the owner, and each leader holds his words in ONE batched
- *      notice (no riding line, no message of its own until it falls due).
+ *   3. on: his reply at the leader goes to the owner, and its nearest leader alone holds his words in
+ *      ONE batched notice (no riding line, no message of its own until it falls due); the VP and Main
+ *      above it hold nothing (2026-12-09: telling all of them woke Main and the VPs on every reply).
  *
  * What's real: server, bus, task store, threads store, held notices, the queue, the session runner.
  * Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -174,7 +175,7 @@ describe('a leader holds its tasks\' threads (threads_below)', () => {
     expect((await listOf(plan.taskId, '?below=all')).below_threads?.map((t) => t.id) ?? []).not.toContain(working.id)
   }, 60_000)
 
-  it('on: his words, wherever he wrote them on a thread below, are held for each leader in ONE batched notice; an agent\'s never', async () => {
+  it('on: his words, wherever he wrote them on a thread below, are held for the nearest leader alone in ONE batched notice; an agent\'s never', async () => {
     const leaders = [plan, vp, main]
     const before = queuedCount(leaders.map((n) => n.sid))
     const ridingBefore = leaders.map((n) => ridingLine(n.sid, ANSWERED_KEY) ?? '')
@@ -189,7 +190,10 @@ describe('a leader holds its tasks\' threads (threads_below)', () => {
     await vi.waitFor(async () => expect((await listOf(plan.taskId)).threads.map((t) => t.id)).toContain(c.id), { timeout: 5000 })
     expect((await api('POST', `/tasks/${plan.taskId}/threads`, { text: 'Plan says: leave them bare.', thread: c.id }, plan.sid)).status).toBe(200)
     await vi.waitFor(() => expect(held.get(plan.sid)?.get(BELOW_NOTICE_KEY)?.parts).toHaveLength(3), { timeout: 10_000, interval: 200 })
+    // Only the nearest leader: the VP and Main above it are not told.
+    for (const node of [vp, main]) expect(held.get(node.sid)?.get(BELOW_NOTICE_KEY), node.taskId).toBeUndefined()
     for (const [i, node] of leaders.entries()) {
+      if (node !== plan) continue
       const notice = held.get(node.sid)?.get(BELOW_NOTICE_KEY)
       expect(notice?.parts, node.taskId).toHaveLength(3)
       expect(notice!.text).toContain('3 messages of his on threads of tasks below you')

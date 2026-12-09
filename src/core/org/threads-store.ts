@@ -231,7 +231,7 @@ interface WriteOpts {
   acts?: RequestActs | null;
   move?: { from?: string } | null;
   /**
-   * threads_below: false, the new words are an agent's, never told to the leaders above as his;
+   * threads_below: false, the new words are an agent's, never told to the nearest leader above as his;
    * 'posted', he wrote them now on the node's own Threads (filed as `import`, told too).
    */
   heard?: boolean | 'posted';
@@ -276,7 +276,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const latestKept = mutate;
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
-  // threads_below: his new words this write files, told to the leaders above once it is written.
+  // threads_below: his new words this write files, told to the nearest leader above once it is written.
   // threads_request_readable: the requests they joined get their readable version once he stops typing.
   const below = threadsBelowNow();
   const readable = requests && threadsReadableNow();
@@ -345,9 +345,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   }
   if (heard.length && below) {
     const words = heard;
-    // Never fails or slows the write: held for each leader above, batched (thread-below-notice.ts).
+    // Never fails or slows the write: held for the nearest leader above, batched (thread-below-notice.ts).
     void import('./thread-below-notice.js').then((m) => m.tellBelow(taskId, words))
-      .catch((err) => log.task.warn('threads below: the leaders above were not told his words', { taskId, error: err instanceof Error ? err.message : String(err) }));
+      .catch((err) => log.task.warn('threads below: the nearest leader above was not told his words', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (heard.length && readable) {
     const reqs = heard.filter((w) => w.req !== undefined);

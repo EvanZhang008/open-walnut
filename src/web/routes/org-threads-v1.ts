@@ -634,7 +634,7 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   if (refused) throw new ThreadError('bad_input', 409, refused)
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
-    // threads_below: his post here is told to the leaders above; an agent's never as his.
+    // threads_below: his post here is told to the nearest leader above; an agent's never as his.
     writer: await writerOf(req),
   })
   log.task.info('org thread message filed', { taskId: task.id, threadId: out.thread.id, created: out.created, by: await writerOf(req) })
