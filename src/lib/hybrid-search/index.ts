@@ -50,6 +50,7 @@ import {
 } from './replica.js';
 import { TOKENIZER_VERSION, tokenize, type TokenStreams } from './tokenizer.js';
 import {
+  allowedDocIds,
   searchKeyword,
   forgetSpellingCorrections, spellingCorrections,
   DEFAULT_DF_THRESHOLD,
@@ -60,6 +61,7 @@ import {
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
+import { SCOPED_RECALL_MAX_DOCS, scopedRecall } from './scoped-recall.js';
 import {
   passagesForDoc,
   DEFAULT_PASSAGE_POLICY,
@@ -174,8 +176,10 @@ export interface SearchIndexOptions {
 
 export interface SearchOptions {
   kinds?: string[];
-  /** Only docs whose ref starts with one of these (one owner's docs inside a kind); a filter applied
-   *  where `kinds` is. Absent: every doc. */
+  /** Only docs whose ref starts with one of these (one owner's docs inside a kind). Recall is over
+   *  the scope itself, not the index's best filtered after: the keyword lanes match inside a small
+   *  scope (query.ts SCOPED_LANE_MAX_IDS) and the recall by meaning reads the scope's own vectors
+   *  (scoped-recall.ts). The same scoring. Absent: every doc, and none of this runs. */
   refPrefixes?: string[];
   limit?: number;
   /** Budget for the semantic rescore; on expiry keyword results return as-is.
@@ -691,9 +695,13 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       /** Keyword order, labelled why the rescore did not run. */
       const keywordOrder = (why: string) => pool.slice(0, Math.min(limit, seg.poolSize)).map((h) => toScored(h, why));
       const recallK = searchOptions.kinds?.length || searchOptions.refPrefixes ? RECALL_K_KIND_FILTERED : RECALL_K;
+      // A scope (refPrefixes) small enough is recalled over its own docs (scoped-recall.ts), never
+      // the index's nearest docs filtered after: the query embeds alone, without the index-wide recall.
+      const scopeIds = searchOptions.refPrefixes ? allowedDocIds(db, searchOptions.kinds, searchOptions.refPrefixes) : null;
+      const scoped = scopeIds && scopeIds.size <= SCOPED_RECALL_MAX_DOCS ? [...scopeIds] : null;
       lastQueryAt = Date.now();
       const tEmbed = performance.now();
-      const reply = await embedder.embedQuery(query, deadline, recallK);
+      const reply = await embedder.embedQuery(query, deadline, scoped ? undefined : recallK);
       seg.embedMs = performance.now() - tEmbed;
       seg.embedSource = reply?.source ?? 'none';
       lastQueryAt = Date.now();
@@ -707,6 +715,20 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       }
       const tRescore = performance.now();
       const queryVec = reply.vec;
+      let recall = reply.recall;
+      /** The scope's cosines (scoped-recall.ts): they answer the pool's rescore too. */
+      let scopedCos: Map<number, number> | null = null;
+      if (scoped) {
+        const read = await scopedRecall(embedder, db, queryVec, scoped, recallK);
+        lastQueryAt = Date.now();
+        if (!read || closed) {
+          seg.rescoreMs = performance.now() - tRescore;
+          const why = embedder.isSuspended() ? 'skipped' : 'timeout';
+          return publish(why, keywordOrder(why));
+        }
+        recall = read.hits;
+        scopedCos = read.cos;
+      }
       // Semantic recall union: docs the keyword lanes could not reach (zero
       // term overlap — cross-lingual queries, full paraphrases). They join the
       // pool as keyword-less candidates (recency only) and earn their place
@@ -714,10 +736,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // demotion cap never forces them anywhere. This is deliberately NOT the
       // banned full-KNN: only level-0 doc vectors, scanned in the worker.
       const recallDocIds = new Set<number>();
-      if (reply.recall.length > 0) {
+      if (recall.length > 0) {
         const inPool = new Set(pool.map((h) => h.docId));
         const recallRank = new Map<number, number>();
-        reply.recall.forEach((r, i) => {
+        recall.forEach((r, i) => {
           if (!inPool.has(r.docId)) recallRank.set(r.docId, i);
         });
         if (recallRank.size > 0) {
@@ -765,7 +787,14 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // Only an index no other process can see (:memory:) reads in-thread.
       const poolIds = pool.map((h) => h.docId);
       let bestCos: Map<number, number>;
-      if (embedder.rescore) {
+      if (scopedCos) {
+        // Every pool doc is in the scope, so the scope's read already holds its cosine.
+        bestCos = new Map();
+        for (const id of poolIds) {
+          const cos = scopedCos.get(id);
+          if (cos !== undefined) bestCos.set(id, cos);
+        }
+      } else if (embedder.rescore) {
         const best = await embedder.rescore(queryVec, poolIds, RESCORE_BUDGET_MS);
         lastQueryAt = Date.now();
         if (!best || closed) {

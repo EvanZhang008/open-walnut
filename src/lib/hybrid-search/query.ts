@@ -97,6 +97,10 @@ export const RECENCY_HALF_LIFE_DAYS = 180;
 /** Lane over-fetch factor when a kind filter applies: filtering happens in JS
  *  AFTER the lane query (see the JOIN note below), so fetch extra headroom. */
 const KIND_FILTER_OVERFETCH = 4;
+/** A scope (KeywordSearchOptions.refPrefixes) of at most this many docs is matched inside each lane
+ *  (`rowid IN (...)`), so a doc of the scope that ranks below the global over-fetch is still found.
+ *  A larger scope keeps the global fetch and filters after, as `kinds` does. */
+export const SCOPED_LANE_MAX_IDS = 500;
 
 /**
  * The four match components sum to RELEVANCE_MASS (0.90); identifier and recency
@@ -159,31 +163,38 @@ function looksLikeIdentifier(token: string): boolean {
   return /[0-9]/.test(token) || token.length >= 10;
 }
 
+/** The first string after every string that starts with `prefix` (its last character raised by one). */
+function prefixEnd(prefix: string): string {
+  return prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+}
+
 /**
- * The doc ids a search may return when it names kinds or ref prefixes (null: every doc). A prefix
- * is compared by `substr`, never `LIKE`: a ref holds `_` and `%` as plain characters.
+ * The doc ids a search may return when it names kinds or ref prefixes (null: every doc). Each prefix
+ * is one range, `ref >= p AND ref < end(p)`, a seek on the doc_kind_ref_updated index (kind, ref): no
+ * `LIKE` (a ref holds `_` and `%` as plain characters) and no expression the index cannot serve.
  */
 export function allowedDocIds(db: SearchDb, kinds?: readonly string[], refPrefixes?: readonly string[]): Set<number> | null {
-  const where: string[] = [];
-  const args: Array<string | number> = [];
-  if (kinds?.length) {
-    where.push(`kind IN (${kinds.map(() => '?').join(',')})`);
-    args.push(...kinds);
+  const kindSql = kinds?.length ? `kind IN (${kinds.map(() => '?').join(',')})` : '';
+  // An empty prefix is every ref: the kinds alone.
+  if (!refPrefixes || refPrefixes.includes('')) {
+    if (!kindSql) return null;
+    return new Set((db.prepare(`SELECT id FROM doc WHERE ${kindSql}`).all(...kinds!) as Array<{ id: number }>).map((r) => r.id));
   }
-  if (refPrefixes) {
-    // An empty scope allows nothing: no prefix, no doc.
-    if (refPrefixes.length === 0) return new Set();
-    where.push(`(${refPrefixes.map(() => 'substr(ref, 1, ?) = ?').join(' OR ')})`);
-    for (const p of refPrefixes) args.push(p.length, p);
+  // An empty scope allows nothing: no prefix, no doc.
+  const out = new Set<number>();
+  if (refPrefixes.length === 0) return out;
+  const stmt = db.prepare(`SELECT id FROM doc WHERE ${kindSql ? `${kindSql} AND ` : ''}ref >= ? AND ref < ?`);
+  for (const p of new Set(refPrefixes)) {
+    for (const r of stmt.all(...(kinds ?? []), p, prefixEnd(p)) as Array<{ id: number }>) out.add(r.id);
   }
-  if (!where.length) return null;
-  return new Set((db.prepare(`SELECT id FROM doc WHERE ${where.join(' AND ')}`).all(...args) as Array<{ id: number }>).map((r) => r.id));
+  return out;
 }
 
 export interface KeywordSearchOptions {
   kinds?: string[];
-  /** Only docs whose ref starts with one of these (a scope inside a kind: one owner's docs). A
-   *  filter applied where `kinds` is, after each lane's fetch: the same ranking over what it keeps. */
+  /** Only docs whose ref starts with one of these (a scope inside a kind: one owner's docs). A scope
+   *  of at most SCOPED_LANE_MAX_IDS docs is matched inside each lane, a larger one filtered after
+   *  each lane's fetch as `kinds` is: the same scoring over what it keeps. */
   refPrefixes?: string[];
   limit?: number;
   candidateLimit?: number;
@@ -1009,18 +1020,30 @@ export function searchKeyword(
   // measured 371ms joined vs 1.8ms bare on a 12k corpus (rowid IN (subquery)
   // was 184ms). Loading the allowed-id Set costs ~0.3ms.
   const allowedIds = allowedDocIds(db, options.kinds, options.refPrefixes);
+  if (options.refPrefixes && allowedIds?.size === 0) return [];
+  // A small scope is matched inside each lane: its docs that rank below the global over-fetch are
+  // still candidates (the bm25 of a row is the same, the corpus statistics are the whole table's).
+  // Only with refPrefixes: a search without a scope runs the lane statement below as it always did.
+  const scopedIds = options.refPrefixes && allowedIds && allowedIds.size <= SCOPED_LANE_MAX_IDS ? [...allowedIds] : null;
 
-  const laneFetch = allowedIds
-    ? candidateLimit * KIND_FILTER_OVERFETCH
-    : candidateLimit;
-  const laneStmt = db.prepare(
-    `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
+  const laneFetch = scopedIds
+    ? candidateLimit
+    : allowedIds
+      ? candidateLimit * KIND_FILTER_OVERFETCH
+      : candidateLimit;
+  const laneStmt = scopedIds
+    ? db.prepare(
+      `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
+       FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${scopedIds.map(() => '?').join(',')}) ORDER BY s LIMIT ?`,
+    )
+    : db.prepare(
+      `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
      FROM doc_fts WHERE doc_fts MATCH ? ORDER BY s LIMIT ?`,
-  );
+    );
   const runLane = (expr: string): LaneRow[] => {
     let rows: LaneRow[];
     try {
-      rows = laneStmt.all(expr, laneFetch) as LaneRow[];
+      rows = (scopedIds ? laneStmt.all(expr, ...scopedIds, laneFetch) : laneStmt.all(expr, laneFetch)) as LaneRow[];
     } catch {
       // A term the FTS parser still rejects must degrade to "no results from
       // this lane", never to a thrown 500.
