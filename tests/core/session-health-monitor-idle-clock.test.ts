@@ -22,6 +22,9 @@ vi.mock('../../src/constants.js', () => createMockConstants());
 /** Idle threshold the monitor should read (minutes). 60 keeps the maths obvious. */
 let idleTimeoutMinutes: number | undefined = 60;
 
+/** Sessions whose background-task reconcile never ends (its host answers nothing). */
+const reconcileHangs = new Set<string>();
+
 /** Per-session runner exemptions (team / background work / pending permission). */
 const exemptions = {
   teamActive: new Set<string>(),
@@ -96,7 +99,8 @@ vi.mock('../../src/providers/claude-code-session.js', () => ({
     hasPendingPermission: (sid: string) => exemptions.pendingPermission.has(sid),
     getSessionTimestamps: () => undefined,
     markExpectedTeardown: vi.fn(),
-    reconcilePendingBackgroundTasks: async () => undefined,
+    // A host that answers nothing: the reconcile of these sessions never ends.
+    reconcilePendingBackgroundTasks: (sid: string) => (reconcileHangs.has(sid) ? new Promise<void>(() => {}) : Promise.resolve()),
     findSessionByClaudeId: () => undefined,
   },
 }));
@@ -159,6 +163,7 @@ beforeEach(async () => {
   exemptions.pendingPermission.clear();
   exemptions.cronArmed.clear();
   exemptions.outlivingWork.clear();
+  reconcileHangs.clear();
   processAlive = true;
   idleTimeoutMinutes = 60;
   shedding = false;
@@ -334,6 +339,28 @@ describe('work that runs on after the turn', () => {
 
     expect(warnings.map((w) => w.sessionId)).toEqual(['detached-none']);
     expect(busy.kill).not.toHaveBeenCalled();
+  });
+
+  // 2026-12-09: the background-task reconcile now gives up waiting after the per-session probe
+  // ceiling. One still running has not adopted what the host runs (an attach's detached commands),
+  // so the reap must not read its empty set as no work.
+  it('spares a session whose background-task reconcile still runs past its ceiling', async () => {
+    vi.stubEnv('WALNUT_HEALTH_PROBE_TIMEOUT_MS', '50');
+    try {
+      shedding = true;
+      const unread = await seedIdleSession('detached-unread', 20 * MIN, { status: 'running', statusChangeAgeMs: 4 * 60 * MIN });
+      unread.cliState = 'idle';
+      reconcileHangs.add('detached-unread');
+      const done = await seedIdleSession('detached-read', 20 * MIN, { status: 'running', statusChangeAgeMs: 4 * 60 * MIN });
+      done.cliState = 'idle';
+
+      await new SessionHealthMonitor().check();
+
+      expect(warnings.map((w) => w.sessionId)).toEqual(['detached-read']);
+      expect(unread.kill).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('is extended, not disabled: a day without a word ends it anyway', async () => {

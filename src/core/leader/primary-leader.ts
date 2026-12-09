@@ -87,6 +87,11 @@ export function _setMachineWakeForTesting(read: (() => Promise<number | undefine
   readMachineWake = read ?? kernelWake
 }
 
+/** This machine's last wake as its kernel keeps it (macOS), or undefined; never throws. */
+export async function machineWakeTime(): Promise<number | undefined> {
+  return readMachineWake().catch(() => undefined)
+}
+
 /** The latest wake this server knows of: the end of the last sleep its ledger saw, or the kernel's, whichever is later. */
 async function lastWakeKnown(): Promise<number | undefined> {
   const seen = [lastWokeAt(), await readMachineWake().catch(() => undefined)].filter((t): t is number => typeof t === 'number' && Number.isFinite(t))

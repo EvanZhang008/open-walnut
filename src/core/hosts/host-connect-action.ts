@@ -320,6 +320,11 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
         .catch(() => { /* a recheck never breaks the signal */ })
     },
   })
+  // A server started right after a wake (a deploy queued over the sleep) saw no signal of it: the
+  // kernel's wake time counts as one for the wait of automatic host updates (daemon-update-settle.ts).
+  void Promise.all([import('../leader/primary-leader.js'), import('../../providers/daemon-update-settle.js')])
+    .then(async ([leader, settle]) => { const at = await leader.machineWakeTime(); if (at) settle.noteMachineWokeAt(at) })
+    .catch(() => { /* no wake time: only the signals count */ })
   // A login done outside Walnut (a renewed certificate, a proxy's sign-in, a
   // reloaded agent) redials the hosts waiting on it.
   const { getConfig } = await import('../config-manager.js')

@@ -30,6 +30,8 @@ import { NET_UPDATE_LOST_AFTER_MS, NET_UPDATE_RUNNER_MAX_MS } from '../../src/pr
 import type { RemoteDaemonUpdateIo } from '../../src/providers/daemon-service-update.js'
 import { permissionRisk } from '../../src/providers/host-exec-guards.js'
 import { log } from '../../src/logging/index.js'
+import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
+import { NETWORK_SETTLE_WHY, UPDATE_SETTLE_AFTER_SIGNAL_MS } from '../../src/providers/daemon-update-settle.js'
 
 const OLD = 'walnut-daemon-d1224409d3cf'
 const NEW = 'walnut-daemon-288f4bee1ea6'
@@ -410,6 +412,32 @@ describe('NetDaemonUpdater', () => {
     await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
     expect(update).toHaveBeenCalledTimes(1)
     u.stop()
+  })
+
+  // 2026-12-09: an update's upload right after a wake took the links a person waits on (daemon-update-settle.ts).
+  it('right after a wake or a network change an automatic update waits for the network to settle; a request does not', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const { u, update } = updater()
+    noteHostSignal(Date.now())
+    u.schedule(0)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(u.state).toMatchObject({ phase: 'postponed', message: `waiting: ${NETWORK_SETTLE_WHY}` })
+    expect(update).not.toHaveBeenCalled()
+    // Not asked again every minute meanwhile: once, when the window ends.
+    await vi.advanceTimersByTimeAsync(UPDATE_SETTLE_AFTER_SIGNAL_MS - 60_000)
+    expect(update).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(60_000 + 5_000 + 100)
+    expect(u.state.phase).toBe('updated')
+    expect(update).toHaveBeenCalledTimes(1)
+    u.stop()
+
+    const asked = updater()
+    noteHostSignal(Date.now())
+    const answer = asked.u.request(1_000)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await answer).toMatchObject({ phase: 'updated' })
+    expect(asked.update).toHaveBeenCalledTimes(1)
+    asked.u.stop()
   })
 
   it('host_exec runs on the host postpone it before anything is uploaded, also on request; it goes ahead once they end', async () => {

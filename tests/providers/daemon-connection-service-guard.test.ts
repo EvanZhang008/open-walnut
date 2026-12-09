@@ -52,6 +52,8 @@ import { holdAndRecord, recordStoreWrites } from '../helpers/store-write-order.j
 import type { SshTarget } from '../../src/providers/session-io.js'
 import { PROBING_WORD } from '../../src/providers/daemon-update-probation.js'
 import { daemonUpdateUnderWay, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
+import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
+import { NETWORK_SETTLE_WHY, UPDATE_SETTLE_AFTER_SIGNAL_MS } from '../../src/providers/daemon-update-settle.js'
 
 const TARGET: SshTarget = { hostname: 'devbox.example.com', user: 'tester' }
 const EXPECTED_VERSION = 'walnut-daemon-expected00'
@@ -1098,6 +1100,82 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
     await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
     expect(destructive(seen).length).toBeGreaterThan(0)
     expect(lost).toHaveBeenCalledTimes(1)
+  })
+
+  // 2026-12-09 01:41Z: a background update 4 minutes after a wake pushed 36 MB, then 88 MB, over the
+  // weak network the wake left, and the other link to that machine carried nothing for minutes:
+  // messages to sessions there waited 7 to 9 minutes (daemon-update-settle.ts).
+  it('a background update waits while the network settles after a wake or network change, then goes', async () => {
+    vi.useFakeTimers()
+    const c = skewed()
+    const routes: SshRoutes = { probe: noAnswer, status: RUNNING_STATUS, version: 'walnut-daemon-old00000' }
+    const seen = stubSsh(c, routes)
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    const lost = vi.spyOn(priv(c), 'handleConnectionLost').mockImplementation(() => {})
+
+    await priv(c).checkDaemonRunning()
+    state(c)._connected = true
+    routes.probe = probeReply()
+    const t0 = Date.now()
+    noteHostSignal(t0)
+    const before = seen.length
+    await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
+    // Held before the decision read or sent anything over SSH, and asked again when the window ends.
+    expect(seen.length).toBe(before)
+    const held = postponed(warn).at(-1)
+    expect(held?.reason).toBe(NETWORK_SETTLE_WHY)
+    expect(held?.retryInMs).toBe(t0 + UPDATE_SETTLE_AFTER_SIGNAL_MS - Date.now() + 5_000)
+    // A second network change inside the window keeps it waiting from that change on.
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    noteHostSignal(Date.now())
+    const second = Date.now()
+    await vi.advanceTimersByTimeAsync(t0 + UPDATE_SETTLE_AFTER_SIGNAL_MS + 10_000 - Date.now())
+    expect(seen.length).toBe(before)
+    expect(lost).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(second + UPDATE_SETTLE_AFTER_SIGNAL_MS + 10_000 - Date.now())
+    expect(destructive(seen).length).toBeGreaterThan(0)
+    expect(lost).toHaveBeenCalledTimes(1)
+  })
+
+  it('an overdue update does not wait for the network to settle', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'settle-overdue-'))
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    try {
+      vi.useFakeTimers()
+      const c = skewed()
+      const routes: SshRoutes = { probe: noAnswer, status: RUNNING_STATUS, version: 'walnut-daemon-old00000' }
+      const seen = stubSsh(c, routes)
+      const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+      vi.spyOn(priv(c), 'handleConnectionLost').mockImplementation(() => {})
+      await priv(c).checkDaemonRunning()
+      state(c)._connected = true
+      state(c)._daemonVersion = 'walnut-daemon-old00000'
+      routes.probe = probeReply()
+      const now = Date.now()
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('devbox', 'walnut-daemon-old00000', true, t)
+      noteHostSignal(now)
+      await vi.advanceTimersByTimeAsync(UPGRADE_RECHECK_DELAYS_MS[0])
+      expect(postponed(warn).map((p) => p.reason)).not.toContain(NETWORK_SETTLE_WHY)
+      expect(destructive(seen).length).toBeGreaterThan(0)
+    } finally {
+      vi.useRealTimers()
+      setAcpUpgradeHoldFileForTest(null)
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('an update someone asked for does not wait for the network to settle', async () => {
+    const c = skewed()
+    const routes: SshRoutes = { probe: probeReply(), status: RUNNING_STATUS, version: 'walnut-daemon-old00000' }
+    const seen = stubSsh(c, routes)
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    vi.spyOn(priv(c), 'handleConnectionLost').mockImplementation(() => {})
+    state(c)._connected = true
+    noteHostSignal(Date.now())
+    await priv(c).recheckPostponedUpgrade({ expected: EXPECTED_VERSION })
+    expect(postponed(warn).map((p) => p.reason)).not.toContain(NETWORK_SETTLE_WHY)
+    expect(destructive(seen).length).toBeGreaterThan(0)
   })
 
   it('a verdict for one runtime dir never licenses a stop in another', async () => {

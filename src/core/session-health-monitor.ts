@@ -273,6 +273,8 @@ export class SessionHealthMonitor {
   /** Phases that overran their deadline and still run (name → start ms): a later
    *  tick skips them, so an abandoned phase never runs twice at once. */
   private phasesInFlight = new Map<string, number>()
+  /** Sessions whose background-task reconcile outlived its probe ceiling and still runs (id → start ms). */
+  private readonly pendingBgInFlight = new Map<string, number>()
   /** When each in-flight phase last warned that it is still running. */
   private phaseStuckWarnedAt = new Map<string, number>()
   private emptyTicks = 0
@@ -924,18 +926,26 @@ export class SessionHealthMonitor {
     // dead). A `for...of` + await here would serialize those 30s waits across
     // every session on that host — exactly the 30s/60s/90s-multiple check() stalls
     // this tick must not reproduce.
-    const results = await Promise.allSettled(
-      sessions.map((session) => runner!.reconcilePendingBackgroundTasks(session.claudeSessionId)),
-    )
-    for (let i = 0; i < results.length; i++) {
-      const r = results[i]
-      if (r.status === 'rejected') {
-        log.session.debug('health monitor: reconcilePendingBackgroundTasks failed', {
-          sessionId: sessions[i].claudeSessionId,
-          error: r.reason instanceof Error ? r.reason.message : String(r.reason),
-        })
+    //
+    // And each one under the per-session ceiling, as every other daemon round trip of a tick: the
+    // phase alone waited 16.9 s on 2026-12-09 01:53Z for a host whose link was up but answered
+    // nothing, while the liveness and snapshot probes beside it gave up after 5 s. A call that
+    // outlives its ceiling goes on by itself; the next tick does not ask that session again until it ends.
+    // probeWithTimeout never throws (a failure is logged there and reads as done).
+    await Promise.all(sessions.map(async (session) => {
+      const sid = session.claudeSessionId
+      const since = this.pendingBgInFlight.get(sid)
+      if (since !== undefined) {
+        if (Date.now() - since < PHASE_ABANDON_MS) return
+        // A promise that never settles must not keep its session out for good (as phase() does).
+        log.session.warn('health monitor: a background-task reconcile never ended; it is asked again', { sessionId: sid, runningForMs: Date.now() - since })
       }
-    }
+      const startedAt = Date.now()
+      this.pendingBgInFlight.set(sid, startedAt)
+      const work = Promise.resolve().then(() => runner!.reconcilePendingBackgroundTasks(sid))
+      void work.finally(() => { if (this.pendingBgInFlight.get(sid) === startedAt) this.pendingBgInFlight.delete(sid) }).catch(() => {})
+      await probeWithTimeout(work, undefined, 'reconcilePendingBackgroundTasks', sid, cliHostOf(session))
+    }))
   }
 
   /**
@@ -1159,7 +1169,9 @@ export class SessionHealthMonitor {
       // never shortened by pressure. In memory: the task set was refreshed from the
       // daemon's fold earlier in this tick (reconcilePendingBackgroundTasks), so a
       // command that ended while Walnut was not listening no longer counts.
-      const outlivingWork = runner?.hasWorkOutlivingTurn?.(session.claudeSessionId) ?? false
+      // A reconcile that outlived its probe ceiling still runs: the set was not refreshed this tick,
+      // and what it was about to adopt (an attach's commands) is not known yet. Unknown is never none.
+      const outlivingWork = this.pendingBgInFlight.has(session.claudeSessionId) || (runner?.hasWorkOutlivingTurn?.(session.claudeSessionId) ?? false)
       if (outlivingWork) {
         idleTimeoutMs = Math.max(idleTimeoutMs, OUTLIVING_WORK_IDLE_TIMEOUT_MS)
       }
@@ -1281,7 +1293,8 @@ export class SessionHealthMonitor {
       // Walnut freezes for a second" was (2026-09-01: 206 of 220 event-loop
       // stalls named health-monitor.check, worst 2.7s). The daemon pull is NOT
       // lost: reconcilePendingBackgroundTasks() already runs it for every
-      // session, in PARALLEL, earlier in the same tick.
+      // session, in PARALLEL, earlier in the same tick (one still running past its
+      // probe ceiling counts as outliving work above, so it is never reaped on it).
       if (remainingMs > WILL_REAP_WARN_WINDOW_MS) {
         this.willReapWarnedBase.delete(session.claudeSessionId)
         continue

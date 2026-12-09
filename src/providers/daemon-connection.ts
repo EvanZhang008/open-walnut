@@ -160,6 +160,7 @@ import { promisify } from 'node:util'
 import {
   clearReconnectCause, decideReconnectStep, getReconnectCause, hostSignalCount, isCredentialWaitKind, lastHostSignalAt, recordReconnectCause, WAKE_GRACE_MS,
 } from './daemon-reconnect-cause.js'
+import { NETWORK_SETTLE_WHY, networkSettleLeftMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
 import { noteHostLinkDialing, noteHostLinkDown, noteHostLinkUp } from './host-link-ledger.js'
 import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
@@ -6629,6 +6630,24 @@ export class DaemonConnection {
 
   private _upgradeRecheckAgain = false
 
+  /**
+   * An automatic update right after a wake or a network change waits for the network to settle
+   * (daemon-update-settle.ts): asked once, before the decision reads or sends anything, so an upload
+   * already under way is never thrown away by it. One asked for (now, or earlier: its retry carries
+   * no ask, over busy or not) or overdue goes. True: postponed until the window ends.
+   */
+  private networkSettleHolds(asked?: { expected: string }): boolean {
+    if (asked) return false
+    const left = networkSettleLeftMs()
+    const expected = this.getExpectedDaemonVersion()
+    if (left <= 0 || !expected) return false
+    if (this._gap.asked(expected)) return false
+    const running = this._daemonVersion ?? ''
+    if (daemonUpdateOverdue(this.hostKey, running, !!running && running !== expected).overdue) return false
+    this.postponeUpgrade(NETWORK_SETTLE_WHY, expected, running, { delayMs: left + 5_000 })
+    return true
+  }
+
   private async runUpgradeRecheck(asked?: { expected: string; gate?: () => void }): Promise<boolean> {
     if (this._destroyed || this.isReadOnlyRemote) return false
     // A connect or reconnect still dialling may already be past its own
@@ -6640,6 +6659,7 @@ export class DaemonConnection {
     }
     // Down with nothing dialling: the reconnect loop's next attempt decides.
     if (!this._connected) return false
+    if (this.networkSettleHolds(asked)) return false
     const epoch = this._connectionEpoch
     const live = () => !this._destroyed && this._connected && this._connectionEpoch === epoch
       && !this._connecting && !this._reconnectInFlight && !this.reconnectTimer

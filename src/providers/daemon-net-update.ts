@@ -36,6 +36,7 @@
  */
 import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { busyRetryLeftMs, busyRetryWhy, noteBusyRefusal } from './daemon-busy-retry.js'
+import { NETWORK_SETTLE_WHY, networkSettleLeftMs } from './daemon-update-settle.js'
 import { ACP_BUSY_FILE, acpTurnsHold, acpTurnsReason } from './acp-upgrade-hold.js'
 import { daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
 import { DAEMON_UPDATE_GAP_RECHECK_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, hostUpdateGap, type UpdateAsk } from './daemon-update-gap.js'
@@ -474,6 +475,10 @@ export class NetDaemonUpdater {
     // first included. Someone's own request (host_daemon_update) asks now.
     const busyLeft = trigger === 'auto' ? busyRetryLeftMs(c.host, c.daemonVersion ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)()) : 0
     if (busyLeft > 0) return this.postpone(busyRetryWhy(busyLeft), busyLeft)
+    // Right after a wake or a network change the upload would take the links a person waits on
+    // (daemon-update-settle.ts): an automatic one waits; an overdue one, or one asked for now or earlier, does not.
+    const settleLeft = trigger === 'auto' && !goesOver && !this.gap.asked(expected) ? networkSettleLeftMs((this.d.now ?? Date.now)()) : 0
+    if (settleLeft > 0) return this.postpone(NETWORK_SETTLE_WHY, settleLeft + 5_000)
     const holds = async (): Promise<string | null> => {
       if (!goesOver) return this.d.hold() ?? await this.hostBusy()
       // Overdue: the writes in flight get a moment to end (as on the SSH path), then go over the rest.
