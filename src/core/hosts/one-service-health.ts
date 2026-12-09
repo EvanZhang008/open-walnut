@@ -30,7 +30,7 @@ export function noServiceOfferItem(hostKey: string, label: string, why: string):
     kind: 'operation-error',
     severity: 'info',
     title: `${label} does not run as one Walnut service`,
-    body: `Walnut does not run ${label} as one Walnut service: ${why.replace(/\.$/, '')}. Its sessions run as before, through its session helper.`,
+    body: `Walnut does not run ${label} as one Walnut service: ${why.replace(/\.$/, '')}. Its sessions run as before, on the Walnut server it has there.`,
     detail: `one Walnut service not offered on ${hostKey}: ${why}`,
     dedupKey: serviceOfferKey(hostKey),
     recoveryKey: serviceOfferKey(hostKey),

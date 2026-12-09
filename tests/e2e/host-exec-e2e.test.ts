@@ -1060,7 +1060,7 @@ describe('host_exec', () => {
     expect(nodir.body.error).toContain('keep:true keeps this task\'s shell state in its task directory on oldmac-nodir')
     const tooLong = await api('POST', '/api/v1/hosts/oldmac/exec', { command: `echo ${'x'.repeat(7000)} >/dev/null`, keep: true }, OWN_SID)
     expect(tooLong).toMatchObject({ status: 409, body: { code: 'task_dir_unset' } })
-    expect(tooLong.body.error).toMatch(/^keep:true makes this line too long for the older Walnut daemon on oldmac/)
+    expect(tooLong.body.error).toMatch(/^keep:true makes this line too long for the older Walnut server on oldmac/)
     expect(sent.filter((m) => m.cmd === 'exec.run').length).toBe(runs)
   }, 30_000)
 
@@ -1740,7 +1740,7 @@ describe('host_exec', () => {
       for (const waitFor of [{ output: '^ready' }, { port: 5173 }, { file: 'dist/index.html' }, { output: 'x', port: 1 }]) {
         const refused = await api('POST', '/api/v1/hosts/waitless/exec', { command: 'echo never', background: true, wait_for: waitFor }, waiter.sid)
         expect(refused).toMatchObject({ status: 400, body: { code: 'wait_for_needs_daemon_upgrade' } })
-        expect(refused.body.error).toMatch(/^The Walnut daemon on Waitless box must update before it can wait \(wait_for\); nothing ran\. It updates on its next connect \(host_daemon_update asks for it now\); until then run the command without wait_for and read it with host_exec_read and wait_ms\.$/)
+        expect(refused.body.error).toMatch(/^The Walnut server on Waitless box must update before it can wait \(wait_for\); nothing ran\. It updates on its next connect \(host_daemon_update asks for it now\); until then run the command without wait_for and read it with host_exec_read and wait_ms\.$/)
       }
       expect(runs()).toBe(before)
       const plain = await api('POST', '/api/v1/hosts/waitless/exec', { command: 'sleep 30', background: true }, waiter.sid)

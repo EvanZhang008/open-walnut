@@ -751,7 +751,7 @@ describe('merge re-check of a workspace kept for unmerged commits', () => {
     f.oldDaemon = true
     f.clock += 6 * H
     expect(await recheckKeptWorkspace('m7')).toBe('kept')
-    expect(f.tasks.get('m7')!.workspace!.merge_recheck!.last).toBe("the host's Walnut daemon needs an update")
+    expect(f.tasks.get('m7')!.workspace!.merge_recheck!.last).toBe("the host's Walnut server needs an update")
     f.oldDaemon = false
     f.ignoresRecheck = true
     f.clock += 6 * H

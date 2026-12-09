@@ -304,7 +304,7 @@ export class DaemonFileReader implements SessionFileReader {
     // a literal './~' directory. Refusing is the only honest answer until the
     // handshake has said which daemon this is.
     if (!conn.capabilitiesKnown) {
-      throw new Error(`The Walnut daemon on ${this.host} has not finished its handshake yet. Try again in a moment.`)
+      throw new Error(`The Walnut server on ${this.host} has not finished its handshake yet. Try again in a moment.`)
     }
     if (!needCapability(conn, 'fs-write-atomic-v1')) {
       throw new DaemonNeedsUpgradeError(this.host, 'fs-write-atomic-v1')

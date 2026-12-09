@@ -83,7 +83,7 @@ beforeEach(() => {
 describe('host_daemon_update', () => {
   it('a session with the grant starts the update on a host network machine', async () => {
     expect(await requestHostDaemonUpdate('studio-mac', 's1')).toMatchObject({ host: 'studio-mac', phase: 'running', expected: 'walnut-daemon-b' })
-    expect(gate.asked).toEqual([{ host: 'studio-mac', preview: expect.stringContaining('walnut daemon update') }])
+    expect(gate.asked).toEqual([{ host: 'studio-mac', preview: expect.stringContaining('Walnut update (to this server') }])
     expect(gate.requests).toBe(1)
     expect(gate.rechecked).toEqual([{ taskId: 'task-1', host: 'studio-mac', grantId: 'g-1' }])
   })

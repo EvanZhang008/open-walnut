@@ -138,7 +138,7 @@ export function limitWarning(use: LimitUse | null, what = 'The run'): string | u
   const head = use.killed
     ? `${what} was killed at its ${use.limitSeconds} s time limit before it finished.`
     : `${what} took ${secondsLabel(use.durationMs)}, ${Math.round(use.share * 100)}% of its ${use.limitSeconds} s time limit: `
-      + 'a slower source, or one retry inside the script, and the daemon kills it at the limit.';
+      + 'a slower source, or one retry inside the script, and the host kills it at the limit.';
   return `${head} ${limitAdvice(use.limitSeconds)}`;
 }
 

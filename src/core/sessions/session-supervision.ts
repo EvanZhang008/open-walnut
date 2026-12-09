@@ -97,7 +97,7 @@ async function askSupervision(sid: string, enabled?: boolean): Promise<Supervisi
     return { ...base, available: false, startup: 'unavailable', supervision: null }
   }
   if (!conn.hasCapability('cron-supervision-v1')) {
-    if (enabled !== undefined) throw new SessionControlError('Automatic recovery requires a managed daemon service on this host', 409)
+    if (enabled !== undefined) throw new SessionControlError('Automatic recovery requires Walnut to run as a managed service on this host', 409)
     return { ...base, available: false, startup: 'on-demand', supervision: null }
   }
   let reply: Record<string, unknown>

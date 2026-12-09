@@ -16,7 +16,7 @@ import path from 'node:path'
 import { daemonRpc, errText } from './net.js'
 import { parseHubForwards, type HubForward, type HubForwardState } from '../providers/hub-forward-core.js'
 
-const OLD_DAEMON = "this machine's Walnut daemon has no hub forwards yet. Run `walnut update`, then this again."
+const OLD_DAEMON = "this machine's Walnut server has no hub forwards yet. Run `walnut update`, then this again."
 /** The daemon reads its file this often (hub-forward-core.ts RELOAD_MS), plus a moment. */
 const APPLY_WAIT_MS = 8_000
 

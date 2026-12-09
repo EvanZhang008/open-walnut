@@ -257,7 +257,7 @@ describe('the autofix round', () => {
     const fixes = () => h.sent.filter((x) => x.startsWith('fix:'))
     await refreshAndSettle('devbox', h.conn)
     expect(getHostReadiness('devbox')!.fixes.map((f) => [f.error, f.text])).toEqual([
-      ['cancelled', 'Could not install Claude Code automatically (it was stopped because the session daemon restarted; Install again resumes the download)'],
+      ['cancelled', 'Could not install Claude Code automatically (it was stopped because the Walnut server there restarted; Install again resumes the download)'],
     ])
     expect(await recentFailedFixes('devbox')).toEqual([])
     await restart()
@@ -568,7 +568,7 @@ describe('a claude older than the model needs', () => {
     expect(d({ ok: false, error: 'updates-disabled', manualCommand: 'claude update' })).toMatchObject({
       text: 'Could not update Claude Code automatically (updates are turned off with DISABLE_UPDATES)', command: 'claude update',
     })
-    expect(d({ ok: false, error: 'unknown-action' }).text).toBe('Could not update Claude Code automatically (the session daemon there is too old for this fix)')
+    expect(d({ ok: false, error: 'unknown-action' }).text).toBe('Could not update Claude Code automatically (the Walnut server there is too old for this fix)')
   })
 })
 
@@ -698,7 +698,7 @@ describe('the coding agent waits for a person', () => {
     agentsAsked.set('marina', Date.now())
     await refreshAndSettle('marina', old.conn)
     expect(old.sent).toEqual(['preflight'])
-    expect(getHostReadiness('marina')!.problems[0]!.fix).toMatchObject({ state: 'failed', text: 'Could not install Claude Code automatically (the session daemon there is too old for this fix)' })
+    expect(getHostReadiness('marina')!.problems[0]!.fix).toMatchObject({ state: 'failed', text: 'Could not install Claude Code automatically (the Walnut server there is too old for this fix)' })
     // Said once per click: the next connect adds nothing.
     await refreshAndSettle('marina', old.conn, autofix(), { force: true })
     expect(getHostReadiness('marina')!.fixes).toHaveLength(1)

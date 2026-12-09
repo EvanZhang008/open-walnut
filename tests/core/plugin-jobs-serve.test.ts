@@ -123,7 +123,7 @@ describe('the manager and serving jobs', () => {
     expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'Dev box is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
     const old = daemon('devbox', [PLUGIN_JOBS_CAPABILITY])
     await mgr.connected(old.handle)
-    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the daemon on Dev box is older than jobs that serve routes; it is upgraded on its next connect' })
+    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the Walnut server on Dev box is older than jobs that serve routes; it updates on its next connect' })
     const d = daemon('devbox', BOTH)
     await mgr.connected(d.handle)
     expect(await mgr.serveTarget('acme-door')).toEqual({ handle: d.handle, where: 'Dev box' })
@@ -132,7 +132,7 @@ describe('the manager and serving jobs', () => {
     state.plugins = [plugin({ state: 'disabled' })]
     expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the plugin is turned off, so its job serves no routes' })
     state.plugins = [plugin({ runOn: LOCAL_HOST })]
-    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the daemon of this computer is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
+    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the Walnut server of this computer is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
   })
 
   it('a link that is back but not set up for this Walnut yet is still away: the daemon takes no job command on it', async () => {

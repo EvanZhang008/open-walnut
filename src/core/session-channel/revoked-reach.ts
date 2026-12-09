@@ -41,7 +41,7 @@ const rows = (r: Reach, names: readonly string[], prefix: string): Record<string
 const words = (list: string): string[] => list.split(/\s+/).filter(Boolean)
 
 const DC = 'src/providers/daemon-connection.ts'
-const relay = (what: string, fn: string): Reach => refused(`${what}, relayed by its daemon`, DC, fn)
+const relay = (what: string, fn: string): Reach => refused(`${what}, relayed by its Walnut server`, DC, fn)
 
 const HELD = refused('its offline journal: held on the host, nothing read or acked, drained whole after an allow', 'src/core/offline-handover.ts', 'async function handover(')
 /** Every kind of journal record: all held by the one check before the drain reads anything, and again each round. */
@@ -66,12 +66,12 @@ const PERSON = refused('a process there or this Walnut\'s data handed to it (exe
 const LINE_FILES = stays('the pictures and files of a line handed out to a session there', 'the queue hands out only a person\'s lines there (send), so they go as that person\'s')
 const STREAM = stays('the frames of a stream already open there',
   'its opening (stream.open) goes only for a person\'s own call: the in-app terminal a person opens over /ws is one (ws/handler.ts personMethods); a port forward or stream lane, shared by later callers, opens outside any mark, so none opens there for anyone')
-const NOT_THIS_LINK = stays('commands a host\'s own server, the companion\'s bridge or a backup leader sends a daemon (follower, phone relay, lead-host calls)',
+const NOT_THIS_LINK = stays('commands a host\'s own server, the companion\'s bridge or a backup leader sends a host (follower, phone relay, lead-host calls)',
   'this leader never sends them on a host\'s link; the companion\'s own token for it is deleted at the revoke (leader-issue.ts revokeBridge)')
 const CONFIG = stays('the leader\'s own settings of the machine (its hooks, server, network, workspace and turn settings, its leader)',
   'they carry no secret of this Walnut and no data of its tasks; the hooks are guards on the sessions still there')
-const ANSWER = stays('the answers to a relay the daemon brought (each refused while revoked)', 'the refusal itself goes back this way')
-const LOCAL_ONLY = stays('frames for this Mac\'s own daemon or a feature node (the phone\'s events, a browser\'s sign-in)', 'they never go to a host\'s daemon link')
+const ANSWER = stays('the answers to a relay the host brought (each refused while revoked)', 'the refusal itself goes back this way')
+const LOCAL_ONLY = stays('frames for this Mac\'s own Walnut server link or a feature node (the phone\'s events, a browser\'s sign-in)', 'they never go to a host\'s link')
 const TASK_START = refused('a task\'s session there, before its workspace or folder is made (task_create and session_start start through it)', 'src/core/sessions/task-start.ts', 'async function prepareLaunch(')
 const AIM_OP = stays('the ops that read there and bring the answer back (a job\'s output, a copy\'s state, MCP servers, its load, its secrets\' names, its workspace kinds)',
   'only an answer comes back; the ops that run a process or hand it data are refused unless a person\'s own call (the person rows)')
@@ -90,8 +90,8 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
     'it reads as the person (web/routes/person-caller.ts), so it can still send the person rows there: the mark guards against an agent working through Walnut\'s tools, not a hostile process on this Mac'),
   'acp-allow': refused('a tool allowed in an ACP session there by anyone but a person (a deny still goes)', 'src/providers/acp-session.ts', 'async resolvePermissionRequest('),
 
-  'daemon-hello': stays('its daemon\'s hello (machine id, version, capabilities)', 'how the leader knows the machine is the revoked one'),
-  'daemon-answer': stays('its daemon\'s answers to this leader\'s commands', 'answers to the leader\'s own calls'),
+  'daemon-hello': stays('its Walnut server\'s hello (machine id, version, capabilities)', 'how the leader knows the machine is the revoked one'),
+  'daemon-answer': stays('its Walnut server\'s answers to this leader\'s commands', 'answers to the leader\'s own calls'),
   'daemon-event:*': SESSION_EVENT,
   'daemon-event:stream-': stays('the frames of streams this leader opened to the host', 'answers to the leader\'s own calls; a stream the host opens is judged by its kind (stream: rows)'),
   'daemon-event:cron-metadata': stays('its sessions\' cron state', 'shown only, kept in memory, never written to a task, session or note'),
@@ -113,13 +113,13 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   'consumer:src/providers/acp-session.ts': SESSION_EVENT,
   'consumer:src/providers/cloud-session-link.ts': SESSION_EVENT,
   'consumer:src/providers/subagent-poller.ts': SESSION_EVENT,
-  'consumer:src/providers/session-server-client.ts': stays('the events of a session server this leader runs', 'not a host\'s daemon link'),
-  'consumer:src/host-server/daemon-link.ts': stays('the host server\'s own link to its local daemon', 'runs on the host, never on this leader'),
+  'consumer:src/providers/session-server-client.ts': stays('the events of a session server this leader runs', 'not a host\'s link'),
+  'consumer:src/host-server/daemon-link.ts': stays('the host server\'s own link to its local session side', 'runs on the host, never on this leader'),
   'consumer:src/core/link/daemon-connection-link.ts': stays('the link wrapper that hands events on', 'it passes them to the consumers above'),
   'consumer:src/core/org/held-threads.ts': stays('a thread waiting on a session\'s turn', 'reads the leader\'s own sessions\' events only'),
 
   'stream:follower': refused('its own server\'s calls to this leader (its forwarded writes and its reads)', DC, 'private async plugFollowerStream('),
-  'stream:companion': refused('the companion\'s streams through its daemon', DC, 'private streamEndpoint('),
+  'stream:companion': refused('the companion\'s streams through its Walnut server', DC, 'private streamEndpoint('),
   'stream:hub': refused('its streams into the ports this leader opens to it', DC, 'private streamEndpoint('),
 
   ...rows(HELD, JOURNAL_KINDS, 'journal:'),

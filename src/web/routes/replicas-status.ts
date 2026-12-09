@@ -128,7 +128,7 @@ replicasStatusRouter.get('/replicas/logs', async (req: Request, res: Response) =
   ])
   const conn = getConnectedDaemonConnection(host)
   if (!conn) { res.status(503).json({ ok: false, error: 'host_not_connected', code: HOST_RECONNECTING, message: `${host} is not connected to this Walnut right now` }); return }
-  if (!needCapability(conn, 'replica-logs-v1')) { res.status(409).json({ ok: false, error: 'daemon_needs_upgrade', message: `${host}'s daemon is older than logs.tail; it updates on its next connect` }); return }
+  if (!needCapability(conn, 'replica-logs-v1')) { res.status(409).json({ ok: false, error: 'daemon_needs_upgrade', message: `${host}'s Walnut server is older than logs.tail; it updates on its next connect` }); return }
   try {
     const reply = await conn.send('logs.tail', { home: WALNUT_HOME, sources: list(req.query.sources) ?? ['replica', 'journal'], n, ...(list(req.query.match) ? { match: list(req.query.match) } : {}) }, 10_000)
     if (reply.ok !== true) { res.status(502).json({ ok: false, error: String(reply.errorKind ?? 'refused'), message: String(reply.error ?? '') }); return }

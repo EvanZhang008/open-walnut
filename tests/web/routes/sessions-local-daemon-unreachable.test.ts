@@ -123,7 +123,7 @@ describe('local session history while the local daemon is not answering', () => 
     // Before the fix: 200 { messages: [], total: 0, delta: false } — the wipe.
     expect(delta.status).toBe(502);
     expect(delta.body.messages).toBeUndefined();
-    expect(delta.body.error).toBe('Local daemon not answering');
+    expect(delta.body.error).toBe('Local Walnut server not answering');
     // Answered in place (the client's stale banner), so no red incident card.
     expect(delta.headers[HANDLED_FAILURE_HEADER]).toBe('1');
     // The stat went unanswered, so no second daemon wait follows it: against a
@@ -133,7 +133,7 @@ describe('local session history while the local daemon is not answering', () => 
     const full = await request(app).get(`/api/sessions/${SID}/history`).query({ tail: '400' });
     expect(full.status).toBe(200);
     expect(full.body.stale).toBe(true);
-    expect(full.body.staleReason).toBe('Local daemon not answering');
+    expect(full.body.staleReason).toBe('Local Walnut server not answering');
     expect(full.body.messages.map((m: { text?: string }) => m.text)).toEqual(held.map((m) => m.text));
 
     // Phase 1 is a preview only: it stays an empty 200, never a 500.

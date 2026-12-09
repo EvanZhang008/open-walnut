@@ -28,16 +28,16 @@ test('a host whose daemon update waits says what for and since when, as a plain 
   const wire = await wireHost(request, 'buildbox') as { warnings?: string[]; phase: string }
   expect(wire.phase).toBe('connected')
   // The clock every screen writes (the server writing times in the same words, daemon-update-wait.ts sinceTime on src/core/time-words.ts).
-  expect(wire.warnings).toEqual([expect.stringMatching(/^The daemon update on Build box waits \(since (?:[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, )?\d{1,2}:\d{2} [AP]M\): service\.handover: active ACP workers or relay requests must finish first$/)])
+  expect(wire.warnings).toEqual([expect.stringMatching(/^The Walnut update on Build box waits \(since (?:[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, )?\d{1,2}:\d{2} [AP]M\): service\.handover: active ACP workers or relay requests must finish first$/)])
   const held = await wireHost(request, 'heldbox') as { warnings?: string[] }
-  expect(held.warnings).toEqual([expect.stringMatching(/^Daemon updates on Held box are held by its setting \(since [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, \d{1,2}:\d{2} [AP]M\): the host's setting says autofix: false$/)])
+  expect(held.warnings).toEqual([expect.stringMatching(/^Walnut updates on Held box are held by its setting \(since [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?, \d{1,2}:\d{2} [AP]M\): the host's setting says autofix: false$/)])
   expect((await wireHost(request, 'calmbox') as { warnings?: string[] }).warnings ?? []).toEqual([])
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await loadApp(page)
   await openRemoteHosts(page)
   const details = await openHostDetails(page, 'buildbox')
-  const note = details.locator('.rh-readiness-note', { hasText: 'The daemon update on Build box waits' })
+  const note = details.locator('.rh-readiness-note', { hasText: 'The Walnut update on Build box waits' })
   await expect(note).toBeVisible()
   await expect(note).toHaveText(wire.warnings![0]!)
   // A normal wait: no failure block, no alert, no button beside it.

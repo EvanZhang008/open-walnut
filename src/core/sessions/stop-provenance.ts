@@ -57,16 +57,16 @@ export function stopProvenance(
 
 /** The sentence a caller reports when stopProvenance said "do not send". */
 export const STOP_NOT_SENT_NO_OWNERSHIP_CHECK =
-  `Not stopped: ${thisServer()} only stops sessions on a host whose daemon can check who started them (owner-home-v1)`
+  `Not stopped: ${thisServer()} only stops sessions on a host whose Walnut server can check who started them (owner-home-v1)`
 
 /** A daemon refusal reply, as one sentence for logs and pending-stop errors. */
 export function describeStopRefusal(reply: Record<string, unknown>): string {
   if (typeof reply.error === 'string') return reply.error
   if (reply.reason === 'not_owned') {
     return reply.detail === 'other_walnut'
-      ? 'Not stopped: the host\'s daemon records this session as started by another Walnut'
-      : `Not stopped: the host's daemon has no record that this Walnut started this session (${String(reply.detail ?? 'not_owned')})`
+      ? 'Not stopped: the host\'s Walnut server records this session as started by another Walnut'
+      : `Not stopped: the host's Walnut server has no record that this Walnut started this session (${String(reply.detail ?? 'not_owned')})`
   }
-  if (typeof reply.reason === 'string') return `Daemon did not stop the session (${reply.reason}${typeof reply.detail === 'string' ? `: ${reply.detail}` : ''})`
-  return 'Daemon did not confirm the stop'
+  if (typeof reply.reason === 'string') return `The host did not stop the session (${reply.reason}${typeof reply.detail === 'string' ? `: ${reply.detail}` : ''})`
+  return 'The host did not confirm the stop'
 }

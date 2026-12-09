@@ -85,7 +85,7 @@ describe('summaries and result lines are plain words', () => {
     expect(hookGroupOf({ runtime: 'server', source: 'config' } as never)).toBe('yours')
     expect(hookDisplayName('Turn retry (daemon:turn-result)')).toBe('Turn retry')
     expect(hookDisplayName('(only parens)')).toBe('(only parens)')
-    expect(hookTag({ source: 'daemon-policy' } as never)).toBe('Daemon policy')
+    expect(hookTag({ source: 'daemon-policy' } as never)).toBe('Host policy')
     expect(hookTag({ source: 'config' } as never)).toBeNull()
   })
 

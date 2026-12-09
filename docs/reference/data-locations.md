@@ -96,7 +96,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/routine-state/` | leader-data | no | What each watcher already saw and acted on |
 | `~/.open-walnut/triage-state.json` | leader-data | no | Inbox Triage's pending buffer and claim |
 | `~/.open-walnut/triggers/` | leader-data | no | Check scripts agents wrote for their triggers; new ones go in the task directory (`$WALNUT_TASK_DIR/triggers/`) |
-| `~/.open-walnut/hooks/` | leader-data | no | Daemon hook rules |
+| `~/.open-walnut/hooks/` | leader-data | no | Host policy hook rules |
 | `~/.open-walnut/config.yaml` | leader-data | yes | Settings, including provider keys and host settings |
 | `~/.open-walnut/config.yaml.history/` | leader-data | yes | Older copies of config.yaml |
 | `~/.open-walnut/config/` | leader-data | no | Settings shared across devices (config/share) |
@@ -125,7 +125,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/host-servers.json` | machine | no | Host servers this server started, with their ports |
 | `~/.open-walnut/host-expose.json` | machine | no | A host server's own public port state |
 | `~/.open-walnut/session-channel/` | machine | no | A host that runs its own sessions: the fact log per Walnut it serves (facts-<id>.ndjson, its .state.json) and spilled start prompts; its sequence numbers and acks belong to this host |
-| `~/.open-walnut/distributed-skills/` | rebuildable (daemon state) | no | Skills the leader sends to this host's daemon, sent again on connect |
+| `~/.open-walnut/distributed-skills/` | rebuildable (Walnut server state) | no | Skills the leader sends to this host's Walnut server, sent again on connect |
 | `~/.open-walnut/cloud-setup-job.json` | machine | yes | An in-flight cloud setup run, with its pairing code |
 | `~/.open-walnut/code-server/` | machine | no | The in-app editor: its data and the instance running here |
 | `~/.open-walnut/time-tracking/` | leader-data | no | Time records: work hours, calls, app and site samples |
@@ -140,7 +140,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/demo-terminal-stop.json` | machine | no | Terminal processes a demo server is still stopping |
 | `~/.open-walnut/replica/` | rebuildable | yes | A host server's copy of the signed-in devices |
 | `~/.open-walnut/cache/` | rebuildable | no | Caches, follower copies and queues (children with another class are listed) |
-| `~/.open-walnut/tmp/` | rebuildable | no | Scratch: daemon streams, build output (children with another class are listed) |
+| `~/.open-walnut/tmp/` | rebuildable | no | Scratch: Walnut server streams, build output (children with another class are listed) |
 | `~/.open-walnut/search.sqlite` | rebuildable | no | The hybrid search index, rebuilt from the stores |
 | `~/.open-walnut/notes-index.sqlite` | rebuildable | no | The notes structure index, rebuilt from the notes |
 | `~/.open-walnut/models/` | rebuildable | no | Search embedding model at its older place, downloaded again |
@@ -225,7 +225,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/models/` | rebuildable | no | Search embedding model download |
 | `~/.open-walnut/cache/browser-pages/` | rebuildable | no | Browser page captures |
 | `~/.open-walnut/cache/pricing/` | rebuildable | no | Model price book |
-| `~/.open-walnut/cache/daemon-binaries/` | rebuildable | no | Compressed daemon binaries for upload to hosts |
+| `~/.open-walnut/cache/daemon-binaries/` | rebuildable | no | Compressed Walnut server binaries for upload to hosts |
 | `~/.open-walnut/cache/host-server/` | rebuildable | no | Host server build packages |
 | `~/.open-walnut/cache/web-static/` | rebuildable | no | Web app assets of earlier builds |
 | `~/.open-walnut/cache/cloud-infra/` | rebuildable | no | Cloud setup working copy |
@@ -250,7 +250,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/preview-storage/` | leader-data | no | Saved state of rich previews |
 | `~/.open-walnut/local/quiet-held-push.json` | leader-data | no | Phone pushes held during quiet hours |
 | `~/.open-walnut/local/home.json` | machine | no | Where this data dir was on this machine, and the move it declared to its hosts |
-| `~/.open-walnut/local/machine-id` | machine | no | The id an older build made for daemon updates, read only to seed this machine's stable id |
+| `~/.open-walnut/local/machine-id` | machine | no | The id an older build made for Walnut updates, read only to seed this machine's stable id |
 | `~/.open-walnut/local/leader-switch/` | machine | no | The leader switch of this home: its steps and lock, the handed-over marker, the promotion record, permission log |
 | `~/.open-walnut/local/restore-drill.json` | machine | no | The last restore drill of this machine's backups: when, which backup, each check |
 | `~/.open-walnut/local/health-monitor/` | machine | no | Walnut Health records of this machine |
@@ -261,9 +261,9 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/planned-restart.json` | machine | no | A restart this server planned |
 | `~/.open-walnut/local/last-planned-stop.json` | machine | no | Why the last server stopped, for the next boot |
 | `~/.open-walnut/local/check-answer-repeats.json` | machine | no | How often each trigger check got the same answer to its call, so a restart keeps the streak |
-| `~/.open-walnut/local/spawn-journal.jsonl` | machine (daemon state) | no | Sessions this host's daemon started |
-| `~/.open-walnut/local/cli-owners/` | machine (daemon state) | no | Which daemon owns each running CLI of this host, beside the spawn journal |
-| `~/.open-walnut/local/acp-runtimes.jsonl` | machine (daemon state) | no | Which Walnut started each ACP worker of this host, beside the spawn journal |
+| `~/.open-walnut/local/spawn-journal.jsonl` | machine (Walnut server state) | no | Sessions this host's Walnut server started |
+| `~/.open-walnut/local/cli-owners/` | machine (Walnut server state) | no | Which Walnut server owns each running CLI of this host, beside the spawn journal |
+| `~/.open-walnut/local/acp-runtimes.jsonl` | machine (Walnut server state) | no | Which Walnut started each ACP worker of this host, beside the spawn journal |
 | `~/.open-walnut/local/host-mcp.json` | machine | no | MCP servers this host offers |
 | `~/.open-walnut/local/connect/` | machine | no | Walnut Connect: the socket this server opens for walnut-net to pass paired phones' requests in |
 | `~/.open-walnut/local/expose-handover.json` | machine | no | Port handover between server generations |
@@ -277,7 +277,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/session-request-clock.json` | machine | no | This machine's clock for reply request deadlines |
 | `~/.open-walnut/local/stt-media-hold.json` | machine | no | Media paused for voice input |
 | `~/.open-walnut/local/update-install.log` (and names matching `^local\/update-[^/]+(\/\|$)`) | machine | no | Self-update install state and log |
-| `~/.open-walnut/local/daemon-update-pending.json` (and names matching `^local\/daemon-update-[^/]+\.json$`) | machine | no | Daemon update records |
+| `~/.open-walnut/local/daemon-update-pending.json` (and names matching `^local\/daemon-update-[^/]+\.json$`) | machine | no | Walnut server update records |
 | `~/.open-walnut/local/demo-session-ownership.json` | machine | no | Session ownership of a demo server |
 | `~/.open-walnut/local/demo-ssh/` | machine | no | SSH settings and helper of a demo server's fake hosts |
 | `~/.open-walnut/local/demo-sign-ins/` | machine | no | Sign-in asks of a demo server |
@@ -294,22 +294,22 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/tmp/recordings/` | leader-data | no | Audio capture chunks and their transcripts |
 | `~/.open-walnut/tmp/recording-state.json` | machine | no | What this machine is recording, to resume after a restart |
 | `~/.open-walnut/tmp/browser-control/local-browsers.json` | machine | no | Each browser on this machine: whether its agents were last on, so Walnut opens only one the person left on |
-| `~/.open-walnut/tmp/streams/` | machine (daemon state) | no | Live session output streams of this machine's daemon |
-| `~/.open-walnut/tmp/spawned-sessions/` | machine (daemon state) | no | Sessions this machine's daemon started (older ledger) |
-| `~/.open-walnut/tmp/resume-records/` | machine (daemon state) | no | Resume records of this machine's daemon |
-| `~/.open-walnut/tmp/trigger-state/` | machine (daemon state) | no | What each trigger on this machine's daemon already saw and reported |
-| `~/.open-walnut/tmp/offline-host/` | machine (daemon state) | no | This machine's daemon's offline journal: what it took while the leader was away |
-| `~/.open-walnut/tmp/leader/` | machine (daemon state) | no | This machine's daemon's leader book |
-| `~/.open-walnut/tmp/usage-budgets/` | machine (daemon state) | no | Usage budgets as this machine's daemon holds them |
-| `~/.open-walnut/tmp/host-exec/` | machine (daemon state) | no | Commands run on this machine and their output |
-| `~/.open-walnut/tmp/host-vitals/` | machine (daemon state) | no | This machine's load and memory samples |
+| `~/.open-walnut/tmp/streams/` | machine (Walnut server state) | no | Live session output streams of this machine's Walnut server |
+| `~/.open-walnut/tmp/spawned-sessions/` | machine (Walnut server state) | no | Sessions this machine's Walnut server started (older ledger) |
+| `~/.open-walnut/tmp/resume-records/` | machine (Walnut server state) | no | Resume records of this machine's Walnut server |
+| `~/.open-walnut/tmp/trigger-state/` | machine (Walnut server state) | no | What each trigger on this machine's Walnut server already saw and reported |
+| `~/.open-walnut/tmp/offline-host/` | machine (Walnut server state) | no | The offline journal of this machine's Walnut server: what it took while the leader was away |
+| `~/.open-walnut/tmp/leader/` | machine (Walnut server state) | no | The leader book of this machine's Walnut server |
+| `~/.open-walnut/tmp/usage-budgets/` | machine (Walnut server state) | no | Usage budgets as this machine's Walnut server holds them |
+| `~/.open-walnut/tmp/host-exec/` | machine (Walnut server state) | no | Commands run on this machine and their output |
+| `~/.open-walnut/tmp/host-vitals/` | machine (Walnut server state) | no | This machine's load and memory samples |
 | `~/.open-walnut/tmp/standby-staging/` | machine | no | A standby batch being staged on this machine, emptied after each batch; one a killed process left is removed by the next batch |
 | `~/.open-walnut/tmp/ephemeral-slots/` | machine | no | Slots of the throwaway servers running here |
 | `~/.open-walnut/tmp/ephemeral-registry.json` | machine | no | The throwaway servers running here |
 | `~/.open-walnut/tmp/standby-spool/` | rebuildable | no | Chunks of a standby batch waiting to go to the standby host; a folder whose process is gone is removed by the next batch |
-| `~/.open-walnut/tmp/host-replica/` | rebuildable (daemon state) | no | This host's copies of the leader's stores |
-| `~/.open-walnut/tmp/host-server/` | rebuildable (daemon state) | no | Host server build packages |
-| `~/.open-walnut/tmp/plugin-jobs/` | rebuildable (daemon state) | no | Plugin job bundles |
+| `~/.open-walnut/tmp/host-replica/` | rebuildable (Walnut server state) | no | This host's copies of the leader's stores |
+| `~/.open-walnut/tmp/host-server/` | rebuildable (Walnut server state) | no | Host server build packages |
+| `~/.open-walnut/tmp/plugin-jobs/` | rebuildable (Walnut server state) | no | Plugin job bundles |
 | `~/.open-walnut/tmp/plugins/` | rebuildable | no | Each plugin's scratch area |
 | `~/.open-walnut/tmp/plugin-updates-cache.json` | rebuildable | no | Last plugin update check |
 | `~/.open-walnut/tmp/bin/` | rebuildable | no | Prebuilt helper binaries |
@@ -339,8 +339,8 @@ so data an upgrade left there is still copied or skipped right, but they have no
 
 ### Outside the data home
 
-`<daemon dir>` is the local session daemon's own dir: `~/.cache/open-walnut`, or `/tmp/open-walnut`
-on an install whose daemon still runs from there (until its next reboot) and on a machine whose
+`<daemon dir>` is the local Walnut server's own dir: `~/.cache/open-walnut`, or `/tmp/open-walnut`
+on an install whose Walnut server still runs from there (until its next reboot) and on a machine whose
 home dir cannot hold it. `<log dir>` is the server's scratch dir: `/tmp/open-walnut`, or
 `~/.cache/open-walnut` for a second user of one machine. A test or isolated server names one dir
 for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
@@ -359,14 +359,14 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `$XDG_STATE_HOME/open-walnut/approvals/` | machine | yes | Wait tokens of approval asks made from this machine's shell |
 | `$XDG_STATE_HOME/open-walnut/net/` | machine | yes | This machine's host network identity (always under ~/.local/state) |
 | `$XDG_STATE_HOME/open-walnut/console/` | machine | yes | The console of this machine after it handed the leader over (always under ~/.local/state): the address its leader served, the switch and the console device's token, written at the handover; and which replica holds that address now |
-| `$XDG_STATE_HOME/open-walnut/machine-id` | machine | no | This machine's stable id (always under ~/.local/state): sent in the daemon's hello, and the holder id of a switchable leader's write permission |
+| `$XDG_STATE_HOME/open-walnut/machine-id` | machine | no | This machine's stable id (always under ~/.local/state): sent in the Walnut server's hello, and the holder id of a switchable leader's write permission |
 | `$XDG_STATE_HOME/open-walnut/host-credentials/` | machine | yes | This host's door credential for each Walnut it serves (always under ~/.local/state, next to the machine id): the token it dials its leader's door with and the key that proves the leader |
 | `$XDG_STATE_HOME/open-walnut/net-members.json` | machine | no | The companion's list of machines allowed on the host network |
 | `$XDG_STATE_HOME/open-walnut/clone-identity/` | machine | no | Pending clone identity marks of this machine's sessions |
-| `$XDG_STATE_HOME/open-walnut/daemon-previous/` | machine | no | The previous daemon build, kept for a rollback |
-| `$XDG_STATE_HOME/open-walnut/primary-daemon/` | machine | no | The tunnel daemon of this machine |
-| `~/.local/share/open-walnut/daemon/` | machine | no | The login service's daemon state and boot script |
-| `~/.local/share/open-walnut/daemon/service-mode.json` | machine | no | What the login service runs as the machine's one Walnut service (the follower of a Walnut, or its leader), and for which version (written by walnut daemon install or update and by the leader switch through setServiceRole) |
+| `$XDG_STATE_HOME/open-walnut/daemon-previous/` | machine | no | The previous Walnut server build, kept for a rollback |
+| `$XDG_STATE_HOME/open-walnut/primary-daemon/` | machine | no | The Walnut server of this machine that its tunnel reaches |
+| `~/.local/share/open-walnut/daemon/` | machine | no | The login service's Walnut server state and boot script |
+| `~/.local/share/open-walnut/daemon/service-mode.json` | machine | no | What the login service runs as the machine's one Walnut server (the follower of a Walnut, or its leader), and for which version (written by `walnut daemon install` or `walnut daemon update` and by the leader switch through setServiceRole) |
 | `~/.local/share/open-walnut/bin/` | rebuildable | no | Voice input helper binaries, installed again on demand |
 | `~/.local/share/open-walnut/stt-llama/` | rebuildable | no | Local voice model runtime, installed again on demand |
 | `~/.local/share/open-walnut/stt-mlx/` | rebuildable | no | Local voice model runtime, installed again on demand |
@@ -378,9 +378,9 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `~/.claude/plugins/` | machine | no | The engine's plugins and marketplaces |
 | `~/.claude/.credentials.json` | machine | yes | The engine's subscription sign-in (Walnut only checks it exists) |
 | `~/.claude/debug/` | machine | no | The engine's debug logs |
-| `<daemon dir>/` | machine | no | The local session daemon's own files: its port, pid and session registry, its programs, trigger state and logs |
-| `<daemon dir>/daemon.stamp` | machine | no | The pid daemon.pid names and its start time, so a leader tells the daemon from a reused pid |
-| `<daemon dir>/net/` | machine | no | Host network identity of a throwaway daemon |
+| `<daemon dir>/` | machine | no | The local Walnut server's own files: its port, pid and session registry, its programs, trigger state and logs |
+| `<daemon dir>/daemon.stamp` | machine | no | The pid `daemon.pid` names and its start time, so a leader tells the Walnut server from a reused pid |
+| `<daemon dir>/net/` | machine | no | Host network identity of a throwaway Walnut server |
 | `<daemon dir>/external-scan-verdicts.json` | rebuildable | no | What the outside-session scan found in each engine transcript; lost, it reads their heads once |
 | `<log dir>/` | machine | no | The server's scratch: logs, pasted pictures, incident bundles, terminal sockets |
 | `<log dir>/` (and names matching `^open-walnut-[^/]+\.log$`) | rebuildable | no | Server and browser logs |
@@ -390,8 +390,8 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `<log dir>/pastes/` | machine | no | Oversized pastes spilled to disk |
 | `~/.config/walnut/` | machine | no | Machine holds that stop test runs here |
 | `~/Library/Application Support/Open Walnut/` | machine | no | How the Mac app launches the session host |
-| `~/.config/systemd/user/` | machine | no | The daemon's login service unit on Linux |
-| `~/Library/LaunchAgents/` | machine | no | The daemon's login service on macOS |
+| `~/.config/systemd/user/` | machine | no | The login service unit of the Walnut server on Linux |
+| `~/Library/LaunchAgents/` | machine | no | The login service of the Walnut server on macOS |
 | `~/.open-walnut-host/` | machine | no | This machine's replicas of a Walnut led by another machine (walnuts/<id>/data, run, logs): the copies its leader sends and the program it runs. A machine that handed the leader over serves its console from here, never from the handed-over home |
 
 <!-- data-locations:end -->

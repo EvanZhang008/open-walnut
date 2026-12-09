@@ -25,7 +25,7 @@ const LOCAL_HOST_KEY = '__local__'
 export function controlRefusedForHost(action: string, hostKey: string): string | null {
   if (hostKey === LOCAL_HOST_KEY) return null
   const host = hostKey ? `host ${hostKey}` : 'an unnamed host'
-  return `${action} was refused: session controls are accepted only through ${thisMachine()}'s own daemon, not the daemon on ${host}`
+  return `${action} was refused: session controls are accepted only through ${thisMachine()}'s own Walnut server, not the Walnut server on ${host}`
 }
 
 /**

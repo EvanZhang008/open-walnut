@@ -24,9 +24,9 @@ const STATE_LABELS = {
 };
 
 const STARTUP_LABELS = {
-  boot: 'Host starts daemon at boot',
-  login: 'Host starts daemon at login',
-  'on-demand': 'Daemon starts on demand',
+  boot: 'Host starts Walnut at boot',
+  login: 'Host starts Walnut at login',
+  'on-demand': 'Walnut starts on demand',
   service: 'Service running; startup not verified',
   unavailable: 'Host unavailable',
 };

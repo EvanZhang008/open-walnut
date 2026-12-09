@@ -58,7 +58,7 @@ export async function readSessionScan(sessionId: string): Promise<SessionScanRea
     read.catch(() => {});
     const scan = await Promise.race([read, deadline]);
     if (scan === 'timeout') return { ok: false, payload: unavailable(sessionId, engine, 'The session\'s host did not answer in time.') };
-    if (scan === null) return { ok: false, payload: unavailable(sessionId, engine, 'The session\'s host runs an older Walnut daemon; it updates on its next connect.') };
+    if (scan === null) return { ok: false, payload: unavailable(sessionId, engine, 'The session\'s host runs an older Walnut server; it updates on its next connect.') };
     return { ok: true, scan: scan as SessionCostScan, thresholds, ...(overrides ? { overrides } : {}) };
   } catch (err) {
     // The bound's answer is already a plain sentence in the host's name ("Reconnecting to Cloud").

@@ -838,7 +838,7 @@ export function RoutineForm({ draft, routine, executors, options, onSave, onCanc
                     className="font-mono"
                     value={check.cwd}
                     onChange={(e) => setCheck({ ...check, cwd: e.target.value })}
-                    placeholder="Empty = the daemon's home"
+                    placeholder="Empty = the home folder on its host"
                   />
                 </div>
                 <div className="routine-check-actions">

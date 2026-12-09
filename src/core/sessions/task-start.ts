@@ -1282,7 +1282,7 @@ async function routerAreaStart(task: Task, params: SessionStartParams): Promise<
   }
   const { link } = await import('../hosts/link.js');
   if (!(await link('__local__')).hasCapability('walnut-mcp-v1')) {
-    throw areaRefusal('area_tools_unavailable', 'This daemon cannot serve isolated routing tools. Update Walnut before starting this area conversation.');
+    throw areaRefusal('area_tools_unavailable', 'This Walnut server cannot serve isolated routing tools. Update Walnut before starting this area conversation.');
   }
   const { taskDirForHost } = await import('./task-dir-place.js');
   const cwd = await taskDirForHost(task.id, '__local__');

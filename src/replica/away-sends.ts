@@ -240,7 +240,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
   async function send(req: Request, w: ReplicaWrite, sid: string): Promise<PortAnswer> {
     const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}
     const online = deps.leaderAnswers()
-    if (deps.capabilities()?.includes(PEER_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot deliver a message for this server yet; it updates on your Mac\'s next connect.')
+    if (deps.capabilities()?.includes(PEER_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot deliver a message for this server yet; it updates on your Mac\'s next connect.')
     const text = str(b.text)
     // What the Mac alone decides: an answer for the user, and online a hand-off, a structured reply, or no words.
     if (b.withdraw_ask === true && b.answers_ask !== true) return refusalAnswer('bad_request', 'withdraw_ask requires answers_ask: true')

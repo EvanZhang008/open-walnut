@@ -229,7 +229,7 @@ export function SessionTurnsView({ sessionId, sessionCwd, sessionHost, onComment
     body = data.reason === 'no_cwd'
       ? <EmptyState size="pane" title="This session has no working folder" hint="Turns are recorded for a session's folder." />
       : data.reason === 'daemon_upgrade'
-        ? <UnavailableState size="pane" title="Turns can't be recorded on this host yet" hint="This host’s session daemon needs an update before it can record turns." />
+        ? <UnavailableState size="pane" title="Turns can't be recorded on this host yet" hint="This host’s Walnut server needs an update before it can record turns." />
         : <UnavailableState size="pane" title="The host for this session is not connected" hint="Its turns show here once it is back." onRetry={() => load()} />;
   } else if (data && !data.repoRoot) {
     body = <EmptyState size="pane" title="Not a git repository" hint="Turns are recorded for folders inside a git repository, and this session’s folder is not in one." />;

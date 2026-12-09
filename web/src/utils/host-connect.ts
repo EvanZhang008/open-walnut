@@ -23,8 +23,8 @@ import { serverNow } from '@/hooks/useHostStatus';
 export const CONNECT_STEPS: ReadonlyArray<{ phase: DaemonConnectPhase; label: string }> = [
   { phase: 'ssh', label: 'SSH' },
   { phase: 'probe', label: 'Probe' },
-  { phase: 'upload', label: 'Upload daemon' },
-  { phase: 'start', label: 'Start daemon' },
+  { phase: 'upload', label: 'Upload Walnut' },
+  { phase: 'start', label: 'Start Walnut' },
   { phase: 'tunnel', label: 'Tunnel' },
   { phase: 'handshake', label: 'Handshake' },
 ];
@@ -143,7 +143,7 @@ export function hostStatusText(status: HostStatus | undefined, hydration?: HostS
  * own: a minute of silence on "Upload daemon" reads as a hang unless the UI says
  * this is one-time work.
  */
-export const FIRST_CONNECT_NOTE = 'First connect to this host installs the session daemon; it only happens once. It keeps going in the background: you can close this.';
+export const FIRST_CONNECT_NOTE = 'First connect to this host installs Walnut there; it only happens once. It keeps going in the background: you can close this.';
 
 /** The explainer to show under the steps, if any. */
 export function connectNote(status: HostStatus | undefined, steps: HostConnectStep[]): string | undefined {

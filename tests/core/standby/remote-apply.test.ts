@@ -48,7 +48,7 @@ describe('starting a remote apply', () => {
     const refuse = () => { throw Object.assign(new Error('unknown command exec.run'), { code: 'unknown_command' }) }
     const old = stub([], { start: refuse })
     const err = await runApplyJob(old.link, job).catch((e: unknown) => e as Error & { code?: string })
-    expect(err.message).toMatch(/^the standby host could not start the apply: unknown command exec\.run \(its Walnut daemon does not say it runs background commands, host-exec-v1: update Walnut on that host\)$/)
+    expect(err.message).toMatch(/^the standby host could not start the apply: unknown command exec\.run \(its Walnut server does not say it runs background commands, host-exec-v1: update Walnut on that host\)$/)
     expect(err.code).toBe('unknown_command')
 
     const current = stub(['host-exec-v1'], { start: refuse })

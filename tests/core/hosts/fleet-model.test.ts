@@ -83,7 +83,7 @@ describe('the long-running verdict', () => {
     expect(h.placement.longRunning.reasons).toEqual([
       'Walnut is not connected to it now.',
       'Its Walnut server is not running (stopped on an error).',
-      'Its daemon does not start by itself after a reboot (Walnut checks it once connected).',
+      'Walnut on it does not start by itself after a reboot (Walnut checks it once connected).',
       'It was up 90% of the last 7 days.',
     ])
     expect(h.connection).toMatchObject({ since: null, rttMs: null, error: 'ssh refused' })
@@ -167,7 +167,7 @@ describe('the daemon row\'s update to come', () => {
   it('names the expected build, and the wait while it holds that build', () => {
     const w = { kind: 'postponed' as const, why: 'the gap', since: T, until: T + 60 * 60_000, expected: 'build-b' }
     expect(fleetDaemonUpdate('Dev box', 'build-a', 'build-b', w, T)).toEqual({
-      expected: 'build-b', update: { waits: 'The daemon update on Dev box waits (since 1:00 PM, until 2:00 PM): the gap', since: T, until: T + 60 * 60_000 },
+      expected: 'build-b', update: { waits: 'The Walnut update on Dev box waits (since 1:00 PM, until 2:00 PM): the gap', since: T, until: T + 60 * 60_000 },
     })
     expect(fleetDaemonUpdate('Dev box', 'build-b', 'build-b', w, T)).toEqual({ expected: 'build-b' })
     expect(fleetDaemonUpdate('Dev box', 'build-a', 'build-c', w, T)).toEqual({ expected: 'build-c' })
@@ -225,7 +225,7 @@ describe('starting after a reboot', () => {
     expect(cron.daemon).toMatchObject({ startsAfterReboot: true, reboot: 'starts by itself after a reboot (from its crontab)' })
     const gone = buildFleetHost(inputs({ daemon: { ...onDemand(boot({ mode: 'none', backend: null, reason: 'the @reboot line is missing from its crontab' })), startup: 'service' } }))
     expect(gone.daemon).toMatchObject({ startsAfterReboot: false, reboot: 'does not start by itself after a reboot: the @reboot line is missing from its crontab' })
-    expect(longRunningReasons(gone)).toContain('Its daemon does not start by itself after a reboot (the @reboot line is missing from its crontab).')
+    expect(longRunningReasons(gone)).toContain('Walnut on it does not start by itself after a reboot (the @reboot line is missing from its crontab).')
   })
 
   it('a login-only service, a setup in progress and a setup that failed each say so', () => {
@@ -233,7 +233,7 @@ describe('starting after a reboot', () => {
     expect(login.daemon).toMatchObject({ startsAfterReboot: false, reboot: 'starts after a reboot only once you log in there (linger is off)' })
     const running = buildFleetHost(inputs({ daemon: onDemand(boot({ mode: 'none', backend: null, setupRunning: true })) }))
     expect(running.daemon).toMatchObject({ startsAfterReboot: false, reboot: 'Walnut is setting it up to start after a reboot' })
-    expect(longRunningReasons(running)).toContain('Its daemon does not start by itself after a reboot (Walnut is setting it up now).')
+    expect(longRunningReasons(running)).toContain('Walnut on it does not start by itself after a reboot (Walnut is setting it up now).')
     const failed = buildFleetHost(inputs({ daemon: onDemand(boot({ mode: 'none', backend: null, reason: 'nothing on it starts the daemon at boot', setupError: 'Walnut could not set it up: no cron daemon is enabled at boot or running here' })) }))
     expect(failed.daemon?.reboot).toBe('does not start by itself after a reboot: Walnut could not set it up: no cron daemon is enabled at boot or running here')
   })
@@ -255,8 +255,8 @@ describe('starting after a reboot', () => {
     const linux = longRunningReasons(buildFleetHost(inputs({ daemon: { version: '1', startedAt: 1, startup: 'on-demand', runtime: 'bun', vitals: true } })))
     const mac = { ...profile(), probed: { ...profile().probed!, os: { platform: 'darwin', release: '24', prettyName: 'macOS 15' } } }
     const darwin = longRunningReasons(buildFleetHost(inputs({ profile: mac, daemon: { version: '1', startedAt: 1, startup: 'on-demand', runtime: 'bun', vitals: true } })))
-    expect(linux).toEqual(['Its daemon does not start by itself after a reboot (Walnut checks it once connected).'])
-    expect(darwin).toEqual(['Its daemon does not start by itself after a reboot (run `walnut daemon install --yes` on it).'])
+    expect(linux).toEqual(['Walnut on it does not start by itself after a reboot (Walnut checks it once connected).'])
+    expect(darwin).toEqual(['Walnut on it does not start by itself after a reboot (run `walnut daemon install --yes` on it).'])
     // The action named is one `walnut daemon` accepts.
     const actions = /\[('status'[^\]]*)\]\.includes\(action\)/.exec(read('src/providers/daemon-service-cli.ts'))![1]
     const named = /`walnut daemon (\w+)/.exec(darwin[0])![1]

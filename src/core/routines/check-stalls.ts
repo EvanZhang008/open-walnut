@@ -41,7 +41,7 @@ export function checkStallNotice(job: Pick<CronJob, 'id' | 'name'>, stall: Check
   return [
     `Your trigger "${job.name}" (${job.id}) has not reported a check for ${mins(stall.overdueMs)} minutes, more than two of its ${mins(stall.everyMs)}-minute periods, `
       + `while its host ${stall.host} stayed linked the whole time. Its last check was at ${new Date(stall.lastMs).toISOString()}.`,
-    `Look at its host's trigger log (the daemon's "trigger run" lines for ${job.id}) or run it now: walnut tools call trigger_test '{"id":"${job.id}"}'.`,
+    `Look at its host's trigger log (its "trigger run" lines for ${job.id}) or run it now: walnut tools call trigger_test '{"id":"${job.id}"}'.`,
   ].join('\n');
 }
 

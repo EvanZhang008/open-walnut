@@ -113,7 +113,7 @@ const HOST_WORD_SLACK_MS = 30_000
 const lossClock = (loss: SessionRestartLoss): number => Date.parse(loss.at)
 
 const hostName = (row: Pick<SessionRecord, 'host' | 'judge'>): string =>
-  onThisMachine(row) ? "this computer's session daemon" : `the session daemon on ${row.host}`
+  onThisMachine(row) ? "this computer's Walnut server" : `the Walnut server on ${row.host}`
 
 type LossBefore = NonNullable<SessionRestartLoss['before']>
 
@@ -911,7 +911,7 @@ export class SessionAutoRecover {
       }
       const owner = await this.deps.recoveryOwner(rec)
       if (owner === 'daemon') {
-        await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'skipped', reason: 'the host daemon supervises it', revision: rec.statusRevision })
+        await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'skipped', reason: 'the Walnut server on its host supervises it', revision: rec.statusRevision })
         await this.settleHeld(sid, 'deliver')
         return
       }

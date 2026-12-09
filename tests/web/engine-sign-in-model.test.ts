@@ -61,7 +61,7 @@ describe('a host row at rest', () => {
     expect(rowView(status({ state: 'unknown', connected: false }), 'antigravity')).toMatchObject({ word: 'Not connected', action: 'check', actionLabel: 'Check now' })
     expect(rowView(status({ state: 'unknown', reason: 'could not reach devbox' }), 'antigravity'))
       .toMatchObject({ tone: 'warn', word: "Can't reach devbox now", action: 'check', title: 'could not reach devbox' })
-    expect(rowView(status({ state: 'unknown', needsDaemonUpdate: true }), 'antigravity')).toMatchObject({ tone: 'warn', word: 'Daemon needs update', action: null })
+    expect(rowView(status({ state: 'unknown', needsDaemonUpdate: true }), 'antigravity')).toMatchObject({ tone: 'warn', word: 'Host needs update', action: null })
   })
 })
 

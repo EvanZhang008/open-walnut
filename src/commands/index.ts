@@ -238,7 +238,7 @@ export function registerCommands(program: Command): void {
       const { runStandbyStatus } = await import('./standby.js');
       await runStandbyStatus(dir);
     });
-  standby.command('receive <op> <dir>').description('The receiving side of a standby copy on this machine, run by the leader through this machine\'s daemon (init, apply, verify, reported, job)')
+  standby.command('receive <op> <dir>').description('The receiving side of a standby copy on this machine, run by the leader through this machine\'s Walnut server (init, apply, verify, reported, job)')
     .option('--export <file>', 'init: write the asked lists into this file of the target\'s .incoming/')
     .option('--chunks', 'init: export the chunk ids the target holds')
     .option('--files', 'init: export the current batch\'s files')
@@ -448,7 +448,7 @@ export function registerCommands(program: Command): void {
     .addOption(new Option('--_ephemeral-child').hideHelp())
     .addOption(new Option('--_trial-start').hideHelp())
     .addOption(new Option('--_own-accounts').hideHelp())
-    .option('--replica', 'Run as a replica on this host that follows your Mac (started by this host\'s Walnut daemon)')
+    .option('--replica', 'Run as a replica on this host that follows your Mac (Walnut starts it on this host)')
     .action(async (options: Record<string, unknown>) => {
       const { runWeb } = await import('./web.js');
       await runWeb(options as { port?: string; dev?: boolean; ephemeral?: boolean; _ephemeralChild?: boolean; _trialStart?: boolean; replica?: boolean });
@@ -474,7 +474,7 @@ export function registerCommands(program: Command): void {
 
   program
     .command('host-server')
-    .description('Run as a server on this host that follows your Mac (started by this host\'s Walnut daemon)')
+    .description('Run as a server on this host that follows your Mac (Walnut starts it on this host)')
     .action(async () => {
       const { runHostServer } = await import('../host-server/main.js');
       await runHostServer();
@@ -580,7 +580,7 @@ export function registerCommands(program: Command): void {
 
   program
     .command('daemon [args...]')
-    .description('Manage this host daemon service (status | install | update | uninstall | restart)')
+    .description('Manage the service that keeps this host\'s Walnut server running (status | install | update | uninstall | restart)')
     .allowUnknownOption(true)
     .action(async (args: string[] | undefined) => {
       const { runDaemonServiceArgs } = await import('../providers/daemon-service-cli.js');
@@ -601,7 +601,7 @@ export function registerCommands(program: Command): void {
     });
   netCmd
     .command('status')
-    .description("This machine's host network, as its daemon says")
+    .description("This machine's host network, as its Walnut server says")
     .action(async () => {
       const { runNetStatus } = await import('./net.js');
       process.exitCode = await runNetStatus();

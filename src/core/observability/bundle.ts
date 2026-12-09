@@ -107,7 +107,7 @@ export async function captureBundle(
     );
 
     // 4. daemon.log.txt — sid-mentioning lines across the daemon-d-*.log files written in the last day.
-    writeArtifact('daemon.log.txt', await captureDaemonLogs(sessionId, ts), `daemon.log.txt: no daemon-d-*.log mentions ${sessionId}`);
+    writeArtifact('daemon.log.txt', await captureDaemonLogs(sessionId, ts), `no \`daemon-d-*.log\` file mentions ${sessionId}`);
 
     // 5. turn-events.txt — the wide `obs` "turn" records for this sid.
     writeArtifact(
@@ -311,7 +311,7 @@ async function captureDaemonLogs(sessionId: string, nowMs: number): Promise<stri
       if (mtime >= since) files.push(file); else skipped++;
     }
   }
-  const skippedNote = skipped > 0 ? `### ${skipped} daemon log(s) not written in the last day were not read` : '';
+  const skippedNote = skipped > 0 ? `### ${skipped} Walnut server log(s) not written in the last day were not read` : '';
   if (files.length === 0) return '';
   const blocks: string[] = [];
   for (const file of files) {
@@ -349,7 +349,7 @@ async function captureHostConnectivity(sessionId: string, recent: string[], cuto
         ? new Date(getDaemonDisconnectedSince(s.host)!).toISOString()
         : null,
     }));
-    parts.push('### daemon pool state at capture', JSON.stringify({ sessionHost: host ?? '__local__', pool }, null, 2));
+    parts.push('### host connection pool state at capture', JSON.stringify({ sessionHost: host ?? '__local__', pool }, null, 2));
   } catch { /* pool state is best-effort */ }
 
   // Connection lifecycle lines mention the host, not the sid — grep by host.

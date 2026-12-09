@@ -104,7 +104,7 @@ async function ask(host: string, op: string, params: Record<string, unknown>, ms
     conn = open
   } else {
     try {
-      conn = await withDeadline(link(host), DEADLINE_MS.link, `the daemon on ${name}`)
+      conn = await withDeadline(link(host), DEADLINE_MS.link, `the Walnut server on ${name}`)
     } catch (err) {
       if (err instanceof EngineSignInError) throw err
       if (err instanceof UnknownHostError) throw new EngineSignInError(`unknown host '${host}'`, 400, 'unknown_host')
@@ -112,12 +112,12 @@ async function ask(host: string, op: string, params: Record<string, unknown>, ms
     }
   }
   if (!needCapability(conn, ENGINE_SIGN_IN_CAPABILITY)) {
-    throw new EngineSignInError(`the Walnut daemon on ${name} is older than this Walnut and cannot sign engines in; it updates on its next connect`, 501, 'daemon_needs_upgrade')
+    throw new EngineSignInError(`the Walnut server on ${name} is older than this Walnut and cannot sign engines in; it updates on its next connect`, 501, 'daemon_needs_upgrade')
   }
-  const resp = await withDeadline(conn.send('engine.signIn', { op, ...params }, ms), ms + 2_000, `the daemon on ${name}`)
-  if (!resp.ok) throw new EngineSignInError(String((resp as { error?: unknown }).error ?? 'the daemon refused'), 502, 'daemon_error')
+  const resp = await withDeadline(conn.send('engine.signIn', { op, ...params }, ms), ms + 2_000, `the Walnut server on ${name}`)
+  if (!resp.ok) throw new EngineSignInError(String((resp as { error?: unknown }).error ?? 'the Walnut server there refused'), 502, 'daemon_error')
   const result = (resp as { result?: unknown }).result
-  if (!result || typeof result !== 'object') throw new EngineSignInError('the daemon gave no answer', 502, 'daemon_error')
+  if (!result || typeof result !== 'object') throw new EngineSignInError('the Walnut server there gave no answer', 502, 'daemon_error')
   return result as Record<string, unknown>
 }
 

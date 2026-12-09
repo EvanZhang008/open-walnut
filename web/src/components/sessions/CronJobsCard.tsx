@@ -18,9 +18,9 @@ const RECOVERY_STATE: Record<string, string> = {
 };
 
 const RECOVERY_STARTUP: Record<string, string> = {
-  boot: 'host starts the daemon at boot',
-  login: 'host starts the daemon at login',
-  'on-demand': 'daemon starts on demand',
+  boot: 'host starts Walnut at boot',
+  login: 'host starts Walnut at login',
+  'on-demand': 'Walnut starts on demand',
   service: 'service running, startup not verified',
   unavailable: 'host unavailable',
 };
@@ -117,7 +117,7 @@ export function CronJobsCard({ sid, snapshot, open, onClose, archived }: {
           composer out of the panel; heading and recovery row stay put. */}
       <div className="session-cron-detail-body">
         {jobs === undefined && (
-          <p className="session-cron-prompt-note">The host confirmed a live cron job but its daemon predates job details. They appear after the daemon updates.</p>
+          <p className="session-cron-prompt-note">The host confirmed a live cron job but its Walnut server predates job details. They appear after it updates.</p>
         )}
         {jobs && jobs.length === 0 && (
           <p className="session-cron-prompt-note">The host reports a live cron job but sent no job details.</p>

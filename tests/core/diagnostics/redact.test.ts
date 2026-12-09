@@ -151,12 +151,12 @@ describe('16. short hostnames and users', () => {
       { ...HOST, alias: 'lab', label: 'lab', hostname: 'gpu', user: 'ab', connected: false, phase: 'failed',
         lastError: 'ssh: connect to host gpu port 22: ab has no key' },
     ])
-    r.warnings.push('host gp: daemon hello: no answer within 5s')
+    r.warnings.push('host gp: Walnut server hello: no answer within 5s')
     const red = redactDiagnostics(r, { local: LOCAL })
     expect(red.hosts[0]).toMatchObject({ alias: '[host:1]', hostname: '[host:1]', user: '[user:1]' })
     expect(red.hosts[0].lastError).toBe('[user:1]@[host:1]: Permission denied (publickey); sign in with a Claude account')
     expect(red.hosts[1]).toMatchObject({ alias: 'lab', hostname: '[host:2]', user: '[user:2]' })
     expect(red.hosts[1].lastError).toBe('ssh: connect to host [host:2] port 22: [user:2] has no key')
-    expect(red.warnings).toContain('host [host:1]: daemon hello: no answer within 5s')
+    expect(red.warnings).toContain('host [host:1]: Walnut server hello: no answer within 5s')
   })
 })

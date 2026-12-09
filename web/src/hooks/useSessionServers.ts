@@ -43,7 +43,7 @@ const NO_SERVERS: SessionServer[] = [];
 /** An older server's answer names the state only. */
 function serversWhyFallback(state: 'unsupported' | 'offline'): string {
   return state === 'unsupported'
-    ? 'The Walnut daemon on this session\'s host needs an update before it can list the servers this session started'
+    ? 'The Walnut server on this session\'s host needs an update before it can list the servers this session started'
     : 'This session\'s host is not connected right now, so the servers it started cannot be listed; they show again once it is back';
 }
 

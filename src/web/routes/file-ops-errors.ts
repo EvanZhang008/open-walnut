@@ -130,8 +130,8 @@ export function mapRemoteError(err: unknown, target: string, hostName = 'the rem
   if (/unknown command/i.test(msg)) {
     return new FileOpError(
       'daemon_needs_upgrade',
-      `The Walnut daemon on that host is too old to change files. It upgrades itself the ` +
-      `next time you send a message to a session on that host — try again after that.`,
+      `The Walnut server on that host is too old to change files. It updates itself the ` +
+      `next time you send a message to a session on that host; try again after that.`,
     )
   }
   for (const [errno, rule] of Object.entries(FILE_OP_ERRNO_TABLE)) {

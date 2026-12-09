@@ -95,7 +95,7 @@ export function classifyBridgeReadFailure(reason: string): BridgeReadFailure {
 const FRIENDLY_TOO_LARGE =
   'File is too large to preview through the cloud companion (max 2 MB) — open it on your Mac.'
 const FRIENDLY_NEEDS_UPGRADE =
-  "File previews aren't available from this host yet — its daemon upgrades automatically on the next reconnect. Try again in a minute."
+  "File previews aren't available from this host yet: its Walnut server updates by itself on the next reconnect. Try again in a minute."
 
 // ── Raw-mode content types ──────────────────────────────────────────────────
 // RAW_INLINE_MIME is IMPORTED from file-content.ts (top of this file), not
@@ -164,7 +164,7 @@ async function bridgeReadFile(hostAlias: string, filePath: string): Promise<Brid
     return { status: 'offline', message }
   }
   if (reply.ok !== true || typeof reply.data !== 'string') {
-    const reason = String(reply.error ?? 'unknown daemon error')
+    const reason = String(reply.error ?? 'unknown error from the host')
     log.web.info('cloud file-content relay refused by daemon', {
       host: hostAlias, path: filePath, reason, ms: Date.now() - startedAt,
     })

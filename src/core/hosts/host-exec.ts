@@ -176,7 +176,7 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
       new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('dial timeout')), Math.max(1, Math.min(within, DIAL_MS))) }),
     ])
     if (!needCapability(conn, capability)) {
-      throw new HostExecError(`The Walnut daemon on ${await hostName(host)} needs an update before it can ${what} for other hosts (it updates on its next connect).`, 409, 'daemon_upgrade')
+      throw new HostExecError(`The Walnut server on ${await hostName(host)} needs an update before it can ${what} for other hosts (it updates on its next connect).`, 409, 'daemon_upgrade')
     }
     // A link that has said nothing for a while is asked first: it may have died where this side
     // cannot see it (this machine slept, its network changed), and work sent on it would be lost

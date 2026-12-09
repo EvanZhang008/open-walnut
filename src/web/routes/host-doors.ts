@@ -100,7 +100,7 @@ hostDoorsRouter.post('/:hostKey/revoke', async (req: Request, res: Response, nex
     const out = await revokeHostDoorNow(hostKey, by)
     if (!out.revoked) {
       // A record only the machine id this key's hello claims ties to it is another host's: named, not banned (N1).
-      const skipped = out.skipped.length ? `; its daemon names the machine of ${out.skipped.join(', ')}, which is not banned by this key: revoke that host by its own name` : ''
+      const skipped = out.skipped.length ? `; its Walnut server names the machine of ${out.skipped.join(', ')}, which is not banned by this key: revoke that host by its own name` : ''
       res.status(404).json({ error: `${hostKey} holds no door credential here and has not linked yet; there is nothing to revoke${skipped}`, code: 'no_door_credential', ...(out.skipped.length ? { skipped: out.skipped } : {}) })
       return
     }

@@ -9,7 +9,7 @@ import { alonePage, aloneContentSecurityPolicy } from './alone-page.js'
  */
 
 const WHY: Record<string, string> = {
-  'no-daemon': 'This host\'s Walnut daemon is not answering, so this server cannot tell who leads.',
+  'no-daemon': 'The part of Walnut that runs sessions on this host is not answering, so this page cannot tell who leads.',
   'mac-away': 'Your Mac is not answering (asleep, offline, or Walnut is restarting).',
   'nobody-answers': 'Neither your Mac nor your cloud companion is answering.',
   'draining': 'Your Mac is back and is taking in the changes made while it was away.',

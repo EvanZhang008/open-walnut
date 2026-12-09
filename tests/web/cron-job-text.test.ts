@@ -39,7 +39,7 @@ describe('cron job text', () => {
   });
 
   it('builds a pill title from the first job and counts the rest', () => {
-    expect(cronPillTitle(undefined, now)).toContain("host's daemon");
+    expect(cronPillTitle(undefined, now)).toContain("host's Walnut server");
     expect(cronPillTitle([], now)).toBe('Confirmed cron job.');
     expect(cronPillTitle([job()], now)).toMatch(/^Cron job: Every day at 9:23 AM\. Next run tomorrow 9:23\sAM \(in 21h 23m\)\.$/);
     expect(cronPillTitle([job({ schedule: null, nextRunAt: null }), job({ id: 'b' }), job({ id: 'c' })], now))

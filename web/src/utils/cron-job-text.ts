@@ -32,7 +32,7 @@ export function cronPromptPreview(prompt: string | null, limit = 96): string {
 
 /** The pill's hover text: the first job's schedule and next run, plus a count of the rest. */
 export function cronPillTitle(jobs: SessionCronJob[] | undefined, now = Date.now()): string {
-  if (jobs === undefined) return "Confirmed cron job. Details need this host's daemon to update.";
+  if (jobs === undefined) return "Confirmed cron job. Details need this host's Walnut server to update.";
   const [first, ...rest] = jobs;
   if (!first) return 'Confirmed cron job.';
   const parts = [`Cron job: ${first.schedule || first.cron || first.id}.`];

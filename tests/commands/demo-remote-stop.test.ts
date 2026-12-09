@@ -145,7 +145,7 @@ describe('the Demo stop runs it while the daemon links still stand', () => {
     expect(bare.sent).toEqual(['list', 'list'])
     expect(bare.conn.stopDemoDaemon).toHaveBeenCalledTimes(1)
     const mute = fakeConn('mute', { execUnlisted: true })
-    await expect(stopDemoRemoteHosts(deps([mute.conn]).d)).rejects.toThrow('Demo daemon on mute did not list its commands; data was kept')
+    await expect(stopDemoRemoteHosts(deps([mute.conn]).d)).rejects.toThrow('The Demo\'s Walnut server on mute did not list its commands; data was kept')
     expect(mute.conn.stopDemoDaemon).not.toHaveBeenCalled()
   })
 })

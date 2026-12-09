@@ -290,7 +290,7 @@ enginesRouter.get('/:id/settings', async (req: Request, res: Response) => {
   }
   const { host, ctx } = target
   try {
-    const view = await withDeadline(readEngineSettings(engine, host, daemonTransport(host), ctx), ENGINE_SETTINGS_DEADLINE_MS, `the daemon on ${host}`)
+    const view = await withDeadline(readEngineSettings(engine, host, daemonTransport(host), ctx), ENGINE_SETTINGS_DEADLINE_MS, `the Walnut server on ${host}`)
     res.json(view)
   } catch (err) {
     answerEngineSettingsError(res, err, { engine, host, cwd: ctx.cwd, op: 'read' })
@@ -307,7 +307,7 @@ enginesRouter.patch('/:id/settings', async (req: Request, res: Response) => {
   const { host, ctx } = target
   const body = (req.body ?? {}) as EngineSettingsPatch
   try {
-    const view = await withDeadline(writeEngineSettings(engine, host, body, daemonTransport(host), ctx), ENGINE_SETTINGS_DEADLINE_MS, `the daemon on ${host}`)
+    const view = await withDeadline(writeEngineSettings(engine, host, body, daemonTransport(host), ctx), ENGINE_SETTINGS_DEADLINE_MS, `the Walnut server on ${host}`)
     log.web.info('engine settings updated', { engine, host, cwd: ctx.cwd, scope: ctx.scope, changed: view.changed, gitExclude: view.gitExclude })
     res.json(view)
   } catch (err) {
@@ -375,7 +375,7 @@ enginesRouter.get('/:id/claude-code-import', async (req: Request, res: Response)
   const mod = await import('../../core/agents/claude-code-import.js')
   try {
     const pi = await piInstallOn(target.host)
-    const preview = await withDeadline(mod.previewClaudeCodeImport(target.host, (await import('../../core/agents/pi-extension-refresh.js')).hostImportTransport(target.host), pi), CLAUDE_IMPORT_DEADLINE_MS, `the daemon on ${target.host}`)
+    const preview = await withDeadline(mod.previewClaudeCodeImport(target.host, (await import('../../core/agents/pi-extension-refresh.js')).hostImportTransport(target.host), pi), CLAUDE_IMPORT_DEADLINE_MS, `the Walnut server on ${target.host}`)
     res.json(preview)
   } catch (err) {
     answerImportError(res, err, { ...target, op: 'preview' }, mod.ClaudeCodeImportError)
@@ -388,7 +388,7 @@ enginesRouter.post('/:id/claude-code-import', async (req: Request, res: Response
   const mod = await import('../../core/agents/claude-code-import.js')
   try {
     const pi = await piInstallOn(target.host)
-    const result = await withDeadline(mod.applyClaudeCodeImport(target.host, (await import('../../core/agents/pi-extension-refresh.js')).hostImportTransport(target.host), pi), CLAUDE_IMPORT_DEADLINE_MS, `the daemon on ${target.host}`)
+    const result = await withDeadline(mod.applyClaudeCodeImport(target.host, (await import('../../core/agents/pi-extension-refresh.js')).hostImportTransport(target.host), pi), CLAUDE_IMPORT_DEADLINE_MS, `the Walnut server on ${target.host}`)
     log.web.info('claude code import applied', { ...target, written: result.written })
     res.json(result)
   } catch (err) {

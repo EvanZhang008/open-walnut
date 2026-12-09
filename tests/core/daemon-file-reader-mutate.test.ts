@@ -55,7 +55,7 @@ describe('mutateConnection capability gate', () => {
     connState.capabilitiesKnown = true
     connState.caps = ['snapshot-v1']
     const reader = new DaemonFileReader('marina')
-    await expect(reader.removePath('/a/b/c', true)).rejects.toThrow(/needs an upgrade/)
+    await expect(reader.removePath('/a/b/c', true)).rejects.toThrow(/needs an update/)
   })
 })
 

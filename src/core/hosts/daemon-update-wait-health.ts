@@ -42,9 +42,9 @@ export function daemonUpdateWaitItem(hostKey: string, label: string, w: DaemonUp
   return {
     kind: 'operation-error',
     severity: 'warning',
-    title: behind ? `The daemon on ${label} has been behind this Walnut's build for over a day` : `The daemon on ${label} still waits for its update`,
-    body: `${sentence}.${behindWords} Its sessions keep running on the daemon it has.`,
-    detail: `daemon update of ${hostKey} to ${w.expected} waits (${w.kind}) since ${new Date(w.since).toISOString()}${w.behindSince !== undefined ? `, behind since ${new Date(w.behindSince).toISOString()}` : ''}: ${w.why}`,
+    title: behind ? `The Walnut server on ${label} has been behind this Walnut's build for over a day` : `The Walnut server on ${label} still waits for its update`,
+    body: `${sentence}.${behindWords} Its sessions keep running on the Walnut server it has.`,
+    detail: `Walnut update of ${hostKey} to ${w.expected} waits (${w.kind}) since ${new Date(w.since).toISOString()}${w.behindSince !== undefined ? `, behind since ${new Date(w.behindSince).toISOString()}` : ''}: ${w.why}`,
     dedupKey: daemonUpdateWaitKey(hostKey),
     recoveryKey: daemonUpdateWaitKey(hostKey),
     category: 'Sessions',

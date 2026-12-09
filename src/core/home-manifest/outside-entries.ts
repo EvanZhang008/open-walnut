@@ -20,15 +20,15 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   outside('machine', 'xdg-state', 'state.approvals', 'open-walnut/approvals', 'dir', 'Wait tokens of approval asks made from this machine\'s shell', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.net', 'open-walnut/net', 'dir', 'This machine\'s host network identity (always under ~/.local/state)', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.console', 'open-walnut/console', 'dir', 'The console of this machine after it handed the leader over (always under ~/.local/state): the address its leader served, the switch and the console device\'s token, written at the handover; and which replica holds that address now', { sensitive: true }),
-  outside('machine', 'xdg-state', 'state.machine-id', 'open-walnut/machine-id', 'file', 'This machine\'s stable id (always under ~/.local/state): sent in the daemon\'s hello, and the holder id of a switchable leader\'s write permission'),
+  outside('machine', 'xdg-state', 'state.machine-id', 'open-walnut/machine-id', 'file', 'This machine\'s stable id (always under ~/.local/state): sent in the Walnut server\'s hello, and the holder id of a switchable leader\'s write permission'),
   outside('machine', 'xdg-state', 'state.host-credentials', 'open-walnut/host-credentials', 'dir', 'This host\'s door credential for each Walnut it serves (always under ~/.local/state, next to the machine id): the token it dials its leader\'s door with and the key that proves the leader', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.net-members', 'open-walnut/net-members.json', 'file', 'The companion\'s list of machines allowed on the host network'),
   outside('machine', 'xdg-state', 'state.clone-identity', 'open-walnut/clone-identity', 'dir', 'Pending clone identity marks of this machine\'s sessions'),
-  outside('machine', 'xdg-state', 'state.daemon-previous', 'open-walnut/daemon-previous', 'dir', 'The previous daemon build, kept for a rollback'),
-  outside('machine', 'xdg-state', 'state.primary-daemon', 'open-walnut/primary-daemon', 'dir', 'The tunnel daemon of this machine'),
+  outside('machine', 'xdg-state', 'state.daemon-previous', 'open-walnut/daemon-previous', 'dir', 'The previous Walnut server build, kept for a rollback'),
+  outside('machine', 'xdg-state', 'state.primary-daemon', 'open-walnut/primary-daemon', 'dir', 'The Walnut server of this machine that its tunnel reaches'),
   // ~/.local/share/open-walnut.
-  outside('machine', 'xdg-data', 'share.daemon', 'open-walnut/daemon', 'dir', 'The login service\'s daemon state and boot script'),
-  outside('machine', 'xdg-data', 'share.daemon.service-mode', 'open-walnut/daemon/service-mode.json', 'file', 'What the login service runs as the machine\'s one Walnut service (the follower of a Walnut, or its leader), and for which version (written by walnut daemon install or update and by the leader switch through setServiceRole)'),
+  outside('machine', 'xdg-data', 'share.daemon', 'open-walnut/daemon', 'dir', 'The login service\'s Walnut server state and boot script'),
+  outside('machine', 'xdg-data', 'share.daemon.service-mode', 'open-walnut/daemon/service-mode.json', 'file', 'What the login service runs as the machine\'s one Walnut server (the follower of a Walnut, or its leader), and for which version (written by `walnut daemon install` or `walnut daemon update` and by the leader switch through setServiceRole)'),
   outside('rebuildable', 'xdg-data', 'share.bin', 'open-walnut/bin', 'dir', 'Voice input helper binaries, installed again on demand'),
   outside('rebuildable', 'xdg-data', 'share.stt-llama', 'open-walnut/stt-llama', 'dir', 'Local voice model runtime, installed again on demand'),
   outside('rebuildable', 'xdg-data', 'share.stt-mlx', 'open-walnut/stt-mlx', 'dir', 'Local voice model runtime, installed again on demand'),
@@ -42,9 +42,9 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   outside('machine', 'claude-home', 'claude.credentials', '.credentials.json', 'file', 'The engine\'s subscription sign-in (Walnut only checks it exists)', { sensitive: true }),
   outside('machine', 'claude-home', 'claude.debug', 'debug', 'dir', 'The engine\'s debug logs'),
   // The local session daemon's own dir (lib/daemon-dir.ts: ~/.cache/open-walnut, or /tmp/open-walnut on an install whose daemon still runs from there).
-  outside('machine', 'daemon-dir', 'daemon-dir', '', 'dir', 'The local session daemon\'s own files: its port, pid and session registry, its programs, trigger state and logs'),
-  outside('machine', 'daemon-dir', 'daemon-dir.stamp', 'daemon.stamp', 'file', 'The pid daemon.pid names and its start time, so a leader tells the daemon from a reused pid'),
-  outside('machine', 'daemon-dir', 'daemon-dir.net', 'net', 'dir', 'Host network identity of a throwaway daemon'),
+  outside('machine', 'daemon-dir', 'daemon-dir', '', 'dir', 'The local Walnut server\'s own files: its port, pid and session registry, its programs, trigger state and logs'),
+  outside('machine', 'daemon-dir', 'daemon-dir.stamp', 'daemon.stamp', 'file', 'The pid `daemon.pid` names and its start time, so a leader tells the Walnut server from a reused pid'),
+  outside('machine', 'daemon-dir', 'daemon-dir.net', 'net', 'dir', 'Host network identity of a throwaway Walnut server'),
   outside('rebuildable', 'daemon-dir', 'daemon-dir.external-scan-verdicts', 'external-scan-verdicts.json', 'file', 'What the outside-session scan found in each engine transcript; lost, it reads their heads once'),
   // The server's scratch dir (LOG_DIR: /tmp/open-walnut), where the system's temp cleanup removing old files is wanted.
   outside('machine', 'log-dir', 'log-dir', '', 'dir', 'The server\'s scratch: logs, pasted pictures, incident bundles, terminal sockets'),
@@ -56,7 +56,7 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   // The account's home.
   outside('machine', 'user-home', 'home.machine-hold', '.config/walnut', 'dir', 'Machine holds that stop test runs here'),
   outside('machine', 'user-home', 'home.session-host-launch', 'Library/Application Support/Open Walnut', 'dir', 'How the Mac app launches the session host'),
-  outside('machine', 'user-home', 'home.systemd-unit', '.config/systemd/user', 'dir', 'The daemon\'s login service unit on Linux'),
-  outside('machine', 'user-home', 'home.launch-agents', 'Library/LaunchAgents', 'dir', 'The daemon\'s login service on macOS'),
+  outside('machine', 'user-home', 'home.systemd-unit', '.config/systemd/user', 'dir', 'The login service unit of the Walnut server on Linux'),
+  outside('machine', 'user-home', 'home.launch-agents', 'Library/LaunchAgents', 'dir', 'The login service of the Walnut server on macOS'),
   outside('machine', 'user-home', 'home.host-replica', '.open-walnut-host', 'dir', 'This machine\'s replicas of a Walnut led by another machine (walnuts/<id>/data, run, logs): the copies its leader sends and the program it runs. A machine that handed the leader over serves its console from here, never from the handed-over home'),
 ]

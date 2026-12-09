@@ -249,7 +249,7 @@ export async function acceptHubStream(host: string, info: IncomingStreamInfo, gi
   if (why) throw refused(deps, host, info.port, why)
   const port = info.port as number
   if ((await deps.walnutPorts().catch(() => [] as number[])).includes(port)) {
-    throw refused(deps, host, port, `port ${port} is Walnut's own on this machine (its server or session daemon), which a hub stream never reaches`)
+    throw refused(deps, host, port, `port ${port} is Walnut's own on this machine (a port of its Walnut server), which a hub stream never reaches`)
   }
   const active = activeByHost.get(host) ?? 0
   if (active >= MAX_STREAMS_PER_HOST) throw refused(deps, host, port, `more than ${MAX_STREAMS_PER_HOST} hub streams from ${host} at once`)

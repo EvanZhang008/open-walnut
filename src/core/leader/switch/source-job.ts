@@ -80,8 +80,8 @@ export function oldMachineStandbyReasons(witnesses: LeaderSwitchSettings['witnes
   const daemon = st.sourceDaemonShape === 'in-process'
   if (!witness && !daemon) return null
   return {
-    kept: [...(witness ? ['its witness door up'] : []), ...(daemon ? ['its sessions\' daemon kept'] : [])].join(', '),
-    lost: [...(witness ? ['its witness is not reached'] : []), ...(daemon ? ['its sessions have no daemon'] : [])].join(' and '),
+    kept: [...(witness ? ['its witness door up'] : []), ...(daemon ? ['its sessions\' Walnut server kept'] : [])].join(', '),
+    lost: [...(witness ? ['its witness is not reached'] : []), ...(daemon ? ['its sessions have no Walnut server'] : [])].join(' and '),
   }
 }
 

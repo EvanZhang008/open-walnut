@@ -40,8 +40,8 @@ export interface DaemonPolicyDescriptor {
   noteDetail?: string;
 }
 
-const DAEMON_RESTART_NOTE = 'A change applies once the host\'s daemon restarts, at the next session start there.';
-const DAEMON_RESTART_DETAIL = 'Read at daemon spawn: a change takes effect after the daemon restarts (next session start on that host after `bun run dev:prod`, or daemon idle-exit).';
+const DAEMON_RESTART_NOTE = 'A change applies once the host\'s Walnut server restarts, at the next session start there.';
+const DAEMON_RESTART_DETAIL = 'Read when the host\'s Walnut server starts: a change takes effect after it restarts (next session start on that host after `bun run dev:prod`, or when it exits idle).';
 
 export const DAEMON_POLICIES: DaemonPolicyDescriptor[] = [
   {
@@ -53,12 +53,12 @@ export const DAEMON_POLICIES: DaemonPolicyDescriptor[] = [
     isEnabled: (c) => c.session?.cron_policy === 'session-only',
     setter: (enabled) => ({ session: { cron_policy: enabled ? 'session-only' : 'unrestricted' } } as Partial<Config>),
     hotPushed: true,
-    note: 'Pushed hot to connected hooks-v1 daemons on save; an older daemon falls back to the spawn env and needs a restart.',
+    note: 'Pushed hot to connected hosts (hooks-v1) on save; an older Walnut server falls back to the spawn env and needs a restart.',
   },
   {
     id: 'foreign-cron-fire-marker',
     name: 'Foreign cron-fire provenance marker',
-    description: 'When a cron created by ANOTHER session fires into this one (directory-lock adoption), the daemon appends a scheduled_task_fire stream marker so the human can see the provenance. Observation only — never blocks the fire and sends nothing to the model.',
+    description: 'When a cron created by ANOTHER session fires into this one (directory-lock adoption), the host\'s Walnut server appends a scheduled_task_fire stream marker so the human can see the provenance. Observation only — never blocks the fire and sends nothing to the model.',
     on: ['daemon:cron-fire'],
     configPath: null,
     isEnabled: () => true,
@@ -67,7 +67,7 @@ export const DAEMON_POLICIES: DaemonPolicyDescriptor[] = [
   {
     id: 'turn-error-auto-retry',
     name: 'Auto-retry turns killed by upstream errors',
-    description: 'When a turn dies to a TRANSIENT upstream failure (API timeout, stalled stream, mid-response 5xx), the daemon resumes it with exponential backoff for up to the configured budget (default 12h). Runs ON the execution host, so it keeps retrying while this Mac is asleep or the SSH tunnel is down. Only errors positively identified as transient are retried: model refusals, auth failures, context overflow, user aborts, and anything unrecognized are treated as terminal and left for a human.',
+    description: 'When a turn dies to a TRANSIENT upstream failure (API timeout, stalled stream, mid-response 5xx), the host\'s Walnut server resumes it with exponential backoff for up to the configured budget (default 12h). Runs ON the execution host, so it keeps retrying while this Mac is asleep or the SSH tunnel is down. Only errors positively identified as transient are retried: model refusals, auth failures, context overflow, user aborts, and anything unrecognized are treated as terminal and left for a human.',
     on: ['daemon:turn-result'],
     configPath: 'session.turn_retry.enabled',
     isEnabled: (c) => c.session?.turn_retry?.enabled === true,
@@ -125,7 +125,7 @@ export const DAEMON_POLICIES: DaemonPolicyDescriptor[] = [
   {
     id: 'permission-auto-respond-by-mode',
     name: 'Permission auto-respond (bypass mode)',
-    description: 'In bypass mode with auto_approve_bypass, the daemon answers CLI permission control requests automatically instead of forwarding them to the UI.',
+    description: 'In bypass mode with auto_approve_bypass, the host\'s Walnut server answers CLI permission control requests automatically instead of forwarding them to the UI.',
     on: ['daemon:permission-request'],
     configPath: 'session.auto_approve_bypass',
     isEnabled: (c) => c.session?.auto_approve_bypass !== false,

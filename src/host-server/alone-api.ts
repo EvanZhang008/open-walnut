@@ -86,7 +86,7 @@ function daemonError(r: Record<string, unknown>, what: string): AloneError {
   if (kind === 'not_running') return new AloneError(409, 'not_running', message)
   if (kind === 'leader_answers') return new AloneError(409, 'leader_answers', message)
   if (kind === 'queue_full') return new AloneError(503, 'busy', message)
-  if (kind === 'follower_refused') return new AloneError(503, 'daemon_needs_upgrade', 'This host\'s Walnut daemon is older than this server; your Mac upgrades it when it answers.')
+  if (kind === 'follower_refused') return new AloneError(503, 'daemon_needs_upgrade', 'This host\'s Walnut server needs an update; your Mac updates it when it answers.')
   return new AloneError(502, 'daemon_error', message)
 }
 
@@ -121,7 +121,7 @@ export function createAloneApi(deps: AloneApiDeps) {
     try {
       r = await deps.request(cmd, params, timeoutMs)
     } catch (err) {
-      throw new AloneError(503, 'no_daemon', `This host's Walnut daemon did not answer (${err instanceof Error ? err.message : String(err)}).`)
+      throw new AloneError(503, 'no_daemon', `This host's Walnut server did not answer (${err instanceof Error ? err.message : String(err)}).`)
     }
     if (r.ok !== true) throw daemonError(r, what)
     return r

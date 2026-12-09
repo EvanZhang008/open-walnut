@@ -78,7 +78,7 @@ export async function callLeadHost(
     return { ok: false, answer: answer(503, 'bridge_offline', message) }
   }
   if (message.includes('not permitted over bridge')) {
-    return { ok: false, answer: answer(400, 'session_control_needs_upgrade', `The daemon on ${target.host} predates this; it upgrades on its next connect to your Mac.`) }
+    return { ok: false, answer: answer(400, 'session_control_needs_upgrade', `The Walnut server on ${target.host} predates this; it updates on its next connect to your Mac.`) }
   }
   if (message.includes('not a session of this Walnut')) return { ok: false, answer: answer(404, 'not_found', message) }
   const [status, code] = REFUSAL_STATUS[kind] ?? [400, 'bad_request']

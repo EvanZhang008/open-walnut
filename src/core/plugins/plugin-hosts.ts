@@ -212,7 +212,7 @@ async function grantTarget(pluginId: string, alias: string, port: unknown, call:
 export async function allowPluginHubPort(pluginId: string, alias: string, port: unknown, walnutPorts: () => Promise<number[]> = ownWalnutPorts): Promise<{ added: boolean }> {
   const p = await grantTarget(pluginId, alias, port, 'hosts.allowHubPort')
   if ((await walnutPorts().catch(() => [] as number[])).includes(p)) {
-    throw refusal(`hosts.allowHubPort: port ${p} is Walnut's own on this machine (its server or session daemon), which a hub stream never reaches.`, 'walnut_port')
+    throw refusal(`hosts.allowHubPort: port ${p} is Walnut's own on this machine (a port of its Walnut server), which a hub stream never reaches.`, 'walnut_port')
   }
   const { addHubPortGrant } = await import('../hosts/hub-port-grants.js')
   return addHubPortGrant(pluginId, alias, p)

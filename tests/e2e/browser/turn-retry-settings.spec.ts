@@ -68,7 +68,7 @@ test('turn-retry is configurable from the Hooks page via real UI clicks', async 
   // daemon-policy source and its config key.
   const hookRow = page.getByTestId('hook-row-turn-error-auto-retry')
   await expect(page.getByTestId('hooks-group-daemon').getByTestId('hook-row-turn-error-auto-retry')).toHaveCount(1)
-  await expect(hookRow).not.toContainText('Daemon policy')
+  await expect(hookRow).not.toContainText('Host policy')
   await page.getByTestId('hook-disclose-turn-error-auto-retry').click()
   const details = page.locator('#hook-details-turn-error-auto-retry')
   await expect(details).toBeVisible()
@@ -122,7 +122,7 @@ test('turn-retry is configurable from the Hooks page via real UI clicks', async 
   await expect(page.locator('#hook-setting-turn-error-auto-retry-budget_hours')).toHaveValue('6')
 
   // The daemon-restart banner appears, since this is enforced in the daemon.
-  await expect(page.locator('.hook-banner')).toContainText(/daemon restarts/i)
+  await expect(page.locator('.hook-banner')).toContainText(/after the Walnut server on each host restarts/i)
 
   console.log('FAILED REQUESTS:', JSON.stringify(failedUrls, null, 2))
   console.log('CONSOLE ERRORS:', JSON.stringify(errors, null, 2))

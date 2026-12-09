@@ -166,7 +166,7 @@ const bodyOf = (r: DoorAnswer): Record<string, unknown> =>
 function nothingRan(r: DoorAnswer): string | null {
   const body = bodyOf(r)
   if (r.status === 403 && body.error === 'not_callable') return 'the host does not serve it through its door'
-  if (r.status === 503 && body.error === 'no_daemon_link') return 'the host\'s service has no link to its daemon now'
+  if (r.status === 503 && body.error === 'no_daemon_link') return 'the host\'s Walnut server has no link to its process manager now'
   return null
 }
 
@@ -187,7 +187,7 @@ function holderRefusal(host: string, r: DoorAnswer): DoorDaemonRefusal | null {
  */
 async function viaLink(host: string, cmd: string, params: Record<string, unknown>, until: number, why: string): Promise<DaemonCommandResult> {
   const left = () => until - Date.now()
-  const short = () => new Error(`too little of the call's time is left for the daemon link (${Math.max(0, left())} ms) after the door carried nothing (${why})`)
+  const short = () => new Error(`too little of the call's time is left for the Walnut server link (${Math.max(0, left())} ms) after the door carried nothing (${why})`)
   if (left() < VIA_LINK_MIN_LEFT_MS) throw markLinkFailure(new HostRequestNotSent(host, short()), 'no-link')
   log.session.info('door daemon calls: nothing ran through the door; the command goes on the daemon link', { host, command: cmd, why, leftMs: left() })
   let conn: DaemonConnection | undefined

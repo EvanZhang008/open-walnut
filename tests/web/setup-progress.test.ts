@@ -36,8 +36,8 @@ describe('setup progress', () => {
   );
 
   it('step progress names the stage and reports the actual completed step count, not a download percentage', () => {
-    const { document, bar } = render({ label: 'Upload daemon', percent: 3 / 7 * 100, valueText: '3 of 7 steps complete' });
-    expect(bar.getAttribute('aria-label')).toBe('Upload daemon');
+    const { document, bar } = render({ label: 'Upload Walnut', percent: 3 / 7 * 100, valueText: '3 of 7 steps complete' });
+    expect(bar.getAttribute('aria-label')).toBe('Upload Walnut');
     expect(Number(bar.getAttribute('aria-valuenow'))).toBeCloseTo(42.857);
     expect(bar.getAttribute('aria-valuetext')).toBe('3 of 7 steps complete');
     expect(document.querySelector('.setup-progress-value')?.textContent).toBe('3 of 7 steps complete');

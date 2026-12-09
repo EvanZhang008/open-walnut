@@ -200,9 +200,9 @@ async function systemHealthSection(injected: unknown): Promise<string> {
         ? new Date(getDaemonDisconnectedSince(s.host)!).toISOString()
         : null,
     }));
-    parts.push(`daemon pool: ${JSON.stringify(pool, null, 2)}`);
+    parts.push(`host connection pool: ${JSON.stringify(pool, null, 2)}`);
   } catch (err) {
-    parts.push(`daemon pool: (unavailable: ${err instanceof Error ? err.message : String(err)})`);
+    parts.push(`host connection pool: (unavailable: ${err instanceof Error ? err.message : String(err)})`);
   }
   return parts.join('\n');
 }

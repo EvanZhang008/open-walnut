@@ -110,7 +110,7 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     if (why !== undefined) error = why
     if (next === state) return
     state = next
-    opts.log(next === 'following' ? 'info' : 'warn', 'host server: daemon link', { state: next, direct: true, ...(why ? { why } : {}) })
+    opts.log(next === 'following' ? 'info' : 'warn', 'host server: link to the Walnut server', { state: next, direct: true, ...(why ? { why } : {}) })
     events.emit('state', next)
   }
 
@@ -123,7 +123,7 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
   }
 
   function drop(): void {
-    streams?.closeAll('the link to the daemon closed')
+    streams?.closeAll('the link to the Walnut server closed')
     streams = null
     const old = client
     client = null
@@ -143,13 +143,13 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     }, () => {
       if (client !== c) return
       drop()
-      setState('no-daemon', 'the daemon closed the link')
+      setState('no-daemon', 'the Walnut server closed the link')
       again(RETRY_MS)
     })
     client = c
     streams = createStreamEndpoint({
       send: (frame) => {
-        if (client !== c) throw new Error('the link to the daemon is down')
+        if (client !== c) throw new Error('the link to the Walnut server is down')
         c.send(frame)
       },
       accept: opts.accept,
@@ -173,12 +173,12 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     if (stopped) return
     const seat = opts.seat()
     if (!seat) {
-      setState('no-daemon', 'the daemon runtime is not running in this process yet')
+      setState('no-daemon', 'the Walnut server runtime is not running in this process yet')
       return again(RETRY_MS)
     }
     // Another follower took the seat (a socket's hello with this Walnut's token): take it back.
     if (client && seat.seatedAs(client) === null) {
-      opts.log('warn', 'host server: daemon link lost its follower seat; seated again', { direct: true })
+      opts.log('warn', 'host server: the link to the Walnut server lost its follower seat; seated again', { direct: true })
       drop()
     }
     let said: Params | null
@@ -205,7 +205,7 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
   async function ask(cmd: string, params: Params, timeoutMs: number): Promise<Params> {
     const seat = opts.seat()
     const c = client
-    if (state !== 'following' || !seat || !c) throw notSent(new Error('not linked to the daemon'))
+    if (state !== 'following' || !seat || !c) throw notSent(new Error('not linked to the Walnut server'))
     // What a socket would deliver, checked as the socket link checks it: a copy, so the runtime keeps
     // nothing the caller may still change (both paths get the copy).
     const sent = JSON.parse(preflightFrame(cmd, params, 0)) as Params
@@ -237,7 +237,7 @@ export function createDirectFollowerLink(opts: DirectFollowerLinkOptions): Follo
     on: (event, cb) => events.on(event, cb),
     openStream: (to: LinkPeerRole, door: LinkDoor): Promise<Duplex> => {
       if (to === 'follower') return Promise.reject(new Error('a follower opens streams to the primary or the companion'))
-      if (state !== 'following' || !streams) return Promise.reject(new Error('not linked to the daemon'))
+      if (state !== 'following' || !streams) return Promise.reject(new Error('not linked to the Walnut server'))
       return streams.open(to, door ? { purpose: door } : {})
     },
     start: () => {

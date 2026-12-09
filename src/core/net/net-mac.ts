@@ -117,7 +117,7 @@ export function errorOf(body: Record<string, unknown>): { code: string; message:
 export async function localDaemon() {
   const { link } = await import('../hosts/link.js')
   const local = await link('__local__')
-  if (!needCapability(local, 'net-v1')) throw new NetError(409, 'daemon_too_old', "This machine's Walnut daemon has no host network yet; restart Walnut to update it.")
+  if (!needCapability(local, 'net-v1')) throw new NetError(409, 'daemon_too_old', "This machine's Walnut server has no host network yet; restart Walnut to update it.")
   return local
 }
 
@@ -276,7 +276,7 @@ async function pushToHost(name: string, endpoint: string, s: NetState, relayMove
   if (removing.has(endpoint)) return { host: name, endpoint, told: false, skipped: true, why: 'being removed' }
   const conn = peekDaemonConnection(name)
   if (!conn?.connected) return { host: name, endpoint, told: false, why: 'not connected' }
-  if (!conn.hasCapability('net-v1')) return { host: name, endpoint, told: false, why: 'its daemon has no host network' }
+  if (!conn.hasCapability('net-v1')) return { host: name, endpoint, told: false, why: 'its Walnut server has no host network' }
   // An older daemon drops the relay mode and would run with no relay at all: it keeps the
   // companion's relay it has until it is updated.
   const { walnutNetOfAnother } = await import('./net-shared-host.js')
@@ -417,7 +417,7 @@ function runSync(opts: { enable?: boolean; adopt?: string[] }, report: SyncRepor
       if (!await netActive()) throw new NetError(409, 'test_server', await notOnThisServer())
       const local = await localDaemon()
       // An older daemon drops the relay mode, so its walnut-net would run with no relay at all.
-      if (state.relay !== 'own' && !needCapability(local, 'net-join-v1')) throw new NetError(409, 'daemon_too_old', "This machine's Walnut daemon is too old for public relays or no relay; restart Walnut to update it.")
+      if (state.relay !== 'own' && !needCapability(local, 'net-join-v1')) throw new NetError(409, 'daemon_too_old', "This machine's Walnut server is too old for public relays or no relay; restart Walnut to update it.")
       const ident = await local.send('net.identity', {}, 20_000) as { ok?: boolean; endpointId?: string; error?: string }
       if (!ident.ok || !ident.endpointId) throw new NetError(500, 'no_identity', `This machine's network key: ${ident.error ?? 'none'}`)
       state.macId = ident.endpointId

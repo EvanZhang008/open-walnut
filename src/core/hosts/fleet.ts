@@ -176,7 +176,7 @@ export function askVitals(host: string, conn: VitalsConn, days: number, bucketMi
   const p = conn.send('host.vitals', { days, ...(bucketMinutes ? { bucketMinutes } : {}) }, sendTimeoutMs)
     .then((res) => {
       if (res.ok === false || !res.stats || !res.history) {
-        if (kept) recordFleetFailure(host, typeof res.error === 'string' && res.error ? res.error : 'its daemon sent no reading', Date.now())
+        if (kept) recordFleetFailure(host, typeof res.error === 'string' && res.error ? res.error : 'its Walnut server sent no reading', Date.now())
         return null
       }
       const value = res as unknown as HostVitals
@@ -366,7 +366,7 @@ export function connectionStatus(e: HostEntry, conn: VitalsConn | undefined): Lo
   if (e.local) {
     return conn?.connected
       ? { connected: true, phase: 'connected', phaseLabel: `Running on ${thisMachine()}` }
-      : { connected: false, phase: 'idle', phaseLabel: 'The local daemon is not connected' }
+      : { connected: false, phase: 'idle', phaseLabel: 'The Walnut server on this computer is not connected' }
   }
   const f = hostStatusFrame(e.host, e.def!)
   // A door host is connected while it is dialed in: the card says so through its door (fleet-model.ts CONNECTION_KIND_WORDS).

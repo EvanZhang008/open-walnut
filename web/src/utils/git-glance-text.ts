@@ -82,7 +82,7 @@ export function branchLabel(s: GitGlanceSummary): string {
 
 const UNAVAILABLE_TEXT: Record<NonNullable<SessionGitGlance['unavailable']>, string> = {
   host_offline: 'Its host is not connected: this is the last reading.',
-  daemon_needs_upgrade: "Its host's Walnut daemon needs an update to report git state.",
+  daemon_needs_upgrade: "Its host's Walnut server needs an update to report git state.",
   error: 'The last read failed: this is the reading before it.',
 };
 

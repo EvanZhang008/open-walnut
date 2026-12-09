@@ -470,8 +470,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     const phase: HostServerPhase = server ? 'running' : held || status?.state === 'running' || status?.state === 'starting' ? 'starting' : 'error'
     const message = server ? undefined
       : held ? 'Set up on the host; it starts once that machine\'s Walnut service stops leading this Walnut (a leader switch\'s hand-off restarts it as the follower).'
-      : status?.state === 'retrying' ? `The server on the host stopped (${status.lastError ?? 'no reason given'}); its daemon starts it again shortly.`
-        : status?.state === 'off' ? 'The host\'s daemon is not running the server.'
+      : status?.state === 'retrying' ? `The server on the host stopped (${status.lastError ?? 'no reason given'}); Walnut there starts it again shortly.`
+        : status?.state === 'off' ? 'Walnut on the host is not running the server.'
           : 'Waiting for the server on the host to answer.'
     const e = server?.expose
     const exposeSince = e && typeof e.since === 'number' && typeof status?.reportedAt === 'number' && typeof status.reportAgeMs === 'number'
@@ -526,7 +526,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     if (await deps.frozen?.()) throw new StoppingHere()
     const daemonEpoch = host.connectionEpoch
     const reply = await host.send('server.configure', { home: deps.home, spec }, 15_000)
-    if (reply.ok !== true) throw new Error(`the host's daemon refused the server: ${String(reply.error ?? '')}`)
+    if (reply.ok !== true) throw new Error(`Walnut on the host refused the server: ${String(reply.error ?? '')}`)
     asked.set(hostKey, replica ? 'replica' : 'host-server')
     configured.set(hostKey, { command: spec.command, args: [...spec.args] })
     const given = (spec.settings ?? {}) as { pluginBackends?: unknown; pluginBackendsOwn?: unknown }
@@ -875,7 +875,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         set(hostKey, { enabled: true, phase: 'checking', message: 'This host\'s Walnut did not name the features its server needs; Walnut looks again on its next connect.' })
         return
       }
-      set(hostKey, { enabled: true, phase: 'unsupported', message: 'This host\'s Walnut daemon is older than this feature; it updates on its next connect.' })
+      set(hostKey, { enabled: true, phase: 'unsupported', message: 'This host\'s Walnut server is older than this feature; it updates on its next connect.' })
       return
     }
     // A host row that is really this computer (its link reaches this computer's own daemon) runs
@@ -890,7 +890,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       if (self === true) return asThisComputer(hostKey, host, 'No Walnut server runs on this host by default: it is this computer, which runs Walnut already.')
       if (self === null) {
         const later = tryLater.later(hostKey, 'unsure')!
-        set(hostKey, { enabled: true, phase: 'checking', message: `Waiting to tell whether this host is this computer (its own daemon is not linked yet). Walnut looks again in ${inWords(later.ms)}.` })
+        set(hostKey, { enabled: true, phase: 'checking', message: `Waiting to tell whether this host is this computer (its own Walnut server is not linked yet). Walnut looks again in ${inWords(later.ms)}.` })
         return
       }
     }
@@ -1430,7 +1430,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       keepRetryCount(hostKey, n)
       const next = { ...spec, settings: { ...(spec.settings as Record<string, unknown>), exposeRetry: n } }
       const reply = await host.send('server.configure', { home: deps.home, spec: next }, 15_000)
-      if (reply.ok !== true) throw new Error(`the host's daemon refused it: ${String(reply.error ?? '')}`)
+      if (reply.ok !== true) throw new Error(`Walnut on the host refused it: ${String(reply.error ?? '')}`)
       links.get(hostKey)!.spec = next
       await refreshStatus(host)
     },

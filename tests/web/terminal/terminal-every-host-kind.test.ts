@@ -188,7 +188,7 @@ describe('every kind of host opens a terminal', () => {
   it('a host reached over its link, connected to a daemon without terminal streams, says the daemon needs an update, never "not SSH"', () => {
     const net = { hostname: 'x.walnut-net.invalid', transport: 'net' as const }
     const why = hostTerminalNow(net, { noPtyStream: true }, 'Joined box')
-    expect(why).toMatch(/The Walnut daemon on Joined box needs an update before it can open a terminal/)
+    expect(why).toMatch(/The Walnut server on Joined box needs an update before it can open a terminal/)
     expect(String(why)).not.toMatch(/ssh/i)
     // An SSH host never depends on its daemon for a terminal.
     expect(hostTerminalNow({ hostname: 'dev.example.test' }, { noPtyStream: true }, 'Dev')).toBe(true)

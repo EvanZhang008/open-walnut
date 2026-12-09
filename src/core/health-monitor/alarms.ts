@@ -156,7 +156,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // person's is theirs to do and has its own notice and letter, so it is not counted here.
     id: 'host.down',
     title: 'Remote host stays down',
-    description: 'A configured remote host that has not connected for 30 minutes, for a reason Walnut has to clear (a network, a daemon, a machine that stopped answering). Walnut dials it again; an agent looks into one that stays down.',
+    description: 'A configured remote host that has not connected for 30 minutes, for a reason Walnut has to clear (a network, its Walnut server, a machine that stopped answering). Walnut dials it again; an agent looks into one that stays down.',
     // A minute with no sample is a host whose state nobody knows yet (a dial running after a
     // restart, host-down-gauge.ts hostDownReading): such a period neither rings nor recovers.
     metric: 'host.down{host=*}', kind: 'gauge', stat: 'last', periodMin: 10, comparison: '>=', threshold: 1,

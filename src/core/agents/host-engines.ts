@@ -60,7 +60,7 @@ async function askRemote(host: string, dial: boolean): Promise<HostAnswer | null
   if (!needCapability(conn, 'acp-host-v1')) {
     for (const id of acpIds) {
       const rule = engineHostBlocker(id, host);
-      out[id] = { installed: false, version: null, reason: rule ?? `the daemon on ${host} does not run ACP engines (it is older than this Walnut, or runs without bun)` };
+      out[id] = { installed: false, version: null, reason: rule ?? `the Walnut server on ${host} does not run ACP engines (it is older than this Walnut, or runs without bun)` };
     }
     return out;
   }

@@ -150,7 +150,7 @@ describe('stop supersedes delayed delivery', () => {
     expect(transport.hasPipe).toBe(false)
     Object.assign(transport, { _hasPipe: true })
     send.mockResolvedValueOnce({ ok: true, stopped: false })
-    await expect(transport.interrupt()).rejects.toThrow('Daemon did not confirm the stop')
+    await expect(transport.interrupt()).rejects.toThrow('The host did not confirm the stop')
     expect(transport.hasPipe).toBe(true)
   })
 })

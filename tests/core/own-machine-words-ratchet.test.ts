@@ -56,7 +56,7 @@ const ROWS: Array<[string, string, string[]]> = [
   ['src/core/permissions/darwin-fda.ts', MAC_ONLY, ['numbers your iPhone syncs to this Mac, and keep']],
   ['src/core/permissions/fda-rows.ts', MAC_ONLY, ['Devices, so its numbers reach this Mac.']],
   ['src/core/routines/run-placement.ts', MAC_TOOLS, ['it needs this Mac\'s tools']],
-  ['src/core/session-channel/revoked-reach.ts', STATIC, ['frames for this Mac\'s own daemon or a feature nod', 'ols, not a hostile process on this Mac']],
+  ['src/core/session-channel/revoked-reach.ts', STATIC, ['frames for this Mac\'s own Walnut server link or a', 'ols, not a hostile process on this Mac']],
   ['src/core/sessions/external-session-import.ts', STORED, ['Imported from this Mac']],
   ['src/core/sessions/start-placement.ts', MAC_TOOLS, ['it needs this Mac\'s tools']],
   ['src/core/tailscale-install.ts', MAC_ONLY, ['Homebrew is not installed on this Mac; get Tailscale from the App S', 'scale is already installed on this Mac.']],

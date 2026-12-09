@@ -92,10 +92,10 @@ export function triggerHost(raw: unknown): string {
 export async function requireTriggerDaemon(host: string): Promise<TriggerDaemon> {
   const conn = await findTriggerDaemon(host);
   if (!conn) {
-    throw new SessionControlError(`daemon on ${host} is not connected — a trigger runs on its host, so it cannot be saved while that host is unreachable`, 503);
+    throw new SessionControlError(`the Walnut server on ${host} is not connected: a trigger runs on its host, so it cannot be saved while that host is unreachable`, 503);
   }
   if (!needCapability(conn, TRIGGERS_CAPABILITY)) {
-    throw new SessionControlError(`upgrade the daemon on ${host} (it auto-deploys on the next send)`, 400);
+    throw new SessionControlError(`the Walnut server on ${host} needs an update (it updates by itself on the next send)`, 400);
   }
   return conn;
 }

@@ -303,7 +303,7 @@ test('shared recovery toggle keeps both home surfaces and a dense transcript usa
       await expect(bar).not.toContainText('readiness is not confirmed')
       await expect(bar.locator('.session-cron-recovery')).toContainText('Auto-recover after host restart')
       await expect(bar.locator('.session-cron-recovery-state')).toHaveText('Checking')
-      await expect(bar.locator('.session-cron-recovery-state')).toHaveAttribute('title', /scheduler unconfirmed; host starts the daemon at login/)
+      await expect(bar.locator('.session-cron-recovery-state')).toHaveAttribute('title', /scheduler unconfirmed; host starts Walnut at login/)
       await expect(bar.getByRole('switch')).toBeChecked()
     }
     await column.locator('.chat-input-textarea').fill(DRAFT)
@@ -778,7 +778,7 @@ test('the cron card shows each job as the CLI reported it and follows every chan
   await expect(card.locator('.session-cron-detail-heading strong')).toHaveText('Cron job')
   await expect(card).toContainText('predates job details')
   await expect(card.locator('.session-cron-job')).toHaveCount(0)
-  await withHeaderCron(column, (pill) => expect(pill).toHaveAttribute('title', /host's daemon/))
+  await withHeaderCron(column, (pill) => expect(pill).toHaveAttribute('title', /host's Walnut server/))
   observation = cron({ revision: 6 })
   await pushCron(page, observation)
   await expect(card.locator('.session-cron-job')).toHaveCount(1)

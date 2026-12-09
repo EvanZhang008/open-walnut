@@ -40,7 +40,7 @@ async function save(sid: string, patch: Partial<SessionRecord>): Promise<void> {
 export async function homeStopRuntimeRefusal(live: number): Promise<string | null> {
   const [{ getConnectedDaemonConnection }, { needCapability }] = await Promise.all([import('../../../providers/daemon-connection.js'), import('../../../providers/daemon-capability-need.js')])
   const conn = getConnectedDaemonConnection('__local__')
-  if (!conn?.connected) return live ? `this machine's session runtime (its own daemon) is not connected, so the ${live} session(s) running in the data home could not be stopped for the switch` : null
+  if (!conn?.connected) return live ? `this machine's session runtime (its own Walnut server) is not connected, so the ${live} session(s) running in the data home could not be stopped for the switch` : null
   if (!conn.capabilitiesKnown) return 'this machine\'s session runtime has not said what it can do yet'
   if (!needCapability(conn, HOME_STOP_CAPABILITY)) return `this machine's session runtime lacks ${HOME_STOP_CAPABILITY} (update Walnut here): it cannot stop the sessions in the data home for a switch, nor refuse new ones there`
   return null

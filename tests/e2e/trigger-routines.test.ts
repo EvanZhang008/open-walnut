@@ -353,7 +353,7 @@ describe('save-time validation of a check', () => {
     withDaemon(fakeDaemon([]))
     const old = await post('/api/routines', body)
     expect(old.status).toBe(400)
-    expect(JSON.stringify(old.json)).toContain('upgrade the daemon on devbox')
+    expect(JSON.stringify(old.json)).toContain('the Walnut server on devbox needs an update')
 
     withDaemon(null)
     const cold = await post('/api/routines', body)
@@ -385,7 +385,7 @@ describe('POST /api/v1/routines/check-test', () => {
     withDaemon(null)
     const r = await post('/api/v1/routines/check-test', { check: { run: 'bash check.sh', host: 'devbox' } })
     expect(r.status).toBe(503)
-    expect(JSON.stringify(r.json)).toContain('daemon on devbox is not connected')
+    expect(JSON.stringify(r.json)).toContain('the Walnut server on devbox is not connected')
     withDaemon(fakeDaemon())
   })
 
@@ -497,7 +497,7 @@ describe('the check\'s time limit, through the real routes', () => {
     withDaemon(dropping(5))
     const twice = await post('/api/v1/routines/check-test', { check: { run: 'bash flaky-link.sh' } })
     expect(twice.status).toBe(503)
-    expect(JSON.stringify(twice.json)).toContain('transport failure: the connection to the daemon on __local__ dropped while the test ran')
+    expect(JSON.stringify(twice.json)).toContain('transport failure: the connection to the Walnut server on __local__ dropped while the test ran')
     expect(JSON.stringify(twice.json)).toContain('This is the link, not your script')
     expect(calls).toBe(2)
 

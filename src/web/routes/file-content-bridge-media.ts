@@ -39,7 +39,7 @@ async function readPart(
     ])
     if (reply === null) return { status: 'closed' }
     if (reply.ok !== true) {
-      const failure = classifyBridgeReadFailure(String(reply.error ?? 'unknown daemon error'))
+      const failure = classifyBridgeReadFailure(String(reply.error ?? 'unknown error from the host'))
       // An old whole-read handler ignores range:true and can refuse its 2 MB cap.
       return { status: 'failed', failure: failure.kind === 'too_large' ? { kind: 'needs_upgrade' } : failure }
     }

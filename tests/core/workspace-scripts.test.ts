@@ -160,7 +160,7 @@ function fake(): Fake {
     rpc: async (_host, cmd, params) => {
       f.calls.push({ cmd, params })
       if ((cmd === 'workspace.scriptsFile' || cmd === 'workspace.runScript') && f.oldDaemon) {
-        throw new WorkspaceError('The Walnut daemon on this Mac needs an update before it can run project scripts.', 409, 'daemon-upgrade')
+        throw new WorkspaceError('The Walnut server on this Mac needs an update before it can run project scripts.', 409, 'daemon-upgrade')
       }
       if (cmd === 'workspace.create') {
         f.jobs.set(String(params.jobId), { state: 'running', progress: 'Creating branch' })

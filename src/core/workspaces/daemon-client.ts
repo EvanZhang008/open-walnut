@@ -78,7 +78,7 @@ export function __setWorkspaceConnectionForTesting(fn: ((host: string) => Promis
 async function connect(host: string): Promise<WorkspaceConn> {
   const conn = await connectionFor(host)
   if (!needCapability(conn, WORKSPACE_CAPABILITY)) {
-    throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can make workspaces.`, 409, 'daemon-upgrade')
+    throw new WorkspaceError(`The Walnut server on ${hostLabel(host)} needs an update before it can make workspaces.`, 409, 'daemon-upgrade')
   }
   return conn
 }
@@ -105,15 +105,15 @@ async function push(conn: WorkspaceConn, host: string): Promise<string> {
 export async function workspaceRpc(host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   const conn = await connect(host)
   if (SCRIPT_COMMANDS.has(cmd) && !needCapability(conn, WORKSPACE_SCRIPTS_CAPABILITY)) {
-    throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can run project scripts.`, 409, 'daemon-upgrade')
+    throw new WorkspaceError(`The Walnut server on ${hostLabel(host)} needs an update before it can run project scripts.`, 409, 'daemon-upgrade')
   }
   // An older daemon ignores `recheck` and would answer by ancestry alone: never send it there.
   if (params.recheck === true && !needCapability(conn, WORKSPACE_RECHECK_CAPABILITY)) {
-    throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can check again whether a kept workspace was merged.`, 409, 'daemon-upgrade')
+    throw new WorkspaceError(`The Walnut server on ${hostLabel(host)} needs an update before it can check again whether a kept workspace was merged.`, 409, 'daemon-upgrade')
   }
   // An older daemon has no such command: say so before sending it.
   if (cmd === 'workspace.pruneBuilds' && !needCapability(conn, WORKSPACE_PRUNE_BUILDS_CAPABILITY)) {
-    throw new WorkspaceError(`The Walnut daemon on ${hostLabel(host)} needs an update before it can clear a kept workspace's build output.`, 409, 'daemon-upgrade')
+    throw new WorkspaceError(`The Walnut server on ${hostLabel(host)} needs an update before it can clear a kept workspace's build output.`, 409, 'daemon-upgrade')
   }
   const provider = typeof params.provider === 'string' ? params.provider : undefined
   // detect needs the allowlist whenever plugins exist; other commands only for a plugin provider.

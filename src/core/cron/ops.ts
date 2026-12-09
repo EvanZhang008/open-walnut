@@ -365,7 +365,7 @@ async function relayCheckRun(job: CronJob) {
     // reply is dropped as unmatched (a silent 30s timeout with no log line).
     const reply = await resolved.conn.send('triggers.run', { triggerId: job.id, home: WALNUT_HOME }, 60_000);
     if (reply.ok !== true) {
-      return { status: 'error' as const, error: typeof reply.error === 'string' ? reply.error : `daemon on ${host} refused triggers.run` };
+      return { status: 'error' as const, error: typeof reply.error === 'string' ? reply.error : `the Walnut server on ${host} refused triggers.run` };
     }
     return { status: 'ok' as const, host, ran: true as const, ...(typeof reply.outcome === 'string' ? { outcome: reply.outcome } : {}) };
   } catch (err) {

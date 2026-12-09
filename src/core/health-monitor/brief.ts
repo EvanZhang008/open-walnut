@@ -57,7 +57,7 @@ function healthErrorsRules(): string[] {
   return [
     '## What you may do alone, and what goes to the person',
     'First check the Walnut project for an open task already on the same error (`task_list`); if one is, hand it this note with `task_send` and finish.',
-    'Fix it yourself when the step is safe and can be undone: reconnect a host (its Connect now), restart a service or a daemon, clear a cache Walnut rebuilds, retry what failed, or a code fix landed the usual way. Write what you did in your task note; the error recovers in Walnut Health by itself.',
+    'Fix it yourself when the step is safe and can be undone: reconnect a host (its Connect now), restart a service or a host\'s Walnut server, clear a cache Walnut rebuilds, retry what failed, or a code fix landed the usual way. Write what you did in your task note; the error recovers in Walnut Health by itself.',
     'Do NOT do a step that touches the person\'s data, credentials, permissions, money or someone else\'s machine, deletes anything that cannot be rebuilt, or sends anything outward. Then, and when you cannot find a fix, set this task to NEED_ACTION with one sentence first: "Possible problem: <what>, because <why>. My pick: <the step>." That is the only way this reaches the person.',
     'An error that is expected and harmless: lower what is logged instead (a warn, not an error), and say why.',
   ]

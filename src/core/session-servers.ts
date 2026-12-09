@@ -109,9 +109,9 @@ async function connectedDaemon(host: string): Promise<PortsConnection | null> {
 /** Why the list cannot be read now, in the words every surface shows. */
 export function serversUnavailableWhy(state: 'unsupported' | 'offline', host: string, name: string): string {
   const where = host === LOCAL ? 'this machine' : name
-  if (state === 'unsupported') return `The Walnut daemon on ${where} needs an update before it can list the servers this session started`
+  if (state === 'unsupported') return `The Walnut server on ${where} needs an update before it can list the servers this session started`
   return host === LOCAL
-    ? 'The session daemon on this machine is not connected right now, so the servers this session started cannot be listed; they show again once it is back'
+    ? 'Walnut cannot reach the sessions on this machine right now, so the servers this session started cannot be listed; they show again once it can'
     : `${name} is not connected right now, so the servers this session started cannot be listed; they show again once it is back`
 }
 
@@ -352,7 +352,7 @@ async function stopOn(
 ): Promise<{ stopped: true; scope: 'group' | 'process'; signal: string; confirmed: boolean }> {
   const conn = await (deps.connection ?? connectedDaemon)(host).catch(() => null)
   if (!conn) throw new SessionServerStopError('the session\'s host is not connected', 503, 'offline')
-  if (!needCapability(conn, 'ports-v1')) throw new SessionServerStopError('the session\'s host runs an older daemon', 503, 'unsupported')
+  if (!needCapability(conn, 'ports-v1')) throw new SessionServerStopError('the session\'s host runs an older Walnut server', 503, 'unsupported')
   let res
   try {
     res = await conn.send('ports.stop', {

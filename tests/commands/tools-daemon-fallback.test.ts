@@ -334,7 +334,7 @@ describe('walnut tools reaches a plugin op through the host daemon', () => {
     await runTools(['call', 'task_get', '{"id":"mtask-1"}'], {})
     // The server is down in this file, so the ONE daemon call is the outage fallback.
     expect(received).toHaveLength(1)
-    expect(err).not.toContain("asking this host's daemon")
+    expect(err).not.toContain("through this host's socket")
   })
 
   it('call: outside a session an unknown op is the usual error and no daemon is asked', async () => {

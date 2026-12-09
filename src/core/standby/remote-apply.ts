@@ -99,7 +99,7 @@ export async function runApplyJob<T>(link: ApplyJobLink, job: ApplyJob): Promise
 function startFailed(err: unknown, canRun: boolean): Error {
   const why = err instanceof Error ? err.message : String(err)
   const kind = linkFailureKind(err)
-  const e = Object.assign(new Error(`the standby host could not start the apply: ${why}${canRun || kind ? '' : ` (its Walnut daemon does not say it runs background commands, ${EXEC_CAPABILITY}: update Walnut on that host)`}`), { code: refusedCode(err) || undefined })
+  const e = Object.assign(new Error(`the standby host could not start the apply: ${why}${canRun || kind ? '' : ` (its Walnut server does not say it runs background commands, ${EXEC_CAPABILITY}: update Walnut on that host)`}`), { code: refusedCode(err) || undefined })
   // A lost link stays a lost link for the caller's own checks.
   return kind ? markLinkFailure(e, kind) : e
 }

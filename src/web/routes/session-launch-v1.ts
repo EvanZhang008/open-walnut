@@ -299,7 +299,7 @@ async function relayLaunchAction(
   // automatically on the next primary-box reconnect, so tell the app that.
   if (reason.startsWith('unknown command') || reason.includes('not permitted over bridge')) {
     sendError(res, 400, 'session_launch_needs_upgrade',
-      'The primary box\'s daemon predates mobile session launch — it upgrades automatically on the next reconnect')
+      'The primary box\'s Walnut server predates mobile session launch; it updates by itself on the next reconnect')
     return
   }
   // "no primary server connected" = daemon alive but its walnut server is

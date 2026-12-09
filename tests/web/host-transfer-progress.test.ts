@@ -10,8 +10,8 @@ import type { HostConnectStep } from '@/api/hosts'
 const MB = 1_048_576
 const steps = (progress?: HostConnectStep['progress'], status: HostConnectStep['status'] = 'active'): HostConnectStep[] => [
   { phase: 'ssh', label: 'SSH', status: 'done' },
-  { phase: 'upload', label: 'Upload daemon', status, ...(progress ? { progress } : {}) },
-  { phase: 'start', label: 'Start daemon', status: 'todo' },
+  { phase: 'upload', label: 'Upload Walnut', status, ...(progress ? { progress } : {}) },
+  { phase: 'start', label: 'Start Walnut', status: 'todo' },
 ]
 
 describe('the daemon file transfer progress', () => {

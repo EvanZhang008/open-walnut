@@ -66,7 +66,7 @@ function TransferLine({ status }: { status: Parameters<typeof transferProgress>[
   if (!transfer) return null;
   return (
     <div className="fr-transfer" data-testid="host-transfer">
-      <SetupProgress inline label="Session daemon" percent={transfer.fraction == null ? undefined : Math.round(transfer.fraction * 100)} valueText={transferWords(transfer)} />
+      <SetupProgress inline label="Walnut server" percent={transfer.fraction == null ? undefined : Math.round(transfer.fraction * 100)} valueText={transferWords(transfer)} />
     </div>
   );
 }

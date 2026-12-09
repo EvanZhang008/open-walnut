@@ -9,5 +9,5 @@ export const PTY_STREAM_CAPABILITY = 'pty-stream-v1'
 
 /** Why a host's daemon opens no terminal. Never "not SSH": the connection is not the reason. */
 export function ptyStreamMissingSentence(host: string): string {
-  return `The Walnut daemon on ${host} needs an update before it can open a terminal (it has no terminal streams: an older build, or one running on Node)`
+  return `The Walnut server on ${host} needs an update before it can open a terminal (it has no terminal streams: an older build, or one running on Node)`
 }

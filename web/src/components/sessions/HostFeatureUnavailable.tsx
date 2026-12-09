@@ -25,10 +25,10 @@ import { log } from '@/utils/log';
  */
 export function daemonUpdatePath(route: HostRoute, name: string): string | null {
   if (route === 'host-network') return null;
-  if (route === 'door') return `${doorOnlySentence(name, `Walnut on ${name} updates its daemon there itself`)}.`;
-  if (route === 'cloud') return 'Deploying the cloud companion updates the daemon there.';
-  if (route === 'local') return 'Walnut updates this machine\'s daemon itself when it starts: restart Walnut to update it.';
-  return `Walnut updates the daemon on ${name} itself the next time it connects there.`;
+  if (route === 'door') return `${doorOnlySentence(name, `Walnut on ${name} updates itself there`)}.`;
+  if (route === 'cloud') return 'Deploying the cloud companion updates Walnut there.';
+  if (route === 'local') return 'Walnut updates itself on this machine when it starts: restart Walnut to update it.';
+  return `Walnut updates its server on ${name} itself the next time it connects there.`;
 }
 
 /** The fix line under a "the daemon needs an update" sentence: the button where one exists, else how it updates. */
@@ -43,11 +43,11 @@ export function DaemonUpdateFix({ host }: { host: string | null | undefined }) {
   const update = () => {
     setAsk({ state: 'asking' });
     requestHostDaemonUpdate(host).then((r) => {
-      setAsk({ state: 'done', text: r.message || `Updating the daemon on ${name}; this comes back by itself once the new one is up.` });
+      setAsk({ state: 'done', text: r.message || `Updating the Walnut server on ${name}; this comes back by itself once the new one is up.` });
     }).catch((err: unknown) => {
       const body = err instanceof ApiError ? (err.body as { error?: string } | undefined) : undefined;
       const text = body?.error ?? (err instanceof Error ? err.message : String(err));
-      log.warn('host-feature', 'daemon update ask failed', { host, error: text });
+      log.warn('host-feature', 'host update ask failed', { host, error: text });
       setAsk({ state: 'failed', text });
     });
   };
@@ -56,7 +56,7 @@ export function DaemonUpdateFix({ host }: { host: string | null | undefined }) {
       {fixLine}
       <button aria-busy={ask.state === 'asking' ? true : undefined} type="button" className="btn btn-sm" data-testid="host-feature-update-daemon"
         disabled={ask.state === 'asking' || ask.state === 'done'} onClick={update}>
-        {ask.state === 'asking' ? 'Asking…' : ask.state === 'done' ? 'Update started' : 'Update the daemon'}
+        {ask.state === 'asking' ? 'Asking…' : ask.state === 'done' ? 'Update started' : 'Update Walnut there'}
       </button>
       {ask.text && <p className="session-code-error-hint" role="status" data-testid="host-feature-update-answer">{ask.text}</p>}
     </>

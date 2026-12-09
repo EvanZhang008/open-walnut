@@ -198,7 +198,7 @@ export function connectReadinessProblems(state: Pick<DaemonConnectState, 'daemon
     const df = `df -h ${dir.fallback ? '~/.cache' : '/tmp'}`
     out.push({
       kind: 'disk_low',
-      message: `${hostLabel} has only ${dir.freeMb} MB free where the session daemon keeps its files (\`${shown}\`); sessions need at least ${MIN_DAEMON_FREE_MB} MB. Free some space there (\`${df}\` shows where it went).`,
+      message: `${hostLabel} has only ${dir.freeMb} MB free where the Walnut server keeps its files (\`${shown}\`); sessions need at least ${MIN_DAEMON_FREE_MB} MB. Free some space there (\`${df}\` shows where it went).`,
       commands: [df],
     })
   }
@@ -342,11 +342,11 @@ export function buildHostStatus(
 
 /** What a host's own daemon update makes the status say (daemon-net-update-record.ts). */
 export function daemonUpdateSentence(label: string, update: { state: 'updating' | 'lost' | 'failed' | 'down'; at: number; message?: string }): string {
-  if (update.state === 'updating') return `Updating the daemon on ${label} (since ${clockTime(update.at)}); it reconnects once the new one is up`
+  if (update.state === 'updating') return `Updating the Walnut server on ${label} (since ${clockTime(update.at)}); it reconnects once the new one is up`
   // Away is all Walnut knows: a Mac that sleeps through its update is not broken (2026-11-04 review).
-  if (update.state === 'lost') return `The daemon update on ${label} at ${clockTime(update.at)} has not come back yet; ${label} may be asleep, and it reconnects when it wakes`
-  if (update.state === 'down') return `The daemon update on ${label} at ${clockTime(update.at)} left no daemon running there (${update.message ?? 'no reason was given'}); ${label} needs a restart or a new login to start Walnut again`
-  return `The daemon update on ${label} at ${clockTime(update.at)} did not go through, so the daemon it had keeps serving: ${update.message ?? 'no reason was given'}`
+  if (update.state === 'lost') return `The Walnut update on ${label} at ${clockTime(update.at)} has not come back yet; ${label} may be asleep, and it reconnects when it wakes`
+  if (update.state === 'down') return `The Walnut update on ${label} at ${clockTime(update.at)} left no Walnut server running there (${update.message ?? 'no reason was given'}); ${label} needs a restart or a new login to start Walnut again`
+  return `The Walnut update on ${label} at ${clockTime(update.at)} did not go through, so the Walnut server it had keeps serving: ${update.message ?? 'no reason was given'}`
 }
 
 /**

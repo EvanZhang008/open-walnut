@@ -180,13 +180,13 @@ describe('stopDemoProcesses without a daemon port file', () => {
 
   it('refuses when a session record still names a process', async () => {
     m.listSessions.mockResolvedValue([{ claudeSessionId: 's1', host: null, pid: 1234 }])
-    await keepsData(stopDemoProcesses(paths), /daemon is unavailable/)
+    await keepsData(stopDemoProcesses(paths), /Walnut server is unavailable/)
     expect(m.ensureRunning).not.toHaveBeenCalled()
   })
 
   it('refuses when a session record still names an ACP runtime', async () => {
     m.listSessions.mockResolvedValue([{ claudeSessionId: 's1', host: '__local__', acpRuntimeId: 'rt-1' }])
-    await keepsData(stopDemoProcesses(paths), /daemon is unavailable/)
+    await keepsData(stopDemoProcesses(paths), /Walnut server is unavailable/)
     expect(m.ensureRunning).not.toHaveBeenCalled()
   })
 

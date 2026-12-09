@@ -291,7 +291,7 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
     const run = str(check.run)
     if (!run) return refusalAnswer('bad_request', 'check.run is required')
     if (str(check.host) && str(check.host) !== host) return needsMac(`A check on host "${str(check.host)}"`)
-    if (!hasCap()) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot run a check for this server yet; it updates on your Mac\'s next connect.')
+    if (!hasCap()) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot run a check for this server yet; it updates on your Mac\'s next connect.')
     const me = actor.kind === 'session' ? await deps.session(actor.sid) : null
     const cwd = str(check.cwd) || str(me?.cwd)
     const limit = check.timeoutSeconds
@@ -305,7 +305,7 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
     } catch (err) {
       return refusalAnswer('internal', `The check could not be run on this host: ${err instanceof Error ? err.message : String(err)}`)
     }
-    if (r.ok === false) return refusalAnswer(typeof r.errorKind === 'string' ? r.errorKind : 'internal', String(r.error ?? 'the daemon refused the check'), r.detail, typeof r.retryAfterMs === 'number' ? r.retryAfterMs : undefined)
+    if (r.ok === false) return refusalAnswer(typeof r.errorKind === 'string' ? r.errorKind : 'internal', String(r.error ?? 'this host refused the check'), r.detail, typeof r.retryAfterMs === 'number' ? r.retryAfterMs : undefined)
     const { ok: _ok, id: _id, ...body } = r
     return { answered: false, status: 200, body }
   }

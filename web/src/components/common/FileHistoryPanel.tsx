@@ -193,7 +193,7 @@ export function FileHistoryPanel({
 
   const fileName = path.split('/').pop() || path;
   const gitUnavailableNote = data && !data.git.available && data.git.reason === 'daemon_needs_upgrade'
-    ? 'Git history needs a daemon upgrade on this host'
+    ? 'Git history needs a Walnut update on this host'
     : null;
   const empty = !loading && !error && rows.length === 0;
 

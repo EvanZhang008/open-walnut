@@ -43,15 +43,15 @@ const host = (why: string, by?: string): AwayOpDecision => ({ answer: 'host', wh
 const leader = (why: string, by?: string): AwayOpDecision => ({ answer: 'leader', why, ...(by ? { by } : {}) })
 const held = (why: string, by: string): AwayOpDecision => ({ answer: 'held', why, by })
 /** The why of a session's write of its own work a route has no away row for (offline-host-core.ts HELD_WHEN, held-own-task). */
-const OWN_HELD = 'its route has no away row for any task (needs_leader): held whole by the daemon and run by the leader once it is back, as the session that made it; its reads still need the leader'
+const OWN_HELD = 'its route has no away row for any task (needs_leader): held whole on this host and run by the leader once it is back, as the session that made it; its reads still need the leader'
 /** What a `host` row adds when its kept-local refusal is held (HELD_WHEN `kept_local`). */
-const KEPT_LOCAL_HELD = '; one by a task kept local on the Mac is refused here and held whole by the daemon, run by the leader once it is back'
+const KEPT_LOCAL_HELD = '; one by a task kept local on the Mac is refused here and held whole on this host, run by the leader once it is back'
 /**
  * What a close op's row adds: a session's close of its OWN task is held whole by the daemon before
  * anything here or on the companion could take it (offline-host-core.ts holdOwnClose, Mac drains
  * `held-close`), and the leader runs it as that session with every check of the online close.
  */
-const OWN_CLOSE_HELD = '; a session\'s close of its own task is held whole by the daemon and run by the leader once it is back, as that session, with every check of the online close (offline-host-core.ts holdOwnClose; which calls close a task: ops/close-call.ts)'
+const OWN_CLOSE_HELD = '; a session\'s close of its own task is held whole on this host and run by the leader once it is back, as that session, with every check of the online close (offline-host-core.ts holdOwnClose; which calls close a task: ops/close-call.ts)'
 /** What a held whole-text replace adds (offline-merge/held-replace.ts). */
 const NEWER_WINS = '; a whole-text replace whose target changed on the leader after the call is not applied: the newer change wins and the session is told'
 /** A write route with no away row: route-table.ts answers needs_leader. */
@@ -127,7 +127,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   memory_read: read(),
   memory_write: macWrite('The user\'s memory'),
   agent_memory_read: read(),
-  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole by the daemon, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS),
+  agent_memory_write: host('an append to MEMORY.md is journaled as agent-memory, a named file is held for the leader; a replace needs the leader. For a task kept local on the Mac an append and a named file are held whole on this host, run by the leader once it is back; a replace is not (run hours later it would replace a file the session could not read meanwhile): refused here', CALLS),
   agent_skill_read: read(),
   agent_skill_write: held(`A skill file: ${OWN_HELD}${NEWER_WINS}; a call that writes nothing (its name alone) is not held`, HELD),
   brief_read: read(),
@@ -211,7 +211,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
 
   // ── triggers ──
   trigger_list: host('the routines copy with this host\'s own triggers over it (follower.triggers)', TRIGGERS),
-  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays; one by a task kept local on the Mac is refused here and held whole by the daemon, armed by the leader once it is back', TRIGGERS),
+  trigger_create: host('validated by the leader\'s rules, armed here at once and journaled as the op record the leader replays; one by a task kept local on the Mac is refused here and held whole on this host, armed by the leader once it is back', TRIGGERS),
   trigger_test: host('the check run once on this host (follower.trigger.test)', TRIGGERS),
   trigger_pause: host('a trigger this host runs: paused here and journaled', TRIGGERS),
   trigger_resume: host('a trigger paused here: resumed and journaled', TRIGGERS),
@@ -230,7 +230,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   day_review: host(LOCAL_ONLY),
   health_monitor: leader('the health monitor runs on the leader only: its route answers not_running on every follower', 'src/web/routes/health-monitor-v1.ts'),
   health_alarm_set: macWrite('A health alarm'),
-  usage_watch: held('real use is counted by the leader\'s server only (its route has no away row): a write (set, exempt, drop, ship) is held whole by the daemon and run by the leader once it is back; a read (get, list, report, errors, help, probe) needs the leader', HELD),
+  usage_watch: held('real use is counted by the leader\'s server only (its route has no away row): a write (set, exempt, drop, ship) is held whole on this host and run by the leader once it is back; a read (get, list, report, errors, help, probe) needs the leader', HELD),
   health_monitor_settings: macWrite('Health monitor settings'),
   places_status: host(LOCAL_ONLY),
   places_visits: host(LOCAL_ONLY),
@@ -274,7 +274,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   host_http: macWrite('An HTTP call through a host'),
   host_copy: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
   host_copy_result: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
-  host_daemon_update: leader('a daemon update goes through the leader: host_exec_needs_mac'),
+  host_daemon_update: leader('a Walnut update of a host goes through the leader: host_exec_needs_mac'),
   host_bridge_token_rotate: leader('a machine token is minted by the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
 
   // ── secrets, approvals, vault, browser ──

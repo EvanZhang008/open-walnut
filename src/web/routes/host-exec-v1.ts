@@ -186,7 +186,7 @@ hostExecV1Router.post('/hosts/:host/daemon-update', (req: Request, res: Response
   if (leaderOnly(res)) return
   const sid = callerSid(req)
   if (!sid && !isPersonAtThisMachine(req)) {
-    res.status(403).json({ error: 'A task\'s session or the user at this computer asks for a daemon update', code: 'human_only' })
+    res.status(403).json({ error: 'A task\'s session or the user at this computer asks for a Walnut update', code: 'human_only' })
     return
   }
   const overBusy = (req.body as { over_busy?: unknown } | undefined)?.over_busy

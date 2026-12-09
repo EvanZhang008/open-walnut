@@ -568,7 +568,7 @@ describe('the host-local rewind probe (capability rewind-probe-v1)', () => {
     await expect(rewindSessionToMessage(sid, { messageUuid: U2, mode: 'in-place' }))
       .rejects.toMatchObject({
         statusCode: 503,
-        message: expect.stringContaining('needs the current daemon'),
+        message: expect.stringContaining('needs the current Walnut server'),
       });
     expect(patches).toEqual([]);
     expect(sessionRunner.reinitialize).not.toHaveBeenCalled();   // nothing was stopped

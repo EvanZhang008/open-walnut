@@ -8,7 +8,7 @@ import { defineCapability } from './manifest.js'
  */
 export const cloudExec = defineCapability({
   name: 'cloud-exec',
-  summary: "The server runs its own machine's daemon, so sessions can run on the box (the user's cloud.exec.enabled decides whether a phone may start them).",
+  summary: "The Walnut server keeps sessions on its own machine, so they can run on the box (the user's cloud.exec.enabled decides whether a phone may start them).",
   companionDefault: true,
   jobs: ['cloud-exec', 'local-daemon', 'stream-file-cleanup', 'send-path-canary'],
   doors: [],

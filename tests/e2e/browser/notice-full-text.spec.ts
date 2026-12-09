@@ -22,7 +22,7 @@ const META = '[session] {"host":"devbox","expected":"2.3.0","remoteVersion":"2.2
 const DETAIL = `${LINE}\n${META}`
 const BODY = 'The host keeps its older daemon until it is installed again.'
 // What the server now makes of that line (humanize.ts managed-daemon-update-deferred).
-const HUMAN_TITLE = 'The daemon update on devbox is pending'
+const HUMAN_TITLE = 'The Walnut update on devbox is pending'
 const HUMAN_BODY = 'No terminal command is needed. The running daemon keeps serving while Walnut checks the update.'
 
 async function routeSocket(page: Page): Promise<() => WebSocketRoute | null> {

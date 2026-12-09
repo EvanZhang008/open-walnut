@@ -51,7 +51,7 @@ export interface RowView {
 export function rowView(s: EngineSignInStatus, engine: SignInEngine): RowView {
   const ui = ENGINE_SIGN_IN_UI[engine];
   const title = s.reason ?? undefined;
-  if (s.needsDaemonUpdate) return { tone: 'warn', word: 'Daemon needs update', action: null, title: title ?? 'Its Walnut daemon updates on its next connect.' };
+  if (s.needsDaemonUpdate) return { tone: 'warn', word: 'Host needs update', action: null, title: title ?? 'Its Walnut server updates on its next connect.' };
   if (s.state === 'signed_in') {
     if (s.method === 'api-key') {
       // The key is the group's own row (every machine's); one in the host's own environment is not Walnut's.
@@ -98,7 +98,7 @@ export function refusalWords(err: unknown, step: 'finish' | 'start' | 'sign-out'
     if (code === 'no_sign_in') return 'That sign-in had already ended. Open Google sign-in again for a new code.';
   }
   if (code === 'host_unreachable' || code === 'not_connected') return `Can't reach ${hostName} now. Try again once it is connected.`;
-  if (code === 'daemon_needs_upgrade') return `The Walnut daemon on ${hostName} needs an update first; it updates on its next connect.`;
+  if (code === 'daemon_needs_upgrade') return `The Walnut server on ${hostName} needs an update first; it updates on its next connect.`;
   if (code === 'human_only') return 'Only you can do this, from your own Walnut window.';
   if (code === 'busy') return `${capital(own)}.`;
   if (code === 'invalid_key') return `${capital(own)}.`;

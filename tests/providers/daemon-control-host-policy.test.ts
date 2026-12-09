@@ -49,7 +49,7 @@ describe('session.control relays by host', () => {
       expect(sent).toHaveLength(1)
       expect(sent[0].cmd).toBe('control-result')
       expect(sent[0].params).toMatchObject({ relayId: 7, errorKind: 'forbidden' })
-      expect(sent[0].params.error).toMatch(/only through this Mac's own daemon/)
+      expect(sent[0].params.error).toMatch(/only through this Mac's own Walnut server/)
       expect(sent[0].params.error).not.toMatch(/[\u2013\u2014]/)
       expect(sent[0].params).not.toHaveProperty('result')
     }
@@ -122,7 +122,7 @@ describe('controlRefusedForHost', () => {
     expect(controlRefusedForHost('server.health.sync', 'remote-dev')).toMatch(/remote-dev/)
     expect(controlRefusedForHost('server.healthy', 'remote-dev')).not.toBeNull()
     expect(controlRefusedForHost('model', 'remote-dev')).toBe(
-      "model was refused: session controls are accepted only through this Mac's own daemon, not the daemon on host remote-dev")
+      "model was refused: session controls are accepted only through this Mac's own Walnut server, not the Walnut server on host remote-dev")
     expect(controlRefusedForHost('model', '')).toMatch(/an unnamed host$/)
     // A look-alike host key is not the Mac.
     expect(controlRefusedForHost('server.health.status', '__local__x')).not.toBeNull()

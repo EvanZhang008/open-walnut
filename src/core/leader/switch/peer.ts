@@ -316,10 +316,10 @@ export class DaemonPeer implements SwitchPeer {
 
   async ready(): Promise<string | null> {
     let c: DaemonLink
-    try { c = await this.conn() } catch (err) { return `the daemon on ${this.o.host} does not answer: ${err instanceof Error ? err.message : String(err)}` }
-    if (typeof c.hasCapability !== 'function') return `the link to ${this.o.host} does not say what its daemon can do`
+    try { c = await this.conn() } catch (err) { return `the Walnut server on ${this.o.host} does not answer: ${err instanceof Error ? err.message : String(err)}` }
+    if (typeof c.hasCapability !== 'function') return `the link to ${this.o.host} does not say what its Walnut server can do`
     const missing = DAEMON_PEER_CAPABILITIES.filter((x) => !c.hasCapability!(x))
-    return missing.length ? `the Walnut daemon on ${this.o.host} lacks ${missing.join(', ')} (update Walnut there): it cannot carry the switch's copy link` : null
+    return missing.length ? `the Walnut server on ${this.o.host} lacks ${missing.join(', ')} (update Walnut there): it cannot carry the switch's copy link` : null
   }
 
   async writeFile(name: string, value: unknown): Promise<void> {

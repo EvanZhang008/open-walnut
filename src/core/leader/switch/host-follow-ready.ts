@@ -38,6 +38,6 @@ export async function oldMachineDaemonRefusal(o: { home: string; leaderHome: str
     if (!st || !LEFT_HOME.has(String(st.errorKind))) return null
   }
   const [{ daemonUpdateHowSentence }, { thisMachine }] = await Promise.all([import('../../../providers/daemon-update-paths.js'), import('../../own-machine.js')])
-  return `this machine's daemon is older than ${SWITCH_BACK_CAPABILITY}, and the new leader's data dir (${o.leaderHome}) is a home this Walnut used before on it: `
-    + `it would refuse the new leader's follower at the handover, halfway through the switch. Update this machine's daemon first (host_daemon_update): ${daemonUpdateHowSentence('local', thisMachine())}`
+  return `this machine's Walnut server is older than ${SWITCH_BACK_CAPABILITY}, and the new leader's data dir (${o.leaderHome}) is a home this Walnut used before on it: `
+    + `it would refuse the new leader's follower at the handover, halfway through the switch. Update this machine's Walnut server first (host_daemon_update): ${daemonUpdateHowSentence('local', thisMachine())}`
 }

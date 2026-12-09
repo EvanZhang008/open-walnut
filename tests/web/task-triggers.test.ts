@@ -146,8 +146,8 @@ describe('the flyout’s closing line', () => {
   it('says where a run comes from: a check, a host’s clock, this Mac’s schedule, or both', () => {
     const hosted = routine({ id: 'h', check: undefined, state: { clockHost: 'devbox' } })
     const local = routine({ id: 'l', check: undefined })
-    expect(triggerFoot([routine({ id: 'c' }), hosted])).toContain('The check runs on the daemon')
-    expect(triggerFoot([hosted])).toContain('The clock runs on the host')
+    expect(triggerFoot([routine({ id: 'c' }), hosted])).toContain('The check runs on its host')
+    expect(triggerFoot([hosted])).toContain('The clock runs on its host')
     expect(triggerFoot([local])).toContain('this Mac')
     expect(triggerFoot([local, hosted])).toContain('from this Mac or from the host')
   })

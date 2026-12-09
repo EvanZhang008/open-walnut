@@ -56,7 +56,7 @@ async function stopOneHost(conn: DemoRemoteConn, rows: Row[], deps: DemoRemoteSt
     if (await deps.stopAcp(row, conn) !== 'stopped') throw new Refused(`Demo agent on ${host} did not confirm its stop; data was kept`)
   }
   const listed = await conn.send('list', {}, Math.min(10_000, left()))
-  if (!Array.isArray(listed.sessions)) throw new Refused(`Demo daemon on ${host} did not list its sessions; data was kept`)
+  if (!Array.isArray(listed.sessions)) throw new Refused(`The Demo's Walnut server on ${host} did not list its sessions; data was kept`)
   const live = (listed.sessions as Array<{ sid?: unknown; alive?: unknown }>)
     .filter((row) => row && row.alive === true && typeof row.sid === 'string' && row.sid)
   const outcomes = await Promise.all(live.map((row) => deps.stopSession({ claudeSessionId: row.sid as string, host }, conn)))
@@ -66,7 +66,7 @@ async function stopOneHost(conn: DemoRemoteConn, rows: Row[], deps: DemoRemoteSt
     throw new Refused(`Demo still has live sessions on ${host}; data was kept`)
   }
   const running = await execRunsProven(conn, Math.min(10_000, left()))
-  if (running === null) throw new Refused(`Demo daemon on ${host} did not list its commands; data was kept`)
+  if (running === null) throw new Refused(`The Demo's Walnut server on ${host} did not list its commands; data was kept`)
   if (running > 0) throw new Refused(`Demo still has commands running on ${host}; wait for them to finish before reset`)
   await conn.stopDemoDaemon(left())
 }

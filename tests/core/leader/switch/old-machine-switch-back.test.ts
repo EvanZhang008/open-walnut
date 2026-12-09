@@ -217,8 +217,8 @@ describe.skipIf(!BUN)('every switch finds the old machine\'s daemon ready: there
     writePromoted(homes.b, { switchId: 'older-31', state: 'led', to: 'machine-b', fromHomeOnHosts: homes.a, at: new Date().toISOString() })
     const sent: string[] = []
     const why = await oldMachineDaemonRefusal({ home: homes.b, leaderHome: homes.a, daemon: older(bOwn, sent) })
-    expect(why).toContain(`this machine's daemon is older than host-server-switch-back-v1, and the new leader's data dir (${homes.a}) is a home this Walnut used before on it`)
-    expect(why).toContain('Update this machine\'s daemon first (host_daemon_update): Walnut updates this machine\'s daemon itself when it starts')
+    expect(why).toContain(`this machine's Walnut server is older than host-server-switch-back-v1, and the new leader's data dir (${homes.a}) is a home this Walnut used before on it`)
+    expect(why).toContain('Update this machine\'s Walnut server first (host_daemon_update): Walnut updates itself on this machine when it starts')
     expect(sent).toEqual([])
     // With the capability, the same daemon takes it.
     expect(await oldMachineDaemonRefusal({ home: homes.b, leaderHome: homes.a, daemon: bOwn })).toBeNull()
@@ -264,7 +264,7 @@ describe.skipIf(!BUN)('every switch finds the old machine\'s daemon ready: there
     const held = { kind: 'renew', holder: 'machine-b', by: 'machine-b', number: 10, nonce: 'n', validMs: 60_000, list: ['w1', 'w2', 'w3'], cfg: 'c', epoch: 0 }
     try {
       await expect(runSourceJob({ home: homes.b, to: 'machine-a', side, notes: null, readWitnesses: async () => ({ standing: held, answered: 3 }) as never, setServiceRole: async () => ({ changed: false }) as never }))
-        .rejects.toThrow(/the old leader refused the switch: this machine's daemon is older than host-server-switch-back-v1/)
+        .rejects.toThrow(/the old leader refused the switch: this machine's Walnut server is older than host-server-switch-back-v1/)
     } finally { setHandoverHostSteps(null) }
     expect(asked).toEqual(['GET /api/leader/status', 'POST /api/leader/switch/begin'])
     expect(daemonSent).toEqual([])

@@ -378,7 +378,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
       return needsLeaderAnswer(Array.isArray(b.images) && b.images.length > 0 ? 'images_need_mac' : 'ask_needs_mac', 'This kind of ask needs your Mac.')
     }
     if (b.host !== undefined && b.host !== null && b.host !== '') return refusalAnswer('bad_request', 'Quick questions run where Walnut runs; they take no host.')
-    if (deps.capabilities()?.includes(REPLICA_START_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot start an ask yet; it updates on your Mac\'s next connect.')
+    if (deps.capabilities()?.includes(REPLICA_START_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start an ask yet; it updates on your Mac\'s next connect.')
     const actor = deps.actorOf(req)
     if (!actor) return needsLeaderAnswer('device_changes_need_mac', 'This device is not known to this host by its id yet; it needs your Mac.')
     const { frameStartText } = await import('../core/sessions/send-frame.js')

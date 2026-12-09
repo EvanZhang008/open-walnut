@@ -423,7 +423,7 @@ describe('plugin jobs manager: what each daemon is told', () => {
     const view = await mgr.status('acme-jobs')
     expect(devbox.sent).toEqual([])
     expect(view!.placement.state).toBe('host-unsupported')
-    expect(view!.placement.message).toBe('the daemon on Dev box is older than plugin jobs; it is upgraded on its next connect')
+    expect(view!.placement.message).toBe('the Walnut server on Dev box is older than plugin jobs; it updates on its next connect')
     expect(view!.live).toBe(false)
     expect(view!.hosts).toEqual([
       { key: LOCAL_HOST, label: 'This computer', connected: false, supported: true },

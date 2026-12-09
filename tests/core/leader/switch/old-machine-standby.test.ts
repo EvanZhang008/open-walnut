@@ -21,8 +21,8 @@ const local = [{ id: 'w1', dir: '/w1' }, { id: 'w2', dir: '/w2' }]
 
 describe('the old home runs again as the standby after the switch stop', () => {
   it('for its daemon alone: a server that ran the daemon in its own process, with no witness on its machine', () => {
-    expect(oldMachineStandbyReasons(elsewhere, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its sessions\' daemon kept', lost: 'its sessions have no daemon' })
-    expect(oldMachineStandbyReasons(local, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its sessions\' daemon kept', lost: 'its sessions have no daemon' })
+    expect(oldMachineStandbyReasons(elsewhere, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its sessions\' Walnut server kept', lost: 'its sessions have no Walnut server' })
+    expect(oldMachineStandbyReasons(local, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its sessions\' Walnut server kept', lost: 'its sessions have no Walnut server' })
   })
 
   it('for its witness alone, as before, when its daemon is a program of its own', () => {
@@ -32,7 +32,7 @@ describe('the old home runs again as the standby after the switch stop', () => {
   })
 
   it('for both, said in one line each', () => {
-    expect(oldMachineStandbyReasons(remote, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its witness door up, its sessions\' daemon kept', lost: 'its witness is not reached and its sessions have no daemon' })
+    expect(oldMachineStandbyReasons(remote, { from: 'machine-a', sourceDaemonShape: 'in-process' })).toEqual({ kept: 'its witness door up, its sessions\' Walnut server kept', lost: 'its witness is not reached and its sessions have no Walnut server' })
   })
 
   it('a host\'s one Walnut service: never, whatever it keeps (its launcher starts the service again as the standby, which holds both)', () => {

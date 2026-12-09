@@ -99,8 +99,8 @@ export function awayNotes(deps: AwayNotesDeps): RequestHandler {
     const cap = deps.capable ? deps.capable() : true
     if (cap !== true) {
       answer(needsLeaderAnswer(cap === null ? 'daemon_unreachable' : 'daemon_needs_upgrade', cap === null
-        ? 'This host\'s Walnut daemon does not answer yet; the note needs your Mac.'
-        : 'This host\'s Walnut daemon is too old to keep a note change; it updates on your Mac\'s next connect.'))
+        ? 'This host\'s Walnut server does not answer yet; the note needs your Mac.'
+        : 'This host\'s Walnut server is too old to keep a note change; it updates on your Mac\'s next connect.'))
       return
     }
     const actor = deps.actorOf(req)
@@ -124,7 +124,7 @@ export function awayNotes(deps: AwayNotesDeps): RequestHandler {
         answer(actor.kind === 'device' || kept.answered ? kept : { ...kept, body: { ...kept.body, queued: true, offline: true } })
         return
       }
-      deps.log('info', 'replica: note write refused by the daemon', { path: notePath, op: route.op, opId: w.opId, code: r.code })
+      deps.log('info', 'replica: note write refused by this host\'s process manager', { path: notePath, op: route.op, opId: w.opId, code: r.code })
       answer(refusedAnswer(route, r.code, r.message, r.detail, r.retryAfterMs))
     }, (err: unknown) => {
       deps.log('warn', 'replica: a note write failed', { path: notePath, opId: w.opId, error: err instanceof Error ? err.message : String(err) })

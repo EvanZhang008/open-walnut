@@ -47,6 +47,8 @@ describe('classifyHostConnectError', () => {
     // A host network machine (core/hosts/net-link.ts): offline, or online with no daemon.
     ['home-pc is not online on the host network: this machine could not reach it', 'unreachable'],
     ['Host network: home-pc is reachable, but the Walnut daemon there did not answer (is Walnut running there?)', 'daemon'],
+    // The same sentence in the newer words (net-link.ts now names the Walnut server).
+    ['Host network: home-pc is reachable, but the Walnut server there did not answer (is Walnut running there?)', 'daemon'],
   ])('%s → %s', (message, kind) => {
     expect(classifyHostConnectError(message, T).kind).toBe(kind);
   });
@@ -55,6 +57,7 @@ describe('classifyHostConnectError', () => {
     const net = (m: string) => classifyHostConnectError(m, '', ['home-pc'], { net: true }).kind
     expect(net('home-pc is not online on the host network: this machine could not reach it')).toBe('unreachable')
     expect(net('Host network: home-pc is reachable, but the Walnut daemon there did not answer (is Walnut running there?)')).toBe('daemon')
+    expect(net('Host network: home-pc is reachable, but the Walnut server there did not answer (is Walnut running there?)')).toBe('daemon')
     expect(net('Opening handshake has timed out')).toBe('timeout')
     expect(net('Host network: home-pc did not answer (dns lookup failed: no address associated)')).toBe('unknown')
     expect(net('Host network: home-pc did not answer (node unreachable)')).toBe('unknown')
@@ -118,7 +121,7 @@ describe('describeConnectPhase', () => {
   });
 
   it('the upload phase warns that a first connect takes a while', () => {
-    expect(describeConnectPhase('upload', 'X')).toBe('Uploading the session daemon to X');
+    expect(describeConnectPhase('upload', 'X')).toBe('Uploading Walnut to X');
     expect(connectPhaseNote('upload', 'X')).toMatch(/First connect/);
   });
 

@@ -44,8 +44,8 @@ export async function checkAlphaRow(ctx: StepCtx): Promise<void> {
   // Whether it fits a long job is said once, as the facts' last row (2026-11-05 review: twice).
   expect(await details.getByTestId('host-fleet-fit').count()).toBeLessThanOrEqual(1)
   expect(await details.evaluate((el) => (el.textContent!.match(/must keep running/g) ?? []).length)).toBeLessThanOrEqual(1)
-  // The helper's row in plain words (the review: "Walnut helper Version 0123456789ab").
-  await expect(details.locator('[data-row="daemon"] dt')).toHaveText('Session helper')
+  // The row in plain words (the review: "Walnut helper Version 0123456789ab"): this host runs sessions only.
+  await expect(details.locator('[data-row="daemon"] dt')).toHaveText('Walnut (sessions only)')
   await expect(details.getByTestId('host-fleet-card')).toBeVisible()
   // The read it started is the summary's one Refreshing...; Details say how old what they show is.
   await expect(details.getByTestId('host-fleet-read-age')).toHaveText(/^Read /)

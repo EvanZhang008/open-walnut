@@ -41,7 +41,7 @@ let releases = 0
  * is held no more. The standby does not start it again: the daemon that took the dir serves it now.
  */
 export function standbyRuntimeState(): StandbyRuntime | null {
-  if (state && state.held && !runtimeRunning()) return { held: false, why: `the runtime on ${state.dir} ended itself (another daemon took its dir, or it was asked to stop)` }
+  if (state && state.held && !runtimeRunning()) return { held: false, why: `the runtime on ${state.dir} ended itself (another Walnut server took its dir, or it was asked to stop)` }
   return state
 }
 
@@ -102,7 +102,7 @@ async function holdRuntime(port: number, overtaken: () => boolean): Promise<bool
     throw err
   }
   // As the leading boot does (server.ts): a service without its runtime serves nothing it is for.
-  if (started.kind === 'existing') throw new Error(`another daemon holds ${rt.dir} (port ${started.port || 'none'}): this standby has no session runtime`)
+  if (started.kind === 'existing') throw new Error(`another Walnut server holds ${rt.dir} (port ${started.port || 'none'}): this standby has no session runtime`)
   // A stop that came while the start ran: no ready beat after it (the stop stops what the start brought up).
   if (overtaken()) return false
   held = 'service'
@@ -116,7 +116,7 @@ async function holdRuntime(port: number, overtaken: () => boolean): Promise<bool
 async function holdPlainRuntime(): Promise<boolean> {
   const { inProcessDaemonWanted } = await import('../providers/in-process-daemon.js')
   if (!(await inProcessDaemonWanted())) {
-    state = { held: false, why: 'this machine\'s daemon is a program of its own (in_process_daemon off): it outlived the server' }
+    state = { held: false, why: 'this machine\'s session runtime runs as a program of its own (in_process_daemon off): it outlived the server' }
     return false
   }
   const { localDaemon } = await import('../providers/local-daemon.js')

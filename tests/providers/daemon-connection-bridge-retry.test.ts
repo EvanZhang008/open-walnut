@@ -32,7 +32,7 @@ vi.mock('../../src/integrations/cloud-bridge-config.js', () => ({
     if (bridgeConfigMock.gate) await bridgeConfigMock.gate
     if (bridgeConfigMock.failures > 0) {
       bridgeConfigMock.failures--
-      throw new Error('Bridge credential unavailable; existing daemon configuration was not changed')
+      throw new Error('Bridge credential unavailable; the host\'s existing bridge settings were not changed')
     }
     return bridgeConfigMock.payload
   }),

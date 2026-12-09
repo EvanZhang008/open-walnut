@@ -112,7 +112,7 @@ async function compareLink(host: string, needsCompare: boolean) {
   // The link resolves the host (an unknown one throws `Unknown host: <alias>`).
   const conn = await link(host);
   if (needsCompare && conn.capabilitiesKnown && !needCapability(conn, GIT_COMPARE_CAPABILITY)) {
-    throw new GitDiffError(`The Walnut daemon on ${host} needs an update for this comparison. It updates itself the next time a session there gets a message.`);
+    throw new GitDiffError(`The Walnut server on ${host} needs an update for this comparison. It updates itself the next time a session there gets a message.`);
   }
   return conn;
 }

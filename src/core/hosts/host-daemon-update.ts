@@ -30,7 +30,7 @@ export async function requestHostDaemonUpdate(raw: string, callerSid: string | u
   if (callerSid) {
     const caller = await callerOf(callerSid)
     host = await targetHost(raw, caller, 'ask from a session on another host, or the user asks from the Mac')
-    granted = { taskId: caller.taskId, grantId: await grantFor(caller, host, `walnut daemon update (to this server's build${said.overBusy ? ', over the work in progress there' : ''}) on ${host}`) }
+    granted = { taskId: caller.taskId, grantId: await grantFor(caller, host, `Walnut update (to this server's build${said.overBusy ? ', over the work in progress there' : ''}) on ${host}`) }
   } else {
     host = raw.trim() === 'local' ? LOCAL : raw.trim()
     if (host !== LOCAL) {

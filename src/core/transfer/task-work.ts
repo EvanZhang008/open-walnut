@@ -185,7 +185,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   const client = await import('./daemon-transfer-client.js');
   const { taskDirForHost, ensureTaskDirOnHost } = await import('../sessions/task-dir-place.js');
   if (!(await client.hostCanMove(sourceHost))) {
-    throw new TaskWorkError(`The daemon on ${sourceHost === LOCAL_HOST ? thisMachine() : sourceHost} is too old to move a task's own work; it upgrades on its next session start`, 409, 'daemon_upgrade_required');
+    throw new TaskWorkError(`The Walnut server on ${sourceHost === LOCAL_HOST ? thisMachine() : sourceHost} is too old to move a task's own work; it updates on its next session start`, 409, 'daemon_upgrade_required');
   }
   const made = await ensureTaskDirOnHost(task.id, targetHost);
   if ('error' in made) throw new TaskWorkError(`The task directory could not be made on ${targetHost}: ${made.error}`, made.status, 'target_task_dir');
@@ -423,7 +423,7 @@ export async function clearMovedCopies(work: Pick<MovedWork, 'clearable'>, opts:
     const names = c.files.map((f) => f.path);
     const list = `${names.slice(0, 5).join(', ')}${names.length > 5 ? ', …' : ''}`;
     if (!can || !taskDir) {
-      lines.push(`Still in ${c.root} on the old host: ${names.length} file${names.length === 1 ? '' : 's'} this task changed (${list}); ${!taskDir ? 'its task directory there is unknown' : 'that host\'s daemon cannot clear them yet'}, so they were left as they are.`);
+      lines.push(`Still in ${c.root} on the old host: ${names.length} file${names.length === 1 ? '' : 's'} this task changed (${list}); ${!taskDir ? 'its task directory there is unknown' : 'that host\'s Walnut server cannot clear them yet'}, so they were left as they are.`);
       continue;
     }
     try {
@@ -465,7 +465,7 @@ export function describeMovedWork(pieces: readonly MovedPiece[], cleanRepos: Mov
       if (p.untracked) what.push(`${p.untracked} untracked file${p.untracked === 1 ? '' : 's'}`);
     }
     const from = p.kind === 'checkout' ? `${p.source} (a shared checkout: only this task's own files)` : p.source;
-    lines.push(`${from} -> ${p.dest}${p.into ? ' (back in the folder it left there)' : ''}: ${what.join(', ')}${p.applied ? '' : `; NOT set up yet (${p.error ?? 'the target daemon cannot'}), the new session does it`}.`);
+    lines.push(`${from} -> ${p.dest}${p.into ? ' (back in the folder it left there)' : ''}: ${what.join(', ')}${p.applied ? '' : `; NOT set up yet (${p.error ?? 'the target host\'s Walnut server cannot'}), the new session does it`}.`);
     if (p.setAside) lines.push(`  The uncommitted files ${p.dest} still held from when the work left are kept in a git stash there (git stash list).`);
     if (p.intoRefused) lines.push(`  ${p.intoRefused.dest} stayed as it was (${p.intoRefused.why}); this work is in ${p.dest}.`);
     if (p.leftOut) {

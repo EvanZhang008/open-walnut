@@ -82,7 +82,7 @@ type FoundAnswer = { host: string; answer: 'yes' | 'not_now' };
 const connectionError = 'Could not reach this computer. Check its SSH address, then try again.';
 const connectSteps = [
   ['ssh', 'SSH'], ['probe', 'Probe'],
-  ['upload', 'Upload daemon'], ['start', 'Start daemon'], ['tunnel', 'Tunnel'], ['handshake', 'Handshake'],
+  ['upload', 'Upload Walnut'], ['start', 'Start Walnut'], ['tunnel', 'Tunnel'], ['handshake', 'Handshake'],
 ] as const;
 
 function hostStatus(host: string, def: FoundHosts[string], phase: HostStatus['phase']): HostStatus {
@@ -491,7 +491,7 @@ test('a found host with no readiness answer stops waiting and keeps a retry afte
   fixture.statuses['devbox-1'] = { ...fixture.statuses['devbox-1'], connectedAt: Date.now() - 60_000, at: Date.now() };
   events.push('host:status', fixture.statuses['devbox-1']);
   await expect(row.getByRole('progressbar')).toHaveCount(0);
-  await expect(row).toContainText('This host may need a daemon update.');
+  await expect(row).toContainText('This host may need a Walnut update.');
   await events.reload();
   await expect(row.getByRole('button', { name: 'Check again', exact: true })).toBeVisible({ timeout: 60_000 });
   await page.route('**/api/hosts/*/check', route => route.fulfill({ status: 503, json: { error: 'The check timed out.' } }));

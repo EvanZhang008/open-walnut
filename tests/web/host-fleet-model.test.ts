@@ -49,31 +49,31 @@ describe('a full card', () => {
     const h = host()
     expect(fleetRows(h, NOW).map((r) => r.key)).toEqual(['now', 'online', 'connection', 'daemon'])
     expect(value(h, 'now')?.value).toBe('13 d, load 6.16')
-    expect(value(h, 'online')).toMatchObject({ value: '99.2% of the last 7 days, 1 down, 41 link drops, session helper started 15 times', tone: 'good' })
+    expect(value(h, 'online')).toMatchObject({ value: '99.2% of the last 7 days, 1 down, 41 link drops, Walnut server started 15 times', tone: 'good' })
     expect(value(h, 'connection')?.value).toBe('SSH tunnel: connected 20 min, 38 ms')
     // The reboot problem is said once, as a problem: the helper row only gives the version.
-    expect(value(h, 'daemon')).toMatchObject({ label: 'Session helper', value: 'Build 0123456789ab' })
+    expect(value(h, 'daemon')).toMatchObject({ label: 'Walnut (sessions only)', value: 'Build 0123456789ab' })
     for (const gone of ['system', 'sessions', 'spend', 'server']) expect(value(h, gone)).toBeUndefined()
     expect(statusKind(h)).toBe('connected')
   })
 
-  it('a host\'s one Walnut service: the same row, named Walnut service, the launcher facts as before', () => {
+  it('a host\'s one Walnut server: the same row, named Walnut server, the launcher facts as before', () => {
     const launcher = { current: 'build bbbb', good: 'build aaaa', phase: 'committed' as const, watchedUntil: null, lastRollback: null }
     const h = host({ daemon: { ...host().daemon!, launcher, serves: 'walnut-serve' } })
     const row = value(h, 'daemon')!
-    expect(row).toMatchObject({ key: 'daemon', label: 'Walnut service', value: 'Build 0123456789ab' })
-    expect(row.title).toMatch(/^One program on the host that starts and keeps its sessions and runs Walnut's server there/)
+    expect(row).toMatchObject({ key: 'daemon', label: 'Walnut server', value: 'Build 0123456789ab' })
+    expect(row.title).toMatch(/^The one Walnut program on the host: it starts and keeps its sessions and answers for the host/)
     expect(row.title).toContain('Kept running by its launcher: runs build bbbb, goes back to build aaaa')
     const plain = value(host({ daemon: { ...host().daemon!, launcher } }), 'daemon')!
-    expect(plain.label).toBe('Session helper')
-    expect(plain.title.replace(/^The small program Walnut runs on the host to start and keep its sessions/, '')).toBe(row.title.replace(/^One program[^\n]*/, ''))
+    expect(plain.label).toBe('Walnut (sessions only)')
+    expect(plain.title.replace(/^The Walnut program on the host that starts and keeps its sessions/, '')).toBe(row.title.replace(/^The one Walnut program[^\n]*/, ''))
   })
 })
 
 describe('missing readings say why', () => {
   it('an older helper, a host never read, nothing counted yet', () => {
     const h = host({ system: null, now: null, history: null, spend: null, sessions: { running: null }, daemon: { version: null, startedAt: null, startup: 'on-demand', startsAfterReboot: false, runtime: null, vitals: false } })
-    expect(value(h, 'now')?.value).toBe('Its session helper is older than this view (it updates on the next connect)')
+    expect(value(h, 'now')?.value).toBe('Its Walnut server is older than this view (it updates on the next connect)')
     expect(value(h, 'online')?.value).toBe('No record yet')
     expect(value(h, 'daemon')?.value).toBe('Build not reported yet')
   })

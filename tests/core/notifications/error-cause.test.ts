@@ -185,4 +185,12 @@ describe('the host network dial sentences are host outages', () => {
       text: 'Could not reach clouddev: walnut: Walnut cannot reach New big clouddev right now (Host network: devbox is reachable, but the Walnut daemon there did not answer (is Walnut running there?))',
     })).toBe('host:devbox');
   });
+
+  it('reads the host network sentence in its new words and in the words an older Walnut still sends', () => {
+    for (const who of ['Walnut server', 'Walnut daemon']) {
+      expect(causeKeyForError({
+        text: `Host network: devbox is reachable, but the ${who} there did not answer (is Walnut running there?)`,
+      })).toBe('host:devbox');
+    }
+  });
 });

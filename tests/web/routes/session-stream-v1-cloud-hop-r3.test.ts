@@ -280,7 +280,7 @@ describe('7. an image send is held like a text one, its pictures with it', () =>
     await flushSendQueue()
     expect((await status('qm-mobile-img300000003')).body).toMatchObject({
       state: 'not_sent', code: 'images_need_daemon_upgrade',
-      message: "Not sent: This host's daemon predates image support. It upgrades on its own the next time your Mac connects to it.",
+      message: "Not sent: This host's Walnut server predates image support. It updates on its own the next time your Mac connects to it.",
     })
     expect(calls('session.message')).toHaveLength(0)
     expect(await imageFiles()).toEqual([])

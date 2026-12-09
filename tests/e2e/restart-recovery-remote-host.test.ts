@@ -228,7 +228,7 @@ describe('a remote host reboots under running sessions', () => {
     for (const s of sends) {
       expect(s.source).toBe('auto-recover')
       expect(s.message).toBe(RESUME_MESSAGE)
-      expect(s.notice).toContain(`The host ${HOST} or its session daemon restarted`)
+      expect(s.notice).toContain(`The host ${HOST} or its Walnut server restarted`)
     }
     await vi.waitFor(async () => {
       for (const sid of [S.turn, S.bg, S.pulled, S.lost]) expect((await getSessionByClaudeId(sid))?.restartLoss?.state).toBe('resumed')

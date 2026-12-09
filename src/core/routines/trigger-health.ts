@@ -87,7 +87,7 @@ function errorOf(event: TriggerCheckedEvent, applied: Applied): string {
 
 /** How long the failed run took, or that the limit cut it off. */
 function ranFor(event: TriggerCheckedEvent, applied: Applied): string {
-  if (applied.killedAtLimit) return `: the daemon killed it at its ${applied.timeLimitSeconds ?? '?'} s time limit`;
+  if (applied.killedAtLimit) return `: the host killed it at its ${applied.timeLimitSeconds ?? '?'} s time limit`;
   return Number.isFinite(event.durationMs) ? ` after ${event.durationMs} ms` : '';
 }
 
@@ -202,7 +202,7 @@ export function buildRepairNotice(event: TriggerCheckedEvent, applied: Applied, 
     kind: 'notification',
     attrs: { from: `Trigger: ${name}`, title: 'Trigger output repaired', outcome: 'check_repaired', note: NOTE_NOTIFICATION },
     body: [
-      `Your trigger "${name}" (${event.id}) check at ${at(event.atMs)} broke the output contract, and the daemon `
+      `Your trigger "${name}" (${event.id}) check at ${at(event.atMs)} broke the output contract, and Walnut `
         + 'repaired it, so the run still counted. Fix the script so it stops needing repairs (you hear this at most once a day):',
       warnings.map((w) => `- ${w}`).join('\n'),
       `Try it:\n${testLine(applied, event.id)}`,

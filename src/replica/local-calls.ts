@@ -89,8 +89,8 @@ export function onlineReply(reply: Record<string, unknown>): Record<string, unkn
  * `needs_leader` (a route's, a write port's, a kept-local task's) is final.
  */
 export const AWAY_NOT_FINAL: Readonly<Record<string, string>> = {
-  leader_answers: 'the Mac answers again: the daemon relays the call to it',
-  no_host_key: 'this server cannot act for its host yet: the daemon answers the call as before',
+  leader_answers: 'the Mac answers again: this host\'s process manager relays the call to it',
+  no_host_key: 'this server cannot act for its host yet: this host\'s process manager answers the call as before',
 }
 
 /**

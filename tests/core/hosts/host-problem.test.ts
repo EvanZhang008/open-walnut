@@ -52,8 +52,8 @@ describe('hostFailureHeadline: one headline per kind (spec 2.1)', () => {
     ['agent_missing', `Could not connect to ${L}: no SSH agent key`],
     ['proxy_login', `Could not connect to ${L}: SSH proxy login expired`],
     ['timeout', `Connecting to ${L} timed out`],
-    ['runtime', `${L} has no runtime for the session daemon`],
-    ['daemon', `The session daemon on ${L} did not start`],
+    ['runtime', `${L} has no runtime for the Walnut server`],
+    ['daemon', `The Walnut server on ${L} did not start`],
     ['listing', `Could not list this folder on ${L}`],
   ])('%s', (kind, want) => {
     expect(hostFailureHeadline(kind, L)).toBe(want)

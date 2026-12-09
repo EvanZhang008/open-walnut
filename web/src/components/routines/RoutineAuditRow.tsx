@@ -53,7 +53,7 @@ export function AuditRow({ entry, check, onOpenSession, nameTask, repeat = 1 }: 
           {warnings.length > 0 && (
             <>
               <div className="trigger-audit-detail-label">
-                The daemon repaired what the check printed, so this run still counted. Fix the script:
+                Walnut repaired what the check printed, so this run still counted. Fix the script:
               </div>
               <pre className="trigger-audit-injected">{warnings.map((w) => `- ${w}`).join('\n')}</pre>
             </>

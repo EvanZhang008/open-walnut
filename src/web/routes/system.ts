@@ -172,7 +172,7 @@ systemRouter.get('/desktop-update', async (req, res) => {
 systemRouter.post('/desktop-update/restart', async (req, res) => {
   if (!isOnThisMachine(req) || process.platform !== 'darwin') { res.status(403).json({ error: 'Restart is only available at this computer.' }); return }
   const daemon = getConnectedDaemonConnection('__local__')
-  if (!daemon || !needCapability(daemon, 'desktop-update-v1')) { res.status(503).json({ error: 'The local daemon is not ready.' }); return }
+  if (!daemon || !needCapability(daemon, 'desktop-update-v1')) { res.status(503).json({ error: 'Walnut on this machine is not ready yet.' }); return }
   const token = req.body?.token
   if (typeof token !== 'string' || !token || token.length > 200) { res.status(400).json({ error: 'An update token is required.' }); return }
   try {

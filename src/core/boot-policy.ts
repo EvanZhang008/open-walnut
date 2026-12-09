@@ -85,7 +85,7 @@ export interface BootRow {
 }
 
 const OFF_HOST_DATA = 'the Mac owns this; a host replica only reads copies'
-const OFF_HOST_DAEMON = 'a host replica never runs or reaches a session daemon of its own'
+const OFF_HOST_DAEMON = 'a host replica never runs or reaches a session side of its own'
 const OWN_ROWS_ON_HOST = 'the leader\'s boot pass over every row; a host that runs its sessions recovers its own rows from its session side (session-channel/host-resend.ts)'
 
 export const BOOT_POLICY = [
@@ -147,7 +147,7 @@ export const BOOT_POLICY = [
   { job: 'lane-orphan-passes', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
   { job: 'lane-ask-sync', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
   { job: 'pin-retirement', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
-  { job: 'usage-collect', leader: true, replica: false, trial: false, why: 'the leader reads every host\'s usage through its daemon for Usage & Costs' },
+  { job: 'usage-collect', leader: true, replica: false, trial: false, why: 'the leader reads every host\'s usage through its Walnut server for Usage & Costs' },
   { job: 'budget-letters', leader: true, replica: false, trial: false, why: 'the leader tells the user about budget pauses; the hosts keep each pause until it does' },
   { job: 'session-health-monitor', leader: true, replica: false, trial: false, why: OFF_HOST_DAEMON },
   // Stage 4d: off on the companion too. Its project skill writes went to the box's disk, a
@@ -162,8 +162,8 @@ export const BOOT_POLICY = [
   { job: 'routine-wake', leader: true, replica: false, trial: false, why: 'routines never run on a host replica' },
   // replicaCloud false: startWorkspaceWatch returned at once on the companion (its own env read at 8b0fb0e08).
   { job: 'workspace-watch', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
-  { job: 'host-wiring', leader: true, replica: false, trial: false, why: 'no ssh and no daemons of its own' },
-  { job: 'expose-runtime', leader: true, replica: false, trial: false, why: 'the host tunnel follows the Mac settings through the daemon (WP2)' },
+  { job: 'host-wiring', leader: true, replica: false, trial: false, why: 'no ssh and no host links of its own' },
+  { job: 'expose-runtime', leader: true, replica: false, trial: false, why: 'the host tunnel follows the Mac settings through the Walnut server there (WP2)' },
   { job: 'update-check', leader: true, replica: false, trial: false, companionUntil: '5b', why: 'the Mac installs the host replica' },
   { job: 'plugins', leader: true, replica: false, trial: false, companionUntil: '5b', why: 'plugin credentials are never copied' },
   { job: 'companion-plugin-cards', leader: false, replica: false, trial: false, companionUntil: '5b', why: 'only the plugins its leader placed there load on a host replica (capability plugin-backends, src/replica/plugin-backends.ts); their cards stay the leader\'s' },

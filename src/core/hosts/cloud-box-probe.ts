@@ -297,7 +297,7 @@ export function describeTunnelRefusal(status: number, refusal: string | undefine
   }
   const tail = detail.replace(/\s+/g, ' ').trim().slice(0, 200)
   if (refusal === 'not_primary') return `Cloud companion tunnel failed: the companion did not accept ${thisMachine()}'s machine credential`
-  if (refusal === 'daemon_start_failed') return `Cloud companion tunnel failed: the companion could not start its session daemon${tail ? ` (${tail})` : ''}`
+  if (refusal === 'daemon_start_failed') return `Cloud companion tunnel failed: the companion could not start its Walnut server${tail ? ` (${tail})` : ''}`
   if (status === 401) return CREDENTIAL_REJECTED
   return `Cloud companion tunnel failed: HTTP ${status}${tail ? ` (${tail})` : ''}`
 }

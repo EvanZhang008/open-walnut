@@ -72,8 +72,8 @@ export async function runRequest(conn: HostLink, host: string, caller: Caller, p
   const argv = legacyArgv(line, taskDir)
   if (USES_TASK_DIR.test(line) && (!taskDir || !argv)) {
     throw new HostExecError(taskDir
-      ? `This line is too long for the Walnut daemon on ${await hostName(host)} to get WALNUT_TASK_DIR (it is older); nothing ran. Write the path itself: ${taskDir}`
-      : `The Walnut daemon on ${await hostName(host)} keeps no task directory for this task, so WALNUT_TASK_DIR would be empty there; nothing ran.`, 409, 'task_dir_unset', taskDir ? { taskDir } : {})
+      ? `This line is too long for the Walnut server on ${await hostName(host)} to get WALNUT_TASK_DIR (it is older); nothing ran. Write the path itself: ${taskDir}`
+      : `The Walnut server on ${await hostName(host)} keeps no task directory for this task, so WALNUT_TASK_DIR would be empty there; nothing ran.`, 409, 'task_dir_unset', taskDir ? { taskDir } : {})
   }
   // Its marker, naming this Walnut, so the task directory is cleaned up like any other (task-dir-sweep.ts).
   // Sent by the caller right before the run, after its last look at the grant: nothing reaches a host first.

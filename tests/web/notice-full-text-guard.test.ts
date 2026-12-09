@@ -180,12 +180,12 @@ describe('every corner notice shows its whole message', () => {
       subsystem: 'session',
       meta: { host: 'devbox', expected: '2.3.0', remoteVersion: '2.2.9' },
     });
-    expect(h.title).toBe('The daemon update on devbox is pending');
+    expect(h.title).toBe('The Walnut update on devbox is pending');
     expect(h.message).toContain('No terminal command is needed.');
     expect(h.message).not.toContain('walnut daemon');
     // This machine's own daemon says it in other words; the same card.
     const local = humanizeErrorNotification({ title: 'Managed local daemon version differs; automatic update was deferred; use walnut daemon install --yes --executable <daemon binary>', subsystem: 'session', meta: {} });
-    expect(local.title).toBe("This machine's daemon update is pending");
+    expect(local.title).toBe("This machine's Walnut update is pending");
     expect(local.message).toContain('No terminal command is needed.');
     expect(noticeParts(h.message).filter((p) => 'command' in p)).toEqual([]);
   });

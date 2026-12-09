@@ -109,5 +109,5 @@ export function describeKept(v: KeptVerdict, max = 8, home?: string): string {
     try { return ` at ${fs.statSync(path.join(home, c.path)).mtime.toISOString().slice(11, 23)}` } catch { return '' }
   }
   const list = (cs: HomeChange[], stamp = false) => cs.length ? `${cs.slice(0, max).map((c) => `${c.how} ${c.path}${c.cls === 'rebuildable' ? '' : ` (${c.cls})`}${stamp ? when(c) : ''}`).join(', ')}${cs.length > max ? `, and ${cs.length - max} more` : ''}` : 'none'
-  return `${v.changed.length} kept path(s) changed${v.changed.length ? `: ${list(v.changed, true)}` : ''}; skipped as daemon state: ${list(v.skipped.daemonState)}; skipped as rebuildable: ${list(v.skipped.rebuildable)}`
+  return `${v.changed.length} kept path(s) changed${v.changed.length ? `: ${list(v.changed, true)}` : ''}; skipped as Walnut server state: ${list(v.skipped.daemonState)}; skipped as rebuildable: ${list(v.skipped.rebuildable)}`
 }

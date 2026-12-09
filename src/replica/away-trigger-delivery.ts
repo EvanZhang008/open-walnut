@@ -89,7 +89,7 @@ export function createAwayTriggerDelivery(deps: AwayTriggerDeliveryDeps) {
       const r = await deps.request('follower.trigger.deliver', params, ANSWER_TIMEOUT_MS)
       if (r.ok !== false && params.resume === true) await attachJudgeFirst(sid, 'trigger-delivery.resume')
       if (r.ok === false) {
-        deps.log('warn', 'replica: the daemon did not take a trigger delivery pick', { ...tags, error: String(r.error ?? ''), errorKind: r.errorKind })
+        deps.log('warn', 'replica: this host\'s process manager did not take a trigger delivery pick', { ...tags, error: String(r.error ?? ''), errorKind: r.errorKind })
         return
       }
       deps.log('info', params.sid ? 'replica: a trigger fire was delivered on this host while the Mac is away' : 'replica: a trigger fire was left for the Mac', {

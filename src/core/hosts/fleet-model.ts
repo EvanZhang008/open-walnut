@@ -166,7 +166,7 @@ export const LONG_RUNNING_MIN_ONLINE = 0.95
 export const SERVER_PHASE_WORDS: Record<HostServerPhase, string> = {
   off: 'off',
   'waiting-for-host': 'waiting for the host to connect',
-  unsupported: 'needs a newer daemon on the host',
+  unsupported: 'needs a Walnut update on the host',
   checking: 'checking the host',
   installing: 'installing',
   starting: 'starting',
@@ -195,7 +195,7 @@ export function recordedSpan(minutes: number): string {
 function rebootAdvice(d: NonNullable<FleetHost['daemon']>, platform: string | null | undefined): string {
   const b = d.bootStart
   if (b?.setupRunning) return 'Walnut is setting it up now'
-  if (b) return b.setupError ?? b.reason ?? 'nothing on it starts the daemon at boot'
+  if (b) return b.setupError ?? b.reason ?? 'nothing on it starts Walnut at boot'
   return platform === 'darwin' ? 'run `walnut daemon install --yes` on it' : 'Walnut checks it once connected'
 }
 
@@ -209,7 +209,7 @@ export function longRunningReasons(h: Pick<FleetHost, 'local' | 'connection' | '
     if (!h.server?.enabled) reasons.push('No Walnut server runs on it (Settings, Remote Hosts, host servers).')
     else if (h.server.phase !== 'running') reasons.push(`Its Walnut server is not running (${h.server.phaseLabel}).`)
   }
-  if (h.daemon && !h.daemon.startsAfterReboot && !h.daemon.throwaway && !h.local) reasons.push(`Its daemon does not start by itself after a reboot (${rebootAdvice(h.daemon, h.system?.platform)}).`)
+  if (h.daemon && !h.daemon.startsAfterReboot && !h.daemon.throwaway && !h.local) reasons.push(`Walnut on it does not start by itself after a reboot (${rebootAdvice(h.daemon, h.system?.platform)}).`)
   const week = h.history?.windows.find((w) => w.days === 7)
   if (week && week.online !== null && week.minutes >= 24 * 60 && week.online < LONG_RUNNING_MIN_ONLINE) {
     reasons.push(`It was up ${Math.round(week.online * 1000) / 10}% of the last 7 days.`)
@@ -364,7 +364,7 @@ export function fleetHostLine(h: FleetHost): string {
   // A count kept from an old reading says so, as the CPU and memory beside it do.
   if (h.sessions.running !== null) parts.push(`${h.sessions.running} sessions open${h.sessions.source === 'host' && h.now?.stale ? ' (last reading)' : h.sessions.source === 'records' ? " (Walnut's records)" : ''}`)
   if (h.spend) parts.push(`$${Math.round(h.spend.last30dUsd)} in 30 days (list price)`)
-  if (h.server) parts.push(h.server.enabled ? `Walnut server ${h.server.phaseLabel}${h.daemon?.serves === 'walnut-serve' ? ' (one Walnut service with its session helper)' : ''}` : 'no Walnut server')
+  if (h.server) parts.push(h.server.enabled ? `Walnut server ${h.server.phaseLabel}${h.daemon?.serves === 'walnut-serve' ? ' (one Walnut server that also keeps its sessions)' : ''}` : 'no Walnut server')
   else if (h.connection.kind === 'bridge') parts.push(CLOUD_BOX_HOST_SERVER_NOTE)
   if (h.placement.weight === 0) parts.push('placement never picks it (weight 0)')
   else if (h.placement.busy) parts.push('too busy for new sessions: ' + h.placement.reasons.join(', '))

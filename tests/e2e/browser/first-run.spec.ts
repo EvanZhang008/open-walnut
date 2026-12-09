@@ -325,8 +325,8 @@ test('Add all adds every waiting host in one click, and a slow first connect say
     phase: 'upload', phaseLabel: `Uploading the session daemon to ${host}`, phaseElapsedMs: 30_000, connectElapsedMs: 40_000,
     steps: [
       { phase: 'ssh', label: 'SSH', status: 'done' },
-      { phase: 'upload', label: 'Upload daemon', status: 'active', progress: { via: 'upload', done: 23 * 1_048_576, total: 67 * 1_048_576 } },
-      { phase: 'start', label: 'Start daemon', status: 'todo' },
+      { phase: 'upload', label: 'Upload Walnut', status: 'active', progress: { via: 'upload', done: 23 * 1_048_576, total: 67 * 1_048_576 } },
+      { phase: 'start', label: 'Start Walnut', status: 'todo' },
     ],
   });
   await page.goto('/');

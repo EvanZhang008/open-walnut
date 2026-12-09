@@ -113,7 +113,7 @@ describe('the host server answers each offer once', () => {
     const stale = follower({ answer: { ok: false, error: 'no delivery waits on that id', errorKind: 'stale' } })
     await stale.d.handle({ deliveryId: 'td-5', taskId: TASK, live: [NEWER] })
     expect(stale.asked).toHaveLength(1)
-    expect(stale.logs).toContain('replica: the daemon did not take a trigger delivery pick')
+    expect(stale.logs).toContain('replica: this host\'s process manager did not take a trigger delivery pick')
   })
 })
 

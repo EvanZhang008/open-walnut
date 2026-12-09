@@ -85,7 +85,7 @@ const RULES: readonly PathRule[] = [
   { id: 'config-leader-switch', stores: ['config-yaml'], file: 'config.yaml', at: 'leader_switch', rule: 'keep', why: 'names both machines\' places on purpose (each machine\'s home, standby folder, account home and witnesses)' },
   {
     id: 'config-standby-dir', stores: ['config-yaml'], file: 'config.yaml', at: 'standby.dir', rule: 'rewrite', remains: true,
-    why: 'becomes the old machine\'s standby folder (on that machine as a host, when the copy came over a daemon link): the new leader\'s batches go there, for the switch back',
+    why: 'becomes the old machine\'s standby folder (on that machine as a host, when the copy came over a Walnut server link): the new leader\'s batches go there, for the switch back',
     apply: (home, ctx) => { rewriteStandbyTarget(home, { dir: ctx.reverseStandbyDir, ...(ctx.reverseStandbyHost ? { host: ctx.reverseStandbyHost } : {}) }); return 1 },
   },
   { id: 'config-host-keyed', stores: ['config-yaml'], file: 'config.yaml', at: ['hosts', 'standby.walnut', 'usage.proxy_log_dirs', 'external_session_import.excluded_cwds'], rule: 'keep', why: 'a place or a command on a named host (a host\'s definition and its shell_setup, the standby host\'s program, a host\'s log folder or folders): that host did not move' },

@@ -247,7 +247,7 @@ export async function copyFailure(err: unknown, job: Pick<CopyJob, 'fromHost' | 
   }
   if (err instanceof DaemonNeedsUpgradeError) {
     const what = err.host === job.toHost ? 'receive' : 'send'
-    return new HostExecError(`The Walnut daemon on ${await hostName(err.host)} needs an update before it can ${what} files (it updates on its next connect). ${untouched}`, 409, 'daemon_upgrade')
+    return new HostExecError(`The Walnut server on ${await hostName(err.host)} needs an update before it can ${what} files (it updates on its next connect). ${untouched}`, 409, 'daemon_upgrade')
   }
   if (err instanceof TransferCommandError) {
     const msg = err.message.replace(/^fs\.\w+ failed: /, '')

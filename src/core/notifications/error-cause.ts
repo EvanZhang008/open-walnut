@@ -76,7 +76,7 @@ const CONNECTIVITY_RE = new RegExp(
     // network yet" is this machine's own daemon needing a restart, not the
     // host's outage, so it stays its own card.
     'is not online on the host network',
-    'host network: \\S+ (?:is reachable, but the walnut daemon there )?did not answer',
+    'host network: \\S+ (?:is reachable, but the walnut (?:daemon|server) there )?did not answer',
     'no route to host',
     'host unreachable',
     'ssh tunnel',
@@ -102,7 +102,7 @@ const TEXT_HOST_RES: RegExp[] = [
   // and mint a junk `host:the` group whose recovery signal never arrives.
   /DaemonConnection not connected to ([\w.-]+)/i,
   /daemon dir check on ([\w.-]+) (?:did not finish|answered without)/i,
-  /Host network: ([\w.-]+) (?:is reachable, but the Walnut daemon there )?did not answer/i,
+  /Host network: ([\w.-]+) (?:is reachable, but the Walnut (?:daemon|server) there )?did not answer/i,
   /([\w.-]+) is not online on the host network/i,
 ];
 

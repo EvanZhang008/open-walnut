@@ -142,7 +142,7 @@ export function placementHelp(view: PluginJobsState, now = Date.now()): string {
 }
 
 export function hostOptionLabel(h: PluginJobsHostOption): string {
-  if (!h.supported) return `${h.label} (needs a newer daemon)`
+  if (!h.supported) return `${h.label} (needs a Walnut update)`
   if (!h.connected) return `${h.label} (not connected)`
   return h.label
 }

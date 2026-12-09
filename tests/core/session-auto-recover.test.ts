@@ -591,7 +591,7 @@ describe('resume queue', () => {
     expect(w.sends).toHaveLength(1)
     expect(w.records.get('a')!.autoRecover?.attempts).toBe(0)
     expect(w.loss('a')).toMatchObject({ state: 'queued', waitingHost: { error: DAEMON_DOWN } })
-    expect(w.loss('a')?.reason).toContain("this computer's session daemon")
+    expect(w.loss('a')?.reason).toContain("this computer's Walnut server")
     expect(sar.holdsHandBack(w.records.get('a')!)).toBe(true)
     expect(w.handBacks).toEqual([])
     // The new login's daemon serves: its reconnect delivers the queued message.
@@ -614,7 +614,7 @@ describe('resume queue', () => {
     expect(w.sends).toHaveLength(1)
     expect(w.loss('a')?.state).toBe('gave_up')
     expect(w.handBacks).toEqual(['task-a'])
-    expect(w.notes.at(-1)?.message).toContain("this computer's session daemon could not take the resume")
+    expect(w.notes.at(-1)?.message).toContain("this computer's Walnut server could not take the resume")
     expect(w.notes.at(-1)?.message).toContain('port file not created')
     // The queued resume is removed, so it never goes out after the hand-back.
     expect(w.dropped).toEqual([{ sid: 'a', messageId: expect.stringMatching(/^qm-recover-/) }])

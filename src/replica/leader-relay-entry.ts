@@ -45,7 +45,7 @@ export async function listenLeaderRelay(deps: LeaderRelayDeps, opts: { socketPat
     return null
   }
   if (!path.isAbsolute(socketPath)) return refuse('the socket path is not absolute')
-  if (Buffer.byteLength(socketPath) > SOCKET_MAX_BYTES) return refuse(`the socket path is ${Buffer.byteLength(socketPath)} bytes, more than a unix socket takes (${SOCKET_MAX_BYTES}): the daemon dir is too deep`)
+  if (Buffer.byteLength(socketPath) > SOCKET_MAX_BYTES) return refuse(`the socket path is ${Buffer.byteLength(socketPath)} bytes, more than a unix socket takes (${SOCKET_MAX_BYTES}): the run dir is too deep`)
   try {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 })
     const st = await fs.lstat(dir)

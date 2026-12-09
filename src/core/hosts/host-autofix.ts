@@ -131,9 +131,9 @@ const REASONS: Record<string, string> = {
   'updates-disabled': 'updates are turned off with DISABLE_UPDATES',
   'keychain-locked': 'the Mac\'s login keychain is locked, and Claude Code would ask for its password on the screen',
   'still-outdated': 'the newest release it could reach is still too old',
-  'unknown-action': 'the session daemon there is too old for this fix',
+  'unknown-action': 'the Walnut server there is too old for this fix',
   'fixes-off': `host fixes are turned off on ${thisMachine()} with WALNUT_HOST_AUTOFIX`,
-  'cancelled': 'it was stopped because the session daemon restarted; Install again resumes the download',
+  'cancelled': 'it was stopped because the Walnut server there restarted; Install again resumes the download',
 }
 
 /** The fixes that install or update a coding agent: only a person's Install / Update runs them. */

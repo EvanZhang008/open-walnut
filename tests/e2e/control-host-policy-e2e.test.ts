@@ -223,7 +223,7 @@ describe.skipIf(!BUN)('session.control over real daemons, by host', () => {
       const reply = await rpc(hostProcess, ++id, 'session.control', { action, sessionId, params })
       expect(reply, action).toMatchObject({ ok: false, errorKind: 'forbidden' })
       expect(String(reply.error), action).toBe(
-        `${action} was refused: session controls are accepted only through this Mac's own daemon, not the daemon on host remote-dev`)
+        `${action} was refused: session controls are accepted only through this Mac's own Walnut server, not the Walnut server on host remote-dev`)
     }
     // Each one reached this server's handler, and none of them ran.
     expect(remote.controls).toEqual(attempts.map(([a]) => a))

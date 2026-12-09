@@ -15,7 +15,7 @@ const FORWARD_TIMEOUT_MS = 30_000
 export async function netForwardPort(endpoint: string, host: string): Promise<number> {
   const local = await link('__local__')
   if (!needCapability(local, 'net-v1')) {
-    throw new Error(`${host} is on the host network, and this machine's Walnut daemon has no host network yet; restart Walnut to update it`)
+    throw new Error(`${host} is on the host network, and this machine's Walnut server has no host network yet; restart Walnut to update it`)
   }
   const r = await local.send('net.forward', { to: endpoint }, FORWARD_TIMEOUT_MS) as { ok?: boolean; port?: number; error?: string }
   if (!r.ok || !Number.isInteger(r.port) || (r.port ?? 0) <= 0) {
@@ -54,6 +54,6 @@ export async function explainNetDialFailure(err: unknown, endpoint: string, host
   // The socket's own words go to the log; the sentence is what every surface shows.
   if (up !== null) log.session.info('net: a dial through the forward port failed', { host, linked: up, error: raw.message })
   if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it`)
-  if (up === true) return new Error(`Host network: ${host} is reachable, but the Walnut daemon there did not answer (is Walnut running there?)`)
+  if (up === true) return new Error(`Host network: ${host} is reachable, but the Walnut server there did not answer (is Walnut running there?)`)
   return raw
 }

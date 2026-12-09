@@ -107,7 +107,7 @@ describe('a terminal on the cloud box rides its daemon link', () => {
     expect(r.ok).toBe(false)
     if (r.ok) return
     expect(r.code).toBe('SSH_FAILED')
-    expect(r.detail).toMatch(/The Walnut daemon on Cloud needs an update before it can open a terminal/)
+    expect(r.detail).toMatch(/The Walnut server on Cloud needs an update before it can open a terminal/)
     expect(r.hint).not.toMatch(/ssh/i)
     expect(linkRuns).toEqual([])
     expect(touchedCloud()).toEqual([])

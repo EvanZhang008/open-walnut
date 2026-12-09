@@ -218,7 +218,7 @@ test('N3-11, N3-12: hook chevrons share one x, no repeated group tag, no develop
     els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(new Set(xs).size, JSON.stringify(xs)).toBe(1)
   await expect(walnut.locator('.hook-row .settings-tag', { hasText: 'Built-in' })).toHaveCount(0)
-  await expect(page.getByTestId('hooks-group-daemon').locator('.hook-row .settings-tag', { hasText: 'Daemon policy' })).toHaveCount(0)
+  await expect(page.getByTestId('hooks-group-daemon').locator('.hook-row .settings-tag', { hasText: 'Host policy' })).toHaveCount(0)
   // The hook whose server description read "Auto-updates task.cwd ... missing cwds".
   const first = page.getByTestId('hook-disclose-cwd-rename-detector')
   await first.click()

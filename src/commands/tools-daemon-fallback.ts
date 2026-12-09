@@ -174,7 +174,7 @@ export async function callThroughHostDaemon(
   // A notice for a person at a terminal only: a caller reading stderr as JSON
   // (`2>&1`, tool-call-output.ts) would read this line into the answer.
   if (!opts.json && !opts.first && process.stderr.isTTY === true) {
-    process.stderr.write('walnut: the Walnut server is not reachable; asking this host\'s daemon instead.\n')
+    process.stderr.write('walnut: the Walnut server is not reachable at its address; asking it through this host\'s socket instead.\n')
   }
   return relayToDaemon([name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])])
 }

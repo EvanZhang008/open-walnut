@@ -43,7 +43,7 @@ describe('/api/host-doors', () => {
     expect(rv.status).toBe(200)
     expect(rv.body).toMatchObject({ hostKey: 'devbox-a', revoked: true, by: 'task:t9', credentials: 0, closed: 1 })
     // What a revoke does not end is said, with how to end it (R2-S2).
-    expect(rv.body.stillReaches.join(' ')).toMatch(/daemon link[\s\S]*remove the host from the config or turn it off/)
+    expect(rv.body.stillReaches.join(' ')).toMatch(/host's link[\s\S]*remove the host from the config or turn it off/)
     // And what it ends, from the same table (revoked-reach.ts).
     expect(rv.body.refused.join(' ')).toMatch(/a new session aimed at it[\s\S]*its offline journal: held/)
     expect(JSON.stringify(rv.body)).not.toMatch(/verifyKey|[0-9a-f]{64}/)

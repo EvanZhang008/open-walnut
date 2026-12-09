@@ -96,10 +96,10 @@ export function replicaBootRefusal(input: ReplicaBootInput): string | null {
   }
   const hostDaemonDir = (input.env.WALNUT_HOST_DAEMON_DIR ?? '').trim()
   if (hostDaemonDir && same(hostDaemonDir, runDir)) {
-    return 'WALNUT_DAEMON_DIR equals WALNUT_HOST_DAEMON_DIR: the replica would write into the host daemon\'s own directory'
+    return 'WALNUT_DAEMON_DIR equals WALNUT_HOST_DAEMON_DIR: the replica would write into the directory of this host\'s process manager'
   }
   if (hostDaemonDir && overlaps(hostDaemonDir, runDir)) {
-    return 'WALNUT_DAEMON_DIR is inside or holds WALNUT_HOST_DAEMON_DIR: the replica would write into the host daemon\'s own directory'
+    return 'WALNUT_DAEMON_DIR is inside or holds WALNUT_HOST_DAEMON_DIR: the replica would write into the directory of this host\'s process manager'
   }
   if (!(input.env.WALNUT_WALNUT_ID ?? '').trim()) return 'WALNUT_WALNUT_ID is not set: a host replica answers as the Walnut it follows, never with an id of its own'
   const dataDir = (input.env.OPEN_WALNUT_HOME ?? '').trim()

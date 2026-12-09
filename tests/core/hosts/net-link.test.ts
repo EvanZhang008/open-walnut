@@ -63,7 +63,7 @@ describe('explainNetDialFailure', () => {
 
   it('a live link but no daemon answering: the daemon there, also when the socket said it timed out', async () => {
     const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true)
-    expect(err.message).toContain('home-pc is reachable, but the Walnut daemon there did not answer')
+    expect(err.message).toContain('home-pc is reachable, but the Walnut server there did not answer')
     expect(classifyHostConnectError(err.message, '', ['home-pc']).kind).toBe('daemon')
     const slow = await explainNetDialFailure(new Error('Opening handshake has timed out'), ME, 'home-pc', async () => true)
     expect(classifyHostConnectError(slow.message, '', ['home-pc']).kind).toBe('daemon')

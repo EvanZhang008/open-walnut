@@ -266,9 +266,9 @@ describe('SessionStopCoordinator.request', () => {
   })
 
   const nonAck: Array<{ name: string; reply?: Record<string, unknown>; fail?: unknown; error: string }> = [
-    { name: 'ok but not stopped', reply: { ok: true, stopped: false }, error: 'Daemon did not confirm the stop' },
-    { name: 'empty reply', reply: {}, error: 'Daemon did not confirm the stop' },
-    { name: 'ok with a non-boolean stopped', reply: { ok: true, stopped: 'yes' }, error: 'Daemon did not confirm the stop' },
+    { name: 'ok but not stopped', reply: { ok: true, stopped: false }, error: 'The host did not confirm the stop' },
+    { name: 'empty reply', reply: {}, error: 'The host did not confirm the stop' },
+    { name: 'ok with a non-boolean stopped', reply: { ok: true, stopped: 'yes' }, error: 'The host did not confirm the stop' },
     { name: 'daemon error reply', reply: { ok: false, error: 'session already gone' }, error: 'session already gone' },
     { name: 'rpc timeout', fail: new Error('stop timed out after 10000ms'), error: 'stop timed out after 10000ms' },
     { name: 'non-Error throw', fail: 'socket closed', error: 'socket closed' },

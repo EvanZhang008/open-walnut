@@ -292,8 +292,8 @@ describe('describePromotion (the switch log line)', () => {
       sessionHosts: { toOldMachine: 2, toOwnDaemon: 1, homeMoved: 0, homeEnded: 0, alreadyDone: false },
       checkHosts: { toOldMachine: 3, toOwnDaemon: 1, cwdMissing: [], alreadyDone: false },
     })
-    expect(line).toMatch(/2 session\(s\) of the old leader's own daemon now on host a-by-net, 1 of this machine's now on its own daemon/)
-    expect(line).toMatch(/3 check\(s\) of the old leader's own daemon now on host a-by-net, 1 of this machine's now on its own daemon/)
+    expect(line).toMatch(/2 session\(s\) of the old leader's own Walnut server now on host a-by-net, 1 of this machine's now on its own Walnut server/)
+    expect(line).toMatch(/3 check\(s\) of the old leader's own Walnut server now on host a-by-net, 1 of this machine's now on its own Walnut server/)
     expect(describePromotion({ ledgerRows: 0, rewritten: [], alreadyDone: false })).not.toMatch(/check\(s\)/)
   })
 
@@ -416,8 +416,8 @@ describe('promoteCopy between machines: the data home and the old machine\'s row
     const r = await run('c', { oldNetEndpoint: 'AAA' })
     expect(r.machineFacts?.oldHost).toBe('a-by-net')
     // The switch log names the row the checks and sessions went to, not the host key.
-    expect(describePromotion(r)).toMatch(/1 session\(s\) of the old leader's own daemon now on host a-by-net/)
-    expect(describePromotion(r)).toMatch(/1 check\(s\) of the old leader's own daemon now on host a-by-net/)
+    expect(describePromotion(r)).toMatch(/1 session\(s\) of the old leader's own Walnut server now on host a-by-net/)
+    expect(describePromotion(r)).toMatch(/1 check\(s\) of the old leader's own Walnut server now on host a-by-net/)
     expect(describePromotion(r)).not.toMatch(/host machine-a/)
     expect(hostsOf(home)).toEqual({ elsewhere: 'a-by-net' })
     const db = new Database(path.join(home, 'sessions.sqlite'), { readonly: true })

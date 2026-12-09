@@ -268,8 +268,8 @@ describe('the plugin jobs routes answer a link failure before an error\'s own st
         expect(await get()).toEqual({ status: 503, body: { error: 'devbox is not connected', code: 'host_reconnecting' } })
         logs.mockRejectedValueOnce(markLinkFailure(new Error('connection closed'), 'lost'))
         expect(await get()).toEqual({ status: 503, body: { error: 'connection closed', code: 'host_reconnecting' } })
-        logs.mockRejectedValueOnce(Object.assign(new Error('that daemon is older than plugin jobs'), { status: 409 }))
-        expect(await get()).toEqual({ status: 409, body: { error: 'that daemon is older than plugin jobs' } })
+        logs.mockRejectedValueOnce(Object.assign(new Error('the Walnut server there is older than plugin jobs'), { status: 409 }))
+        expect(await get()).toEqual({ status: 409, body: { error: 'the Walnut server there is older than plugin jobs' } })
         logs.mockRejectedValueOnce(new Error('boom'))
         expect(await get()).toEqual({ status: 400, body: { error: 'boom' } })
       } finally { await new Promise((ok) => server.close(ok)) }

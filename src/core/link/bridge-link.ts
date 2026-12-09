@@ -54,7 +54,7 @@ export function createBridgeLink(opts: BridgeLinkOptions): BridgeLink {
     openStream(to: LinkPeerRole, door: LinkDoor) {
       if (to !== 'primary') return Promise.reject(new Error('the companion opens streams to the primary only'))
       if (!registry.bridgeHasCapability(hostAlias, BRIDGE_STREAM_CAP)) {
-        return Promise.reject(new Error(`the daemon of ${hostAlias} opens no stream for the companion (no ${BRIDGE_STREAM_CAP})`))
+        return Promise.reject(new Error(`the Walnut server of ${hostAlias} opens no stream for the companion (no ${BRIDGE_STREAM_CAP})`))
       }
       return registry.openBridgeStream(hostAlias, 'primary', door)
     },

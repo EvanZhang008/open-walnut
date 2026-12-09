@@ -76,7 +76,7 @@ describe('when the standby copy last landed', () => {
     expect(p).not.toMatch(/is the standby running/)
     // Its apply on this machine, after the last chunk: still moving by the apply's heartbeat, and how long it has run
     // (review round 2: a stuck apply with a live heartbeat is told to wait, until the daemon's 2 h cap ends it).
-    expect(staleCopyProblem(stale, { since: ago(560), progressAt: ago(8), lastAt: ago(8), chunks: 1630, bytes: 1630 << 20, applyingSince: ago(1900) }, now)).toMatch(/its apply running for 1900 s \(the daemon ends one at 2 h\)/)
+    expect(staleCopyProblem(stale, { since: ago(560), progressAt: ago(8), lastAt: ago(8), chunks: 1630, bytes: 1630 << 20, applyingSince: ago(1900) }, now)).toMatch(/its apply running for 1900 s \(the Walnut server ends one at 2 h\)/)
   })
 
   // Review round 1, M1: every remote batch's init writes an export into .incoming/, a batch that sends nothing

@@ -167,8 +167,8 @@ test('a host still connecting is one line above the folders on All, and the whol
     phase: 'upload', phaseLabel: 'Uploading the session daemon to Idle box', phaseElapsedMs: 65_000, connectElapsedMs: 80_000,
     steps: [
       { phase: 'ssh', label: 'SSH', status: 'done' },
-      { phase: 'upload', label: 'Upload daemon', status: 'active', progress: { via: 'download', done: 50 * 1_048_576, total: 67 * 1_048_576 } },
-      { phase: 'start', label: 'Start daemon', status: 'todo' },
+      { phase: 'upload', label: 'Upload Walnut', status: 'active', progress: { via: 'download', done: 50 * 1_048_576, total: 67 * 1_048_576 } },
+      { phase: 'start', label: 'Start Walnut', status: 'todo' },
     ],
   })
   await page.route((url) => url.pathname === '/api/sessions/list-dirs', async (route: Route) => {

@@ -69,7 +69,7 @@ async function place(o: PlaceOptions): Promise<WorkCopy> {
   const { readHostProfile, repoKey } = await import('../hosts/host-profile.js')
   for (const host of [o.fromHost, o.toHost]) {
     const can = await client.hostCanMove(host).catch((err: unknown) => { throw failed(`reaching ${host === LOCAL ? 'this machine' : host}`, err) })
-    if (!can) throw new LightSubagentError('work_copy_failed', `The Walnut daemon on ${host === LOCAL ? 'this machine' : host} is too old to copy work between hosts; it updates by itself after a deploy, so try again in a while`, 409)
+    if (!can) throw new LightSubagentError('work_copy_failed', `The Walnut server on ${host === LOCAL ? 'this machine' : host} is too old to copy work between hosts; it updates by itself after a deploy, so try again in a while`, 409)
   }
   // The transfers' own entry name (workspace.ts TRANSFER_ENTRY), so the sweeps and dropSourcePack know it.
   const entry = `xf-${crypto.randomUUID()}`

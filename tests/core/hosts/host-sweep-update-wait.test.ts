@@ -47,7 +47,7 @@ describe('the host sweep and an update that waits', () => {
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
     await settle()
     expect(raised).toHaveLength(1)
-    expect(raised[0]).toMatchObject({ host: 'devbox', title: 'The daemon on Dev box still waits for its update' })
+    expect(raised[0]).toMatchObject({ host: 'devbox', title: 'The Walnut server on Dev box still waits for its update' })
     // The link drops a while (its connect state has no wait then): the item stays as it is.
     const waiting = conn.wait
     conn.wait = null

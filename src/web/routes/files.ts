@@ -601,7 +601,7 @@ filesRouter.get('/references', async (req: Request, res: Response, next: NextFun
       return
     }
     if (!result) {
-      res.status(503).json({ error: 'daemon needs upgrade for reference search' })
+      res.status(503).json({ error: 'the Walnut server on that host needs an update for reference search' })
       return
     }
     if (!result.ok) {

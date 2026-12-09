@@ -64,7 +64,7 @@ describe('the Runs on row', () => {
   it('marks a machine that cannot take jobs yet', () => {
     expect(hostOptionLabel({ key: 'a', label: 'A', connected: true, supported: true })).toBe('A')
     expect(hostOptionLabel({ key: 'a', label: 'A', connected: false, supported: true })).toBe('A (not connected)')
-    expect(hostOptionLabel({ key: 'a', label: 'A', connected: true, supported: false })).toBe('A (needs a newer daemon)')
+    expect(hostOptionLabel({ key: 'a', label: 'A', connected: true, supported: false })).toBe('A (needs a Walnut update)')
   })
 })
 

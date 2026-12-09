@@ -119,8 +119,8 @@ export async function buildSessionVscodeEmbed(
   }
   if (!needCapability(conn, 'vscode-v1')) {
     throw new SessionVscodeEmbedError(
-      `daemon on ${name} needs an upgrade for embedded VS Code`, 503,
-      'redeploy the daemon (bun run build:daemon), then retry',
+      `the Walnut server on ${name} needs an update for embedded VS Code`, 503,
+      'update Walnut on that host (bun run build:daemon), then retry',
     )
   }
 

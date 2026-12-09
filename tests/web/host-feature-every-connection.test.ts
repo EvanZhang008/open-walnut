@@ -145,7 +145,7 @@ describe('a host reached only through its door', () => {
     for (const what of [undefined, 'VS Code cannot open its folders', 'a terminal cannot open there']) {
       expect(webDoorSentence('Old box', what)).toBe(server.doorOnlySentence('Old box', what))
     }
-    expect(daemonUpdatePath('door', 'Old box')).toBe(`${server.doorOnlySentence('Old box', 'Walnut on Old box updates its daemon there itself')}.`)
+    expect(daemonUpdatePath('door', 'Old box')).toBe(`${server.doorOnlySentence('Old box', 'Walnut on Old box updates itself there')}.`)
     // The tag's name and line, and which rows are door rows, as the server says them.
     expect(DOOR_TRANSPORT_WORDS).toEqual(server.HOST_TRANSPORT_WORDS.door)
     const rows = [{ transport: 'door' }, { hostname: 'a.walnut-door.invalid' }, { transport: 'door', cloud_box: true }, { hostname: 'dev.example.test' }, { transport: 'net', hostname: 'a.walnut-net.invalid' }, {}]
@@ -160,7 +160,7 @@ describe('a host reached only through its door', () => {
 })
 
 describe('a terminal the host cannot open yet: the tab stays and says why', () => {
-  it('on a host-network machine: the sentence, and Update the daemon asks that host', async () => {
+  it('on a host-network machine: the sentence, and Update Walnut there asks that host', async () => {
     state.updateAnswer = { message: 'Updating the daemon on Studio' }
     await render(createElement(TerminalUnavailableView, { host: 'studio', why: WHY }))
     expect(q('[data-testid="terminal-unavailable"] .session-code-label')?.textContent).toBe('Terminal')
@@ -181,7 +181,7 @@ describe('a terminal the host cannot open yet: the tab stays and says why', () =
   })
 
   it('on the cloud box, an SSH host or this machine: no button, the sentence of how its daemon is updated', async () => {
-    for (const [host, re] of [['__cloudbox__', /Deploying the cloud companion/], ['devbox', /Walnut updates the daemon on Dev box itself/], ['__local__', /restart Walnut/]] as const) {
+    for (const [host, re] of [['__cloudbox__', /Deploying the cloud companion/], ['devbox', /Walnut updates its server on Dev box itself/], ['__local__', /restart Walnut/]] as const) {
       await render(createElement(HostFeatureUnavailable, { host, title: 't', why: WHY }))
       expect(q('[data-testid="host-feature-update-daemon"]'), host).toBeNull()
       expect(q('[data-testid="host-feature-fix"]')?.textContent, host).toMatch(re)
@@ -191,9 +191,9 @@ describe('a terminal the host cannot open yet: the tab stays and says why', () =
 
   it('shows the server\'s sentence of how the daemon updates when the frame has one, and keeps the button where one exists', async () => {
     const said = {
-      devbox: 'Walnut updates the daemon on Dev box by itself over SSH (at most once every 2 hours; a feature that needs the newer daemon starts it sooner), or host_daemon_update devbox does it now',
-      studio: 'Walnut updates the daemon on Studio by itself after a deploy (unless its automatic fixes are off), or use "Update the daemon" in Settings › Hosts to do it now',
-      __cloudbox__: 'Deploying the cloud companion updates the daemon there (it starts that daemon from its own build)',
+      devbox: 'Walnut updates its server on Dev box by itself over SSH (at most once every 2 hours; a feature that needs the newer one starts it sooner), or host_daemon_update devbox does it now',
+      studio: 'Walnut updates its server on Studio by itself after a deploy (unless its automatic fixes are off), or use "Update Walnut there" in Settings › Hosts to do it now',
+      __cloudbox__: 'Deploying the cloud companion updates Walnut there (the companion starts it from its own build)',
     }
     for (const [host, how] of Object.entries(said)) state.hosts.set(host, { ...(state.hosts.get(host) as object), daemonUpdateHow: how })
     for (const [host, how] of Object.entries(said)) {
@@ -256,7 +256,7 @@ describe('the Web preview row\'s count when the servers cannot be listed', () =>
     notesOpen: false, onToggleNotes: () => {}, messagesOpen: false, onToggleMessages: () => {},
   })
   it.each([
-    ['unsupported', 'daemon needs an update'],
+    ['unsupported', 'host needs a Walnut update'],
     ['offline', 'host not connected'],
   ])('%s: says so, with the server\'s sentence on hover', async (st, words) => {
     state.servers = { servers: [], state: st, host: 'studio', why: `why ${st}` }
@@ -301,7 +301,7 @@ describe('the Web view when the servers cannot be listed, and its words per conn
   } as never)
 
   it('a daemon too old for the list: the sentence and the fix, never an empty view', async () => {
-    await render(view('studio', { state: 'unsupported', host: 'studio', why: 'The Walnut daemon on Studio needs an update before it can list the servers this session started' }))
+    await render(view('studio', { state: 'unsupported', host: 'studio', why: 'The Walnut server on Studio needs an update before it can list the servers this session started' }))
     expect(q('[data-testid="session-servers-unavailable"]')).toBeTruthy()
     expect(q('[data-testid="session-servers-why"]')?.textContent).toMatch(/needs an update/)
     expect(q('[data-testid="host-feature-update-daemon"]')).toBeTruthy()

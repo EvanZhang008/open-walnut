@@ -34,8 +34,8 @@ describe('Walnut Health for an update that waits long', () => {
   it('is one Walnut Health item per host, in the sentence the host card says, never a needs-you', () => {
     const item = daemonUpdateWaitItem('devbox', 'Dev box', postponed)
     expect(item).toMatchObject({ kind: 'operation-error', severity: 'warning', category: 'Sessions', host: 'devbox', dedupKey: daemonUpdateWaitKey('devbox'), recoveryKey: daemonUpdateWaitKey('devbox') })
-    expect(item.title).toBe('The daemon on Dev box still waits for its update')
-    expect(item.body).toMatch(/^The daemon update on Dev box waits \(since (Nov 24, )?9:00 AM\): service\.handover: active ACP workers or relay requests must finish first\. /)
+    expect(item.title).toBe('The Walnut server on Dev box still waits for its update')
+    expect(item.body).toMatch(/^The Walnut update on Dev box waits \(since (Nov 24, )?9:00 AM\): service\.handover: active ACP workers or relay requests must finish first\. /)
     expect(audienceOf(item as never)).toBe('health')
   })
 
@@ -106,7 +106,7 @@ describe('Walnut Health for an update that waits long', () => {
     noteDaemonUpdateWait('homebox', held('b1', T), T + BEHIND_HEALTH_MS)
     await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
     const item = raised[0]!
-    expect(item.title).toBe('The daemon on homebox has been behind this Walnut\'s build for over a day')
+    expect(item.title).toBe('The Walnut server on homebox has been behind this Walnut\'s build for over a day')
     expect(String(item.body)).toContain('host_daemon_update homebox updates it now and leaves its setting as it is')
     expect(audienceOf(item as never)).toBe('health')
     // A newer build of this server (its wait clock starts over): the same item, not a new one.

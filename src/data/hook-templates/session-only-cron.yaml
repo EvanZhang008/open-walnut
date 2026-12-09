@@ -1,4 +1,4 @@
-# Walnut daemon hook TEMPLATE — not active until you copy it into
+# Walnut host hook TEMPLATE: not active until you copy it into
 # ~/.open-walnut/hooks/ (e.g. `cp session-only-cron.yaml ~/.open-walnut/hooks/`).
 #
 # What it does: keeps Claude CLI scheduled tasks (crons) session-scoped.
@@ -17,11 +17,11 @@
 #   cron.fire     a FOREIGN fire means an orphaned cron already hijacked this
 #                 session and nobody here will ever CronDelete it: evict the
 #                 row from disk (the only thing that ends the loop)
-#   session.reap  when the daemon reaps a session, strip that session's own
+#   session.reap  when the host reaps a session, strip that session's own
 #                 durable rows so nothing is left for a stranger to adopt
 #
 # One file = the whole hook. Rules compile to a small JSON pushed to every
-# daemon (hooks.configure); no other file needs to exist on the remote host.
+# host (hooks.configure); no other file needs to exist on the remote host.
 #
 # Shortcut: setting `session.cron_policy: session-only` in config.yaml compiles
 # this exact rule set without installing the file. Install the file when you
@@ -30,7 +30,7 @@
 id: session-only-cron
 name: Session-scoped crons only
 description: Deny durable CronCreate, correct bypass sessions, evict orphaned foreign crons, strip a dying session's durable rows.
-runtime: daemon   # rules are pushed to and evaluated inside the session daemon
+runtime: daemon   # rules are pushed to and evaluated inside the Walnut server on the session's host
 enabled: true
 
 rules:

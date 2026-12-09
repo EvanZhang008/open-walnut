@@ -157,7 +157,7 @@ export function hostServiceRecordItem(file: string, why: string): NewNotificatio
     kind: 'operation-error',
     severity: 'warning',
     title: 'A host service a leader switch left on this machine was not taken back',
-    body: `A leader switch set up a host service on this machine's daemon, and the switch's record of it (${file}) cannot be read, so Walnut does not know which server to take back: it leaves the record and that server as they are. The next lead of this Walnut tries again, and this clears by itself once the record reads.`,
+    body: `A leader switch set up a host service in this machine's Walnut server, and the switch's record of it (${file}) cannot be read, so Walnut does not know which server to take back: it leaves the record and that server as they are. The next lead of this Walnut tries again, and this clears by itself once the record reads.`,
     detail: `leader switch host service take-back: ${why}`,
     dedupKey: HOST_SERVICE_RECORD_KEY,
     recoveryKey: HOST_SERVICE_RECORD_KEY,

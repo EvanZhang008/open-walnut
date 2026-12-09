@@ -60,12 +60,12 @@ async function daemonRpcOnce(cmd: string, params: Record<string, unknown>, timeo
   try {
     port = atPort ?? Number(fs.readFileSync(path.join(await daemonDir(), 'daemon.port'), 'utf8').trim())
   } catch (err) { throw unopened(err) }
-  if (!Number.isInteger(port) || port <= 0) throw unopened(new Error('the Walnut daemon is not running here'))
+  if (!Number.isInteger(port) || port <= 0) throw unopened(new Error('the Walnut server is not running here'))
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, { maxPayload: 4 * 1024 * 1024 })
     let opened = false
     ws.on('open', () => { opened = true })
-    const timer = setTimeout(() => { try { ws.terminate() } catch { /* gone */ } reject(new Error(`the daemon did not answer ${cmd}`)) }, timeoutMs)
+    const timer = setTimeout(() => { try { ws.terminate() } catch { /* gone */ } reject(new Error(`the Walnut server did not answer ${cmd}`)) }, timeoutMs)
     ws.on('open', () => ws.send(JSON.stringify({ id: 1, cmd, ...params })))
     ws.on('message', (d: Buffer) => {
       let m: Record<string, unknown>
@@ -223,7 +223,7 @@ export async function keepRunning(io: KeepRunningIo = realKeepRunningIo()): Prom
     return true
   }
   if (io.testDaemonDir) {
-    step(2, 'Keep it running', `no daemon answers in ${io.testDaemonDir}`)
+    step(2, 'Keep it running', `no Walnut server answers in ${io.testDaemonDir}`)
     return false
   }
   try {
@@ -270,7 +270,7 @@ export function serviceInstall(compiled: boolean, execPath: string): { yes: true
 async function joinWithTicket(t: JoinTicket): Promise<number> {
   try {
     const hello = await daemonRpc('hello')
-    if (!(hello.capabilities as string[] | undefined)?.includes('net-join-v1')) { step(3, 'Join', 'this Walnut daemon is too old to join. Run `walnut update`, then this again.'); return 1 }
+    if (!(hello.capabilities as string[] | undefined)?.includes('net-join-v1')) { step(3, 'Join', 'this Walnut server is too old to join. Run `walnut update`, then this again.'); return 1 }
     const ident = await netIdentity()
     if (ident.ok !== true || typeof ident.endpointId !== 'string') { step(3, 'Join', `no network key: ${errText(ident)}`); return 1 }
     if (ident.endpointId === t.mac) { step(3, 'Join', 'this is the Mac that made the link; run it on the new machine'); return 1 }
@@ -292,7 +292,7 @@ async function joinWithTicket(t: JoinTicket): Promise<number> {
 async function joinWithCompanion(base: URL, code: string): Promise<number> {
   try {
     const hello = await daemonRpc('hello')
-    if (!(hello.capabilities as string[] | undefined)?.includes('net-v1')) { step(3, 'Join', 'this Walnut daemon is too old to join. Run `walnut update`, then this again.'); return 1 }
+    if (!(hello.capabilities as string[] | undefined)?.includes('net-v1')) { step(3, 'Join', 'this Walnut server is too old to join. Run `walnut update`, then this again.'); return 1 }
     const ident = await netIdentity()
     if (ident.ok !== true || typeof ident.endpointId !== 'string') { step(3, 'Join', `no network key: ${errText(ident)}`); return 1 }
     const res = await fetch(new URL('/api/v1/net/join', base), {

@@ -246,11 +246,11 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
 
 /** The flyout's closing line: what decides a run, and where it lands. */
 export function triggerFoot(triggers: readonly Routine[]): string {
-  if (triggers.some((r) => r.check)) return "The check runs on the daemon; a fire is delivered into this task's session.";
+  if (triggers.some((r) => r.check)) return "The check runs on its host; a fire is delivered into this task's session.";
   const hosted = triggers.filter((r) => r.state?.clockHost).length;
-  if (hosted === triggers.length) return "The clock runs on the host's daemon; each run is delivered into this task's session.";
+  if (hosted === triggers.length) return "The clock runs on its host; each run is delivered into this task's session.";
   if (hosted === 0) return `It runs on ${localHostWords()}'s schedule; each run is delivered into this task's session.`;
-  return `Each run is delivered into this task's session, from ${localHostWords()} or from the host whose daemon holds its clock.`;
+  return `Each run is delivered into this task's session, from ${localHostWords()} or from the host that holds its clock.`;
 }
 
 export function TriggerPill({ taskId }: TriggerPillProps) {

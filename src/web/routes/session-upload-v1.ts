@@ -227,7 +227,7 @@ export async function putLocalUploadChunk(req: Request, res: Response, next: Nex
 function answerFailure(res: Response, sessionId: string, part: Part, err: unknown): void {
   if (err instanceof NeedsUpgrade) {
     sendError(res, 400, 'files_need_daemon_upgrade',
-      "This session's host runs a Walnut daemon that cannot take files yet. It upgrades on its own the next time your Mac connects to it.")
+      "This session's host runs a Walnut server that cannot take files yet. It updates on its own the next time your Mac connects to it.")
     return
   }
   if (err instanceof HostOffline) {

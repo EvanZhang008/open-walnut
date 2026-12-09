@@ -86,7 +86,7 @@ async function unknownJob(err: HostExecError, caller: { taskId: string }, host: 
   // The step depends on what Walnut knows: a run it started is gone (the same id again answers
   // job_gone and runs nothing), an id it never saw start may be a lost call's (the same id runs it once).
   const tail = run && run.taskId === caller.taskId
-    ? `Walnut started it at ${new Date(run.startedAt).toISOString()} and ${name} no longer holds it (it keeps a finished job for an hour and its log stays in your task's directory there, host-exec/${jobId}.log; a restart of its daemon also ends what it held). To run the command anew, leave job_id out.`
+    ? `Walnut started it at ${new Date(run.startedAt).toISOString()} and ${name} no longer holds it (it keeps a finished job for an hour and its log stays in your task's directory there, host-exec/${jobId}.log; a restart of its Walnut server also ends what it held). To run the command anew, leave job_id out.`
     : `Walnut has no record of starting it there. If its host_exec call's answer was lost before the call reached ${name}, it never ran: send that same call again with "job_id":"${jobId}", which runs it at most once. If you know it ran (over an hour ago, or as another task's), leave job_id out instead.`
   return new HostExecError(`No job ${jobId} on ${name}. No later ${verb} finds it: stop asking for it. ${tail} host_exec_list lists this task's jobs there.`,
     err.status, 'unknown_job', { ...err.data, jobId, final: true, ...(repeats ? { repeats } : {}) })

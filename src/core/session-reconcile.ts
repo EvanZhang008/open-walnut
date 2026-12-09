@@ -1119,7 +1119,7 @@ export async function reconcileProcessStatus(
         // exactly that pair. Same-epoch restamps are no-ops.
         ...(evidence.streamEpoch ? { streamEpoch: evidence.streamEpoch } : {}),
         ...(to === 'error'
-          ? { errorMessage: fold.localCommandErrorText || 'Turn ended with error — reconciled from daemon stream file' }
+          ? { errorMessage: fold.localCommandErrorText || 'Turn ended with error; reconciled from the session stream file on its host' }
           : {}),
         // Clear the PID only when the process is confirmed DEAD (recycled-PID
         // orphan-kill defense). While alive — including an error verdict with

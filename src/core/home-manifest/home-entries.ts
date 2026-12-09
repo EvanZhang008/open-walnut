@@ -72,7 +72,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('routine-state', 'routine-state', 'dir', 'What each watcher already saw and acted on'),
   lead('triage-state', 'triage-state.json', 'file', 'Inbox Triage\'s pending buffer and claim'),
   lead('triggers', 'triggers', 'dir', 'Check scripts agents wrote for their triggers; new ones go in the task directory (`$WALNUT_TASK_DIR/triggers/`)'),
-  lead('hooks', 'hooks', 'dir', 'Daemon hook rules'),
+  lead('hooks', 'hooks', 'dir', 'Host policy hook rules'),
   // Settings and credentials.
   lead('config-yaml', 'config.yaml', 'file', 'Settings, including provider keys and host settings', { sensitive: true }),
   lead('config-history', 'config.yaml.history', 'dir', 'Older copies of config.yaml', { sensitive: true }),
@@ -106,7 +106,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   mach('host-servers', 'host-servers.json', 'file', 'Host servers this server started, with their ports'),
   mach('host-expose', 'host-expose.json', 'file', 'A host server\'s own public port state'),
   mach('session-channel', 'session-channel', 'dir', 'A host that runs its own sessions: the fact log per Walnut it serves (facts-<id>.ndjson, its .state.json) and spilled start prompts; its sequence numbers and acks belong to this host'),
-  rebuild('distributed-skills', 'distributed-skills', 'dir', 'Skills the leader sends to this host\'s daemon, sent again on connect', DAEMON),
+  rebuild('distributed-skills', 'distributed-skills', 'dir', 'Skills the leader sends to this host\'s Walnut server, sent again on connect', DAEMON),
   mach('cloud-setup-job', 'cloud-setup-job.json', 'file', 'An in-flight cloud setup run, with its pairing code', { sensitive: true }),
   mach('code-server', 'code-server', 'dir', 'The in-app editor: its data and the instance running here'),
   mach('diagnostics', 'diagnostics', 'dir', 'Heap snapshots at their first place (they go to the runtime dir now): they hold whatever the process held', { sensitive: true, legacy: true }),
@@ -125,7 +125,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   rebuild('replica-devices', 'replica', 'dir', 'A host server\'s copy of the signed-in devices', { sensitive: true }),
   // Caches, indexes, scratch.
   rebuild('cache', 'cache', 'dir', 'Caches, follower copies and queues (children with another class are listed)', { listsChildren: true }),
-  rebuild('tmp', 'tmp', 'dir', 'Scratch: daemon streams, build output (children with another class are listed)', { listsChildren: true }),
+  rebuild('tmp', 'tmp', 'dir', 'Scratch: Walnut server streams, build output (children with another class are listed)', { listsChildren: true }),
   rebuild('search-index', 'search.sqlite', 'sqlite', 'The hybrid search index, rebuilt from the stores'),
   rebuild('notes-index', 'notes-index.sqlite', 'sqlite', 'The notes structure index, rebuilt from the notes'),
   rebuild('models', 'models', 'dir', 'Search embedding model at its older place, downloaded again'),

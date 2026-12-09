@@ -75,7 +75,7 @@ async function target(sid: string) {
   const conn = await hostConnection(host);
   // budget-v1 hosts priced only some Claude models; their budgets stay enforced by
   // that daemon until it updates (it does on connect), but this server cannot read them.
-  if (!needCapability(conn, 'budget-v2')) throw fail('budget_needs_upgrade', 'The session\'s host runs an older Walnut daemon; it updates on its next connect. Its saved budget still holds.', 503);
+  if (!needCapability(conn, 'budget-v2')) throw fail('budget_needs_upgrade', 'The session\'s host runs an older Walnut server; it updates on its next connect. Its saved budget still holds.', 503);
   return { session, engine, conn };
 }
 

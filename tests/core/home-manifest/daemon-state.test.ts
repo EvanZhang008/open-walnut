@@ -191,7 +191,7 @@ describe('a handed-over home kept as it was (home-kept.ts)', () => {
     expect(skipped.ok).toBe(true)
     expect(skipped.skipped.daemonState.map((c) => `${c.how} ${c.path}`)).toEqual(['changed tmp/host-vitals/2026-01-01.jsonl', 'added tmp/offline-host/', 'added tmp/offline-host/spawn-template-hf-1.json'])
     expect(skipped.skipped.rebuildable.map((c) => c.path)).toEqual(['tmp/host-server/server-1.pid'])
-    expect(describeKept(skipped)).toMatch(/^0 kept path\(s\) changed; skipped as daemon state: changed tmp\/host-vitals/)
+    expect(describeKept(skipped)).toMatch(/^0 kept path\(s\) changed; skipped as Walnut server state: changed tmp\/host-vitals/)
 
     // Leader data (a change, an addition), machine data (a removal): each breaks it.
     write('tasks/x.json', '{"a":1}')

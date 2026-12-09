@@ -400,7 +400,7 @@ describe('performFileOp remote branch (injected reader)', () => {
     )
     expect(res.status).toBe(501)
     expect(res.body).toMatchObject({ code: 'daemon_needs_upgrade' })
-    expect((res.body as { error: string }).error).toMatch(/upgrade/i)
+    expect((res.body as { error: string }).error).toMatch(/needs an update/i)
   })
 
   it('maps the daemon error codes onto the HTTP contract', async () => {

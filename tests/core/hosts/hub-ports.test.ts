@@ -145,7 +145,7 @@ describe('acceptHubStream through a server endpoint', () => {
     const { d, connects } = deps([{ port: svc, hosts: ['home-pc'] }], { walnutPorts: async () => [svc] })
     const { ep, frames } = link('home-pc', d)
     ep.handle({ ev: 'stream-open', sid: 'r1', from: 'hub', port: svc })
-    expect((await answered(frames, 'r1')).error).toBe(`port ${svc} is Walnut's own on this machine (its server or session daemon), which a hub stream never reaches`)
+    expect((await answered(frames, 'r1')).error).toBe(`port ${svc} is Walnut's own on this machine (a port of its Walnut server), which a hub stream never reaches`)
     expect(connects).toEqual([])
   })
 

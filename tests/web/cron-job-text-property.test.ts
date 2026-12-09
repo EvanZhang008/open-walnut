@@ -410,7 +410,7 @@ describe('cronPillTitle matrix', () => {
 
   it('says the daemon must update for an unknown job list, and stays terse for an empty one', () => {
     const { now } = fixture();
-    expect(cronPillTitle(undefined, now)).toBe("Confirmed cron job. Details need this host's daemon to update.");
+    expect(cronPillTitle(undefined, now)).toBe("Confirmed cron job. Details need this host's Walnut server to update.");
     expect(cronPillTitle([], now)).toBe('Confirmed cron job.');
     // 32 jobs is the wording check for a plural remainder; 2 is the singular one.
     const { jobs } = fixture();

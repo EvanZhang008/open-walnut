@@ -398,7 +398,7 @@ export function keepRefusal(err: unknown, host: string, keptDir?: string | null)
   if (err.code !== 'task_dir_unset') return err
   const tooLong = /too long/.test(err.message)
   err.message = tooLong
-    ? `keep:true makes this line too long for the older Walnut daemon on ${host} to run with WALNUT_TASK_DIR, where keep keeps its state; nothing ran. Run it without keep, or shorten it (the daemon updates on its next connect).`
+    ? `keep:true makes this line too long for the older Walnut server on ${host} to run with WALNUT_TASK_DIR, where keep keeps its state; nothing ran. Run it without keep, or shorten it (it updates on its next connect).`
     : `keep:true keeps this task's shell state in its task directory on ${host}, and that host has no task directory for this task (WALNUT_TASK_DIR is unset there); nothing ran. Run it without keep.`
   return err
 }

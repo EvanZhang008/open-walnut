@@ -207,7 +207,7 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
     }
     const cwd = str(b.cwd) || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
     if (!cwd) return mac(needsLeaderAnswer('no_folder', 'This task\'s project names no folder on this host; starting it needs your Mac.'))
-    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot start a task\'s session yet; it updates on your Mac\'s next connect.'))
+    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start a task\'s session yet; it updates on your Mac\'s next connect.'))
     // The brake: no more live sessions here, counting the starts under way, than this host's
     // memory allows. Counted and taken with no await between, so two starts never share a slot.
     const limit = deps.liveLimit()

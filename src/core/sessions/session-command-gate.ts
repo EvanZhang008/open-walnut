@@ -108,7 +108,7 @@ function sessionOfCommand(cmd: string, params: Record<string, unknown>): string 
 export class HostJudgedCommandError extends Error {
   readonly code = 'host_judged_session'
   constructor(readonly sessionId: string, readonly host: string, readonly cmd: string, readonly route: string) {
-    super(`${cmd} not sent to ${host}'s daemon: session ${sessionId} is run and judged by ${host}'s own service (its answer: ${route})`)
+    super(`${cmd} not sent to ${host}: session ${sessionId} is run and judged by ${host}'s own Walnut server (its answer: ${route})`)
     this.name = 'HostJudgedCommandError'
   }
 }

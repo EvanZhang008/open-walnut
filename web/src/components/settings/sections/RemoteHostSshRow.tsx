@@ -41,8 +41,8 @@ type TextField = 'alias' | 'hostname' | 'user' | 'label';
  * daemon there and its sessions are left running (2026-11-10 review: the old words claimed the
  * work there ended, while the link itself stayed up).
  */
-export const TURN_OFF_NOTE = 'Walnut disconnects and stops connecting to it; the next Connect signs in again. Its daemon and sessions there keep running.';
-export const REMOVE_NOTE = 'Walnut disconnects and stops connecting to it. Nothing on the host is deleted: its daemon and sessions there keep running.';
+export const TURN_OFF_NOTE = 'Walnut disconnects and stops connecting to it; the next Connect signs in again. Walnut and its sessions there keep running.';
+export const REMOVE_NOTE = 'Walnut disconnects and stops connecting to it. Nothing on the host is deleted: Walnut and its sessions there keep running.';
 
 interface Props {
   /** The machine's other aliases (rows of the same daemon), shown on this row instead of as rows of their own. */

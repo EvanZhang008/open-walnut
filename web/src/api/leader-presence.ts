@@ -278,8 +278,8 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   session_files_need_mac: 'Reading this session\'s files needs your Mac for now.',
   history_pages_need_mac: 'Older messages load when your Mac is back.',
   // The daemon and its journal (dispatch.ts, offline-host-core.ts).
-  daemon_needs_upgrade: 'This host\'s Walnut daemon is too old to keep changes; it updates on your Mac\'s next connect.',
-  daemon_unreachable: 'This host\'s Walnut daemon did not answer.',
+  daemon_needs_upgrade: 'This host\'s Walnut server is too old to keep changes; it updates on your Mac\'s next connect.',
+  daemon_unreachable: 'This host\'s Walnut server did not answer.',
   // A host replica never runs sessions on its own machine's daemon (daemon-connection.ts assertLocalDialAllowed).
   no_local_daemon_in_replica: 'Sessions on this host start through your Mac.',
   not_queueable: 'This change cannot wait on this host until your Mac is back.',
@@ -311,7 +311,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   // Where the replica's route stands (presence.ts, dispatch.ts): the why of a write with no row of its own.
   'mac-away': 'Your Mac is away right now.',
   'local-call': 'This host\'s own call needs your Mac for now.',
-  'no-daemon': 'This host\'s Walnut daemon is not answering.',
+  'no-daemon': 'This host\'s Walnut server is not answering.',
   'nobody-answers': 'Neither your Mac nor the cloud companion answers right now.',
   draining: 'This host is still handing its changes to your Mac; try again in a few seconds.',
   unreachable: 'Your Mac did not answer just now; try again in a moment.',
@@ -367,7 +367,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   no_copy: 'This host keeps no copy of your data, so only its own sessions\' tasks answer here.',
   made_while_away: 'This host does not hold this task yet: the cloud companion made or changed it while your Mac is away, and it reaches this host once your Mac takes it in.',
   // This host's Walnut service had not started yet (daemon-standalone.ts serviceStartingAnswer); clients send it again.
-  service_starting: 'This host\'s Walnut service is starting. Nothing was sent; try again in a moment.',
+  service_starting: 'This host\'s Walnut server is starting. Nothing was sent; try again in a moment.',
   not_running_here: 'That session is not running on this host.',
   companion_leads: 'The cloud companion leads now and routes this message.',
   // A read of a task made on this host while the Mac is away that only the Mac's store answers (away-reads.ts).

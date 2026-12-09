@@ -201,7 +201,7 @@ describe('POST /api/sessions/:sessionId/vscode-embed (remote sessions)', () => {
     const res = await request(createApp()).post('/api/sessions/remote-old/vscode-embed')
 
     expect(res.status).toBe(503)
-    expect(res.body.error).toContain('upgrade')
+    expect(res.body.error).toContain('needs an update')
   })
 
   it('503 + remote install hint when the host has no code-server', async () => {

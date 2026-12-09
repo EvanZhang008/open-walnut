@@ -184,7 +184,7 @@ test('a routine whose clock is on a host names it on its row and on its task', a
     await expect(trow.locator('.trigger-jobs-tally')).toContainText(/next run/i)
     await expect(trow.getByRole('button', { name: 'Run now' })).toBeVisible()
     await expect(trow.getByRole('button', { name: 'Run check now' })).toHaveCount(0)
-    await expect(flyout.locator('.trigger-jobs-foot')).toHaveText("Each run is delivered into this task's session, from this Mac or from the host whose daemon holds its clock.")
+    await expect(flyout.locator('.trigger-jobs-foot')).toHaveText("Each run is delivered into this task's session, from this Mac or from the host that holds its clock.")
     await expect(trow.getByText('What it injects when it runs')).toBeVisible()
     await expect(trow.getByText('No runs recorded yet')).toBeVisible()
     await shot(flyout, 'task-trigger-flyout-clock')

@@ -154,7 +154,7 @@ export function evidenceBullets(a, { windowStartMs, windowEndMs, nowMs, netRecor
     const at = [loads.length ? `machine load up to ${Math.round(Math.max(...loads))}` : null, idle.length ? `CPU idle down to ${Math.min(...idle)}%` : null].filter(Boolean)
     // Out of the watchdog closes on an awake, watched Mac (M5 + M6): the share that was a stall.
     const awakeSilence = m6.length + drops.filter((d) => d.mech === 'M5').length
-    out.push(`The Walnut daemon on this Mac froze ${m6.length} times, ${m6.length} of the ${awakeSilence} silence watchdog closes while the Mac was awake (event loop stalled up to ${Math.round(drift / 1000)} s${at.length ? `, ${at.join(', ')}` : ''}); each stall alone was long enough for its own silence watchdog to close the link.`)
+    out.push(`The Walnut server on this Mac froze ${m6.length} times, ${m6.length} of the ${awakeSilence} silence watchdog closes while the Mac was awake (event loop stalled up to ${Math.round(drift / 1000)} s${at.length ? `, ${at.join(', ')}` : ''}); each stall alone was long enough for its own silence watchdog to close the link.`)
   }
   const m1 = drops.filter((d) => d.mech === 'M1')
   const cfg = m1.filter((d) => d.ctx?.configured).length

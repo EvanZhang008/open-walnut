@@ -34,7 +34,7 @@ describe('Walnut Health for a host with no offer', () => {
     expect(item).toMatchObject({ kind: 'operation-error', severity: 'info', dedupKey: serviceOfferKey('devbox'), recoveryKey: serviceOfferKey('devbox'), host: 'devbox' })
     // Review of the default flip (L3): no claim of a server that may not run there.
     expect(item.title).toBe('Dev box does not run as one Walnut service')
-    expect(item.body).toBe('Walnut does not run Dev box as one Walnut service: the host is not eligible for this Walnut\'s server (too little memory). Its sessions run as before, through its session helper.')
+    expect(item.body).toBe('Walnut does not run Dev box as one Walnut service: the host is not eligible for this Walnut\'s server (too little memory). Its sessions run as before, on the Walnut server it has there.')
     expect(item).not.toHaveProperty('needsYou')
   })
 
@@ -96,7 +96,7 @@ describe('the fleet card\'s agent line', () => {
   } as unknown as FleetHost)
 
   it('says the server runs as one Walnut service with its session helper, and nothing new otherwise', () => {
-    expect(fleetHostLine(card('walnut-serve'))).toContain('Walnut server running (one Walnut service with its session helper)')
+    expect(fleetHostLine(card('walnut-serve'))).toContain('Walnut server running (one Walnut server that also keeps its sessions)')
     expect(fleetHostLine(card())).toMatch(/Walnut server running$/)
     expect(fleetHostLine(card())).not.toContain('one Walnut service')
   })

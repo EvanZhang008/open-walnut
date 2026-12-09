@@ -115,13 +115,13 @@ export function createHostCallEntry(deps: HostCallEntryDeps): HostCallEntry {
       const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
       if (!/^[0-9a-f]{64}$/.test(token)) {
         req.resume()
-        return send(res, 401, { code: 'no_token', error: 'this entry takes only a token this host\'s daemon gave (WALNUT_CALL_TOKEN)' })
+        return send(res, 401, { code: 'no_token', error: 'this entry takes only a token this host\'s process manager gave (WALNUT_CALL_TOKEN)' })
       }
-      if (!deps.enabled()) { req.resume(); return unavailable(res, 503, 'off', 'the host call entry is off here; use the daemon socket') }
-      if (!deps.linked()) { req.resume(); return unavailable(res, 503, 'no_daemon_link', 'this server is not linked to its daemon now; use the daemon socket') }
+      if (!deps.enabled()) { req.resume(); return unavailable(res, 503, 'off', 'the host call entry is off here; use this host\'s Walnut server socket') }
+      if (!deps.linked()) { req.resume(); return unavailable(res, 503, 'no_daemon_link', 'this server is not linked to this host\'s process manager now; use this host\'s Walnut server socket') }
       if (!(deps.capabilities() ?? []).includes(HOST_CALL_CAPABILITY)) {
         req.resume()
-        return unavailable(res, 501, 'daemon_needs_upgrade', 'this host\'s daemon has no host-call-entry-v1; use the daemon socket')
+        return unavailable(res, 501, 'daemon_needs_upgrade', 'this host\'s process manager has no host-call-entry-v1; use this host\'s Walnut server socket')
       }
       let raw: Buffer | null
       try { raw = await readBody(req, GATEWAY_MAX_LINE_BYTES) } catch { return }
@@ -134,30 +134,30 @@ export function createHostCallEntry(deps: HostCallEntryDeps): HostCallEntry {
       // An approval's caller proof is the kernel's word on the asking process, which the daemon
       // reads on its gateway socket (SO_PEERCRED / LOCAL_PEERPID); this socket cannot give it.
       if (wantsCallerProof(parsed.request.op, parsed.request.args)) {
-        return unavailable(res, 503, 'caller_proof_on_socket', 'an approval proves its caller on the daemon socket; use it')
+        return unavailable(res, 503, 'caller_proof_on_socket', 'an approval proves its caller on this host\'s Walnut server socket; use it')
       }
       let reply: Record<string, unknown>
       try {
         reply = await deps.request('follower.gateway', { request, token, openedAt }, answerBudgetMs(parsed.request.waitMs))
       } catch (err) {
-        if (wasNotSent(err)) return unavailable(res, 503, 'no_daemon_link', 'the line never reached this host\'s daemon; use the daemon socket')
-        deps.log('warn', 'host call entry: no answer from the daemon', { op: parsed.request.op, error: (err as Error).message })
+        if (wasNotSent(err)) return unavailable(res, 503, 'no_daemon_link', 'the line never reached this host\'s process manager; use this host\'s Walnut server socket')
+        deps.log('warn', 'host call entry: no answer from this host\'s process manager', { op: parsed.request.op, error: (err as Error).message })
         // No readOnly here or below: the daemon's answer is what was lost, so no server named the op.
         // Its client asks op_result (providers/lost-call-follow.ts).
-        return send(res, 200, { ok: false, error: { code: 'hub_timeout', message: 'this host\'s daemon did not answer in time; the call may have run, read it before trying again' } })
+        return send(res, 200, { ok: false, error: { code: 'hub_timeout', message: 'this host\'s process manager did not answer in time; the call may have run, read it before trying again' } })
       }
       if (reply.ok === true && reply.response && typeof reply.response === 'object') return send(res, 200, reply.response)
       if (reply.errorKind === 'bad_token') {
-        deps.log('warn', 'host call entry: a token the daemon did not take', { sid: parsed.request.sid })
-        return send(res, 401, { code: 'token_refused', error: 'the daemon did not take this token for this caller\'s current run' })
+        deps.log('warn', 'host call entry: a token the process manager did not take', { sid: parsed.request.sid })
+        return send(res, 401, { code: 'token_refused', error: 'this host\'s process manager did not take this token for this caller\'s current run' })
       }
       // The link closed under it: the daemon may have taken the line.
       if (reply.ok === false && reply.error === 'closed') {
-        return send(res, 200, { ok: false, error: { code: 'hub_timeout', message: 'the link to this host\'s daemon closed before its answer; the call may have run, read it before trying again' } })
+        return send(res, 200, { ok: false, error: { code: 'hub_timeout', message: 'the link to this host\'s process manager closed before its answer; the call may have run, read it before trying again' } })
       }
       // Any other refusal comes before the line ran (a draining daemon, a link not hello'd yet).
       const why = isDaemonDrainRefusal(reply) ? 'daemon_draining' : typeof reply.errorKind === 'string' ? reply.errorKind : 'refused'
-      return unavailable(res, 503, why, typeof reply.error === 'string' ? reply.error : 'the daemon did not take the line; use the daemon socket')
+      return unavailable(res, 503, why, typeof reply.error === 'string' ? reply.error : 'this host\'s process manager did not take the line; use this host\'s Walnut server socket')
     },
   }
 }

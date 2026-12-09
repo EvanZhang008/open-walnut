@@ -261,7 +261,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
 export function describePromotion(r: PromoteResult): string {
   const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
   const where = (what: string, h: { toOldMachine: number; toOwnDaemon: number; alreadyDone: boolean } | undefined) => (
-    h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own daemon now on host ${r.oldRow}, ${h.toOwnDaemon} of this machine's now on its own daemon` : '')
+    h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own Walnut server now on host ${r.oldRow}, ${h.toOwnDaemon} of this machine's now on its own Walnut server` : '')
   const cwd = r.checkHosts && r.checkHosts.cwdMissing.length
     ? `; ${r.checkHosts.cwdMissing.length} check(s) run a script from the data home but their folder is on the old machine, not here: ${r.checkHosts.cwdMissing.slice(0, 5).map((c) => `${c.id} (${c.cwd})`).join(', ')}${r.checkHosts.cwdMissing.length > 5 ? ', ...' : ''}`
     : ''

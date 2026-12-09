@@ -104,7 +104,7 @@ describe('GET /api/sessions/list-dirs?pending=1 — remote host still connecting
     expect(res.body.dirs).toEqual([]);
     expect(res.body.exists).toBe(true);
     expect(res.body.pending).toMatchObject({ phase: 'upload', elapsedMs: 4200 });
-    expect(res.body.pending.label).toMatch(/Uploading the session daemon to Big dev box/);
+    expect(res.body.pending.label).toMatch(/Uploading Walnut to Big dev box/);
     expect(res.body.hostError).toBeUndefined();
     // The connect keeps running after the answer (the next poll picks it up).
     expect(connectGate).not.toBeNull();

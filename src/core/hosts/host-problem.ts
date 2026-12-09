@@ -140,8 +140,8 @@ export function hostFailureHeadline(
     case 'agent_missing': return `Could not connect to ${label}: no SSH agent key`
     case 'proxy_login': return `Could not connect to ${label}: SSH proxy login expired`
     case 'timeout': return `Connecting to ${label} timed out`
-    case 'runtime': return `${label} has no runtime for the session daemon`
-    case 'daemon': return `The session daemon on ${label} did not start`
+    case 'runtime': return `${label} has no runtime for the Walnut server`
+    case 'daemon': return `The Walnut server on ${label} did not start`
     case 'ephemeral': return `${label} is off on this test server`
     case 'listing':
       return opts.path ? `Could not list ${middleTruncatePath(opts.path)} on ${label}` : `Could not list this folder on ${label}`

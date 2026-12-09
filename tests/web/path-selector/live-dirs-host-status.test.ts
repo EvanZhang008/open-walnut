@@ -243,7 +243,7 @@ describe('connect steps', () => {
   it('marks everything before the phase done, the phase active, the rest todo', () => {
     const steps = stepsFromPhase('upload');
     expect(steps.map((s) => s.status)).toEqual(['done', 'done', 'active', 'todo', 'todo', 'todo']);
-    expect(steps.find((s) => s.status === 'active')?.label).toBe('Upload daemon');
+    expect(steps.find((s) => s.status === 'active')?.label).toBe('Upload Walnut');
   });
 
   it('shows a whole done chain for connected, and never a chain with no active step mid-connect', () => {
@@ -340,7 +340,7 @@ describe('host verdicts and text', () => {
     expect(hostStatusText(hostStatus({ host: 'a', phase: 'failed', error: 'ssh: permission denied' }))).toBe('ssh: permission denied');
     // A failure the server could not name still says something actionable.
     expect(hostStatusText(hostStatus({ host: 'a', phase: 'failed' }))).toBe('Could not connect');
-    expect(hostStatusText(hostStatus({ host: 'a', phase: 'start', phaseLabel: '' }))).toBe('Start daemon…');
+    expect(hostStatusText(hostStatus({ host: 'a', phase: 'start', phaseLabel: '' }))).toBe('Start Walnut…');
   });
 });
 

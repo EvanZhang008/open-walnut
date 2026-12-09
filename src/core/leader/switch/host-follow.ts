@@ -279,7 +279,7 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify({ v: 1, home: path.resolve(o.home), specHome, walnutId: o.walnutId, hostKey: o.hostKey, port: o.port, ...(older ? { olderDaemon: OTHER_HOME_CAPABILITY } : {}), ...(o.switchId ? { switchId: o.switchId } : {}), at: new Date().toISOString() }))
     const reply = await daemon.send('server.configure', { home: specHome, spec }, 15_000)
-    if (reply.ok !== true) return { ok: false, why: `this machine's daemon refused the host service: ${String(reply.error ?? 'refused')}` }
+    if (reply.ok !== true) return { ok: false, why: `this machine's Walnut server refused the host service: ${String(reply.error ?? 'refused')}` }
     // What the new leader's manager takes over as it runs (host-server/switch-held.ts): only a spec kept under its home.
     return { ok: true, status: reply.status, specHome, ...(older ? {} : { service: await serviceRunOf(spec, o.port, o.rowKey ?? o.hostKey) }) }
   } catch (err) { return { ok: false, why: why(err) } }
@@ -478,10 +478,10 @@ async function takeBackHostService(daemon: OwnDaemon | undefined, home: string):
     // A record that cannot be read is said on Walnut Health too; the next take-back that goes through clears it.
     const at = await recordedSpecHome(home).catch(async (err: unknown) => { (await healthOf()).noteHostServiceRecord({ file: hostServiceRecordFile(home), why: why(err) }); throw err })
     const st = await d.send('server.status', { home: at }, 10_000)
-    if (st.ok !== true) return { ok: false, why: `this machine's daemon did not say what runs for this home: ${String(st.error ?? 'no answer')}` }
+    if (st.ok !== true) return { ok: false, why: `this machine's Walnut server did not say what runs for this home: ${String(st.error ?? 'no answer')}` }
     // Sent whatever the state says: a spec adopted and not started yet reads 'off' (host-server-core.ts statusOf).
     const r = await d.send('server.configure', { home: at, spec: null }, 15_000)
-    if (r.ok !== true) return { ok: false, why: `this machine's daemon kept the host service: ${String(r.error ?? 'refused')}` }
+    if (r.ok !== true) return { ok: false, why: `this machine's Walnut server kept the host service: ${String(r.error ?? 'refused')}` }
     fs.rmSync(hostServiceRecordFile(home), { force: true })
     void healthOf().then((h) => h.noteHostServiceRecord(null))
     return { ok: true, removed: ((st.status as { state?: string } | undefined)?.state ?? 'off') !== 'off' }

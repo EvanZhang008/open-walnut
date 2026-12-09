@@ -68,19 +68,19 @@ export const SKIP_WAIT_LEADS: Record<NetUpdateSkip, ((label: string) => string) 
   follower: null,
   'no-build-version': null,
   current: null,
-  unmanaged: (l) => `The daemon on ${l} is not one Walnut can update over the link`,
-  'old-daemon': (l) => `The daemon on ${l} is too old to be updated over the link`,
-  'turned-off': () => 'Daemon updates over the host network are turned off on this Walnut',
-  held: (l) => `Daemon updates on ${l} are held by its setting`,
-  contested: (l) => `Another build keeps coming back on ${l}, so Walnut does not update its daemon again for now`,
-  shared: (l) => `${l} keeps the daemon another Walnut uses there, so this Walnut does not update it`,
-  'gave-up': (l) => `The daemon update on ${l} failed too many times, so Walnut stopped trying by itself`,
-  cooldown: (l) => `The daemon update on ${l} waits for its cooldown`,
-  recent: (l) => `The daemon on ${l} started a short while ago, so its update waits`,
-  'platform-unknown': (l) => `Walnut cannot tell which system ${l} runs, so its daemon is not updated`,
-  'no-binary': (l) => `There is no daemon of this build for the system ${l} runs`,
-  'service-set': (l) => `The daemon update on ${l} waits for this Walnut's own service there`,
-  refused: (l) => `The daemon update asked for ${l} was refused`,
+  unmanaged: (l) => `The Walnut server on ${l} is not one Walnut can update over the link`,
+  'old-daemon': (l) => `The Walnut server on ${l} is too old to be updated over the link`,
+  'turned-off': () => 'Walnut updates over the host network are turned off on this Walnut',
+  held: (l) => `Walnut updates on ${l} are held by its setting`,
+  contested: (l) => `Another build keeps coming back on ${l}, so Walnut does not update its server there again for now`,
+  shared: (l) => `${l} keeps the Walnut server another Walnut uses there, so this Walnut does not update it`,
+  'gave-up': (l) => `The Walnut update on ${l} failed too many times, so Walnut stopped trying by itself`,
+  cooldown: (l) => `The Walnut update on ${l} waits for its cooldown`,
+  recent: (l) => `The Walnut server on ${l} started a short while ago, so its update waits`,
+  'platform-unknown': (l) => `Walnut cannot tell which system ${l} runs, so its Walnut server is not updated`,
+  'no-binary': (l) => `There is no Walnut of this build for the system ${l} runs`,
+  'service-set': (l) => `The Walnut update on ${l} waits for this Walnut's own service there`,
+  refused: (l) => `The Walnut update asked for ${l} was refused`,
 }
 
 /** What each phase of the host network's updater is for the wait: one ('wait', or 'skip' by its reason), none, or 'keep' (a check under way leaves it as it is). */
@@ -111,7 +111,7 @@ export function sinceTime(at: number, now: number = Date.now()): string {
 /** The one sentence a waiting update says, on the host's status and in Walnut Health. */
 export function daemonUpdateWaitSentence(label: string, w: Pick<DaemonUpdateWait, 'kind' | 'why' | 'since' | 'until'>, now: number = Date.now()): string {
   const why = w.why.replace(/^waiting:\s*/, '').trim()
-  const lead = w.kind === 'postponed' ? `The daemon update on ${label} waits` : SKIP_WAIT_LEADS[w.kind]?.(label) ?? `The daemon update on ${label} waits`
+  const lead = w.kind === 'postponed' ? `The Walnut update on ${label} waits` : SKIP_WAIT_LEADS[w.kind]?.(label) ?? `The Walnut update on ${label} waits`
   const span = w.until && w.until > now ? `since ${sinceTime(w.since, now)}, until ${sinceTime(w.until, now)}` : `since ${sinceTime(w.since, now)}`
   return `${lead} (${span})${why ? `: ${why}` : ''}`
 }

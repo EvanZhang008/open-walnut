@@ -172,7 +172,7 @@ function FoundHostReadiness({ host, status }: { host: Found; status: HostStatus 
   if (!answered) {
     const checking = actions.pending === 'check' || (typeof status.connectedAt === 'number' && now - status.connectedAt < READINESS_ANSWER_GRACE_MS);
     return <div className="rh-readiness-block">
-      {checking ? <SetupProgress label={`Checking ${host.label}...`} /> : <p>Walnut could not check Claude Code on {host.label}. This host may need a daemon update. You can still open its files.</p>}
+      {checking ? <SetupProgress label={`Checking ${host.label}...`} /> : <p>Walnut could not check Claude Code on {host.label}. This host may need a Walnut update. You can still open its files.</p>}
       <button type="button" className="btn btn-sm" disabled={actions.pending === 'check'} onClick={() => void actions.checkAgain()}>Check again</button>
       {actions.failed === 'check' && <span role="alert">The check could not finish. Try again.</span>}
     </div>;

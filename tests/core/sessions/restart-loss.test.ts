@@ -145,7 +145,7 @@ describe('buildRestartNotice', () => {
   })
   it('a server restart says so and does not claim /tmp was cleared; a remote host may have', () => {
     const server = buildRestartNotice({ ...base, cause: 'server_restart', bootAt: undefined })
-    expect(server).toContain('The Walnut server or its session daemon restarted (2026-10-26 02:03 UTC)')
+    expect(server).toContain('The Walnut server or its process manager restarted (2026-10-26 02:03 UTC)')
     expect(server).not.toContain('/tmp')
     expect(buildRestartNotice({ ...base, cause: 'host_restart', bootAt: undefined }, { host: 'devbox' }))
       .toContain('If that host rebooted, its /tmp was cleared')

@@ -445,7 +445,7 @@ export async function pollJob(host: string, jobId: string, lostAfterMs: number, 
       if (!res.ok) throw new Error(replyError(res, 'job poll refused'))
       lastAnswer = deps.now()
       const job = res.job as Record<string, unknown> | null
-      if (!job) return { state: 'lost', error: `${hostLabel(host)} has no record of this job (its Walnut daemon may have restarted). Retry to start over.` }
+      if (!job) return { state: 'lost', error: `${hostLabel(host)} has no record of this job (its Walnut server may have restarted). Retry to start over.` }
       if (job.state === 'running') {
         const progress = typeof job.progress === 'string' ? job.progress : undefined
         if (progress && progress !== lastProgress && deps.now() - reportedAt >= (opts.minGapMs ?? 0)) {

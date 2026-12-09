@@ -27,7 +27,7 @@ function where(base: string, entry: DataEntry): string {
 }
 
 function row(base: string, entry: DataEntry): string {
-  const cls = 'daemonState' in entry && entry.daemonState ? `${entry.class} (daemon state)` : entry.class
+  const cls = 'daemonState' in entry && entry.daemonState ? `${entry.class} (Walnut server state)` : entry.class
   return `| ${where(base, entry)} | ${cls} | ${entry.sensitive ? 'yes' : 'no'} | ${cell(entry.what)} |`
 }
 
@@ -52,8 +52,8 @@ export function renderDataLocationsBlock(): string {
     '',
     '### Outside the data home',
     '',
-    '`<daemon dir>` is the local session daemon\'s own dir: `~/.cache/open-walnut`, or `/tmp/open-walnut`',
-    'on an install whose daemon still runs from there (until its next reboot) and on a machine whose',
+    '`<daemon dir>` is the local Walnut server\'s own dir: `~/.cache/open-walnut`, or `/tmp/open-walnut`',
+    'on an install whose Walnut server still runs from there (until its next reboot) and on a machine whose',
     'home dir cannot hold it. `<log dir>` is the server\'s scratch dir: `/tmp/open-walnut`, or',
     '`~/.cache/open-walnut` for a second user of one machine. A test or isolated server names one dir',
     'for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.',

@@ -250,7 +250,7 @@ describe('listSessionServers', () => {
     expect(away.why).toMatch(/^devbox is not connected right now, so the servers this session started cannot be listed/)
     const old = fakeConn(() => ({}), [])
     const stale = await listSessionServers(session({ host: 'devbox' }), { connection: async () => old.conn })
-    expect(stale.why).toBe('The Walnut daemon on devbox needs an update before it can list the servers this session started')
+    expect(stale.why).toBe('The Walnut server on devbox needs an update before it can list the servers this session started')
     // This machine is never named by its internal alias.
     const here = await listSessionServers(session(), { connection: async () => old.conn })
     expect(here.why).toContain('on this machine')

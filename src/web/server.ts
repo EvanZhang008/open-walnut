@@ -1612,17 +1612,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Its notes: the copy the daemon keeps, read through the follower link (WP6).
     const notes = await import('../replica/notes-source.js')
     notes.installReplicaNotesSource(notes.createCopyNotesSource(notes.notesCopyReaderOver((cmd, params, timeoutMs) => {
-      if (!front.link.capabilities()?.includes('replica-reads-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s daemon has no replica-reads-v1'))
+      if (!front.link.capabilities()?.includes('replica-reads-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s Walnut server has no replica-reads-v1'))
       return front.link.request(cmd, params, timeoutMs)
     })))
     // Its memory and skills: the daemon's copy of those (stage 4e), never this data dir (4f).
     ;(await import('../replica/host-copy-reads.js')).installHostCopyReads((cmd, params, timeoutMs) => {
-      if (!front.link.capabilities()?.includes('replica-reads-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s daemon has no replica-reads-v1'))
+      if (!front.link.capabilities()?.includes('replica-reads-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s Walnut server has no replica-reads-v1'))
       return front.link.request(cmd, params, timeoutMs)
     })
     // Its notes' pictures and files: the daemon's copy of those, where it keeps one.
     ;(await import('../replica/attachment-source.js')).installReplicaAttachments((cmd, params, timeoutMs) => {
-      if (!front.link.capabilities()?.includes('attachment-copy-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s daemon has no attachment-copy-v1'))
+      if (!front.link.capabilities()?.includes('attachment-copy-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s Walnut server has no attachment-copy-v1'))
       return front.link.request(cmd, params, timeoutMs)
     })
     // The plugin backends its leader placed here (capability plugin-backends): their routes and agent
@@ -8811,7 +8811,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   await shutdownStep('launcher leaving mark', async () => {
     (await import('./serve-launcher-beat.js')).serveLauncherLeaving(opts.reason ?? 'server stop')
   }, { budgetMs: 1_000 })
-  await shutdownStep('in-process daemon', () => inProcessStop, { budgetMs: IN_PROCESS_DAEMON_STOP_BUDGET_MS })
+  await shutdownStep('process manager', () => inProcessStop, { budgetMs: IN_PROCESS_DAEMON_STOP_BUDGET_MS })
   if (searchV2WiringHandle) {
     const wiring = searchV2WiringHandle
     await shutdownStep('search index', () => wiring.stop(), { budgetMs: 2_500 })

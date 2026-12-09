@@ -110,7 +110,7 @@ function stillKept(cur: TaskWorkspace | undefined, row: Readonly<Task>, root: st
 
 /** Why a check could not run, as the clause the kept reason ends with after 14 days. */
 function unreachable(err: unknown): string {
-  if (err instanceof WorkspaceError && err.code === 'daemon-upgrade') return "the host's Walnut daemon needs an update"
+  if (err instanceof WorkspaceError && err.code === 'daemon-upgrade') return "the host's Walnut server needs an update"
   return `the host could not be checked (${errText(err).slice(0, 200)})`
 }
 
@@ -162,7 +162,7 @@ export async function recheckKeptWorkspace(taskId: string): Promise<'removing' |
   }
   // An answer that did not fetch first is never judged here (an older daemon ignores the option).
   if (!probe.rechecked) {
-    await note("the host's Walnut daemon needs an update")
+    await note("the host's Walnut server needs an update")
     return 'kept'
   }
   const decision = cleanupDecision(ws, probe, 'complete')

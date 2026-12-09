@@ -97,7 +97,7 @@ export function staleCopyProblem(status: { ageSeconds: number | null; committedA
   const head = `the standby copy's last batch landed ${landed} s ago (more than ${RECENT_BATCH_S} s)`
   if (underWay === 'unknown') return `${head}: is the standby running on the leader? (this copy's state does not say when its batch landed, so a batch under way here is not looked for)`
   if (!underWay) return `${head}, and no batch is under way here (nothing received since it landed): is the standby running on the leader?`
-  const got = `${underWay.chunks} chunk(s), ${(underWay.bytes / 1_048_576).toFixed(1)} MB received${underWay.applyingSince ? `, its apply running for ${secsSince(underWay.applyingSince, now)} s (the daemon ends one at ${APPLY_MAX_MS / 3_600_000} h)` : ''}`
+  const got = `${underWay.chunks} chunk(s), ${(underWay.bytes / 1_048_576).toFixed(1)} MB received${underWay.applyingSince ? `, its apply running for ${secsSince(underWay.applyingSince, now)} s (the Walnut server ends one at ${APPLY_MAX_MS / 3_600_000} h)` : ''}`
   const moved = underWay.progressAt ? secsSince(underWay.progressAt, now) : null
   if (moved !== null && moved <= UNDER_WAY_MOVED_S) return `${head}, so the copy is not caught up yet, but its standby runs: a batch has been under way here for ${secsSince(underWay.since, now)} s (since ${underWay.since}; ${got}, the last ${moved} s ago). A batch over a slow link, or the one after a batch of the whole home, takes this long: wait for it to land, then try again`
   const begun = secsSince(underWay.lastAt, now)
@@ -597,7 +597,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           // own process (web/standby-service.ts). Without it the old leader's copy link and this machine's
           // sessions would have no daemon here.
           const standby = standbyAfterRollback(s.targetHome) ? await side.startStandby().catch((err: Error) => ({ ok: false, why: err.message })) : null
-          if (standby && !standby.ok) out(`the handed-over home here did not start again as the standby (${standby.why}): its witness door and its sessions' daemon are down until it does`)
+          if (standby && !standby.ok) out(`the handed-over home here did not start again as the standby (${standby.why}): its witness door and its sessions' Walnut server are down until it does`)
           save('rolled-back', `${s.rollbackWhy ?? ''}${d.keptAt ? `; the tried home is kept at ${d.keptAt}` : ''}${standby ? (standby.ok ? '; the handed-over home here runs as the standby again' : `; its standby did not start (${standby.why})`) : ''}`)
           await note('gave-up', s.rollbackWhy)
           return s

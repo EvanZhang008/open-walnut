@@ -255,7 +255,7 @@ describe('the clone build\'s dependencies and daemon', () => {
     git(['commit', '-qm', 'no version'])
     const work = fs.mkdtempSync(path.join(dir, 'work-'))
     await expect(buildFileInClone({ checkout: repo, distDir: path.join(repo, 'dist'), commit: 'HEAD', targets: ['linux-x64'], work, log: path.join(dir, 'b.log'), bun, expectDaemonVersion: 'walnut-daemon-aaaaaaaaaaaa' }))
-      .rejects.toThrow(/runs a daemon of unknown version/)
+      .rejects.toThrow(/runs a Walnut of unknown version/)
   })
 
   /** The daemon's version in these fixtures hashes the commit's src/a.txt and the installed dep. */

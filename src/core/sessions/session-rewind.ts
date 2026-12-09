@@ -301,7 +301,7 @@ export async function probeRewindViaDaemon(
 function tooLargeForTheTunnel(err: unknown): SessionControlError | null {
   if (!isByteCeilingError(err)) return null;
   return new SessionControlError(
-    'This transcript is too large to validate over the tunnel; the session host needs the current daemon (auto-upgrades on the next message you send it)',
+    'This transcript is too large to validate over the tunnel; the session host needs the current Walnut server (it updates itself on the next message you send it)',
     503,
   );
 }

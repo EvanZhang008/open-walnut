@@ -68,7 +68,7 @@ export async function ensureCwd(cwd: string, host?: string): Promise<void> {
     sent = true
     const result = await boundHostRead(host, () => conn.send('fs.mkdir', { path: cwd }))
     if (!result.ok) {
-      const errMsg = typeof result.error === 'string' ? result.error : 'unknown daemon error'
+      const errMsg = typeof result.error === 'string' ? result.error : 'unknown error on the host'
       throw new Error(errMsg)
     }
   } catch (err) {

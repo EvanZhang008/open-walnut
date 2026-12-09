@@ -192,8 +192,8 @@ describe('the call\'s keep', () => {
     expect(unset).toMatchObject({ status: 409, code: 'task_dir_unset' })
     expect(unset.message).toContain('keep:true keeps this task\'s shell state in its task directory on Build box')
     expect(unset.message).toContain('Run it without keep')
-    const long = keepRefusal(new HostExecError('This line is too long for the Walnut daemon on old to get WALNUT_TASK_DIR (it is older); nothing ran. Write the path itself: /t', 409, 'task_dir_unset', { taskDir: '/t' }), 'old') as HostExecError
-    expect(long.message).toMatch(/^keep:true makes this line too long for the older Walnut daemon on old/)
+    const long = keepRefusal(new HostExecError('This line is too long for the Walnut server on old to get WALNUT_TASK_DIR (it is older); nothing ran. Write the path itself: /t', 409, 'task_dir_unset', { taskDir: '/t' }), 'old') as HostExecError
+    expect(long.message).toMatch(/^keep:true makes this line too long for the older Walnut server on old/)
     expect(long.data).toEqual({ taskDir: '/t' })
     const prompt = keepRefusal(new HostExecError('`cat` would read /Users/sam/Desktop/a, which macOS guards. Nothing ran.', 409, 'may_prompt', { prompt: 'cat' }), 'macbox', '/Users/sam/Desktop') as HostExecError
     expect(prompt.message).toMatch(/Nothing ran\. This keep call starts in \/Users\/sam\/Desktop, where this task's last keep call on macbox ended: give cwd to start somewhere else\.$/)

@@ -147,15 +147,15 @@ export function daemonUpdateHowSentence(
   opts: { env?: Record<string, string | undefined>; host?: string } = {},
 ): string {
   switch (kind) {
-    case 'local': return 'Walnut updates this machine\'s daemon itself when it starts: restart Walnut to update it'
-    case 'cloud-tunnel': return 'Deploying the cloud companion updates the daemon there (it starts that daemon from its own build)'
+    case 'local': return 'Walnut updates itself on this machine when it starts: restart Walnut to update it'
+    case 'cloud-tunnel': return 'Deploying the cloud companion updates Walnut there (the companion starts it from its own build)'
     case 'net': {
-      const ask = `use "Update the daemon" in Settings › Hosts`
-      if (netDaemonUpdateTurnedOff(opts.env)) return `The automatic daemon update for host network machines is turned off on ${thisMachine()} (WALNUT_NET_DAEMON_UPDATE=0): ${ask}`
-      return `Walnut updates the daemon on ${name} by itself after a deploy (unless its automatic fixes are off), or ${ask} to do it now`
+      const ask = `use "Update Walnut there" in Settings › Hosts`
+      if (netDaemonUpdateTurnedOff(opts.env)) return `The automatic Walnut update for host network machines is turned off on ${thisMachine()} (WALNUT_NET_DAEMON_UPDATE=0): ${ask}`
+      return `Walnut updates its server on ${name} by itself after a deploy (unless its automatic fixes are off), or ${ask} to do it now`
     }
-    case 'direct-url': return 'This is a test daemon reached by its URL: the test that started it owns its build'
-    case 'door': return doorOnlySentence(name, `Walnut on ${name} updates its daemon there itself`)
-    case 'ssh': return `Walnut updates the daemon on ${name} by itself over SSH (at most once every 2 hours; a feature that needs the newer daemon starts it sooner), or host_daemon_update ${opts.host ?? name} does it now`
+    case 'direct-url': return 'This is a test host reached by its URL: the test that started it owns its build'
+    case 'door': return doorOnlySentence(name, `Walnut on ${name} updates itself there`)
+    case 'ssh': return `Walnut updates its server on ${name} by itself over SSH (at most once every 2 hours; a feature that needs the newer one starts it sooner), or host_daemon_update ${opts.host ?? name} does it now`
   }
 }

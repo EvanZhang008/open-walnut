@@ -108,7 +108,7 @@ const FLEET: Card[] = [
       bootStart: { mode: 'none', backend: null, reason: 'nothing on it starts the daemon at boot', checkedAt: NOW, setupRunning: false, setupError: null, next: 'install' },
       reboot: 'does not start by itself after a reboot: nothing on it starts the daemon at boot',
     },
-    placement: { score: 32, busy: false, reasons: [], weight: 50, longRunning: { ok: false, reasons: ['Its daemon does not start by itself after a reboot (run `walnut daemon install --yes` on it, then `sudo loginctl enable-linger $USER` there so it starts at boot, not only at login).'] } },
+    placement: { score: 32, busy: false, reasons: [], weight: 50, longRunning: { ok: false, reasons: ['Walnut on it does not start by itself after a reboot (run `walnut daemon install --yes` on it, then `sudo loginctl enable-linger $USER` there so it starts at boot, not only at login).'] } },
     capabilities: { tags: ['always-on', 'cloud', 'linux', 'docker', 'mcp:docs-mcp', 'mcp:tickets-mcp', 'mcp:mail-mcp', 'gpu'], alwaysOn: true, placement: 'cloud', os: 'linux', ios: null, browsers: [],
       mcp: [{ name: 'docs-mcp', plugin: 'Tools' }, { name: 'tickets-mcp', plugin: 'Tools' }, { name: 'mail-mcp' }], clis: ['docker', 'gh', 'git', 'go', 'node'], declared: ['gpu'], unknown: [] },
   }),
@@ -119,7 +119,7 @@ const FLEET: Card[] = [
     server: { enabled: false, program: null, phase: 'off', phaseLabel: 'off', build: null, phone: null, message: null },
     daemon: { version: 'walnut-daemon-0aa1bb2cc3dd', startedAt: NOW - DAY, startup: 'on-demand', startsAfterReboot: false, runtime: 'bun', vitals: false },
     spend: { last30dUsd: 0, from: '2026-10-02', basis: 'list-price' },
-    placement: { score: null, busy: null, reasons: [], weight: null, longRunning: { ok: false, reasons: ['No Walnut server runs on it (Settings, Remote Hosts, host servers).', 'Its daemon does not start by itself after a reboot (run `walnut daemon install --yes` on it, then `sudo loginctl enable-linger $USER` there so it starts at boot, not only at login).'] } },
+    placement: { score: null, busy: null, reasons: [], weight: null, longRunning: { ok: false, reasons: ['No Walnut server runs on it (Settings, Remote Hosts, host servers).', 'Walnut on it does not start by itself after a reboot (run `walnut daemon install --yes` on it, then `sudo loginctl enable-linger $USER` there so it starts at boot, not only at login).'] } },
   }),
   card({
     host: '__cloudbox__', label: 'Cloud',
@@ -411,13 +411,13 @@ test('a fleet of five, the Overview: its numbers, the diagram (a node lands on i
   await expect(devDetails).toHaveAttribute('aria-expanded', 'true')
   await expect(devDetails).toHaveText('Hide details')
   await expect.poll(() => asks).toEqual([['__local__'], ['devbox']])
-  await see(dev, { '[data-row="now"] dt': 'Up for', '[data-row="now"] dd': '13 d, load 6.16', '[data-row="daemon"] dt': 'Session helper' })
+  await see(dev, { '[data-row="now"] dt': 'Up for', '[data-row="now"] dd': '13 d, load 6.16', '[data-row="daemon"] dt': 'Walnut (sessions only)' })
   await home.getByTestId('hf-dash-details-toggle').click()
   await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Home PC (ssh: connection timed out)', 'host-fleet-fit': 0 })
   // Its system, which its map node no longer shows, is in the Details its node leads to.
   await see(home, { '[data-row="system"] dt': 'System', '[data-row="system"] dd': 'Ubuntu 24.04, x64 (last reading)' })
   await old.getByTestId('hf-dash-details-toggle').click()
-  await see(old, { '[data-row="now"] dd': 'Its session helper is older than this view (it updates on the next connect)' })
+  await see(old, { '[data-row="now"] dd': 'Its Walnut server is older than this view (it updates on the next connect)' })
   await expectEveryUnknownSaysWhy(page)
   await expectNoOverflow(page)
   await shot(page, '1-overview-1280', dash)
@@ -508,7 +508,7 @@ test('a fleet of five, the list: a row per host, the header\'s one count, and De
   await see(home, { '[data-row="connection"] dd': 'SSH tunnel: Could not reach Home PC (ssh: connection timed out)', 'host-fleet-fit': 0 })
   expect(await home.evaluate((el) => (el.textContent!.match(/connection timed out/g) ?? []).length)).toBe(1)
   await expectEveryUnknownSaysWhy(page)
-  await see(await openDetails(page, 'olddev'), { '[data-row="now"] dd': 'Its session helper is older than this view (it updates on the next connect)' })
+  await see(await openDetails(page, 'olddev'), { '[data-row="now"] dd': 'Its Walnut server is older than this view (it updates on the next connect)' })
   await expectEveryUnknownSaysWhy(page)
   await expectNoOverflow(page)
   await shot(page, '1-fleet-1280', page.getByTestId('remote-hosts-list'))

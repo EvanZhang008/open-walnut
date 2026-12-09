@@ -80,7 +80,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   lapsed: 'an approval Walnut held while the user was away ended unasked: the session asks again or reports it waits on him',
   check_failed: 'the session\'s own trigger check fails: only its owner can fix the script',
   check_failing: 'the session\'s own trigger check keeps failing: only its owner can fix the script',
-  check_repaired: 'the session\'s own trigger check broke its output contract and the daemon repaired it: only its owner can fix the script (told at most once a day, trigger-health.ts)',
+  check_repaired: 'the session\'s own trigger check broke its output contract and Walnut repaired its output: only its owner can fix the script (told at most once a day, trigger-health.ts)',
   trigger_disabled: 'the session\'s own trigger was switched off: only its owner can repair and resume it',
   routine_trouble: 'a routine of the session is in trouble: only its owner can fix it',
   trigger_undelivered: 'a fire of the session\'s own trigger keeps failing to reach its task (Walnut keeps trying): only its owner can see why the task takes no message',

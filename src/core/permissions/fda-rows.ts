@@ -71,7 +71,7 @@ function walnutRow(fda: FdaProbe): PermissionStatus {
       + 'replaces a popup per file. The same grant covers everything else that reads protected '
       + 'files, so macOS lists Walnut once. Work in your own project folders never needed it. '
       + 'Sessions already running keep the identity they started with, so for them the switch '
-      + 'applies after the session daemon next restarts.'
+      + 'applies after this machine\'s Walnut server next restarts.'
       + (fda.standIn
         ? ' Until Walnut is on, the walnut-reader helper keeps reading; after that you can remove its row.'
         : ''),
@@ -174,7 +174,7 @@ function sessionRow(sessionApp: string | null): PermissionStatus {
       + 'project folders never needed it. macOS lists this separately from the reader '
       + 'helper above because it grants access per program, not per app you think of as '
       + 'one. Sessions already running keep the identity they started with, so the switch '
-      + 'applies after the session daemon next restarts.',
+      + 'applies after this machine\'s Walnut server next restarts.',
     // Each step owns its action: step 1 IS the link that opens the pane, and step 3
     // IS the copy control for the path it tells you to paste.
     steps: [

@@ -60,13 +60,13 @@ export function linkWrite(deps: LinkWriteDeps, given?: string): ReplicaWrite {
           : { kind: 'refused', code: 'leader_unsure', message: 'Your Mac just came back; try again in a few seconds.' }
       }
       return {
-        kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'the daemon refused the write'),
+        kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'this host refused the write'),
         ...(r.detail !== undefined ? { detail: r.detail } : {}), ...(typeof r.retryAfterMs === 'number' ? { retryAfterMs: r.retryAfterMs } : {}),
       }
     }
     return lost
       ? { kind: 'refused', code: 'journal_unwritable', message: 'This host did not answer, and it may have kept the change; check it before you try again.', detail: { why: 'no_answer' } }
-      : { kind: 'refused', code: 'needs_leader', message: 'This host\'s Walnut daemon did not answer.', detail: { why: 'daemon_unreachable' } }
+      : { kind: 'refused', code: 'needs_leader', message: 'This host\'s Walnut server did not answer.', detail: { why: 'daemon_unreachable' } }
   }
   return {
     opId, away: 'host-write', raw: Buffer.alloc(0),

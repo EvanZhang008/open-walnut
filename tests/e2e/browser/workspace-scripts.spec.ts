@@ -477,7 +477,7 @@ test("a host that cannot read the repository's walnut.json: the draft says no se
   test.setTimeout(120_000)
   const repo = path.join(home, 'ws-fixture', 'web')
   // The host's answer an older daemon gives (it has no scripts capability).
-  const why = 'The Walnut daemon on this Mac needs an update before it can run project scripts.'
+  const why = 'The Walnut server on this Mac needs an update before it can run project scripts.'
   await page.route(/\/api\/workspaces\/scripts\?/, (route) => route.request().method() === 'GET'
     ? route.fulfill({ json: { host: '__local__', scripts: [], dir: repo, file_unavailable: why } })
     : route.continue())

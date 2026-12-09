@@ -14,13 +14,13 @@ export function placeLine(p: SetupPlace, slot: number, picks: readonly (string |
   if (other >= 0) return { line: `Unavailable: already witness ${other + 1}.`, disabled: true };
   if (p.why) return { line: `Unavailable: ${p.why}.`, disabled: true };
   if (p.kind === 'companion') return { line: 'Kept by the Cloud companion\'s witness door.', disabled: false };
-  return { line: p.beforeLead ? 'Keeps a witness in its Walnut service.' : `Keeps a witness in its Walnut service; it has not dialed ${names.localWords}.`, disabled: false };
+  return { line: p.beforeLead ? 'Keeps a witness in its Walnut server.' : `Keeps a witness in its Walnut server; it has not dialed ${names.localWords}.`, disabled: false };
 }
 
 /** Where a picked witness is, in a row's help line. */
 export function placeWhere(p: SetupPlace | undefined): string {
   if (!p) return 'Pick a place: three places, two must agree, so pick machines rarely off at once.';
-  return p.kind === 'companion' ? 'On the Cloud companion.' : `On ${p.label}, kept by its Walnut service.`;
+  return p.kind === 'companion' ? 'On the Cloud companion.' : `On ${p.label}, kept by its Walnut server.`;
 }
 
 /** The first pick: the standby host, the companion, then the first other host that can keep one. */
@@ -59,7 +59,7 @@ export function setupRowWords(r: SetupRow, target: string, n: Names): RowWords {
       return { title: `Room on ${target}`, line, word, tone };
     }
     case 'copy-link':
-      return { title: 'Copy link', line: r.state === 'ready' ? `${cap(n.localWords)} reaches ${target}'s Walnut service.` : why, word, tone };
+      return { title: 'Copy link', line: r.state === 'ready' ? `${cap(n.localWords)} reaches ${target}'s Walnut server.` : why, word, tone };
     case 'witnesses-there': {
       const c = count(f);
       return { title: `Witnesses ${target} reaches without ${n.localWords}`, line: r.state === 'ready' && c ? `${c} on its own (${f.need} needed).` : [c ? `${c} on its own (${f.need} needed).` : '', why].filter(Boolean).join(' '), word, tone };

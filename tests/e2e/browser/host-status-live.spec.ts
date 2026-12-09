@@ -22,8 +22,8 @@ type Phase = 'idle' | 'ssh' | 'probe' | 'upload' | 'start' | 'tunnel' | 'handsha
 const STEPS: Array<{ phase: Phase; label: string }> = [
   { phase: 'ssh', label: 'SSH' },
   { phase: 'probe', label: 'Probe' },
-  { phase: 'upload', label: 'Upload daemon' },
-  { phase: 'start', label: 'Start daemon' },
+  { phase: 'upload', label: 'Upload Walnut' },
+  { phase: 'start', label: 'Start Walnut' },
   { phase: 'tunnel', label: 'Tunnel' },
   { phase: 'handshake', label: 'Handshake' },
 ]
@@ -41,11 +41,11 @@ interface HostStatus {
 const PHASE_LABEL: Record<Phase, string> = {
   idle: `Connecting to ${HOST_LABEL}`,
   ssh: `Opening an SSH connection to ${HOST_LABEL}`,
-  probe: `Checking whether the session daemon is running on ${HOST_LABEL}`,
-  upload: `Uploading the session daemon to ${HOST_LABEL}`,
-  start: `Starting the session daemon on ${HOST_LABEL}`,
+  probe: `Checking whether Walnut is running on ${HOST_LABEL}`,
+  upload: `Uploading Walnut to ${HOST_LABEL}`,
+  start: `Starting Walnut on ${HOST_LABEL}`,
   tunnel: `Opening the tunnel to ${HOST_LABEL}`,
-  handshake: `Handshaking with the session daemon on ${HOST_LABEL}`,
+  handshake: `Handshaking with the Walnut server on ${HOST_LABEL}`,
   connected: `Connected to ${HOST_LABEL}`,
   reconnecting: `Reconnecting to ${HOST_LABEL}`,
   failed: `Could not connect to ${HOST_LABEL}`,
@@ -65,7 +65,7 @@ function status(phase: Phase, extra: Partial<HostStatus> = {}): HostStatus {
     host: HOST, label: HOST_LABEL, hostname: HOSTNAME, user: 'me',
     connected: phase === 'connected', phase, phaseLabel: PHASE_LABEL[phase], steps,
     note: phase === 'upload'
-      ? `First connect installs the session daemon on ${HOST_LABEL}; this can take a few minutes. It keeps going in the background: you can close this.` : undefined,
+      ? `First connect installs Walnut on ${HOST_LABEL}; this can take a few minutes. It keeps going in the background: you can close this.` : undefined,
     phaseElapsedMs: 12_000, connectElapsedMs: 40_000, at: Date.now(), ...extra,
   }
 }
@@ -245,7 +245,7 @@ test('connecting row shows the step list; a WS frame advances it with no extra l
   await expect(row.locator('.sps-host-step[data-step="probe"]')).toHaveAttribute('data-status', 'done')
   await expect(row.locator('.sps-host-step[data-step="upload"]')).toHaveAttribute('data-status', 'active')
   await expect(row.locator('.sps-host-step[data-step="start"]')).toHaveAttribute('data-status', 'todo')
-  await expect(row.locator('.sps-host-step-note')).toContainText('First connect installs the session daemon')
+  await expect(row.locator('.sps-host-step-note')).toContainText('First connect installs Walnut')
   await expect(row.locator('.sps-host-step-total')).toContainText(/Connecting for/)
   // Full contrast, never the old whisper.
   expect(await row.evaluate(el => parseFloat(getComputedStyle(el).opacity))).toBe(1)
@@ -435,7 +435,7 @@ test('Settings › Remote hosts: a live status line per host and a Connect now b
   await pushStatus(page, status('ssh'))
   await expect(state).toContainText(PHASE_LABEL.ssh)
   await pushStatus(page, status('upload'))
-  await expect(state).toContainText('Uploading the session daemon')
+  await expect(state).toContainText('Uploading Walnut')
   await pushStatus(page, status('connected'))
   await expect(state).toHaveText(/^Online/)
   await expect(dot).toHaveAttribute('data-kind', 'connected')
@@ -486,8 +486,8 @@ test('System pane: a connecting host shows its current step instead of a bare Di
 
   const row = panel.locator('.notification-detail-row', { hasText: HOST_LABEL })
   await expect(row).toBeVisible({ timeout: 15_000 })
-  await expect(row).toContainText('Starting the session daemon')
+  await expect(row).toContainText('Starting Walnut')
   await expect(row).not.toContainText('Disconnected')
   await pushStatus(page, status('handshake'))
-  await expect(row).toContainText('Handshaking with the session daemon')
+  await expect(row).toContainText('Handshaking with the Walnut server')
 })

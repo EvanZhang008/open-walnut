@@ -336,7 +336,7 @@ export function beginRefusal(o: { settings: LeaderSwitchSettings; me: string; to
     // The new leader sends its copy back here, as this machine's host: it must know this machine by name.
     const self = machineById(o.settings, o.me)
     if (!self?.hostKey) return `this machine (${o.me}) has no host_key in leader_switch.machines: the new leader on ${o.to} would have no way to send its standby copy back here`
-    if (o.hosts && !o.hosts.includes(self.hostKey)) return `config.yaml's hosts has no ${self.hostKey} (this machine's host_key): the new leader on ${o.to} would not reach this machine's daemon`
+    if (o.hosts && !o.hosts.includes(self.hostKey)) return `config.yaml's hosts has no ${self.hostKey} (this machine's host_key): the new leader on ${o.to} would not reach this machine's Walnut server`
     // Its service must be able to lead: both versions say so (hello serviceRoles, launcher goodRoles). Never guessed.
     const cannot = hostLeadRefusal(o.standby.host, o.hostService)
     if (cannot) return cannot

@@ -29,7 +29,7 @@ const SHOTS = process.env.PW_SHOTS_DIR || '/tmp/wn-host-background-connect'
 const MB = 1_048_576
 const STEPS = [
   ['ssh', 'SSH'], ['probe', 'Probe'],
-  ['upload', 'Upload daemon'], ['start', 'Start daemon'], ['tunnel', 'Tunnel'], ['handshake', 'Handshake'],
+  ['upload', 'Upload Walnut'], ['start', 'Start Walnut'], ['tunnel', 'Tunnel'], ['handshake', 'Handshake'],
 ] as const
 
 /** A host's status at `phase`, the steps before it done; `bytes` puts a transfer on the upload step. */

@@ -536,7 +536,7 @@ describe('wherever nothing ran through the door, the command goes on link() once
     const late = await door.send('exec.read', { jobId: 'hx-1' }, 2_000).catch((e: unknown) => e)
     // The host's 504 came within the call's own time (its daemon got the call's time less the way
     // back): the host's own words, never this side's "the host did not answer" at the call's end.
-    expect(String(late)).toContain('this host\'s daemon did not answer exec.read')
+    expect(String(late)).toContain('this host\'s Walnut server did not answer exec.read')
     expect(linkFailureKind(late)).toBe('lost')
     onRead = 'fail'
     const failed = await door.send('exec.read', { jobId: 'hx-1' }, 2_000).catch((e: unknown) => e)

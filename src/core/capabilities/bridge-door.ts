@@ -18,13 +18,13 @@ const macWrite = (path: string, verifiedIn: string): Entrance => ({ path, opensW
 
 export const bridgeDoor = defineCapability({
   name: 'bridge-door',
-  summary: 'Daemons dial in on /bridge, the Mac reaches its daemon on this box, and the Mac writes its copies and backs its data up here.',
+  summary: 'Each host\'s Walnut server dials in on /bridge, the Mac reaches the Walnut server on this box, and the Mac writes its copies and backs its data up here.',
   companionDefault: true,
   jobs: ['companion-ingest-routes', 'git-maintenance'],
   doors: [
     {
       path: '/bridge',
-      opensWith: 'a machine token minted for that host (an older daemon may still send it as ?token=; a status-only token gets a link that may push no events and no large frames: one that does is cut off), or a feature node token (fn.) in a header or subprotocol only; a device token or an API key is refused, failures are rate limited per address, and a revoked token closes its socket',
+      opensWith: 'a machine token minted for that host (an older Walnut server may still send it as ?token=; a status-only token gets a link that may push no events and no large frames: one that does is cut off), or a feature node token (fn.) in a header or subprotocol only; a device token or an API key is refused, failures are rate limited per address, and a revoked token closes its socket',
       verifiedIn: 'src/web/ws/handler.ts',
       check: "cred.kind !== 'machine'",
     },

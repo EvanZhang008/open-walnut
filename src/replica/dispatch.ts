@@ -506,7 +506,7 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
           } catch (err) {
             const error = err instanceof Error ? err.message : String(err)
             if (wasNotSent(err)) {
-              deps.log('warn', 'replica: follower.op not sent (no link to the daemon), trying again', { opId, op, attempt, error })
+              deps.log('warn', 'replica: follower.op not sent (no link to this host\'s process manager), trying again', { opId, op, attempt, error })
               continue
             }
             // A lost answer: the same op id again (the daemon answers a pending one with its first result).
@@ -536,7 +536,7 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
           }
           if (r.errorKind === 'leader_answers') {
             // The view was stale and the Mac answers: provably not applied here, so forwarded once, same op id.
-            deps.log('info', 'replica: the daemon says the Mac answers, forwarding the write once', { opId, op })
+            deps.log('info', 'replica: this host\'s process manager says the Mac answers, forwarding the write once', { opId, op })
             // The Mac answers this one: it is no away answer.
             res.removeHeader(OFFLINE_HEADER)
             res.removeHeader(OFFLINE_WHY_HEADER)
@@ -549,13 +549,13 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
             return { kind: 'answered' }
           }
           return {
-            kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'the daemon refused the write'),
+            kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'this host refused the write'),
             ...(r.detail !== undefined ? { detail: r.detail } : {}), ...(typeof r.retryAfterMs === 'number' ? { retryAfterMs: r.retryAfterMs } : {}),
           }
         }
         if (!lost) {
           // No try ever left this server: nothing can be journaled, so the client may try again.
-          deps.log('warn', 'replica: follower.op never sent, the link to the daemon stayed down', { opId, op })
+          deps.log('warn', 'replica: follower.op never sent, the link to this host\'s process manager stayed down', { opId, op })
           needsLeader(req, res, 'daemon_unreachable')
           return { kind: 'answered' }
         }

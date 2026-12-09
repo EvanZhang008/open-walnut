@@ -224,7 +224,7 @@ type AskHolder = (sid: string) => Promise<HolderAnswer>
 async function pooledHolder(host: string | null, sid: string): Promise<HolderAnswer> {
   const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js')
   const conn = getConnectedDaemonConnection(host || '__local__')
-  if (!conn) return { state: 'unknown', detail: 'no daemon connection' }
+  if (!conn) return { state: 'unknown', detail: 'no link to the host' }
   const { askCliHolder } = await import('../../providers/remote-session-manager.js')
   return askCliHolder(conn, sid)
 }

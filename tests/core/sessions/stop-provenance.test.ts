@@ -127,12 +127,12 @@ describe('describeStopRefusal', () => {
   it('turns a daemon reply into one sentence', () => {
     expect(describeStopRefusal({ ok: false, error: 'stop: invalid reason' })).toBe('stop: invalid reason')
     expect(describeStopRefusal({ ok: true, stopped: false, reason: 'not_owned', detail: 'other_walnut' }))
-      .toBe('Not stopped: the host\'s daemon records this session as started by another Walnut')
+      .toBe('Not stopped: the host\'s Walnut server records this session as started by another Walnut')
     expect(describeStopRefusal({ ok: true, stopped: false, reason: 'not_owned', detail: 'not_journaled' }))
-      .toBe('Not stopped: the host\'s daemon has no record that this Walnut started this session (not_journaled)')
-    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'cron_supervised' })).toBe('Daemon did not stop the session (cron_supervised)')
-    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'protected', detail: 'bg-task' })).toBe('Daemon did not stop the session (protected: bg-task)')
-    expect(describeStopRefusal({ ok: true })).toBe('Daemon did not confirm the stop')
+      .toBe('Not stopped: the host\'s Walnut server has no record that this Walnut started this session (not_journaled)')
+    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'cron_supervised' })).toBe('The host did not stop the session (cron_supervised)')
+    expect(describeStopRefusal({ ok: true, stopped: false, reason: 'protected', detail: 'bg-task' })).toBe('The host did not stop the session (protected: bg-task)')
+    expect(describeStopRefusal({ ok: true })).toBe('The host did not confirm the stop')
   })
 })
 
@@ -187,7 +187,7 @@ describe('a production server', () => {
     expect(await stopThroughOwner({ claudeSessionId: 'sid-a' }, 'maintenance', 'task_completed', { connection: async () => refusing })).toBe('refused')
     const { coordinator, saved } = coordinatorOn(refusing)
     await coordinator.request('sid-user')
-    expect(saved.at(-1)?.error).toBe('Not stopped: the host\'s daemon records this session as started by another Walnut')
+    expect(saved.at(-1)?.error).toBe('Not stopped: the host\'s Walnut server records this session as started by another Walnut')
     await expect(managerOn(refusing).stop('user')).rejects.toThrow('started by another Walnut')
     for (const call of refusing.calls) {
       expect(call.args.home).toBe(WALNUT_HOME)

@@ -52,7 +52,7 @@ export async function rotateHostBridgeToken(raw: string, by: string): Promise<An
   const daemons = await import('../../providers/daemon-connection.js')
   const keeper = await daemons.bridgeNameOf(host).catch(() => null)
   if (!keeper) {
-    throw new HostExecError(`Walnut cannot tell which name ${host}'s daemon dials the bridge under: its link is down and no earlier link or record says. Nothing was changed; connect the host and ask again.`, 409, 'bridge_name_unknown')
+    throw new HostExecError(`Walnut cannot tell which name ${host}'s Walnut server dials the bridge under: its link is down and no earlier link or record says. Nothing was changed; connect the host and ask again.`, 409, 'bridge_name_unknown')
   }
   if (hostRevokedNow(keeper)) throw new HostExecError(`${keeper} is revoked: it is handed no machine token. Allow it first (POST /api/host-doors/${keeper}/allow).`, 409, 'host_revoked')
   const last = recent.get(keeper)
@@ -78,7 +78,7 @@ async function rotateAndPush(host: string, keeper: string, by: string, push: (h:
   const links = await push(keeper).catch((): string[] => [])
   const answer: Answer = r.outcome === 'rotated'
     ? { ...base, phase: 'rotated', links, message: links.length
-        ? `The old token is revoked at the companion and a new one went to ${links.length} link(s) of this Walnut; any other daemon still dialing with the old one is refused (401).`
+        ? `The old token is revoked at the companion and a new one went to ${links.length} link(s) of this Walnut; any other Walnut server still dialing with the old one is refused (401).`
         : 'The old token is revoked at the companion and a new one is minted; no link to that host is up now, so it gets the new one when it connects.' }
     : { ...base, phase: 'revoked_only', links, message: `The old token is revoked, but no new one could be minted (${r.why}). The host has no bridge until one is: every bridge push of the host mints again (in 10 to 80 s, then every 5 minutes).` }
   log.session.info('bridge: machine token rotation', { host, bridgeAlias: keeper, by, phase: answer.phase, links })

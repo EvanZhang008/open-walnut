@@ -90,7 +90,7 @@ export function serversSummary(servers: readonly { kind: string }[]): string | n
  * sentence rides its title, useSessionServers' `why`): never a silent gap.
  */
 export function serversUnavailableNote(state: string): string | null {
-  if (state === 'unsupported') return 'daemon needs an update';
+  if (state === 'unsupported') return 'host needs a Walnut update';
   if (state === 'offline') return 'host not connected';
   return null;
 }

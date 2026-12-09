@@ -47,7 +47,7 @@ const PRIMARY_MACHINE_DEVICE = 'bridge-local'
 export function tunnelAdmission(cred: TunnelCredential, execEnabled: boolean): TunnelAdmission {
   if (!cred) return { ok: false, status: 401, refusal: 'unauthorized', message: 'a machine credential is required' }
   if (cred.kind !== 'machine' || cred.name !== PRIMARY_MACHINE_DEVICE || cred.bridgeScope === 'status-only') {
-    return { ok: false, status: 403, refusal: 'not_primary', message: 'only the paired primary may open the daemon tunnel' }
+    return { ok: false, status: 403, refusal: 'not_primary', message: 'only the paired primary may open the tunnel to this Walnut server' }
   }
   if (!execEnabled) {
     return { ok: false, status: 403, refusal: 'cloud_exec_off', message: 'session hosting is turned off on this companion (cloud.exec.enabled)' }
@@ -207,7 +207,7 @@ export async function handleDaemonTunnelUpgrade(
 
     let daemon: WebSocket
     try {
-      const url = await withDeadline(ensureDaemon(cred), deps.daemonStartDeadlineMs ?? DAEMON_START_DEADLINE_MS, 'starting the session daemon')
+      const url = await withDeadline(ensureDaemon(cred), deps.daemonStartDeadlineMs ?? DAEMON_START_DEADLINE_MS, 'starting the session runtime')
       daemon = await openLoopback(url)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)

@@ -90,7 +90,7 @@ function claudeValue(r: DiagnosticsReport): string {
   if (c.kind) parts.push(c.node ? `${c.kind} (node ${c.node.found ? c.node.version ?? 'found' : 'missing'})` : c.kind)
   parts.push(...claudeStateTokens(c, c.authDetail))
   if (c.path) parts.push(c.path)
-  if (r.local.preflightSource === 'daemon') parts.push('(checked by the local daemon)')
+  if (r.local.preflightSource === 'daemon') parts.push('(checked by the local Walnut server)')
   return parts.join('  ')
 }
 
@@ -135,7 +135,7 @@ function hostStatus(h: HostDiagnostics): string {
 
 function hostCells(h: HostDiagnostics): string[] {
   const r = h.connected ? h.readiness : null
-  const daemon = h.daemonVersion || h.runtime ? `daemon ${h.daemonVersion ?? '?'}${h.runtime ? ` ${h.runtime}` : ''}` : '-'
+  const daemon = h.daemonVersion || h.runtime ? `walnut ${h.daemonVersion ?? '?'}${h.runtime ? ` ${h.runtime}` : ''}` : '-'
   const dir = h.daemonDir ? `dir ${h.daemonDir.display}` : '-'
   const platform = r?.platform ? `${r.platform}/${r.arch ?? '?'}` : '-'
   let claude = '-'

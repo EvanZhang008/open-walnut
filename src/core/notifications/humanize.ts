@@ -405,8 +405,8 @@ const RULES: Rule[] = [
       const local = has(i.title, 'local daemon');
       const host = str(i.meta?.host);
       return {
-        title: local ? 'This machine\'s daemon update is pending' : host ? `The daemon update on ${host} is pending` : 'A host\'s daemon update is pending',
-        message: 'No terminal command is needed. The running daemon keeps serving while Walnut checks the update.',
+        title: local ? 'This machine\'s Walnut update is pending' : host ? `The Walnut update on ${host} is pending` : 'A host\'s Walnut update is pending',
+        message: 'No terminal command is needed. The running Walnut server keeps serving while Walnut checks the update.',
       };
     },
   },

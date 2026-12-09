@@ -168,7 +168,7 @@ export interface Gauge { key: 'cpu' | 'mem' | 'gpu' | 'disk'; label: string; sha
 /** Why a host has no reading now, in a few words (never a bare "?"). */
 export function readingWhy(h: FleetHost): string {
   if (!h.local && !h.connection.connected) return 'not connected';
-  if (h.daemon && !h.daemon.vitals) return 'older daemon';
+  if (h.daemon && !h.daemon.vitals) return 'older Walnut server';
   if (!h.now) return 'not read yet';
   // An older server sends a stale reading's sessions as null with no why of its own.
   if (h.now.stale) return 'its reading is old';
@@ -242,7 +242,7 @@ export function gauges(h: FleetHost): Gauge[] {
     key: 'disk', label: 'Disk', share: used,
     // Red goes by what is left, not the share: 10% of a 4 TB disk is plenty.
     tone: used === null ? 'muted' : free?.low ? 'bad' : used >= 0.9 ? 'warn' : 'good',
-    title: d ? `${size(d.totalBytes - d.freeBytes)} of ${size(d.totalBytes)} in use, ${size(d.freeBytes)} free` : free ? `${free.text} free (its Walnut helper does not report the disk size yet)` : 'No disk reading',
+    title: d ? `${size(d.totalBytes - d.freeBytes)} of ${size(d.totalBytes)} in use, ${size(d.freeBytes)} free` : free ? `${free.text} free (its Walnut server does not report the disk size yet)` : 'No disk reading',
     // Its size not known: the ring says the free space, which is known.
     ...(used === null && free ? { text: free.text, sub: 'free', subLow: free.low } : free ? { sub: `${free.text} free`, subLow: free.low } : {}),
   });

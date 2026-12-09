@@ -175,7 +175,7 @@ export async function runWeb(options: {
   } catch (err) {
     // A throw from the guard (fs/spawn surprise) must not be fatal either.
     process.stderr.write(
-      `daemon version check errored (continuing): ${err instanceof Error ? err.message : String(err)}\n`,
+      `Walnut server version check errored (continuing): ${err instanceof Error ? err.message : String(err)}\n`,
     )
   }
 
@@ -315,7 +315,7 @@ export function hostReplicaPort(env: NodeJS.ProcessEnv, flag: string | undefined
   const raw = (env.WALNUT_HOST_SERVER_PORT ?? '').trim() || (flag ?? '').trim()
   const port = Number(raw)
   if (!Number.isInteger(port) || port <= 0 || port >= 65536) {
-    throw new Error('walnut web --replica needs WALNUT_HOST_SERVER_PORT (its daemon sets it) or --port <port>')
+    throw new Error('walnut web --replica needs WALNUT_HOST_SERVER_PORT (the host\'s Walnut server sets it) or --port <port>')
   }
   if (port === 3456) throw new Error('a host replica never listens on 3456 (the production Walnut\'s port)')
   return port

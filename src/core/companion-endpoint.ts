@@ -35,7 +35,7 @@ export interface CompanionEndpoint { url: string; token: string }
 /** getBridgeConfigForHost's "no machine token for this Mac now" (cloud-bridge-config.ts). */
 export class BridgeCredentialUnavailable extends Error {
   constructor() {
-    super('Bridge credential unavailable; existing daemon configuration was not changed')
+    super('Bridge credential unavailable; the host\'s existing bridge settings were not changed')
     this.name = 'BridgeCredentialUnavailable'
   }
 }

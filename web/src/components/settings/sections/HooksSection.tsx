@@ -32,7 +32,7 @@ export function hookDisplayName(name: string): string {
 /** The tag after a hook's name. */
 export function hookTag(h: Pick<HookInfo, 'source'>): string | null {
   if (h.source === 'builtin') return 'Built-in';
-  if (h.source === 'daemon-policy') return 'Daemon policy';
+  if (h.source === 'daemon-policy') return 'Host policy';
   // Inline hooks are built into Walnut's session code: the same thing to a user.
   if (h.source === 'inline') return 'Built-in';
   return null;
@@ -234,7 +234,7 @@ export function HooksSection() {
       .then((result) => {
         if (seq.current[hook.id] !== mine) return;
         if (result.requiresDaemonRestart) {
-          setBanner(`"${HOOK_COPY[hook.id]?.name ?? hookNames([hook]).get(hook.id) ?? hookDisplayName(hook.name)}" updated; it takes effect after the session daemon restarts.`);
+          setBanner(`"${HOOK_COPY[hook.id]?.name ?? hookNames([hook]).get(hook.id) ?? hookDisplayName(hook.name)}" updated; it takes effect after the Walnut server on each host restarts.`);
         }
         reload();
       })

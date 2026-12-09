@@ -40,7 +40,7 @@ export function SettingsBuildLine({ section = 'all' }: { section?: DiagnosticsSe
           <CopyDiagnosticsLink
             copy={copy}
             testId="remote-hosts-copy-diagnostics"
-            title="Copy each host's connection, daemon and preflight details, with usernames and hostnames masked"
+            title="Copy each host's connection, Walnut server and preflight details, with usernames and hostnames masked"
           />
         ) : <CopyDiagnosticsLink copy={copy} />}
       </p>

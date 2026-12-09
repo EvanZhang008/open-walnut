@@ -494,7 +494,7 @@ export function SessionKebabSection({
           data-testid="session-kebab-debug-snapshot"
           onClick={(e) => { e.stopPropagation(); onInvestigate(); }}
           disabled={investigating}
-          title="Capture a debug snapshot: an evidence bundle (logs, CLI stream, daemon), an incident, and every related id copied to the clipboard"
+          title="Capture a debug snapshot: an evidence bundle (logs, CLI stream, the host's Walnut server), an incident, and every related id copied to the clipboard"
         >
           <span className="task-kebab-icon">{ICON_COPY}</span>
           <span>

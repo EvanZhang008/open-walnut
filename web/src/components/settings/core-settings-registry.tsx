@@ -112,7 +112,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     owner: 'walnut', id: 'hooks', label: 'Hooks', title: 'Hooks', group: 'manage',
     icon: 'bolt', tint: '#FF9500',
     description: 'What Walnut runs on its own when sessions, tasks and schedules change.',
-    keywords: ['automation', 'builtin', 'lifecycle', 'cron', 'daemon policy', 'rename', 'summary', 'auto title'],
+    keywords: ['automation', 'builtin', 'lifecycle', 'cron', 'host policy', 'rename', 'summary', 'auto title'],
     render: () => <HooksSection />,
   },
   {

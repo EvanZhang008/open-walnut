@@ -32,7 +32,7 @@ export function apiBaseUrl(): string {
 }
 
 /** Why a session with no address sends these commands nowhere (request() below). */
-const NO_ADDRESS_REASON = 'this session, check or run was given no OPEN_WALNUT_API_URL, so nothing was sent to the default address, which may be another Walnut\'s; use `walnut tools call <op>`, which goes through this host\'s daemon';
+const NO_ADDRESS_REASON = 'this session, check or run was given no OPEN_WALNUT_API_URL, so nothing was sent to the default address, which may be another Walnut\'s; use `walnut tools call <op>`, which goes through this host\'s Walnut server';
 
 /** The server answered, but with an error status. Carries its message verbatim. */
 export class ApiClientError extends Error {

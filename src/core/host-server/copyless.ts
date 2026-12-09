@@ -51,7 +51,7 @@ export async function copylessWanted(): Promise<boolean> {
 export function copylessUnfit(host: HostServerHost, target: HostTarget | null, service = false, refused = false): string | null {
   if (!needCapability(host, COPYLESS_CAPABILITY)) return 'its Walnut is older than the service without a copy'
   if (refused) return 'the one service is turned off for this host'
-  if (!service && host.underLauncher && !host.underLauncher()) return 'its session helper does not run under the service launcher yet'
+  if (!service && host.underLauncher && !host.underLauncher()) return 'its Walnut server does not run under the service launcher yet'
   // Not known yet (the probe's answer did not parse) counts as not Linux: the next look decides.
   if (!target?.target.startsWith('linux-')) return 'only Linux hosts run without a copy for now'
   return null

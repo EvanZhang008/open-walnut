@@ -160,13 +160,13 @@ export function fleetRows(h: FleetHost, now: number): FleetRow[] {
     const parts = [span(n.uptimeSec * 1000), n.load ? `load ${n.load[0]}` : null].filter(Boolean);
     rows.push({ key: 'now', label: 'Up for', value: parts.join(', ') + (n.stale ? ` (last reading, ${timeAgo(new Date(n.at).toISOString(), { long: true, now })})` : ''), tone: n.stale ? 'muted' : undefined });
   } else {
-    rows.push({ key: 'now', label: 'Up for', tone: 'muted', value: h.daemon && !h.daemon.vitals ? 'Its session helper is older than this view (it updates on the next connect)' : h.connection.connected ? 'No reading yet' : 'Not connected' });
+    rows.push({ key: 'now', label: 'Up for', tone: 'muted', value: h.daemon && !h.daemon.vitals ? 'Its Walnut server is older than this view (it updates on the next connect)' : h.connection.connected ? 'No reading yet' : 'Not connected' });
   }
   const week = h.history?.windows.find((w) => w.days === 7);
   if (week && week.online !== null) {
     const days = week.minutes / 1440;
     const over = days >= 6.95 ? 'the last 7 days' : `the ${recordedSpan(week.minutes)} recorded`;
-    const extra = [week.downs ? `${week.downs} down` : null, week.drops ? `${week.drops} link drops` : null, (week.daemonStarts ?? 0) > 1 ? `session helper started ${week.daemonStarts} times` : null].filter(Boolean);
+    const extra = [week.downs ? `${week.downs} down` : null, week.drops ? `${week.drops} link drops` : null, (week.daemonStarts ?? 0) > 1 ? `Walnut server started ${week.daemonStarts} times` : null].filter(Boolean);
     rows.push({ key: 'online', label: 'Online', value: `${pct(week.online, 1)} of ${over}` + (extra.length ? `, ${extra.join(', ')}` : ''), tone: week.online >= 0.99 ? 'good' : week.online >= 0.9 ? 'warn' : 'bad' });
   } else {
     rows.push({ key: 'online', label: 'Online', tone: 'muted', value: h.history ? 'Recording started; a share shows after the first minutes' : 'No record yet' });
@@ -193,12 +193,12 @@ export function fleetRows(h: FleetHost, now: number): FleetRow[] {
     const launcher = launcherWords(d.launcher, now);
     const value = [d.version ? `build ${d.version.replace(/^walnut-daemon-/, '')}` : 'build not reported yet', reboot, launcher.value].filter(Boolean).join(', ');
     const how = !h.local && d.startsAfterReboot && d.reboot ? `\nAfter a reboot: ${d.reboot.replace(/`/g, '')}` : '';
-    // "Walnut helper Version 0123456789ab" read as jargon (2026-11-05 review): what it does, then its build.
-    // A host's one Walnut service is the session helper and Walnut's server in one program.
+    // One name everywhere: every machine runs one Walnut server (tests/docs/one-name-walnut-server.test.ts).
+    // An install that runs only the part that keeps the sessions says so: the summary's "no Walnut server" is about it.
     const service = d.serves === 'walnut-serve';
     rows.push({
-      key: 'daemon', label: service ? 'Walnut service' : 'Session helper', value: value.charAt(0).toUpperCase() + value.slice(1),
-      title: `${service ? 'One program on the host that starts and keeps its sessions and runs Walnut\'s server there' : 'The small program Walnut runs on the host to start and keep its sessions'}${how}${launcher.title}`,
+      key: 'daemon', label: service ? 'Walnut server' : 'Walnut (sessions only)', value: value.charAt(0).toUpperCase() + value.slice(1),
+      title: `${service ? 'The one Walnut program on the host: it starts and keeps its sessions and answers for the host' : 'The Walnut program on the host that starts and keeps its sessions'}${how}${launcher.title}`,
     });
   }
   return rows;

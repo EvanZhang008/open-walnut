@@ -174,7 +174,7 @@ export async function probeHost(host: string | null | undefined, ms = HOST_LOST_
       memo.delete(key);
       return { reachable: true };
     }
-    error = 'its daemon did not answer';
+    error = 'its Walnut server did not answer';
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   } finally {

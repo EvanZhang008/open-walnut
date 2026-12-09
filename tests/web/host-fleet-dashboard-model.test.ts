@@ -130,7 +130,7 @@ describe('problem line', () => {
   })
   it('the long-running verdict never repeats the reboot reason', () => {
     const h = noBoot(null)
-    h.placement = { ...h.placement, longRunning: { ok: false, reasons: ['Its daemon does not start by itself after a reboot (run it).'] } }
+    h.placement = { ...h.placement, longRunning: { ok: false, reasons: ['Walnut on it does not start by itself after a reboot (run it).'] } }
     expect(problemsOf(h, NOW).map((p) => p.key)).toEqual(['reboot'])
   })
 })
@@ -242,7 +242,7 @@ describe('a number slot with no number says why', () => {
       for (const g of gauges(h)) expect(g.share !== null || !!g.text || !!g.why, `${h.host} ${g.key}`).toBe(true)
     }
     expect(readingWhy(offline())).toBe('not connected')
-    expect(readingWhy(host({ now: null, daemon: { ...host().daemon!, vitals: false } }))).toBe('older daemon')
+    expect(readingWhy(host({ now: null, daemon: { ...host().daemon!, vitals: false } }))).toBe('older Walnut server')
     expect(readingWhy(host({ now: null }))).toBe('not read yet')
     expect(sessionsUnknown(host({ sessions: { running: null }, now: { ...host().now!, stale: true } }))?.why).toBe('its reading is old')
     // A disk whose size an older daemon does not report: the ring says the free space instead.

@@ -32,7 +32,7 @@ function port(raw: string | undefined, name: string): number {
 }
 
 function required(raw: string | undefined, name: string): string {
-  if (!raw || !raw.trim()) throw new Error(`${name} is not set: a host server is started by its host's daemon, with the settings the Mac gave it`)
+  if (!raw || !raw.trim()) throw new Error(`${name} is not set: a host server is started by this host's process manager, with the settings the Mac gave it`)
   return raw.trim()
 }
 

@@ -114,7 +114,7 @@ const realDeps: SessionCommitDeps = {
     }
     if (conns.length === 0) throw new SessionCommitError(`Walnut is not connected to ${hostWords(host)} right now.`, 503, 'host-offline')
     const able = firstWithCapability(conns, GIT_COMMIT_CAPABILITY)
-    if (!able) throw new SessionCommitError(`The Walnut daemon on ${hostWords(host)} needs an update before it can commit.`, 409, 'daemon-upgrade')
+    if (!able) throw new SessionCommitError(`The Walnut server on ${hostWords(host)} needs an update before it can commit.`, 409, 'daemon-upgrade')
     return able as unknown as Conn
   },
   async repoRootsFor(sessionId, info) {
@@ -256,7 +256,7 @@ async function runJob(job: ServerCommitJob, info: SessionInfo, payload: Record<s
       const res = await conn.send('git.commitJob', { jobId: daemonJobId }, POLL_RPC_MS)
       if (!res.ok) throw new Error(rpcError(res, 'poll failed'))
       if (!res.job) {
-        finish(job, { state: 'failed', error: { code: 'lost', message: `The Walnut daemon on ${hostWords(info.host)} restarted while this ran. Check the repository before trying again: the ${job.action} may or may not have happened.` } })
+        finish(job, { state: 'failed', error: { code: 'lost', message: `The Walnut server on ${hostWords(info.host)} restarted while this ran. Check the repository before trying again: the ${job.action} may or may not have happened.` } })
         break
       }
       lastAnswer = deps.now()

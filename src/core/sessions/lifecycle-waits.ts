@@ -54,7 +54,7 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
   {
     id: 'task-complete-stop-undelivered',
     file: 'src/core/sessions/task-complete-stop.ts',
-    waitsFor: 'a completed task\'s session on a host whose daemon is not connected: the record keeps its state and the stop waits for the host to connect',
+    waitsFor: 'a completed task\'s session on a host that is not connected: the record keeps its state and the stop waits for the host to connect',
     limits: ['TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS'],
     atEnd: 'the next completion pass (a boot, a write to the task) records the session stopped without its host; the host\'s own idle reaper ends a CLI nobody stopped, and a later connect still sends the stop',
     restart: 'resumes (taskCompleteStop "undelivered" on the record, sent when the host connects)',
@@ -86,7 +86,7 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
   {
     id: 'daemon-upgrade-acp-turns',
     file: 'src/providers/acp-upgrade-hold.ts',
-    waitsFor: 'a daemon upgrade while ACP turns are open on its host',
+    waitsFor: 'a Walnut update on a host while ACP turns are open there',
     limits: ['ACP_UPGRADE_HOLD_MAX_MS'],
     atEnd: 'the upgrade goes ahead',
     restart: 'resumes (the clock is kept per host in WALNUT_HOME/cache)',
@@ -94,7 +94,7 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
   {
     id: 'daemon-upgrade-exec-runs',
     file: 'src/providers/exec-runs-hold.ts',
-    waitsFor: 'a daemon update while host_exec runs go on on its host (local, SSH, host network, boot-start install)',
+    waitsFor: 'a Walnut update on a host while host_exec runs go on there (local, SSH, host network, boot-start install)',
     limits: ['EXEC_UPGRADE_HOLD_MAX_MS'],
     atEnd: 'the update goes ahead (each run also ends by its own deadline: 10 min foreground, 2 h background)',
     restart: 'resumes (the same per-host clock in WALNUT_HOME/cache as the ACP wait)',
@@ -102,9 +102,9 @@ export const LIFECYCLE_WAITS: readonly LifecycleWait[] = [
   {
     id: 'daemon-update-behind',
     file: 'src/providers/daemon-update-behind.ts',
-    waitsFor: 'a daemon update held for any reason (DAEMON_UPDATE_HOLDS lists each), on one clock that the reasons taking turns do not restart',
+    waitsFor: 'a Walnut update on a host held for any reason (DAEMON_UPDATE_HOLDS lists each), on one clock that the reasons taking turns do not restart',
     limits: ['DAEMON_UPDATE_BEHIND_MAX_MS', 'DAEMON_UPDATE_BEHIND_STALE_MS', 'OVERDUE_GATE_WAIT_MS'],
-    atEnd: 'every hold gives way and the swap asks the daemon to go over its own work (requests, relays, ACP workers, host_exec runs)',
+    atEnd: 'every hold gives way and the swap asks the Walnut server to go over its own work (requests, relays, ACP workers, host_exec runs)',
     restart: 'resumes (the per-host clock in WALNUT_HOME/cache, beside the ACP and host_exec ones)',
   },
   {

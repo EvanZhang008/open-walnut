@@ -39,7 +39,7 @@ export async function stopDemoProcesses(paths: DemoPaths, recovering = false): P
     throw error
   })
   if (!daemonExists && !recovering) {
-    if (records.some(row => row.pid || row.acpRuntimeId)) throw new Error('Demo daemon is unavailable; sessions cannot be confirmed stopped')
+    if (records.some(row => row.pid || row.acpRuntimeId)) throw new Error('The Demo\'s Walnut server is unavailable; sessions cannot be confirmed stopped')
     return
   }
   // stopServer closed the dial gate, so a stopping server leaves every daemon link to the next one
@@ -56,7 +56,7 @@ export async function stopDemoProcesses(paths: DemoPaths, recovering = false): P
     const quiet = await conn.send('demo.quiesce', { home: paths.data }, 30_000)
     if (quiet.ok !== true || quiet.quiet !== true || !Array.isArray(quiet.acpRuntimes)
       || quiet.acpRuntimes.some((row: { sid?: unknown }) => !row || typeof row.sid !== 'string' || !row.sid)) {
-      throw new Error('Demo daemon did not confirm that pending work settled; data was kept')
+      throw new Error('The Demo\'s Walnut server did not confirm that pending work settled; data was kept')
     }
     const acpRecords = new Map<string, Pick<typeof records[number], 'claudeSessionId' | 'host' | 'acpRuntimeId'>>(
       records.filter(row => row.acpRuntimeId).map(row => [row.acpRuntimeId!, row]),
@@ -77,7 +77,7 @@ export async function stopDemoProcesses(paths: DemoPaths, recovering = false): P
     }
     const listed = await conn.send('list', {}, 10_000)
     const rows = listed.sessions
-    if (!Array.isArray(rows)) throw new Error('Demo daemon did not list its sessions; data was kept')
+    if (!Array.isArray(rows)) throw new Error('The Demo\'s Walnut server did not list its sessions; data was kept')
     for (const row of rows as Array<{ sid: string; alive: boolean }>) {
       if (row.alive && await owners.stopThroughOwner({ claudeSessionId: row.sid, host: '__local__' }, 'user', 'demo_reset', deps, 'human') !== 'stopped') {
         throw new Error('Demo session did not confirm its stop; data was kept')
@@ -88,7 +88,7 @@ export async function stopDemoProcesses(paths: DemoPaths, recovering = false): P
       throw new Error('Demo still has live sessions; data was kept')
     }
     const running = await (await import('../providers/exec-runs-hold.js')).execRunsProven(conn, 10_000)
-    if (running === null) throw new Error('Demo daemon did not list its commands; data was kept')
+    if (running === null) throw new Error('The Demo\'s Walnut server did not list its commands; data was kept')
     if (running > 0) throw new Error('Demo still has commands running; wait for them to finish before reset')
     await localDaemon.stopIfIsolated()
   } finally {
@@ -105,7 +105,7 @@ export async function runDemoServer(): Promise<void> {
   await assertDemoPaths(paths)
   if (process.env.HOME !== paths.home || process.env.OPEN_WALNUT_HOME !== paths.data
     || process.env.WALNUT_DAEMON_DIR !== paths.daemon || !process.argv.includes('--_ephemeral-child')) {
-    throw new Error('Demo refuses to start outside its own HOME, data and daemon directories')
+    throw new Error('Demo refuses to start outside its own HOME, data and Walnut server directories')
   }
   delete process.env.WALNUT_DEMO_TOKEN
   const recovering = process.env.WALNUT_DEMO_RECOVER === '1'

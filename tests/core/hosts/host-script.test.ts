@@ -158,7 +158,7 @@ describe('hosts.run on a host-network host', () => {
     capabilities = new Set(['host-exec-v1'])
     const r = await runOnPluginHost('clouddev', { script: 'true' }, noSsh)
     expect(r).toMatchObject({ code: 255, stdout: '', timedOut: false, truncated: false })
-    expect(r.stderr).toMatch(/^walnut: The Walnut daemon on .* needs an update/)
+    expect(r.stderr).toMatch(/^walnut: The Walnut server on .* needs an update/)
     expect(sent).toEqual([])
   })
 

@@ -25,11 +25,11 @@ export const IN_PROGRESS_PHASES: ReadonlySet<DaemonConnectPhase> = new Set<Daemo
 export function describeConnectPhase(phase: DaemonConnectPhase, hostLabel: string): string {
   switch (phase) {
     case 'ssh': return `Opening an SSH connection to ${hostLabel}`
-    case 'probe': return `Checking whether the session daemon is running on ${hostLabel}`
-    case 'upload': return `Uploading the session daemon to ${hostLabel}`
-    case 'start': return `Starting the session daemon on ${hostLabel}`
+    case 'probe': return `Checking whether Walnut is running on ${hostLabel}`
+    case 'upload': return `Uploading Walnut to ${hostLabel}`
+    case 'start': return `Starting Walnut on ${hostLabel}`
     case 'tunnel': return `Opening the tunnel to ${hostLabel}`
-    case 'handshake': return `Handshaking with the session daemon on ${hostLabel}`
+    case 'handshake': return `Handshaking with the Walnut server on ${hostLabel}`
     case 'reconnecting': return `Reconnecting to ${hostLabel}`
     case 'connected': return `Connected to ${hostLabel}`
     case 'failed': return `Could not connect to ${hostLabel}`
@@ -61,8 +61,8 @@ export const CONNECT_IN_FLIGHT_PHASES: ReadonlySet<DaemonConnectPhase> = new Set
 const STEP_LABELS: Record<string, string> = {
   'ssh': 'SSH',
   'probe': 'Probe',
-  'upload': 'Upload daemon',
-  'start': 'Start daemon',
+  'upload': 'Upload Walnut',
+  'start': 'Start Walnut',
   'tunnel': 'Tunnel',
   'handshake': 'Handshake',
 }
@@ -93,8 +93,8 @@ export function withTransfer(
   if (transfer.via !== 'download') return { steps: out }
   // Full: the host checks it, runs it once and moves it in (up to a minute).
   return progress.done < progress.total
-    ? { steps: out, phaseLabel: `${hostLabel} is downloading the session daemon from the Walnut release` }
-    : { steps: out, phaseLabel: `${hostLabel} downloaded the session daemon from the Walnut release and is installing it` }
+    ? { steps: out, phaseLabel: `${hostLabel} is downloading Walnut from its release` }
+    : { steps: out, phaseLabel: `${hostLabel} downloaded Walnut from its release and is installing it` }
 }
 
 /**
@@ -128,7 +128,7 @@ export function connectPhaseNote(phase: DaemonConnectPhase, hostLabel: string): 
   if (phase !== 'upload') return undefined
   // It runs in the server, so closing the picker or the dialog never stops it (2026-11-12, the
   // user: "make it clear that this will working in the background, feel free to close").
-  return `First connect installs the session daemon on ${hostLabel}; this can take a few minutes. It keeps going in the background: you can close this.`
+  return `First connect installs Walnut on ${hostLabel}; this can take a few minutes. It keeps going in the background: you can close this.`
 }
 
 export type HostConnectErrorKind =
@@ -249,8 +249,8 @@ export function hintForKind(kind: HostConnectErrorKind, sshTarget: string, targe
   const hostname = target.hostname?.trim() || bareHostOf(sshTarget) || sshTarget
   switch (kind) {
     case 'ephemeral': return IS_DEMO
-      ? 'The Demo does not reach this host, and never touches its own daemon. Use your own Walnut for it.'
-      : 'This is a throwaway test server: it stays off remote hosts and never touches their own daemon. Use the main Walnut server for remote hosts, or start the test server with WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to give it an isolated daemon of its own on each host it reaches over SSH.'
+      ? 'The Demo does not reach this host, and never touches the Walnut server there. Use your own Walnut for it.'
+      : 'This is a throwaway test server: it stays off remote hosts and never touches the Walnut server there. Use the main Walnut server for remote hosts, or start the test server with WALNUT_EPHEMERAL_REMOTE_HOSTS=1 to give it an isolated Walnut server of its own on each host it reaches over SSH.'
     case 'shell_noise': return `SSH works, but the login shell on ${who} did not run Walnut's command as written (a ForceCommand, or a login shell that is not a shell). Check that \`ssh ${sshTarget} sh -c 'echo ok'\` prints just ok, then Retry.`
     case 'host_key': return `The host key of ${who} changed since this machine last saw it. If the host was rebuilt, run \`ssh-keygen -R ${knownHostsName(sshTarget, target)}\` and then \`ssh ${sshTarget}\` once to accept the new key; if nothing changed on the host, stop: a changed key can also mean someone is intercepting the connection.`
     case 'cert_expired': return 'Your SSH certificate expired; run your organization\'s login command, then Retry.'
@@ -262,11 +262,11 @@ export function hintForKind(kind: HostConnectErrorKind, sshTarget: string, targe
     case 'dns': return `The hostname "${hostname}" does not resolve from this machine. Check the hostname in Settings › Remote Hosts (or your VPN / SSH config).`
     case 'refused': return `Nothing is listening for SSH on ${who}. Check the port and that sshd is running on the host.`
     case 'unreachable': return `${who} is not reachable from this machine right now (VPN down, host asleep, or a firewall). Retry once the network is back.`
-    case 'timeout': return `Connecting to ${who} took too long. The host may be unreachable (VPN?), or a first-time daemon install is still running; Retry in a moment.`
+    case 'timeout': return `Connecting to ${who} took too long. The host may be unreachable (VPN?), or a first-time Walnut install is still running; Retry in a moment.`
     case 'not_linux': return `${who} is not a Linux machine. Walnut sets up SSH hosts on Linux only; add a Mac with Settings › Remote Hosts › Add host › Join a machine with a link, and run its one command there.`
-    case 'runtime': return 'The session daemon needs bun or node on the host, and neither could run there. Install one (`curl -fsSL https://bun.sh/install | bash`, or Node.js from your package manager), then Retry.'
-    case 'daemon': if (target.net) return `${who} answers on the host network, but its Walnut daemon did not. Check that Walnut is running on that machine, then Retry.`
-      return 'SSH works but the session daemon did not come up. Retry; if it keeps failing, check daemon-start.log in the daemon directory on the host (/tmp/open-walnut, or ~/.cache/open-walnut when /tmp is unusable).'
+    case 'runtime': return 'Walnut needs bun or node on the host, and neither could run there. Install one (`curl -fsSL https://bun.sh/install | bash`, or Node.js from your package manager), then Retry.'
+    case 'daemon': if (target.net) return `${who} answers on the host network, but its Walnut server did not. Check that Walnut is running on that machine, then Retry.`
+      return 'SSH works but the Walnut server there did not come up. Retry; if it keeps failing, check `daemon-start.log` in Walnut\'s folder on the host (/tmp/open-walnut, or ~/.cache/open-walnut when /tmp is unusable).'
     case 'listing': return `${who} is connected, but this directory could not be listed. Check that the path exists and is readable there, then Retry.`
     case 'cloud_update': return `The cloud companion (Settings › Phones & Cloud › Cloud Companion) runs an older Walnut build that cannot host ${thisMachine()}'s sessions. Deploy the current build there; ${who} connects on its own once it answers.`
     case 'cloud_exec_off': return `The cloud companion (Settings › Phones & Cloud › Cloud Companion) is not set up to run sessions. Set \`cloud.exec.enabled: true\` in its config.yaml and restart it, then Retry.`
@@ -297,7 +297,7 @@ const WALNUT_SENTENCES: Array<[HostConnectErrorKind, RegExp]> = [
   // core/hosts/net-link.ts: a host network machine walnut-net could not reach, or reached
   // with no daemon answering (before the socket's own words, a reset or a timeout).
   ['unreachable', /is not online on the host network/g],
-  ['daemon', /is reachable, but the walnut daemon there did not answer/g],
+  ['daemon', /is reachable, but the walnut (?:daemon|server) there did not answer/g],
   // providers/daemon-connection.ts (a test server) and providers/remote-sh.ts
   ['ephemeral', /ephemeral server|attach-only/g],
   ['shell_noise', /shell_noise:/g],

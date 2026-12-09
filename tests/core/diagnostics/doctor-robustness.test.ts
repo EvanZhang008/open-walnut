@@ -84,7 +84,7 @@ describe('7. who answers for this machine', () => {
     expect(preflight).not.toHaveBeenCalled()
     expect(r.local.preflightSource).toBe('daemon')
     expect(r.local.claude).toMatchObject({ version: '2.1.281', versionOk: true, minVersion: '2.1.280' })
-    expect(renderDiagnosticsText(r)).toContain('/Users/alice/.local/bin/claude  (checked by the local daemon)')
+    expect(renderDiagnosticsText(r)).toContain('/Users/alice/.local/bin/claude  (checked by the local Walnut server)')
   })
 
   it('falls back to its own preflight when the daemon does not answer', async () => {
@@ -92,7 +92,7 @@ describe('7. who answers for this machine', () => {
     const r = await collectDiagnostics({ probes: fakeProbes({ preflight, daemonPreflight: never }), env: ENV, localTimeoutMs: 30 })
     expect(preflight).toHaveBeenCalledTimes(1)
     expect(r.local.preflightSource).toBe('in-process')
-    expect(r.warnings).toEqual(['local daemon preflight: no answer within 0.06s'])
+    expect(r.warnings).toEqual(['local Walnut server preflight: no answer within 0.06s'])
   })
 
   it('gives the login shell the daemon\'s own 5s budget by default', async () => {

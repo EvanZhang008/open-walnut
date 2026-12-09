@@ -246,7 +246,7 @@ describe('a check killed at its time limit', () => {
     const t0 = Date.now()
     await checked(id, t0, 'error', { error: 'check timed out after 120s', durationMs: 120_400 })
     const [notice] = await waitFor(() => notices(id, 'check_failed'), (n) => n.length > 0)
-    expect(notice).toContain(`Your trigger "build watch" (${id}) check failed on this machine at ${new Date(t0).toISOString()}: the daemon killed it at its 120 s time limit.`)
+    expect(notice).toContain(`Your trigger "build watch" (${id}) check failed on this machine at ${new Date(t0).toISOString()}: the host killed it at its 120 s time limit.`)
     expect(notice).toContain('Error:\ncheck killed at the 120 s limit (timeoutSeconds): it was still running')
     expect(notice).toContain("its timeouts times its retries fit inside 120 s, or give it a larger timeoutSeconds (at most 300; trigger_update changes an armed trigger's in place)")
     expect(notice).toContain(`walnut tools call trigger_update '{"id":"${id}","timeoutSeconds":240}'`)
@@ -364,7 +364,7 @@ describe('output the daemon repaired', () => {
     expect(job.state.consecutiveErrors ?? 0).toBe(0)
     expect(job.state.checkLog[0]).toMatchObject({ outcome: 'quiet', warnings })
     const [notice] = await waitFor(() => notices(id, 'check_repaired'), (n) => n.length > 0)
-    expect(notice).toContain('broke the output contract, and the daemon repaired it')
+    expect(notice).toContain('broke the output contract, and Walnut repaired it')
     expect(notice).toContain('items[0].id was 490 chars')
 
     await checked(id, t0 + 5 * MIN, 'quiet', { reason: 'all-seen', warnings })

@@ -28,7 +28,7 @@ describe('the picker', () => {
     const picks = ['host:cloud-box', 'companion', null]
     expect(placeLine(places[0]!, 2, picks, names)).toEqual({ line: 'Unavailable: already witness 1.', disabled: true })
     expect(placeLine(places[2]!, 2, picks, names).line).toBe('Unavailable: Walnut on this host is off: the witness is kept by that Walnut.')
-    expect(placeLine(places[1]!, 2, picks, names)).toEqual({ line: 'Keeps a witness in its Walnut service; it has not dialed this Mac.', disabled: false })
+    expect(placeLine(places[1]!, 2, picks, names)).toEqual({ line: 'Keeps a witness in its Walnut server; it has not dialed this Mac.', disabled: false })
     expect(placeLine(places[0]!, 0, picks, names).disabled).toBe(false)
   })
 })
@@ -47,7 +47,7 @@ describe('the check\'s rows', () => {
     const w = rows.map((r) => setupRowWords(r, 'cloud-box', names))
     expect(w[0]).toMatchObject({ title: 'Walnut on cloud-box', line: '0.6.40, the same as this Mac.', word: 'Ready' })
     expect(w[1]!.line).toBe('52.0 GB free where the copy goes; a first copy needs up to 41.0 GB, twice the 20.5 GB home.')
-    expect(w[2]!.line).toBe('This Mac reaches cloud-box\'s Walnut service.')
+    expect(w[2]!.line).toBe('This Mac reaches cloud-box\'s Walnut server.')
     expect(w[3]).toMatchObject({ title: 'Witnesses cloud-box reaches without this Mac', line: '2 of 3 on its own (2 needed).' })
     expect(w[4]).toMatchObject({ title: 'Witnesses this Mac reaches before it leads', word: 'Not ready', tone: 'error' })
     expect(w[4]!.line).toBe('2 of 3 (3 needed). Spare-box has not dialed this computer\'s door for hosts.')

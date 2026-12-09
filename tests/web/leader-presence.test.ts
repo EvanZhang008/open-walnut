@@ -146,7 +146,7 @@ describe('the words', () => {
     expect(e({ code: 'needs_leader', why: 'session_writes_need_mac' })).toBe('Needs your Mac. Sending to a session needs your Mac for now.')
     expect(e({ code: 'needs_leader', why: 'terminal_needs_mac' })).toBe('Needs your Mac. The terminal runs through your Mac.')
     expect(e({ code: 'needs_leader', why: 'session_on_mac' })).toBe('Needs your Mac. This session runs through your Mac; its conversation is there.')
-    expect(e({ code: 'needs_leader', why: 'daemon_unreachable' })).toBe('Needs your Mac. This host\'s Walnut daemon did not answer.')
+    expect(e({ code: 'needs_leader', why: 'daemon_unreachable' })).toBe('Needs your Mac. This host\'s Walnut server did not answer.')
     // This host's session: its files, and an older page of its conversation (away-session-reads.ts); an ask (ws-rpc-table.ts).
     expect(e({ code: 'needs_leader', why: 'session_files_need_mac' })).toBe('Needs your Mac. Reading this session\'s files needs your Mac for now.')
     expect(e({ code: 'needs_leader', why: 'history_pages_need_mac' })).toBe('Needs your Mac. Older messages load when your Mac is back.')

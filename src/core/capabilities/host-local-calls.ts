@@ -25,7 +25,7 @@ export const hostLocalCalls = defineCapability({
   routes: [
     {
       path: '/api/host/call',
-      opensWith: "a process of this host's user only: the entry listens on <daemon dir>/host-call/<16 hex>.sock (0600 in a 0700 dir, like the daemon's gateway socket), not on the tunnel's listener; a request with forwarding headers is refused; the Bearer is the WALNUT_CALL_TOKEN the daemon gave one run it started (HMAC of the caller sid and that run's nonce), and the daemon runs the line only for the token of that sid's current run",
+      opensWith: "a process of this host's user only: the entry listens on `<daemon dir>/host-call/<16 hex>.sock` (0600 in a 0700 dir, like the Walnut server's gateway socket), not on the tunnel's listener; a request with forwarding headers is refused; the Bearer is the WALNUT_CALL_TOKEN the Walnut server gave one run it started (HMAC of the caller sid and that run's nonce), and it runs the line only for the token of that sid's current run",
       verifiedIn: 'src/providers/daemon-standalone.ts',
       check: 'if (!hostCallTokens.verify(sid, cmd.token))',
     },

@@ -71,7 +71,7 @@ export function pickFromFleet(cards: FleetHost[], tags: string[], opts: { prefer
       .map((c) => `${c.label} (${c.host})`)
     const why = offline.length
       ? `Every host with ${want} is out of reach now: ${offline.join('; ')}.`
-      : `No host Walnut knows has ${want}.${unknown.length ? ` Not known yet for ${unknown.join(', ')} (its daemon has not reported it).` : ''}`
+      : `No host Walnut knows has ${want}.${unknown.length ? ` Not known yet for ${unknown.join(', ')} (its Walnut server has not reported it).` : ''}`
     throw new HostSelectorError(`${why} host_list shows each host's capabilities.tags.`, 'no_capable_host',
       having.map((c) => (c.local ? 'this machine' : c.label && c.label !== c.host ? `${c.label} (${c.host})` : c.host)))
   }

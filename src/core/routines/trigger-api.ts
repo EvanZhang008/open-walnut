@@ -204,7 +204,7 @@ async function runTestOnce(
   const payload = record(reply.result) ?? reply;
   if (!('wouldFire' in payload)) {
     throw new SessionControlError(
-      typeof reply.error === 'string' && reply.error ? reply.error : `daemon on ${host} could not run the check`,
+      typeof reply.error === 'string' && reply.error ? reply.error : `the Walnut server on ${host} could not run the check`,
       502,
     );
   }
@@ -274,13 +274,13 @@ async function sendTestRun(
       lastError = err instanceof Error ? err.message : String(err);
       if (kind === 'no-answer') {
         throw new SessionControlError(
-          `the daemon on ${host} gave no answer within ${Math.round(deadlineMs / 1000)} s, though the check's limit is `
+          `the Walnut server on ${host} gave no answer within ${Math.round(deadlineMs / 1000)} s, though the check's limit is `
           + `${params.check.timeoutSeconds} s: the link may be stalled; try again (${lastError})`,
           503,
         );
       }
       if (kind !== 'lost' && kind !== 'no-link') {
-        throw new SessionControlError(`daemon on ${host} did not answer the test: ${lastError}`, 503);
+        throw new SessionControlError(`the Walnut server on ${host} did not answer the test: ${lastError}`, 503);
       }
       log.web.warn('trigger check test: link to the daemon dropped', { host, attempt, kind, error: lastError });
       if (attempt === 2) break;
@@ -290,7 +290,7 @@ async function sendTestRun(
     }
   }
   throw new SessionControlError(
-    `transport failure: the connection to the daemon on ${host} dropped while the test ran, and the one retry `
+    `transport failure: the connection to the Walnut server on ${host} dropped while the test ran, and the one retry `
     + `did not get through either (${lastError}). This is the link, not your script: run trigger_test again `
     + 'once the host is connected (host_list shows it).',
     503,

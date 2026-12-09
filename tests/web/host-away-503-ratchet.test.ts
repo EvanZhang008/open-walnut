@@ -48,7 +48,7 @@ const OWN_503_UNCODED: Record<string, string> = {
   'human-inbox-items-v1.ts|status_unconfirmed': "a ternary: primary_unavailable (not sent, in HOST_AWAY_CODES) or status_unconfirmed (it may have gone)",
   'drafts.ts|drafts store is busy': 'the drafts store is busy',
   'devices.ts|code: held.code': "linkCutDoorHeld's code: switch_commit_pending (a leader switch's commit to this machine not confirmed yet) or not_permitted (no write permission here); this server's own state, never a machine away",
-  'files.ts|daemon needs upgrade': 'the host answers but runs an older daemon',
+  'files.ts|needs an update for reference search': 'the host answers but runs an older Walnut server',
   'git-bundle-push.ts|disk critically full': "the data hub's disk is full",
   'git-http.ts|disk critically full': "the data hub's disk is full",
   'git-http.ts|post-receive hook': "the data hub's hook could not be written",
@@ -58,7 +58,7 @@ const OWN_503_UNCODED: Record<string, string> = {
   'plugin-jobs-routes.ts|plugin jobs are': 'plugin jobs are not run on this server',
   'plugin-runs-on-route.ts|could not read where this plugin runs in time': "the Runs on row's own read deadline: it dials no host",
   'sessions.ts|fork ancestor history unavailable': "a fork ancestor's history could not be joined",
-  'system.ts|The local daemon': "this machine's own daemon is older or missing",
+  'system.ts|Walnut on this machine is not ready': "this machine's own process manager is older or missing",
   'system.ts|Could not request the app restart': 'the app restart request failed here',
 }
 

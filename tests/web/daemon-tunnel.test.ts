@@ -249,7 +249,7 @@ describe('refusals on a real socket', () => {
       // The start never finishes: only the start deadline answers, and the refusal names it.
       const r = await dial('primary')
       expect(r).toMatchObject({ status: 503, refusal: 'daemon_start_failed' })
-      expect(r.body).toMatch(/starting the session daemon took longer than/)
+      expect(r.body).toMatch(/starting the session runtime took longer than/)
     } finally { daemonHangs = false }
   })
 

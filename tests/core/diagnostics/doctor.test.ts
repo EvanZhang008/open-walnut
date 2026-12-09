@@ -71,7 +71,7 @@ describe('collectDiagnostics', () => {
       'sqlite: no answer within 0.04s',
       // Two budgets: the preflight runs `claude --version` and `claude auth status`.
       'claude preflight: no answer within 0.08s',
-      'host devbox: daemon hello: no answer within 0.04s',
+      'host devbox: Walnut server hello: no answer within 0.04s',
     ])
   })
 

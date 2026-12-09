@@ -247,7 +247,7 @@ export async function hostBlocker(
     for (const cap of work.daemon) {
       const has = await deps.hasDaemonCap(host, cap);
       if (has === null) return 'it is not connected';
-      if (!has) return `its daemon lacks ${cap}`;
+      if (!has) return `its Walnut server lacks ${cap}`;
     }
   }
   if (work.tags.length) {

@@ -200,7 +200,7 @@ export async function answerDoorDaemonCall(method: string, pathname: string, bod
   // The host's daemon, asked once (a command carried only in one shape needs its task directory root first).
   let linked: { conn: DoorDaemonConn | null } | undefined
   const daemonNow = async () => (linked ??= { conn: (await within(d.daemon().catch(() => null), Math.min(timeoutMs, 5_000)))?.value ?? null }).conn
-  const NO_DAEMON = (): Answer => refuse(503, 'no_daemon_link', { code: 'no_daemon_link', message: 'this host\'s Walnut service has no link to its daemon now' })
+  const NO_DAEMON = (): Answer => refuse(503, 'no_daemon_link', { code: 'no_daemon_link', message: 'this host\'s Walnut server has no link to its process manager now' })
   // The shape first: a request the door does not carry costs no look at the disk, and its answer says
   // nothing of where a handed-over home is.
   if (!caps && DOOR_DAEMON_COMMANDS[name]!.only) {
@@ -228,7 +228,7 @@ export async function answerDoorDaemonCall(method: string, pathname: string, bod
   if (caps) return { status: 200, body: { ok: true, capabilities: [...(conn.capabilityList?.() ?? [])], taskDirRoot: taskDirRootOf(conn) } }
   try {
     const reply = await within(conn.send(name, params as Record<string, unknown>, timeoutMs), timeoutMs + grace)
-    if (!reply) return refuse(504, `this host's daemon did not answer ${name} in ${timeoutMs} ms`, { code: 'daemon_timeout' })
+    if (!reply) return refuse(504, `this host's Walnut server did not answer ${name} in ${timeoutMs} ms`, { code: 'daemon_timeout' })
     return { status: 200, body: reply.value }
   } catch (err) {
     return refuse(502, err instanceof Error ? err.message : String(err), { code: 'daemon_failed' })

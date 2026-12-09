@@ -242,7 +242,7 @@ export function createPluginJobsManager(deps: ManagerDeps) {
       if (verdict === 'keep') { keepCurrent(p); continue }
       if (servingJobOf(p.jobs) && !handle.hasCapability(PLUGIN_JOBS_SERVE_CAPABILITY)) {
         keepCurrent(p)
-        limitErrors[p.id] = `the daemon on ${hostKey === LOCAL_HOST ? 'this computer' : 'that machine'} is older than jobs that serve routes, so this version's jobs start once it is upgraded (on its next connect)`
+        limitErrors[p.id] = `the Walnut server on ${hostKey === LOCAL_HOST ? 'this computer' : 'that machine'} is older than jobs that serve routes, so this version's jobs start once it is updated (on its next connect)`
         continue
       }
       if (!fits(p, Object.keys(p.jobs).length)) continue
@@ -300,7 +300,7 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     if (!handle.hasCapability(PLUGIN_JOBS_CAPABILITY)) {
       rec.assigned = undefined
       rec.phase = 'unsupported'
-      rec.message = 'its daemon is older than plugin jobs; it is upgraded on its next connect'
+      rec.message = 'its Walnut server is older than plugin jobs; it updates on its next connect'
       return
     }
     const plugins = await deps.plugins()
@@ -475,9 +475,9 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     }
     else if (jobsVerdict(p.state) === 'stop') placement = { state: 'plugin-off', message: `the plugin is ${p.state === 'disabled' ? 'turned off' : p.state.replace(/-/g, ' ')}, so its jobs do not run` }
     else if (!rec || !rec.handle.connected) {
-      const who = target === LOCAL_HOST ? 'the daemon of this computer' : runOnLabel
+      const who = target === LOCAL_HOST ? 'the Walnut server of this computer' : runOnLabel
       placement = { state: 'host-offline', message: jobs.length > 0 ? `${who} is not connected now; it keeps the jobs running and this is its last report` : `${who} is not connected; the jobs start when it connects` }
-    } else if (!rec.handle.hasCapability(PLUGIN_JOBS_CAPABILITY)) placement = { state: 'host-unsupported', message: `the daemon on ${where} is older than plugin jobs; it is upgraded on its next connect` }
+    } else if (!rec.handle.hasCapability(PLUGIN_JOBS_CAPABILITY)) placement = { state: 'host-unsupported', message: `the Walnut server on ${where} is older than plugin jobs; it updates on its next connect` }
     else if (rec.limitErrors[pluginId]) placement = { state: 'code-error', message: rec.limitErrors[pluginId] }
     else if (rec.bundleErrors[pluginId]) placement = { state: 'code-error', message: `its newest code could not be prepared (${rec.bundleErrors[pluginId]})${jobs.length > 0 ? '; the version before keeps running' : ''}` }
     else if (rec.phase === 'error') placement = { state: 'pending', message: `the last setup on ${where} failed: ${rec.message ?? 'unknown error'}` }
@@ -495,8 +495,8 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     const target = host || p?.runOn || LOCAL_HOST
     const rec = hosts.get(target)
     // The machine away is a link failure, answered as one (no status of its own: plugin-jobs-routes.ts).
-    if (!rec || !linkUp(rec)) throw markLinkFailure(new Error(`${target === LOCAL_HOST ? 'this computer\'s daemon' : target} is ${awayWords(rec)}`), 'no-link')
-    if (!needCapability(rec.handle, PLUGIN_JOBS_CAPABILITY)) throw Object.assign(new Error('that daemon is older than plugin jobs'), { status: 409 })
+    if (!rec || !linkUp(rec)) throw markLinkFailure(new Error(`${target === LOCAL_HOST ? 'this computer\'s Walnut server' : target} is ${awayWords(rec)}`), 'no-link')
+    if (!needCapability(rec.handle, PLUGIN_JOBS_CAPABILITY)) throw Object.assign(new Error('the Walnut server there is older than plugin jobs'), { status: 409 })
     const r = await rec.handle.send('jobs.logs', { home: deps.home, plugin: pluginId, job, lines }, 10_000)
     if (r.ok !== true) throw Object.assign(new Error(String(r.error ?? 'no answer')), { status: 404 })
     return { host: target, lines: Array.isArray(r.lines) ? r.lines.map(String) : [], bytes: Number(r.bytes) || 0 }
@@ -511,8 +511,8 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     if (jobsVerdict(p.state) === 'stop') return { error: `the plugin is ${p.state === 'disabled' ? 'turned off' : p.state.replace(/-/g, ' ')}, so its job serves no routes` }
     const where = p.runOn === LOCAL_HOST ? 'this computer' : labelOf(await deps.hosts(), p.runOn)
     const rec = hosts.get(p.runOn)
-    if (!rec || !linkUp(rec)) return { error: `${p.runOn === LOCAL_HOST ? 'the daemon of this computer' : where} is ${awayWords(rec)}, so the job's routes cannot be reached`, retryAfterS: 5, away: true }
-    if (!needCapability(rec.handle, PLUGIN_JOBS_SERVE_CAPABILITY)) return { error: `the daemon on ${where} is older than jobs that serve routes; it is upgraded on its next connect` }
+    if (!rec || !linkUp(rec)) return { error: `${p.runOn === LOCAL_HOST ? 'the Walnut server of this computer' : where} is ${awayWords(rec)}, so the job's routes cannot be reached`, retryAfterS: 5, away: true }
+    if (!needCapability(rec.handle, PLUGIN_JOBS_SERVE_CAPABILITY)) return { error: `the Walnut server on ${where} is older than jobs that serve routes; it updates on its next connect` }
     return { handle: rec.handle, where }
   }
 

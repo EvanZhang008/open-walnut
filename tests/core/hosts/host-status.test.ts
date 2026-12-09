@@ -32,7 +32,7 @@ describe('buildHostStatus: the upload step\'s progress bar', () => {
 
   it('puts the bytes so far on the active upload step, and only there', () => {
     const s = buildHostStatus('devbox', devbox, state('upload', { transfer: { via: 'upload', done: 3_000_000, total: 69_948_502 } }), undefined, AT);
-    expect(upload(s)).toEqual({ phase: 'upload', label: 'Upload daemon', status: 'active', progress: { via: 'upload', done: 3_000_000, total: 69_948_502 } });
+    expect(upload(s)).toEqual({ phase: 'upload', label: 'Upload Walnut', status: 'active', progress: { via: 'upload', done: 3_000_000, total: 69_948_502 } });
     expect(s.steps.filter((x) => x.progress)).toHaveLength(1);
     // An upload from here keeps the step's usual sentence.
     expect(s.phaseLabel).toBe(describeConnectPhase('upload', 'Big dev box'));
@@ -41,10 +41,10 @@ describe('buildHostStatus: the upload step\'s progress bar', () => {
   it('says the host downloads it when it does', () => {
     const s = buildHostStatus('devbox', devbox, state('upload', { transfer: { via: 'download', done: 0, total: 67_101_187 } }), undefined, AT);
     expect(upload(s).progress).toEqual({ via: 'download', done: 0, total: 67_101_187 });
-    expect(s.phaseLabel).toBe('Big dev box is downloading the session daemon from the Walnut release');
+    expect(s.phaseLabel).toBe('Big dev box is downloading Walnut from its release');
     // Downloaded: the install runs (the check, one run, the rename) and the sentence says so.
     const full = buildHostStatus('devbox', devbox, state('upload', { transfer: { via: 'download', done: 67_101_187, total: 67_101_187 } }), undefined, AT);
-    expect(full.phaseLabel).toBe('Big dev box downloaded the session daemon from the Walnut release and is installing it');
+    expect(full.phaseLabel).toBe('Big dev box downloaded Walnut from its release and is installing it');
   });
 
   it('a count past its total reads full, never more', () => {
@@ -283,7 +283,7 @@ describe('buildHostStatus: first-connect facts (runtime, daemon dir, credential 
     expect(s.warnings).toBeUndefined();
     expect(s.readiness?.problems).toEqual([{
       kind: 'disk_low',
-      message: 'Big dev box has only 120 MB free where the session daemon keeps its files (`/tmp/open-walnut`); sessions need at least 200 MB. Free some space there (`df -h /tmp` shows where it went).',
+      message: 'Big dev box has only 120 MB free where the Walnut server keeps its files (`/tmp/open-walnut`); sessions need at least 200 MB. Free some space there (`df -h /tmp` shows where it went).',
       commands: ['df -h /tmp'],
     }]);
   });
@@ -366,7 +366,7 @@ describe('buildHostStatus: a host away during its own daemon update', () => {
 
   it('reads as updating while the link is down, with no failure', () => {
     const s = buildHostStatus('devbox', devbox, state('reconnecting', { daemonUpdate: { state: 'updating', at } }), undefined, AT);
-    expect(s.phaseLabel).toBe('Updating the daemon on Big dev box (since 4:07 AM); it reconnects once the new one is up');
+    expect(s.phaseLabel).toBe('Updating the Walnut server on Big dev box (since 4:07 AM); it reconnects once the new one is up');
     expect(s.lastKind).toBeUndefined();
     expect(s.error).toBeUndefined();
   });
@@ -374,7 +374,7 @@ describe('buildHostStatus: a host away during its own daemon update', () => {
   // 2026-11-04 review: away after its update was read as "needs a restart or a new login", untrue
   // for a Mac that is only asleep; only a record that says no daemon runs there says that.
   it('once it has not come back, says it may be asleep, without calling it a daemon failure', () => {
-    const sentence = 'The daemon update on Big dev box at 4:07 AM has not come back yet; Big dev box may be asleep, and it reconnects when it wakes';
+    const sentence = 'The Walnut update on Big dev box at 4:07 AM has not come back yet; Big dev box may be asleep, and it reconnects when it wakes';
     const r = buildHostStatus('devbox', devbox, state('reconnecting', { daemonUpdate: { state: 'lost', at } }), undefined, AT);
     expect(r).toMatchObject({ phaseLabel: sentence, lastHint: sentence, lastError: sentence });
     expect(r.lastKind).not.toBe('daemon');
@@ -386,7 +386,7 @@ describe('buildHostStatus: a host away during its own daemon update', () => {
 
   it('an update whose record says no daemon runs there needs a restart or a new login, as the hint of a daemon failure', () => {
     const update = { state: 'down' as const, at, message: 'no daemon answered within 90 s, nor after the previous service config was put back' };
-    const sentence = 'The daemon update on Big dev box at 4:07 AM left no daemon running there (no daemon answered within 90 s, nor after the previous service config was put back); Big dev box needs a restart or a new login to start Walnut again';
+    const sentence = 'The Walnut update on Big dev box at 4:07 AM left no Walnut server running there (no daemon answered within 90 s, nor after the previous service config was put back); Big dev box needs a restart or a new login to start Walnut again';
     expect(daemonUpdateSentence('Big dev box', update)).toBe(sentence);
     const r = buildHostStatus('devbox', devbox, state('reconnecting', { daemonUpdate: update }), undefined, AT);
     expect(r).toMatchObject({ phaseLabel: sentence, lastKind: 'daemon', lastHint: sentence, lastError: sentence });
@@ -400,7 +400,7 @@ describe('buildHostStatus: a host away during its own daemon update', () => {
     expect(s.connected).toBe(true);
     expect(s.phaseLabel).toBe(describeConnectPhase('connected', 'Big dev box'));
     expect(s.warnings).toEqual([daemonUpdateSentence('Big dev box', update)]);
-    expect(s.warnings![0]).toContain('did not go through, so the daemon it had keeps serving: afterwards on the host: no daemon answered within 90 s');
+    expect(s.warnings![0]).toContain('did not go through, so the Walnut server it had keeps serving: afterwards on the host: no daemon answered within 90 s');
   });
 
   it('a failure while the host is away again is not repeated as a line, and no update adds nothing', () => {
@@ -450,12 +450,12 @@ describe('buildHostStatus: how the host\'s daemon gets a newer build, in the one
     const net: HostDef = { hostname: 'studio.walnut-net.invalid', label: 'Studio', transport: 'net' };
     const cloud: HostDef = { hostname: 'box.example.test', label: 'Cloud', cloud_box: true };
     const how = (key: string, def: HostDef) => buildHostStatus(key, def, state('connected'), undefined, AT).daemonUpdateHow;
-    expect(how('devbox', devbox)).toBe('Walnut updates the daemon on Big dev box by itself over SSH (at most once every 2 hours; a feature that needs the newer daemon starts it sooner), or host_daemon_update devbox does it now');
-    expect(how('studio', net)).toMatch(/^Walnut updates the daemon on Studio by itself after a deploy .*"Update the daemon" in Settings › Hosts/);
-    expect(how('__cloudbox__', cloud)).toMatch(/^Deploying the cloud companion updates the daemon there/);
+    expect(how('devbox', devbox)).toBe('Walnut updates its server on Big dev box by itself over SSH (at most once every 2 hours; a feature that needs the newer one starts it sooner), or host_daemon_update devbox does it now');
+    expect(how('studio', net)).toMatch(/^Walnut updates its server on Studio by itself after a deploy .*"Update Walnut there" in Settings › Hosts/);
+    expect(how('__cloudbox__', cloud)).toMatch(/^Deploying the cloud companion updates Walnut there/);
     expect(how('studio', net)).toBe(daemonUpdateHowSentence(hostDaemonLinkKind('studio', net), 'Studio'));
     // Its automatic update turned off on this Mac: the request is the way, and the sentence says so.
-    expect(daemonUpdateHowSentence('net', 'Studio', { env: { WALNUT_NET_DAEMON_UPDATE: '0' } })).toMatch(/turned off on this Mac \(WALNUT_NET_DAEMON_UPDATE=0\): use "Update the daemon"/);
+    expect(daemonUpdateHowSentence('net', 'Studio', { env: { WALNUT_NET_DAEMON_UPDATE: '0' } })).toMatch(/turned off on this Mac \(WALNUT_NET_DAEMON_UPDATE=0\): use "Update Walnut there"/);
     // Never the old claim that it updates when this Mac reconnects.
     for (const kind of DAEMON_LINK_KINDS) expect(daemonUpdateHowSentence(kind, 'X')).not.toMatch(/reconnects to it/);
   });

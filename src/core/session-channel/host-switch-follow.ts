@@ -128,7 +128,7 @@ export async function sayWhenToldWithoutSessionSide(say: Say): Promise<void> {
     if (said || !serviceSaysDialLeaderDoor()) return
     said = true
     off()
-    say('warn', 'host sessions: the leader switch asked this service to dial the new leader\'s door, but it holds no session runtime of its own (a daemon program runs beside it), so it runs no session side and does not dial; run this machine\'s Walnut as its one service for that')
+    say('warn', 'host sessions: the leader switch asked this service to dial the new leader\'s door, but it holds no session runtime of its own (a separate session program runs beside it), so it runs no session side and does not dial; run this machine\'s Walnut as its one service for that')
   }
   const off = onServiceWordChanged(look)
   look()

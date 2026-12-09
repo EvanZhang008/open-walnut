@@ -51,7 +51,7 @@ export function checkWaitFor(raw: unknown, nothing = 'Nothing ran.'): WaitFor | 
 /** A wait waits in that host's daemon: one that cannot is refused before the call starts anything. */
 export async function assertWaitSupported(conn: Conn, host: string, waitFor: WaitFor | null): Promise<void> {
   if (!waitFor || conn.hasCapability(WAIT_CAPABILITY)) return
-  throw new HostExecError(`The Walnut daemon on ${await hostName(host)} must update before it can wait (wait_for); nothing ran. `
+  throw new HostExecError(`The Walnut server on ${await hostName(host)} must update before it can wait (wait_for); nothing ran. `
     + 'It updates on its next connect (host_daemon_update asks for it now); until then run the command without wait_for and read it with host_exec_read and wait_ms.', 400, 'wait_for_needs_daemon_upgrade')
 }
 

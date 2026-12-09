@@ -80,11 +80,11 @@ hooksRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
       // settings, both through the descriptor so this route stays policy-agnostic.
       const policy = DAEMON_POLICIES.find(p => p.id === id)
       if (!policy) {
-        res.status(404).json({ error: `Unknown daemon policy "${id}"` })
+        res.status(404).json({ error: `Unknown host policy "${id}"` })
         return
       }
       if (enabled === undefined && settings === undefined) {
-        res.status(400).json({ error: 'Daemon policies accept { enabled } and/or { settings }' })
+        res.status(400).json({ error: 'Host policies accept { enabled } and/or { settings }' })
         return
       }
       if (enabled !== undefined && !policy.setter) {

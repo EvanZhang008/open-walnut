@@ -127,7 +127,7 @@ let linkSeq = 0
 
 /** A request whose link closed under it (drop answers it `closed`), carried to the resend loop. */
 class LinkClosed extends Error {
-  constructor(readonly reply: Record<string, unknown>) { super('the link to the daemon closed') }
+  constructor(readonly reply: Record<string, unknown>) { super('the link to the Walnut server closed') }
 }
 
 /**
@@ -141,7 +141,7 @@ export function preflightFrame(cmd: string, params: Record<string, unknown>, id:
     const clash = FRAME_KEYS.find((k) => k in params)
     if (clash) throw new Error(`the ${cmd} command has a parameter named "${clash}", which is a frame key; rename it`)
     const message = JSON.stringify({ id, cmd, ...params })
-    assertFrameFits(message, `the ${cmd} command`, 'its daemon')
+    assertFrameFits(message, `the ${cmd} command`, 'its Walnut server')
     return message
   } catch (err) { throw notSent(err instanceof Error ? err : new Error(String(err))) }
 }
@@ -241,7 +241,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     if (why !== undefined) error = why
     if (next === state) return
     state = next
-    opts.log(next === 'following' ? 'info' : 'warn', 'host server: daemon link', { state: next, ...(why ? { why } : {}) })
+    opts.log(next === 'following' ? 'info' : 'warn', 'host server: link to the Walnut server', { state: next, ...(why ? { why } : {}) })
   }
 
   function call(socket: WebSocket, cmd: string, params: Record<string, unknown> = {}, timeoutMs = CALL_TIMEOUT_MS): Promise<Record<string, unknown>> {
@@ -277,7 +277,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
     for (const resolve of pending.values()) resolve({ ok: false, error: 'closed' })
     pending.clear()
-    streams?.closeAll('the link to the daemon closed')
+    streams?.closeAll('the link to the Walnut server closed')
     streams = null
     const old = ws
     ws = null
@@ -292,7 +292,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
       port = Number(fs.readFileSync(path.join(opts.daemonDir, 'daemon.port'), 'utf8').trim())
       if (!Number.isInteger(port) || port <= 0) throw new Error('no port in daemon.port')
     } catch (err) {
-      setState('no-daemon', `the daemon is not running here (${err instanceof Error ? err.message : String(err)})`)
+      setState('no-daemon', `the Walnut server is not running here (${err instanceof Error ? err.message : String(err)})`)
       scheduleRedial()
       return
     }
@@ -300,7 +300,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     ws = socket
     const endpoint = createStreamEndpoint({
       send: (frame) => {
-        if (socket.readyState !== WebSocket.OPEN) throw new Error('the link to the daemon is down')
+        if (socket.readyState !== WebSocket.OPEN) throw new Error('the link to the Walnut server is down')
         socket.send(JSON.stringify(frame))
       },
       accept: opts.accept,
@@ -323,7 +323,7 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
       if (ws !== socket) return
       drop()
       if (!stopped) {
-        setState('no-daemon', 'the link to the daemon closed')
+        setState('no-daemon', 'the link to the Walnut server closed')
         scheduleRedial()
       }
     })
@@ -377,13 +377,13 @@ export function createDaemonLink(opts: DaemonLinkOptions): DaemonLink {
     lastFrameAt: () => frameAt,
     capabilities: () => caps,
     openStream: (to, purpose) => {
-      if (state !== 'following' || !streams) return Promise.reject(new Error('not linked to the daemon'))
+      if (state !== 'following' || !streams) return Promise.reject(new Error('not linked to the Walnut server'))
       return streams.open(to, purpose ? { purpose } : {})
     },
     // A daemon swap is invisible here too: a refusal of the draining daemon, or a request the
     // swap left without a link, is sent again once the next daemon is followed.
     request: (cmd, params = {}, timeoutMs) => swaps.request(cmd, async (budget) => {
-      if (!linked() || !ws) throw notSent(new Error('not linked to the daemon'))
+      if (!linked() || !ws) throw notSent(new Error('not linked to the Walnut server'))
       return call(ws, cmd, params, budget)
     }, timeoutMs ?? CALL_TIMEOUT_MS),
     report: (body) => {

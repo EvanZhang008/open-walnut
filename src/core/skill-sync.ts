@@ -44,8 +44,8 @@ import { BUILTIN_SKILLS_DIR } from '../constants.js'
 export const DISTRIBUTED_MARKER = 'walnut-managed v1'
 
 const READ_ONLY_BANNER = [
-  `<!-- ${DISTRIBUTED_MARKER} — distributed by the Walnut session daemon. DO NOT EDIT.`,
-  '     This copy is READ-ONLY and overwritten on every daemon connect. To change',
+  `<!-- ${DISTRIBUTED_MARKER}: distributed by the Walnut server. DO NOT EDIT.`,
+  '     This copy is READ-ONLY and overwritten on every host connect. To change',
   '     it, update Walnut itself (src/data/skills/walnut/SKILL.md in the Walnut',
   '     repo, or ask Walnut) — the update reaches every host automatically. -->',
 ].join('\n')

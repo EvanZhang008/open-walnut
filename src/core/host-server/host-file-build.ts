@@ -168,7 +168,7 @@ async function chooseDependencies(b: CloneBuild, tree: string, reuseWeb: boolean
     await fs.promises.rm(path.join(tree, 'node_modules'), { recursive: true, force: true })
     await fs.promises.rm(path.join(tree, 'web', 'node_modules'), { force: true })
     const rules = stale.length ? `; ${stale.join(', ')}` : ''
-    return { install: 'root', why: `the checkout's install builds ${linked ?? 'a daemon of unknown version'}, not this server's ${want}${rules}` }
+    return { install: 'root', why: `the checkout's install builds ${linked ?? 'a Walnut of unknown version'}, not this server's ${want}${rules}` }
   }
   const rootStale = stale.filter((r) => r.startsWith('root '))
   if (rootStale.length) return { install: 'root', why: `the checkout's node_modules is not this commit's install (${rootStale.join(', ')})` }
@@ -229,7 +229,7 @@ export async function buildFileInClone(b: CloneBuild): Promise<Partial<Record<Ho
   if (want && DAEMON_VERSION.test(want)) {
     const built = await builtDaemonVersion(tree)
     if (built !== want) {
-      throw new DaemonMismatchError(`the walnut file built for ${b.targets.join(', ')} runs ${built ?? 'a daemon of unknown version'}, but this server runs ${want}, so it was not kept: a host would refuse it. Its build log is ${b.log}`)
+      throw new DaemonMismatchError(`the walnut file built for ${b.targets.join(', ')} runs ${built ?? 'a Walnut of unknown version'}, but this server runs ${want}, so it was not kept: a host would refuse it. Its build log is ${b.log}`)
     }
   }
   return files

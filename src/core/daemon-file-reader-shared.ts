@@ -34,9 +34,9 @@ export function streamTextHeldConversation(text: string): boolean {
 export class DaemonNeedsUpgradeError extends Error {
   constructor(public host: string, public capability = 'fs-mutate-v1') {
     super(
-      `The Walnut daemon on ${host} needs an upgrade before it can change files ` +
-      `(missing '${capability}'). It upgrades itself the next time you send a message ` +
-      'to a session on that host — try again after that.',
+      `The Walnut server on ${host} needs an update before it can change files ` +
+      `(missing '${capability}'). It updates itself the next time you send a message ` +
+      'to a session on that host; try again after that.',
     )
     this.name = 'DaemonNeedsUpgradeError'
   }

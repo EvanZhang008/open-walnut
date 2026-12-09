@@ -60,7 +60,7 @@ export async function saveImagesViaBridge(
     const reason = String(saved.error ?? 'unknown');
     if (reason.startsWith('unknown command')) {
       throw new CloudImageError('images_need_daemon_upgrade',
-        "This host's daemon predates image support. It upgrades on its own the next time your Mac connects to it.");
+        "This host's Walnut server predates image support. It updates on its own the next time your Mac connects to it.");
     }
     throw new CloudImageError('image_upload_failed', `${hostDisplayName(host, label)} couldn't save the picture (${reason}).`);
   }

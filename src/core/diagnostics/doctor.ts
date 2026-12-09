@@ -121,7 +121,7 @@ async function collectLocal(p: DiagnosticsProbes, env: Env, b: LocalBudgets, war
   const loginAnswer = bounded(warnings, 'login shell PATH', b.loginMs, () => p.loginShellPath(b.loginMs))
   const floor = (await bounded(warnings, 'claude version floor', b.ms, p.claudeFloor)) ?? null
   // The local daemon answers for this machine when it is connected: its PATH is the one sessions get.
-  let raw = (await bounded(warnings, 'local daemon preflight', preflightMs, () => p.daemonPreflight(floor?.minVersion, preflightMs))) ?? undefined
+  let raw = (await bounded(warnings, 'local Walnut server preflight', preflightMs, () => p.daemonPreflight(floor?.minVersion, preflightMs))) ?? undefined
   const source: LocalDiagnostics['preflightSource'] = raw ? 'daemon' : null
   const login = await loginAnswer
   const pathStr = sessionPath(login ?? null, env)
@@ -172,7 +172,7 @@ async function collectHosts(p: DiagnosticsProbes, ms: number, warnings: string[]
       entry.readiness = { ...h.readiness, claude: safe ? { ...claude, authDetail: safe } : claude }
     }
     if (!entry.connected) return entry
-    const hello = await bounded(perHost[i], `host ${h.alias}: daemon hello`, ms, () => p.daemonHello(h.alias, ms))
+    const hello = await bounded(perHost[i], `host ${h.alias}: Walnut server hello`, ms, () => p.daemonHello(h.alias, ms))
     if (hello) {
       entry.daemonVersion = hello.version
       // The connection's own runtime wins; the hello only knows it in service mode.

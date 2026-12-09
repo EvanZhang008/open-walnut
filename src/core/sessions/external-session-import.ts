@@ -1354,7 +1354,7 @@ async function runImportById(asked: string, sessionIds: readonly string[]): Prom
   const described = getConnectedDaemonConnection(host);
   if (!described || !needCapability(described, DESCRIBE_CAPABILITY)) {
     const named = host === asked ? host : `${host} (the same machine as ${asked})`;
-    throw new Error(`Host ${named} is not connected, or its daemon is too old to look sessions up by id.`);
+    throw new Error(`Host ${named} is not connected, or its Walnut server is too old to look sessions up by id.`);
   }
   const { listAllSessionIds } = await import('../session-tracker.js');
   const tracked = await listAllSessionIds();

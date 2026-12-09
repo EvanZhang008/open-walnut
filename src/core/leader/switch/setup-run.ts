@@ -88,7 +88,7 @@ async function checkWith(host: string, keys: readonly string[], d: SetupDeps, fa
     room,
     d.linkUp(host)
       ? { key: 'copy-link', state: 'ready' }
-      : { key: 'copy-link', state: 'refused', why: `this computer does not reach ${target.label}'s daemon now` },
+      : { key: 'copy-link', state: 'refused', why: `this computer does not reach ${target.label}'s Walnut server now` },
     { key: 'witnesses-there', state: j.targetReach.count >= j.targetReach.need ? 'ready' : 'refused', facts: { count: j.targetReach.count, of: keys.length, need: j.targetReach.need },
       ...(j.targetReach.count >= j.targetReach.need ? {} : { why: `${target.label} reaches a witness without this computer only on its own machine or at the Cloud companion: pick ${target.label} and the Cloud companion` }) },
     firstLeadRow(j, keys.length, seen),

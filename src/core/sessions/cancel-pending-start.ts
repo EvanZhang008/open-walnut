@@ -39,6 +39,6 @@ export async function cancelPendingStartOf(input: { sid: string; sessionId?: str
   let conn = getConnectedDaemonConnection(host)
   if (!conn && input.dial) conn = await (await import('../hosts/link.js')).link(host)
   if (!conn) throw new CancelNotAskableError(`no link to ${host}`)
-  if (!needCapability(conn, CANCEL_PENDING_START_CAPABILITY)) throw new CancelNotAskableError('The execution host needs a daemon upgrade before this start can be retried')
+  if (!needCapability(conn, CANCEL_PENDING_START_CAPABILITY)) throw new CancelNotAskableError('The execution host needs a Walnut update before this start can be retried')
   return await conn.send('cancelPendingStart', { sid: input.sid }, 5_000) as CancelPendingAnswer
 }

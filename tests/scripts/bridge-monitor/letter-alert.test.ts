@@ -186,7 +186,7 @@ describe('daily letter', () => {
     const m5 = { downMs: DAY.startMs + 7_200_000, mech: 'M5', close: { loopDriftMax60sMs: 900 }, ctx: { slept: false } }
     const fake = { drops: [drop(71_000, 301, 2.5), drop(176_130, 280, 0.8), m5], ctx: { gaps: [] }, probeLinks: [] }
     const bullets = evidenceBullets(fake, { windowStartMs: DAY.startMs, windowEndMs: DAY.endMs, nowMs: DAY.endMs })
-    expect(bullets).toContain('The Walnut daemon on this Mac froze 2 times, 2 of the 3 silence watchdog closes while the Mac was awake (event loop stalled up to 176 s, machine load up to 301, CPU idle down to 0.8%); each stall alone was long enough for its own silence watchdog to close the link.')
+    expect(bullets).toContain('The Walnut server on this Mac froze 2 times, 2 of the 3 silence watchdog closes while the Mac was awake (event loop stalled up to 176 s, machine load up to 301, CPU idle down to 0.8%); each stall alone was long enough for its own silence watchdog to close the link.')
   })
 
   it('alert letters: storm and outage wording, a table of the drops the alert counted', () => {

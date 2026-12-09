@@ -680,7 +680,7 @@ export async function claimSeqs(
   let conn: Awaited<ReturnType<typeof findTriggerDaemon>> = null;
   try { conn = await findTriggerDaemon(host); } catch { conn = null; }
   // With no connection there is nobody to ask, and nobody to ack to either.
-  if (!conn) return all({ kind: 'wait', reason: 'daemon not connected' });
+  if (!conn) return all({ kind: 'wait', reason: 'the host is not connected' });
   // A daemon that says it does not arbitrate never delivers on its own. One whose
   // hello never answered is ASKED: assuming "old" there would let both deliver.
   if (conn.capabilitiesKnown !== false && !conn.hasCapability(TRIGGER_CLAIM_CAPABILITY)) return all({ kind: 'server' });

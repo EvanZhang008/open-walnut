@@ -197,7 +197,7 @@ async function collect(since: string | undefined, until: string) {
       const conn = await connectedLink(host, [...otherNames.get(host) ?? []]);
       if (!needCapability(conn, 'usage-scan-v1') || (extraHosts.has(host) && !needCapability(conn, 'claude-outside-v1'))) {
         if (extraHosts.has(host)) continue;
-        throw new Error('This host needs the usage collector daemon upgrade.');
+        throw new Error('This host needs a Walnut update to collect usage.');
       }
       // Sessions Walnut did not start are read too (a daemon that can). Until they were read in full once, the whole history is.
       const outsideScan = conn.hasCapability('claude-outside-v1');
