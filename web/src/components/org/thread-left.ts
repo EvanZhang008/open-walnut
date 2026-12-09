@@ -95,7 +95,14 @@ function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): Th
  */
 export function answersTakeCard(row: OrgThread, seen: readonly AckSeen[], rows: readonly OrgThread[] = [row], now: number = Date.now()): boolean {
   const after = answersReadOn(row, seen, new Date(now).toISOString(), sharedAnswers(rows));
-  if (!after) return false;
+  return !!after && cardMoves(row, after, rows, now);
+}
+
+/**
+ * `after` (the row as predicted, or as the server filed it) takes the card from where `row` is drawn
+ * among `rows`: it closes, or it is drawn in another group. Pure but for the switches.
+ */
+export function cardMoves(row: OrgThread, after: OrgThread, rows: readonly OrgThread[] = [row], now: number = Date.now()): boolean {
   if (after.closed) return true;
   return drawnGroupOf(row, rows, now) !== drawnGroupOf(after, rows.map((t) => (t.id === row.id ? after : t)), now);
 }

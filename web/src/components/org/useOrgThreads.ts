@@ -403,6 +403,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // open (its work still runs: ack_means_known), or read nothing of (`skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
       if (skipped) opts?.skipped?.(skipped);
+      opts?.saved?.(saved);
       // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.
       const readNone = !!skipped?.length && skipped.length >= (patch.ack_answers?.length ?? 1);
       if (opts?.held && predicted && !readNone && !kept) mark = markLeft(taskId, threadId, predicted, view, card);

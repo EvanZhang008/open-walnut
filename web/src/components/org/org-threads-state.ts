@@ -46,9 +46,10 @@ export interface OrgThreadsState {
 /**
  * How a write is sent: `quiet`, no failure line; `box`, the box whose control sent it (its failure is
  * said there); `held`, a stay draws his press, so the card leaves only once the server read it
- * (useAckStay.tsx); `skipped`, told what the server did not read.
+ * (useAckStay.tsx); `skipped`, told what the server did not read; `saved`, told the thread's record the
+ * server answered with (open or closed), before it resolves.
  */
-export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void }
+export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

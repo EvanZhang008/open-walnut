@@ -19,11 +19,11 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, OrgThreadsState, WriteOpts } from './useOrgThreads';
-import { patchLeaves, type AckSeen } from './thread-left';
+import { cardMoves, patchLeaves, type AckSeen } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, stayLastBox, type AckStays } from './ack-stay';
+import { NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -97,10 +97,18 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
       setHeld((h) => ({ key: h.key, m: whole ? stayAcked(h.m, row!, Date.now()) : last ? stayLastBox(h.m, row!, boxes![0]!, Date.now(), at) : stayBoxes(h.m, row!, boxes!, Date.now(), false, at) }));
     }
     let none = false;
-    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: (s) => { none = s.length >= seen.length; opts?.skipped?.(s); } } : opts;
+    // A press on boxes of a card staying for him whose read the server files as taking the card from
+    // its group (a card in Waiting read Known): it is the card's leave all the same (boxPressMoved).
+    const oneBox = !!boxes && !last;
+    let moved = false;
+    let owed = false;
+    const onSkipped = (s: Parameters<NonNullable<WriteOpts['skipped']>>[0]) => { none = s.length >= seen.length; opts?.skipped?.(s); };
+    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, given.threads ?? undefined); owed = !!t && unreadAnswerLeft(t); opts?.saved?.(t); };
+    const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : opts;
     const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, told);
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
     else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
+    else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
     return ok;
   }, [given.update, given.threads]);
 

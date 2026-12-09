@@ -246,7 +246,8 @@ describe('a box he acknowledges while its card stays', () => {
   it('hears it at once, the card drawn as it stood (its box greyed in it) until the timer, whose end lets the box go', async () => {
     await draw([PLOT])
     await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
-    expect(update).toHaveBeenCalledWith(PLOT.id, BOX1, undefined, undefined)
+    // Never taken away in his frame (no card); told the row the server files (boxPressMoved).
+    expect(update).toHaveBeenCalledWith(PLOT.id, BOX1, undefined, expect.objectContaining({ saved: expect.any(Function) }))
     await draw([read1])
     expect(drawn(PLOT.id)).toEqual(PLOT)
     await advance(ACK_STAY_MS - 1)
@@ -254,6 +255,33 @@ describe('a box he acknowledges while its card stays', () => {
     await advance(1)
     expect(drawn(PLOT.id)).toBe(read1)
     expect(releasedBoxAt(PLOT.id, 'tm-plot0000001'), 'the close motion is told the box goes').not.toBeNull()
+  })
+  it('a box press the server files as taking the card from its group greys the card whole, drawn as at the press, until the timer', async () => {
+    await draw([PLOT])
+    // The server read both (a reply shared them) and filed the card as his Acknowledge: closed.
+    const filed = acked({ ...PLOT, messages: PLOT.messages.map((m) => ({ ...m, readAt: iso(0) })) } as Thread)
+    update.mockImplementationOnce(async (...a: unknown[]) => { (a[3] as { saved?: (t: Thread) => void } | undefined)?.saved?.(filed); return true })
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await draw([filed])
+    const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+    expect(greyed.stays.get(PLOT.id)?.whole, 'greyed whole, not one box').toBe(true)
+    expect(drawn(PLOT.id)).toBe(PLOT)
+    await advance(ACK_STAY_MS - 1)
+    expect(drawn(PLOT.id)).toBe(PLOT)
+    await advance(1)
+    expect(drawn(PLOT.id)).toBe(filed)
+    expect(releasedAt([PLOT.id]), 'it leaves in the one motion').not.toBeNull()
+  })
+  it('a box press the server files as moving the card with an answer still unread on it keeps the card live in its place', async () => {
+    await draw([PLOT])
+    const moved = { ...read1, state: 'working', updatedAt: iso(0) } as Thread
+    update.mockImplementationOnce(async (...a: unknown[]) => { (a[3] as { saved?: (t: Thread) => void } | undefined)?.saved?.(moved); return true })
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1') })
+    await draw([moved])
+    const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+    expect(greyed.stays.get(PLOT.id)?.whole).toBe(false)
+    expect(greyed.stays.get(PLOT.id)?.kept, 'kept in the place it had').toBe(true)
+    expect(drawn(PLOT.id).state, 'drawn where it stood').toBe(PLOT.state)
   })
   it('its second box, pressed later, starts the timer again', async () => {
     await draw([PLOT])

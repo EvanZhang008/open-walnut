@@ -36,7 +36,7 @@
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
-import { changedForHimAt, summaryAt, typedInBox } from '@open-walnut/thread-view';
+import { changedForHimAt, summaryAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
@@ -138,6 +138,30 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
   const rest = unpend(s);
   if (!read) return { ...m, stays: new Map(m.stays).set(id, rest) };
   return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.pending.row, now);
+}
+
+/**
+ * His press on a box that the page read as one box of a card staying for him (stayBoxes), and the
+ * server's row then takes the card from its group (2026-12-08: a card in Waiting, its box read, filed
+ * as a new Acknowledge, read Known and vanished at once): `row`, the card as the list drew it at the
+ * press, greys whole, as for a press on its last box; with an answer still unread on it (`owed`,
+ * unreadAnswerLeft) the card stays live in the place it had (`kept`), the box he read greyed. Pure.
+ */
+export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: number): AckStays {
+  const s = m.stays.get(row.id);
+  if (!s || s.whole) return m;
+  if (owed) return s.kept ? m : { ...m, stays: new Map(m.stays).set(row.id, { ...s, kept: true }) };
+  return stayAcked(m, row, now);
+}
+
+/**
+ * An answer of the node's that he has not read is left on `t` (the server's row after his press).
+ * Closed by his press, nothing is left: a read that closes the card is filed as his Acknowledge's
+ * close, with no read mark on its answers. Holding words alone are no answer (waitsForAnswer). Pure.
+ */
+export function unreadAnswerLeft(t: OrgThread): boolean {
+  if (t.closed) return false;
+  return t.messages.some((m) => !waitsForAnswer(t, m) && !m.readAt && !(m.answer as { readAt?: string } | undefined)?.readAt);
 }
 
 /** The stay as it was before his press on the last box (stayLastBox): its `kept` only if it had it. Pure. */
@@ -285,8 +309,13 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   return drawn;
 }
 
-/** What his words from a box change of where a card is drawn (threads-model.ts fileMessage: the node's turn, a snooze ended). */
-export const PLACE_FIELDS = ['state', 'snoozed'] as const satisfies readonly (keyof OrgThread)[];
+/**
+ * The fields that say where a card is drawn, which his action can move while the card stays: his
+ * words from a box (threads-model.ts fileMessage: the node's turn, a snooze ended), and his read of a
+ * box with an answer still unread on the card (a new Acknowledge: `ackedAt` now, the node's earlier
+ * placement `ackPlaced` no longer since it, so a card in Waiting would read Known: boxPressMoved).
+ */
+export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced'] as const satisfies readonly (keyof OrgThread)[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its place fields as they were then. Pure. */
 export function inPlace(drawn: OrgThread, was: OrgThread): OrgThread {

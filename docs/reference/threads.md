@@ -307,6 +307,13 @@ another part of the card (a new answer, a new title) is drawn at once and keeps 
 until the timer; news on a greyed box's own question (its answer, its opener, its summary changed)
 ends that box's grey only, and his reply on the card reads every answer on it, so it ends them all. A press that reads the card's last box greys the card whole, one grey,
 judged with the boxes still greyed there read too (a second press before the list shows the first).
+Two ways the server's answer could take such a card away at once hold it too (2026-12-09): a lead's
+list holds no closed thread of a task below (`listedAbove`), so a card greyed whole whose row leaves
+the list is drawn from the row held at his press until the timer (`settleStays`, `drawStays`); and a
+press the page read as one box of a card staying for him whose read the server files as taking the
+card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
+for its last box, or, with an answer still unread on it, keeps it live in its place, the
+Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
 The label takes the hidden button's place in its row by layout (right-aligned in a box's foot, at the
 start of a card's control row), never by measured pixels. After a box press the keyboard goes to the
 card's next box Acknowledge, else to the next card. The head's "N acknowledged" counts cards greyed
