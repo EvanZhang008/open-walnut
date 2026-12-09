@@ -63,7 +63,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // (the companion's bank and relay, a direct delivery: core/org/thread-follow-up-intent.ts).
     // Anything else is ignored, never refused.
     const namedThread = followUpThreadOf(req.body?.threadId)
-    const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt) : undefined
+    // `threadReplies` (additive): a Reply from one card names its replies, as the web send does (session-chat.ts).
+    const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
