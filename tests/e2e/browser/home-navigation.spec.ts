@@ -83,8 +83,9 @@ test('rail, toolbar, menu-only filters, trailing chevrons and responsive layouts
   expect(await homeToolbar(page).evaluate(bar => [...bar.children].filter(child => child.getClientRects().length > 0).map(child => child.className.split(' ')[0])))
     .toEqual(['todo-search-bar', 'new-launcher-btn', 'dm-display-btn', 'todo-panel-board', 'todo-panel-hide']);
   await expect(homeToolbar(page).locator(':scope > [data-fit-more]')).toBeHidden();
-  // One menu button, Display, named by its aria-label (it holds the filters too).
-  expect(await homeToolbar(page).locator(':scope > [aria-haspopup]').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))).toEqual(['Display']);
+  // One menu button shown, Display, named by its aria-label (it holds the filters too); the
+  // hidden More above is a menu button as well, so only the rendered ones count.
+  expect(await homeToolbar(page).locator(':scope > [aria-haspopup]').evaluateAll(els => els.filter(el => el.getClientRects().length > 0).map(el => el.getAttribute('aria-label')))).toEqual(['Display']);
   await expect(homeToolbar(page).locator('.todo-search-input')).toBeVisible();
   // One base colour: the task column is the page background, not the grey secondary band.
   expect(await page.locator('.main-page-todo').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
