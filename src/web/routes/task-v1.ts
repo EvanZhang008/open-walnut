@@ -277,6 +277,13 @@ taskV1Router.post('/tasks/:id/complete', async (req: Request, res: Response, nex
         return
       }
       const fields = readStructuredReply(b)
+      // A result that names an experiment off in the user's config says delivered for what is only
+      // built (core/experimental-claims.ts): named in not_done, or the switch on, it goes through.
+      const flagClaim = await (await import('../../core/experimental-claims.js')).admitFlagClaim(fields, { bySession: actorSid !== undefined })
+      if (!flagClaim.ok) {
+        sendError(res, 409, 'flag_off', flagClaim.message, { flags: flagClaim.flags })
+        return
+      }
       // A session closing ANOTHER task the user may still be using (2026-10-28: a lead completed
       // the task the user had open in a terminal) is refused with the reasons, unless it says why.
       const { admitCompleteOfOther } = await import('../../core/sessions/complete-in-use.js')

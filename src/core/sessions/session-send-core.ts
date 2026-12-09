@@ -75,7 +75,7 @@ export class SendError extends Error {
       | 'target_archived' | 'task_starting' | 'self_send' | 'queue_full' | 'throttled' | 'delivery_failed'
       | 'unknown_request' | 'request_already_settled' | 'not_request_target' | 'origin_session_gone'
       | 'parent_complete' | 'target_complete' | 'lead_handed_over' | 'org_off' | 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'area_forbidden' | 'cross_area'
-      | 'human_approval' | 'not_confirmed' | 'delivery_unconfirmed',
+      | 'human_approval' | 'not_confirmed' | 'delivery_unconfirmed' | 'flag_off',
     message: string,
     public statusCode = 400,
     public detail?: Record<string, unknown>,
@@ -1033,6 +1033,9 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   if (fields && !input.inReplyTo) {
     throw new SendError('bad_request', 'result, evidence, not_done and score answer a request: pass in_reply_to (rq-…)');
   }
+  // A result that names an experiment off in the user's config reads as delivered when it is not.
+  const flagClaim = await (await import('../experimental-claims.js')).admitFlagClaim(fields, { bySession: input.callerSid !== undefined });
+  if (!flagClaim.ok) throw new SendError('flag_off', flagClaim.message, 409, { flags: flagClaim.flags });
   const text = composeReplyText(input.text, fields).trim();
   if (!text) throw new SendError('bad_request', 'text must be a non-empty string (or, answering a request, give result)');
   const caller = await resolveCaller(input.callerSid);
