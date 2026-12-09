@@ -120,7 +120,7 @@ describe('every iOS box that writes to an AI takes pictures', () => {
     // (`ComposerDrafts`), per thread, so a card that scrolls away or a push keeps them.
     const followUp = read('Views/Org/OrgThreadsView.swift')
     expect(followUp).toMatch(/ReplyBox\([\s\S]{0,300}draftKey: key/)
-    expect(followUp).toMatch(/return await onFollowUp\(text, images\)/)
+    expect(followUp).toMatch(/return await onFollowUp\(text, images[,)]/)
     const box = read('Views/Shared/ReplyBox.swift')
     expect(box).toMatch(/Binding\(get: \{ drafts\.images\(draftKey\) \}/)
     expect(box).toMatch(/ReplyPictureButton\(\s*images: pictures,/)

@@ -36,6 +36,9 @@ struct OrgThreadBoxStack: View {
     var quietBoxes: Set<String> = []
     /// The greyed boxes his Follow up from their own field read: they say "Followed up".
     var followedBoxes: Set<String> = []
+    /// His choice on the decision is held greyed (`OrgAckStay.Stays.choose`): what he chose, drawn
+    /// where the decision's choices were, their room kept.
+    var choseWord: String? = nil
     /// Each live box's own Follow up field (threads_box_input), built by the card: the box, whether
     /// it stands greyed (drawn, inert), a new focus request, and what to call once a send was taken.
     /// Nil: the card keeps its one field.
@@ -103,6 +106,15 @@ struct OrgThreadBoxStack: View {
         }
     }
 
+    /// A box greyed alone (`pressed`, its stay key; the decision box greyed by his choice among them,
+    /// its options hidden): the box whose Acknowledge the reader's focus goes to, the next one on the
+    /// card he can still acknowledge, else the first (web focusOnward). Nil: none left. Pure.
+    static func focusAfterGrey(_ list: [OrgThreadBoxes.Box], pressed: String, greyed: Set<String>) -> String? {
+        guard let at = list.firstIndex(where: { OrgAckStay.stayKey($0) == pressed }) else { return nil }
+        let open = { (b: OrgThreadBoxes.Box) in b.ack.map { !greyed.contains($0.id) } == true && OrgThreadBoxes.ackEdit(b) != nil }
+        return (list[(at + 1)...].first(where: open) ?? list[..<at].first(where: open))?.key
+    }
+
     /// The Earlier row's name for a screen reader: its count, and how many he has not read (the web's earlierName).
     static func earlierName(_ n: Int, unread: Int) -> String {
         "Earlier, \(n) \(n == 1 ? "entry" : "entries")" + (unread > 0 ? ", \(unread) unread" : "")
@@ -153,14 +165,16 @@ struct OrgThreadBoxStack: View {
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
                                 field: fieldOf(d.row, leaving: d.leave != nil))
-                    .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(d.row.ack?.id ?? "\u{0}"),
-                                                fading: fadingBoxes.contains(d.row.ack?.id ?? "\u{0}"),
-                                                followed: followedBoxes.contains(d.row.ack?.id ?? "\u{0}")))
+                    // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
+                    .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
+                                                fading: fadingBoxes.contains(OrgAckStay.stayKey(d.row)),
+                                                followed: followedBoxes.contains(OrgAckStay.stayKey(d.row))))
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
                 if d.row.kind == .decision, d.leave == nil, let choices {
                     // A decision box greyed alone: its choices take no touch either.
                     choices.modifier(OrgAckStayHidden())
-                        .environment(\.orgAckStayed, stayed || stayedBoxes.contains(d.row.ack?.id ?? "\u{0}"))
+                        .environment(\.orgAckStayed, stayed || stayedBoxes.contains(OrgAckStay.stayKey(d.row)))
+                        .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } }
                 }
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
@@ -205,20 +219,18 @@ struct OrgThreadBoxStack: View {
         .onChange(of: inputKeys) { _, _ in placeFieldFocus() }
         .onChange(of: afterSendCount) { _, _ in placeFieldFocus() }
         .onChange(of: stayedBoxes) { old, new in
-            // A box greyed alone: the focus goes to the next box he can still acknowledge, else the first.
             // Not for one his Follow up greyed: the focus stays in a field (a second tap must not
             // acknowledge a box he may not have read).
             guard let pressed = new.subtracting(old).first, !followedBoxes.contains(pressed),
-                  let at = openList.firstIndex(where: { $0.ack?.id == pressed }) else { return }
-            let open = { (b: OrgThreadBoxes.Box) in b.ack.map { !new.contains($0.id) } == true && OrgThreadBoxes.ackEdit(b) != nil }
-            if let next = openList[(at + 1)...].first(where: open) ?? openList[..<at].first(where: open) { keyFocus = next.key }
+                  let next = Self.focusAfterGrey(openList, pressed: pressed, greyed: new) else { return }
+            keyFocus = next
         }
         .onChange(of: leaveMotion ? openList : [], initial: true) { old, new in
             let before = Set(book.leaves.keys)
             book.note([thread.id: new], on: leaveMotion, label: label)
             for k in Set(book.leaves.keys).subtracting(before) { acked.remove(k) }
             // A box that stood greyed goes with the list's timer, faded already: no grey box after it.
-            book.forget(Set(old.filter { quietBoxes.contains($0.ack?.id ?? "\u{0}") }.map(\.id)))
+            book.forget(Set(old.filter { quietBoxes.contains(OrgAckStay.stayKey($0)) }.map(\.id)))
         }
         // Words cut by the list read (an answer he reacted to, holding words): the thread whole, so
         // every box shows every word and one reply is matched whole. Once more a moment later, for a

@@ -475,8 +475,10 @@ final class OrgThreadsStore {
 
     /// A Follow up into the node's chat, filed under the thread. True when the server took it.
     /// `marksCard`: a refusal is said on the card (a choice he tapped); the box says its own ("Not sent").
-    func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false) async -> Bool {
-        await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard).went
+    /// `staysInPlace`: the list holds the card as at his choice (threads_ack_stays), so no line says it moved.
+    func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
+                  staysInPlace: Bool = false) async -> Bool {
+        await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, tells: !staysInPlace).went
     }
 
     /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).

@@ -12,7 +12,10 @@ import Foundation
 /// size, and nothing leaves until the timer ends. One timer per list, `holdSeconds` from the latest
 /// press that counted. A greyed card that gets news is drawn as the list holds it again (`settle`):
 /// a change he reads, the thread gone, or the thread back for him (a reopen, a refused write). A
-/// refused write also takes back the time its press added (`refuse`). Pure: the page holds it.
+/// refused write also takes back the time its press added (`refuse`). His choice on a decision (an
+/// option tapped, his words in the decision's field) stays the same way (`choose`, OrgAckStayChoice.swift):
+/// the card drawn as at his choice, greyed whole or only its decision box, until the timer or
+/// something newer for him. Pure: the page holds it.
 enum OrgAckStay {
     static let experimentID = "threads_ack_stays"
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) }
@@ -48,15 +51,34 @@ enum OrgAckStay {
     /// holds. His Acknowledge's own marks (`closed`, read marks, `updatedAt`) are left out, and a
     /// read that brings an answer cut or whole reads the same. Pure.
     static func readBase(_ t: OrgThread) -> String {
+        "\(changedAt(t))|\(readMessages(t).count)"
+    }
+
+    /// The newest change he reads on a thread (the time half of `readBase`). Pure.
+    static func changedAt(_ t: OrgThread) -> String {
         var last = t.createdAt
         func see(_ v: String?) { if let v, v > last { last = v } }
         see(t.replyAt)
         see(t.opener?.at)
-        // His own words from a box's field while they wait for an answer are the press that greyed
-        // the card (threads_box_input), never news to him (the web's readBase).
-        let his = t.messages.filter { !OrgThreadEntries.typedInBox($0) || $0.answer != nil }
-        for m in his { see(m.at); see(m.answer?.at) }
-        return "\(last)|\(his.count)"
+        for m in readMessages(t) { see(m.at); see(m.answer?.at) }
+        return last
+    }
+
+    /// His own words from a box's field while they wait for an answer are the press that greyed
+    /// the card (threads_box_input), never news to him (the web's readBase). Pure.
+    private static func readMessages(_ t: OrgThread) -> [OrgThreadMessage] {
+        t.messages.filter { !OrgThreadEntries.typedInBox($0) || $0.answer != nil }
+    }
+
+    /// Something newer for him on `now` than on `was` (the row at his choice): his own words filed
+    /// since, waiting for an answer, left out, so the server filing his choice, marking the answers
+    /// before it read or moving the card is no news; an answer or update of the node's after it is
+    /// (web ack-stay.ts newerForHim). Pure.
+    static func newerForHim(_ now: OrgThread, was: OrgThread) -> Bool {
+        let had = Set(was.messages.map(\.id))
+        var t = now
+        t.messages = now.messages.filter { had.contains($0.id) || $0.answer != nil }
+        return changedAt(t) > changedAt(was)
     }
 
     /// The section a card is drawn in (`OrgThreadModel.Sections`), the one Watching repeats left out:
@@ -103,6 +125,14 @@ enum OrgAckStay {
         /// moves it, but it keeps its place (its place fields as at the press, `inPlace`) until the
         /// one timer lets it go with the rest (web ack-stay.ts `kept`).
         var kept = false
+        /// His choice on the card's decision greyed it (`choose`): what it says ("Chose <label>",
+        /// "Replied"). The card is drawn as it stood at his choice for the whole stay, whatever the
+        /// server files meanwhile (web ack-stay.ts stayChose `word`, `said`): greyed whole, or with
+        /// another box on it still waiting for him only its decision box (`decisionBox` in `boxes`,
+        /// `kept`).
+        var word: String? = nil
+        /// The press key of the choice that made this stay: a refusal of an older choice never undoes a newer one.
+        var choiceKey: String? = nil
     }
 
     /// The greyed cards and boxes of one list, and the presses that set its timer.
@@ -128,6 +158,12 @@ enum OrgAckStay {
         /// `place`: it greys whole at once, and the one timer starts again. Returns the press's key.
         @discardableResult
         mutating func press(_ row: OrgThread, place: String? = nil, read: [String] = [], at: Date) -> String {
+            // Held by his choice: the card's own Acknowledge greys it whole, drawn as at his choice (web stayAcked).
+            if var held = stays[row.id], held.word != nil {
+                held.whole = true
+                stays[row.id] = held
+                return counted(row.id, at: at)
+            }
             var s = stays[row.id] ?? Stay(row: row, base: OrgAckStay.readBase(row), place: place, pressed: at)
             // His Acknowledge: what it reads says "Acknowledged", whatever words read it before.
             s.followed.subtract(read)
@@ -156,6 +192,23 @@ enum OrgAckStay {
             return counted(row.id, at: at)
         }
 
+        /// His Acknowledge as the list routes it: `card`, the card's own key (also its "Acknowledge all",
+        /// which names every entry it reads), else a box's or an entry's own; `takesAway`, the list's
+        /// prediction that the press takes the card from where it stands. On a card held by his choice
+        /// the card's own key greys it whole, drawn as at his choice, and a box's greys that box alone
+        /// (web stayAcked, boxPressAnswered); else a press that takes the card greys it whole, and one
+        /// that does not greys the boxes it read. Returns whether it greyed whole and the press's key.
+        @discardableResult
+        mutating func acknowledge(_ row: OrgThread, ids: [String], card: Bool, takesAway: Bool,
+                                  place: String? = nil, at: Date) -> (whole: Bool, key: String?) {
+            if heldByChoice(row.id) {
+                if card { return (true, press(row, place: place, read: ids, at: at)) }
+                if !ids.isEmpty { return (false, pressBoxes(row, ids: ids, place: place, at: at)) }
+            }
+            if takesAway { return (true, press(row, place: place, read: ids, at: at)) }
+            return (false, pressBoxes(row, ids: ids, place: place, at: at))
+        }
+
         /// His Follow up from the box `id`'s own field (threads_box_input) read that box: it greys in
         /// the card with "Followed up", never the card whole, his words being no Acknowledge of it.
         /// `last`: it was the card's last unread box, so the card keeps its place till the timer
@@ -165,6 +218,58 @@ enum OrgAckStay {
             let key = pressBoxes(row, ids: [id], place: place, followed: true, at: at)
             if last, var s = stays[row.id], !s.whole { keep(&s, row, place: place); stays[row.id] = s }
             return key
+        }
+
+        /// His choice on the decision of `row` (as the list drew it), saying `word`: the card greys
+        /// whole where it stands; with another box on it still waiting for him (`owed`) only its
+        /// decision box greys and the card keeps its place. Either way it is drawn as `row` until
+        /// the timer, and the timer starts again (web stayChose). Returns the press's key.
+        @discardableResult
+        mutating func choose(_ row: OrgThread, word: String, owed: Bool, at: Date) -> String {
+            let was = stays[row.id]
+            var s = Stay(row: row, base: OrgAckStay.readBase(row), place: nil, pressed: at, whole: !owed)
+            // The boxes he greyed before it stay greyed as he saw them (`row` draws them so).
+            s.boxes = was?.boxes ?? []
+            s.followed = was?.followed ?? []
+            if owed { s.boxes.insert(OrgAckStay.decisionBox); s.kept = true }
+            s.word = word
+            let key = counted(row.id, at: at)
+            s.choiceKey = key
+            stays[row.id] = s
+            return key
+        }
+
+        /// His choice on `id` (`choose`, press `key`) was refused: the stay is put back as it was
+        /// before it (`was`; none: the card is live again), the boxes greyed since kept, and the time
+        /// the choice added is taken back (web refuseChoice).
+        mutating func refuseChoice(_ id: String, was: Stay?, press key: String) {
+            presses[key] = nil
+            // Only the stay this very choice made is undone (a later choice's stay holds its own key).
+            if let s = stays[id], s.word != nil, s.choiceKey == key {
+                let since = s.boxes.subtracting([OrgAckStay.decisionBox])
+                if var w = was {
+                    w.boxes.formUnion(since)
+                    w.followed.formUnion(s.followed)
+                    stays[id] = w
+                } else if since.isEmpty {
+                    stays[id] = nil
+                } else {
+                    stays[id] = Stay(row: s.row, base: s.base, place: nil, pressed: s.pressed, whole: false,
+                                     boxes: since, followed: s.followed.intersection(since))
+                }
+            }
+            if stays.isEmpty { presses = [:] }
+        }
+
+        /// His choice on the card's decision holds it (`choose`). Pure.
+        func heldByChoice(_ id: String) -> Bool { stays[id]?.word != nil }
+
+        /// The word his choice greyed the card with: the card's whole grey (`box` false), or its
+        /// decision box's alone (`box` true). Pure.
+        func choseWord(_ id: String, box: Bool = false) -> String? {
+            guard let s = stays[id], let w = s.word else { return nil }
+            if box { return !s.whole && s.boxes.contains(OrgAckStay.decisionBox) ? w : nil }
+            return s.whole ? w : nil
         }
 
         /// The card keeps the place it has now (`row`, as the list draws it: boxes greyed before stay
@@ -241,13 +346,18 @@ enum OrgAckStay {
         /// with what he read since his first press on it undone. Pure.
         func drawn(_ live: [OrgThread]) -> [OrgThread] {
             guard !stays.isEmpty else { return live }
-            return live.map { t in
+            var out = live.map { t in
                 guard let s = stays[t.id] else { return t }
-                if s.whole { return s.row }
+                if s.whole || s.word != nil { return s.row }
                 if s.boxes.isEmpty { return t }
                 let drawn = OrgAckStay.asAtPress(t, s.row, boxes: s.boxes)
                 return s.kept ? OrgAckStay.inPlace(drawn, was: s.row) : drawn
             }
+            // Held by his choice, its row gone from the list (a lead's list holds no thread of a task
+            // below that his words took from him): drawn all the same, its groups ordering it where it stood.
+            let have = Set(live.map(\.id))
+            out += stays.filter { $0.value.word != nil && !have.contains($0.key) }.sorted { $0.key < $1.key }.map { $0.value.row }
+            return out
         }
 
         /// The ids greyed whole. Pure.
@@ -272,7 +382,14 @@ enum OrgAckStay {
         mutating func settle(_ live: [OrgThread], place: (String) -> String? = { _ in nil },
                              listed: (OrgThread) -> Bool = { $0.shown == true }) {
             for (id, var s) in stays {
-                guard let row = live.first(where: { $0.id == id }) else { stays[id] = nil; continue }
+                let found = live.first(where: { $0.id == id })
+                // Held by his choice: only something newer for him ends it, never what the server files of
+                // it (his words, the answers before them read, its state, its group, its row gone).
+                if s.word != nil {
+                    if let found, OrgAckStay.newerForHim(found, was: s.row) { stays[id] = nil }
+                    continue
+                }
+                guard let row = found else { stays[id] = nil; continue }
                 if s.whole {
                     let gone = OrgAckStay.gone(row, s, place(id))
                     if OrgAckStay.readBase(row) != s.base { stays[id] = nil; continue }

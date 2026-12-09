@@ -239,7 +239,7 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // The card's own key sends what OrgThreadEntries.cardAck says (the close, or "Acknowledge all · N");
     // a done thread's (OrgThreadDoneKind) is the quiet one, as on the web: never a second blue key.
     expect(card.match(/\.walnut\((?:quiet \? \.secondary : )?\.primary/g)).toHaveLength(1);
-    expect(card).toMatch(/onEdit\(cardAck\.edit\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(quiet \? \.secondary : \.primary, size: \.small/);
+    expect(card).toMatch(/(?:onEdit|\(onCardAck \?\? onEdit\))\(cardAck\.edit\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(quiet \? \.secondary : \.primary, size: \.small/);
     // A card in progress or on its way has Follow up alone (OrgThreadTriage.showsAcknowledge, 2026-12-01).
     // Boxed (threads_card_boxes, 2026-12-05): a box with its own Acknowledge takes the card's away.
     // Boxed and listed For your information (group "read", the one rule of 2026-12-08: whatever he
