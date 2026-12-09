@@ -24,7 +24,7 @@ function tmp(): string { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'backup
 
 function cluster(hostNames: string[], opts: { backup?: boolean; stateFile?: string | null } = {}) {
   const clock = { now: 5_000_000 }
-  const hosts = new Map<string, { book: ReturnType<typeof createLeaderBook>; primaryOpen: boolean; reachable: boolean }>()
+  const hosts = new Map<string, { book: ReturnType<typeof createLeaderBook>; primaryOpen: boolean; reachable: boolean; failing?: boolean }>()
   const sent: Array<{ host: string; cmd: string; params: Record<string, unknown> }> = []
   function addHost(name: string) {
     const book = createLeaderBook({
@@ -45,6 +45,8 @@ function cluster(hostNames: string[], opts: { backup?: boolean; stateFile?: stri
       sent.push({ host, cmd, params })
       const h = hosts.get(host)
       if (!h || !h.reachable) throw new Error(`bridge to ${host} is down`)
+      // Linked, but its calls fail (a half-dead link that still lists the host).
+      if (h.failing) throw new Error(`request to ${host} timed out`)
       if (cmd === 'leader.witness') return { ok: true, walnuts: h.book.witness(() => h.primaryOpen), takeoverMs: T }
       if (cmd === 'leader.claim') {
         const r = h.book.backupClaim(params.walnutId, params.epoch)
@@ -195,6 +197,103 @@ describe('backup leader: the Mac comes back', () => {
     c.primaryAlive()
     await c.sleepFor(T + 10_000)
     expect(c.leader.status().leading.map((l) => l.epoch)).toEqual([4, 4])
+  })
+
+  // A host that is not heard gives no report, and only a report says the primary took the lead back:
+  // such a lead counted for good, and "the companion leads" read true with the primary long back.
+  it('a led host whose bridge stays gone for the takeover window is set aside: it no longer counts as led, its lead is kept', async () => {
+    const c = cluster(['devbox', 'oldbox'])
+    await c.sleepFor(T + 10_000)
+    expect(c.leader.status().leading.map((l) => l.host).sort()).toEqual(['devbox', 'oldbox'])
+    const epoch = c.leader.leadFor('oldbox')!.epoch
+    c.hosts.get('oldbox')!.reachable = false
+    await c.sleepFor(T - 5_000)
+    expect(c.leader.status().leading.map((l) => l.host).sort()).toEqual(['devbox', 'oldbox'])
+    await c.sleepFor(10_000)
+    expect(c.leader.status().leading.map((l) => l.host)).toEqual(['devbox'])
+    expect(c.leader.status().setAside).toMatchObject([{ host: 'oldbox', epoch }])
+    // Nothing reaches it from here: a phone's stop of one of its sessions is not sent to it.
+    expect(c.leader.leadFor('oldbox')).toBeNull()
+    // Linked again, before any tick: the host's own book still names this companion at that
+    // epoch, and the calls it sends here are answered at once.
+    c.hosts.get('oldbox')!.reachable = true
+    expect(c.leader.leadFor('oldbox')).toMatchObject({ epoch })
+  })
+
+  it('a led host whose bridge is back inside the window stays led, and the window starts again at the next loss', async () => {
+    const c = cluster(['devbox'])
+    await c.sleepFor(T + 10_000)
+    const host = c.hosts.get('devbox')!
+    host.reachable = false
+    await c.sleepFor(T - 10_000)
+    host.reachable = true
+    await c.sleepFor(5_000)
+    host.reachable = false
+    await c.sleepFor(T - 10_000)
+    expect(c.leader.status().leading.map((l) => l.host)).toEqual(['devbox'])
+  })
+
+  it('the last led host gone with the primary heard again: the companion counts nothing as led, and asks nothing more', async () => {
+    const c = cluster(['devbox'])
+    await c.sleepFor(T + 10_000)
+    expect(c.leader.isLeading()).toBe(true)
+    c.hosts.get('devbox')!.reachable = false
+    for (let t = 0; t < T + 5_000; t += 5_000) { c.clock.now += 5_000; c.leader.noteHeartbeat({ walnutId: WALNUT }); await c.leader.tick() }
+    expect(c.leader.isLeading()).toBe(false)
+    const asked = c.sent.length
+    for (let i = 0; i < 6; i++) { c.clock.now += 5_000; c.leader.noteHeartbeat({ walnutId: WALNUT }); await c.leader.tick() }
+    expect(c.sent).toHaveLength(asked)
+  })
+
+  it('a host set aside that is back while the primary is still silent counts as led again at the same epoch, with no new claim', async () => {
+    const c = cluster(['devbox'])
+    await c.sleepFor(T + 10_000)
+    const first = c.leader.leadFor('devbox')!.epoch
+    c.hosts.get('devbox')!.reachable = false
+    await c.sleepFor(T + 5_000)
+    expect(c.leader.isLeading()).toBe(false)
+    const claims = c.sent.filter((s) => s.cmd === 'leader.claim').length
+    c.hosts.get('devbox')!.reachable = true
+    await c.sleepFor(10_000)
+    expect(c.leader.isLeading()).toBe(true)
+    expect(c.leader.leadFor('devbox')!.epoch).toBe(first)
+    expect(c.sent.filter((s) => s.cmd === 'leader.claim')).toHaveLength(claims)
+  })
+
+  it('a host set aside that is back with the primary heard but not yet at that host is still answered, and is given up once the primary takes it', async () => {
+    const c = cluster(['devbox'])
+    await c.sleepFor(T + 10_000)
+    const epoch = c.leader.leadFor('devbox')!.epoch
+    const host = c.hosts.get('devbox')!
+    host.reachable = false
+    for (let t = 0; t < T + 5_000; t += 5_000) { c.clock.now += 5_000; c.leader.noteHeartbeat({ walnutId: WALNUT }); await c.leader.tick() }
+    expect(c.leader.isLeading()).toBe(false)
+    // Back, the primary heard here but not yet by this host: the lead the host's book names is still held.
+    host.reachable = true
+    c.clock.now += 5_000; c.leader.noteHeartbeat({ walnutId: WALNUT }); await c.leader.tick()
+    expect(c.leader.leadFor('devbox')).toMatchObject({ epoch })
+    expect(c.leader.status().leading.map((l) => l.host)).toEqual(['devbox'])
+    // The primary takes the host back: its report says so, and the lead is given up.
+    expect(host.book.primaryClaim(HOME)).toMatchObject({ holder: 'primary' })
+    c.clock.now += 5_000; c.primaryAlive(); await c.leader.tick()
+    expect(c.leader.leadFor('devbox')).toBeNull()
+    expect(c.leader.isLeading()).toBe(false)
+  })
+
+  it('a led host that is linked but whose calls fail keeps its lead (a failed call is no report), and is set aside after the window', async () => {
+    const c = cluster(['devbox', 'oldbox'])
+    await c.sleepFor(T + 10_000)
+    const epoch = c.leader.leadFor('oldbox')!.epoch
+    c.hosts.get('oldbox')!.failing = true
+    await c.sleepFor(10_000)
+    expect(c.leader.leadFor('oldbox')).toMatchObject({ epoch })
+    expect(c.leader.status().leading.map((l) => l.host).sort()).toEqual(['devbox', 'oldbox'])
+    await c.sleepFor(T)
+    expect(c.leader.status().leading.map((l) => l.host)).toEqual(['devbox'])
+    c.hosts.get('oldbox')!.failing = false
+    await c.sleepFor(5_000)
+    expect(c.leader.status().leading.map((l) => l.host).sort()).toEqual(['devbox', 'oldbox'])
+    expect(c.leader.leadFor('oldbox')).toMatchObject({ epoch })
   })
 
   it('lostHost drops a host a command found stale', async () => {

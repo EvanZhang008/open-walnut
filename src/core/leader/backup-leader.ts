@@ -45,6 +45,8 @@ export interface BackupLeaderDeps {
 export interface BackupLeaderStatus {
   walnutId: string | null
   leading: Array<{ host: string; epoch: number; since: number }>
+  /** Leads kept but not counted: the host has not been heard for the takeover window (since `unheardSince`). */
+  setAside: Array<{ host: string; epoch: number; since: number; unheardSince: number }>
   primaryLastSeenAt: number
   primaryHeard: boolean
   /** What the primary's last heartbeat said of `cloud_bridge.backup_leader`; null before one. */
@@ -69,7 +71,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let hostRunsSessions = false
   let restartingUntil: number | null = null
   let lastDecision: string | null = null
-  const leading = new Map<string, { epoch: number; since: number }>()
+  /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). */
+  const leading = new Map<string, { epoch: number; since: number; goneSince?: number }>()
   let ticking: Promise<void> | null = null
   let loaded = false
 
@@ -117,17 +120,54 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }))
   }
 
+  /**
+   * A led host this companion has not heard for the takeover window (its bridge gone, or its
+   * witness call failing) is set aside: it no longer counts as led here, and its lead is kept.
+   * Only a host's own report says the primary took its lead back (takeover.ts), and such a host
+   * gives none, so "this companion leads" read true for good with the primary long back, and the
+   * phone's calls were answered here (v1-forward/proxy.ts `companion-leads`). The lead itself stays:
+   * the host's own book still names this companion at that epoch and sends it the calls it cannot
+   * answer (backup-gateway.ts leadOf), so forgetting it would leave the host served by nobody until
+   * the primary reaches it. Its next good report makes it count again.
+   */
+  function setAside(l: { goneSince?: number }, now: number): boolean {
+    return l.goneSince !== undefined && now - l.goneSince >= deps.takeoverMs
+  }
+
+  /** The hosts counted as led now: every lead not set aside. */
+  function ledNow(now: number): Array<[string, { epoch: number; since: number }]> {
+    return [...leading].filter(([, l]) => !setAside(l, now))
+  }
+
+  /** Note which led hosts were heard this round (`heard`: a witness report with no error). */
+  function noteHeard(heard: Set<string>, now: number): void {
+    for (const [host, l] of leading) {
+      if (heard.has(host)) {
+        delete l.goneSince
+        continue
+      }
+      const was = setAside(l, now)
+      l.goneSince ??= now
+      if (!was && setAside(l, now)) log.leader.info('backup leader: a led host is not heard; its lead is set aside until it is', { host, epoch: l.epoch, ledMs: now - l.since })
+    }
+  }
+
   async function tickOnce(): Promise<void> {
     await load()
     const now = deps.now()
     const primaryLastSeenAt = lastHeartbeatAt ?? bootAt
     const quiet = now - primaryLastSeenAt
     const windowMs = Math.max(deps.takeoverMs, restartingUntil && restartingUntil > now ? restartingUntil - primaryLastSeenAt : 0)
-    // Nothing to ask while the primary is heard and nothing is led.
-    if (leading.size === 0 && quiet < windowMs) return
     const hosts = deps.hosts().filter((h) => h !== PRIMARY_ALIAS)
+    // Nothing to ask while the primary is heard and no led host is linked (one set aside that is
+    // linked again is asked: its report says whether the lead is still ours).
+    if (!hosts.some((h) => leading.has(h)) && quiet < windowMs) {
+      noteHeard(new Set(), now)
+      return
+    }
     if (hosts.length === 0 && leading.size === 0) return
     const reports = await witnesses(hosts)
+    noteHeard(new Set(reports.filter((r) => !r.error).map((r) => r.host)), now)
     const decision = decideTakeover({
       now, takeoverMs: deps.takeoverMs, primaryLastSeenAt,
       ...(restartingUntil ? { restartingUntil } : {}),
@@ -173,7 +213,12 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   /** The lead this companion holds on `host`, if any. */
   function leadFor(host: string): { walnutId: string; epoch: number } | null {
     const l = leading.get(host)
-    return l && walnutId ? { walnutId, epoch: l.epoch } : null
+    if (!l || !walnutId) return null
+    // Set aside and its bridge gone: nothing reaches the host from here, so a phone's stop of one of
+    // its sessions is not sent to it but goes the primary's way. Linked again (its own frames come in
+    // over that bridge: backup-gateway.ts leadOf), the lead its book names answers at once.
+    if (setAside(l, deps.now()) && !deps.hosts().includes(host)) return null
+    return { walnutId, epoch: l.epoch }
   }
 
   /** A host refused a command as stale: it is not ours any more. */
@@ -187,7 +232,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   function status(): BackupLeaderStatus {
     return {
       walnutId: walnutId ?? null,
-      leading: [...leading].map(([host, l]) => ({ host, epoch: l.epoch, since: l.since })),
+      leading: ledNow(deps.now()).map(([host, l]) => ({ host, epoch: l.epoch, since: l.since })),
+      setAside: [...leading].filter(([, l]) => setAside(l, deps.now())).map(([host, l]) => ({ host, epoch: l.epoch, since: l.since, unheardSince: l.goneSince! })),
       primaryLastSeenAt: lastHeartbeatAt ?? bootAt,
       primaryHeard: lastHeartbeatAt !== null,
       backupAllowed,
@@ -198,7 +244,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  return { noteHeartbeat, tick, leadFor, lostHost, status, isLeading: () => leading.size > 0 }
+  return { noteHeartbeat, tick, leadFor, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
 }
 
 export type BackupLeader = ReturnType<typeof createBackupLeader>

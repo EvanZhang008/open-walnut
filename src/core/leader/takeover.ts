@@ -82,7 +82,9 @@ export function decideTakeover(input: TakeoverInput): TakeoverDecision {
     const lost: string[] = []
     for (const r of input.reports) {
       const mine = input.leading.get(r.host)
-      if (mine === undefined) continue
+      // A call that failed is no report: only the host's own word gives its lead up
+      // (backup-leader.ts sets a host aside that stays unheard for the window).
+      if (mine === undefined || r.error) continue
       const e = entryFor(r, walnutId)
       if (!e || e.holder === 'primary' || e.epoch > mine) lost.push(r.host)
     }

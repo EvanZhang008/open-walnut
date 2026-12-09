@@ -67,6 +67,15 @@ describe('takeover: while leading', () => {
     expect(d).toMatchObject({ action: 'demote', hosts: ['devbox'] })
   })
 
+  it('a led host whose answer failed is not given up: only its own report says the primary took the lead', () => {
+    const d = decideTakeover(input({
+      primaryLastSeenAt: NOW - 1_000,
+      leading: new Map([['devbox', 2], ['oldbox', 2]]),
+      reports: [witness('devbox', { epoch: 2, holder: 'backup' }), { host: 'oldbox', error: 'timeout' }],
+    }))
+    expect(d).toMatchObject({ action: 'wait' })
+  })
+
   it('keeps leading a host the primary has not reached yet, even though its heartbeat is back', () => {
     const d = decideTakeover(input({
       primaryLastSeenAt: NOW - 1_000,
