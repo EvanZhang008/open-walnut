@@ -13,6 +13,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { presetPanelView } from './todo-panel-helpers'
 import { REAL_PANEL } from './draft-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SHOTS = process.env.PW_SHOTS_DIR ?? '/tmp/pending-move-settings'
 mkdirSync(SHOTS, { recursive: true })
@@ -28,7 +29,7 @@ function ids(browserName: string) {
 async function openPanel(page: Page, title: string) {
   await presetPanelView(page)
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   const row = page.locator('.todo-panel-item', { hasText: title }).first()
   await expect(row).toBeVisible({ timeout: 15_000 })
   await row.click()
@@ -115,7 +116,7 @@ test('changing the model, effort and mode while a move waits leaves the move as 
 
   // And after a reload: nothing the picker did was a move.
   await page.reload()
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   const row = page.locator('.todo-panel-item', { hasText: t.title }).first()
   if (!(await page.locator(`${REAL_PANEL} [data-testid="engine-switch-line"]`).isVisible())) await row.click()
   await expect(page.locator(`${REAL_PANEL} [data-testid="engine-switch-line"]`)).toHaveAttribute('data-state', 'pending', { timeout: 15_000 })

@@ -10,6 +10,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -35,7 +36,8 @@ async function boot(page: Page, baseURL: string) {
   })
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
   await page.getByRole('link', { name: 'Open Walnut' }).click()
-  await page.waitForLoadState('networkidle')
+  await page.waitForLoadState('load')
+  await waitForBoardList(page)
 }
 
 test('Home at 1280 with the Scratchpad, Quick question and a session: every column at its floor, no header tool cut', async ({ page, baseURL }) => {

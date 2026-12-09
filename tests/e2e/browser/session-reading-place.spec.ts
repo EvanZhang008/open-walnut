@@ -17,6 +17,7 @@ import { centreInHistory, resetThreadsFixture, switchView, test, expectStackDept
 import { PLACE_READY, PLACE_SESSION, PLACE_TASK, PLACE_TITLES } from './threads-fixture'
 import { captureSends, leftHalf, pagesOnScreen, rightBody, rightComposer, scrollBoxOf, send } from './tree-split-helpers'
 import { openThreadsSession, sessionPanel } from './threads-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const T = PLACE_TITLES
 
@@ -350,7 +351,7 @@ test.describe('every chat pane keeps the reader\'s place', () => {
       }))
     }, [SID, ask6] as const)
     await page.reload()
-    await page.waitForLoadState('networkidle')
+    await waitForBoardList(page)
     await page.locator('.todo-search-input').fill(SID)
     await page.locator('.todo-panel-item[data-task-id="pw-task-outline-window"] .todo-item-title').click()
     const panel = sessionPanel(page, SID)

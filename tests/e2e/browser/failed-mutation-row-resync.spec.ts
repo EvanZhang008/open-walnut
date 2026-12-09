@@ -14,6 +14,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { showEverything } from './todo-panel-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SCREENSHOT_DIR = process.env.PW_SCREENSHOT_DIR ?? '/tmp/failed-mutation-row-resync'
@@ -47,7 +48,7 @@ test('a refused complete toggle re-reads that row only and reverts it', async ({
   const task = await createTaskViaApi('Refused toggle')
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showEverything(page)
 
   // The fixture files a new task where its board rules put it (a pinned tier

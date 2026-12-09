@@ -27,6 +27,7 @@
 import { expect, test, type APIRequestContext, type Page, type Locator } from '@playwright/test'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { openKebabGroup, type KebabGroupId } from './kebab-group-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -203,7 +204,7 @@ test('a task-row kebab fits the viewport, opened by click and by right-click', a
   await ensureTaskInProgress(request)
   await page.setViewportSize({ width: 1280, height: 620 })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
@@ -243,7 +244,7 @@ test('the kebab containing an inline calendar still fits the viewport', async ({
   await ensureTaskInProgress(request)
   await page.setViewportSize({ width: 1280, height: 620 })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
@@ -275,7 +276,7 @@ test('a menu whose trigger disappears closes instead of stranding off-screen', a
   await ensureTaskInProgress(request)
   await page.setViewportSize({ width: 1280, height: 700 })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const row = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)

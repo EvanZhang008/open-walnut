@@ -12,6 +12,7 @@
  * carrying a `LINE_<n>_MARKER`.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-codepath-session'
 const TASK_ID = 'pw-task-codepath'
@@ -21,7 +22,7 @@ test.setTimeout(120_000)
 
 async function openSessionPanel(page: Page): Promise<Locator> {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
   await expect(task).toBeVisible({ timeout: 20_000 })

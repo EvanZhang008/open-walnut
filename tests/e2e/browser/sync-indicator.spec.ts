@@ -14,6 +14,7 @@
 import { test, expect } from '@playwright/test'
 import { showEverything } from './todo-panel-helpers'
 import { openTaskSourceRow, taskSyncWarning } from './kebab-group-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 // ── TaskCard sync indicators (dashboard / task list views) ──
 
@@ -71,7 +72,7 @@ test.describe('TaskCard SyncIndicator', () => {
 test.describe('TodoPanel source badge', () => {
   async function showAllTasks(page: import('@playwright/test').Page) {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await waitForBoardList(page)
     // Both axes: the SECTION tab defaults to Focus (where `.todo-panel-item` rows
     // aren't mounted at all) and the PROJECT chip scopes by project.
     await showEverything(page)

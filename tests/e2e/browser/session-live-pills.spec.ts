@@ -16,6 +16,7 @@ import net from 'node:net'
 import { test, expect, type Browser, type Locator, type Page, type Route, type TestInfo } from '@playwright/test'
 import { specLock } from './spec-lock'
 import { reservePort as freePort } from './fixture-port'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-servers-session'
 const TASK_ID = 'pw-task-servers'
@@ -122,7 +123,7 @@ test('servers and the browser show only as header pills, their details in popove
   await startServer(port)
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
   await expect(task).toBeVisible({ timeout: 20_000 })

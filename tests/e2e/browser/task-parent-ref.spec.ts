@@ -9,6 +9,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { answerTaskList } from './task-list-stub'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const now = new Date().toISOString()
 const base = {
@@ -31,7 +32,7 @@ test('a search with the parent completed keeps the page, and the subtask is a to
     await route.fulfill({ json: { results: rows } })
   })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const search = page.locator('.todo-search-input')
   const child = page.locator(`.todo-panel-item[data-task-id="${CHILD.id}"]`)

@@ -13,6 +13,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { test, expect, type Page } from '@playwright/test'
 import { leaveFullscreen } from './draft-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-compare-session'
 const TASK_ID = 'pw-task-compare'
@@ -25,7 +26,7 @@ const BRANCH_FILES = ['usage.md', 'todo.md', 'format.ts', 'index.ts', 'parser.ts
 
 async function openChanged(page: Page) {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   // A panel kept full screen by the last visit comes back that way: start from the plain page.
   await leaveFullscreen(page)
   const panel = page.locator(`.session-panel[data-session-id="${SESSION_ID}"]`)

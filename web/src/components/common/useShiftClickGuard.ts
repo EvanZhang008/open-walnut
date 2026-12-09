@@ -9,6 +9,9 @@ export const SHIFT_GUARD_MS = 450;
  * which no scroll and no transform changes. Never its painted box (getBoundingClientRect): a
  * hover lift of 1px under the pointer read as both edges moving once rounded, so the next click
  * on that toast was dropped (2026-12-09, notice-full-text.spec.ts: Details after Copy).
+ * The rows a guard watches must be placed by layout, never by a transform (a virtualized list
+ * that translates its rows, a FLIP move): offsets do not see a transform, so such a move would
+ * never read as one and its click would go through.
  */
 export function rowEdges(row: Element): [number, number] {
   const el = row as HTMLElement;

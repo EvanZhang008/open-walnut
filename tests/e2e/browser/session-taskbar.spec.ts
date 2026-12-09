@@ -12,6 +12,7 @@ import { holdPanelCountLock } from './panel-count-lock'
 import { closeSessionKebab, openSessionKebab, sessionLocateButton, sessionWatchButton } from './session-kebab-helpers'
 import { pinTaskbarConfig } from './taskbar-settings-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 // One test sets the fixture's panel count (a full strip pushes a column out).
 holdPanelCountLock('test')
@@ -23,7 +24,7 @@ const TASK_ID = 'pw-task-vscode'
 
 async function openSessionPanel(page: Page) {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.locator('.todo-search-input').fill(SESSION_ID)
   const task = page.locator(`.todo-panel-item[data-task-id="${TASK_ID}"]`)
   await expect(task).toBeVisible()

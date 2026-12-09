@@ -117,7 +117,7 @@ test('session chat history shows messages after opening session', async ({ page 
   // would silently skip every assertion in this test rather than fail.
   await presetPanelView(page)
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   // Find a task that has sessions (the seeded pw-task-001)
   const taskItem = page.locator('.todo-panel-item', { hasText: 'Playwright test task' })

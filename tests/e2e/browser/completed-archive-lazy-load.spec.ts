@@ -16,6 +16,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { filterChip, setStatus } from './filter-bar-helpers'
 import { endRunningTurn, presetPanelDesign, setStatusSectionOpen, startRunningTurn, showSectionCard, statusSection, statusSectionCountOf, statusSectionToggle } from './status-section-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SCREENSHOT_DIR = process.env.PW_SCREENSHOT_DIR ?? '/tmp/completed-archive-lazy-load'
@@ -116,7 +117,7 @@ test('a board load leaves old completions on the server; Status Complete loads t
   const requests = watchListRequests(page)
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const rowFor = (title: string) =>
     page.locator('.todo-panel-item, .todo-pinned-card, .todo-focus-card', { hasText: title })

@@ -9,6 +9,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { showEverything } from './todo-panel-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -36,7 +37,7 @@ test('completing a second task extends the first one\'s grace window — both va
   const taskB = await createTaskViaApi('Batch vanish B')
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showEverything(page)
 
   const itemA = page.locator('.todo-panel-item', { hasText: taskA.title })
@@ -64,7 +65,7 @@ test('a single completed task still vanishes after ~3s', async ({ page }) => {
   const task = await createTaskViaApi('Solo vanish')
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showEverything(page)
 
   const item = page.locator('.todo-panel-item', { hasText: task.title })

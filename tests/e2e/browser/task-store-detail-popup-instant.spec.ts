@@ -15,6 +15,7 @@
 import { expect, test } from './shortcut-test-fixture'
 import { type Locator, type Page } from '@playwright/test'
 import { dayDate } from '../../../web/src/utils/time'
+import { waitForBoardList } from './home-navigation-helpers'
 
 /** The spec's own task, made for the run. The fixture's store-sync task belongs to
  *  task-store-same-browser-instant, which renames and completes it mid-run (CI 2026-11-07:
@@ -57,7 +58,7 @@ test('an edit in the task details popup reaches the board row before the server 
   expect(reset.ok()).toBe(true)
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   await page.locator('#home-task-navigation .todo-search-input').click()
   await page.locator('.todo-search-input').fill(TITLE)

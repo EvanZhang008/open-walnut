@@ -19,6 +19,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const HANDLES = [
   { sel: '.todo-tier-resize-handle', dx: 0, dy: 90, cursor: 'row-resize', label: 'tier (useResizableHeight)' },
@@ -117,7 +118,7 @@ test('every TodoPanel drag handle arms on press and fully releases on mouseup', 
  */
 test('grabbing a resize handle closes an open kebab menu', async ({ page }) => {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.waitForTimeout(1000)
 
   // Surface a row via search rather than assuming one is listed under the

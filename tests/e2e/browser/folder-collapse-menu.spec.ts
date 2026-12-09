@@ -43,7 +43,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { isolateUiPrefs, openListProject, presetPanelView, showMoreUntil } from './todo-panel-helpers'
-import { chooseViewOption } from './home-navigation-helpers'
+import { chooseViewOption, waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -288,7 +288,7 @@ test('main list: clicking the folder header row body folds it, and the fold surv
 
   await presetPanelView(page, { section: 'all', project: '' })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const header = listHeader(page, groupId)
   const rowA = page.locator(`.todo-group-project .todo-panel-item[data-task-id="${a.id}"]`).first()
@@ -310,7 +310,7 @@ test('main list: clicking the folder header row body folds it, and the fold surv
 
   // Persisted: a reload comes back folded.
   await page.reload()
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await expect(listHeader(page, groupId)).toBeVisible({ timeout: 15_000 })
   await expect(page.locator(`.todo-group-project .todo-panel-item[data-task-id="${a.id}"]`).first()).toBeHidden()
 
@@ -386,7 +386,7 @@ test('flat list mode: the folder header still folds (one collapse set, every lis
     try { localStorage.setItem('walnut-todo-groupBy', 'none') } catch { /* ignore */ }
   })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const flat = page.locator('.todo-flat-results')
   const header = flat.locator(`.task-group-chip[data-group-id="${groupId}"]`).first()

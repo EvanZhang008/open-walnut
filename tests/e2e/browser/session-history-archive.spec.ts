@@ -8,6 +8,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ARCHIVED_LAST_ANSWER, ARCHIVED_SESSION, ARCHIVED_TASK, ARCHIVED_TITLE } from './archived-history-fixture'
+import { waitForBoardList } from './home-navigation-helpers'
 
 test('an archived session opens with its whole history and is plain on disk again', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${ARCHIVED_SESSION}`)
@@ -22,7 +23,7 @@ test('an archived session opens with its whole history and is plain on disk agai
   expect(fs.existsSync(plain)).toBe(false)
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.locator('.todo-search-input').fill(ARCHIVED_TITLE)
   const row = page.locator(`.todo-panel-item[data-task-id="${ARCHIVED_TASK}"]`)
   await expect(row).toBeVisible()

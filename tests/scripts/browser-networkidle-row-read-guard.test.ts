@@ -9,9 +9,8 @@
  * (home-navigation-helpers.ts) waits for the list itself: the panel, then its spinner gone, in the
  * commit that brings the rows.
  *
- * The specs that still read rows right after network idle are counted per file, and the count only
- * goes down: a new one, or one more in a file, fails here. Move a spec to waitForBoardList and lower
- * its number (drop the file at zero).
+ * No spec reads rows right after network idle. The one exception reads rows it already waited
+ * for before idle (named below with why); a file's count above its exception fails here.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -35,35 +34,12 @@ export function rowReadsAfterIdle(src: string): number[] {
   })
 }
 
-/** What is left of the class on 2026-12-09; it only goes down. */
-const ALLOWED: Record<string, number> = {
-  'app.spec.ts': 5,
-  'code-block-paths.spec.ts': 1,
-  'codex-order-parity.spec.ts': 1,
-  'completed-archive-lazy-load.spec.ts': 1,
-  'diff-compare.spec.ts': 1,
-  'failed-mutation-row-resync.spec.ts': 1,
-  'folder-collapse-menu.spec.ts': 3,
-  'home-column-floors.spec.ts': 1,
-  'home-navigation-density.spec.ts': 2,
-  'host-network-service-preview.spec.ts': 1,
-  'kebab-menu-viewport-fit.spec.ts': 3,
-  'overlay-family.spec.ts': 1,
-  'pending-move-settings.spec.ts': 2,
-  'session-history-archive.spec.ts': 1,
-  'session-history-remote.spec.ts': 1,
-  'session-live-pills.spec.ts': 1,
-  'session-reading-place.spec.ts': 1,
-  'session-taskbar.spec.ts': 1,
-  'session-transport.spec.ts': 1,
-  'sync-indicator.spec.ts': 1,
-  'task-parent-ref.spec.ts': 1,
-  'task-status-and-wait.spec.ts': 2,
-  'task-store-detail-popup-instant.spec.ts': 1,
-  'toast-rule.spec.ts': 1,
-  'todo-batch-vanish.spec.ts': 2,
-  'todo-panel-drag-release.spec.ts': 1,
-  'write-op-id.spec.ts': 1,
+/** Files whose idle-then-row lines are not the race, each with why. Expect none new. */
+const NOT_THE_RACE: Record<string, { count: number; why: string }> = {
+  'home-navigation-density.spec.ts': {
+    count: 2,
+    why: 'each idle follows a wait for the 61 project headers or a drawn row, so the list is in already; idle only lets the round settle before the next reload or the row-height read',
+  },
 }
 
 describe('task rows are read once the board list is in', () => {
@@ -75,21 +51,23 @@ describe('task rows are read once the board list is in', () => {
     expect(rowReadsAfterIdle(['  await waitForBoardList(page)', row].join('\n'))).toEqual([])
   })
 
-  it('no browser spec adds a row read after network idle, and none has more than before', () => {
+  it('no browser spec reads task rows right after network idle', () => {
     const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.ts'))
     expect(files.length).toBeGreaterThan(100)
     const over = files.flatMap((f) => {
       const n = rowReadsAfterIdle(fs.readFileSync(path.join(DIR, f), 'utf8')).length
-      return n > (ALLOWED[f] ?? 0) ? [`${f}: ${n} (allowed ${ALLOWED[f] ?? 0})`] : []
+      const allowed = NOT_THE_RACE[f]?.count ?? 0
+      return n > allowed ? [`${f}: ${n} (allowed ${allowed})`] : []
     })
     expect(over, 'wait for the list with waitForBoardList(page) (home-navigation-helpers.ts) before reading rows').toEqual([])
   })
 
-  it('the allowance names only files that still need it, at their real count', () => {
-    const stale = Object.entries(ALLOWED).flatMap(([f, allowed]) => {
+  it('each exception still has exactly the lines it names, and says why', () => {
+    const stale = Object.entries(NOT_THE_RACE).flatMap(([f, { count: allowed, why }]) => {
+      if (why.length < 40) return [`${f}: say why it is not the race`]
       const file = path.join(DIR, f)
       const n = fs.existsSync(file) ? rowReadsAfterIdle(fs.readFileSync(file, 'utf8')).length : 0
-      return n < allowed ? [`${f}: ${n} (allowed ${allowed}): lower it`] : []
+      return n < allowed ? [`${f}: ${n} (allowed ${allowed}): lower it or drop it`] : []
     })
     expect(stale).toEqual([])
   })

@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ARCHIVED_LAST_ANSWER } from './archived-history-fixture'
 import { REMOTE_IDS } from './remote-history-fixture'
+import { waitForBoardList } from './home-navigation-helpers'
 
 test('a session kept in remote storage shows a loading line, then its whole history, and is plain on disk again', async ({ page }) => {
   const res = await page.request.get(`/api/sessions/${REMOTE_IDS.sid}`)
@@ -25,7 +26,7 @@ test('a session kept in remote storage shows a loading line, then its whole hist
   expect(fs.existsSync(`${plain}.gz`)).toBe(false)
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await page.locator('.todo-search-input').fill(REMOTE_IDS.title)
   const row = page.locator(`.todo-panel-item[data-task-id="${REMOTE_IDS.task}"]`)
   await expect(row).toBeVisible()

@@ -14,6 +14,7 @@ import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { calendarEmptySlotPoint } from './calendar-helpers'
 import { filterMenu, openFilterMenu } from './filter-bar-helpers'
 import { openDraft } from './draft-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 test.use({ viewport: { width: 1280, height: 820 } })
 test.setTimeout(90_000)
@@ -26,7 +27,7 @@ function localDay(): string {
 
 async function home(page: Page): Promise<void> {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await expect(page.locator('.todo-panel-item').first()).toBeVisible()
 }
 

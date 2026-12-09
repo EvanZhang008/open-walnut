@@ -10,6 +10,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { calendarEmptySlotPoint, calendarHourPx } from './calendar-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 test.use({ viewport: { width: 1280, height: 860 } })
 test.setTimeout(120_000)
@@ -97,7 +98,7 @@ test('pinning a task shows no toast; deleting it keeps its Undo toast, and the U
   await request.delete(`/api/focus/tasks/${task.id}`).catch(() => {})
   try {
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
+    await waitForBoardList(page)
     await page.locator('.todo-search-input').fill(title)
     const row = page.locator(`.todo-panel-item[data-task-id="${task.id}"]`).first()
     await expect(row).toBeVisible({ timeout: 20_000 })

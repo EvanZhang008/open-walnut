@@ -34,6 +34,7 @@ import { composerTextarea, openPanels, openPlusMenu } from './engine-settings-po
 import { DEFAULT_WAIT_HOURS } from '../../../src/core/types'
 import { TRIGGER_ACTION_LABEL } from '../../../web/src/components/sessions/trigger-picker-model'
 import { openKebabGroup } from './kebab-group-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const SHOTS = '/tmp/waiting-status/shots'
@@ -655,7 +656,7 @@ test('the Projects view keeps only Running and Collapse; Waiting comes back thro
   const parked = await createTask(`Minibarwait ${stamp}`)
   await api('PATCH', `/api/tasks/${parked.id}`, { phase: 'WAITING' })
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   const rowEl = page.locator(`.todo-panel-item[data-task-id="${parked.id}"]`)
   const bar = page.locator('.todo-minibar')
   await expect(bar).toBeVisible({ timeout: 15_000 })
@@ -697,7 +698,7 @@ test('the Status filter can show only Waiting tasks; a Waiting task keeps a plai
   })
   litterRoutines.push(trigger.job.id)
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
 
   const rowEl = page.locator(`.todo-panel-item[data-task-id="${waiting.id}"]`)
   const plainRow = page.locator(`.todo-panel-item[data-task-id="${plain.id}"]`)

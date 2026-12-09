@@ -15,6 +15,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { isolateUiPrefs, selectProject, selectSection, showEverything } from './todo-panel-helpers'
 import { openTierInlineAdd } from './status-section-helpers'
 import { addFilter } from './filter-bar-helpers'
+import { waitForBoardList } from './home-navigation-helpers'
 
 const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
@@ -81,7 +82,7 @@ test('app loads and shows main page elements', async ({ page }) => {
 
 test('todo panel shows seeded test task', async ({ page }) => {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showAllTasks(page)
 
   // The test server seeds "Playwright test task"
@@ -160,7 +161,7 @@ test('complete task via phase picker', async ({ page }) => {
   const task = await createTaskViaApi('Toggle test task')
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showAllTasks(page)
 
   // Find the task item by its unique title
@@ -189,7 +190,7 @@ test('complete task via phase picker', async ({ page }) => {
 
 test('task created via REST API appears in browser without refresh', async ({ page }) => {
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showAllTasks(page)
 
   // Create a task via REST API (not through the browser)
@@ -206,7 +207,7 @@ test('click task opens it on Home', async ({ page }) => {
   const task = await createTaskViaApi('Detail nav task', { project: 'Work' })
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showAllTasks(page)
 
   // Wait for the task to appear
@@ -231,7 +232,7 @@ test('project chips filter tasks', async ({ page }) => {
   const lifeTask = await createTaskViaApi('Life project task', { project: 'Life' })
 
   await page.goto('/')
-  await page.waitForLoadState('networkidle')
+  await waitForBoardList(page)
   await showAllTasks(page)
 
   // Both should be visible in "All" tab
