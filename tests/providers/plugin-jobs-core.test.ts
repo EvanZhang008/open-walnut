@@ -537,7 +537,7 @@ describe('which process is a run', () => {
 describe('cleanup', () => {
   const ago = (file: string, ms: number) => { const t = (now - ms) / 1000; fs.utimesSync(file, t, t) }
 
-  it('removes a bundle no job names a day after its write, and a gone job\'s run dir after 7 days', () => {
+  it('removes a bundle no job names an hour after its write, and a gone job\'s run dir after 7 days', () => {
     now = Date.now() // file times are real ones
     const sup = createPluginJobSupervisor(deps())
     const used = job()
@@ -549,9 +549,9 @@ describe('cleanup', () => {
     const fresh = putBundle('export const jobs = { fresh: 1 }\n')
     const tmp = `${old.file}.123.tmp`
     fs.writeFileSync(tmp, 'partial')
-    ago(old.file, 25 * 60 * 60_000)
-    ago(tmp, 25 * 60 * 60_000)
-    ago(fresh.file, 60 * 60_000)
+    ago(old.file, 61 * 60_000)
+    ago(tmp, 61 * 60_000)
+    ago(fresh.file, 10 * 60_000)
     ago(used.bundle.file, 30 * 24 * 60 * 60_000)
     const goneDir = spawned[1]!.cwd
     for (const f of fs.readdirSync(goneDir)) ago(path.join(goneDir, f), 6 * 24 * 60 * 60_000)
@@ -567,6 +567,22 @@ describe('cleanup', () => {
     sup.prune()
     expect(fs.existsSync(goneDir)).toBe(false)
     expect(fs.existsSync(spawned[0]!.cwd)).toBe(true)
+  })
+
+  // Every deploy uploads a new bundle: the one it replaced goes within two hours, by the
+  // supervisor's own timer, so a day of deploys never piles up code no job runs.
+  it('a bundle a new deploy replaced is gone within two hours, on the supervisor\'s own timer', () => {
+    now = Date.now() // file times are real ones
+    const sup = createPluginJobSupervisor(deps())
+    const first = job()
+    sup.configure('/h', spec([first]))
+    sup.prune()
+    const second = job({ bundle: putBundle('export const jobs = { next: 1 }\n') })
+    sup.configure('/h', spec([second]))
+    expect(fs.existsSync(first.bundle.file)).toBe(true)
+    advance(2 * 60 * 60_000 + 1000)
+    expect(fs.existsSync(first.bundle.file)).toBe(false)
+    expect(fs.existsSync(second.bundle.file)).toBe(true)
   })
 })
 

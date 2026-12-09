@@ -179,9 +179,15 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
   /** How often a run's `supervised` file is rewritten (plugin-job-harness.ts reads it under the same name). */
   const BEAT_MS = 60_000
   const SUPERVISED_FILE = 'supervised'
-  const BUNDLE_KEEP_MS = 24 * 60 * 60_000
+  /**
+   * A bundle no job names waits this long, for the jobs.configure of its upload (seconds after it).
+   * Every deploy uploads a new bundle of about 30 MB: kept a day, a busy day's deploys held 1.5 GB
+   * of code no job ran (2026-12-09, 49 on the Mac while its disk was low).
+   */
+  const BUNDLE_KEEP_MS = 60 * 60_000
+  const SOCKET_KEEP_MS = 24 * 60 * 60_000
   const RUN_DIR_KEEP_MS = 7 * 24 * 60 * 60_000
-  const PRUNE_EVERY_MS = 6 * 60 * 60_000
+  const PRUNE_EVERY_MS = 60 * 60_000
   /** A run that began this long before the machine booted cannot be the process its pid names now. */
   const BOOT_SLACK_MS = 60_000
   const RUN_SID_PREFIX = 'plugin-job:'
@@ -933,9 +939,9 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
   }
 
   /**
-   * Bundles no job names, a day after they were last written (an upload waiting for its
+   * Bundles no job names, an hour after they were last written (an upload waiting for its
    * jobs.configure is newer), and the run dirs of jobs no Walnut configures here, 7 days
-   * after their last write. Then again every 6 h.
+   * after their last write. Then again every hour.
    */
   function prune(): void {
     if (pruneTimer) deps.clearTimer(pruneTimer)
@@ -972,7 +978,7 @@ export function createPluginJobSupervisor(deps: PluginJobDeps) {
     const socks = new Set<string>()
     for (const m of homes.values()) for (const e of m.values()) if (e.proc?.sock) socks.add(e.proc.sock)
     for (const list of draining.values()) for (const d of list) if (d.proc.sock) socks.add(d.proc.sock)
-    deps.door?.sweepSockets([...socketDirs(), ...live], socks, now, BUNDLE_KEEP_MS)
+    deps.door?.sweepSockets([...socketDirs(), ...live], socks, now, SOCKET_KEEP_MS)
     const runs = path.join(deps.dir, 'runs')
     for (const hk of readdir(runs)) {
       for (const plugin of readdir(path.join(runs, hk))) {
