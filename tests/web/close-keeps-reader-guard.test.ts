@@ -32,8 +32,6 @@ const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\
 
 /** `file: the line as written (trimmed)` → why it writes the scroll. */
 const WRITES: Record<string, string> = {
-  "OrgRequestView.tsx: el.scrollIntoView({ block: 'start' });":
-    'the new Threads screen opening a thread page at his own click (its title, or the request a "#57" link names): no close, nothing he reads moves under him',
   'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':

@@ -14,6 +14,7 @@
  */
 import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { jumpTo } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
@@ -227,7 +228,8 @@ function showOnPage(root: HTMLElement | null, no: number | null): void {
   const at = no !== null ? root?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${no}"]`) : null;
   const el = at ?? root?.querySelector<HTMLElement>('.org-request-page-head');
   if (!el) return;
-  el.scrollIntoView({ block: 'start' });
+  // A scroll done for him: the list's keeper is told first, so its reading hold never puts the old place back (scroll-jump.ts).
+  jumpTo(el, { block: 'start' });
   (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]') ?? el).focus({ preventScroll: true });
 }
 

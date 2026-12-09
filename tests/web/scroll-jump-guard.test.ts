@@ -152,9 +152,9 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(Object.keys(WRITERS).filter((k) => !seen.has(k))).toEqual([])
   })
 
-  it('the focus by id, a group he opens, a card he sent and a conversation opened at his message scroll through jumpTo', () => {
+  it('the focus by id, a group he opens, a card he sent, a conversation opened at his message and the new screen\'s page opened at its header or a request scroll through jumpTo', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
-    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/utils/open-at-newest.ts']))
+    expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/OrgRequestView.tsx']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
