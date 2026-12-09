@@ -162,13 +162,16 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
  * A decision's standing across a write that moves its thread out of needs (askStands): his words on
  * another request (a write of his) keep each decision he has not answered open on its reply
  * (`keptOpen`); the node's own word on where the thread stands (its write to a state other than needs,
- * or one that takes the question off) takes each such mark off, so the decision asks nothing any more.
+ * or one that takes the question off, or a result it filed in this write while the thread waits on
+ * nothing: its answer pipeline alone, with no state write after it, round 3, N8) takes each such mark
+ * off, so the decision asks nothing any more.
  */
 function keepDecisions(e: Edit, before: OrgThread | undefined, at: string): void {
   if (!before || isPointerThread(before) || e.t.closed) return;
   const his = e.t.by === 'human';
   const leftNeeds = before.state === 'needs' && !before.closed && e.t.state !== 'needs';
-  const nodeMoved = !his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask));
+  const answered = e.t.state !== 'needs' && e.keys().some((k) => e.head(k)?.replies().some((r) => r.kind === 'answer' && r.filedAt === at && r.from !== 'opener'));
+  const nodeMoved = (!his && e.t.state !== 'needs' && (e.t.state !== before.state || (!!before.ask && !e.t.ask))) || answered;
   if (!(his && leftNeeds) && !nodeMoved) return;
   for (const key of e.keys()) {
     const head = e.head(key);

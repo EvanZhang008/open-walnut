@@ -96,6 +96,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(reqs[reqs.length - 1]!.messageIds.length, 'his "Barrel" is a request of its own').toBe(1)
   })
 
+  it('a decision kept open is taken back by the node\'s next answer alone, with no state write after it (round 3, N8)', async () => {
+    const { t } = await twoRequests()
+    const q3 = await store.fileThreadMessage(NODE, { text: 'Is the water butt stand level?', via: 'chat', at: ago(10), threadId: t.id })
+    expect((await statuses(t.id)).find(([no]) => no === 2)![1]).toBe('needs')
+    // The node answers his newer request through its answer pipeline only (a cron node that never sets a state).
+    await store.setThreadAnswers(NODE, new Map([[q3.message.id, { text: 'The stand is level.', at: ago(8) }]]))
+    const after = await read(t.id)
+    const ask = requestsOf(after).flatMap((r) => r.replies).find((x) => x.kind === 'ask')!
+    expect(ask.keptOpen, 'the node spoke after his words and asked nothing again').toBeUndefined()
+    expect((await statuses(t.id)).find(([no]) => no === 2)![1]).not.toBe('needs')
+  })
+
   it('a decision replaced by another keeps no labels alive: the old label is a request of its own', async () => {
     const { t } = await twoRequests()
     await nodeWrites(t.id, { state: 'needs', ask: 'Which barrel size?', askId: 'ak-0000000072', needsAt: ago(8), options: [{ id: 'o1', label: '180 litres' }, { id: 'o2', label: '250 litres' }] })
