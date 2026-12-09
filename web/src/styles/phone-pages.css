@@ -621,7 +621,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* A note's folder and its own title, under its file name. */
+  /* A note's folder and its own title, or a thread's `#n · agent · Done`, under the title; it wraps. */
   .phone-search-row-meta {
     font-size: var(--font-size-md);
     color: var(--fg-muted);

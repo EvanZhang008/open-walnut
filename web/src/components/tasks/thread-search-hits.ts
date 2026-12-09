@@ -65,3 +65,25 @@ export function threadStateWord(row: Pick<ThreadHitRow, 'closed' | 'done'>): 'Cl
   if (row.done) return 'Done';
   return undefined;
 }
+
+/** What separates the parts of a thread row's second line. */
+export const THREAD_META_SEP = ' \u00b7 ';
+
+/**
+ * A thread row's second line, in parts: `where` is `#n · agent` (either part may be missing),
+ * `state` the quiet Closed or Done. Every screen draws these parts joined by THREAD_META_SEP.
+ */
+export function threadMetaParts(
+  row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'>,
+  agentName?: string,
+): { where: string; state?: 'Closed' | 'Done' } {
+  const where = [typeof row.req === 'number' ? `#${row.req}` : '', agentName ?? ''].filter(Boolean).join(THREAD_META_SEP);
+  const state = threadStateWord(row);
+  return { where, ...(state ? { state } : {}) };
+}
+
+/** The second line as one text: `#n · agent · Done`, for a screen that draws it as one run of words. */
+export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'>, agentName?: string): string {
+  const { where, state } = threadMetaParts(row, agentName);
+  return [where, state ?? ''].filter(Boolean).join(THREAD_META_SEP);
+}

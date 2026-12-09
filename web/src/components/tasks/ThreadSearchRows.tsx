@@ -1,7 +1,7 @@
 /**
  * The Home task panel's thread hits (experiment threads_search), drawn while its Threads filter is
  * on: one row per thread in the search rows' own look (styles/todo-search.css), its title, then
- * `#n · <agent>` and a quiet Closed or Done, then the words that matched. A click opens the thread
+ * `#n · <agent> · Closed` (or Done), then the words that matched. A click opens the thread
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
  * thread scrolled to and marked. That opener takes a thread, not a request, so the click lands on
  * the thread, not on the request inside it.
@@ -12,18 +12,22 @@ import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { useOpenThread } from '@/components/org/open-thread';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { plainSnippet } from '@/utils/plain-snippet';
-import { threadStateWord, type ThreadHitRow } from './thread-search-hits';
+import { THREAD_META_SEP, threadMetaParts, type ThreadHitRow } from './thread-search-hits';
 
-export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[] | null; query: string }) {
-  const openThread = useOpenThread();
+/** The agent of each thread row: the task whose Threads hold it, by its live name in the task list. */
+export function useThreadAgentNames(rows: readonly Pick<ThreadHitRow, 'node'>[] | null): ReadonlyMap<string, string> {
   const tasks = useTasksContextSafe()?.tasks;
-  // The agent is the task whose Threads hold the thread: its live name from the task list.
-  const agentName = useMemo(() => {
+  return useMemo(() => {
     const nodes = new Set((rows ?? []).map((r) => r.node));
     const out = new Map<string, string>();
     for (const t of tasks ?? []) if (nodes.has(t.id)) out.set(t.id, orgDisplayTitle(t));
     return out;
   }, [rows, tasks]);
+}
+
+export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[] | null; query: string }) {
+  const openThread = useOpenThread();
+  const agentName = useThreadAgentNames(rows);
 
   if (rows === null) return <LoadingState testId="thread-search-pending" title="Searching threads…" />;
   if (rows.length === 0) {
@@ -32,8 +36,7 @@ export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[
   return (
     <div className="todo-search-results" data-testid="thread-search-results">
       {rows.map((r) => {
-        const where = [typeof r.req === 'number' ? `#${r.req}` : '', agentName.get(r.node) ?? ''].filter(Boolean).join(' · ');
-        const state = threadStateWord(r);
+        const { where, state } = threadMetaParts(r, agentName.get(r.node));
         const snippet = plainSnippet(r.snippet);
         const open = () => openThread(r.node, r.threadId);
         return (
@@ -54,6 +57,7 @@ export function ThreadSearchRows({ rows, query }: { rows: readonly ThreadHitRow[
               {(where || state) && (
                 <div className="todo-search-meta-row">
                   {where && <span className="todo-search-context-pill" title={where}>{where}</span>}
+                  {where && state && <span className="todo-search-context-pill thread-search-sep" aria-hidden="true">{THREAD_META_SEP}</span>}
                   {state && <span className="todo-search-context-pill thread-search-state">{state}</span>}
                 </div>
               )}

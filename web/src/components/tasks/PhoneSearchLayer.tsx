@@ -23,7 +23,8 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { SearchField } from '@/components/common/SearchField';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from '@/components/org/open-thread';
-import { threadRowsOf, threadStateWord, type ServerThreadRef } from './thread-search-hits';
+import { threadMetaLine, threadRowsOf, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
+import { useThreadAgentNames } from './ThreadSearchRows';
 import { plainSnippet } from '@/utils/plain-snippet';
 
 const DEBOUNCE_MS = 250;
@@ -42,8 +43,8 @@ export interface ServerHit {
 
 export interface SearchGroups {
   tasks: { taskId: string; title: string; snippet?: string }[];
-  /** One row per thread (its best request); `meta` says Closed or Done. */
-  threads: { node: string; threadId: string; title: string; meta?: string; snippet?: string }[];
+  /** One row per thread (its best request), drawn with the Home panel's second line (threadMetaLine). */
+  threads: ThreadHitRow[];
   sessions: { sessionId: string; taskId?: string; title: string; snippet?: string }[];
   /** `title` is the note's file name; `meta` its folder and, when it differs, its own title. */
   notes: { path: string; title: string; meta?: string; snippet?: string }[];
@@ -52,10 +53,7 @@ export interface SearchGroups {
 /** Server rows to the three groups: one row per task, one per session. */
 export function groupSearchHits(server: readonly ServerHit[], notes: readonly NoteHit[]): SearchGroups {
   const tasks: SearchGroups['tasks'] = [];
-  const threads: SearchGroups['threads'] = threadRowsOf(server).map((r) => {
-    const meta = threadStateWord(r);
-    return { node: r.node, threadId: r.threadId, title: r.title, ...(meta ? { meta } : {}), snippet: r.snippet };
-  });
+  const threads = threadRowsOf(server);
   const sessions: SearchGroups['sessions'] = [];
   const seenTasks = new Set<string>();
   const seenSessions = new Set<string>();
@@ -152,6 +150,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   const withThreads = useExperimental('threads_search');
   const { phase, groups } = useSearch(open ? query : '', withThreads);
   const openThread = useOpenThread();
+  const agentNames = useThreadAgentNames(groups.threads);
 
   useEffect(() => {
     if (!open) { setQuery(''); return; }
@@ -220,7 +219,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
         {phase === 'done' && groups.threads.length > 0 && (
           <SearchGroup label="Threads">
             {groups.threads.map((r) => (
-              <ResultRow key={`${r.node}/${r.threadId}`} title={r.title} meta={r.meta} snippet={r.snippet} onOpen={() => openThreadResult(r.node, r.threadId)} />
+              <ResultRow key={`${r.node}/${r.threadId}`} title={r.title} meta={threadMetaLine(r, agentNames.get(r.node))} snippet={r.snippet} onOpen={() => openThreadResult(r.node, r.threadId)} />
             ))}
           </SearchGroup>
         )}

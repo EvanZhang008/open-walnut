@@ -2,10 +2,11 @@
  * Thread hits of a search answer (web/src/components/tasks/thread-search-hits.ts), the one model the
  * phone search layer and the Home panel's Threads filter both draw: one row per thread, its best
  * ranked request, in the answer's order; rows of other types and rows with no thread are left out;
- * the state word is Closed, else Done, else none.
+ * the state word is Closed, else Done, else none; the second line is `#n · agent · Done`, the parts
+ * a row lacks left out.
  */
 import { describe, expect, it } from 'vitest';
-import { threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
+import { threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
 
 const hit = (threadId: string, req: number | undefined, over: Record<string, unknown> = {}) => ({
   type: 'thread', title: `Bed ${threadId}`, snippet: `about ${threadId}`,
@@ -42,5 +43,21 @@ describe('threadStateWord', () => {
     expect(threadStateWord({ closed: true, done: true })).toBe('Closed');
     expect(threadStateWord({ closed: false, done: true })).toBe('Done');
     expect(threadStateWord({ closed: false, done: false })).toBeUndefined();
+  });
+});
+
+describe('the second line of a thread row', () => {
+  it('reads #n, the agent and the state word, each set off by the same middle dot', () => {
+    const row = { req: 7, closed: false, done: true };
+    expect(threadMetaParts(row, 'Orchard notes')).toEqual({ where: '#7 \u00b7 Orchard notes', state: 'Done' });
+    expect(threadMetaLine(row, 'Orchard notes')).toBe('#7 \u00b7 Orchard notes \u00b7 Done');
+  });
+
+  it('leaves out what a row lacks: no number, no agent, an open thread', () => {
+    expect(threadMetaLine({ closed: true, done: true }, 'Orchard notes')).toBe('Orchard notes \u00b7 Closed');
+    expect(threadMetaLine({ req: 3, closed: false, done: true })).toBe('#3 \u00b7 Done');
+    expect(threadMetaLine({ req: 3, closed: false, done: false }, 'Orchard notes')).toBe('#3 \u00b7 Orchard notes');
+    expect(threadMetaParts({ closed: false, done: false })).toEqual({ where: '' });
+    expect(threadMetaLine({ closed: false, done: false })).toBe('');
   });
 });

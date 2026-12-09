@@ -70,7 +70,7 @@ describe('phone search groups', () => {
     expect(isEmptyGroups(groupSearchHits([], []))).toBe(true);
   });
 
-  it('groups thread rows one per thread (threads_search), marked Closed or Done', () => {
+  it('groups thread rows one per thread (threads_search), with their number and Closed or Done', () => {
     const g = groupSearchHits([
       { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 57, messageId: 'tm-1' } },
       { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 58, messageId: 'tm-3' } },
@@ -78,8 +78,8 @@ describe('phone search groups', () => {
       { type: 'thread', title: 'Fig pruning', taskId: 'lead2', thread: { node: 'lead2', threadId: 'th-3', done: true } },
       { type: 'thread', title: 'No hit fields' },
     ], []);
-    expect(g.threads.map((t) => [t.node, t.threadId, t.meta])).toEqual([
-      ['lead1', 'th-1', undefined], ['lead1', 'th-2', 'Closed'], ['lead2', 'th-3', 'Done'],
+    expect(g.threads.map((t) => [t.node, t.threadId, t.req, t.closed, t.done])).toEqual([
+      ['lead1', 'th-1', 57, false, false], ['lead1', 'th-2', undefined, true, true], ['lead2', 'th-3', undefined, false, true],
     ]);
     expect(g.tasks).toEqual([]);
     expect(isEmptyGroups(g)).toBe(false);

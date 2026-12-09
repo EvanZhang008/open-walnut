@@ -128,6 +128,8 @@ test('a word of a thread\'s reply finds it under the Threads filter, and a click
   await expect(row.locator('.todo-search-context-pill').first()).toContainText(`Orchard notes ${STAMP}`)
   await expect(row.locator('.todo-search-context-pill').first()).toHaveText(`#7 · Orchard notes ${STAMP}`)
   await expect(row.locator('.thread-search-state')).toHaveText('Done')
+  // Done is set off from the agent's name by the line's own middle dot, not by a bare space.
+  await expect(row.locator('.todo-search-meta-row')).toHaveText(`#7 \u00b7 Orchard notes ${STAMP} \u00b7 Done`)
   await expect(row.locator('.thread-search-snippet')).toContainText(WORD)
   await still(page, 'home-threads-light')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -143,17 +145,24 @@ test('a word of a thread\'s reply finds it under the Threads filter, and a click
   expect(errors).toEqual([])
 })
 
-test('at 390 wide the same search is the phone layer, its thread hit under Threads', async ({ page }) => {
+test('at 390 wide the same search is the phone layer, its thread hit under Threads', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await isolateUiPrefs(page)
-  // An invented thread: this walk looks at the row, it opens nothing.
-  await stubThreadLane(page, 'tk-invented-orchard', 'th-invented00001')
+  // A real task as the agent (its name is the row's second line) and an invented thread on it:
+  // this walk looks at the row, it opens nothing.
+  const title = `Orchard notes ${STAMP} phone`
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
+  made.push(task.id)
+  await stubThreadLane(page, task.id, 'th-invented00001')
   await page.goto('/')
   await page.locator('.todo-search-input').click({ timeout: 30_000 })
   const layer = page.getByTestId('phone-search-layer')
   await expect(layer).toBeVisible({ timeout: 10_000 })
   await page.locator('.phone-search-input').fill(WORD)
-  await expect(layer.getByRole('region', { name: 'Threads' }).locator('.phone-search-row')).toHaveCount(1, { timeout: 20_000 })
+  const row = layer.getByRole('region', { name: 'Threads' }).locator('.phone-search-row')
+  await expect(row).toHaveCount(1, { timeout: 20_000 })
+  // The same second line as the Home panel's row: #n, the agent, then the state word.
+  await expect(row.locator('.phone-search-row-meta')).toHaveText(`#7 \u00b7 ${title} \u00b7 Done`)
   await still(page, 'narrow-390-threads')
 })
 
