@@ -371,9 +371,9 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
  * group, reason and thread state from the source. In short, a result he read is Done only while
  * nobody else still has the thread:
  * - waits on someone else (`pending`: handed to a team or something outside, a quiet thread, or
- *   placed in Waiting or Working after his Acknowledge): In progress, never Done; an update or first
- *   post there is no news for him (the old list's rule), so only an unread result keeps it For your
- *   information. His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
+ *   placed in Waiting or Working after his Acknowledge): In progress, never Done; the node's first
+ *   post or a summary line there is no news for him (the old list's rule), so only unread words under
+ *   his own message (a result, or interim words with news) keep it For your information. His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
  * - the node says it works on it (`new`, `working`): In progress;
  * - the node says it waits on him (`needs` with no decision stored: a question in its words): Needs you,
  *   For your information while words there are unread; when an older request holds the decision, that
@@ -396,7 +396,10 @@ export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply
     const to = placedSinceAck(t)?.to;
     if (s === 'done' && to !== 'waiting' && to !== 'working') return s;
   }
-  return s === 'fyi' && replies.some((r) => !r.acted && r.kind === 'answer') ? s : 'working';
+  // Only words under his own message keep it For your information there (the old list's hasUnreadReply:
+  // each message of his shows its own reply, a result or interim words with news); the node's first
+  // post and a summary line are no news on a thread someone else has.
+  return s === 'fyi' && replies.some((r) => !r.acted && (r.kind === 'answer' || (r.kind === 'update' && r.from === 'answer'))) ? s : 'working';
 }
 
 /** The requests of a thread with no numbers yet, from its exchanges: each exchange one request, its answer its reply. */

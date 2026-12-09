@@ -433,10 +433,16 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
     unread; In progress when its only new words are holding words of up to 120 characters (no card
     by the new model) or a summary line the old list read as news; a thread of a task below or one
     an approval waits on: the old cards' section.
-  - Working (task working, node working, placed in Working, the node's word): In progress.
+  - Working (node working, placed in Working, the node's word): In progress.
+  - Working, one of its tasks working (threads_working_by_task): where the same thread goes with
+    nothing at work, since the new screen reads the stored thread, never the task list. A pending,
+    new or working one reads In progress anyway; a result he read, or one acknowledged and not
+    placed in Waiting or Working, reads Done (both folded, as Working was). A task below's: the old
+    cards' section.
   - Waiting, handed to a team or something outside (`pending`), placed in Waiting after his
-    Acknowledge, none of its tasks working: In progress, never Done; its update or first post is no
-    news there (as the old list read it), so only an unread result reads For your information.
+    Acknowledge, none of its tasks working: In progress, never Done; the node's first post or a
+    summary line is no news there (as the old list read it), so only unread words under his own
+    message (a result, or interim words over 120 characters) read For your information.
     Before this rule a result he read read Done there, and an unread update For your information.
   - Waiting, its decision asked in a task: In progress (the task has it), Needs you while the
     decision stands here.
