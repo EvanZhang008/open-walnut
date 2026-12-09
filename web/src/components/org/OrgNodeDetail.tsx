@@ -19,7 +19,7 @@
  *            team and never sees the Inbox's tasks), no Brief and no Threads. A VP gets none of it.
  */
 import { countRender } from '@/utils/render-count';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { minuteNow, useMinuteValue } from '@/utils/minute-clock';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePendingApprovals } from '@/components/approvals/ApprovalRow';
@@ -361,7 +361,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // The live list when it is read here, else the node's own status (the count every surface shows).
   // With the new Threads screen (threads_request_view) its figures are its requests' (request-view-model.ts requestHeadCounts): the one rule its groups and pages read.
   const requestView = useExperimental('threads_request_view');
-  const readHead = useCallback((now: number) => { if (!requestView || !threads.threads) return ''; const c = requestHeadCounts(threads.threads, now); return `${c.shown}|${c.needs}`; }, [requestView, threads.threads]);
+  const readHead = useLeanCallback((now: number) => { if (!requestView || !threads.threads) return ''; const c = requestHeadCounts(threads.threads, now); return `${c.shown}|${c.needs}`; }, [requestView, threads.threads]);
   const head = useMinuteValue(readHead);
   const threadsCounted = useMemo<ThreadCounts | undefined>(() => {
     if (!threads.threads) return row.threads;

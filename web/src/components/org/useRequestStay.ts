@@ -14,7 +14,8 @@
  * server's record of that Acknowledge, the page's own of one the server read nothing of, or his
  * Snooze. Never another press's record of the same boxes (main's 11502480fb, 57f0e56b20).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
@@ -70,7 +71,7 @@ export function useRequestStay(): RequestStay {
   const [s, setS] = useState<StayState | null>(null);
   // One timeout to the stay's end, read again when the page is shown again (stay-clock.ts).
   useEffect(() => (s ? armDeadline(s.deadline, () => setS(null)) : undefined), [s?.deadline]);
-  const press = useCallback((groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => {
+  const press = useLeanCallback((groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => {
     const now = Date.now();
     setS((cur) => {
       const placed = cur?.placed ?? new Map(REQUEST_GROUPS.flatMap((g) => groups[g].flatMap((row) => row.requests.map((e) => [e.key, g] as const))));
@@ -94,7 +95,7 @@ export function useRequestStay(): RequestStay {
       return { ...cur, kept, records };
     });
   }, []);
-  const release = useCallback((key: string, names: readonly string[]) => setS((cur) => {
+  const release = useLeanCallback((key: string, names: readonly string[]) => setS((cur) => {
     if (!cur) return cur;
     const kept = new Map(cur.kept);
     const mine = new Map(kept.get(key) ?? []);
@@ -104,14 +105,19 @@ export function useRequestStay(): RequestStay {
     records.delete(recordKey(key, names));
     return { ...cur, kept, records };
   }), []);
-  const file = useCallback((key: string, names: readonly string[], record: StayRecord | undefined) => setS((cur) => {
+  const file = useLeanCallback((key: string, names: readonly string[], record: StayRecord | undefined) => setS((cur) => {
     // Filed only while its card still stays greyed (an Undo or a refusal since takes it off).
     if (!cur || !record || !names.some((n) => cur.kept.get(key)?.has(n))) return cur;
     const records = new Map(cur.records);
     records.set(recordKey(key, names), record);
     return { ...cur, records };
   }), []);
-  return useMemo<RequestStay>(() => ({
+  return useMemo<RequestStay>(() => stayOf(s, press, release, file), [s, press, release, file]);
+}
+
+/** The stay as the page reads it: built here, at module level, so its readers keep no render alive (useLeanCallback.ts). */
+function stayOf(s: StayState | null, press: RequestStay['press'], release: RequestStay['release'], file: RequestStay['file']): RequestStay {
+  return {
     placed: s?.placed,
     order: s?.order,
     kept: (key) => { const m = s?.kept.get(key); return m ? new Set(m.keys()) : NONE; },
@@ -122,5 +128,5 @@ export function useRequestStay(): RequestStay {
     release,
     file,
     record: (key, names) => s?.records.get(recordKey(key, names)),
-  }), [s, press, release, file]);
+  };
 }

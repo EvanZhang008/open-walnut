@@ -12,7 +12,8 @@
  * Every press greys its card in place for the page's one stay (useRequestStay.ts); nothing animates
  * away. Room is left for what comes next (the sub-thread tree and the search box): neither is here.
  */
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
@@ -61,6 +62,37 @@ export interface OrgRequestViewProps {
   watching?: (onOpen: (id: string) => void) => ReactNode;
 }
 
+/** One card view per thread object, read once (built at module level: it keeps no render alive, useLeanCallback.ts). */
+function entriesMemo(shared: ReturnType<typeof sharedAnswers>, replyCard: boolean): (t: OrgThread) => readonly LegacyEntry[] | undefined {
+  const memo = new WeakMap<OrgThread, readonly LegacyEntry[] | undefined>();
+  return (t: OrgThread) => {
+    if (!memo.has(t)) memo.set(t, replyCard ? cardView(t, shared, { reply: true }).entries ?? [] : undefined);
+    return memo.get(t);
+  };
+}
+
+interface ActsInput {
+  state: OrgThreadsState; onFollowUp: OnFollowUp; entriesFor: RequestActs['entries']; node: string; owner: Task | undefined;
+  stay: RequestStay; groups: RequestGroups; now: number; go: (id: string, no?: number) => void; rootRef: RefObject<HTMLDivElement | null>;
+}
+
+/** The page's controls (built at module level, so they keep no render alive: useLeanCallback.ts). */
+function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef }: ActsInput): RequestActs {
+  return {
+    state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
+    press: (e, names, word) => stay.press(groups, e.key, names, word, now),
+    undoOf: (e, names) => undoOfPress(state, e, names, stay),
+    filed: (e, names, record) => stay.file(e.key, names, record),
+    open: (id, no) => go(id, no),
+    focusOn: (key, cardName) => {
+      const root = rootRef.current;
+      const request = root?.querySelector<HTMLElement>(`[data-testid=org-request][data-key="${CSS.escape(key)}"]`);
+      const card = cardName ? request?.querySelector<HTMLElement>(`[data-name="${CSS.escape(cardName)}"]`) : request;
+      if (card) focusOnwardFrom(card, card, ONWARD);
+    },
+  };
+}
+
 export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending, watching }: OrgRequestViewProps) {
   const all = state.threads;
   const ownNow = useMinuteNow(nowGiven === undefined && !!all?.length);
@@ -79,30 +111,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // What the server's card holds now (thread-view.ts cardView): an Acknowledge names only those entries.
   const replyCard = replyIsCardIn(useExperimentalFlags());
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
-  const entriesFor = useMemo(() => {
-    const memo = new WeakMap<OrgThread, readonly LegacyEntry[] | undefined>();
-    return (t: OrgThread) => {
-      if (!memo.has(t)) memo.set(t, replyCard ? cardView(t, shared, { reply: true }).entries ?? [] : undefined);
-      return memo.get(t);
-    };
-  }, [shared, replyCard]);
+  const entriesFor = useMemo(() => entriesMemo(shared, replyCard), [shared, replyCard]);
   const rootRef = useRef<HTMLDivElement>(null);
-  // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
-  const acts = useMemo<RequestActs>(() => ({
-    state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
-    press: (e, names, word) => stay.press(groups, e.key, names, word, now),
-    undoOf: (e, names) => undoOfPress(state, e, names, stay),
-    filed: (e, names, record) => stay.file(e.key, names, record),
-    open: (id, no) => go(id, no),
-    focusOn: (key, cardName) => {
-      const root = rootRef.current;
-      const request = root?.querySelector<HTMLElement>(`[data-testid=org-request][data-key="${CSS.escape(key)}"]`);
-      const card = cardName ? request?.querySelector<HTMLElement>(`[data-name="${CSS.escape(cardName)}"]`) : request;
-      if (card) focusOnwardFrom(card, card, ONWARD);
-    },
-  }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now]);
-
-  const open = threadId && all ? pageThread(all, threadId) : undefined;
   // The page's title takes the focus when he opens it, and Back gives it to that thread's title in the list
   // (never on a load that only restores the page he had open).
   const back = useRef<string | null>(null);
@@ -110,13 +120,17 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // The request he named by its number (a "#57" link): the page opens at it instead of at its title.
   const aim = useRef<number | null>(null);
   const openRef = useRef<string | undefined>(undefined);
-  const go = (id: string, no?: number) => {
+  const go = useLeanCallback((id: string, no?: number) => {
     aim.current = no ?? null;
     // A link to a request of the page he is on: brought into view there, nothing else changes.
     if (id && id === openRef.current) { showOnPage(rootRef.current, aim.current); aim.current = null; return; }
     moved.current = true;
     setThreadId(id);
-  };
+  }, [setThreadId]);
+  // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
+  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go]);
+
+  const open = threadId && all ? pageThread(all, threadId) : undefined;
   useEffect(() => {
     const root = rootRef.current;
     const his = moved.current;
