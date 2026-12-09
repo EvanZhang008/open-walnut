@@ -34,7 +34,7 @@ import { ASK_LINKS_HOOK_COMMAND } from '../../src/providers/ask-links-hook.js'
 import { REPLY_LANGUAGE_HOOK_COMMAND } from '../../src/providers/reply-language-hook.js'
 import { APPROVALS_GUARD_COMMAND } from '../../src/providers/approvals-guard-hook.js'
 import { TMP_WRITE_NOTE_COMMAND } from '../../src/providers/tmp-write-note-hook.js'
-import { CLONE_IDENTITY_COMMAND } from '../../src/providers/clone-identity-hook.js'
+import { CLONE_IDENTITY_COMMAND, CLONE_IDENTITY_SETTLE_COMMAND } from '../../src/providers/clone-identity-hook.js'
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../src/providers/stop-unanswered-hook.js'
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../src/providers/shell-dollar-guard-hook.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
@@ -92,6 +92,7 @@ const GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: GIT_TMP_GUA
 const APPROVALS_GUARD = { matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: APPROVALS_GUARD_COMMAND, timeout: 10 }] }
 const WRITE_NOTE = { matcher: 'Write|Bash', hooks: [{ type: 'command', command: TMP_WRITE_NOTE_COMMAND, timeout: 10 }] }
 const CLONE_IDENTITY = { matcher: 'Bash', hooks: [{ type: 'command', command: CLONE_IDENTITY_COMMAND, timeout: 10 }] }
+const CLONE_SETTLE = { matcher: 'Bash', hooks: [{ type: 'command', command: CLONE_IDENTITY_SETTLE_COMMAND, timeout: 10 }] }
 // Then the guard refusing a walnut call the shell would cut a "$14.99" from (shell-dollar-guard-hook.ts).
 const DOLLAR_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: SHELL_DOLLAR_GUARD_COMMAND, timeout: 10 }] }
 // Then the guard refusing a kill by a name pattern (pattern-kill-guard-hook.ts).
@@ -113,7 +114,7 @@ const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', comma
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
 // And the readback check: before a report op, after every tool, and at the turn's end (readback-guard-hook.ts).
 const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; Stop: unknown[]; UserPromptSubmit: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse], PostToolUse: [WRITE_NOTE, CLONE_IDENTITY, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

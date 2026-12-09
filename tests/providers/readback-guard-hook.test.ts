@@ -561,6 +561,60 @@ describe('readback check: a thing one read checks, passed on or told as done (20
   })
 })
 
+// "The CEO said [1d5de8164e is live]" in CJK corner quotes (CEO shuo), as \u escapes.
+const ZH_QUOTED = 'CEO \u8bf4\u300c1d5de8164e is live\u300d\u3002'
+
+describe('readback check: what this session read or quotes is no unread claim (2026-12-08)', () => {
+  it("a value a Walnut op returned for the session's own call is read; another task's words are not", () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    s.post('mcp__walnut__memory_write', { file: 'USER.md', content: 'x' }, { contentHash: '9f3c2a7b51d04e6a' })
+    expect(s.pre('mcp__walnut__task_send', { to: 'Main', text: 'USER.md is updated, contentHash 9f3c2a7b51d04e6a.' })).toBeUndefined()
+    const t = session()
+    t.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    t.post('mcp__walnut__task_get', { id: 'b' }, { task: { result: 'live at 1d5de8164e' } })
+    t.post('mcp__walnut__task_watch', { id: 'b' }, { watching: { title: 'Ship 1d5de8164e' } })
+    expect(t.pre('mcp__walnut__task_send', { to: 'Main', text: 'The task says 1d5de8164e is live.' })?.permissionDecision).toBe('deny')
+  })
+
+  it('a builds read of the store counts for its build numbers, though it never says TestFlight', () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    s.post('Bash', { command: "python3 -c 'import asc_api; print(asc_api.api(\"builds?sort=-version\"))'" }, { stdout: '267 VALID' })
+    expect(s.stop('TestFlight 267 is live, the phone task says.')).toBeNull()
+    // A query that names the build, answered with nothing, read nothing.
+    const t = session()
+    t.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    t.post('Bash', { command: "python3 -c 'import asc_api; print(asc_api.api(\"builds?filter[version]=267\"))'" }, { stdout: '{"data":[]}' })
+    expect(t.stop('TestFlight 267 is live, the phone task says.')?.reason).toContain('testflight-267')
+  })
+
+  it('words in quotes are quoted or an example, not the claim; the same words unquoted are', () => {
+    for (const text of [ZH_QUOTED, 'The CEO wrote "1d5de8164e is live" yesterday.']) {
+      const s = session()
+      s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      expect(s.stop(text), text).toBeNull()
+      const t = session()
+      t.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      expect(t.pre('mcp__walnut__task_send', { to: 'Main', text }), text).toBeUndefined()
+    }
+    // Quotes around an id, a quote left open in another field: still this session's claim.
+    for (const [text, input] of [
+      ['Commit "1d5de8164e" is live, the task says.', null],
+      ['<walnut-card thread="th-1" state="answered" latest="1d5de8164e is live, the task says"/>', null],
+      [null, { to: 'Main', title: 'The 5" screen', text: 'The task says 1d5de8164e is live.' }],
+    ] as const) {
+      const u = session()
+      u.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      if (text) expect(u.stop(text)?.decision, text).toBe('block')
+      else expect(u.pre('mcp__walnut__task_send', input!)?.permissionDecision).toBe('deny')
+    }
+    const u = session()
+    u.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    expect(u.stop('The CEO says 1d5de8164e is live.')?.decision).toBe('block')
+  })
+})
+
 describe('readback check: tools and Walnut ops', () => {
   it('an MCP tool whose name writes is read back by the same server naming the same thing', () => {
     const s = session()

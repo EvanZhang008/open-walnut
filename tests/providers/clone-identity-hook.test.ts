@@ -16,7 +16,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
-import { CLONE_IDENTITY_COMMAND, cloneIdentityHooks } from '../../src/providers/clone-identity-hook.js'
+import { CLONE_IDENTITY_COMMAND, CLONE_IDENTITY_SETTLE_COMMAND, cloneIdentityHooks } from '../../src/providers/clone-identity-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 
@@ -66,7 +66,8 @@ function hook(shell: string, event: Event, command: string, cwd: string, opts: {
     ...(event === 'PostToolUse' ? { tool_response: { stdout: opts.stdout ?? 'ok', stderr: '', interrupted: false, isImage: false } } : {}),
     tool_use_id: opts.id ?? 'toolu_x',
   })
-  const r = spawnSync(shell, ['-c', CLONE_IDENTITY_COMMAND], { input, encoding: 'utf8', env: { ...env, ...opts.extraEnv } })
+  // Each event runs the command it is registered with: PostToolUse's only settles.
+  const r = spawnSync(shell, ['-c', event === 'PreToolUse' ? CLONE_IDENTITY_COMMAND : CLONE_IDENTITY_SETTLE_COMMAND], { input, encoding: 'utf8', env: { ...env, ...opts.extraEnv } })
   let note = ''
   if (r.stdout) {
     const out = JSON.parse(r.stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }
@@ -298,10 +299,12 @@ describe('cloneIdentityHooks', () => {
   it('rides every session on Bash before and after each command, beside the temp-dir guard and the /tmp write note; WALNUT_CLONE_IDENTITY=0 turns it off', () => {
     type Groups = Array<{ matcher: string; hooks: Array<{ command: string; timeout: number }> }>
     const hooks = cloneIdentityHooks({}) as { PreToolUse: Groups; PostToolUse: Groups }
-    for (const g of [hooks.PreToolUse[0], hooks.PostToolUse[0]]) {
+    for (const [g, command] of [[hooks.PreToolUse[0], CLONE_IDENTITY_COMMAND], [hooks.PostToolUse[0], CLONE_IDENTITY_SETTLE_COMMAND]] as const) {
       expect(g.matcher).toBe('Bash')
-      expect(g.hooks[0]).toMatchObject({ command: CLONE_IDENTITY_COMMAND, timeout: 10 })
+      expect(g.hooks[0]).toMatchObject({ command, timeout: 10 })
     }
+    // PostToolUse's carries no git command parser: it never records a clone.
+    expect(CLONE_IDENTITY_SETTLE_COMMAND.length).toBeLessThan(CLONE_IDENTITY_COMMAND.length / 2)
     expect(cloneIdentityHooks({ WALNUT_CLONE_IDENTITY: '0' })).toBeNull()
     const all = sessionSettingsHooks({}) as Record<string, Groups>
     // Beside it on PreToolUse: the temp-dir git guard, the approval-records guard, the shell-dollar
@@ -311,7 +314,7 @@ describe('cloneIdentityHooks', () => {
     // After each Bash command, beside it: the /tmp write note and the screen gate's end stamp (sound-guard-hook.ts);
     // after every tool, the readback check.
     expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', 'Bash', '*'])
-    expect(all.PostToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toHaveLength(1)
+    expect(all.PostToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_SETTLE_COMMAND)).toHaveLength(1)
     const off = sessionSettingsHooks({ WALNUT_CLONE_IDENTITY: '0' }) as Record<string, Groups>
     expect(off.PreToolUse).toHaveLength(10)
     expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', '*'])

@@ -225,14 +225,21 @@ function known(t,   ws, nw, i) {
   for (i = 1; i <= nw; i++) if (length(ws[i]) >= 7 && ws[i] ~ /^[0-9a-f]+$/ && (index(ws[i], t) == 1 || index(t, ws[i]) == 1)) return 1
   return 0
 }
-# A read: it counts for this turn, with the checkable things it named, asked or answered.
-# A read that speaks of TestFlight read each build number in it (testflight-236).
-function readt(s, ti,   p, r, x, t) {
-  print "t\t" NOW >> F
-  p = index(s, "\"tool_response\":"); r = dec(ti) " " (p ? dec(substr(s, p, LIM)) : "")
-  x = ""; if (tolower(r) ~ /testflight/) { t = r; while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
+# A read: it counts for this turn, with the checkable things it named, asked or answered. With o, no
+# source read: only what a Walnut op returned for the session's own call (2026-12-08: the content hash
+# memory_write returned, passed on, was held as unread).
+# A read of TestFlight or its builds read each build number in it (testflight-236; 12-08: an App Store
+# Connect builds read that never said "TestFlight").
+function readt(s, ti, o,   p, r, x, t) {
+  if (!o) print "t\t" NOW >> F
+  p = index(s, "\"tool_response\":"); t = p ? dec(substr(s, p, LIM)) : ""; r = (o ? "" : dec(ti)) " " t
+  # (The build numbers of what it returned: a query that names a build reads nothing by itself.)
+  x = ""; if (tolower(r) ~ /testflight|appstoreconnect|asc_api|builds/) { while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
   r = substr(rtoks(r, r ~ /experiment|flag/, 100) x, 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
 }
+# A Walnut op: a source read, or the receipt of the session's own write. Any other op (a task, a thread,
+# a list, a watch) hands on another's words: a relay, never a read of what it names.
+function wop(s, ti, op) { if (op ~ WSRC) readt(s, ti); else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -244,13 +251,13 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     op = substr(tn, 14)
     if (op ~ PASSCMD) cmd = dec(rawval(ti, "command"))
     else if (op == PASSMCP) { srv = "host " dec(rawval(ti, "server")); name = dec(rawval(ti, "tool")) }
-    else if (op !~ SRCREAD) { if (op ~ WSRC) readt(s, ti); return }
+    else if (op !~ SRCREAD) { wop(s, ti, op); return }
   }
   else if (tn ~ /^mcp__/) { srv = tn; sub(/__[^_]+(_[^_]+)*$/, "", srv); name = substr(tn, length(srv) + 3) }
   else if (tn == "Bash") {
     cmd = dec(rawval(ti, "command"))
     # A Walnut op run through the CLI is that op: one that coordinates reads no source.
-    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); if (op ~ WSRC) readt(s, ti); return }
+    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); wop(s, ti, op); return }
   }
   else if (tn ~ NOSRCTOOL) return
   low = tolower(cmd != "" ? cmd : dec(ti))
@@ -284,9 +291,19 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
 
 # The words of text claim what this session has not checked: the reason, or "".
 # Text with each span from a to b taken out (an unclosed one to the end).
-function cut(t, a, b,   i, j, out) {
+# With k, quotes: an id in quotes ("1d5de81") and an attribute's value (latest="...", the session's own
+# card line) stay, and a quote left open or one that runs past a JSON field's end keeps the rest (a
+# title's 5" is no quote of the text after it).
+function cut(t, a, b, k,   i, j, out, g, v) {
   out = ""
-  while ((i = index(t, a)) > 0) { out = out substr(t, 1, i - 1) " "; t = substr(t, i + length(a)); j = index(t, b); if (!j) { t = ""; break }; t = substr(t, j + length(b)) }
+  while ((i = index(t, a)) > 0) {
+    v = substr(t, i - 1, 1) == "="
+    out = out substr(t, 1, i - 1) " "; t = substr(t, i + length(a)); j = index(t, b); g = substr(t, 1, j - 1)
+    if (k && (!j || g ~ /[^\\]"/)) break
+    if (!j) { t = ""; break }
+    if (k && (v || g ~ /^[0-9A-Za-z_.:#-]*$/)) out = out g " "
+    t = substr(t, j + length(b))
+  }
   return out t
 }
 # The number at s (l long) in t, read whole: the digits before and after the match too ("40%", not "0%").
@@ -321,7 +338,8 @@ function nums(t,   out, n, r, k, a, b) {
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x) {
-  low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
+  # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
+  low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
@@ -350,7 +368,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     h = ""; for (i = 1; i <= n; i++) if (!known(kl[i]) && !index(", " h ", ", ", " kl[i] ", ")) h = h (h == "" ? "" : ", ") kl[i]
     if (h != "") {
       print "c\tk" site >> F; CT["k" site] = 1
-      return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git or the service's build, the approval's status, the config, TestFlight) and " again ", or say why you cannot. Asked once."
+      return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git, the build, the approval, the config, TestFlight) and " again ", or say why you cannot. Asked once."
     }
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
@@ -363,7 +381,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
-      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the log, code, note or official page now and " again ", or say you could not and whose word it is. Asked once."
+      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the source now (log, code, note, official page) and " again ", or say whose word it is. Asked once."
     }
   }
   # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
@@ -374,7 +392,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
       if (!carried(k)) {
         print "c\t" site >> F; CT[site] = 1
-        return "Walnut readback: " who " gives a number (\"" w "\") the message it answers did not carry, and nothing was read at the source since that message. Read where it comes from now and " again ", or say whose word it is. Asked once."
+        return "Walnut readback: " who " gives a number (\"" w "\") the message it answers did not carry, and nothing was read since. Read its source now and " again ", or say whose word it is. Asked once."
       }
       r = substr(r, a + b)
     }
@@ -428,7 +446,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
     if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) goon()
-    r = claim("s", dec(rawval(s, "last_assistant_message")), "Your reply", "answer from what you read")
+    r = claim("s", dec(cut(rawval(s, "last_assistant_message"), Q, Q, 1)), "Your reply", "answer from what you read")
     if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(r); exit 0 }
     compact(); exit 0
   }
@@ -437,7 +455,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
     if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); gsub(HISWORDS, " ", ti) }
-    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; gsub(HISWORDS, " ", ti); ti = dec(ti) }
+    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; gsub(HISWORDS, " ", ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
     if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
@@ -461,6 +479,8 @@ ${PATTERNS}
   FLAGRE = ${str(FLAG_CONTEXT)}
   DONEXRE = ${str(DONE_ANY_EXTRA)}
   KNOWNSECS = ${KNOWN_READ_HOURS * 3600}
+  # A quote inside a JSON string (\"): what is between two is quoted words, cut before a claim is read.
+  Q = "\\\""
   CURRE = ${str(CURRENCY_WORD)}
   WW = ${str(MCP_WRITE_WORDS.filter((w) => !MCP_NOUN_WORDS.includes(w)).join('|'))}
   MCPW = "(^|_)(" WW "|" ${str(MCP_NOUN_WORDS.join('|'))} ")(_|$)"

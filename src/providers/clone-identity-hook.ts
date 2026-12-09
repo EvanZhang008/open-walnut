@@ -8,7 +8,7 @@
  * identity on many commits. 2026-10-28: agents' landing clones of a checkout
  * with its own identity had done exactly that, and their pushes carried it.
  *
- * One command, registered on PreToolUse and PostToolUse:
+ * Registered on PreToolUse and PostToolUse (PostToolUse's without the recording part):
  * - PreToolUse, before a command runs: every `git clone <local source> [<dest>]`
  *   in it (read with the same parser as the temp-dir guard, git-command-awk.ts,
  *   from the directory the command starts in) is written down as pending, one
@@ -51,8 +51,13 @@ BEGIN { RS = "\001" }
 { s = jstr($0, "session_id"); t = jstr($0, "tool_use_id"); gsub(/[^A-Za-z0-9_-]/, "", s); gsub(/[^A-Za-z0-9_-]/, "", t); print s " " t }
 `
 
-/** The hook command: record (PreToolUse), then settle what is pending (both events). */
-export const CLONE_IDENTITY_COMMAND = [
+/**
+ * The hook command: record (PreToolUse), then settle what is pending (both events). With record
+ * false, PostToolUse's: the settling alone, without the git command parser it never runs there
+ * (2026-12-09: the same 14 KB twice took 6 KB of an older daemon's packed settings for nothing).
+ */
+function cloneIdentityCommand(record: boolean): string {
+  return [
   'in=$(cat 2>/dev/null)',
   // A PostToolUse payload carries the command's output; past this it is not read
   // (what it left pending is settled at the next command).
@@ -137,22 +142,30 @@ export const CLONE_IDENTITY_COMMAND = [
   // A clone that never appeared (a refused or failed command) is forgotten after a day.
   '  find "$dir" -type f -mmin +1440 -exec rm -f {} \\; 2>/dev/null',
   'fi',
-  'if [ -n "$rec" ]; then',
-  `  pairs=$(printf '%s' "$in" | awk ${shQuoteAwk(PAIRS_AWK)} 2>/dev/null)`,
-  '  if [ -n "$pairs" ] && (umask 077; mkdir -p "$dir") 2>/dev/null; then',
-  '    printf \'%s\\n\' "$pairs" > "$dir/.new.$$" && mv -f "$dir/.new.$$" "$dir/$sid.${tid:-$$}"',
-  '  fi',
-  'fi',
+  ...(record ? [
+    'if [ -n "$rec" ]; then',
+    `  pairs=$(printf '%s' "$in" | awk ${shQuoteAwk(PAIRS_AWK)} 2>/dev/null)`,
+    '  if [ -n "$pairs" ] && (umask 077; mkdir -p "$dir") 2>/dev/null; then',
+    '    printf \'%s\\n\' "$pairs" > "$dir/.new.$$" && mv -f "$dir/.new.$$" "$dir/$sid.${tid:-$$}"',
+    '  fi',
+    'fi',
+  ] : []),
   '[ -n "$note" ] || exit 0',
   'ev=PostToolUse; [ -z "$pre" ] || ev=PreToolUse',
   'printf \'{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\\n\' "$ev" "$(esc "${note# }")"',
   'exit 0',
-].join('\n')
+  ].join('\n')
+}
+
+/** PreToolUse's command: it records the clones a command makes, then settles. */
+export const CLONE_IDENTITY_COMMAND = cloneIdentityCommand(true)
+/** PostToolUse's command: it settles what is pending. */
+export const CLONE_IDENTITY_SETTLE_COMMAND = cloneIdentityCommand(false)
 
 const HOOK_TIMEOUT_SECS = 10
 
 export function cloneIdentityHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
   if (env.WALNUT_CLONE_IDENTITY === '0') return null
-  const group = { matcher: 'Bash', hooks: [{ type: 'command', command: CLONE_IDENTITY_COMMAND, timeout: HOOK_TIMEOUT_SECS }] }
-  return { PreToolUse: [group], PostToolUse: [group] }
+  const group = (command: string) => ({ matcher: 'Bash', hooks: [{ type: 'command', command, timeout: HOOK_TIMEOUT_SECS }] })
+  return { PreToolUse: [group(CLONE_IDENTITY_COMMAND)], PostToolUse: [group(CLONE_IDENTITY_SETTLE_COMMAND)] }
 }
