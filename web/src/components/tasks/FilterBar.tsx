@@ -45,6 +45,11 @@ export function countLines(box: HTMLElement): number {
   return lines;
 }
 
+/** Two children of the flex-wrap box sit on one wrapped line (their centers within 10 px, as countLines). */
+function sameLine(a: HTMLElement, b: HTMLElement): boolean {
+  return Math.abs(a.offsetTop + a.offsetHeight / 2 - (b.offsetTop + b.offsetHeight / 2)) <= 10;
+}
+
 /** Where focus goes after a removal (6.4): next chip's x, previous chip's x, the Display button. */
 function focusAfterRemoval(c: FilterBarController, order: (FilterDim | undefined)[]): void {
   for (const dim of order) {
@@ -158,6 +163,36 @@ export function FilterBar({ controller: c }: FilterBarProps) {
     if (overflowOpen && chips.length === 0) setOverflowOpen(false);
   }, [overflowOpen, chips.length]);
 
+  // The search's lead sentence gives way to the keys (Include completed, Threads): drawn only when
+  // it shares their one line, else dropped whole and left to a screen reader (`is-dropped`), so the
+  // keys never wrap under a lead alone on its row. Measured like the fit above: each new width or
+  // set of words draws the lead once, then drops it before paint when it would not share the line.
+  const threads = c.search.active ? c.search.threads ?? null : null;
+  // Threads on: the list holds threads, so Include completed (a task filter) is not offered.
+  const inc = c.search.active && !threads?.on ? c.search.includeComplete : null;
+  // Where the search looks (every task, whatever the view), said the same while it runs and
+  // after it ends: completed tasks join only through Include completed.
+  const searchLead = threads?.on ? 'In all threads'
+    : chips.length > 0 ? 'Search uses these filters'
+    : c.search.lead ?? (inc?.on ? 'In all tasks' : 'In all open tasks');
+  // "20+" when the search found more threads than the list shows (the toggle and the tail say it alike).
+  const threadsCount = threads && threads.count !== null ? foundThreadsLabel(threads.count, !!threads.more) : null;
+  const leadRef = useRef<HTMLSpanElement>(null);
+  const [leadDropped, setLeadDropped] = useState(false);
+  const leadSig = `${width}#${searchLead}#${inc ? inc.count : '-'}#${threads ? threadsCount ?? '' : '-'}`;
+  const lastLeadSig = useRef('');
+  useLayoutEffect(() => {
+    if (!routeShown) return;
+    if (lastLeadSig.current !== leadSig) {
+      lastLeadSig.current = leadSig;
+      if (leadDropped) { setLeadDropped(false); return; }
+    }
+    const lead = leadRef.current;
+    if (!lead || leadDropped) return;
+    const keys = Array.from(chipsRef.current?.querySelectorAll<HTMLElement>(':scope > [data-row-key]') ?? []);
+    if (keys.some((k) => !sameLine(k, lead))) setLeadDropped(true);
+  });
+
   const inFlowHeight = useRef(0);
 
   // C41: the list's first visible row keeps its screen place whenever the row's
@@ -258,16 +293,6 @@ export function FilterBar({ controller: c }: FilterBarProps) {
 
   if (!visible) return null;
   const countText = c.archiveLoading ? 'Loading completed tasks' : c.count === null ? '' : filterCountText(c.count); // empty-state-ok: the row tail's count word
-  const threads = c.search.active ? c.search.threads ?? null : null;
-  // Threads on: the list holds threads, so Include completed (a task filter) is not offered.
-  const inc = c.search.active && !threads?.on ? c.search.includeComplete : null;
-  // Where the search looks (every task, whatever the view), said the same while it runs and
-  // after it ends: completed tasks join only through Include completed.
-  const searchLead = threads?.on ? 'In all threads'
-    : chips.length > 0 ? 'Search uses these filters'
-    : c.search.lead ?? (inc?.on ? 'In all tasks' : 'In all open tasks');
-  // "20+" when the search found more threads than the list shows (the toggle and the tail say it alike).
-  const threadsCount = threads && threads.count !== null ? foundThreadsLabel(threads.count, !!threads.more) : null;
   const threadsCountText = threads?.on && threadsCount !== null ? `${threadsCount} ${threads.count === 1 && !threads.more ? 'thread' : 'threads'}` : '';
   const rowStyle = holdHeight !== null ? { minHeight: holdHeight } : undefined;
   return (
@@ -281,16 +306,16 @@ export function FilterBar({ controller: c }: FilterBarProps) {
     >
       <div ref={chipsRef} className="fb-row-chips">
         {c.search.active && (
-          <span className="fb-row-lead">{searchLead}</span>
+          <span ref={leadRef} className={`fb-row-lead${leadDropped ? ' is-dropped' : ''}`}>{searchLead}</span>
         )}
         {inc && (
           // Include completed and Threads are one kind of key, the family's small on/off key.
-          <button type="button" className="btn btn-round" tabIndex={0} aria-pressed={inc.on} data-testid="fb-include-completed" onClick={inc.toggle}>
+          <button type="button" className="btn btn-round" data-row-key="" tabIndex={0} aria-pressed={inc.on} data-testid="fb-include-completed" onClick={inc.toggle}>
             <span>{`Include completed (${inc.count})`}</span>
           </button>
         )}
         {threads && (
-          <button type="button" className="btn btn-round" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
+          <button type="button" className="btn btn-round" data-row-key="" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
             <span>{threadsCount === null ? 'Threads' : `Threads (${threadsCount})`}</span>
           </button>
         )}

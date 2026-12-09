@@ -16,7 +16,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import { loadHome } from './draft-helpers'
-import { isolateUiPrefs } from './todo-panel-helpers'
+import { isolateUiPrefs, pinTaskPanelWidth } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 
@@ -245,6 +245,9 @@ for (const width of [1440, 800]) {
     made.push(done.id)
     await call(request, 'patch', `/api/tasks/${done.id}`, { phase: 'COMPLETE' })
     await isolateUiPrefs(page)
+    // The left column at its default share (25%) as a fresh browser draws it beside a session:
+    // 345 px at 1440, its row leaving 275 px for the lead and the keys.
+    await pinTaskPanelWidth(page, 25)
     await stubThreadLane(page, task.id, 'th-invented00003')
     await loadHome(page)
     await searchHome(page, WORD)
@@ -260,17 +263,35 @@ for (const width of [1440, 800]) {
     const a = await look(inc)
     const b = await look(threads)
     const row = await page.locator('.fb-row-chips').evaluate((el) => Math.round(el.getBoundingClientRect().width))
-    const lead = await page.locator('.fb-row-lead').evaluate((el) => Math.round(el.getBoundingClientRect().width))
-    console.log(`[keys-${width}] row=${row} lead=${lead} include=${JSON.stringify(a)} threads=${JSON.stringify(b)}`)
+    const column = await page.locator('.todo-panel').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+    const leadEl = page.locator('.fb-row-lead')
+    const lead = await leadEl.evaluate((el) => ({ dropped: el.classList.contains('is-dropped'), top: Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2), text: el.textContent }))
+    console.log(`[keys-${width}] column=${column} row=${row} lead=${JSON.stringify(lead)} include=${JSON.stringify(a)} threads=${JSON.stringify(b)}`)
     expect(b.cls).toBe(a.cls)
     expect({ bg: b.bg, border: b.border, weight: b.weight, size: b.size, pad: b.pad, h: b.h }).toEqual({ bg: a.bg, border: a.border, weight: a.weight, size: a.size, pad: a.pad, h: a.h })
-    // Side by side on the row's one line where the row has the room: at 800 the left column's
-    // default chip box is narrower than the lead and both keys at the family's size, so there
-    // the second key still wraps (an open question of size, not of look).
-    if (row >= lead + a.w + b.w + 8) expect(b.top).toBe(a.top)
+    // The two keys share one line whenever the row holds the two of them (at 1440 the default
+    // left column leaves the row about 275 px: the keys fit, the lead beside them does not).
+    if (width === 1440) expect(row).toBeGreaterThanOrEqual(a.w + b.w + 4)
+    if (row >= a.w + b.w + 4) expect(b.top).toBe(a.top)
+    // The lead is drawn only beside the keys, on their line; else it is dropped whole, its words
+    // still there for a screen reader, and never left alone on a row above them.
+    expect(lead.text).toBe('In all open tasks')
+    if (lead.dropped) await expect(leadEl).toHaveCSS('position', 'absolute')
+    else expect(Math.abs(lead.top - (a.top + a.h / 2))).toBeLessThanOrEqual(2)
+    if (width === 1440) expect(lead.dropped).toBe(true)
     await still(page, `keys-${width}-light`, '.todo-panel')
     await page.emulateMedia({ colorScheme: 'dark' })
     await still(page, `keys-${width}-dark`, '.todo-panel')
+    await page.emulateMedia({ colorScheme: 'light' })
+    // Threads on: the one key stays, and the lead says the list is threads, on its line or dropped.
+    await threads.click()
+    await expect(threads).toHaveAttribute('aria-pressed', 'true')
+    await expect(leadEl).toHaveText('In all threads')
+    const on = await leadEl.evaluate((el) => el.classList.contains('is-dropped'))
+    if (!on) expect(Math.abs(await leadEl.evaluate((el) => Math.round(el.getBoundingClientRect().top)) - (await threads.evaluate((el) => Math.round(el.getBoundingClientRect().top))))).toBeLessThanOrEqual(2)
+    await still(page, `keys-${width}-threads-light`, '.todo-panel')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await still(page, `keys-${width}-threads-dark`, '.todo-panel')
     await page.emulateMedia({ colorScheme: 'light' })
   })
 }

@@ -30,6 +30,16 @@
   gap: 4px;
 }
 .fb-row-lead { display: inline-flex; align-items: center; height: 24px; color: var(--tp-muted); font-size: var(--font-size-sm); }
+/* The row too narrow for the lead and the keys on one line: the lead goes whole (FilterBar's
+   leadDropped), still read by a screen reader before the keys, and takes no room. */
+.fb-row-lead.is-dropped {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* A chip: `Status: To Do` in a hairline box, the name muted, the value in --fg,
    a divider before its x. 24px tall, 6px corners, no fill, so a row of chips
    reads as quiet labels and never as a second row of buttons. */

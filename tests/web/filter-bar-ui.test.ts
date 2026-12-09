@@ -472,6 +472,10 @@ describe('FilterBar: the filter row', () => {
     expect(threads.getAttribute('aria-pressed')).toBe('false')
     expect(threads.textContent).toBe('Threads (4)')
     expect(both.querySelector('.fb-toggle')).toBeNull()
+    // The row measures the two keys against its lead (FilterBar leadDropped): the first draw holds
+    // the lead whole, the keys marked as the ones it must share a line with.
+    expect(Array.from(both.querySelectorAll('.fb-row-chips > [data-row-key]')).map((el) => el.getAttribute('data-testid'))).toEqual(['fb-include-completed', 'fb-threads-toggle'])
+    expect(both.querySelector('.fb-row-lead')?.className).toBe('fb-row-lead')
   })
 })
 
