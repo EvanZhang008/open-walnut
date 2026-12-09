@@ -250,6 +250,43 @@ test('every route line on the list reads 4.5:1 in the dark theme too', async ({ 
   for (const status of ['failed', 'unknown', 'routing', 'routed']) expect([...seen]).toContain(status);
 });
 
+// 2026-12-09, a list 1100 wide: the reason dropped under a long task name and its line opened with
+// the dot that separates the two ("· Existing thread owner").
+test('a reason that drops under the name starts with its words, never with the dot', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await enterMail(page);
+  // The width a long task name leaves a line: the fixture's names are short, so the line is narrowed.
+  await page.addStyleTag({ content: '[data-testid="mail-row-route"] { max-width: 290px; }' });
+  const lines = await page.getByTestId('mail-row-route').evaluateAll((all) => all.map((line) => {
+    const box = (selector: string) => line.querySelector(selector)?.getBoundingClientRect();
+    const rest = line.querySelector('.mail-route-rest');
+    const cut = rest ? Number(/inset\(.*\s(-?[\d.]+)px\)$/.exec(getComputedStyle(rest).clipPath)?.[1] ?? NaN) : NaN;
+    const [name, detail] = [box('.mail-route-rest > .mail-route-name, .mail-route-rest > .mail-route-link'), box('.mail-route-detail')];
+    // The dot as drawn (its glyph), not the box that holds it.
+    const glyph = line.querySelector('.mail-route-sep');
+    const range = document.createRange();
+    if (glyph) range.selectNodeContents(glyph);
+    const sep = glyph ? range.getBoundingClientRect() : undefined;
+    return { words: (line.textContent ?? '').replace(/\s+/g, ' ').trim(), shownFrom: rest ? rest.getBoundingClientRect().x + cut : NaN,
+      name: name && { x: name.x, right: name.right, y: name.y }, sep: sep && { x: sep.x, right: sep.right }, detail: detail && { x: detail.x, y: detail.y } };
+  }));
+  const named = lines.filter((line) => line.name && line.sep && line.detail);
+  const dropped = named.filter((line) => line.detail!.y > line.name!.y + 4);
+  const beside = named.filter((line) => line.detail!.y <= line.name!.y + 4);
+  expect(dropped.length, 'a narrowed line whose reason dropped').toBeGreaterThan(0);
+  expect(beside.length, 'a line whose reason stays beside the name').toBeGreaterThan(0);
+  for (const line of dropped) {
+    // The dot lies left of where the column is shown from, and the words start on the name's edge.
+    expect(line.sep!.right, line.words).toBeLessThanOrEqual(line.shownFrom);
+    expect(Math.abs(line.detail!.x - line.name!.x), line.words).toBeLessThanOrEqual(1);
+  }
+  for (const line of beside) {
+    expect(line.sep!.x, line.words).toBeGreaterThanOrEqual(line.name!.right - 1);
+    expect(line.sep!.x, line.words).toBeGreaterThanOrEqual(line.shownFrom);
+  }
+  await capture(page, { path: '/tmp/router-mail/reason-dropped.png' });
+});
+
 test('a mail with no receipt carries no line on its row, the reader says it was not routed and why, and scrolling and reload keep rows usable', async ({ page }) => {
   await enterMail(page);
   const item = fixture.routerRows.unassigned[0]!;

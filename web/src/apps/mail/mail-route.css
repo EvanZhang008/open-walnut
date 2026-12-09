@@ -87,17 +87,27 @@
 .mail-route-row { align-items: start; }
 .mail-route-row > .mail-route-mark { margin-top: calc((1lh - 6px) / 2); }
 .mail-route-row > .mail-route-lead { white-space: nowrap; }
+/* The dot stands between the name and the reason, so it belongs to the gap, not to the reason: the
+   reason carries it in a 12px lead-in, and the column starts 12px early and is cut 8px in. Beside
+   the name the dot shows; a reason that dropped to the next line has its dot outside the cut and
+   its words on the name's edge (2026-12-09: a wrapped line opened with a dot). The 4px left of the
+   edge stay visible for a link's focus ring, as do 4px on the other sides. */
 .mail-route-rest {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 4px;
   min-width: 0;
+  margin-left: -12px;
+  clip-path: inset(-4px -4px -4px 8px);
 }
+.mail-route-rest > :first-child { margin-left: 12px; }
+/* A reason with no name before it follows the lead: its dot sits one gap after the lead's words. */
+.mail-route-rest > .mail-route-why:first-child { margin-left: 8px; }
 .mail-route-row .mail-route-name,
 .mail-route-row .mail-route-link { flex: 0 1 auto; }
-.mail-route-row .mail-route-sep { display: inline; }
-.mail-route-row .mail-route-why { flex: 1 1 0; min-width: 64px; }
+.mail-route-row .mail-route-why { display: flex; align-items: baseline; flex: 1 1 0; min-width: 76px; }
+.mail-route-row .mail-route-sep { display: block; flex: 0 0 12px; box-sizing: border-box; padding-left: 4px; }
+.mail-route-row .mail-route-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .mail-route-link {
   padding: 0;
