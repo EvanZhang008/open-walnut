@@ -8,6 +8,8 @@
  *   - "permission-test" → issues session/request_permission, then finishes the
  *     turn (reply text reflects the chosen option id)
  *   - "status-slow-tool"→ emits a tool call while a real child process runs
+ *     (10 s; "-long" 30 s; with "status-gate <file>" until <file> exists, so a
+ *     test can read the running state however slow the machine is)
  *   - "slow"            → streams 3 chunks with 150ms gaps (interrupt window)
  *   - "lifecycle-gate <file>" → holds the turn after its first chunk until
  *     <file> exists, so a test can act mid-turn however slow the machine is
@@ -409,9 +411,14 @@ async function handlePrompt(id, params) {
     const holdMs = text.includes('status-slow-tool-long')
       ? 30000
       : Number(process.env.MOCK_ACP_STATUS_TOOL_MS ?? 10000);
+    // A gated tool runs until the test writes its file (capped, so a test that dies leaves no child).
+    const statusGate = /status-gate (\S+)/.exec(text)?.[1];
+    const childScript = statusGate
+      ? `const fs = require('node:fs'); const cap = Date.now() + 120000; setInterval(() => { if (fs.existsSync(${JSON.stringify(statusGate)}) || Date.now() > cap) process.exit(0) }, 20)`
+      : `setTimeout(() => process.exit(0), ${holdMs})`;
     const child = spawn(process.execPath, [
       '-e',
-      `setTimeout(() => process.exit(0), ${holdMs})`,
+      childScript,
     ], {
       stdio: 'ignore',
       env: process.env,

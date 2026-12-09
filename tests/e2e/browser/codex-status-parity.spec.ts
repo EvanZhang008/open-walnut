@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
@@ -9,7 +11,11 @@ const SCREENSHOT_DIR = '/tmp/codex-status-regression'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const BASE_PROMPT = 'codex status parity baseline'
 const BASE_REPLY = `hello from mock-acp (you said: ${BASE_PROMPT})`
-const SLOW_PROMPT = 'status-slow-tool active status parity'
+// The slow tool runs until this file exists (mock-acp-agent.mjs status-gate): the session is
+// still running when the /tasks pill is read, however slow the machine. On a fixed 10 s hold a
+// loaded run reached /tasks after the turn had ended, and the pill rightly read Idle.
+const STATUS_GATE = path.join(os.tmpdir(), `codex-status-parity-gate-${process.pid}-${Date.now()}`)
+const SLOW_PROMPT = `status-slow-tool active status parity status-gate ${STATUS_GATE}`
 const FIRST_QUEUED = 'status parity queued first'
 const SECOND_QUEUED = 'status parity queued second'
 const FIRST_REPLY = `hello from mock-acp (you said: ${FIRST_QUEUED})`
@@ -24,6 +30,10 @@ test.describe.configure({ mode: 'serial' })
 test.beforeAll(async () => {
   ;({ fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT))
   await fs.mkdir(SCREENSHOT_DIR, { recursive: true })
+})
+
+test.afterAll(async () => {
+  await fs.rm(STATUS_GATE, { force: true })
 })
 
 /** Open a draft session column pointed at the fixture cwd with the Codex engine
@@ -106,6 +116,8 @@ test('broadcasts active Codex status across Home, task pill, and reload', async 
   }, { timeout: 15_000 }).toBe('idle')
 
   const panelInput = homePanel.locator('.chat-input-textarea')
+  // A repeat in this worker reuses the gate's path: the tool holds until this run writes it.
+  await fs.rm(STATUS_GATE, { force: true })
   await panelInput.fill(SLOW_PROMPT)
   await panelInput.press('Enter')
   await expect.poll(() => processStatus(page, sessionId), { timeout: 10_000 })
@@ -144,6 +156,8 @@ test('broadcasts active Codex status across Home, task pill, and reload', async 
     path: `${SCREENSHOT_DIR}/tasks-running-pill.png`,
     fullPage: true,
   })
+  // Every surface read it running: the tool may finish now.
+  await fs.writeFile(STATUS_GATE, '')
 
   await page.getByRole('link', { name: 'Home', exact: true }).click()
   await expect(page).toHaveURL(/\/$/)
