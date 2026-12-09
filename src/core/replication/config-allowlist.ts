@@ -190,6 +190,8 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     // Named in the copy, an older replica would refuse the whole org row (and lose the org's name).
     directors_layout: 'how the Org page lists the Directors (org/org-settings.ts); a replica shows the default',
     directors_projects: 'whether the Directors fold names their projects (org/org-settings.ts); a replica shows the default',
+    below_notice_minutes: 'the batch rule of a leader\'s notices of his words below, held and sent where the leader runs, on the Mac (org/thread-below-notice.ts)',
+    below_notice_messages: 'the batch rule of a leader\'s notices of his words below, held and sent where the leader runs, on the Mac (org/thread-below-notice.ts)',
   },
   agent: {
     agents: 'agent definitions (prompts, tools) run on the Mac',
