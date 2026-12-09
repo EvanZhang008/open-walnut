@@ -10,7 +10,7 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import type { ThreadSearchAnswer } from '@/api/thread-search';
-import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import { moreThreadsThanShown, type ThreadHitRow } from '@/components/tasks/thread-search-hits';
 
 /** The most items the route takes in one scope (src/core/search/thread-docs.ts THREAD_SCOPE_MAX). */
 export const THREADS_VIEW_SCOPE_MAX = 200;
@@ -52,7 +52,7 @@ export function threadsScopeNote(allAgents: boolean, cut: boolean): string {
  */
 export function keepListedHere(answer: ThreadSearchAnswer, node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): ThreadSearchAnswer {
   const rows = answer.rows.filter((r) => hitListedHere(r, node, threads));
-  return rows.length === answer.rows.length ? answer : { rows, more: answer.more };
+  return rows.length === answer.rows.length ? answer : { rows, more: moreThreadsThanShown(rows.length, answer.more) };
 }
 
 /** Whether a hit is listed in this view (its node's own, or a thread of a task below it the view lists). */

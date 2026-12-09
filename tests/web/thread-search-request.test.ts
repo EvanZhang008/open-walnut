@@ -13,7 +13,7 @@ vi.mock('../../web/src/api/client', async (importOriginal) => {
 })
 
 import { searchThreadRows, threadSearchParams, THREAD_ROWS_SHOWN } from '../../web/src/api/thread-search'
-import { foundThreadsLabel } from '../../web/src/components/tasks/thread-search-hits'
+import { foundThreadsLabel, foundThreadsWords } from '../../web/src/components/tasks/thread-search-hits'
 
 const row = (threadId: string, req: number) => ({
   type: 'thread', title: `Bed ${threadId}`, thread: { node: 'node-garden', threadId, req, messageId: `tm-${threadId}-${req}` },
@@ -45,13 +45,25 @@ describe('the thread search request', () => {
     expect(more).toBe(true)
   })
 
-  it('says more exist when the server filled the one row more it was asked for, and not otherwise', async () => {
+  it('says more exist only over a full screen of threads, counted after grouping', async () => {
     const asked = Number(threadSearchParams('strawberry').limit)
-    // Every request of a few threads: the server cut its answer, so threads may wait past it.
+    // One thread's requests fill the server's whole page: one thread found, never "1+ threads".
+    mocks.apiGet.mockResolvedValue({ results: Array.from({ length: asked }, (_, i) => row('th-busy', i + 1)) })
+    const one = await searchThreadRows('strawberry')
+    expect(one.rows).toHaveLength(1)
+    expect(one.more).toBe(false)
+    expect(foundThreadsWords(one.rows.length, one.more)).toBe('1 thread')
+    // Every request of a few threads fills it: a screen short of full says its count as it is.
     mocks.apiGet.mockResolvedValue({ results: Array.from({ length: asked }, (_, i) => row(`th-${i % 5}`, i + 1)) })
+    const few = await searchThreadRows('strawberry')
+    expect(few.rows).toHaveLength(5)
+    expect(few.more).toBe(false)
+    // A full screen of threads and a cut page: more may wait past it.
+    mocks.apiGet.mockResolvedValue({ results: Array.from({ length: asked }, (_, i) => row(`th-${i % THREAD_ROWS_SHOWN}`, i + 1)) })
     const cut = await searchThreadRows('strawberry')
-    expect(cut.rows).toHaveLength(5)
+    expect(cut.rows).toHaveLength(THREAD_ROWS_SHOWN)
     expect(cut.more).toBe(true)
+    expect(foundThreadsWords(cut.rows.length, cut.more)).toBe(`${THREAD_ROWS_SHOWN}+ threads`)
     // One row short of the ask: the server held no more, so 20 threads are all of them.
     mocks.apiGet.mockResolvedValue({ results: Array.from({ length: THREAD_ROWS_SHOWN }, (_, i) => row(`th-${i}`, i + 1)) })
     const all = await searchThreadRows('strawberry')

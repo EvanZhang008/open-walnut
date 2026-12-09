@@ -10,10 +10,9 @@
  * neither hides other threads nor makes the count short.
  */
 import { apiGet } from './client';
-import { threadRowsOf, type ServerThreadRow, type ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import { THREAD_ROWS_SHOWN, moreThreadsThanShown, threadRowsOf, type ServerThreadRow, type ThreadHitRow } from '@/components/tasks/thread-search-hits';
 
-/** Thread rows a screen shows: one screen of them. */
-export const THREAD_ROWS_SHOWN = 20;
+export { THREAD_ROWS_SHOWN };
 /** Request rows asked for each thread row shown, so the cut falls after grouping. */
 const REQUEST_ROWS_PER_THREAD = 3;
 const THREAD_SEARCH_TIMEOUT_MS = 30_000;
@@ -32,7 +31,8 @@ export function threadSearchParams(q: string, within?: readonly string[]): Recor
 /** The threads a screen shows, and whether the server found more than it shows. */
 export interface ThreadSearchAnswer {
   rows: ThreadHitRow[];
-  /** More threads match than `rows` holds: the screen says "20+" and that it shows the first 20. */
+  /** More threads may match than `rows` holds (moreThreadsThanShown: only with a full screen of
+   *  them): the screen says "20+" and that it shows the first 20. */
   more: boolean;
 }
 
@@ -43,7 +43,9 @@ export async function searchThreadRows(q: string, opts: { signal?: AbortSignal; 
   });
   const server = res.results ?? [];
   const all = threadRowsOf(server);
-  // More threads than a screen, or the server cut its answer (it had the one row more it was asked for).
-  return { rows: all.slice(0, THREAD_ROWS_SHOWN), more: all.length > THREAD_ROWS_SHOWN || server.length > REQUEST_ROWS };
+  const rows = all.slice(0, THREAD_ROWS_SHOWN);
+  // Counted after grouping: more threads than a screen, or the server cut its answer (it had the one
+  // row more it was asked for) under a full screen of threads.
+  return { rows, more: moreThreadsThanShown(rows.length, all.length > THREAD_ROWS_SHOWN || server.length > REQUEST_ROWS) };
 }
 

@@ -6,7 +6,7 @@
  * second line is `#n · agent · Closed`, the parts a row lacks left out.
  */
 import { describe, expect, it } from 'vitest';
-import { foundThreadsLabel, foundThreadsWords, matchWordsOf, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
+import { THREAD_ROWS_SHOWN, foundThreadsLabel, foundThreadsWords, matchWordsOf, moreThreadsThanShown, threadHitKey, threadMetaLine, threadMetaParts, threadRowsOf, threadStateWord } from '../../web/src/components/tasks/thread-search-hits';
 
 const hit = (threadId: string, req: number | undefined, over: Record<string, unknown> = {}) => ({
   type: 'thread', title: `Bed ${threadId}`, snippet: `about ${threadId}`,
@@ -72,7 +72,15 @@ describe('the second line of a thread row', () => {
     expect(foundThreadsWords(1, false)).toBe('1 thread');
     expect(foundThreadsWords(3, false)).toBe('3 threads');
     expect(foundThreadsWords(20, true)).toBe('20+ threads');
-    expect(foundThreadsWords(1, true)).toBe('1+ threads');
+  });
+
+  it('says "+" only over a full screen of threads: one thread filling the page reads "1 thread"', () => {
+    expect(foundThreadsWords(1, true)).toBe('1 thread');
+    expect(foundThreadsWords(5, true)).toBe('5 threads');
+    expect(foundThreadsLabel(THREAD_ROWS_SHOWN - 1, true)).toBe(String(THREAD_ROWS_SHOWN - 1));
+    expect(foundThreadsLabel(THREAD_ROWS_SHOWN, true)).toBe(`${THREAD_ROWS_SHOWN}+`);
+    expect(moreThreadsThanShown(THREAD_ROWS_SHOWN, false)).toBe(false);
+    expect(moreThreadsThanShown(1, true)).toBe(false);
   });
 
   it('keys a hit by its agent and thread', () => {

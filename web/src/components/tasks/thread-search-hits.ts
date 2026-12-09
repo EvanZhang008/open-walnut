@@ -93,17 +93,32 @@ export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed'>, agentN
   return [where, state ?? ''].filter(Boolean).join(THREAD_META_SEP);
 }
 
+/** Thread rows a screen shows: one screen of them (api/thread-search.ts asks for a few request rows each). */
+export const THREAD_ROWS_SHOWN = 20;
+
 /**
- * The number of threads a search found, as a screen says it: "20+" when more exist than it shows.
- * Not a node's thread count (core/org/thread-view.ts counts those).
+ * Whether a screen showing `shown` threads may say more match ("20+", "Showing the first 20"): only
+ * a full screen of them, and only when the answer was `cut` (more threads than a screen, or the
+ * server's page of request rows was full). One thread's requests filling that page say nothing of
+ * other threads, so a screen short of full says its count as it is (2026-12-09 review: one thread
+ * filled the page and the head line read "1+ threads"). The one rule Home, the phone and an agent's
+ * Threads view all count by (searchThreadRows, keepListedHere, foundThreadsLabel).
+ */
+export function moreThreadsThanShown(shown: number, cut: boolean): boolean {
+  return cut && shown >= THREAD_ROWS_SHOWN;
+}
+
+/**
+ * The number of threads a search found, as a screen says it: "20+" when a full screen shows and more
+ * may match (moreThreadsThanShown). Not a node's thread count (core/org/thread-view.ts counts those).
  */
 export function foundThreadsLabel(count: number, more: boolean): string {
-  return more ? `${count}+` : String(count);
+  return moreThreadsThanShown(count, more) ? `${count}+` : String(count);
 }
 
 /** The same said with what it counts ("1 thread", "3 threads", "20+ threads"): Home's row tail and a Threads view's hits. */
 export function foundThreadsWords(count: number, more: boolean): string {
-  return `${foundThreadsLabel(count, more)} ${count === 1 && !more ? 'thread' : 'threads'}`;
+  return `${foundThreadsLabel(count, more)} ${count === 1 ? 'thread' : 'threads'}`;
 }
 
 /** The words of a search a row marks where they appear (HighlightedTitle marks the whole phrase first). */

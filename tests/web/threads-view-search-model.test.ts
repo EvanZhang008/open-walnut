@@ -38,6 +38,9 @@ describe('threads view search model', () => {
     expect(keepListedHere(answer, 'node-garden', threads).rows).toEqual([row('node-garden', 'th-1'), row('task-bed', 'th-2')])
     const mine = { rows: [row('node-garden', 'th-1')], more: true }
     expect(keepListedHere(mine, 'node-garden', threads)).toBe(mine)
+    // Rows taken out leave a screen short of full: it no longer says more threads match.
+    const cut = { rows: [row('node-garden', 'th-1'), row('node-orchard', 'th-5')], more: true }
+    expect(keepListedHere(cut, 'node-garden', threads)).toEqual({ rows: [row('node-garden', 'th-1')], more: false })
   })
 
   it('a hit is here when it is the node\'s own or a thread of a task below the view lists', () => {
