@@ -151,9 +151,9 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
       </div>
       {field === 'branch' && !branch && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
       {/* His Branch out, apart from the field: on its way, then what it came to (the sub-thread's link).
-          It holds the field's height as he sent (nothing below moves); his Reply opens under it at once. */}
+          It holds the field's height as he sent (nothing below moves) till his Reply opens under it, at once. */}
       {branch && acts.tree && (
-        <div className="org-request-field" data-stay-live="" style={held?.of === 'branch' ? { minHeight: held.h } : undefined}>
+        <div className="org-request-field" data-stay-live="" style={held?.of === 'branch' && field !== 'reply' ? { minHeight: held.h } : undefined}>
           <BranchSent result={result} pending={branch.pending} bound={!!branch.key} nav={acts.tree.nav} />
         </div>
       )}
