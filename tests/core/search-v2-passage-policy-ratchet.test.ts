@@ -31,7 +31,7 @@ const TAIL = 'a5021d71628c747e1e7ad5a5dc51b646e12e45e2935796dc53674585b5fa0f34';
  *  PASSAGE_POLICY_VERSION and records the new fingerprints under it. A new kind
  *  has no stored vectors yet, so it is recorded under the current version. */
 const RECORDED: Record<number, Record<string, string>> = {
-  2: { default: SPREAD, task: SPREAD, memory: SPREAD, session: TAIL, note: SPREAD, skill: SPREAD },
+  2: { default: SPREAD, task: SPREAD, memory: SPREAD, session: TAIL, note: SPREAD, skill: SPREAD, thread: SPREAD },
 };
 
 const HOW = 'the passages changed: bump PASSAGE_POLICY_VERSION in src/lib/hybrid-search/chunk.ts '

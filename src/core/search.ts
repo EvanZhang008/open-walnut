@@ -16,9 +16,8 @@ import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
 import { threadHitOf, type ThreadHit } from './search/thread-docs.js';
 
-/** What a search can return. `thread` only while the experiment threads_search is on, and only when asked by type. */
-export const SEARCH_TYPES = ['task', 'memory', 'session', 'thread'] as const;
-export type SearchType = (typeof SEARCH_TYPES)[number];
+import type { SearchType } from './search-types.js';
+export { SEARCH_TYPES, type SearchType } from './search-types.js';
 
 export interface SearchResult {
   type: SearchType;

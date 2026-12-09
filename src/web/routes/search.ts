@@ -4,7 +4,8 @@
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
-import { search, SEARCH_TYPES, type SearchResult, type SearchType } from '../../core/search.js'
+import { search, type SearchResult } from '../../core/search.js'
+import { SEARCH_TYPES, type SearchType } from '../../core/search-types.js'
 import { prewarmAgentSearchChild } from '../../core/task-search-agent.js'
 import { listTasksByIds } from '../../core/task-manager.js'
 import { sessionRefTag, taskRefTag } from '../../utils/entity-refs.js'

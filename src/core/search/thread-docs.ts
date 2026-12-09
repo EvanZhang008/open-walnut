@@ -17,6 +17,7 @@
 import type { Doc } from '../../lib/hybrid-search/index.js';
 import { isPointerThread, requestsOf, type RequestStatus, type ThreadRequestView } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
+import { FOR_INFO_LABEL } from '../org/thread-group-label.js';
 
 export const THREAD_DOC_KIND = 'thread';
 /** Bump when the document shape changes: it salts every thread doc's content hash. */
@@ -62,7 +63,7 @@ export function threadDocRef(node: string, threadId: string, head: string): stri
 /** The node's own key prefix: every document of its threads starts with it. */
 export const threadNodePrefix = (node: string): string => `${node}/`;
 
-const STATUS_WORDS: Record<RequestStatus, string> = { needs: 'Needs you', fyi: 'For your information', working: 'In progress', done: 'Done' };
+const STATUS_WORDS: Record<RequestStatus, string> = { needs: 'Needs you', fyi: FOR_INFO_LABEL, working: 'In progress', done: 'Done' };
 
 /** A thread's documents, one per request. */
 export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {

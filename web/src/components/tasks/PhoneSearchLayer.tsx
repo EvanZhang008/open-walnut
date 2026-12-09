@@ -220,7 +220,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
           enterKeyHint="search"
           className="phone-search-input"
           placeholder={withThreads ? 'Search tasks, threads, sessions and notes' : 'Search tasks, sessions and notes'}
-          aria-label={withThreads ? 'Search tasks, threads, sessions and notes' : 'Search tasks, sessions and notes'}
+          aria-label="Search tasks, sessions and notes"
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
