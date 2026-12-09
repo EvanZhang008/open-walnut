@@ -284,8 +284,9 @@ export async function prepareThreadCapture(input: {
   const follows = planned.thread.follows ? cur.threads.find((t) => t.id === planned.thread.follows) : undefined;
   const related = planned.created && !planned.duplicate && !branched && input.related !== false ? await relatedOf(task.id, words.text, planned.thread.id, nowMs, cur.threads) : [];
   // The box the store takes it for (fileMessage kept `re`): the node hears which question it follows.
-  // A Branch out's box is a card of the thread it branched out of, where that message stays.
-  const boxThread = cur.threads.find((t) => t.id === (branched ? draft.threadId : planned.thread.id)) ?? planned.thread;
+  // A Branch out's box is a card of the thread it branched out of, where that message stays: that
+  // thread as the plan resolved it (an id merged away names its target, whose record holds the box).
+  const boxThread = cur.threads.find((t) => t.id === (branched ? branched.id : planned.thread.id)) ?? planned.thread;
   const about = planned.message.re && !planned.duplicate ? boxQuestionOf(boxThread, planned.message.re) : null;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,

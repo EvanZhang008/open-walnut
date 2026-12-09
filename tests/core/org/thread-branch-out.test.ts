@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { BRANCH_OUT, asksBranchOut, branchFromOf, branchOutRequest, requestMessageIds } from '../../../src/core/org/thread-branch-out.js'
 import { normalizeBranchOf } from '../../../src/core/org/thread-layers.js'
+import { boxOfWire } from '../../../src/core/org/box-ref.js'
+import { isSubThread } from '../../../src/core/org/thread-branch-set.js'
 import { ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.parse('2026-12-09T12:00:00Z') - min * 60_000).toISOString()
@@ -73,6 +75,12 @@ describe('a branch out from one reply', () => {
     expect(asksBranchOut(undefined)).toBe(false)
   })
 
+  it('takes no reply\'s place in the box: a fold\'s 50 names and the mark pass whole; 51 names do not', () => {
+    const fifty = Array.from({ length: 50 }, (_, i) => `A${i + 1}`)
+    expect(boxOfWire({ threadRe: 'tm-b0000001', threadReplies: [BRANCH_OUT, ...fifty].join(',') })?.replies).toEqual([BRANCH_OUT, ...fifty])
+    expect(boxOfWire({ threadRe: 'tm-b0000001', threadReplies: [...fifty, 'A51'].join(',') })?.replies).toBeUndefined()
+  })
+
   it('started at the request its box names and the card\'s reply', () => {
     expect(branchFromOf(roses(), { re: 'tm-b0000002', reReplies: [BRANCH_OUT, 'B1'] })).toEqual({ req: 2, name: 'B1' })
     expect(branchFromOf(roses(), { re: 'tm-ffffffff', reReplies: [BRANCH_OUT, 'B1'] })).toBeNull()
@@ -84,5 +92,17 @@ describe('a branch out from one reply', () => {
     expect(normalizeBranchOf({ ...base, from: { req: 2, name: 'B1' } }, 'th-c0c0c0c0c0c0')?.from).toEqual({ req: 2, name: 'B1' })
     expect(normalizeBranchOf({ ...base, from: { req: 'two' } }, 'th-c0c0c0c0c0c0')?.from).toBeUndefined()
     expect(normalizeBranchOf({ ...base, from: { req: 2, name: 'not a name' } }, 'th-c0c0c0c0c0c0')?.from).toEqual({ req: 2 })
+  })
+})
+
+describe('a sub-thread, by its stored parent (the one rule the server and the screen read)', () => {
+  const parent = roses()
+  it('is one under a live thread or a named parent, whoever placed it; not under a merged-away record, nor with no parent', () => {
+    const viaWalnut = { id: 'th-c0c0c0c0c0c0', branchOf: { id: parent.id, via: 'walnut' } }
+    expect(isSubThread([parent, viaWalnut], viaWalnut)).toBe(true)
+    expect(isSubThread([parent], { branchOf: { id: 'tp-a1b2c3d4' } })).toBe(true)
+    const gone = { id: 'th-d0d0d0d0d0d0', closed: { how: 'dropped' }, mergedInto: { id: parent.id } }
+    expect(isSubThread([gone], { branchOf: { id: gone.id } })).toBe(false)
+    expect(isSubThread([parent], {})).toBe(false)
   })
 })

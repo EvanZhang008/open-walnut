@@ -21,8 +21,9 @@
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
  *                                                          (request: true, its whole request with its follow-ups, a sub-thread under this
- *                                                          one that stays open; 409 first_request for the request that opened it:
- *                                                          core/org/thread-branch-out.ts)
+ *                                                          one that stays open; 409 first_request for the request that opened it,
+ *                                                          409 with threads_layers off (nothing moves): core/org/thread-branch-out.ts;
+ *                                                          `sendCapabilities` on /api/config lists thread-branch-v1 where it is known)
  *                                                          (201), or with merge_into goes straight into that open thread (200,
  *                                                          `merged_into`); `from_closed` when the source closed with it (nothing
  *                                                          was left open on it), which keep_open: true prevents

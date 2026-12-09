@@ -21,10 +21,10 @@
  */
 import { splitThreadMessage, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { requestsOf, type RequestThread } from './thread-requests.js';
-import { branchSetOf } from './thread-branch-set.js';
+import { branchSetOf, isSubThread } from './thread-branch-set.js';
 import { BRANCH_OUT, REPLY_NAME } from './box-ref.js';
 import { branchFor, withBranch } from './thread-layers.js';
-import { PARENT_ID_RE, type BranchFrom } from './thread-layers-view.js';
+import type { BranchFrom } from './thread-layers-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 
 export { BRANCH_OUT };
@@ -37,6 +37,12 @@ export const FIRST_REQUEST_STAYS = 'This request opened the thread: it is the th
 
 /** Why nothing branches out of a sub-thread: one level is stored, so it would hang on the root, not under it. */
 export const NESTED_STAYS = 'This thread is a sub-thread already: one level of sub-threads is kept, so nothing branches out of it. Branch out from its parent instead.';
+
+/**
+ * Why a request's Branch out is refused with threads_layers off: it would be a thread of its own
+ * under no parent, not the sub-thread he asked for. Nothing moves (never a part of it either).
+ */
+export const BRANCH_NEEDS_LAYERS = 'Sub-threads are off here (experiment threads_layers): nothing was moved. Turn them on to branch a request out.';
 
 /** Why a request is not branched out while a decision of it waits on him. */
 export const DECISION_STAYS = 'A decision of this request still waits on his answer, and it lives on this thread: branch it out once he has answered it.';
@@ -72,16 +78,6 @@ export function filedBranchOut(file: Pick<ThreadsFile, 'threads'>, threadId: str
   return t && m ? { t, m } : null;
 }
 
-/**
- * The thread hangs under a parent here (a named parent, or a live thread of this node): a sub-thread,
- * which branches nothing out (the screen offers no Branch out there either). Pure.
- */
-export function isSubThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread): boolean {
-  const p = t.branchOf?.id;
-  if (!p) return false;
-  return PARENT_ID_RE.test(p) || file.threads.some((x) => x.id === p && !(x.closed && (x.movedTo || x.mergedInto)));
-}
-
 export interface BranchOutOptions {
   /** The new thread's id, chosen ahead (the node is told it before the write: thread-capture.ts). */
   newId?: string;
@@ -106,7 +102,7 @@ export function branchOutRequest(file: ThreadsFile, threadId: string, messageId:
   if (!ids.length) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
   if (first) throw new ThreadError('first_request', 409, FIRST_REQUEST_STAYS);
   if (asking) throw new ThreadError('bad_input', 409, DECISION_STAYS);
-  if (o.hang && isSubThread(file, t)) throw new ThreadError('bad_input', 409, NESTED_STAYS);
+  if (o.hang && isSubThread(file.threads, t)) throw new ThreadError('bad_input', 409, NESTED_STAYS);
   const split = splitThreadMessage(file, threadId, ids[0]!, by, at, o.newId, o.lang ?? 'en', { keepOpen: true, along: ids.slice(1) });
   const title = branchTitleOf(split.thread);
   let next: ThreadsFile = title ? { ...split.file, threads: split.file.threads.map((x) => (x.id === split.thread.id ? { ...x, title } : x)) } : split.file;

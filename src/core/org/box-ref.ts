@@ -17,12 +17,23 @@
 export const THREAD_BOX_CAP = 'thread-box-v1';
 
 /**
+ * A Branch out (the new Threads screen; core/org/thread-branch-out.ts): the split door's `request`
+ * (a request whole, with its follow-ups, a sub-thread or a 409, never a part of it), and BRANCH_OUT
+ * in a card's box replies. A server that does not say it would split one message, or file a Reply:
+ * the screen sends neither to it (web utils/server-sends.ts branchOutRefusal).
+ */
+export const THREAD_BRANCH_CAP = 'thread-branch-v1';
+
+/**
  * What this server understands in a send beyond the oldest client's, said on both config reads
  * (`GET /api/config`, and `GET /api/v1/config` for the phone) so a client built for a newer or
  * older server asks before it sends one: THREAD_BOX_CAP, the box of a thread card a Follow up was
  * typed in (web/src/utils/server-sends.ts; ios-native ServerClientSettings.sendCapabilities).
  */
 export const SEND_CAPABILITIES: readonly string[] = [THREAD_BOX_CAP];
+
+/** What the console's config read says (`GET /api/config`): those, and THREAD_BRANCH_CAP (the phone has no Branch out). */
+export const WEB_SEND_CAPABILITIES: readonly string[] = [...SEND_CAPABILITIES, THREAD_BRANCH_CAP];
 
 /** Why a box send was not handed to a host whose daemon cannot carry the box (THREAD_BOX_CAP). */
 export function boxHopRefusal(hostName: string): string {
@@ -54,11 +65,16 @@ export const BRANCH_OUT = 'Z0';
 /** At most this many reply names one box send names (a fold holds a few; ACK_REPLIES_MAX bounds an Acknowledge). */
 const BOX_REPLIES_MAX = 50;
 
-/** The reply names a wire field holds ("A1,A2"), or none when it holds anything else. Pure. */
+/**
+ * The reply names a wire field holds ("A1,A2"), or none when it holds anything else. BRANCH_OUT is a
+ * mark, not a reply: it takes no place of the BOX_REPLIES_MAX names (a fold's 50 names and the mark
+ * pass whole). Pure.
+ */
 function replyNamesOf(v: unknown): string[] | undefined {
-  if (typeof v !== 'string' || v.length > BOX_REPLIES_MAX * 10) return undefined;
+  if (typeof v !== 'string' || v.length > (BOX_REPLIES_MAX + 1) * 10) return undefined;
   const names = [...new Set(v.split(','))];
-  return names.length <= BOX_REPLIES_MAX && names.every((n) => REPLY_NAME.test(n)) ? names : undefined;
+  const replies = names.filter((n) => n !== BRANCH_OUT).length;
+  return replies <= BOX_REPLIES_MAX && names.every((n) => REPLY_NAME.test(n)) ? names : undefined;
 }
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 

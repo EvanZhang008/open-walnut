@@ -1,9 +1,26 @@
 /**
  * What a request's Branch out takes with it (thread-branch-out.ts), and whether it may go: one pure
  * rule the server's write and the new Threads screen's Branch out key both read, so the screen never
- * offers a Branch out the server refuses. Web-safe: it reads only thread-requests.ts.
+ * offers a Branch out the server refuses. Web-safe: it reads only thread-requests.ts and
+ * thread-layers-view.ts.
  */
 import { actSettlesDecision, requestsOf, type RequestThread } from './thread-requests.js';
+import { PARENT_ID_RE } from './thread-layers-view.js';
+
+/** What isSubThread reads of a thread: its stored parent, and whether it is a merged or moved copy. */
+type LayerThread = { id: string; branchOf?: { id?: string } | null; closed?: unknown; movedTo?: unknown; mergedInto?: unknown };
+
+/**
+ * The thread hangs under a parent here, by its STORED parent (`branchOf` as written, whoever placed
+ * it, whatever threads_layers_auto says the screen draws): a named parent, or a live thread of this
+ * node. A sub-thread branches nothing out (one level is stored). The server's refusal
+ * (thread-branch-out.ts NESTED_STAYS) and the screen's Branch out keys read this one rule. Pure.
+ */
+export function isSubThread(threads: readonly LayerThread[], t: Pick<LayerThread, 'branchOf'>): boolean {
+  const p = t.branchOf?.id;
+  if (!p) return false;
+  return PARENT_ID_RE.test(p) || threads.some((x) => x.id === p && !(x.closed && (x.movedTo || x.mergedInto)));
+}
 
 type BranchMsg = { id: string; re?: string; reactsTo?: { req: number; reqNode?: string } };
 

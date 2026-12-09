@@ -1288,8 +1288,8 @@ export interface SplitThreadOptions {
   replyTurn?: ReplyTurn;
   /**
    * Branch out the whole request the message belongs to (thread-branch-out.ts): its messages, his
-   * reactions to it and its follow-ups, into a new thread under this one (threads_layers on); the
-   * source stays open. Never with mergeInto.
+   * reactions to it and its follow-ups, into a new thread under this one; the source stays open.
+   * Refused whole (409) with threads_layers off. Never with mergeInto.
    */
   request?: boolean;
 }
@@ -1305,10 +1305,12 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
   const into = opts.mergeInto;
   const { splitWhereItIs } = await import('./thread-join-check.js');
   if (opts.request && !into) {
-    const { branchOutRequest } = await import('./thread-branch-out.js');
-    const hang = threadsLayersNow();
+    const { branchOutRequest, BRANCH_NEEDS_LAYERS } = await import('./thread-branch-out.js');
+    // A Branch out is a sub-thread or nothing: with threads_layers off it is refused whole, never
+    // moved as a thread under no parent (the screen asks first too: web utils/server-sends.ts).
+    if (!threadsLayersNow()) throw new ThreadError('bad_input', 409, BRANCH_NEEDS_LAYERS);
     const out = await mutateThreads(taskId, (cur) => {
-      const r = withLayerErrors(() => branchOutRequest(cur, threadId, messageId, by, at, { hang, lang }));
+      const r = withLayerErrors(() => branchOutRequest(cur, threadId, messageId, by, at, { hang: true, lang }));
       return { file: r.file, out: { thread: r.thread, from: r.from, closedFrom: false } };
     }, { move: {} });
     emit({ taskId, kind: 'split', threadId: out.thread.id });

@@ -22,7 +22,7 @@ import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { answerMark, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
-import { NESTED_STAYS } from '../../../src/core/org/thread-branch-out.js'
+import { BRANCH_NEEDS_LAYERS, NESTED_STAYS } from '../../../src/core/org/thread-branch-out.js'
 import { requestWords, wordsMark } from '../../../src/core/org/thread-readable.js'
 import { BRANCH_OUT, boxOfWire } from '../../../src/core/org/box-ref.js'
 import { ThreadError } from '../../../src/core/org/threads-model.js'
@@ -151,6 +151,44 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await store.setRequestReadable(NODE, SOURCE, 2, undefined, version)).toBe(true)
     const head = (await read(out.thread.id))!.messages.find((m) => m.id === 'tm-a1b2c302') as { readable?: { title: string } }
     expect(head.readable?.title).toBe('Compost for the rose bed')
+  })
+
+  it('with threads_layers off a request\'s Branch out is refused whole (409): nothing moves, not even the one message', async () => {
+    setThreadsLayers(false)
+    const err = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true }).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ThreadError)
+    expect((err as ThreadError).status).toBe(409)
+    expect((err as ThreadError).message).toBe(BRANCH_NEEDS_LAYERS)
+    const file = await store.readThreads(NODE)
+    expect(file.threads.map((t) => t.id), 'no thread made').toEqual([SOURCE])
+    expect((await read(SOURCE))!.messages.map((m) => m.id)).toEqual(['tm-a1b2c301', 'tm-a1b2c302', 'tm-a1b2c303'])
+  })
+
+  it('his words from a Branch out keep the send\'s id in the sub-thread (the card finds THIS send\'s result by it), and stay under it when the second write is refused', async () => {
+    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })!
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: SOURCE, key: 'qm-branch-send-1', box })
+    await cap!.commit({ told: false })
+    const sub = (await read(cap!.hint.threadId))!
+    expect(sub.branchOf?.id).toBe(SOURCE)
+    expect(sub.messages.map((m) => m.key)).toEqual(['qm-branch-send-1'])
+    expect((await read(SOURCE))!.messages.some((m) => m.key === 'qm-branch-send-1')).toBe(false)
+    // Refused (sub-threads off): his words stay in the thread, under the same id.
+    setThreadsLayers(false)
+    const again = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'And for the shrub roses?', inChat: true, threadId: SOURCE, key: 'qm-branch-send-2', box })
+    await again!.commit({ told: false })
+    expect((await read(SOURCE))!.messages.find((m) => m.key === 'qm-branch-send-2')?.text).toBe('And for the shrub roses?')
+  })
+
+  it('a Branch out naming a thread id merged away tells the node the question of the card his words follow (looked up where it was resolved)', async () => {
+    const OLD = 'th-0dd0dd0dd0dd'
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [
+      ...cur.threads.map((t) => (t.id === SOURCE ? { ...t, was: [OLD] } : t)),
+      { id: OLD, title: 'Old roses', state: 'answered', messages: [], createdAt: ago(90), updatedAt: ago(50), by: 'agent', closed: { how: 'dropped', at: ago(50), by: 'agent', told: true }, mergedInto: { id: SOURCE, title: 'Rose bed', at: ago(50), by: 'agent' } } as never,
+    ] }, out: null }))
+    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })!
+    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: OLD, box })
+    expect(cap!.hint.branchedOut?.id).toBe(SOURCE)
+    expect(cap!.hint.box, 'the question of the card his words were typed under').toMatchObject({ kind: 'his', words: 'Which roses survive clay soil?' })
   })
 
   it('nothing branches out of a sub-thread (one level is stored): 409, and nothing is written', async () => {

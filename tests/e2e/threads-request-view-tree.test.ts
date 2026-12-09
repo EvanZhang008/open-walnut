@@ -71,6 +71,19 @@ afterAll(async () => {
 }, 60_000)
 
 describe('sub-threads on the new Threads screen, on a real server', () => {
+  it('with sub-threads off a request\'s Branch out is refused whole (409) and nothing moves; the console\'s config says it takes a Branch out', async () => {
+    expect((await api('PUT', '/api/config', { experimental: { threads_request_view: true, threads_requests: true, threads_layers: false } })).status).toBe(200)
+    await vi.waitFor(() => { expect(threadsRequestsNow() && !threadsLayersNow()).toBe(true) }, { timeout: 5000 })
+    const r = await api('POST', `/api/v1/tasks/${node}/threads/${SOURCE}/split`, { message: 'tm-b0b1b202', request: true, keep_open: true })
+    expect(r.status).toBe(409)
+    expect(JSON.stringify(r.json)).toContain('Sub-threads are off here')
+    const list = await threads()
+    expect(list.map((t) => t.id), 'no thread made').toEqual([SOURCE])
+    expect(list[0]!.messages).toHaveLength(3)
+    const config = await api<{ sendCapabilities?: string[] }>('GET', '/api/config')
+    expect(config.json.sendCapabilities).toContain('thread-branch-v1')
+  })
+
   it('turns the switches on', async () => {
     expect((await api('PUT', '/api/config', { experimental: { threads_request_view: true, threads_requests: true, threads_layers: true } })).status).toBe(200)
     await vi.waitFor(() => { expect(threadsRequestsNow() && threadsLayersNow()).toBe(true) }, { timeout: 5000 })

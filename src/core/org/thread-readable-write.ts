@@ -24,6 +24,8 @@ const REWRITE_TOKENS = 2_000;
 const CHECK_TOKENS = 1_200;
 
 let settleMs = READABLE_SETTLE_MS;
+// By node and request only (a request keeps its number when a Branch out moves it), never by thread:
+// his next line in the sub-thread resets the same wait, and one version is made, not two.
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
 let day = '';
 let made = 0;
@@ -40,11 +42,12 @@ export function noteNewWords(node: string, threadId: string, req: number, reqNod
   if (Date.now() - Date.parse(words.at) > READABLE_LATE_MS) return;
   posted.add(words.messageId);
   if (posted.size > POSTED_MAX) posted.delete(posted.values().next().value!);
-  const key = `${node}\u0001${threadId}\u0001${requestKey(req, reqNode)}`;
+  const key = `${node}\u0001${requestKey(req, reqNode)}`;
   const was = waiting.get(key);
   if (was) clearTimeout(was);
   const timer = setTimeout(() => {
     waiting.delete(key);
+    // The thread of his newest line on it: a hint (requestWords follows the request wherever it is now).
     void makeReadable(node, threadId, req, reqNode)
       .then((r) => {
         if (typeof r !== 'string') return;
