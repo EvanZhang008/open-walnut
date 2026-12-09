@@ -66,6 +66,26 @@ describe('the stay model after his choice', () => {
     expect(drawStays([live], m)![0], 'drawn as at his choice').toEqual(t)
   })
 
+  it('M2: a choice after an earlier box press holds the card as at the choice, and news older than the choice ends nothing', () => {
+    const t = decision('th-basil0000102')
+    let m = stayBoxes(NO_STAYS, t, [boxOf(t).id], T0, false, { [boxOf(t).id]: boxOf(t).at })
+    // The node posts on the card; it is drawn live, his greyed box in it.
+    const later = posted(t)
+    m = settleStays(m, [later], listed(later))
+    const drawn = drawStays([later], m)![0]!
+    expect(drawn.messages).toHaveLength(3)
+    // His choice on the card as drawn, with an answer still unread on it (owed).
+    m = stayChose(m, drawn, T0 + 3 * 60_000, WORD, true)
+    expect(drawStays([later], m)![0], 'drawn as at his choice, not at his box press').toEqual(drawn)
+    m = settleStays(m, [later], listed(later))
+    expect(m.stays.has(t.id), 'what he read before his choice is no news').toBe(true)
+    const live = filedRead(later, NOW, 4)
+    m = settleStays(m, [live], listed(live))
+    expect(boxGreyed(m, t.id, DECISION_BOX)).toBe(true)
+    expect(boxGreyed(m, t.id, boxOf(t).id, boxOf(t).at), 'the box he greyed first stays greyed').toBe(true)
+    expect(drawStays([live], m)![0]).toEqual(drawn)
+  })
+
 })
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null

@@ -134,7 +134,9 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
     stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true });
     return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
   }
-  const base: Stay = was ?? held(row, false, NO_BOXES);
+  // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
+  // greyed before it, as he saw them, stay greyed; what came on the card since is in `row`.
+  const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
 }
