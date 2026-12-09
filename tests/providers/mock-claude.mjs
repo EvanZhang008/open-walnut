@@ -1254,6 +1254,61 @@ if (outputFormat === 'stream-json') {
       return;
     }
 
+    // 2a.-1.15. "op-hold-turn:<base64url json>" ANYWHERE in the message (a peer's note keeps its
+    //          frame around it): a turn that calls one Walnut op through its shell
+    //          (`walnut tools call <op> '<args>'`) and waits inside that call for the test, which
+    //          plays the Bash tool: it runs the op as this session, then lets the turn go on.
+    //          <json> is { op, args, hold, text }: once the call's row is out the turn writes
+    //          `<hold>.called`; it goes on when `<hold>` exists (its content is the tool's output),
+    //          then says `text` and ends. A line sent meanwhile is taken mid-turn (the
+    //          MOCK_TAKE_MIDTURN shape). Rows reach the transcript when this session's turns are
+    //          persisted (MOCK_CLAUDE_PERSIST_*). Stays alive for the next FIFO turn.
+    const opHold = /op-hold-turn:([A-Za-z0-9_-]+)/.exec(message ?? '');
+    if (opHold) {
+      const sid = outputSessionId;
+      const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
+      let spec = {};
+      try { spec = JSON.parse(Buffer.from(opHold[1], 'base64url').toString('utf8')); } catch { /* defaults */ }
+      const turn = ++snapshotTurnSeq;
+      const toolId = `toolu_oh_${process.pid}_${turn}`;
+      const usage = { input_tokens: 20, output_tokens: 8 };
+      persistPlainUser(sid, message);
+      // Each transcript row chained after the last, at its own time, as the CLI writes them.
+      const row = (fields) => {
+        if (!persistedUser) return;
+        const uuid = randomUUID();
+        fs.appendFileSync(persistedUser.file, JSON.stringify({ sessionId: sid, cwd: process.cwd(), timestamp: new Date().toISOString(), isSidechain: false, ...fields, uuid, parentUuid: persistedUser.parent ?? persistedUser.userId }) + '\n');
+        persistedUser.parent = uuid;
+      };
+      const say = (msg) => { row({ type: 'assistant', message: msg }); emit({ type: 'assistant', session_id: sid, parent_tool_use_id: null, message: msg }); };
+      emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
+      const command = `walnut tools call ${spec.op} '${JSON.stringify(spec.args ?? {})}'`;
+      say({ id: `msg_oh_${process.pid}_${turn}_call`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'tool_use', id: toolId, name: 'Bash', input: { command } }], stop_reason: 'tool_use', usage });
+      let timer = null;
+      const finish = () => {
+        onInterrupt = null;
+        takeMidTurn = false;
+        let output = 'ok';
+        try { output = fs.readFileSync(spec.hold, 'utf8') || 'ok'; } catch { /* the plain ok */ }
+        const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: output }] };
+        row({ type: 'user', message: result, toolUseResult: { stdout: output, stderr: '', interrupted: false } });
+        emit({ type: 'user', session_id: sid, parent_tool_use_id: null, message: result });
+        const text = spec.text || 'Op turn done.';
+        say({ id: `msg_oh_${process.pid}_${turn}_done`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage });
+        persistedUser = null;
+        emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage });
+        emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
+        armSnapshotNextTurn();
+      };
+      // A line that comes while the call runs is taken mid-turn (takeLineMidTurn), as Claude Code takes it at a tool boundary.
+      takeMidTurn = true;
+      onInterrupt = () => { clearTimeout(timer); takeMidTurn = false; persistedUser = null; emitAbortedTurnTail(); };
+      if (spec.hold) fs.writeFileSync(`${spec.hold}.called`, command);
+      const poll = () => { if (!spec.hold || fs.existsSync(spec.hold)) finish(); else timer = setTimeout(poll, 50); };
+      poll();
+      return;
+    }
+
     // 2a.-1.2. "bash-steps:<json>": a turn that runs the given Bash steps, each with the output
     //          the spec names, then answers. <json> (first line only) is
     //          { steps: [{ command | name+input, output?, outputB64? }], text? }; e.g. a `gh pr create` that
