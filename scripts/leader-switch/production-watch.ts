@@ -49,7 +49,8 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   helpers. A holder with another pid is a holder gone: an ABORT;
  *   other-work      outside the holders' trees, a Walnut-shaped process of a kind otherWorkKind recognises by its own command
  *                   line (another task's host_exec job, this run's own, an ssh control master, the pipeline tool's trunk-follow,
- *                   a Walnut CLI call, a Walnut terminal session), or below one, or a Claude Code process outside them (its own
+ *                   a Walnut CLI call, a Walnut terminal session), or below one, or a read-only tool of macOS itself (systemToolOf: run 0a66ee's
+ *                   find of a LaunchAgent; the process only, not what runs below it), or a Claude Code process outside them (its own
  *                   program: run c7a0ba's ugrep whose arguments named open-walnut), or one below the person's own Claude session
  *                   (`sessions`). Logged only, and the Mac judge names each in a NOTE. Any other Walnut-shaped process stays
  *                   `service` (a change ABORTs: only what is proved to be other work is let through). Without a known production
@@ -126,6 +127,21 @@ export function otherWorkKind(cmd: string, runTask?: string): string | null {
   return null
 }
 
+/**
+ * A read-only tool of macOS itself, by its own program (a sealed system folder and one of these names): another program's step, never
+ * the production, whose programs are none of these (PRODUCTION_SHAPES). The snapshot lists one when an argument names a Walnut path
+ * (run 0a66ee: the person's own LaunchAgent ran /usr/bin/find over ~/.local/state/open-walnut/tasks, and its exit ABORTed the run).
+ * Shells, interpreters and runners of other programs (env, xargs, nohup, sudo, caffeinate, ssh ...) are none: what they run is not
+ * told by their name. Only the process itself is let through, never what runs below it.
+ */
+const SYSTEM_TOOL_FOLDER = /^\/(?:usr\/bin|bin|usr\/sbin|sbin)\/([^/]+)$/
+const SYSTEM_TOOL_NAMES: ReadonlySet<string> = new Set(['find', 'grep', 'egrep', 'fgrep', 'du', 'df', 'ls', 'stat', 'file', 'wc', 'head', 'tail', 'cat', 'sort', 'uniq', 'cut', 'tr', 'awk', 'mdfind', 'mdls', 'lsof', 'ps', 'pgrep', 'md5', 'shasum', 'diff', 'cmp', 'readlink', 'sleep', 'date'])
+/** The name of a read-only tool of macOS (SYSTEM_TOOL_NAMES) a process runs as its own program, else null. */
+export const systemToolOf = (p: { program: string }): string | null => {
+  const m = SYSTEM_TOOL_FOLDER.exec(p.program)
+  return m && SYSTEM_TOOL_NAMES.has(m[1]!) ? m[1]! : null
+}
+
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
 const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
@@ -189,7 +205,7 @@ export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<n
     else if (core.size && p.chain.some((a) => holderPids.has(a))) out.set(p.pid, productionBelow(p) ? 'service' : 'production-child')
     else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
     else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
-    else if (core.size && p.kind === 'service' && !isProductionShaped(p) && otherWork(p)) out.set(p.pid, 'other-work')
+    else if (core.size && p.kind === 'service' && !isProductionShaped(p) && (otherWork(p) || systemToolOf(p) !== null)) out.set(p.pid, 'other-work')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out
