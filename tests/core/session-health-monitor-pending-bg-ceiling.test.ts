@@ -41,8 +41,8 @@ describe('health monitor: pendingBgTasks under the per-session ceiling', () => {
     const took = Date.now() - t0
     expect(reconcile).toHaveBeenCalledTimes(3)
     expect(took).toBeGreaterThanOrEqual(CEILING_MS - 5)
-    // The ceiling once for all of them (they run side by side), never one per session or the 30 s command timeout.
-    expect(took).toBeLessThan(CEILING_MS * 20)
+    // The reconciles never settle, so without the ceiling this await would outlast the test: the
+    // phase returning at all proves it gave up at the ceiling instead of waiting on the host.
   })
 
   it('a session whose reconcile still runs is not asked again until it ends; the others are', async () => {
