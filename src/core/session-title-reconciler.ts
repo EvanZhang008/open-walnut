@@ -28,6 +28,7 @@
  */
 
 import { log } from '../logging/index.js';
+import { readFailureLevel } from './hosts/remote-read-error.js';
 import { bootPolicy } from './boot-policy.js';
 import { backgroundAiDisabled } from './cheap-model.js';
 import { engineCaps } from './agents/engine-registry.js';
@@ -278,7 +279,8 @@ async function firstUserMessage(
   } catch (err) {
     // Visible, not silent: a wedged daemon read looks identical to "no message
     // yet" from the stats — this warn is the ops signal that distinguishes them.
-    log.session.warn('title-reconciler: history read failed — will retry after backoff', {
+    // A host that is away is its own warn already (readFailureLevel): info here.
+    log.session[readFailureLevel(err)]('title-reconciler: history read failed — will retry after backoff', {
       sessionId: session.claudeSessionId,
       error: err instanceof Error ? err.message : String(err),
     });

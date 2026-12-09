@@ -13,6 +13,7 @@
  * Started with the server on the primary (startTopics); idle while the experiment is off.
  */
 import { log } from '../../logging/index.js';
+import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { stripAboutTag } from '../org/message-about.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
@@ -199,7 +200,7 @@ export async function captureReplies(sessionId: string, nowMs = Date.now()): Pro
         }
       }
     } catch (err) {
-      log.task.warn('topics: a reply was not posted', { topicId, sessionId, error: err instanceof Error ? err.message : String(err) });
+      log.task[readFailureLevel(err)]('topics: a reply was not posted', { topicId, sessionId, error: err instanceof Error ? err.message : String(err) });
     }
   }
   return posted;

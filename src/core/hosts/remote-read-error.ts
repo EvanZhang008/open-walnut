@@ -37,3 +37,16 @@ export class RemoteReadError extends Error {
 export function saysHostAway(err: unknown): boolean {
   return (err as { unreachable?: unknown } | null)?.unreachable === true
 }
+
+/**
+ * The level a background reader logs a failed read at: `info` when its host is away (the outage
+ * is already a warn, once per episode, from the reader itself: host-history-reads.ts noteDegraded
+ * and DaemonConnection), `warn` for a read that failed for itself. A reader that runs again on a
+ * timer or a page read would otherwise warn on every try for as long as the host is away
+ * (2026-12-09: "org threads: answers not read", 56 an hour while clouddev's link was down, raised
+ * a Health alarm). Every background caller of a chat reader picks its level here
+ * (tests/core/hosts/read-failure-level-guard.test.ts).
+ */
+export function readFailureLevel(err: unknown): 'info' | 'warn' {
+  return saysHostAway(err) ? 'info' : 'warn'
+}

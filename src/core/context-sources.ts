@@ -17,6 +17,7 @@ import type { AgentDefinition, ContextSourceId, Task } from './types.js';
 import { estimateTokens } from './daily-log.js';
 import { truncateToTokenBudget, truncateToTokenBudgetTail } from '../utils/token-truncate.js';
 import { log } from '../logging/index.js';
+import { readFailureLevel } from './hosts/remote-read-error.js';
 
 // ── Default token budgets per source ──
 
@@ -427,7 +428,7 @@ export async function loadContextSources(
     if (result.status === 'fulfilled' && result.value) {
       sections.push(`<${tag}>\n${result.value}\n</${tag}>`);
     } else if (result.status === 'rejected') {
-      log.subagent.warn('context-sources: loader failed', {
+      log.subagent[readFailureLevel(result.reason)]('context-sources: loader failed', {
         source: id,
         error: result.reason instanceof Error ? result.reason.message : String(result.reason),
       });

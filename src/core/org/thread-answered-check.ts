@@ -57,6 +57,7 @@
  */
 import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
@@ -687,7 +688,7 @@ export function checkTurnVerdict(taskId: string, sessionId: string, turnEndedMs:
   const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs, turn, v)).then((n) => { v.marked = n; }).catch((err) => {
     v.read = [];
     v.messages = [];
-    log.task.warn('org threads: answered check failed, nothing changed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
+    log.task[readFailureLevel(err)]('org threads: answered check failed, nothing changed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
   });
   tails.set(taskId, run);
   void run.finally(() => { if (tails.get(taskId) === run) tails.delete(taskId); });

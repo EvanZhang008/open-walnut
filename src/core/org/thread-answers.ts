@@ -20,6 +20,7 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { writeJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
+import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { letterAnswerMissing, verifiedSource, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
 import { isQuietTurn } from '../sessions/quiet-turn.js';
 import { intermediateResult, type ResultOutliving } from '../sessions/outliving-work.js';
@@ -173,6 +174,8 @@ const again = new Map<string, string>();
 const lastRun = new Map<string, number>();
 /** A read of the Threads page looks again at most this often (a turn's end always looks). */
 const READ_GAP_MS = 15_000;
+/** Nodes whose read already said, at info, that their host is away (until a read succeeds). */
+const awayTold = new Set<string>();
 
 /**
  * Read and keep the answers still missing on node `taskId`'s threads. `endedAt`: a turn of the
@@ -188,8 +191,13 @@ export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string } 
   if (!opts.endedAt && Date.now() - (lastRun.get(taskId) ?? 0) < READ_GAP_MS) return Promise.resolve(0);
   lastRun.set(taskId, Date.now());
   const run = resolveOnce(taskId, opts.endedAt ?? null)
+    .then((n) => { awayTold.delete(taskId); return n; })
     .catch((err) => {
-      log.task.warn('org threads: answers not read', { taskId, error: err instanceof Error ? err.message : String(err) });
+      // A host that is away is its own warn, once (readFailureLevel); its answers are read on a later try.
+      const level = readFailureLevel(err);
+      const error = err instanceof Error ? err.message : String(err);
+      if (level === 'warn') log.task.warn('org threads: answers not read', { taskId, error });
+      else if (!awayTold.has(taskId)) { awayTold.add(taskId); log.task.info('org threads: answers not read, the host is away', { taskId, error }); }
       return 0;
     })
     .finally(() => {
