@@ -431,6 +431,10 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   - the order of news before and after a decision;
   - "Nothing here" in an empty group;
   - the header count before the list loads (it reads `row.threads` by the old rule until then);
+  - per-request take-back (design review finding 2, kept for slice A): his words never take another
+    request's decision out of Needs you, but the node's own write to a state other than needs (or a
+    result it files while the thread waits on nothing) still takes back every decision on the
+    thread, as the old card does; a node that means one to stay asks it again.
 
 ## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
 
