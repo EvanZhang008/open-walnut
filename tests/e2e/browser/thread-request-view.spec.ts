@@ -379,9 +379,14 @@ test('on: requests by status under their threads; every press greys its card in 
     // The stay's end: the list as the server has it.
     expect(await endTimer(page)).toBeGreaterThan(0)
     await expect(view.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 15_000 })
-    // His choice settled #58 and filed no request (2026-12-09: "180 litres" was filed as #61).
+    // His choice settled #58 and filed no request (2026-12-09: "180 litres" was filed as #61). The one
+    // request filed by this walk is his Reply on A1, the next round after #57 (docs/reference/threads.md).
     await expect(group('needs').locator('[data-testid="org-request"][data-no="58"]')).toHaveCount(0)
-    expect(await view.getByTestId('org-request').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.no)).filter((no) => no > 61))).toEqual([])
+    const filed = await view.getByTestId('org-request').evaluateAll((els) => els
+      .map((e) => ({ no: Number((e as HTMLElement).dataset.no), words: (e.querySelector('[data-testid=org-request-his-words]') as HTMLElement | null)?.innerText.trim() ?? '' }))
+      .filter((x) => !(x.no <= 61)))
+    expect(filed, 'his Reply alone filed a request').toEqual([{ no: 62, words: REPLY_WORDS }])
+    await expect(view.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText('180 litres', { exact: true }) })).toHaveCount(0)
     await pause(page)
     await still(page, '6-after-stay')
   } finally {
