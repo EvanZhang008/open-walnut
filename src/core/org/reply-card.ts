@@ -58,6 +58,7 @@ import { underAlready, underNow } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { TurnOwn } from './thread-answer-write.js';
+import type { ForNowTurn } from './thread-for-now.js';
 import { fenceTurn, fencedTurn, queuedLines, queuedUnread, type QueuedLines } from './reply-queued.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
 import { endOutrun, heardAgain, noteEndWritten, olderEndLines, resetTurnEndsHeard, turnEndWords, writtenSince } from './turn-end-late.js';
@@ -457,11 +458,13 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   if (input.settledBy && !input.settledOnly) log.task.info('reply card lines: a turn end with no result read with its words', { taskId: task.id, sessionId, settledBy: input.settledBy, chars: input.reply?.length ?? 0 });
   const endedAt = input.endedAt ?? new Date().toISOString();
   // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, from every message of the turn, a cut-off or failed one too with no judge (thread-for-now.ts).
-  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record), judge: !input.settledOnly };
-  const settle = async () => { forNow.turn = await fencedTurn(forNow.turn, task.id, input.trace); await import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {}); };
+  const forNowBase = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), stopRan: holdsCards(sessionId), judge: !input.settledOnly };
   let noted!: (turn: ReplyTurn | undefined) => void;
   const ended = new Promise<ReplyTurn | undefined>((r) => { noted = r; });
   void queueCardWrite(sessionId, async (questionWentOn) => {
+    // Where the session's last end read up to, read in the write before this end notes its own: two ends of one turn decide its threads one after the other, never on one read.
+    const forNow: ForNowTurn = { ...forNowBase, after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record) };
+    const settle = async () => { forNow.turn = await fencedTurn(forNow.turn, task.id, input.trace); await import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {}); };
     // Read in the write, after the turn before it noted what it read (readBefore). Other words of a
     // turn an earlier end read (`reread`) read that very turn again: from where it started.
     // Older than an end already written (a reconnect's batch whose newer read finished first): judged here, in the queue.

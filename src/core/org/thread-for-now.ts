@@ -174,6 +174,29 @@ export const apartIn = (lines: readonly CardTag[], id: string): string | null =>
   return null;
 };
 
+/**
+ * The judges still out (C), by task and thread: the end that started one owns its thread until the
+ * verdict is written or dropped, so a later end neither clears it nor judges it again (review
+ * 2026-12-09: a second end cleared it as stale and the verdict was lost, or two ends judged it).
+ * `apart`: a reason a later end of the session gave meanwhile, written in the verdict's place. One
+ * older than its deadline and JUDGE_HOLD_SLACK_MS counts as gone, so a write that hung keeps no mark.
+ */
+const judging = new Map<string, { since: number; apart?: ThreadApart }>();
+const JUDGE_HOLD_SLACK_MS = 30_000;
+const judgeKey = (taskId: string, id: string): string => `${taskId}\n${id}`;
+const judgeOut = (taskId: string, id: string): boolean => { const j = judging.get(judgeKey(taskId, id)); return !!j && Date.now() - j.since < judgeMs() + JUDGE_HOLD_SLACK_MS; };
+/** The thread goes to the judge, which owns it from now on. */
+const owned = (taskId: string, j: Judged): Judged => { judging.set(judgeKey(taskId, j.t.id), { since: Date.now() }); return j; };
+
+/** Why an end leaves a marked thread as it is (tests/core/org/for-now-settle-guard.test.ts lists each, with what takes the mark off later). */
+type KeptHow = 'unread' | 'judging';
+/** The end keeps `id`'s mark: `unread` writes its row; `judging` writes none (the judge's row is the thread's one) and hands it the session's reason, if this end gave one. */
+function keepMark(input: ForNowTurn, id: string, how: KeptHow, handed?: ThreadApart): void {
+  if (how === 'unread') { log.task.info('one matter: placed', { taskId: input.taskId, provisional: id, stopRan: input.stopRan, by: 'none', how, kept: id }); return; }
+  const j = judging.get(judgeKey(input.taskId, id));
+  if (j && handed) j.apart = handed;
+}
+
 /** No message of his there was read by the turn that ended: each one is still in the session's queue, or came after the end. The next turn's to place. Pure. */
 export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTurn, 'sid' | 'upTo' | 'queued' | 'queuedAll'>): boolean {
   const his = t.messages.filter((m) => m.sid === turn.sid);
@@ -186,8 +209,10 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
  * tests/core/org/for-now-settle-guard.test.ts lists every way an end skips it): each unplaced
  * thread of this session is settled, and each decision is one log row `one matter: placed` (the
  * thread, who placed it, how, the thread kept). The session joined it (its merge line), or kept it
- * apart saying why (`apart`, with the threads it was kept from), in any message of the turn: placed.
- * A mark from an earlier turn, or of a turn that was cut off, goes with no judge. One whose messages
+ * apart saying why (`apart`, with the threads it was kept from), in any message of the turn: placed,
+ * whatever else this end reads of the mark. A thread an earlier end's judge still reads is that
+ * end's: kept as it is, a reason given now handed to that judge. A mark from an earlier turn, or of
+ * a turn that was cut off, goes with no judge. One whose messages
  * this end never read (still queued, or filed after it) keeps its mark for the turn that reads them.
  * Any other with threads it could belong to keeps its mark while the thread check's judge reads it,
  * outside every lock and within a deadline (joinJudged). Never throws; with the switch off, only the
@@ -215,23 +240,29 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const clear: string[] = [];
     const apart = new Map<string, ThreadApart>();
     const judged: Judged[] = [];
+    // One branch per line, each taking the mark off with its row, handing the thread to the judge, or keeping the mark (keepMark).
     for (const t of marked) {
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
       const why = apartIn(now, t.id);
       const placedHere = !t.closed && !t.movedTo && !t.mergedInto;
-      if (!markedInTurn(t, input.after) || !placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
-      else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
-      else if (why) {
-        clear.push(t.id);
-        apart.set(t.id, { reason: why.slice(0, 300), at, by: `task:${input.taskId}`, from: candidates.map((c) => c.id) });
-        row(t.id, { by: 'session', how: 'apart', kept: t.id });
-      } else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
+      const apartFor = (reason: string): ThreadApart => ({ reason: reason.slice(0, 300), at, by: `task:${input.taskId}`, from: candidates.map((c) => c.id) });
+      // A judge an earlier end started is still out: that end owns the thread until its verdict is written or dropped.
+      if (judgeOut(input.taskId, t.id)) keepMark(input, t.id, 'judging', why ? apartFor(why) : undefined);
+      else if (!placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
+      // The session's own word places it, whatever else this end reads of the mark (an earlier turn's, a message still counted as queued).
+      else if (why) { clear.push(t.id); apart.set(t.id, apartFor(why)); row(t.id, { by: 'session', how: 'apart', kept: t.id }); }
+      else if (!markedInTurn(t, input.after)) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
+      else if (unreadByTurn(t, input.turn)) keepMark(input, t.id, 'unread');
+      else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
       else if (!input.judge) { clear.push(t.id); row(t.id, { by: 'none', how: 'interrupted', kept: t.id }); }
-      else judged.push({ t, candidates, sig: readSignature(t) });
+      else judged.push(owned(input.taskId, { t, candidates, sig: readSignature(t) }));
     }
-    if (clear.length) await writeMarks(input.taskId, clear, apart);
-    // The judge's reads go on beside the next writes: the card queue never waits for a model.
-    if (judged.length) void joinJudged(input, judged);
+    try {
+      if (clear.length) await writeMarks(input.taskId, clear, apart);
+    } finally {
+      // The judge's reads go on beside the next writes: the card queue never waits for a model.
+      if (judged.length) void joinJudged(input, judged);
+    }
   } catch (err) {
     log.task.warn('one matter: threads Walnut opened for his messages were not settled', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
   }
@@ -289,13 +320,23 @@ interface Judged { t: OrgThread; candidates: OrgThread[]; sig: string }
  * Never throws.
  */
 async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
+  try { await judgeEach(input, judged); } finally { for (const { t } of judged) judging.delete(judgeKey(input.taskId, t.id)); }
+}
+
+async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
   const store = await import('./threads-store.js');
   for (const { t, candidates, sig } of judged) {
     const base = { taskId: input.taskId, provisional: t.id, by: 'walnut' };
     const asRead = (x: OrgThread | undefined) => !!x?.forNow && readSignature(x) === sig;
+    const key = judgeKey(input.taskId, t.id);
     try {
       const v = await judgeJoin(input.taskId, t, candidates).catch(() => ({ kind: 'failed' as const }));
-      if (v.kind === 'same') {
+      // A reason a later end of the session gave while the judge read it: the session's word, written in the verdict's place.
+      const handed = judging.get(key)?.apart;
+      if (handed) {
+        const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, handed]]), (x) => !!x.forNow);
+        log.task.info('one matter: placed', { ...base, by: 'session', verdict: v.kind, how: wrote.length ? 'apart' : 'changed', kept: t.id });
+      } else if (v.kind === 'same') {
         try {
           await store.mergeThread(input.taskId, t.id, v.into.id, 'agent', { replyTurn: input.turn, when: (cur) => asRead(cur.threads.find((x) => x.id === t.id)) });
         } catch (err) {
@@ -324,6 +365,9 @@ async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise
       // Its mark never outlives this end: left on, every later Stop check would read it as that turn's.
       const cleared = await writeMarks(input.taskId, [t.id], new Map()).then(() => true, () => false);
       log.task.warn('one matter: a thread Walnut opened for his message was not judged', { ...base, cleared, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      // Its verdict written or dropped: the next end may settle it again.
+      judging.delete(key);
     }
   }
 }
