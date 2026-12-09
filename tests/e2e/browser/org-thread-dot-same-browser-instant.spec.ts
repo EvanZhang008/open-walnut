@@ -183,7 +183,10 @@ test('a write the server refuses puts the count back and says so', async ({ page
   // Refused: the row and the card are back, and the page says it did not save.
   await expect(badge(page)).toHaveAttribute('aria-label', threads(String(before)), { timeout: 10_000 })
   await expect(card(page, d).getByTestId('org-thread-ack')).toBeVisible()
-  await expect(page.getByTestId('org-detail')).toContainText('did not save')
+  // Said on that card beside the Acknowledge he pressed, in plain words, since 2026-12-08
+  // (thread-write-failure.tsx): the list-wide "did not save" line with the server's sentence is gone.
+  await expect(card(page, d).getByTestId('org-thread-write-failed')).toHaveText('Not saved. Try again.')
+  await expect(card(page, d).getByTestId('org-thread-write-failed')).toHaveAttribute('data-how', 'ack')
   expect(await shownThreads(request)).toBe(before)
 })
 
