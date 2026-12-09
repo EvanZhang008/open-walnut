@@ -208,7 +208,8 @@ describe('thread write fields', () => {
   // `ack_answers`), sent by the page and the phone, read by the route; the op keeps `ack_answer` alone
   // so its loaded schema stays small (thread-op-size.test.ts).
   // ack_skip_stale: his box's own press from the page, read only for him (thread-answer-ack.ts ownBoxPress), never an agent's.
-  // unack: his Undo of one press from the page or the phone (thread-ack-undo.ts); a node's session is refused it, so its op never offers it.
+  // unack: his Undo of one press, named by the record his press left (thread-ack-undo.ts): sent by the page, the phone, or a
+  // session acting for him through the same route (the api op); the op keeps it out so its loaded schema stays small.
   const CARD_ONLY = new Set(['ack_answer_at', 'ack_answers', 'ack_skip_stale', 'unack'])
   const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))
   it('lists the fields', () => {

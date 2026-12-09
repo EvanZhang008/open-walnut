@@ -11,14 +11,23 @@ import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-ack-undo'))
+// The phone's buzz for a card that comes into Needs you: an Undo that puts one back must not buzz again.
+const buzzed = vi.hoisted(() => ({ ids: [] as string[] }))
+vi.mock('../../../src/core/push/thread-push.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onThreadsEnteredNeeds: async (_task: string, threads: ReadonlyArray<{ id: string }>) => { buzzed.ids.push(...threads.map((t) => t.id)); return [] },
+}))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { ackKnown } from '../../../src/core/org/thread-ack.js'
-import { ACK_UNDO_MS, recordPress, undoPress } from '../../../src/core/org/thread-ack-undo.js'
+import { ackKnown, ackPlace } from '../../../src/core/org/thread-ack.js'
+import { ACK_UNDO_MAX, ACK_UNDO_MS, recordPress, undoPress } from '../../../src/core/org/thread-ack-undo.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { setThreadsPopUp } from '../../../src/core/org/thread-popup-rules.js'
+import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -49,13 +58,27 @@ const boxes = (t: OrgThread) => (cardView(t, new Set(), { reply: true }).entries
 const pressAt = (t: OrgThread) => t.ackUndo!.at(-1)!.at
 /** The thread as a person reads it: everything but the records of his presses. */
 const face = (t: OrgThread) => { const { ackUndo: _r, ...rest } = t; return rest }
+/**
+ * His press as the server filed it in full (a reader gets only its time and boxes): `pressed`, the
+ * store's answer, recorded against the thread as it was. For the pure cases of undoPress.
+ */
+const filed = (before: OrgThread, pressed: OrgThread, named: string[] = []) => recordPress(before, face(pressed) as OrgThread, pressAt(pressed), named)
+
+/** The switches in force: greyed cards stay (the only time a press is recorded), and the others named. */
+const switches = (more: Record<string, boolean> = {}) => updateConfig({ experimental: { threads_ack_stays: true, ...more } })
+const NODE_BY = `task:${NODE}` as const
+/** Refused as gone: no record left in reach, or nothing left to take back. */
+const GONE = /Too late to undo/
 
 beforeEach(async () => {
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  await switches()
   inForce(true)
+  buzzed.ids.length = 0
 })
-afterEach(() => inForce(false))
+afterEach(() => { inForce(false); setThreadsPopUp(false) })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
@@ -84,11 +107,11 @@ describe('his Undo of one box', () => {
     expect(boxes(back)).toEqual([M2, M3])
   })
 
-  it('names the boxes of its press: other boxes name no press, and nothing changes', async () => {
+  it('names the boxes of its press: other boxes name no press, refused, and nothing changes', async () => {
     await seed([card()])
     const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
-    const same = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M2] } }, 'human')
-    expect(boxes(same)).toEqual([M2])
+    await expect(store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M2] } }, 'human')).rejects.toThrow(GONE)
+    expect(boxes(await read())).toEqual([M2])
   })
 })
 
@@ -127,7 +150,8 @@ describe('his Undo of the press that closed the thread', () => {
 
   it('a close the node was told of still goes back', async () => {
     await seed([card(1)])
-    const pressed = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
+    const before = await read()
+    const pressed = filed(before, await store.patchThread(NODE, ID, { close: 'acked' }, 'human'))
     const told = { ...pressed, closed: { ...pressed.closed!, told: true } }
     const r = undoPress(told, { at: pressAt(pressed) })
     expect(r.undone && r.reopened && r.told).toBe(true)
@@ -135,36 +159,54 @@ describe('his Undo of the press that closed the thread', () => {
   })
 })
 
-describe('an Undo that must change nothing', () => {
+describe('an Undo that must change nothing is refused as too late', () => {
   it('a second Undo of the same press', async () => {
     await seed([card()])
     const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
     const once = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M1] } }, 'human')
-    const twice = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M1] } }, 'human')
-    expect(twice).toEqual(once)
+    await expect(store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M1] } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+    expect(await read()).toEqual(once)
   })
 
   it('a press the server never filed', async () => {
     await seed([card()])
     const before = await read()
-    expect(await store.patchThread(NODE, ID, { unack: { at: at(30), boxes: [M1] } }, 'human')).toEqual(before)
+    await expect(store.patchThread(NODE, ID, { unack: { at: at(30), boxes: [M1] } }, 'human')).rejects.toThrow(GONE)
+    expect(await read()).toEqual(before)
   })
 
-  it('a node may not send it, nor may it ride with another change', async () => {
+  it('a press everything of which changed since', async () => {
+    // His press moved it to pending; the node has written it answered again since.
+    const recent = new Date(Date.now() - 60_000).toISOString()
+    await seed([{ ...card(), ackUndo: [{ at: recent, boxes: [], fields: { state: { was: 'needs', now: 'pending' } } }] }])
+    const before = await read()
+    await expect(store.patchThread(NODE, ID, { unack: { at: recent } }, 'human')).rejects.toThrow(GONE)
+    expect(await read()).toEqual(before)
+  })
+
+  it('it rides with nothing else, and its target has the recorded shape', async () => {
     await seed([card()])
     const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
-    await expect(store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'task:node-ack-undo')).rejects.toThrow(/only he/)
     await expect(store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) }, title: 'Vents' }, 'human')).rejects.toThrow(/alone/)
     await expect(store.patchThread(NODE, ID, { unack: { at: 'soon' } as never }, 'human')).rejects.toThrow(/unack must be/)
-    // An agent acting for him gets the same op.
-    expect(boxes(await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'agent'))).toEqual([M1, M2])
   })
+})
+
+describe('who may undo his press: whoever calls for him, never refused by role', () => {
+  for (const by of ['agent', NODE_BY, 'task:some-worker'] as const) {
+    it(`${by} takes back his press, as his own click would`, async () => {
+      await seed([card()])
+      const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
+      expect(boxes(await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, by))).toEqual([M1, M2])
+    })
+  }
 })
 
 describe('the node wrote since his press', () => {
   it('its new words and its state stay; only his read goes back', async () => {
     await seed([card()])
-    const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
+    const before = await read()
+    const pressed = filed(before, await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human'), [M1])
     // The node rewrote the card meanwhile (its own words, a state of its own).
     const since = { ...pressed, state: 'working' as const, reply: 'Closing the north vent at dusk.', updatedAt: at(40), by: 'task:node-ack-undo' as const }
     const r = undoPress(since, { at: pressAt(pressed), boxes: [M1] })
@@ -177,7 +219,8 @@ describe('the node wrote since his press', () => {
 
   it('a newer answer in the box he read stays as the node wrote it', async () => {
     await seed([card()])
-    const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
+    const before = await read()
+    const pressed = filed(before, await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human'), [M1])
     const since = { ...pressed, messages: pressed.messages.map((m) => (m.id === M1 ? { ...m, answer: { text: 'Only the south one now.', at: at(41), part: true } } : m)) }
     const r = undoPress(since, { at: pressAt(pressed), boxes: [M1] })
     expect(r.thread.messages.find((m) => m.id === M1)!.answer!.text).toBe('Only the south one now.')
@@ -195,13 +238,118 @@ describe('his Acknowledge that sent it to Acknowledged (ack_means_known)', () =>
     expect(after.state).toBe('pending')
     // Walnut marked it done since, and the node placed it.
     const since = { ...after, ackDone: at(4), ackPlaced: { to: 'waiting', why: 'Waits on the posts.', at: at(5), by: 'task:lead-1' } } as unknown as OrgThread
-    const r = undoPress(since, { at: at(3) })
+    const r = undoPress(since, { at: at(3) }, Date.parse(at(6)))
     expect(r.told).toBe(true)
     expect(face(r.thread)).toEqual(face(before))
   })
 })
 
+describe('an older press never touches what a newer one set', () => {
+  it('two presses that each sent it to Acknowledged, the first undone: the second stands, the node is told nothing', () => {
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'Mend the fence', via: 'chat', at: at(0) }).file
+    const id = f.threads[0]!.id
+    f = setAnswers(f, new Map([[f.threads[0]!.messages[0]!.id, { text: 'Handed to the fence task.', at: at(1) }]])).file
+    f = updateThread(f, id, { state: 'working', reply: 'The fence task is on it.' }, 'task:lead-1', at(2)).file
+    const first = recordPress(f.threads[0]!, ackKnown(f, id, at(3)).thread, at(3), [])
+    // News since: the node wrote, he acknowledged again, the node placed that second Acknowledge.
+    const news = updateThread({ ...f, threads: [first] }, id, { state: 'answered', reply: 'Two posts are set.' }, 'task:lead-1', at(4)).file
+    const second = recordPress(news.threads[0]!, ackKnown(news, id, at(5)).thread, at(5), [])
+    const placed = ackPlace(second, 'waiting', 'node', 'Waits on the last post.', at(6))
+    const r = undoPress(placed, { at: at(3) }, Date.parse(at(7)))
+    expect(r.thread.ackedAt).toBe(at(5))
+    expect(r.thread.ackPlaced).toEqual(placed.ackPlaced)
+    expect(r.told).toBe(false)
+  })
+})
+
+describe('his Acknowledge the node then placed closed (the real close path)', () => {
+  it('Undo opens it again in every reader: no close, no placement, no Acknowledged, back in its group', async () => {
+    await switches({ ack_means_known: true })
+    await seed([card(1)])
+    const before = await read()
+    const pressed = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
+    expect(pressed.ackedAt).toBeDefined()
+    expect(pressed.closed).toBeUndefined()
+    // The node reads his Acknowledge at its turn end and places it closed.
+    const placed = await store.patchThread(NODE, ID, { place: 'closed', place_why: 'Both vents are open, nothing left.' }, NODE_BY)
+    expect(placed.closed).toBeDefined()
+    expect(placed.ackPlaced?.to).toBe('closed')
+    expect(threadCounts([placed]).shown).toBe(0)
+    const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'human')
+    closeThreadsDb()
+    const stored = await read()
+    for (const t of [back, stored]) {
+      expect(t.closed).toBeUndefined()
+      expect(t.ackPlaced).toBeUndefined()
+      expect(t.ackedAt).toBeUndefined()
+      expect(t.ackDone).toBeUndefined()
+      expect(t.state).toBe(before.state)
+    }
+    expect(threadCounts([stored])).toEqual(threadCounts([before]))
+    expect(threadCounts([stored]).shown).toBe(1)
+  })
+})
+
+describe('the record is taken after every wrapper of the write', () => {
+  const NEEDS = {
+    id: ID, title: 'Greenhouse vents', titled: true, createdAt: at(0), updatedAt: at(16), state: 'needs', by: NODE_BY,
+    ask: 'Open the vents tonight?', reply: 'Frost is forecast after midnight.', latest: 'Checking the forecast again at dusk.', latest_at: at(15),
+    options: [{ id: 'open', label: 'Open both' }, { id: 'shut', label: 'Keep them shut' }], askId: 'ak-0a0b0c0d0e',
+    messages: [ask(M1, 1, 'Should the vents stay open?', 'It depends on the frost.')],
+  }
+
+  it('an Undo that puts a needs card back keeps its decision id, its latest line and its choices, and buzzes nothing', async () => {
+    await switches({ ack_means_known: true })
+    setThreadsPopUp(true)
+    await seed([NEEDS])
+    const before = await read()
+    expect(before.askId).toBe('ak-0a0b0c0d0e')
+    const pressed = await store.patchThread(NODE, ID, { close: 'acked' }, 'human')
+    expect(pressed.state).toBe('pending')
+    expect(pressed.latest).toBeUndefined()
+    const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed) } }, 'human')
+    expect(face(back)).toEqual(face(before))
+    // The buzz rides the write after it lands: give it its turn.
+    await new Promise((r) => setTimeout(r, 200))
+    expect(buzzed.ids).toEqual([])
+  })
+})
+
 describe('the records', () => {
+  it('a press is recorded only while greyed cards stay, and only for an Acknowledge alone', async () => {
+    await seed([card(3)])
+    const mixed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], title: 'Vents and heater' }, 'human')
+    expect(mixed.ackUndo).toBeUndefined()
+    await updateConfig({ experimental: { threads_ack_stays: false } })
+    const off = await store.patchThread(NODE, ID, { ack_answers: [{ id: M2, at: at(12) }], ack_skip_stale: true }, 'human')
+    expect(off.ackUndo).toBeUndefined()
+  })
+
+  it('a reader gets only each record\'s time and boxes', async () => {
+    await seed([card()])
+    const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
+    expect(pressed.ackUndo).toEqual([{ at: pressAt(pressed), boxes: [M1] }])
+    expect((await read()).ackUndo).toEqual([{ at: pressAt(pressed), boxes: [M1] }])
+  })
+
+  it('a record out of reach is never served, never undone, and dropped at the next write', async () => {
+    const old = new Date(Date.now() - ACK_UNDO_MS - 60_000).toISOString()
+    await seed([{ ...card(), ackUndo: [{ at: old, boxes: [M1], fields: { state: { was: 'answered', now: 'pending' } } }] }])
+    expect((await read()).ackUndo).toBeUndefined()
+    await expect(store.patchThread(NODE, ID, { unack: { at: old, boxes: [M1] } }, 'human')).rejects.toThrow(GONE)
+    await store.patchThread(NODE, ID, { watch: true }, 'human')
+    const raw = JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`), 'utf8')) as { threads: OrgThread[] }
+    expect(raw.threads.find((t) => t.id === ID)!.ackUndo).toBeUndefined()
+  })
+
+  it('keeps at most the newest presses', () => {
+    let t = normalizeThreads({ version: 1, taskId: NODE, threads: [card()] }, NODE).threads[0]!
+    const base = Date.now() - 60_000
+    for (let i = 0; i <= ACK_UNDO_MAX; i++) t = recordPress(t, { ...t, title: `Vents ${i}` }, new Date(base + i * 1000).toISOString(), [])
+    expect(t.ackUndo!.length).toBe(ACK_UNDO_MAX)
+    expect(t.ackUndo!.at(-1)!.fields.title?.now).toBe(`Vents ${ACK_UNDO_MAX}`)
+  })
+
   it('an older press out of reach is dropped at the next press', () => {
     const t = normalizeThreads({ version: 1, taskId: NODE, threads: [card()] }, NODE).threads[0]!
     const old = { ...t, ackUndo: [{ at: at(0), boxes: [], fields: { state: { was: 'answered', now: 'pending' } } }] }
@@ -210,7 +358,8 @@ describe('the records', () => {
   })
 
   it('a stored record of another shape is dropped on read', () => {
-    const t = normalizeThreads({ version: 1, taskId: NODE, threads: [{ ...card(), ackUndo: [{ at: 5 }, { at: at(1), boxes: [M1], fields: {} }] }] }, NODE).threads[0]!
-    expect(t.ackUndo).toEqual([{ at: at(1), boxes: [M1], fields: {} }])
+    const recent = new Date(Date.now() - 60_000).toISOString()
+    const t = normalizeThreads({ version: 1, taskId: NODE, threads: [{ ...card(), ackUndo: [{ at: 5 }, { at: recent, boxes: [M1], fields: {} }] }] }, NODE).threads[0]!
+    expect(t.ackUndo).toEqual([{ at: recent, boxes: [M1], fields: {} }])
   })
 })

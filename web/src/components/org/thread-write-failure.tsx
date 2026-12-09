@@ -33,6 +33,8 @@ export const CHANGED_WORDS = 'This changed while you were reading. Here is the n
 export const UNREACHED_WORDS = 'Not saved: Walnut could not reach the server. Try again.';
 /** A write on a thread closed meanwhile. English UI text. */
 export const CLOSED_WORDS = 'Not saved: this thread was closed meanwhile.';
+/** An Undo whose press can no longer be taken back (its time ran out, or it changed since). English UI text. */
+export const TOO_LATE_WORDS = 'Too late to undo.';
 /** Any other refusal. English UI text. */
 export const NOT_SAVED_WORDS = 'Not saved. Try again.';
 
@@ -42,6 +44,7 @@ export function failureWords(err: unknown): string {
   const code = errorBodyCode(err.body);
   if (code === 'thread_changed') return CHANGED_WORDS;
   if (code === 'thread_closed') return CLOSED_WORDS;
+  if (code === 'undo_gone') return TOO_LATE_WORDS;
   // No answer (a proxy's or a host's 502 to 504): the server was not reached.
   if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return UNREACHED_WORDS;
   return NOT_SAVED_WORDS;

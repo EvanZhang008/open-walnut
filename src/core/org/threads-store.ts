@@ -40,7 +40,8 @@ import { requestWords, wordsMark, type ReadableVersion } from './thread-readable
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
-import { recordPress, undoLine, undoPress, type AckUndoTarget } from './thread-ack-undo.js';
+import { experimentalEnabled } from '../experimental.js';
+import { recordPress, recordsShown, undoLine, undoPress, type AckUndoTarget } from './thread-ack-undo.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
@@ -100,7 +101,12 @@ export async function threadTaskIds(): Promise<string[]> {
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
-  return askThreadsView(await readStoredThreads(taskId));
+  return askThreadsView(shownFile(await readStoredThreads(taskId)));
+}
+
+/** A file as a reader gets it: each record of his presses only its time and boxes, and only in reach (thread-ack-undo.ts recordsShown). */
+function shownFile(file: ThreadsFile): ThreadsFile {
+  return file.threads.some((t) => t.ackUndo) ? { ...file, threads: file.threads.map((t) => recordsShown(t)) } : file;
 }
 
 /** The stored threads as parsed, shared by every reader (readThreads). */
@@ -236,6 +242,12 @@ interface WriteOpts {
    * 'posted', he wrote them now on the node's own Threads (filed as `import`, told too).
    */
   heard?: boolean | 'posted';
+  /**
+   * Run last on the file as every wrapper left it (`read`: as the write read it), its answer drawn
+   * from what it returns: his press recorded for its Undo, or that Undo put back, where no wrapper
+   * reads it as a move of its own (thread-ack-undo.ts). May run again with the step.
+   */
+  last?: (read: ThreadsFile, made: ThreadsFile) => ThreadsFile;
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -284,8 +296,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const hear = (below || readable) && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const step = (read: ThreadsFile): ThreadsFile => {
-    const final = stepRequests(read);
-    if (hear) heard = hisNewWords(read, final, opts.heard === 'posted');
+    const made = stepRequests(read);
+    if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
+    if (!opts.last) return made;
+    const final = opts.last(read, made);
+    out = freshOut(out, final);
     return final;
   };
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
@@ -363,7 +378,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     emit({ taskId, kind: 'updated', threadId: f.from });
   }
   if (later.refused) throw new ThreadError(later.refused.err.code, later.refused.err.status, later.refused.words);
-  return out as R;
+  return shownOut(out) as R;
 }
 
 /** stampEntered, never failing the write it rides on: on a throw the file goes as it is, its order read as before. */
@@ -818,8 +833,10 @@ export type AckSkipped = NonNullable<AckPlan['skipped']>;
 export async function patchThread(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter, source?: ThreadTextSource, door: ThreadDoor = {}): Promise<OrgThread> {
   await oneCardOn();
   if (patch.unack !== undefined) return undoAckPress(taskId, id, patch, by);
-  // His press (an Acknowledge, whichever way it is filed below): what it changes is recorded for its Undo (thread-ack-undo.ts).
+  // His press (an Acknowledge alone, whichever way it is filed below), while greyed cards stay: what it
+  // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
+  const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ...rest } = patch;
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
@@ -928,7 +945,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
-    if (pressBoxes && before) next = recordPress(before, next, at, pressBoxes);
     if (owner) next = { ...next, askOwner: owner };
     else if (next.askOwner && (owner === null || !before || !askOwnerKept(before, next))) {
       const { askOwner: _gone, ...kept } = next;
@@ -953,7 +969,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, by === 'human' ? pressActs(id, rest) : {});
+  }, { ...(by === 'human' ? pressActs(id, rest) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -964,40 +980,83 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   return thread;
 }
 
-/** The boxes his press names (none: the card's own Acknowledge), or null when the patch is no Acknowledge of his. */
+/** What may ride with an Acknowledge that is recorded for its Undo: nothing that is not the press itself. */
+const PRESS_KEYS: ReadonlySet<string> = new Set(['ack_answer', 'ack_answer_at', 'ack_answers', 'ack_skip_stale', 'close']);
+
+/**
+ * The boxes his press names (none: the card's own Acknowledge), or null when the patch is no
+ * Acknowledge of his alone (one with a title or a state beside it is no press an Undo takes back).
+ */
 function pressBoxesOf(p: ThreadPatch): string[] | null {
+  if (Object.keys(p).some((k) => !PRESS_KEYS.has(k) && (p as Record<string, unknown>)[k] !== undefined)) return null;
   const seen = ackSeenOf(p);
   if (seen?.length) return seen.map((x) => x.id);
   return p.close === 'acked' ? [] : null;
 }
 
+/** Greyed cards stay (threads_ack_stays): the only place his Undo is drawn, so the only time a press is recorded. */
+async function ackStaysOn(): Promise<boolean> {
+  try {
+    const { getConfig } = await import('../config-manager.js');
+    return experimentalEnabled((await getConfig()).experimental, 'threads_ack_stays');
+  } catch {
+    return false;
+  }
+}
+
+/** His press on `id` at `at`, recorded against the thread as the write read it (recordPress). */
+function recordOn(id: string, at: string, boxes: readonly string[]): NonNullable<WriteOpts['last']> {
+  return (read, made) => {
+    const before = read.threads.find((t) => t.id === id);
+    const after = made.threads.find((t) => t.id === id);
+    if (!before || !after) return made;
+    const next = recordPress(before, after, at, boxes);
+    return next === after ? made : { ...made, threads: made.threads.map((t) => (t.id === id ? next : t)) };
+  };
+}
+
+/** The refusal of an Undo whose press has no record left (out of reach, taken back already, never filed) or nothing left to take back. */
+export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be taken back (its time ran out, it was taken back already, or everything it changed changed since).';
+
 /**
  * His Undo of one press (thread-ack-undo.ts undoPress): only what that press changed goes back, as
- * it was, where it still stands as the press left it. It goes alone; a node's own write may not send
- * it (it takes back his act); his own and an agent's call for him may (`by` is in the log). A press
- * with no record (taken back already, never filed, out of reach) changes nothing: the thread as it is.
- * The node hears it once when it had been told of what the press did (rideToNode).
+ * it was, where it still stands as the press left it. It goes alone. Whoever sends it for him (his
+ * page, his phone, an agent or a session acting for him) is answered the same and named in the log
+ * (`by`): the press it names is his, the record says so, and a node's session that sends it takes
+ * back his act just as his own click would (no refusal by role). A press with no record in reach
+ * (taken back already, never filed, older than ACK_UNDO_MS) is refused `undo_gone`, nothing written.
+ * Put back last (mutateThreads `last`), after every wrapper, so none reads it as a move of its own:
+ * no push, no new decision id, no new entry time. The node hears it once when it had been told of
+ * what the press did (rideToNode).
  */
 async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: ThreadWriter): Promise<OrgThread> {
   const { unack, ...others } = patch;
   if (Object.keys(others).length) throw new ThreadError('bad_input', 400, `unack goes alone (it takes back one press as it was), not with ${Object.keys(others).join(', ')}.`);
-  if (by.startsWith('task:')) throw new ThreadError('bad_input', 409, `Thread ${id}: unack takes back his own Acknowledge; only he (or an agent acting for him) sends it.`);
   const target = unack as AckUndoTarget;
   if (!target || typeof target !== 'object' || typeof target.at !== 'string' || !Number.isFinite(Date.parse(target.at)) || (target.boxes !== undefined && !(Array.isArray(target.boxes) && target.boxes.every((b) => typeof b === 'string')))) {
     throw new ThreadError('bad_input', 400, 'unack must be { "at": "<the press\'s time>", "boxes": ["tm-...", ...] } (boxes left out: the card\'s own Acknowledge).');
   }
-  const result = { undone: false, told: false };
+  const result = { undone: false, told: false, changed: false };
+  const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
+    const t = made.threads.find((x) => x.id === id);
+    const r = t ? undoPress(t, target) : null;
+    result.undone = !!r?.undone;
+    result.told = !!r?.told;
+    if (!r?.undone) return made;
+    const { ackUndo: _a, ...was } = t!;
+    const { ackUndo: _b, ...now } = r.thread;
+    result.changed = JSON.stringify(was) !== JSON.stringify(now);
+    // Everything it changed was changed again since: nothing to take back, said so, nothing written.
+    if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
+    return { ...made, threads: made.threads.map((x) => (x.id === id ? r.thread : x)) };
+  };
   const thread = await mutateThreads(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === id);
     if (!t) throw new ThreadError('no_thread', 404, `No thread ${id}.`);
-    const r = undoPress(t, target);
-    result.undone = r.undone;
-    result.told = r.told;
-    if (!r.undone) return { file: cur, out: t };
-    return { file: { ...cur, threads: cur.threads.map((x) => (x.id === id ? r.thread : x)) }, out: r.thread };
-  });
-  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at, undone: result.undone });
-  if (!result.undone) return thread;
+    if (!undoPress(t, target).undone) throw new ThreadError('undo_gone', 409, UNDO_GONE);
+    return { file: cur, out: t };
+  }, { last, heard: false });
+  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at });
   emit({ taskId, kind: 'updated', threadId: id });
   if (result.told) await (await import('./thread-ack.js')).rideToNode(taskId, id, undoLine(thread));
   return thread;
@@ -1014,6 +1073,16 @@ function pressActs(id: string, rest: ThreadPatch): WriteOpts {
   // A drop is no read of what it held; his Acknowledge of the card is.
   if (rest.close === 'acked') return { acts: { thread: id, seen: 'all' } };
   return {};
+}
+
+/** A write's answer as a reader gets it: a thread in it (by itself, as `thread`, or a file's) with its records shown (recordsShown). */
+function shownOut<R>(out: R | undefined): R | undefined {
+  if (!out || typeof out !== 'object') return out;
+  const o = out as unknown as { id?: unknown; messages?: unknown; thread?: OrgThread; threads?: unknown };
+  if (typeof o.id === 'string' && Array.isArray(o.messages)) return recordsShown(out as unknown as OrgThread) as unknown as R;
+  if (o.thread && typeof o.thread === 'object' && o.thread.ackUndo) return { ...o, thread: recordsShown(o.thread) } as unknown as R;
+  if (Array.isArray(o.threads) && typeof (o as { taskId?: unknown }).taskId === 'string') return shownFile(out as unknown as ThreadsFile) as unknown as R;
+  return out;
 }
 
 /**

@@ -11,13 +11,21 @@
  * press the server never filed finds none either, and a box read by an earlier press stays read (its
  * own record, never touched by this one).
  *
- * A press that sent the thread to Acknowledged (ack_means_known) also takes back what hangs on it
- * since: Walnut's mark that nothing is open (`ackDone`) and the node's placement of it (`ackPlaced`).
- * A close the node was told of (`closed.told`) still counts as the press's own close.
+ * A press that sent the thread to Acknowledged (ack_means_known), while it is still Acknowledged at
+ * that press (no news, no newer press since), also takes back what hangs on it since: Walnut's mark
+ * that nothing is open (`ackDone`), the node's or Walnut's placement of it (`ackPlaced`), and the
+ * close that placement made (`place: closed`, thread-ack.ts ackPlace). A close the node was told of
+ * (`closed.told`) still counts as the press's own close.
  *
- * Records are kept ACK_UNDO_MS after the press, at most ACK_UNDO_MAX per thread; an older release
- * spreads the unknown field and keeps it unread (normalizeThread), so a file it wrote reads the same.
- * Pure.
+ * The store takes the record after every wrapper of its write ran (threads-store.ts mutateThreads
+ * `last`), so the latest line, the request replies it marked acted on and the decision id are in it,
+ * and it puts the Undo back in the same place: no wrapper sees the Undo as a new move (no push, no
+ * new decision id, no new entry time).
+ *
+ * Records are kept ACK_UNDO_MS after the press, at most ACK_UNDO_MAX per thread, dropped on every
+ * read and write once out of reach; a reader is sent only each record's time and boxes
+ * (recordsShown). An older release spreads the unknown field and keeps it unread (normalizeThread),
+ * so a file it wrote reads the same. Pure.
  */
 import type { OrgThread } from './threads-model.js';
 
@@ -67,10 +75,19 @@ function diff(a: Record<string, unknown>, b: Record<string, unknown>, skip: Read
 
 const NO_SKIP: ReadonlySet<string> = new Set(['id']);
 
-/** The records of `t` still in reach at `at` (ms ago at most ACK_UNDO_MS). */
-function inReach(list: readonly AckUndo[] | undefined, at: string): AckUndo[] {
-  const now = Date.parse(at);
+/** The records of a list still in reach at `at` (ms ago at most ACK_UNDO_MS). */
+function inReach(list: readonly AckUndo[] | undefined, at: string | number): AckUndo[] {
+  const now = typeof at === 'number' ? at : Date.parse(at);
   return (Array.isArray(list) ? list : []).filter((r) => r && typeof r.at === 'string' && now - Date.parse(r.at) <= ACK_UNDO_MS);
+}
+
+/** `t` as a reader gets it: each record in reach, only its time and the boxes it named (what an Undo names). Pure. */
+export function recordsShown<T extends OrgThread>(t: T, now: number = Date.now()): T {
+  if (!t.ackUndo) return t;
+  // No `fields`: a copy written back from a read keeps no record its Undo could find (validAckUndo drops it).
+  const shown = inReach(t.ackUndo, now).map((r) => ({ at: r.at, boxes: r.boxes }) as AckUndo);
+  const { ackUndo: _all, ...rest } = t;
+  return (shown.length ? { ...rest, ackUndo: shown } : rest) as T;
 }
 
 /**
@@ -99,19 +116,19 @@ function withRecords(t: OrgThread, list: AckUndo[]): OrgThread {
   return list.length ? { ...rest, ackUndo: list } : rest;
 }
 
-/** The records of a stored `ackUndo` that have the recorded shape; any other is dropped on read. Pure. */
-export function validAckUndo(v: unknown): AckUndo[] {
+/** The records of a stored `ackUndo` that have the recorded shape and are still in reach at `now`; any other is dropped on read. Pure. */
+export function validAckUndo(v: unknown, now: number = Date.now()): AckUndo[] {
   if (!Array.isArray(v)) return [];
-  return v.filter((r): r is AckUndo => !!r && typeof r === 'object' && typeof r.at === 'string' && Number.isFinite(Date.parse(r.at))
+  return inReach(v, now).filter((r): r is AckUndo => !!r && typeof r === 'object' && typeof r.at === 'string' && Number.isFinite(Date.parse(r.at))
     && Array.isArray(r.boxes) && r.boxes.every((b: unknown) => typeof b === 'string') && !!r.fields && typeof r.fields === 'object'
     && (r.messages === undefined || (!!r.messages && typeof r.messages === 'object'))).slice(-ACK_UNDO_MAX);
 }
 
 const sameBoxes = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
 
-/** The record `target` names on `t`, if it still has it. Pure. */
-export function pressRecord(t: OrgThread, target: AckUndoTarget): AckUndo | undefined {
-  return (t.ackUndo ?? []).find((r) => r.at === target.at && (target.boxes === undefined || sameBoxes(r.boxes, target.boxes)));
+/** The record `target` names on `t`, if it still has it in reach at `now`. Pure. */
+export function pressRecord(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): AckUndo | undefined {
+  return inReach(t.ackUndo, now).find((r) => r.at === target.at && (target.boxes === undefined || sameBoxes(r.boxes, target.boxes)));
 }
 
 /** Set `k` of `o` to `f.was`, or take it off when it was absent. */
@@ -125,15 +142,21 @@ function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined)
  * already, never filed, or out of reach), and `t` is returned as it is. `reopened`: the press's close is
  * gone; `told`: the node had been told of what the press did (its close, or Acknowledged). Pure.
  */
-export function undoPress(t: OrgThread, target: AckUndoTarget): { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean } {
-  const rec = pressRecord(t, target);
+export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Date.now()): { thread: OrgThread; undone: boolean; reopened: boolean; told: boolean } {
+  const rec = pressRecord(t, target, now);
   if (!rec) return { thread: t, undone: false, reopened: false, told: false };
   const out = { ...t } as unknown as Record<string, unknown>;
   const cur = t as unknown as Record<string, unknown>;
   for (const [k, f] of Object.entries(rec.fields)) if (same(k, cur[k], f.now)) put(out, k, f);
-  // Acknowledged by this press and still so: what Walnut or the node hung on it since goes with it.
+  // Acknowledged by this press and still Acknowledged at it (no news cleared it, no newer press set
+  // it again): what Walnut or the node hung on it since goes with it, its close by placement too.
   const ack = rec.fields.ackedAt;
-  if (ack && has(ack, 'now') && out.ackedAt !== ack.now) for (const k of HANGS_ON_ACK) put(out, k, rec.fields[k]);
+  const ackHeld = !!ack && has(ack, 'now') && same('ackedAt', cur.ackedAt, ack.now);
+  if (ackHeld) {
+    const placedClosed = t.ackPlaced?.to === 'closed' && !!t.closed && !(rec.fields.closed && has(rec.fields.closed, 'now'));
+    for (const k of HANGS_ON_ACK) put(out, k, rec.fields[k]);
+    if (placedClosed) put(out, 'closed', rec.fields.closed);
+  }
   if (rec.messages) {
     out.messages = t.messages.map((m) => {
       const d = rec.messages![m.id];
@@ -146,9 +169,8 @@ export function undoPress(t: OrgThread, target: AckUndoTarget): { thread: OrgThr
   }
   const left = (t.ackUndo ?? []).filter((r) => r !== rec);
   if (left.length) out.ackUndo = left; else delete out.ackUndo;
-  const closed = rec.fields.closed;
-  const reopened = !!closed && has(closed, 'now') && !!t.closed && !out.closed;
-  const told = (reopened && !!t.closed?.told) || (!!ack && has(ack, 'now') && out.ackedAt !== ack.now);
+  const reopened = !!t.closed && !out.closed;
+  const told = (reopened && !!t.closed?.told) || ackHeld;
   return { thread: out as unknown as OrgThread, undone: true, reopened, told };
 }
 
