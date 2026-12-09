@@ -12,6 +12,8 @@
  *  4. No hits: the empty state with the words and Clear search. A failed request: Retry.
  *  5. Esc on the empty field closes it, focus on the key.
  *  6. At 390 wide the field takes the bar's row and the first hit is in view.
+ *  7. Threads only mode (experiment threads_modes): the key on the session header's tool row, the
+ *     field under that header above the list, the box under the list where it was.
  *
  * Real: server, tasks, sessions, threads, the page, the opener. Stubbed: the thread lane of the search
  * answer, as the shared fixture runs with its index off (WALNUT_DISABLE_SEARCH): the stub answers
@@ -32,7 +34,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 // A made-up word only this run's replies hold.
 const WORD = `sorrelmint${STAMP}`
 const SHOTS = process.env.VIEWSEARCH_SHOTS ?? ''
-const FLAGS = { threads_search: true }
+const FLAGS = { threads_search: true, threads_modes: true }
 const made: string[] = []
 let release: RestoreServerFlags | undefined
 
@@ -247,6 +249,50 @@ test('All agents finds the other agent\'s thread and opens it there; no hits and
   await pondHit.click()
   const pondCard = panelOf(page, pond.sid).getByTestId('session-threads-pane').locator(`[data-testid="org-thread"][data-thread-id="${pondDoc.threadId}"]`)
   await expect(pondCard).toBeVisible({ timeout: 30_000 })
+})
+
+test('Threads only mode: the key on the header, the field above the list, the box where it was', async ({ page, request }) => {
+  await call(request, 'patch', `/api/tasks/${herbs.id}`, { threads_only: true })
+  try {
+    const withins = await stubThreadLane(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, FLAGS)
+    await seedColumns(page, [herbs.sid])
+    await loadHome(page)
+    const panel = panelOf(page, herbs.sid)
+    const view = panel.getByTestId('threads-only-view')
+    await expect(view.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+    const header = panel.locator('.session-panel-header').first()
+    const key = header.getByTestId('threads-search-key')
+    await expect(key).toBeVisible({ timeout: 15_000 })
+    await expect(key).toHaveAttribute('aria-label', 'Search threads')
+    await lightAndDark(page, panel, 'threads-only-key')
+    const input = panel.locator('.session-panel-input').first()
+    const inputBox = await box(input)
+
+    await key.click()
+    const field = panel.getByRole('searchbox', { name: 'Search threads' })
+    await expect(field).toBeFocused()
+    // The field sits under the see-through header, never behind it.
+    const head = (await header.boundingBox())!
+    const row = (await panel.getByTestId('threads-search-row').boundingBox())!
+    expect(row.y).toBeGreaterThanOrEqual(head.y + head.height - 2)
+    await field.fill(WORD)
+    await expect.poll(async () => (await hits(panel).evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-hit')))).sort(), { timeout: 15_000 }).toEqual(herbHits())
+    expect(withins.at(-1)).toBe(herbs.id)
+    expect(await box(input)).toEqual(inputBox)
+    await lightAndDark(page, panel, 'threads-only-hits')
+
+    // Esc clears, Esc again closes: focus back on the header's key.
+    await field.press('Escape')
+    await expect(field).toHaveValue('')
+    await field.press('Escape')
+    await expect(panel.getByTestId('threads-search-row')).toHaveCount(0)
+    await expect(key).toBeFocused()
+  } finally {
+    await call(request, 'patch', `/api/tasks/${herbs.id}`, { threads_only: false })
+  }
 })
 
 test.describe('at 390 wide', () => {

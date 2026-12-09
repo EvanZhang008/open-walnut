@@ -44,3 +44,27 @@
   :is(.session-threads-pane, .org-rail):has(> .threads-search-row) > :is(.session-threads-bar, .org-top) { display: none; }
   .threads-search-row { min-height: var(--split-bar-h); padding: 6px 16px; }
 }
+
+/* Threads only (ThreadsOnlyView): the page is the Threads view under the see-through session header.
+   The field opens just under that header and the list then starts under the field; the Show chat
+   grid (threads-only.css) places the field and the host where the view itself sits. */
+.session-panel-chat-col.is-threads-only > .threads-search-row {
+  margin-top: var(--sp-cover, var(--sp-header-h, 76px));
+}
+.session-panel-chat-col.is-threads-only > .threads-search-row + .threads-search-host > .threads-only-view {
+  padding-top: 0;
+  scroll-padding-top: 0;
+}
+/* Where the view itself clears no header (the split open, a notice in flow), neither does the field. */
+.session-panel-split.is-changed-open .session-panel-chat-col.is-threads-only > .threads-search-row,
+.session-panel:has(> .session-error-banner, > .session-action-panel) .session-panel-chat-col.is-threads-only > .threads-search-row {
+  margin-top: 0;
+}
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow) > .threads-search-host { grid-area: 1 / 1 / 2 / 2; }
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow):has(> .threads-search-row) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow):has(> .threads-search-row) > .threads-search-row { grid-area: 1 / 1 / 2 / 2; }
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow):has(> .threads-search-row) > .threads-search-host { grid-area: 2 / 1 / 3 / 2; }
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow):has(> .threads-search-row) > .session-panel-body { grid-area: 1 / 2 / 3 / 3; }
+.session-panel-chat-col.is-threads-only.is-only-chat:not(.is-only-narrow):has(> .threads-search-row) > .session-panel-input { grid-area: 3 / 1 / 4 / 3; }

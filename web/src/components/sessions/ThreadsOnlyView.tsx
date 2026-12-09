@@ -19,8 +19,13 @@
  * own subject, it goes to its state's group. Words filed into a thread he already had light that card up
  * where it is (threads-only-motion.ts). The chat itself is the session's raw record: the ⋮ menu's Show chat
  * opens it (SessionPanel).
+ *
+ * Its search (experiment threads_search, org/ThreadsViewSearch.tsx) as in every Threads view: the
+ * key on the session header's tool row (`searchKeySlot`, the panel's slot for it), the field above
+ * the list, the hits over it, the box under it untouched.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { useTasksContext } from '@/contexts/TasksContext';
@@ -35,6 +40,8 @@ import { TRIAGE_LABEL } from '@/components/org/thread-triage';
 import { ThreadState } from '@/components/org/ThreadState';
 import type { ThreadBadge } from '@/components/org/thread-badge';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
+import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
+import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
 import { dropOnlySend, filedUnder, onlySendsNow, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
@@ -67,7 +74,7 @@ function PendingCard({ id, text }: { id: number; text: string }) {
   );
 }
 
-export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarrow }: {
+export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: {
   task: Task;
   sessionId: string;
   /** The ⋮ menu's Show chat is on: in a narrow column the chat takes the place and this is only its way back. */
@@ -75,10 +82,14 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   onShowChat: (shown: boolean) => void;
   /** Says when the column turns narrow or wide (the panel lays the shown chat out by it). */
   onNarrow: (narrow: boolean) => void;
+  /** The session header's place for this view's search key (none: no key, as on a phone). */
+  searchKeySlot?: HTMLElement | null;
 }) {
   const { tasks } = useTasksContext();
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
+  // Search inside these threads (threads_search): its key on the header's tool row, its field above the list.
+  const search = useThreadsViewSearch(task.id, threads.threads);
   const { send } = useSessionSend(sessionId);
   const now = useMinuteNow(true);
   // The folds he chose here, kept for this task alone (OrgThreads foldMemory, thread-group-folds.ts).
@@ -86,8 +97,10 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   const rootRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
-    // The chat column is often `display: contents` (no box of its own): then the panel's width.
-    const col = rootRef.current?.parentElement;
+    // The chat column is often `display: contents` (no box of its own): then the panel's width. The
+    // search's host around this view (ThreadsSearchHost) is not the column: its parent is.
+    let col = rootRef.current?.parentElement;
+    if (col?.classList.contains('threads-search-host')) col = col.parentElement;
     const el = col && getComputedStyle(col).display !== 'contents' ? col : rootRef.current?.closest('.session-panel');
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
@@ -197,12 +210,16 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
       </div>
     );
   }
-  return (
-    <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-      <CardStreamContext.Provider value={stream}>
-        {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
-      </CardStreamContext.Provider>
-    </div>
-  );
+  return (<>
+    {searchKeySlot && createPortal(<ThreadsSearchKey search={search} className="btn-ghost task-action-btn" />, searchKeySlot)}
+    <ThreadsSearchRow search={search} />
+    <ThreadsSearchHost search={search}>
+      <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
+        <CardStreamContext.Provider value={stream}>
+          {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
+          <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
+        </CardStreamContext.Provider>
+      </div>
+    </ThreadsSearchHost>
+  </>);
 }

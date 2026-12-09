@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { ICON_FILE, ICON_FOLDER_OUTLINE, ICON_MINIMIZE, ICON_MORE, ICON_TERMINAL } from '../common/Icons';
+import { ICON_FILE, ICON_FOLDER_OUTLINE, ICON_MINIMIZE, ICON_MORE, ICON_SEARCH, ICON_TERMINAL } from '../common/Icons';
 import { MirroredIcon } from '../common/MirroredIcon';
 import { TAG_ICON } from './SessionHeaderLabels';
 import { APPS_ICON, BOARD_ICON, FORK_ICON, PLAN_ICON, THREADS_ICON } from './SessionMenuRow';
@@ -256,5 +256,5 @@ function WindowRow({ id, rowRef, onChoose }: { id: string; rowRef: RefObject<HTM
  */
 const HEADER_ITEM_ICONS: Record<string, ReactNode> = {
   plan: PLAN_ICON, fork: FORK_ICON, changed: ICON_FILE, files: ICON_FOLDER_OUTLINE, terminal: ICON_TERMINAL,
-  board: BOARD_ICON, threads: THREADS_ICON, app: APPS_ICON, minimize: ICON_MINIMIZE,
+  board: BOARD_ICON, threads: THREADS_ICON, app: APPS_ICON, search: ICON_SEARCH, minimize: ICON_MINIMIZE,
 };

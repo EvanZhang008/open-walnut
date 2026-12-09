@@ -56,6 +56,9 @@ export const TOOL_ITEMS: Record<string, { kind: ToolItemKind; priority: number; 
   // (2026-11-20, the user: "I want the draw actually open an like file tab kind of thing").
   // It joins only after the person opened it, and leaves before the host's own chips.
   app: { kind: 'chip', priority: 6.3, name: 'App' },
+  // Threads only's search key (threads_search, ThreadsOnlyView): the page is the Threads view, so
+  // its search is a tool of the page; it leaves with Threads' priority.
+  search: { kind: 'chip', priority: 5, name: 'Search threads' },
   time: { kind: 'info', priority: 7, name: 'Last activity' },
   // Open in new tab is the kebab's Window row only (2026-11-19, the user: "open in new tab can
   // be added into drop down").

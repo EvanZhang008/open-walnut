@@ -947,6 +947,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
   const showOnlyChat = useLeanCallback((shown: boolean) => setOnlyChat({ sid: sessionId, shown }), [sessionId]);
   const [onlyNarrow, setOnlyNarrow] = useState(false);
+  // Threads only's search key (threads_search) sits on the tool row; ThreadsOnlyView draws it there.
+  const [onlySearchSlot, setOnlySearchSlot] = useState<HTMLSpanElement | null>(null);
   const threadsOn = (threadsMenu || threadsChoice) && threadsKept && !threadsOnly;
   // Set while the menu's turn-on is on its way to the task (the view opens before the row shows it).
   const threadsOpening = useRef(false);
@@ -3568,6 +3570,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 )}
               </>
             )}
+            {/* Threads only: the view's search key (ThreadsOnlyView fills this slot while its list is
+                drawn and the experiment is on), a tool of the page the threads are. */}
+            {threadsOnly && !(onlyChatShown && onlyNarrow) && (
+              <span className="session-header-item" data-header-id="search" data-hidden={hid('search')} ref={setOnlySearchSlot} />
+            )}
             {/* Plan & Execute: shown whenever a plan actually exists (regardless of
                 mode), or there's something executable. It comes AFTER the chips every
                 session has: whether there is a plan is known only once the record (and
@@ -4402,7 +4409,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             )}
         {threadsOnly && sessionTask && (
           <Suspense fallback={null}>
-            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
+            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={onlySearchSlot} />
           </Suspense>
         )}
         <KeptBox keep={keptChain?.body} className="session-panel-body" ref={bodyRef}>
