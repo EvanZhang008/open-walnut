@@ -28,6 +28,7 @@
  *    (hasNodeWords); heldBeforeSwitch: such holding words filed before the switch came on (read).
  *  - personsReply: a reply he wrote himself, not one an agent sent in his place (ThreadDelivery.by).
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
+ *  - heldForHisAct: holding words with real words, read only by his own act on their box.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
@@ -262,6 +263,29 @@ export function heldBeforeSwitch(a: { at: string; filedAt?: string }): boolean {
   const filed = a.filedAt ? Date.parse(a.filedAt) : NaN;
   const at = Math.max(Date.parse(a.at), Number.isFinite(filed) ? filed : -Infinity);
   return !(at >= since);
+}
+
+/**
+ * Holding words filed from this moment on are read only by his own act on their box (heldForHisAct).
+ * Marks written before it read as they did: older data is judged on its own later, never by this rule.
+ */
+export const HELD_READ_BY_HIM_FROM = '2026-12-09T00:00:00.000Z';
+
+/**
+ * Holding words that carry real words (not bareHold), threads_holding_ack in force, filed after the
+ * switch came on (heldBeforeSwitch) and from HELD_READ_BY_HIM_FROM on: read ONLY by his own act on
+ * their box (2026-12-08, the user, paraphrased: every reply is read by him, each with its own
+ * Acknowledge). His Acknowledge of it (alone, or with the card's "Acknowledge n replies"), his reply
+ * typed in that box, his choice there, or his close of the card read them; a seen mark, a later message
+ * of his elsewhere, a later answer or the node never do. The ONE reading of it for the view
+ * (thread-view.ts exchangesOf) and every writer of a read mark (threads-model.ts recordReaction,
+ * markSeen, the known mark, thread-answer-ack.ts for a node's write). Pure but for the switch.
+ */
+export function heldForHisAct(a: { interim?: boolean; text?: string; at: string; filedAt?: string } | undefined): boolean {
+  if (!a || a.interim !== true || !holdingAckRead() || bareHold(a.text) || heldBeforeSwitch(a)) return false;
+  const filed = a.filedAt ? Date.parse(a.filedAt) : NaN;
+  const at = Math.max(Date.parse(a.at), Number.isFinite(filed) ? filed : -Infinity);
+  return at >= Date.parse(HELD_READ_BY_HIM_FROM);
 }
 
 /**

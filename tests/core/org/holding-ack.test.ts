@@ -161,13 +161,13 @@ describe('H2: his Acknowledge reads the words; the question is still owed', () =
   })
 })
 
-describe('H3: a follow-up of his after holding words reads them', () => {
-  it('typed on the card: the first box is read, his new question waits', () => {
+describe('H3: a follow-up of his on the card does not read holding words with words (only his act on their box)', () => {
+  it('typed on the card: the first box keeps its Acknowledge, his new question waits', () => {
     const f: M = { id: 'tm-bed0003', at: '2026-12-09T09:05:00.000Z', text: 'and where do the peppers go?', via: 'follow-up' }
     const t = card([{ ...q1, answer: held(LONG) }, f])
     const xs = exchangesOf(t)
-    expect(xs[0]!.known).toBe(true)
-    expect(boxesOf(t).open.find((x) => x.key === q1.id)?.ack ?? null).toBeNull()
+    expect(xs[0]!.known).toBe(false)
+    expect(boxesOf(t).open.find((x) => x.key === q1.id)?.ack).toEqual({ id: q1.id, at: '2026-12-09T09:01:00.000Z' })
   })
 })
 
@@ -260,12 +260,21 @@ describe('H6: holding words are read by exactly the rules that read an answer', 
     })
   }
 
-  const reads: Array<[string, (a: M['answer']) => T]> = [
+  // A later message of his elsewhere reads an answer, never holding words with words (heldForHisAct).
+  const readsAnswerOnly: Array<[string, (a: M['answer']) => T]> = [
     ['a follow-up typed on the card long enough after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0008', at: '2026-12-09T09:05:00.000Z', text: 'and the peppers?', via: 'follow-up' }])],
-    ['his Acknowledge of the card after them', (a) => card([{ ...q1, answer: a }], 'working', { ackedAt: '2026-12-09T09:20:00.000Z' })],
-    ['his read mark on their own message', (a) => card([{ ...q1, answer: a, readAt: T1 }])],
     // Today's rule for an answer: a message of his merged in from another thread, minutes later, is his word here.
     ['a message of his merged in from another thread two minutes after them', (a) => card([{ ...q1, answer: a }, { id: 'tm-bed0006', at: '2026-12-09T09:03:00.000Z', text: 'pond pump?', via: 'chat', mergedFrom: 'th-pond' } as M])],
+  ]
+  for (const [name, make] of readsAnswerOnly) {
+    it(`read by ${name} as an answer, never as holding words with words`, () => {
+      expect(knownBoth(make)).toEqual({ held: false, answer: true })
+    })
+  }
+
+  const reads: Array<[string, (a: M['answer']) => T]> = [
+    ['his Acknowledge of the card after them', (a) => card([{ ...q1, answer: a }], 'working', { ackedAt: '2026-12-09T09:20:00.000Z' })],
+    ['his read mark on their own message', (a) => card([{ ...q1, answer: a, readAt: T1 }])],
     ['the card closed by him', (a) => card([{ ...q1, answer: a }], 'working', { closed: { at: '2026-12-09T09:20:00.000Z', by: 'human' } })],
   ]
   for (const [name, make] of reads) {
@@ -274,15 +283,14 @@ describe('H6: holding words are read by exactly the rules that read an answer', 
     })
   }
 
-  it('none of the rules they never had: a node\'s close, an agent\'s known mark, a later answer he read elsewhere on the card', () => {
+  it('none of these reads them: a node\'s close, an agent\'s known mark, a later answer he read elsewhere on the card', () => {
     const later: M = { id: 'tm-bed0006', at: '2026-12-09T09:00:50.000Z', text: 'and the squash?', via: 'chat', readsNothing: true, answer: { text: 'The squash goes by the fence, where it can climb.', at: '2026-12-09T09:30:00.000Z', part: true }, readAt: '2026-12-09T09:30:00.000Z' }
     for (const make of [
       (a: M['answer']) => card([{ ...q1, answer: a }], 'working', { closed: { at: '2026-12-09T09:20:00.000Z', by: 'node' } }),
       (a: M['answer']) => card([{ ...q1, answer: a }], 'working', { known: { through: q1.id, at: '2026-12-09T09:20:00.000Z', by: 'agent' } } as Partial<T>),
       (a: M['answer']) => card([{ ...q1, answer: a }, later]),
     ]) {
-      const k = knownBoth(make)
-      expect(k.held).toBe(k.answer)
+      expect(knownBoth(make).held).toBe(false)
     }
   })
 })

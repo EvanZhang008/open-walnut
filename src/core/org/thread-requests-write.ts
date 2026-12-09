@@ -350,9 +350,22 @@ function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct): v
   for (const s of seen) {
     const upTo = s.at || undefined;
     if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary'); continue; }
-    const key = boxKey(e, s.id);
-    if (key) stampRequest(e, key, upTo, at, how);
+    for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how);
   }
+}
+
+/**
+ * The requests of the box `box` names: a box is one exchange (thread-view.ts exchangesOf), his messages
+ * one answer covers, so an act on it stamps the request of every message there, as its read mark marks
+ * every one of them (thread-answer-ack.ts ackAnswerOn), never only the named message's.
+ */
+function exchangeKeys(e: Edit, box: string): string[] {
+  const named = e.msgs.find((x) => x.id === box);
+  const a = named?.answer;
+  const ids = a ? e.msgs.filter((x) => x.answer?.at === a.at && x.answer?.text === a.text).map((x) => x.id) : [box];
+  const keys = new Set<string>();
+  for (const id of ids) { const key = boxKey(e, id); if (key) keys.add(key); }
+  return [...keys];
 }
 
 /**

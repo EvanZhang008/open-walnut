@@ -26,7 +26,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, addMovedMessages, carryHisWords, closeAskOf, credentialFreeTitles, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
@@ -725,8 +725,10 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
 async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string, by: ThreadWriter): Promise<AckPlan | null> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
-  const seen = ackSeenOf(rest);
-  if (!cur || !seen) return null;
+  if (!cur) return null;
+  // Holding words with real words are his own to read: a node's write leaves them out (ackSeenFor).
+  const seen = ackSeenFor(cur, rest, by);
+  if (!seen) return null;
   const own = ownBoxPress(by, rest);
   // How the press is read is decided here; nothing of it is written.
   delete rest.ack_skip_stale;

@@ -94,7 +94,7 @@ import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff }
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { normalizeRequestFields, validTno, type RequestFields, type RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
+import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
@@ -648,6 +648,21 @@ export class ThreadError extends Error {
     this.name = 'ThreadError';
   }
 }
+
+/**
+ * The answers a write acknowledges (ackSeenOf), as `by` may read them: holding words with real words
+ * (heldForHisAct) are his own to read, so a node's or an agent's write leaves them out, and one that
+ * names only such words is refused. His own press (`human`) reads what it names. The ONE reading of
+ * it for both places a write reads ack_answers (updateThread, threads-store.ts ackLastIsClose).
+ */
+export function ackSeenFor(t: Pick<OrgThread, 'id' | 'messages'>, patch: Pick<ThreadPatch, 'ack_answer' | 'ack_answer_at' | 'ack_answers'>, by: ThreadWriter): AckSeen[] | null {
+  const named = ackSeenOf(patch);
+  if (!named || by === 'human') return named;
+  const seen = named.filter((s) => !heldForHisAct(t.messages.find((m) => m.id === s.id)?.answer));
+  if (named.length && !seen.length) throw new ThreadError('he_has_it', 409, `Thread ${t.id}: the holding words named are his to read on his card; only his own Acknowledge or reply there reads them.`);
+  return seen;
+}
+
 
 export function newThreadId(): string { return `th-${crypto.randomBytes(6).toString('hex')}`; }
 
@@ -1395,7 +1410,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
  */
 function recordReaction(t: OrgThread, at: string): OrgThread {
   const reactedAt = threadReactionAt(t) > at ? threadReactionAt(t) : at;
-  const messages = t.messages.map((m) => m.answer && readAfter(m.answer, at)
+  // Holding words with real words are read only by his act on their box (heldForHisAct), never by a later message.
+  const messages = t.messages.map((m) => m.answer && !heldForHisAct(m.answer) && readAfter(m.answer, at)
     ? { ...m, readAt: m.readAt && m.readAt > at ? m.readAt : at } : m);
   // The known mark covers the answers before the first one he could not have read yet.
   const firstUnread = messages.findIndex((m) => m.answer && !m.readAt && seenFrom(m.answer) <= at);
@@ -1412,7 +1428,7 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
  * message in that chat late enough to have read them, judged with readAfter there). Pure.
  */
 export function markSeen(t: OrgThread, seenAt: string, by: ThreadWriter, at: string): OrgThread {
-  const messages = t.messages.map((m) => (m.answer && !(m.readAt && m.readAt >= seenAt) ? { ...m, readAt: seenAt } : m));
+  const messages = t.messages.map((m) => (m.answer && !heldForHisAct(m.answer) && !(m.readAt && m.readAt >= seenAt) ? { ...m, readAt: seenAt } : m));
   return messages.length ? { ...t, messages, known: { through: messages[messages.length - 1].id, by, at } } : t;
 }
 
@@ -1997,7 +2013,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
   // A node's write of it rests on his word, as its close does (checkClose): his words asking for it,
   // or his reaction since, either read against his words when they were judged (`unseen`).
-  const seen = ackSeenOf(patch);
+  const seen = ackSeenFor(next, patch, by);
   if (seen) {
     const acked = ackAnswersOn(next, seen, at, undefined, ownBoxPress(by, patch));
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
@@ -2021,7 +2037,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (by === 'human') next.reactedAt = at;
     const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
     // His own mark covers what he marked; the node's covers only what his last message could follow.
-    next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : readAfter(m.answer, readAt))
+    // The node's mark never reads holding words with real words (heldForHisAct); his own Acknowledge of the card does.
+    next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
