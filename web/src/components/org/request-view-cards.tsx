@@ -141,7 +141,7 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing && !branching} onClick={() => { setBranching(false); setWriting((v) => !(v && !branching)); }}>Reply</button>}
         {canBranch && <button type="button" className="btn" data-testid="org-request-branch-reply" aria-expanded={writing && branching} onClick={() => { setBranching(true); setWriting((v) => !(v && branching)); }}>Branch out</button>}
       </div>
-      {writing && branching && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
+      {writing && branching && !branchSent && <p className="org-request-note" data-testid="org-request-branch-note">Starts a new sub-thread from {shownName(c)} with your words; {shownName(c)} stays here.</p>}
       {writing && (
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
         <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>

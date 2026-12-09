@@ -68,6 +68,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/request-view-parts.tsx': 'web/src/components/org/request-view-cards.tsx',
   // The new Threads screen's page itself: its Undo (unack) and Reopen; a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
   'web/src/components/org/OrgRequestView.tsx': 'web/src/components/org/request-view-cards.tsx',
+  // The new Threads screen's Branch out of a request (the split door's `request`): a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
+  'web/src/components/org/request-view-tree-acts.ts': 'web/src/components/org/request-view-cards.tsx',
 }
 const WRITE = /\b(?:state\.(?:update|split)|leave\.patch|given\.update)\(/
 

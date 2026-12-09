@@ -7,6 +7,7 @@
  *   Seed order    a sub-thread of Garden plan that started from #91 A1 (branchOf.from)
  *   Compost       #95 with its answer A1 (a Branch out whose second write the server refuses)
  *   Hedge         a thread under a named parent "Boundary" (tp-...), which has a page of its own
+ *   Pond / Fish   Fish started from Pond's #97 A1, which he has read (folded on Pond's page)
  *
  * Off (threads_request_view off): the side panel is the cards as before, the old "Parent:" line on
  * the sub-thread's card, no List / Tree bar. On: the sub-thread's header says "Parent: Garden plan",
@@ -44,6 +45,8 @@ const SEEDS = 'th-e2d0000000a2'
 const COMPOST = 'th-e2d0000000a3'
 const HEDGE = 'th-e2d0000000a4'
 const BOUNDARY = 'tp-e2d0000000b1'
+const POND = 'th-e2d0000000a5'
+const FISH = 'th-e2d0000000a6'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -76,6 +79,15 @@ function threadsFile(node: string) {
         id: HEDGE, title: `Hedge height ${STAMP}`, titled: true, state: 'working', tno: 13, createdAt: at(70), updatedAt: at(45),
         branchOf: { id: BOUNDARY, name: `Boundary ${STAMP}`, by: 'agent', at: at(70), via: 'said' },
         messages: [{ id: 'tm-e2d00d01', at: at(70), text: 'How tall may the hedge grow?', via: 'chat', readsNothing: true, req: 96, round: 'A', replies: [] }],
+      },
+      {
+        id: POND, title: `Pond liner ${STAMP}`, titled: true, state: 'answered', tno: 14, createdAt: at(66), updatedAt: at(46),
+        messages: [{ id: 'tm-e2d00e01', at: at(66), text: 'Which liner for a small pond?', via: 'chat', readsNothing: true, req: 97, round: 'A', replies: [{ ...reply('A1', 48, 'answer', 'EPDM rubber, 1 mm.'), acted: { at: at(47), how: 'ack' } }] }],
+      },
+      {
+        id: FISH, title: `Pond fish ${STAMP}`, titled: true, state: 'working', tno: 15, createdAt: at(46), updatedAt: at(44),
+        branchOf: { id: POND, name: `Pond liner ${STAMP}`, by: 'human', at: at(46), via: 'split', from: { req: 97, name: 'A1' } },
+        messages: [{ id: 'tm-e2d00f01', at: at(46), text: 'Which fish suit an EPDM pond?', via: 'chat', readsNothing: true, req: 98, round: 'A', replies: [] }],
       },
     ],
   }
@@ -301,10 +313,20 @@ test('on: Branch out on A1 with his words greys the card and the server makes a 
   await expect(sub.getByTestId('org-request-started-from')).toHaveText('#91 · A1')
   await expect(sub.getByTestId('org-request-his-words')).toContainText(words)
   await still(page, 't9-branch-reply-page', rail)
-  // A1 is read now (folded behind the read replies): "started from" unfolds it and focuses it.
-  await sub.getByTestId('org-request-started-from').click()
-  await expect(plan).toBeVisible()
-  const folded = plan.locator('[data-testid="org-request"][data-no="91"] [data-testid="org-request-read"]')
+})
+
+test('on: started from a reply he has read unfolds it on the parent and focuses it', async ({ page }) => {
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  const rail = await openLeadRail(page)
+  await expect(listOf(rail)).toBeVisible({ timeout: 30_000 })
+  await listOf(rail).locator(`[data-testid="org-request-thread"][data-thread-id="${FISH}"] [data-testid="org-request-thread-open"]`).first().click()
+  const fish = pageOf(rail, FISH)
+  await expect(fish).toBeVisible()
+  await expect(fish.getByTestId('org-request-started-from')).toHaveText('#97 · A1')
+  await fish.getByTestId('org-request-started-from').click()
+  const pond = pageOf(rail, POND)
+  await expect(pond).toBeVisible()
+  const folded = pond.locator('[data-testid="org-request"][data-no="97"] [data-testid="org-request-read"]')
   await expect(folded.getByTestId('org-request-read-toggle')).toHaveAttribute('aria-expanded', 'true')
   await expect(folded.locator('[data-name="A1"]').first()).toBeFocused()
   await still(page, 't9b-jump-to-read-a1', rail)
