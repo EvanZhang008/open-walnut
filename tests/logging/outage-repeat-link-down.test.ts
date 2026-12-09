@@ -101,7 +101,7 @@ describe('every push failure warn that names a host carries its link failure for
     ['trigger push failed', 'the import of the daemon module failed; no command crossed a link'],
     ['plugin push failed', 'one copy a plugin asked for, never retried on change; its error is the copy\'s own sentence'],
   ]);
-  const PUSH_FAILED = /\b(?:push\b.*\bfailed|leader\.configure failed)\b/i;
+  const PUSH_FAILED = /\b(?:push\b.*\bfailed|not pushed|(?:could not|cannot|can't) push|leader\.configure failed)\b/i;
 
   function sourceFiles(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -144,7 +144,7 @@ describe('every push failure warn that names a host carries its link failure for
       }
     }
     expect(missing, 'a push failure warn with a host: log its error with ...linkFailureFields(err)').toEqual([]);
-    for (const known of ['routine spawn template push failed', 'host slice push failed', 'triggers push failed', 'daemon hooks push failed', 'bridge config push failed', 'leader.configure failed; the copy goes bound']) {
+    for (const known of ['routine spawn template push failed', 'host slice push failed', 'triggers push failed', 'daemon hooks push failed', 'bridge config push failed', 'leader.configure failed; the copy goes bound', 'the spawn template was not pushed']) {
       expect(found.some((f) => f.includes(known))).toBe(true);
     }
     for (const message of NOT_A_HOST_LINK.keys()) {

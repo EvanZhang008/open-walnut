@@ -54,6 +54,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
+import { linkFailureFields } from '../../providers/link-failure.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -1197,7 +1198,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         if (pushed && pushed.sent) log.session.info('host server: spawn template pushed', { host: hostKey, cwd: dataDir, bypass: settings?.askBypass === true })
       } catch (err) {
         templateSent.delete(hostKey)
-        log.session.warn('host server: the spawn template was not pushed; a new ask there needs this Mac', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
+        log.session.warn('host server: the spawn template was not pushed; a new ask there needs this Mac', { host: hostKey, ...linkFailureFields(err) })
       }
     }
     // The copies (task store, search index) for this follower, on a stream through its daemon;
