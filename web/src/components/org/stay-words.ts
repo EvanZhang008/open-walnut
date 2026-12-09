@@ -18,6 +18,8 @@ export const CLOSED_WORD = 'Closed';
 export const CHOSE_WORD = 'Chose';
 /** His words typed in a decision's own field. */
 export const REPLIED_WORD = 'Replied';
+/** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
+export const UNDO_WORD = 'Undo';
 
 /** The longest option label a stay says whole; a longer one is cut. */
 export const CHOSE_LABEL_MAX = 40;

@@ -24,7 +24,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
+import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
@@ -414,9 +414,6 @@ function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; s
   const key = <button type="button" className="thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
   return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
 }
-
-/** The words of the Undo key on a greyed card or box. English UI text. */
-export const UNDO_WORD = 'Undo';
 
 /** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */
 export const BoxStayLabelContext = createContext<ReactNode>(null);
