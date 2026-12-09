@@ -200,7 +200,10 @@
 /* The stuck row lies over the card's words, so it must paint that ground: the stay hides what the row
    holds, never the row itself (a hidden row paints nothing and the words showed beside "Acknowledged"). */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { visibility: visible; }
-.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) > :not(.thread-ack-stay-label) { visibility: hidden; }
+/* Said for every actions row of a greyed card, with no :has(): what the other rows hold is hidden already
+   (the row itself is, thread-ack-stay.css), and a :has() before a last compound that names no element
+   makes one inserted element restyle the page (tests/web/css-has-invalidation-ratchet.test.ts). */
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label) { visibility: hidden; }
 .org-thread-snoozed { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A watched thread (OrgThreadsWatching): the eye beside the time in its own group, a quiet accent
    edge, and in Watching a grip at its left to drag it into his order. */
