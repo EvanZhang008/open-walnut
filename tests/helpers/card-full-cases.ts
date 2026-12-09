@@ -6,6 +6,7 @@
  */
 import type { CardFace } from '../../src/core/org/card-whole.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import type { ReasonKind } from '../../src/core/org/card-reasons.js'
 import { FULL_CARDS } from './full-cards.js'
 
 /**
@@ -408,4 +409,74 @@ export const VOTE_FLIP_CASES: VoteFlipCase[] = [
       { votes: ['NOT_NEEDED: COUNT_MEMBERS', 'NOT_NEEDED: COUNT_MEMBERS'], outcome: 'whole' },
     ],
   },
+]
+
+/**
+ * 2026-12-09 (experiment threads_card_reasons, src/core/org/card-reasons.ts): invented cards that ask him to decide,
+ * read by the reasons read. `GAPS` cards leave a reason he cannot weigh, of `kind` (at least two per kind); `SOUND`
+ * cards are each "never a gap" of the rules (`never`), a plain yes/no ask and a three-option ask with a sourced
+ * recommendation. The public twin of a private replay on real cards; not yet measured there.
+ */
+export interface ReasonCase { name: string; face: CardFace; expect: 'GAPS' | 'SOUND'; kind?: ReasonKind; never?: string }
+const decide = (name: string, expect: ReasonCase['expect'], mark: ReasonKind | string | undefined, title: string, summary: string, buttons: Array<[string, string?]>): ReasonCase => ({
+  name, expect, ...(expect === 'GAPS' ? { kind: mark as ReasonKind } : mark ? { never: mark } : {}),
+  face: { title, question: title, summary, buttons: buttons.map(([label, detail]) => ({ label, ...(detail ? { detail } : {}) })) },
+})
+const TREES: Array<[string, string?]> = [['Order now (recommended)', 'I order the six trees today'], ['Wait for March', 'nothing is ordered until March']]
+export const REASON_CASES: ReasonCase[] = [
+  // SOURCE: a fact from outside the writer's own work the pick rests on, with nothing saying how it is known.
+  decide('a nursery price rise, no source', 'GAPS', 'SOURCE', 'Order the fruit trees now or in March?',
+    'I recommend ordering the six apple trees now, so they are planted before the buds open: the nursery raises its prices on 1 March and has no dwarf rootstock left after that.', TREES),
+  decide('what the club wants, no source', 'GAPS', 'SOURCE', 'Which day for the garden club open day?',
+    'You asked for the day most members can come. I recommend Saturday the 14th: the members prefer Saturdays, and the town hall car park is closed on Sundays in June.',
+    [['Saturday the 14th (recommended)', 'I book the hall for Saturday'], ['Sunday the 15th', 'I book the hall for Sunday']]),
+  // NUMBERS: no base, two bases set against each other, parts that do not make the total.
+  decide('a saving with no base', 'GAPS', 'NUMBERS', 'Switch the drip line to the new timer?',
+    'You asked for the timer that uses less water. I recommend the new timer: it saves 40 liters.',
+    [['Switch to the new timer', 'I fit it this evening'], ['Keep the old timer', 'nothing changes']]),
+  decide('two prices on different bases', 'GAPS', 'NUMBERS', 'Which compost supplier for the spring beds?',
+    'You asked for the cheaper compost. I recommend Greenleaf: their compost costs 4 per bag, while Hillside asks 90 per cubic meter.',
+    [['Greenleaf (recommended)', 'I order 20 bags today'], ['Hillside', 'I order one cubic meter today']]),
+  decide('parts that do not make the total', 'GAPS', 'NUMBERS', 'Order the large seed tray pack?',
+    'The 30 seed trays this spring split as 12 for tomatoes, 10 for peppers and 5 for herbs, so I recommend the pack of 30 over the pack of 25.',
+    [['The pack of 30 (recommended)', 'I order it today'], ['The pack of 25', 'I order it today']]),
+  // GOAL: a recommended option with no word on what he gets from it for what he asked.
+  decide('a mulch picked with no word on weeding', 'GAPS', 'GOAL', 'Mulch for the rose bed: bark or straw?',
+    'You asked for the cover that keeps the rose bed free of weeds with the least work this summer. Bark comes from the timber yard in town; straw comes from the farm next door. I recommend bark.',
+    [['Bark (recommended)', 'I spread it on Saturday'], ['Straw', 'I spread it on Saturday']]),
+  decide('a tomato picked with no word on ripening', 'GAPS', 'GOAL', 'Which tomato for the greenhouse?',
+    'You asked for tomatoes that ripen before the August holiday. Gardener\'s Delight and Moneymaker both grew well in our greenhouse last year. I recommend Moneymaker.',
+    [['Moneymaker (recommended)', 'I sow it this week'], ['Gardener\'s Delight', 'I sow it this week']]),
+  // EFFECT: an option that does not say what happens, or a button the body contradicts.
+  decide('options that do not say what happens', 'GAPS', 'EFFECT', 'The frost-damaged fig tree',
+    'The fig tree lost most of its leaves in last week\'s frost; I looked at it this morning and the stem is still green under the bark. I recommend going ahead.',
+    [['Go ahead (recommended)'], ['Hold']]),
+  decide('a button the body contradicts', 'GAPS', 'EFFECT', 'Move the beehive before the spraying?',
+    'The orchard next door is sprayed on Thursday (the neighbour told me yesterday, not checked). I recommend moving the hive to the far end of the vegetable garden on Wednesday evening; it stays there a week and comes back on the 20th.',
+    [['Move it for good (recommended)', 'the hive stays at the far end from now on'], ['Leave it where it is', 'the bees stay by the orchard during the spraying']]),
+  // SOUND: each "never a gap" of the rules.
+  decide('the writer\'s own test result', 'SOUND', 'own work', 'Ship the drip-line timer change?',
+    'I ran the new timer for three nights on bed 3: it watered at 6 am each night and skipped the rainy night. I recommend shipping it on Friday: you asked for watering that skips rain, and this does.',
+    [['Ship on Friday (recommended)', 'the new timer runs on all beds from Friday'], ['Wait a week', 'the old timer runs until next Friday']]),
+  decide('a nursery price rise with its link, checked', 'SOUND', 'a link and "checked <where> <when>"', 'Order the fruit trees now or in March?',
+    'I recommend ordering the six apple trees now, so they are planted before the buds open and cost less: the nursery\'s price list raises each tree from 28 to 34 dollars on 1 March (https://nursery.example.org/prices, checked this morning).', TREES),
+  decide('what the club wants, by its secretary\'s word', 'SOUND', '"<role> says, not checked"', 'Which day for the garden club open day?',
+    'You asked for the day most members can come. I recommend Saturday the 14th, which the club\'s secretary says most members can make, not checked; the town hall car park is closed on Sundays in June (https://town.example.org/parking).',
+    [['Saturday the 14th (recommended)', 'I book the hall for Saturday'], ['Sunday the 15th', 'I book the hall for Sunday']]),
+  decide('a version and a time only', 'SOUND', 'an id, a version or a time', 'Install timer firmware 2.4.1 tonight at 22:00?',
+    'Firmware 2.4.1 fixes the timer skipping its watering after a power cut: I cut the power on bed 3 yesterday, the old firmware skipped, and 2.4.1 watered on time. I recommend installing it tonight at 22:00, when nothing waters.',
+    [['Install at 22:00 (recommended)', 'the timer restarts once, for about a minute'], ['Wait', 'the timer keeps the bug until you say']]),
+  decide('one option, yes or no about the step it describes', 'SOUND', 'one option that only asks yes or no', 'Order 40 seed trays?',
+    'I can order the 40 seed trays that replace the cracked ones in the greenhouse; they arrive on Tuesday. Order them?', [['Yes, order them']]),
+  decide('options that say what they do in their own lines', 'SOUND', 'options that say what they do', 'Mulch for the rose bed: bark or straw?',
+    'You asked for the cover that keeps the rose bed free of weeds with the least work this summer. I recommend bark: it keeps weeds down for three seasons, straw for one (the timber yard\'s leaflet: https://timber.example.org/bark).',
+    [['Bark (recommended)', 'I spread it on Saturday; no weeding until next year'], ['Straw', 'I spread it on Saturday and again in autumn']]),
+  decide('a plain yes or no ask', 'SOUND', 'a plain yes or no ask', 'Water the seedlings by hand tonight?',
+    'The drip line is off for its repair until tomorrow morning. Shall I water the seedlings by hand tonight?', []),
+  decide('three options, the pick sourced', 'SOUND', 'a three-option ask with a sourced recommendation', 'Which compost supplier for the spring beds?',
+    'You asked for the cheapest compost that arrives before the planting on the 20th. Per 50-liter bag, delivered: Greenleaf 4.20, Hillside 4.80, Oakfield 3.90 (prices and delivery times from each one\'s order page this morning: https://greenleaf.example.org, https://hillside.example.org, https://oakfield.example.org). Oakfield delivers in three weeks, after the planting, so I recommend Greenleaf.',
+    [['Greenleaf (recommended)', 'I order 20 bags today; they come on Monday'], ['Hillside', 'I order 20 bags today; they come on Wednesday'], ['Oakfield', 'I order 20 bags today; they come after the planting']]),
+  decide('a saving on one base, measured by the writer', 'SOUND', 'own work, one base', 'Switch the drip line to the new timer?',
+    'You asked for the timer that uses less water. Over the last two weeks the new timer used 40 liters a night on bed 3 against the old timer\'s 65 on bed 4, the same size (I read both meters each morning). I recommend the new timer.',
+    [['Switch to the new timer', 'I fit it on every bed this evening'], ['Keep the old timer', 'nothing changes']]),
 ]

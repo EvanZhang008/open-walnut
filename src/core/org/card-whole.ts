@@ -221,6 +221,19 @@ function bounded<V>(m: Map<string, V>, key: string, value: V): void {
   if (m.size >= CACHE_MAX) m.delete(m.keys().next().value!);
   m.set(key, value);
 }
+/**
+ * One more refusal in the card's row, for `reason`: its count now, or null when the row is full already (the
+ * card goes as written). The gap read counts here, and so does the reasons read (card-reasons.ts): one row of
+ * refusals per card, whichever read refused it.
+ */
+export function countRefusal(key: string, reason: string, now = Date.now()): number | null {
+  const prior = rowOf(key, now);
+  if (prior.count >= LET_THROUGH_AFTER) return null;
+  bounded(refused, key, { count: prior.count + 1, at: now, reasons: [...prior.reasons, reason.slice(0, MISSING_MAX)].slice(-REASONS_KEPT) });
+  return prior.count + 1;
+}
+/** The card's row of refusals ends: a hand-in every read let through. */
+export function endRow(key: string): void { refused.delete(key); }
 /** Test seam: forget every kept verdict, read and refusal. */
 export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); refused.clear(); }
 
@@ -265,9 +278,11 @@ export interface WholeJudgement {
  * (default 1); `awaited`: whether a caller still waits for this read's answer (false: the confirm runs on its
  * own cap, card-full-confirm.ts CONFIRM_ALONE_MS); `ref` names the card on its log row. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; votes?: number; awaited?: () => boolean; ref?: string } = {}): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; votes?: number; awaited?: () => boolean; ref?: string; keepRow?: boolean } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face, opts.rules);
-  if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
+  // `keepRow`: another read of the same hand-in (card-reasons.ts) may still refuse it, so a WHOLE leaves the row to its caller.
+  const end = (): void => { if (opts.handIn && !opts.keepRow) refused.delete(opts.handIn); };
+  if (fresh(whole.get(sig), now)) { end(); return { verdict: 'whole', sig, called: false, ms: 0 }; }
   // A background read (no cap) is shared only among background reads: a door never waits on one past
   // its own cap, and its own read counts its refusals in a row (2026-12-04 review: a door waited 10 s).
   const flight = opts.background ? `bg:${sig}` : sig;
@@ -281,7 +296,7 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, directMs: opts.background ? undefined : WHOLE_DIRECT_MS, capMs: opts.background ? undefined : WHOLE_CAP_MS, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
     const answer = readWholeAnswer(r.text);
     if (!answer) return { verdict: 'unknown', why: r.miss ?? 'unreadable', sig, called: r.called, ms: r.ms };
-    const readWhole = (ms: number, confirm?: 'not_needed'): WholeJudgement => { bounded(whole, sig, now); if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: r.called, ms, ...(confirm ? { confirm } : {}) }; };
+    const readWhole = (ms: number, confirm?: 'not_needed'): WholeJudgement => { bounded(whole, sig, now); end(); return { verdict: 'whole', sig, called: r.called, ms, ...(confirm ? { confirm } : {}) }; };
     if (answer.whole) return readWhole(r.ms);
     // threads_card_full: a gap is told or refused only once a second read confirms he needs it (card-full-confirm.ts),
     // inside this read's own deadline; no answer keeps the MISSING.
@@ -298,12 +313,11 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     }
     const conf = { ...(confirm ? { confirm } : {}), ...(label ? { label } : {}), ...(votes?.length ? { votes } : {}) };
     if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, ...conf };
-    const prior = rowOf(opts.handIn, now);
     // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds
     // the row full already and goes as written, never a third refusal in a row.
-    if (prior.count >= LET_THROUGH_AFTER) return { verdict: 'unknown', why: 'through', sig, called: r.called, ms: r.ms };
-    bounded(refused, opts.handIn, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
-    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals: prior.count + 1, ...conf };
+    const refusals = countRefusal(opts.handIn, answer.missing, now);
+    if (refusals === null) return { verdict: 'unknown', why: 'through', sig, called: r.called, ms: r.ms };
+    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals, ...conf };
   })().catch((): WholeJudgement => ({ verdict: 'unknown', why: 'failed', sig, called: false, ms: 0 }));
   inflight.set(flight, read);
   try { return await read; } finally { if (inflight.get(flight) === read) inflight.delete(flight); }
@@ -325,14 +339,21 @@ const DOOR: Record<WholeDoor, { lead: string; into: string; shows: string }> = {
  */
 export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1, full = false): string {
   const d = DOOR[door];
-  const left = Math.max(0, LET_THROUGH_AFTER - refusals);
-  const next = left
-    ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
-    : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
+  const next = refusalCountLine(refusals);
   return `${d.lead}: ${notWholeGap(door, missing, full)}, and send it again. `
     + (full
       ? `${PATH_FULL} ${next}`
       : `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`);
+}
+
+/** A door's own words: how its refusal opens, where its writer puts the content, and what its card shows. */
+export function doorWords(door: WholeDoor): { lead: string; into: string; shows: string } { return DOOR[door]; }
+
+/** Which refusal in the card's row this is, and when its hand-ins go as written (every read's refusal ends with it). Pure. */
+export function refusalCountLine(refusals: number): string {
+  return Math.max(0, LET_THROUGH_AFTER - refusals)
+    ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
+    : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
 }
 
 /** threads_card_full (card-full.ts FULL_ASK_RULES): a path never stands for the text he sends. */
@@ -385,13 +406,20 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
   // threads_card_full: the stricter rules (card-full.ts); off, today's rules byte for byte.
   const full = await (await import('./card-full.js')).askReadNow();
   const rules = full?.rules;
-  const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}) });
+  // threads_card_reasons: the reasons read (card-reasons.ts), started beside the gap read on the same cap, so the
+  // door's deadline does not grow. Only a WHOLE gap read lets its verdict count; a MISSING refuses for the gap alone.
+  const reasons = full ? await (await import('./card-reasons.js')).reasonsReadNow(face, taskId, key) : null;
+  const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}), ...(reasons ? { keepRow: true } : {}) });
   if (j.called || j.verdict === 'missing') {
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
   if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) };
   // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).
-  if (j.verdict === 'whole') return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
+  if (j.verdict === 'whole') {
+    const refusal = reasons ? await (await import('./card-reasons.js')).reasonsAtDoor(await reasons.read, door, key, taskId, now) : null;
+    if (refusal) return { refusal };
+    return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
+  }
   const why = j.why ?? 'unreadable';
   if (OWED.has(why)) {
     // A row a watch counts: the card went to him unread, and is owed a read (card-owed.ts).

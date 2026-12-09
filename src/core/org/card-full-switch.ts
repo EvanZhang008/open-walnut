@@ -22,6 +22,16 @@ export async function askIsNeedsOn(): Promise<boolean> {
   return (await cardFullOn()) && (await askFlag.on());
 }
 
+const reasonsFlag = experimentCache('threads_card_reasons');
+/**
+ * The experiment `threads_card_reasons`: a card that asks him gets the reasons read (card-reasons.ts) beside the gap
+ * read at its door (card-whole.ts cardNotWholeRefusal). Only with threads_card_full on: the stricter ask read is the
+ * one it stands beside.
+ */
+export async function cardReasonsOn(): Promise<boolean> {
+  return (await cardFullOn()) && (await reasonsFlag.on());
+}
+
 /**
  * The op's "long, cut it" hint on a card's summary (ask-clarity.ts longTextHint): none while the switch
  * is on. The telling asks for the whole picture up to the store's cap (card-full.ts fullNote), and the
