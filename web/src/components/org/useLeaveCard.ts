@@ -69,7 +69,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const ok = typeof r === 'boolean' ? r : r.ok;
       const saved = typeof r === 'boolean' ? undefined : r.saved;
       // Not sent: no leave of the card is his (noteOwnLeave).
-      if (!ok) { undo(); held?.(); }
+      if (!ok) undo();
+      if (!ok) held?.();
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);

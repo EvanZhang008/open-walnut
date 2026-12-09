@@ -44,6 +44,8 @@
  */
 import { changedForHimAt, summaryAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import type { LeaveHow } from './thread-left';
+import { REPLIED_WORD, choseWord } from './stay-words';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -125,6 +127,17 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   const base: Stay = was ?? held(row, false, NO_BOXES);
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
+}
+
+/**
+ * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
+ * words are one of the card's options too), else "Replied" for words he typed. Pure.
+ */
+export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
+  const said = words?.trim() ?? '';
+  if (how === 'choice') return choseWord(said);
+  const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
+  return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
 }
 
 /** The word a greyed card or box of it says for his choice, if it was his choice that greyed it. Pure. */

@@ -24,9 +24,9 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { ACK_WORD, FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
+import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -163,17 +163,6 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
 
 /** His acts on a card's decision that hold it greyed for the stay (stayChose). */
 const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'reply' || how === 'answer';
-
-/**
- * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
- * words are one of the card's options too), else "Replied" for words he typed. Pure.
- */
-export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
-  const said = words?.trim() ?? '';
-  if (how === 'choice') return choseWord(said);
-  const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
-  return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
-}
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
