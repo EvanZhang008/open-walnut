@@ -22,7 +22,7 @@ import { EXPECTED, MANAGED, TARGET, priv, state, stub } from '../helpers/daemon-
 
 const LEADER = '0.9.4-1a2b3c4d'
 const OTHER = '0.9.4-9f8e7d6c'
-const PATH = '/tmp/open-walnut/daemon-linux-x64'
+const DAEMON_FILE = '/tmp/open-walnut/daemon-linux-x64'
 const KEY = updateKeyOf(EXPECTED, { leader: LEADER })
 
 let conns: DaemonConnection[] = []
@@ -61,7 +61,7 @@ function serviceHost(key: string, file: string | null, etime: string) {
 describe('an SSH host\'s one Walnut service on this daemon version', () => {
   it('with another walnut file, past the gap, is updated, the file build named for the update', async () => {
     const { c, managed } = serviceHost('fb-old', OTHER, '02:05:00')
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(true)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(true)
     expect(managed).toHaveBeenCalledTimes(1)
     const call = managed.mock.calls[0]!
     expect(call[1]).toBe(EXPECTED)
@@ -71,7 +71,7 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
   it('young, waits for the gap as any new build does, under its own key', async () => {
     const { c, managed } = serviceHost('fb-young', OTHER, '00:30')
     const postpone = vi.spyOn(priv(c), 'postponeUpgrade')
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
     expect(String(postpone.mock.calls[0]?.[0])).toMatch(/at most once every 2 h/)
     expect(postpone.mock.calls[0]?.[1]).toBe(KEY)
@@ -79,7 +79,7 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
     state(c)._connected = true
     expect(c.daemonUpdateWait).toMatchObject({ kind: 'postponed', expected: KEY })
     // Asked for (host_daemon_update asks by the update's key): past the gap.
-    await expect(priv(c).shouldUpgradeDaemon(PATH, undefined, undefined, undefined, KEY)).resolves.toBe(true)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE, undefined, undefined, undefined, KEY)).resolves.toBe(true)
     expect(managed).toHaveBeenCalledTimes(1)
   })
 
@@ -88,26 +88,26 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
     ['an older service that names none', null],
   ])('%s: current, nothing goes', async (_case, file) => {
     const { c, managed } = serviceHost(`fb-same-${file ?? 'none'}`, file, '02:05:00')
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
   })
 
   it('a leader that names no build of a commit compares the daemon version only, as before', async () => {
     _setLeaderFileBuildForTest(null)
     const { c, managed } = serviceHost('fb-source', OTHER, '02:05:00')
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
   })
 
   it('after an update that sent this leader\'s file it still runs another: not sent again by itself, said as a wait; a request sends it', async () => {
     const { c, managed } = serviceHost('fb-stuck', OTHER, '02:05:00')
     noteFileBuildSent(['fb-stuck'], LEADER)
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
     state(c)._connected = true
     expect(c.daemonUpdateWait).toMatchObject({ kind: 'contested', expected: KEY, why: expect.stringMatching(/still runs 0\.9\.4-9f8e7d6c/) })
-    await expect(priv(c).shouldUpgradeDaemon(PATH, undefined, undefined, undefined, KEY)).resolves.toBe(true)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE, undefined, undefined, undefined, KEY)).resolves.toBe(true)
     expect(managed).toHaveBeenCalledTimes(1)
   })
 
@@ -134,13 +134,13 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
       for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', EXPECTED, true, t)
       const { c, managed } = serviceHost('fb-overdue', OTHER, '00:30')
       vi.spyOn(priv(c), 'postponeUpgrade').mockImplementation(() => {})
-      await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+      await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
       expect(managed).not.toHaveBeenCalled()
       expect(state(c)._overdueMs).toBe(0)
       expect(state(c)._overBusyAsked).toBe(false)
       // Asked with over_busy (host_daemon_update): past the gap, and over the host's work.
       hostUpdateGap('fb-overdue').ask(KEY, { overBusy: true })
-      await expect(priv(c).shouldUpgradeDaemon(PATH, undefined, undefined, undefined, KEY)).resolves.toBe(true)
+      await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE, undefined, undefined, undefined, KEY)).resolves.toBe(true)
       expect(managed).toHaveBeenCalledTimes(1)
       expect(state(c)._overBusyAsked).toBe(true)
       expect(state(c)._overdueMs).toBe(0)
@@ -157,7 +157,7 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
     noteFileBuildSent(['fb-name-a'], LEADER)
     const { c, managed } = serviceHost('fb-name-b', OTHER, '02:05:00')
     vi.spyOn(c, 'sameDaemonHosts').mockResolvedValue(['fb-name-b', 'fb-name-a'])
-    await expect(priv(c).shouldUpgradeDaemon(PATH)).resolves.toBe(false)
+    await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)
     expect(managed).not.toHaveBeenCalled()
     state(c)._connected = true
     expect(c.daemonUpdateWait).toMatchObject({ kind: 'contested', expected: KEY })

@@ -34,6 +34,7 @@ const EXPECTED = /^(?:[\w$]+\??\.)*(?:expected|expectedNow|expectedVersion|key|g
  */
 const ALLOWED: Array<{ file: string; has: string; why: string }> = [
   { file: 'src/providers/daemon-connection.ts', has: 'remoteVersion !== expected && !isAsked && await this.keepSharedDaemon(runningServes, remoteVersion, expected)', why: 'a daemon another Walnut shares is kept only while it runs another daemon version; a one-service host is this Walnut\'s own' },
+  { file: 'src/providers/daemon-connection.ts', has: 'const behind = !!running && running !== expected\n    const waitMs = await networkSettleHoldMs(', why: 'the network settle reads it only for the overdue bound, which only another daemon version ever reaches' },
   { file: 'src/providers/daemon-connection.ts', has: 'daemonUpdateOverdue(this.hostKey, remoteVersion, !!remoteVersion && remoteVersion !== expected)', why: 'only another daemon version is ever overdue: each deploy is a new walnut file, and a file build alone would force a swap over a busy host every 3 h' },
   { file: 'src/providers/daemon-connection.ts', has: 'if (remoteVersion === expected) {\n        this._lastUpgradeAttempt = null', why: 'the unmanaged path: a one-service host always runs under a service (the managed branch above it)' },
   { file: 'src/providers/daemon-connection.ts', has: 'probation.dir === this._remoteDir && probation.expected === remoteVersion', why: 'the unmanaged path\'s real-dir replace, keyed by the daemon version file it reads' },

@@ -70,7 +70,7 @@ async function keptBackoff(): Promise<Array<{ expected: string; reason: string }
 
 describe('SSH: a walnut file update whose answer came late', () => {
   const DIR = '/tmp/open-walnut-update.FileSsh12ab'
-  const PATH = '/tmp/open-walnut/daemon-linux-x64'
+  const DAEMON_FILE = '/tmp/open-walnut/daemon-linux-x64'
   const KEY = updateKeyOf(EXPECTED, { leader: LEADER })
 
   function serviceHost(record: Map<string, string>) {
@@ -101,7 +101,7 @@ describe('SSH: a walnut file update whose answer came late', () => {
     const { c, postpone } = serviceHost(record)
     try {
       managedUpdate.mockRejectedValue(Object.assign(new Error('the update on the host did not report back within 900 s; it may still finish there'), { keepStaging: true, directory: DIR }))
-      await priv(c).shouldUpgradeDaemon(PATH).catch(() => null)
+      await priv(c).shouldUpgradeDaemon(DAEMON_FILE).catch(() => null)
       expect(managedUpdate).toHaveBeenCalledTimes(1)
       expect(state(c)._unreadUpdate).toMatchObject({ directory: DIR, expected: KEY })
 
@@ -119,7 +119,7 @@ describe('SSH: a walnut file update whose answer came late', () => {
 
       // The next decision past the cooldown: held its day, nothing sent.
       state(c)._lastUpgradeAttempt = null
-      await priv(c).shouldUpgradeDaemon(PATH).catch(() => null)
+      await priv(c).shouldUpgradeDaemon(DAEMON_FILE).catch(() => null)
       expect(managedUpdate).toHaveBeenCalledTimes(1)
       expect(String(postpone.mock.calls.at(-1)?.[0])).toMatch(/did not stay serving/)
       expect(postpone.mock.calls.at(-1)?.[1]).toBe(KEY)
