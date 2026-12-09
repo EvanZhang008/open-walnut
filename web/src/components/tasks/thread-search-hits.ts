@@ -88,7 +88,10 @@ export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'
   return [where, state ?? ''].filter(Boolean).join(THREAD_META_SEP);
 }
 
-/** A thread count as a screen says it: "20+" when more exist than it shows. */
-export function threadCountLabel(count: number, more: boolean): string {
+/**
+ * The number of threads a search found, as a screen says it: "20+" when more exist than it shows.
+ * Not a node's thread count (core/org/thread-view.ts counts those).
+ */
+export function foundThreadsLabel(count: number, more: boolean): string {
   return more ? `${count}+` : String(count);
 }

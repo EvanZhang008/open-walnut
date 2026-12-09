@@ -13,7 +13,7 @@ vi.mock('../../web/src/api/client', async (importOriginal) => {
 })
 
 import { searchThreadRows, threadSearchParams, THREAD_ROWS_SHOWN } from '../../web/src/api/thread-search'
-import { threadCountLabel } from '../../web/src/components/tasks/thread-search-hits'
+import { foundThreadsLabel } from '../../web/src/components/tasks/thread-search-hits'
 
 const row = (threadId: string, req: number) => ({
   type: 'thread', title: `Bed ${threadId}`, thread: { node: 'node-garden', threadId, req, messageId: `tm-${threadId}-${req}` },
@@ -60,8 +60,8 @@ describe('the thread search request', () => {
   })
 
   it('says a capped count as "20+", a whole one as it is', () => {
-    expect(threadCountLabel(20, true)).toBe('20+')
-    expect(threadCountLabel(7, false)).toBe('7')
+    expect(foundThreadsLabel(20, true)).toBe('20+')
+    expect(foundThreadsLabel(7, false)).toBe('7')
   })
 
   it('rejects when the request fails, so the screen can say so', async () => {

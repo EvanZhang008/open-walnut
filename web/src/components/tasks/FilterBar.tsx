@@ -24,7 +24,7 @@ import { FilterChipMenu } from './FilterChipMenu';
 import { filterCountText } from './FilterMenu';
 import { FilterChipView, FilterOverflowMenu, type RemoveHow } from './FilterOverflowMenu';
 import { useFilterWriter } from './FilterValueList';
-import { threadCountLabel } from './thread-search-hits';
+import { foundThreadsLabel } from './thread-search-hits';
 
 export const ROW_COLLAPSE_MS = 120;
 
@@ -267,7 +267,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
     : chips.length > 0 ? 'Search uses these filters'
     : c.search.lead ?? (inc?.on ? 'In all tasks' : 'In all open tasks');
   // "20+" when the search found more threads than the list shows (the toggle and the tail say it alike).
-  const threadsCount = threads && threads.count !== null ? threadCountLabel(threads.count, !!threads.more) : null;
+  const threadsCount = threads && threads.count !== null ? foundThreadsLabel(threads.count, !!threads.more) : null;
   const threadsCountText = threads?.on && threadsCount !== null ? `${threadsCount} ${threads.count === 1 && !threads.more ? 'thread' : 'threads'}` : '';
   const rowStyle = holdHeight !== null ? { minHeight: holdHeight } : undefined;
   return (
