@@ -477,7 +477,11 @@ async function pressStuck(page: Page, card: Locator, id: string, click: () => Pr
   await stills(page, page.locator(root), still)
 }
 
-/** The ground the stuck row paints and the card's own ground under it, the same colour (N1). */
+/**
+ * The ground the stuck row paints and the card's own ground under it, the same colour (N1). The row
+ * must really paint it: a hidden row has a colour and draws nothing, so the card's words show through
+ * beside "Acknowledged" (seen on the greyed stay).
+ */
 function groundsOf(card: Locator): Promise<{ same: boolean; row?: string; card?: string }> {
   return card.evaluate(withCssColor((toRgba) => (el: Element) => {
     const row = el.querySelector<HTMLElement>('.org-thread-ack-all')!.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')!
@@ -486,7 +490,8 @@ function groundsOf(card: Locator): Promise<{ same: boolean; row?: string; card?:
     while (g && g !== el.parentElement && toRgba(getComputedStyle(g).backgroundColor)[3] === 0) g = g.parentElement
     const a = getComputedStyle(row).backgroundColor
     const b = g ? getComputedStyle(g).backgroundColor : ''
-    return a === b ? { same: true } : { same: false, row: a, card: b }
+    const painted = getComputedStyle(row).visibility === 'visible' && toRgba(a)[3] > 0
+    return a === b && painted ? { same: true } : { same: false, row: `${a} ${getComputedStyle(row).visibility}`, card: b }
   }))
 }
 
