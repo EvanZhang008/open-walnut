@@ -216,7 +216,25 @@ describe('calendar plugin lifecycle over a real server', () => {
     // A refused call is a failed op, not a successful one carrying error text.
     const refused = await callOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true });
     expect(refused.ok).toBe(false);
-    expect(refused.message).toMatch(/not-found/);
+    expect(refused.message).toMatch(/\(not_found\)/);
+  });
+
+  it('a refused calendar op is the caller\'s to fix in real use, never a thrown error of the plugin', async () => {
+    const { executeOp } = await import('../../src/ops/executor.js');
+    const { LOCAL_ORIGIN } = await import('../../src/lib/caller-origin.js');
+    const { failureClass } = await import('../../src/core/usage-watch/normalize.js');
+    const agent = { origin: LOCAL_ORIGIN, callerSid: 'a1b2c3d4-1111-2222-3333-444455556666', forAgent: 'cli' as const };
+    // 2026-12-09: a session's calendar_query with a time in `from` read `internal`, counted as thrown.
+    const bad = await executeOp('calendar_query', { from: '2026-12-10T00:00:00', to: '2026-12-10' }, agent);
+    expect(bad.ok).toBe(false);
+    expect(bad).toMatchObject({ code: 'usage', status: 400, invalidArgs: true });
+    expect(failureClass(bad as Parameters<typeof failureClass>[0])).toEqual({ cls: 'bad_args', code: 'usage' });
+    if (!bad.ok) expect(bad.message).toMatch(/YYYY-MM-DD \(a day, no time\)/);
+    // An event the calendar does not hold is its refusal, counted apart from a bad argument.
+    const gone = await executeOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true }, agent);
+    expect(failureClass(gone as Parameters<typeof failureClass>[0])).toEqual({ cls: 'refused', code: 'not_found' });
+    // The same day without a time is answered.
+    expect((await executeOp('calendar_query', { from: '2026-12-10', to: '2026-12-10' }, agent)).ok).toBe(true);
   });
 
   it('arms the background refresh loop during activate', () => {

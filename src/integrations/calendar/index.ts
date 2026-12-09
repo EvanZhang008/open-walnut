@@ -22,7 +22,8 @@ import {
   setCalendarAnnouncer,
   type CalendarService,
 } from './service.js'
-import { createCalendarTools } from './tools.js'
+import { asTool, createCalendarActions } from './tools.js'
+import { calendarOpError } from './op-errors.js'
 import { mailCalendarSourceFactory, readSignedInCalendar, registerMailCalendarRoutes } from './mail-calendars.js'
 import type { CoreMailCalendarCredentialsApi } from '../../core/calendar/mail-credentials.js'
 import { WALNUT_HOME } from '../../constants.js'
@@ -90,12 +91,13 @@ export async function activate(walnut: WalnutServerPluginApi): Promise<Disposabl
     afterSignIn: (accountId, address) => readSignedInCalendar(getCalendarService(), accountId, (patch) => walnut.config.patch(patch), address),
   }
 
-  for (const tool of createCalendarTools(getCalendarService, (patch) => walnut.config.patch(patch))) {
+  for (const tool of createCalendarActions(getCalendarService, (patch) => walnut.config.patch(patch))) {
+    const asModelTool = asTool(tool)
     walnut.registry.tool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.input_schema,
-      execute: (input) => tool.execute(input),
+      execute: (input) => asModelTool.execute(input),
     })
     // The same definition in the op catalogue, so `walnut tools call` reaches this service
     // (and its live update) instead of an agent driving the EventKit helper directly.
@@ -108,11 +110,8 @@ export async function activate(walnut: WalnutServerPluginApi): Promise<Disposabl
       readonly: tool.name === 'calendar_query',
       remote: 'allow',
       ...(tool.name === 'calendar_event_delete' ? { destructive: true } : {}),
-      handler: async (args) => {
-        const out = await tool.execute(args)
-        if (typeof out === 'string' && out.startsWith('Error')) throw new Error(out)
-        return out
-      },
+      // What it refused is thrown with its status and code, never as a bare error (op-errors.ts).
+      handler: (args) => tool.run(args).catch((err: unknown) => { throw calendarOpError(err) }),
     })
   }
 

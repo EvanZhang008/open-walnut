@@ -20,7 +20,19 @@ function json(data: unknown): string {
   return JSON.stringify(data, null, 2);
 }
 
-function errText(err: unknown): string {
+/**
+ * An argument the calendar's own check refused: the caller's to fix. The tool answers it as
+ * `Error: <words>`, the loop's error signal; the op as a 400 under `usage` (op-errors.ts), so real
+ * use counts a bad argument, never a fault of the plugin's own (2026-12-09: three calendar_query
+ * calls with a time in `from` read as thrown errors).
+ */
+export class CalendarArgumentError extends Error {
+  override name = 'CalendarArgumentError';
+}
+
+/** What the tool answers for an action that failed: text that opens with `Error`, never a throw. */
+export function errText(err: unknown): string {
+  if (err instanceof CalendarArgumentError) return `Error: ${err.message}`;
   const code = calendarErrorCode(err);
   if (code) {
     const message = err instanceof Error ? err.message : String(err);
@@ -36,10 +48,38 @@ function errText(err: unknown): string {
 const LOCAL_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * One calendar action: what both its tool and its op run. `run` throws what it refused or what
+ * failed; each surface answers that its own way (`asTool` here, op-errors.ts for the op).
+ */
+export interface CalendarAction {
+  name: string;
+  description: string;
+  input_schema: ToolDefinition['input_schema'];
+  run(params: Record<string, unknown>): Promise<string>;
+}
+
+/** An action as a model tool: a refusal or a failure is answered as `Error...` text. */
+export function asTool(action: CalendarAction): ToolDefinition {
+  return {
+    name: action.name,
+    description: action.description,
+    input_schema: action.input_schema,
+    execute: (params) => action.run(params).catch(errText),
+  };
+}
+
 export function createCalendarTools(
   resolve: () => CalendarService,
   patchConfig: CalendarConfigPatcher,
 ): ToolDefinition[] {
+  return createCalendarActions(resolve, patchConfig).map(asTool);
+}
+
+export function createCalendarActions(
+  resolve: () => CalendarService,
+  patchConfig: CalendarConfigPatcher,
+): CalendarAction[] {
   return [
     {
       name: 'calendar_query',
@@ -59,55 +99,51 @@ export function createCalendarTools(
         },
         required: ['from', 'to'],
       },
-      async execute(params) {
+      async run(params) {
         const from = params.from as string;
         const to = params.to as string;
         if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) {
-          return 'Error: from/to must be YYYY-MM-DD with from <= to.';
+          throw new CalendarArgumentError('from/to must be YYYY-MM-DD (a day, no time) with from <= to.');
         }
         if (params.include_hidden !== undefined && typeof params.include_hidden !== 'boolean') {
-          return 'Error: include_hidden must be true or false.';
+          throw new CalendarArgumentError('include_hidden must be true or false.');
         }
         const service = resolve();
-        try {
-          let events = await service.getEvents(from, to, { includeHidden: params.include_hidden === true });
-          const filter = (params.calendar as string | undefined)?.toLowerCase();
-          if (filter) events = events.filter((e) => e.calendarName.toLowerCase().includes(filter));
-          const statuses = service.statuses();
-          const result: Record<string, unknown> = {
-            status: service.status(),
-            // Each source's own status once a mail account's calendar is read beside the Mac's.
-            ...(statuses.length > 1 ? { sources: statuses } : {}),
-            events: events.map((e) => ({
-              id: e.id,
-              title: e.title,
-              start: e.start,
-              end: e.end,
-              allDay: e.allDay,
-              calendar: e.calendarName,
-              account: e.accountName,
-              ...(e.location ? { location: e.location } : {}),
-              ...(e.readonly ? { readonly: true } : {}),
-              ...(e.status ? { status: e.status } : {}),
-              ...(e.selfStatus ? { selfStatus: e.selfStatus } : {}),
-              ...(e.hidden ? { hidden: true } : {}),
-              ...(e.walnutCreated !== undefined ? { walnutCreated: e.walnutCreated } : {}),
-              ...(e.hasAttendees !== undefined ? { hasAttendees: e.hasAttendees } : {}),
-              ...(e.organizerIsCurrentUser !== undefined ? { organizerIsCurrentUser: e.organizerIsCurrentUser } : {}),
-              ...(e.organizerName ? { organizerName: e.organizerName } : {}),
-              ...(e.recurring !== undefined ? { recurring: e.recurring } : {}),
-              ...(e.writeSafetyVersion !== undefined ? { writeSafetyVersion: e.writeSafetyVersion } : {}),
-            })),
-          };
-          if (params.list_calendars) {
-            const calendars = await service.listCalendars();
-            result.calendars = calendars;
-            result.defaultCalendar = service.describeDefault(calendars);
-          }
-          return json(result);
-        } catch (err) {
-          return errText(err);
+        let events = await service.getEvents(from, to, { includeHidden: params.include_hidden === true });
+        const filter = (params.calendar as string | undefined)?.toLowerCase();
+        if (filter) events = events.filter((e) => e.calendarName.toLowerCase().includes(filter));
+        const statuses = service.statuses();
+        const result: Record<string, unknown> = {
+          status: service.status(),
+          // Each source's own status once a mail account's calendar is read beside the Mac's.
+          ...(statuses.length > 1 ? { sources: statuses } : {}),
+          events: events.map((e) => ({
+            id: e.id,
+            title: e.title,
+            start: e.start,
+            end: e.end,
+            allDay: e.allDay,
+            calendar: e.calendarName,
+            account: e.accountName,
+            ...(e.location ? { location: e.location } : {}),
+            ...(e.readonly ? { readonly: true } : {}),
+            ...(e.status ? { status: e.status } : {}),
+            ...(e.selfStatus ? { selfStatus: e.selfStatus } : {}),
+            ...(e.hidden ? { hidden: true } : {}),
+            ...(e.walnutCreated !== undefined ? { walnutCreated: e.walnutCreated } : {}),
+            ...(e.hasAttendees !== undefined ? { hasAttendees: e.hasAttendees } : {}),
+            ...(e.organizerIsCurrentUser !== undefined ? { organizerIsCurrentUser: e.organizerIsCurrentUser } : {}),
+            ...(e.organizerName ? { organizerName: e.organizerName } : {}),
+            ...(e.recurring !== undefined ? { recurring: e.recurring } : {}),
+            ...(e.writeSafetyVersion !== undefined ? { writeSafetyVersion: e.writeSafetyVersion } : {}),
+          })),
+        };
+        if (params.list_calendars) {
+          const calendars = await service.listCalendars();
+          result.calendars = calendars;
+          result.defaultCalendar = service.describeDefault(calendars);
         }
+        return json(result);
       },
     },
     {
@@ -128,13 +164,13 @@ export function createCalendarTools(
         },
         required: ['title', 'start'],
       },
-      async execute(params) {
+      async run(params) {
         if (params.calendar_id !== undefined && params.calendar_id !== null && typeof params.calendar_id !== 'string') {
-          return 'Error: calendar_id must be a calendar id string; leave it out to use the default calendar.';
+          throw new CalendarArgumentError('calendar_id must be a calendar id string; leave it out to use the default calendar.');
         }
-        if (typeof params.title !== 'string' || !params.title.trim()) return 'Error: title is required.';
+        if (typeof params.title !== 'string' || !params.title.trim()) throw new CalendarArgumentError('title is required.');
         const start = params.start as string;
-        if (!LOCAL_ISO_RE.test(start)) return 'Error: start must be tz-less local ISO.';
+        if (!LOCAL_ISO_RE.test(start)) throw new CalendarArgumentError('start must be tz-less local ISO.');
         let end = (params.end as string | undefined) ?? '';
         if (!end) {
           if (start.includes('T')) {
@@ -145,19 +181,15 @@ export function createCalendarTools(
             end = start;
           }
         }
-        if (!LOCAL_ISO_RE.test(end)) return 'Error: end must be tz-less local ISO.';
-        try {
-          const event = await resolve().createEvent({
-            calendarId: (params.calendar_id as string | undefined | null) ?? undefined,
-            title: params.title,
-            start,
-            end,
-            allDay: (params.all_day as boolean | undefined) ?? !start.includes('T'),
-          });
-          return `Event created: ${json(event)}`;
-        } catch (err) {
-          return errText(err);
-        }
+        if (!LOCAL_ISO_RE.test(end)) throw new CalendarArgumentError('end must be tz-less local ISO.');
+        const event = await resolve().createEvent({
+          calendarId: (params.calendar_id as string | undefined | null) ?? undefined,
+          title: params.title,
+          start,
+          end,
+          allDay: (params.all_day as boolean | undefined) ?? !start.includes('T'),
+        });
+        return `Event created: ${json(event)}`;
       },
     },
     {
@@ -174,22 +206,18 @@ export function createCalendarTools(
         },
         required: ['id', 'start', 'end'],
       },
-      async execute(params) {
+      async run(params) {
         const start = params.start as string;
         const end = params.end as string;
         if (!LOCAL_ISO_RE.test(start) || !LOCAL_ISO_RE.test(end)) {
-          return 'Error: start/end must be tz-less local ISO.';
+          throw new CalendarArgumentError('start/end must be tz-less local ISO.');
         }
-        try {
-          const event = await resolve().updateEvent(params.id as string, {
-            start,
-            end,
-            ...(params.title ? { title: params.title as string } : {}),
-          });
-          return `Event updated: ${json(event)}`;
-        } catch (err) {
-          return errText(err);
-        }
+        const event = await resolve().updateEvent(params.id as string, {
+          start,
+          end,
+          ...(params.title ? { title: params.title as string } : {}),
+        });
+        return `Event updated: ${json(event)}`;
       },
     },
     {
@@ -203,13 +231,9 @@ export function createCalendarTools(
         },
         required: ['id'],
       },
-      async execute(params) {
-        try {
-          await resolve().deleteEvent(params.id as string);
-          return `Event ${params.id} deleted.`;
-        } catch (err) {
-          return errText(err);
-        }
+      async run(params) {
+        await resolve().deleteEvent(params.id as string);
+        return `Event ${params.id} deleted.`;
       },
     },
     {
@@ -224,19 +248,15 @@ export function createCalendarTools(
         },
         required: ['id', 'hidden'],
       },
-      async execute(params) {
+      async run(params) {
         const id = params.id;
-        if (typeof id !== 'string' || !id.trim()) return 'Error: id is required (an event id from calendar_query).';
-        if (typeof params.hidden !== 'boolean') return 'Error: hidden must be true or false.';
+        if (typeof id !== 'string' || !id.trim()) throw new CalendarArgumentError('id is required (an event id from calendar_query).');
+        if (typeof params.hidden !== 'boolean') throw new CalendarArgumentError('hidden must be true or false.');
         const hidden = params.hidden;
-        try {
-          const result = await resolve().setEventHidden(id, hidden, patchConfig);
-          const verb = hidden ? 'hidden in Walnut' : 'shown in Walnut again';
-          const note = result.changed ? '' : ` (it was already ${hidden ? 'hidden' : 'shown'})`;
-          return `Event ${id} ${verb}${note}. The event itself was not changed.`;
-        } catch (err) {
-          return errText(err);
-        }
+        const result = await resolve().setEventHidden(id, hidden, patchConfig);
+        const verb = hidden ? 'hidden in Walnut' : 'shown in Walnut again';
+        const note = result.changed ? '' : ` (it was already ${hidden ? 'hidden' : 'shown'})`;
+        return `Event ${id} ${verb}${note}. The event itself was not changed.`;
       },
     },
   ];

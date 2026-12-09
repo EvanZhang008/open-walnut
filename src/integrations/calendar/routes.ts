@@ -40,6 +40,7 @@ import { thisMachine } from '../../core/own-machine.js'
 import type { PluginRouteReply, PluginRouteRequest } from '../../core/plugins/plugin-route-adapter.js'
 import { calendarErrorCode } from './api.js'
 import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js'
+import { calendarErrorStatus } from './op-errors.js'
 import { ORIGIN_HEADER, LOCAL_ORIGIN } from '../../lib/caller-origin.js'
 import type { CalendarService } from './service.js'
 import { backendOnHostOn, readExperimentalFlags } from './config.js'
@@ -59,18 +60,11 @@ const LOCAL_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$/
 const QUERY_BOOLEANS = new Set(['1', 'true', '0', 'false'])
 const VISIBILITY_SUFFIX = '/visibility'
 
-/** Map helper error codes to HTTP statuses. */
+/** Map helper error codes to HTTP statuses (op-errors.ts: the op answers by the same table). */
 function errorReply(walnut: WalnutServerPluginApi, err: unknown): PluginRouteReply {
   const code = calendarErrorCode(err)
   if (code) {
-    const status =
-      code === 'not-found' ? 404
-      : code === 'usage' ? 400
-      : code === 'human-approval-required' || code === 'approval-canceled' ? 403
-      : code === 'readonly' || code === 'conflict' ? 409
-      : code === 'permission-denied' ? 403
-      : code === 'disabled' || code === 'not-configured' || code === 'unsupported-platform' || code === 'cloud' ? 503
-      : 502
+    const status = calendarErrorStatus(code)
     return { status, json: { error: err instanceof Error ? err.message : String(err), code } }
   }
   // An outward door refused the write (leader switch, or a copy of the person's data): not a crash, so no error card.
