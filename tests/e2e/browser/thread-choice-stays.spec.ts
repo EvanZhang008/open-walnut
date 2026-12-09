@@ -233,10 +233,10 @@ type Act = { kind: 'option'; label: string } | { kind: 'typed'; words: string }
  * the card's place read before, then on every frame for two seconds once the server filed it, then
  * after the page's next read of the list. Returns the card and its decision box.
  */
-async function chooseAndHold(page: Page, request: import('@playwright/test').APIRequestContext, k: string, act: Act, node: string, stills?: string, view: View = V): Promise<{ card: Locator; decision: Locator; before: { top: number; height: number } }> {
+async function chooseAndHold(page: Page, request: import('@playwright/test').APIRequestContext, k: string, act: Act, node: string, stills?: string, view: View = V, flags: readonly string[] = PAGE_FLAGS): Promise<{ card: Locator; decision: Locator; before: { top: number; height: number } }> {
   const id = tid(k)
   await expect.poll(async () => (await rowOf(request, id, node))?.state ?? '', { timeout: 30_000 }).toBe('needs')
-  await preparePage(page, view, PAGE_FLAGS)
+  await preparePage(page, view, flags)
   await openLeadThreads(page, tid(FILLER))
   const sel = cardSel(id)
   const card = page.locator(sel)
@@ -456,4 +456,48 @@ test('after his choice and past the stay, the card\'s other unread boxes are sti
   expect(stored?.messages.find((m) => m.id === mid(k, 1))?.readAt, 'the answer unread on the server').toBeUndefined()
   expect(stored?.messages.some((m) => m.chose), 'his choice filed reading its box alone').toBe(true)
   await stillOf(card, 'choice-reads-after-stay')
+})
+
+/**
+ * Where the card is after the stay (threads_choice_reads_box, core/org/thread-view.ts choiceLeftUnread):
+ * on a card of a task below whose only box besides the decision (drawn from the node's update) is the
+ * node's opening post, his choice reads the update alone. Past the stay (the page's clock moved) the
+ * card is in the results group of the Org list with the opening post and its Acknowledge, though the
+ * thread now says working; his Acknowledge of it greys it, and past that stay the card leaves the
+ * group. Before, the card left his list at the stay's end with the post unread. The groups are drawn
+ * with the Brief off (brief_off); the page's switches are the eight this walk reads.
+ */
+test('after his choice and past the stay, a card whose opening post is unread is in the results group with its Acknowledge, and leaves it once he presses it', async ({ page, request }) => {
+  await releaseServer?.(request)
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries([...SERVER_FLAGS, 'threads_choice_reads_box', 'threads_card_boxes', 'brief_off'].map((f) => [f, true])))
+  const k = 'c7'
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Leek rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(node)
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true })
+  const thread = {
+    ...asks(k, `Leek spacing ${STAMP}`, 'Leeks a hand apart, or two?', ['One hand', 'Two hands']),
+    opener: { text: 'The leek seedlings are pencil thick and ready to go out.', at: at(60), from: 'node' },
+    messages: [],
+  }
+  fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [thread] }))
+  const flags = ['threads_ack_stays', 'threads_card_boxes', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'brief_off', 'threads_choice_reads_box']
+  const { card, decision } = await chooseAndHold(page, request, k, { kind: 'option', label: 'Two hands' }, node, undefined, TALL, flags)
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(card.locator('[data-ack-stay-box]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
+  const results = `${RAIL} [data-testid="org-thread-group"][data-group="read"]`
+  const listed = page.locator(cardSel(tid(k), results))
+  await expect(listed, 'in the results group past the stay').toHaveCount(1, { timeout: 15_000 })
+  const opener = boxOf(listed, 'opener')
+  await expect(opener, 'the opening post drawn').toContainText('pencil thick')
+  const ack = opener.getByTestId('org-thread-entry-ack')
+  await expect(ack, 'with its own Acknowledge').toBeVisible()
+  expect((await rowOf(request, tid(k), node))?.state, 'the thread says working').toBe('working')
+  await listed.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 4)
+  fs.mkdirSync(STILLS, { recursive: true })
+  await page.locator(results).screenshot({ path: `${STILLS}/choice-reads-place-results-group.png` })
+  expect(await press(page, ack, tid(k)), 'the server took his Acknowledge').toBe(200)
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(listed, 'gone from the results group past that stay').toHaveCount(0, { timeout: 15_000 })
 })
