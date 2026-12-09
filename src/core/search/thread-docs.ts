@@ -84,6 +84,31 @@ export function threadDocRef(node: string, threadId: string, head: string): stri
 /** The node's own key prefix: every document of its threads starts with it. */
 export const threadNodePrefix = (node: string): string => `${node}/`;
 
+/** The most items a thread scope may name (a view's node and the threads of tasks below it it lists). */
+export const THREAD_SCOPE_MAX = 200;
+/** One scope item: a node id, or `<node>/<thread>`. Ids are word characters, dots, colons and dashes. */
+const SCOPE_ITEM = /^[\w.:-]{1,128}(?:\/[\w.:-]{1,128})?$/;
+
+/**
+ * The thread scope of a search (one agent's Threads view, `within=` on /api/search), read from its
+ * comma-separated text: null when absent, an error when an item is not a node or `<node>/<thread>`.
+ */
+export function parseThreadScope(raw: unknown): { items: string[] } | { error: string } | null {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'string') return { error: 'within must be one comma-separated list' };
+  const items = [...new Set(raw.split(',').map((s) => s.trim()).filter(Boolean))];
+  if (items.length === 0) return { error: 'within names no node' };
+  if (items.length > THREAD_SCOPE_MAX) return { error: `within names more than ${THREAD_SCOPE_MAX} items` };
+  const bad = items.find((s) => !SCOPE_ITEM.test(s));
+  if (bad !== undefined) return { error: `within: not a node or node/thread: ${bad.slice(0, 64)}` };
+  return { items };
+}
+
+/** The document key prefixes of a scope: a node's every thread, or one thread's every request. */
+export function threadScopePrefixes(items: readonly string[]): string[] {
+  return items.map((s) => `${s}/`);
+}
+
 /** A request's status in words: the task state names where they mean the same (USER_STATE_LABELS);
  *  a request that is done is Done (a task is Completed). */
 const STATUS_WORDS: Record<RequestStatus, string> = {

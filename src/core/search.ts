@@ -14,7 +14,7 @@ import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
-import { threadHitOf, type ThreadHit } from './search/thread-docs.js';
+import { threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
 import { onThreadIndexWritten } from './search/thread-index-written.js';
 
 import type { SearchType } from './search-types.js';
@@ -52,6 +52,11 @@ export interface SearchOptions {
   /** Told when the thread lane's recall by meaning stopped at its time: that answer's threads found
    *  by meaning are partial (web/routes/search.ts says so). Such an answer is never memoized. */
   onThreadsPartial?: () => void;
+  /**
+   * Thread rows only from this scope (one agent's Threads view): each item a node (every thread it
+   * keeps) or `<node>/<thread>` (that thread alone). Absent: every thread. A filter, the same ranking.
+   */
+  threadsWithin?: readonly string[];
 }
 
 /** The values of the lines around content[start, end), for maskValuesIn: a label may sit just outside the cut. */
@@ -775,8 +780,11 @@ export function searchResultCacheKey(
   query: string,
   types: ReadonlyArray<string>,
   limit: number,
+  threadsWithin?: ReadonlyArray<string>,
 ): string {
-  return `${limit}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}`;
+  // A thread scope is a fourth field, only when given: every other key reads as it did.
+  const within = threadsWithin ? `\u0000${[...threadsWithin].sort().join(',')}` : '';
+  return `${limit}\u0000${[...types].sort().join(',')}\u0000${query.trim().replace(/\s+/g, ' ')}${within}`;
 }
 
 function resultCacheEnabled(): boolean {
@@ -812,7 +820,7 @@ export async function search(
     // Memo INSIDE the timer: a cache hit is still an /api/search latency, and
     // hiding it would make search.global look better than the app feels.
     const memoable = resultCacheEnabled() && query.trim().length > 0;
-    const key = memoable ? searchResultCacheKey(query, types, limit) : '';
+    const key = memoable ? searchResultCacheKey(query, types, limit, options.threadsWithin) : '';
     if (memoable) {
       const hit = resultCache.get(key);
       if (hit) {
@@ -1374,6 +1382,7 @@ async function searchInner(
       ]);
       if (await threadsSearchOn()) {
         const lane = await threadSearchLane(normalizedQuery, {
+          ...(options.threadsWithin ? { refPrefixes: threadScopePrefixes(options.threadsWithin) } : {}),
           limit: Math.max(limit, HYBRID_CANDIDATE_FLOOR),
           semanticDeadlineMs: options.semanticDeadlineMs,
           onSemantic: (state) => { if (INCOMPLETE_SEMANTIC.has(state)) run.semanticIncomplete = true; },

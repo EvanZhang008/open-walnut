@@ -9,6 +9,7 @@ import { SEARCH_TYPES, type SearchType } from '../../core/search-types.js'
 import { prewarmAgentSearchChild } from '../../core/task-search-agent.js'
 import { listTasksByIds } from '../../core/task-manager.js'
 import { sessionRefTag, taskRefTag } from '../../utils/entity-refs.js'
+import { parseThreadScope } from '../../core/search/thread-docs.js'
 
 const SLIM_SUMMARY_CHARS = 120
 
@@ -117,7 +118,8 @@ export function semanticDeadlineFor(slim: boolean, raw: unknown): number | undef
   return slim ? MACHINE_SEMANTIC_WAIT_MS : undefined
 }
 
-// GET /api/search?q=...&types=task,memory&limit=20&slim=1&semanticWaitMs=2000
+// GET /api/search?q=...&types=task,memory&limit=20&slim=1&semanticWaitMs=2000&within=<node>,<node>/<thread>
+// `within` limits thread rows to one Threads view's scope (core/search/thread-docs.ts parseThreadScope).
 searchRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     // A replica whose copy leaves notes, memory or skills out (search-kept.ts): the companion's
@@ -177,6 +179,12 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
       }
       types = [...new Set(requested)] as SearchType[]
     }
+    // One agent's Threads view asks for its own threads alone (additive: absent, every thread).
+    const within = parseThreadScope(req.query.within)
+    if (within && 'error' in within) {
+      res.status(400).json({ error: within.error })
+      return
+    }
     const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined
     const slim = req.query.slim === '1'
     const semanticDeadlineMs = semanticDeadlineFor(slim, req.query.semanticWaitMs)
@@ -187,7 +195,10 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     if (!slim) prewarmAgentSearchChild()
 
     let recallCut = false
-    const results = await search(q, { types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true } })
+    const results = await search(q, {
+      types, limit, semanticDeadlineMs, onThreadsPartial: () => { recallCut = true },
+      ...(within ? { threadsWithin: within.items } : {}),
+    })
     // A cut recall is news of this answer alone: it wins over "not indexed by meaning yet", never
     // over a note that this server holds no threads at all.
     const kept = await import('../../replica/search-kept.js')

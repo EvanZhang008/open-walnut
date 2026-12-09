@@ -174,6 +174,9 @@ export interface SearchIndexOptions {
 
 export interface SearchOptions {
   kinds?: string[];
+  /** Only docs whose ref starts with one of these (one owner's docs inside a kind); a filter applied
+   *  where `kinds` is. Absent: every doc. */
+  refPrefixes?: string[];
   limit?: number;
   /** Budget for the semantic rescore; on expiry keyword results return as-is.
    *  Default 150ms when an embedder is configured; 0 disables the rescore. */
@@ -546,6 +549,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   function runKeyword(query: string, searchOptions: SearchOptions, limit?: number): KeywordHit[] {
     return searchKeyword(db, query, {
       kinds: searchOptions.kinds,
+      refPrefixes: searchOptions.refPrefixes,
       limit,
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
@@ -686,7 +690,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       seg.poolSize = pool.length;
       /** Keyword order, labelled why the rescore did not run. */
       const keywordOrder = (why: string) => pool.slice(0, Math.min(limit, seg.poolSize)).map((h) => toScored(h, why));
-      const recallK = searchOptions.kinds?.length ? RECALL_K_KIND_FILTERED : RECALL_K;
+      const recallK = searchOptions.kinds?.length || searchOptions.refPrefixes ? RECALL_K_KIND_FILTERED : RECALL_K;
       lastQueryAt = Date.now();
       const tEmbed = performance.now();
       const reply = await embedder.embedQuery(query, deadline, recallK);
@@ -721,8 +725,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
           const rows = docCards(db, addIds);
           const allowedKinds = searchOptions.kinds?.length ? new Set(searchOptions.kinds) : null;
           const now = Date.now();
+          const prefixes = searchOptions.refPrefixes;
           for (const row of rows) {
             if (allowedKinds && !allowedKinds.has(row.kind)) continue;
+            if (prefixes && !prefixes.some((p) => row.ref.startsWith(p))) continue;
             const recency = Math.exp(
               -Math.max(0, now - row.updated_at) / (RECENCY_HALF_LIFE_DAYS * 86_400_000),
             );

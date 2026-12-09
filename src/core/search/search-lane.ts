@@ -17,6 +17,8 @@ export interface SearchV2Hit extends ScoredHit {
 
 export interface SearchLaneOptions {
   kinds?: string[];
+  /** Only docs whose ref starts with one of these (the thread index: one node's threads). */
+  refPrefixes?: string[];
   limit?: number;
   semanticDeadlineMs?: number;
   onSemantic?: (state: string) => void;
@@ -27,6 +29,7 @@ export interface SearchLaneOptions {
 export async function searchLaneOn(index: SearchIndex, query: string, options: SearchLaneOptions = {}): Promise<SearchV2Hit[]> {
   const hits = await index.searchSemantic(query, {
     kinds: options.kinds,
+    ...(options.refPrefixes ? { refPrefixes: options.refPrefixes } : {}),
     limit: options.limit,
     semanticDeadlineMs: options.semanticDeadlineMs,
     onSemantic: options.onSemantic,

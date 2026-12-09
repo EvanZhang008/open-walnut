@@ -159,8 +159,32 @@ function looksLikeIdentifier(token: string): boolean {
   return /[0-9]/.test(token) || token.length >= 10;
 }
 
+/**
+ * The doc ids a search may return when it names kinds or ref prefixes (null: every doc). A prefix
+ * is compared by `substr`, never `LIKE`: a ref holds `_` and `%` as plain characters.
+ */
+export function allowedDocIds(db: SearchDb, kinds?: readonly string[], refPrefixes?: readonly string[]): Set<number> | null {
+  const where: string[] = [];
+  const args: Array<string | number> = [];
+  if (kinds?.length) {
+    where.push(`kind IN (${kinds.map(() => '?').join(',')})`);
+    args.push(...kinds);
+  }
+  if (refPrefixes) {
+    // An empty scope allows nothing: no prefix, no doc.
+    if (refPrefixes.length === 0) return new Set();
+    where.push(`(${refPrefixes.map(() => 'substr(ref, 1, ?) = ?').join(' OR ')})`);
+    for (const p of refPrefixes) args.push(p.length, p);
+  }
+  if (!where.length) return null;
+  return new Set((db.prepare(`SELECT id FROM doc WHERE ${where.join(' AND ')}`).all(...args) as Array<{ id: number }>).map((r) => r.id));
+}
+
 export interface KeywordSearchOptions {
   kinds?: string[];
+  /** Only docs whose ref starts with one of these (a scope inside a kind: one owner's docs). A
+   *  filter applied where `kinds` is, after each lane's fetch: the same ranking over what it keeps. */
+  refPrefixes?: string[];
   limit?: number;
   candidateLimit?: number;
   dfThreshold?: number;
@@ -984,11 +1008,7 @@ export function searchKeyword(
   // lane forced bm25() across the whole OR match set before the LIMIT:
   // measured 371ms joined vs 1.8ms bare on a 12k corpus (rowid IN (subquery)
   // was 184ms). Loading the allowed-id Set costs ~0.3ms.
-  const allowedIds: Set<number> | null = options.kinds?.length
-    ? new Set((db.prepare(
-        `SELECT id FROM doc WHERE kind IN (${options.kinds.map(() => '?').join(',')})`,
-      ).all(...options.kinds) as Array<{ id: number }>).map((r) => r.id))
-    : null;
+  const allowedIds = allowedDocIds(db, options.kinds, options.refPrefixes);
 
   const laneFetch = allowedIds
     ? candidateLimit * KIND_FILTER_OVERFETCH
