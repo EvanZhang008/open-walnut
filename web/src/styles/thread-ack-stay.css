@@ -49,7 +49,7 @@
   visibility: hidden;
 }
 /* A greyed box's own Acknowledge and its menu, their room kept. */
-[data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack) {
+[data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack, .org-thread-box-choices) {
   visibility: hidden;
 }
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer

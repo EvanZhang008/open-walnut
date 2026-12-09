@@ -29,6 +29,13 @@ export interface OrgThreadsState {
    * it back with `why`). The one way in is useLeaveCard.ts.
    */
   leave?: (threadId: string, how: LeaveHow, words?: string, card?: string) => LeaveSettle;
+  /**
+   * Only a list that holds its cards (useAckStay.tsx): his choice `how` on this thread's decision (a
+   * choice, a reply, an answer; `words`: what he chose or typed) greys its card in place for the stay.
+   * Returns the undo for a write that did not go, or undefined when nothing is held. useLeaveCard.ts
+   * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
+   */
+  hold?: (threadId: string, how: LeaveHow, words?: string) => (() => void) | undefined;
   /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
   failureOf?: (threadId: string) => LeftFailure | null;
   /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */

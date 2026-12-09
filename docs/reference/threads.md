@@ -356,6 +356,14 @@ press the page read as one box of a card staying for him whose read the server f
 card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
 for its last box, or, with an answer still unread on it, keeps it live in its place, the
 Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
+His choice on a decision ends the same way (2026-12-09): an option clicked, words typed in the
+decision's own field, or an answer to the ask the card holds. Before, the list's write took the
+card away in the frame of his click (`threads_leave_at_once`) and the close motion played it out.
+Now the list's `leave` (and `hold` with that switch off, from `useLeaveCard.ts`) greys the card
+whole in place for the stay, "Chose <option>" (or "Replied" for typed words) where the choices
+were; with an answer still unread on the card only its decision box greys and the card keeps its
+place and its decision as he saw it (`stayChose`, `CHOSE_FIELDS`). His own words the server files
+meanwhile are no news on it; only something newer for him ends the stay early.
 The label takes the hidden button's place in its row by layout (right-aligned in a box's foot, at the
 start of a card's control row), never by measured pixels. After a box press the keyboard goes to the
 card's next box Acknowledge, else to the next card. The head's "N acknowledged" counts cards greyed

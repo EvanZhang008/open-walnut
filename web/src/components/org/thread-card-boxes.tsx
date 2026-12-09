@@ -54,7 +54,8 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { useLiveWords } from './card-stream';
-import { AckStayContext, useBoxStay, useCardGreyed } from './useAckStay';
+import { AckStayContext, DecisionStayLabel, useBoxStay, useCardGreyed } from './useAckStay';
+import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
@@ -161,7 +162,9 @@ function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name
   const description = words ? <ThreadReplyDescription text={words} source={source} /> : null;
   const lead = b.messages.length ? b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />) : null;
   const says = !!parts.question || !!description || !!lead;
-  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} />;
+  // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
+  const { attrs } = useBoxStay(t.id, DECISION_BOX);
+  return <DecisionBox parts={parts} description={description} lead={lead} label={says ? null : `${name} asks`} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
 function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, live, follow }: BoxProps) {

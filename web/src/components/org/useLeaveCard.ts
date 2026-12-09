@@ -8,6 +8,10 @@
  * (the composer keeps a refused send's words under the card's draft key). Off, each control does
  * what it did before: Acknowledge and Snooze through the list's write, a reply or a choice sent
  * first and drawn once it went (state.heard), a plain Follow up left to the server.
+ *
+ * A list that holds its cards (useAckStay.tsx, threads_ack_stays) keeps the card of his choice on a
+ * decision (a choice, a reply typed in its field, an answer) greyed in place for the stay, as his
+ * Acknowledge does, either way: its `leave` holds it, and `hold` with threads_leave_at_once off.
  */
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -57,13 +61,15 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
+      // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
+      const held = settle ? undefined : state.hold?.(threadId, how, words);
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
       const r = await send().catch((): WordsSent => false);
       const ok = typeof r === 'boolean' ? r : r.ok;
       const saved = typeof r === 'boolean' ? undefined : r.saved;
       // Not sent: no leave of the card is his (noteOwnLeave).
-      if (!ok) undo();
+      if (!ok) { undo(); held?.(); }
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
@@ -86,7 +92,10 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     },
     answer: (said) => {
       noteOwnLeave(threadId, motion);
-      if (!on) return noSettle;
+      if (!on) {
+        const held = state.hold?.(threadId, 'answer', said);
+        return held ? (f) => { if (f) held(); } : noSettle;
+      }
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
     },

@@ -10,6 +10,9 @@
  * His Acknowledge goes to the server at once, as before (`given.update`); the card he acted on is
  * never taken away in the frame of his action (no `card` is passed on), so it stays drawn, from the
  * row as it stood at his click. A write that fails takes it out of the set: the card is back as it was.
+ *
+ * His choice on a decision (`leave`, and `hold` with threads_leave_at_once off) ends the same way: the
+ * card stays drawn where it was, greyed, saying what he chose (ack-stay.ts stayChose).
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { listedForHim } from '@open-walnut/thread-view';
@@ -18,12 +21,12 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { ICON_CHECK } from '@/components/common/Icons';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import type { HeardBox, OrgThreadsState, WriteOpts } from './useOrgThreads';
-import { cardMoves, patchLeaves, type AckSeen } from './thread-left';
+import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
+import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
+import { ACK_WORD, FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -132,9 +135,44 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     given.heard(threadId, saved, words, box);
   }, [given.heard, given.threads]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard } : given), [on, given, m, update, heard]);
+  // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
+  // what he chose, drawn from the row as the list shows it now (stayChose). The undo, for a write that did not go.
+  const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string): (() => void) | undefined => {
+    if (!holdsChoice(how)) return undefined;
+    const row = (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId);
+    if (!row) return undefined;
+    const owed = unreadAnswerLeft(row);
+    focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS);
+    if (!owed) boxSeen.current.delete(threadId);
+    setHeld((h) => ({ key: h.key, m: stayChose(h.m, row, Date.now(), choiceWord(row, how, words), owed) }));
+    return () => setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, owed ? [DECISION_BOX] : undefined) }));
+  }, [given.threads]);
+
+  // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
+  // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
+  const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string): LeaveSettle => {
+    const undo = hold(threadId, how, words);
+    const settle = given.leave!(threadId, how, words, undo ? undefined : card);
+    return (ok, saved, why) => { if (!ok) undo?.(); settle(ok, saved, why); };
+  }, [given.leave, hold]);
+
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave]);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}>{tree}</AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
+}
+
+/** His acts on a card's decision that hold it greyed for the stay (stayChose). */
+const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'reply' || how === 'answer';
+
+/**
+ * What a card greyed by his choice says: "Chose <label>" for an option he clicked (an answer whose
+ * words are one of the card's options too), else "Replied" for words he typed. Pure.
+ */
+export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
+  const said = words?.trim() ?? '';
+  if (how === 'choice') return choseWord(said);
+  const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
+  return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
 }
 
 /**
@@ -236,7 +274,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const m = useContext(AckStayContext);
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
-  const word = boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD;
+  const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
   return {
     attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
     label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} />,
@@ -247,6 +285,12 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
 /** The card `threadId` is greyed whole (threads_ack_stays): its boxes' own fields take no input. */
 export function useCardGreyed(threadId: string): boolean {
   return cardGreyed(useContext(AckStayContext), threadId);
+}
+
+/** His choice on the card's decision is held greyed (the card whole, or its decision box): "Your reply is sent." stays out of it, the stay's word says it. */
+export function useChoiceHeld(threadId: string): boolean {
+  const m = useContext(AckStayContext);
+  return cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX);
 }
 
 /** A box's own Acknowledge. */
@@ -288,7 +332,18 @@ function quietControls(card: HTMLElement): () => void {
  * take no focus and no click (quietControls). Null for any other card.
  */
 export function AckStayLabel({ m, threadId }: { m: AckStays; threadId: string }) {
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" />;
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} />;
+}
+
+/**
+ * Where a decision's choices are drawn (thread-decision-box.tsx): what he chose, while the card is
+ * greyed whole (AckStayLabel) or only its decision box is (the box's label). Null while it is live.
+ */
+export function DecisionStayLabel({ threadId }: { threadId: string }) {
+  const m = useContext(AckStayContext);
+  if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
+  const word = choseWordOf(m, threadId, DECISION_BOX);
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} place="start" {...(word ? { word } : {})} />;
 }
 
 /**

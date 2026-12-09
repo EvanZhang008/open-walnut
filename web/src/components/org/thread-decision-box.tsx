@@ -13,6 +13,13 @@
 import type { ReactNode } from 'react';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
 import { DECISION_FIELD } from './thread-decision-words';
+import { DECISION_BOX } from './ack-stay';
+
+/**
+ * His choice held greyed for the stay (useAckStay.tsx): the box's marks when only it is greyed, and
+ * the word saying what he chose, drawn where its choices were (their room kept).
+ */
+export interface DecisionStay { attrs: Record<`data-${string}`, string | undefined>; label: ReactNode }
 
 /** What a card gives its decision box: each part drawn in the box's order. */
 export interface DecisionParts {
@@ -33,17 +40,17 @@ export interface DecisionParts {
  * answer); `lead`: his messages it answers, when the decision is the node's reply to one (his
  * bubbles, first); `label`: its quiet head, only when it says nothing else of what it decides.
  */
-export function DecisionBox({ parts, description, lead, label }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null }) {
+export function DecisionBox({ parts, description, lead, label, stay }: { parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay }) {
   const { controls } = parts;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry="decision" data-decision-box="">
+    <li {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" {...stay?.attrs}>
       <AnswerPlaceholder.Provider value={DECISION_FIELD}>
         {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
         {lead}
         {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{parts.question}</div>}
         {description}
-        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{controls}</div>}
+        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{stay?.label}{controls}</div>}
         {parts.status}
       </AnswerPlaceholder.Provider>
     </li>

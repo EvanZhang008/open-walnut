@@ -10,6 +10,7 @@ import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
+import { useChoiceHeld } from './useAckStay';
 import type { OrgAlertView } from './org-channels-model';
 
 /** The thread waits on him for its Board choice: its card answers the choice (core: choice-thread-model.ts holdsChoice). */
@@ -19,9 +20,11 @@ export const answersChoice = (t: Pick<OrgThread, 'choice' | 'closed' | 'state'>)
 /** `leave`: the card's one path out of his sight (useLeaveCard.ts): his answer takes it away at once. */
 export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
+  const held = useChoiceHeld(t.id);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const c = t.choice!;
-  if (sent) return <p className="org-thread-stand-in-note" data-testid="org-thread-choice-sent">Answer sent.</p>;
+  // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
+  if (sent && !held) return <p className="org-thread-stand-in-note" data-testid="org-thread-choice-sent">Answer sent.</p>;
   const ask = t.ask?.trim() || t.title;
   const alert: OrgAlertView = { taskId: c.task ?? c.board, title: t.title, kind: 'needs', source: 'choice', ask };
   return (

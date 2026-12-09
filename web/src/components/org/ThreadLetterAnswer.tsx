@@ -13,6 +13,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
 import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
+import { useChoiceHeld } from './useAckStay';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -24,6 +25,7 @@ export const answersLetter = (t: Pick<OrgThread, 'letter' | 'closed' | 'state'>)
 /** `leave`: the card's one path out of his sight (useLeaveCard.ts): his answer takes it away at once. */
 export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
+  const held = useChoiceHeld(t.id);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
@@ -35,7 +37,8 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   }, []);
   // On the minute clock: the letter's grace window ends without a new read of the list.
   const open = useMinuteValue((now) => !!openLetterFor(snap.letters, letter.task, now, letter.id));
-  if (sent) return <p className="org-thread-stand-in-note" data-testid="org-thread-letter-sent">Answer sent.</p>;
+  // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
+  if (sent && !held) return <p className="org-thread-stand-in-note" data-testid="org-thread-letter-sent">Answer sent.</p>;
   if (!open) {
     return (
       fresh

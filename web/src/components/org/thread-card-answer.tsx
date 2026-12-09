@@ -17,6 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
+import { DecisionStayLabel, useChoiceHeld } from './useAckStay';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
@@ -138,6 +139,7 @@ export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: Org
   const [sentFor, setSentFor] = useState<string | null>(null);
   // His reply takes the card away (at once with threads_leave_at_once, else once it went): useLeaveCard.ts.
   const leave = useLeaveCard(state, t.id);
+  const held = useChoiceHeld(t.id);
   const answer = async (label: string): Promise<boolean> => {
     if (!onFollowUp) return false;
     setFailed(false);
@@ -145,7 +147,7 @@ export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: Org
     if (!ok) setFailed(true); else setSentFor(t.updatedAt);
     return ok;
   };
-  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt, markSent: () => setSentFor(t.updatedAt), leave };
+  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, markSent: () => setSentFor(t.updatedAt), leave };
 }
 
 /** Whether the choices went, in the words every card uses for it. */
@@ -175,6 +177,8 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
       className="org-thread-ask"
       status={status.failed || status.sent ? <ChoiceStatus c={status} /> : undefined}
       answer={onFollowUp ? (<>
+        {/* A card that is one decision alone: what he chose, where its choices were, while it stays greyed. */}
+        {options && <DecisionStayLabel threadId={t.id} />}
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
         {field && <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {

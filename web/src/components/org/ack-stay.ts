@@ -34,6 +34,12 @@
  * something new for him on it, never because the server has not filed his words yet (a send held
  * while a host is away).
  *
+ * His choice on a decision (an option clicked, words typed in the decision's own field, an answer to
+ * the ask the card holds) ends the same way (stayChose): the card greys whole where it stands, saying
+ * what he chose where the choices were (`word`), or, with an answer still unread on it, only the
+ * decision box greys and the card keeps its place (`kept`). His own words filed since are no news on
+ * it (`said`): only something newer for him ends the stay early.
+ *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
 import { changedForHimAt, summaryAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
@@ -58,7 +64,10 @@ export const ACK_STAY_MS = 300_000;
  * the card is drawn as it stood at that press (`pending.row`: the list's own row already reads his press
  * as taken, and `row` is the card at his first press on it; `pending.kept`: kept before this press).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean } }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true }
+
+/** The decision's own box among a card's boxes (thread-decision-box.tsx `data-entry`). */
+export const DECISION_BOX = 'decision';
 
 /**
  * The greyed cards and boxes of one list, by thread id, and when they leave (Date.now() ms; null:
@@ -92,9 +101,48 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : { ...was, row, base: readBase(row), whole: true });
+  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : { ...withoutWord(was), row, base: readBase(row), whole: true });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
+}
+
+const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
+
+/**
+ * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
+ * greys whole in its place; with an answer still unread on it (`owed`, unreadAnswerLeft of the row
+ * at his click) only its decision box greys and the card keeps its place (`kept`) until the timer.
+ * The timer starts again at `now`; its press key is the card's, or the decision box's. Pure.
+ */
+export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean): AckStays {
+  const deadline = now + ACK_STAY_MS;
+  const stays = new Map(m.stays);
+  const was = stays.get(row.id);
+  if (!owed) {
+    stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true });
+    return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
+  }
+  const base: Stay = was ?? held(row, false, NO_BOXES);
+  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
+  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
+}
+
+/** The word a greyed card or box of it says for his choice, if it was his choice that greyed it. Pure. */
+export function choseWordOf(m: AckStays, id: string, ackId?: string): string | undefined {
+  const s = m.stays.get(id);
+  if (!s?.word) return undefined;
+  if (ackId === undefined) return s.whole ? s.word : undefined;
+  return !s.whole && ackId === DECISION_BOX && s.boxes.has(DECISION_BOX) ? s.word : undefined;
+}
+
+/**
+ * Something newer for him on `now` than on `was` (his row at his choice): his own words filed since,
+ * waiting for an answer, left out. Pure.
+ */
+function newerForHim(now: OrgThread, was: OrgThread, base: string): boolean {
+  const had = new Set(was.messages.map((x) => x.id));
+  const own = now.messages.some((x) => !had.has(x.id) && !x.answer);
+  return readBase(own ? { ...now, messages: now.messages.filter((x) => had.has(x.id) || !!x.answer) } : now) > base;
 }
 
 /**
@@ -248,8 +296,10 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
-    const back = s.kept ? listed.has(id) && readBase(row) !== s.base : s.filed && listed.has(id);
-    const news = (s.whole && readBase(row) !== s.base) || back || (s.done && !ackedNow(row));
+    // His choice greyed it: his own words filed since are no news, only something newer for him (stayChose).
+    const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base;
+    const back = s.kept ? listed.has(id) && changed : s.filed && listed.has(id);
+    const news = (s.whole && changed) || back || (s.done && !ackedNow(row));
     if (news) { edit().delete(id); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
@@ -265,6 +315,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
 
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
+  // The decision box he chose on: news on it is news for him on the card (settleStays, newerForHim).
+  if (ack === DECISION_BOX) return false;
   if (ack === 'opener') return now.opener?.at !== was.opener?.at || now.opener?.text !== was.opener?.text;
   if (ack === 'description') return summaryAt(now) !== summaryAt(was);
   const a = was.messages.find((x) => x.id === ack);
@@ -303,7 +355,7 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : s.whole ? s.row : s.pending ? s.pending.row : s.kept ? inPlace(asAtPress(t, s.row), s.row, s.said ? CHOSE_FIELDS : PLACE_FIELDS) : asAtPress(t, s.row); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) if (!have.has(id) && (s.whole || s.pending)) drawn.push(s.whole ? s.row : s.pending!.row);
   return drawn;
@@ -317,11 +369,17 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
  */
 export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced'] as const satisfies readonly (keyof OrgThread)[];
 
-/** `drawn` in the group and list `was` (the row at his press) had: its place fields as they were then. Pure. */
-export function inPlace(drawn: OrgThread, was: OrgThread): OrgThread {
-  if (PLACE_FIELDS.every((k) => drawn[k] === was[k])) return drawn;
+/**
+ * A card kept by his choice on its decision (stayChose with an answer still unread): its place, and
+ * the decision as he saw it, so its box keeps its words, its choices and its height until the timer.
+ */
+export const CHOSE_FIELDS = [...PLACE_FIELDS, 'ask', 'options', 'needsAt'] as const satisfies readonly (keyof OrgThread)[];
+
+/** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
+export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly (keyof OrgThread)[] = PLACE_FIELDS): OrgThread {
+  if (fields.every((k) => drawn[k] === was[k])) return drawn;
   const out = { ...drawn } as Record<string, unknown>;
-  for (const k of PLACE_FIELDS) { if (was[k] === undefined) delete out[k]; else out[k] = was[k]; }
+  for (const k of fields) { if (was[k] === undefined) delete out[k]; else out[k] = was[k]; }
   return out as unknown as OrgThread;
 }
 
