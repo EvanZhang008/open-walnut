@@ -34,6 +34,17 @@ describe('openerFrom (pure)', () => {
     expect(openerFrom({ from: 'task', ref: 'the compost task' })).toBe('A task: the compost task');
     expect(openerFrom({ from: 'task' })).toBe('A task');
   });
+
+  it("a task's question thread (no ref, the writer task:<id>) names the task, never its id", () => {
+    const id = 'mvgard3n-0002';
+    const opener = { from: 'task', by: `task:${id}` };
+    expect(openerTaskId(opener)).toBe(id);
+    expect(openerFrom(opener, 'Sow the beans')).toBe('From Sow the beans');
+    expect(openerFrom(opener, null)).toBe(TASK_NOT_FOUND);
+    // A writer that is no task, or a non-task source, names nothing.
+    expect(openerTaskId({ from: 'task', by: 'node' })).toBeNull();
+    expect(openerTaskId({ from: 'mail', by: `task:${id}` })).toBeNull();
+  });
 });
 
 describe('openerFromStore: the one id-to-name store', () => {

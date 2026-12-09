@@ -19,12 +19,19 @@ const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', lette
 /** What a line says for a task that cannot be read: never its id. */
 export const TASK_NOT_FOUND = 'From a task below';
 
-export interface OpenerLike { from: string; ref?: string }
+export interface OpenerLike { from: string; ref?: string; by?: string }
 
-/** The opener's task id, when it names one (`from: 'task'` with an id-shaped ref); null otherwise. */
+/**
+ * The opener's task id, when it names one (`from: 'task'`): an id-shaped ref, else the writer
+ * `task:<id>` (the thread Walnut opens for a task's question stores no ref, only its writer:
+ * threads-store.ts openAskThreadIn); null otherwise.
+ */
 export function openerTaskId(o: OpenerLike): string | null {
+  if (o.from !== 'task') return null;
   const ref = o.ref?.trim();
-  return o.from === 'task' && ref && isTaskLookupToken(ref) ? ref : null;
+  if (ref && isTaskLookupToken(ref)) return ref;
+  const writer = o.by?.startsWith('task:') ? o.by.slice('task:'.length).trim() : '';
+  return !ref && writer && isTaskLookupToken(writer) ? writer : null;
 }
 
 /**
