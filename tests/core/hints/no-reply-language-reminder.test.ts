@@ -71,6 +71,7 @@ describe('no reply-language reminder', () => {
       'src/core/sessions/reply-language-count.ts': 'the turn-end check\'s count and share of a reply (pure, shared with the live hold)',
       'src/lib/reply-language-live.ts': 'views that cannot take a word back hold a streaming reply the turn-end check may send back (display, never a note)',
       'src/core/sessions/step-translate.ts': 'a progress line in another language is shown to him translated (display, never a note to the session)',
+      'src/core/org/thread-readable.ts': 'which language his request is rewritten into, and whether it is already in it (stored data he reads, never a note)',
     }
     const users = sources().filter((f) => /from '[./]*(?:lib\/)?reply-language\.js'/.test(f.text) && f.rel !== 'src/lib/reply-language.ts').map((f) => f.rel)
     expect(users.filter((f) => !USERS[f])).toEqual([])
