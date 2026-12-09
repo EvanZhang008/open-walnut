@@ -100,6 +100,8 @@ describe('the answer, read strictly', () => {
     ] })
     expect(readReasonsAnswer('The card sources its facts.\nSOUND')).toEqual({ verdict: 'sound' })
     expect(readReasonsAnswer('**SOUND**')).toEqual({ verdict: 'sound' })
+    // A numbered list under GAPS reads as the gaps it numbers.
+    expect(readReasonsAnswer('GAPS:\n1. SOURCE: the price rise\n2) SOURCE: the late stock')).toEqual({ verdict: 'gaps', gaps: [{ kind: 'SOURCE', what: 'the price rise' }, { kind: 'SOURCE', what: 'the late stock' }] })
     for (const bad of [null, '', 'maybe', 'GAPS', 'GAPS:', 'GAPS: OTHER: a thing', 'GAPS: NUMBERS: a dropped kind', 'GAPS: SOURCE: a thing | GOAL: a dropped kind', 'GAPS: SOURCE: a thing | nonsense', 'SOUND\nbut not sure', 'SOUND, mostly', 'NO_ASK']) expect(readReasonsAnswer(bad), String(bad)).toEqual({ verdict: 'none' })
   })
 })

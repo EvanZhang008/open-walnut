@@ -19,7 +19,7 @@
 import { log } from '../../logging/index.js';
 import { cardReasonsOn } from './card-full-switch.js';
 import { FULL_MAX_TOKENS } from './card-full-rules.js';
-import { cardFaceText, countRefusal, doorWords, keepSound, reasonsRefusedSig, refusalCountLine, soundKept, WHOLE_CAP_MS, WHOLE_DIRECT_MS, type CardFace, type WholeDoor } from './card-whole.js';
+import { cardFaceText, countRefusal, doorWords, keepSound, reasonsRefusedSig, refusalCountLine, soundKept, wholeInput, WHOLE_CAP_MS, WHOLE_DIRECT_MS, type CardFace, type WholeDoor } from './card-whole.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 
 /** The reasons read's system text. */
@@ -84,9 +84,7 @@ const WHAT_WORDS = 12;
 const GAPS_MAX = 8;
 
 /** What the reasons read reads: the prompt, then the card between marker lines. Pure. */
-export function reasonsInput(card: string, marker: string = newMarker()): string {
-  return `${REASONS_RULES}\n\n${marker} card\n${card.split(marker).join('')}\n${marker} end`;
-}
+export function reasonsInput(card: string, marker: string = newMarker()): string { return wholeInput(card, marker, REASONS_RULES); }
 
 export interface ReasonGap { kind: ReasonKind; what: string }
 export type ReasonsVerdict = 'gaps' | 'sound' | 'none';
@@ -104,7 +102,7 @@ export function readReasonsAnswer(answer: string | null | undefined): Pick<Reaso
   if (at < 0) return { verdict: 'none' };
   const head = lines[at]!;
   if (/^SOUND\b/i.test(head)) return at === lines.length - 1 && /^SOUND[.!]?$/i.test(head) ? { verdict: 'sound' } : { verdict: 'none' };
-  const parts = [head.replace(/^GAPS\s*:?\s*/i, ''), ...lines.slice(at + 1)].flatMap((l) => l.split('|')).map((p) => p.replace(/^[-*\s]+/, '').trim()).filter(Boolean);
+  const parts = [head.replace(/^GAPS\s*:?\s*/i, ''), ...lines.slice(at + 1)].flatMap((l) => l.split('|')).map((p) => p.replace(/^(?:[-*\s]|\d{1,2}[.)])+/, '').trim()).filter(Boolean);
   const gaps: ReasonGap[] = [];
   for (const p of parts) {
     const m = /^<?\s*([A-Z_]+)\s*>?\s*:\s*(\S.*)$/i.exec(p);
