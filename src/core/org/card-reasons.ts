@@ -6,7 +6,10 @@
  * on what he gets from it, an option that does not say what happens). The gap read asks one thing (does the card name
  * something he cannot place), and a second question inside it moved its verdict (card-ask.ts says so of the ask
  * read), so this is a read of its own, at every door the stricter ask read runs (card-whole.ts cardNotWholeRefusal),
- * started beside it on the same cap: the door's deadline does not grow. Only a gap read WHOLE lets its verdict count;
+ * started beside it on the same cap: a first hand-in waits for the longer of the two (p50 4.1 s for this read, at worst
+ * the cap or the caller's deadline); one whose gap WHOLE is kept waits for this read alone, or for no read when this
+ * read found it SOUND (kept as long as that WHOLE) or it is the face this read refused last (its writer handed it in
+ * again as it is, as the refusal says to when the card says it already). Only a gap read WHOLE lets its verdict count;
  * a GAPS verdict refuses the write in the same row of refusals as the gap read (card-whole.ts countRefusal, at most
  * LET_THROUGH_AFTER in all), naming every gap it found and what fixes each kind. No answer in time, an unreadable
  * answer or a failure tells nothing: the card goes through. Tuned on a private replay of real cards as he first saw
@@ -16,7 +19,7 @@
 import { log } from '../../logging/index.js';
 import { cardReasonsOn } from './card-full-switch.js';
 import { FULL_MAX_TOKENS } from './card-full-rules.js';
-import { cardFaceText, countRefusal, doorWords, endRow, refusalCountLine, WHOLE_CAP_MS, WHOLE_DIRECT_MS, type CardFace, type WholeDoor } from './card-whole.js';
+import { cardFaceText, countRefusal, doorWords, keepSound, reasonsRefusedSig, refusalCountLine, soundKept, WHOLE_CAP_MS, WHOLE_DIRECT_MS, type CardFace, type WholeDoor } from './card-whole.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 
 /** The reasons read's system text. */
@@ -73,7 +76,7 @@ export const REASONS_RULES = [
  * 5.8 s per read (2 of 150 runs past the door's cap of 8 s: such a run tells nothing and the card goes through).
  */
 export const REASONS_MAX_TOKENS = FULL_MAX_TOKENS;
-/** The read's cap: the gap read's own (WHOLE_CAP_MS), started with it, so a door waits no longer for both than for one. */
+/** The read's cap: the gap read's own (WHOLE_CAP_MS), started with it, so at worst a door waits the cap for both, as for one. */
 export const REASONS_CAP_MS = WHOLE_CAP_MS;
 /** At most this many words of each gap are kept and told. */
 const WHAT_WORDS = 12;
@@ -87,7 +90,7 @@ export function reasonsInput(card: string, marker: string = newMarker()): string
 
 export interface ReasonGap { kind: ReasonKind; what: string }
 export type ReasonsVerdict = 'gaps' | 'sound' | 'none';
-export interface ReasonsRead { verdict: ReasonsVerdict; gaps?: ReasonGap[]; ms: number; called: boolean }
+export interface ReasonsRead { verdict: ReasonsVerdict; gaps?: ReasonGap[]; ms: number; called: boolean; why?: string }
 
 /**
  * The answer read strictly: its verdict line is the last line that starts SOUND or GAPS. SOUND must be the last line;
@@ -122,32 +125,64 @@ export function kindCounts(gaps: readonly ReasonGap[]): Partial<Record<ReasonKin
 
 /**
  * The reasons read of one card face text (card-whole.ts cardFaceText), on the gap read's cap and inside the caller's
- * deadline (a door waits on it). One log row: ids, the verdict, the kinds and their counts, how long; never the card's
- * text or the model's words. Never throws.
+ * deadline (a door waits on it). Its log row is the door's (readRow), written once the door knows whether it used the
+ * verdict; a failure logs here. Never throws.
  */
 export async function readReasons(input: { card: string; taskId: string; ref?: string }): Promise<ReasonsRead> {
   const { taskId, ref } = input;
   try {
     const r = await auditRead('reasons', { system: REASONS_SYSTEM, input: reasonsInput(input.card), taskId, maxTokens: REASONS_MAX_TOKENS, directMs: WHOLE_DIRECT_MS, capMs: REASONS_CAP_MS });
     const a = readReasonsAnswer(r.text);
-    const why = a.verdict === 'none' ? r.miss ?? 'unreadable' : undefined;
-    log.task.info('card full: reasons read', { taskId, ...(ref ? { ref } : {}), verdict: a.verdict, ...(a.gaps ? { kinds: kindCounts(a.gaps), gaps: a.gaps.length } : {}), ...(why ? { why } : {}), called: r.called, ms: r.ms });
-    return { ...a, ms: r.ms, called: r.called };
+    return { ...a, ms: r.ms, called: r.called, ...(a.verdict === 'none' ? { why: r.miss ?? 'unreadable' } : {}) };
   } catch (err) {
     log.task.warn('card full: reasons read failed, the card goes through', { taskId, ...(ref ? { ref } : {}), error: err instanceof Error ? err.message : String(err) });
-    return { verdict: 'none', ms: 0, called: false };
+    return { verdict: 'none', ms: 0, called: false, why: 'failed' };
   }
 }
 
+/** A door's reasons read under way: the read, and what names the hand-in (its raw `ref`, as the door's own rows carry it). */
+export interface DoorReasons { read: Promise<ReasonsRead>; taskId: string; ref: string; door: WholeDoor; key: string; sig: string }
+/** What a door's reasons read came to: its refusal, or `through` when it found the row full already. */
+export interface ReasonsOutcome { refusal: string | null; through?: true }
+
+/** Reads under way, by card and signature: two hand-ins of the same words at once share one call. Each leaves when it ends. */
+const flights = new Map<string, Promise<ReasonsRead>>();
+/** Each read's outcome at its door and its log row, once: the hand-ins that share it get the same answer and one row. */
+const outcomes = new WeakMap<ReasonsRead, ReasonsOutcome>();
+const rowed = new WeakSet<ReasonsRead>();
+
 /**
- * The door's reasons read, started now while the switch is on (null: off), held in an object so the caller's await
- * of the switch never waits for the read itself (an async function would flatten a returned promise). Never throws.
+ * The door's reasons read, started now while the switch is on (null: off, an empty card, or no read needed: this read
+ * found the card SOUND and the gap read's WHOLE for it is fresh, or it is the face this read refused last in the row).
+ * Held in an object so the caller's await of the switch never waits for the read itself. Never throws.
  */
-export async function reasonsReadNow(face: CardFace, taskId: string, ref: string): Promise<{ read: Promise<ReasonsRead> } | null> {
+export async function reasonsReadNow(face: CardFace, at: { taskId: string; ref: string; door: WholeDoor; key: string; sig: string; now?: number }): Promise<DoorReasons | null> {
   if (!(await cardReasonsOn().catch(() => false))) return null;
   const card = cardFaceText(face);
-  return card.trim() ? { read: readReasons({ card, taskId, ref }) } : null;
+  if (!card.trim()) return null;
+  const { now = Date.now(), ...ids } = at;
+  const skip = soundKept(at.sig, now) ? 'sound_kept' : reasonsRefusedSig(at.key, now) === at.sig ? 'handed_in_again' : null;
+  if (skip) { log.task.info('card full: reasons read skipped', { taskId: at.taskId, ref: at.ref, door: at.door, why: skip }); return null; }
+  const flight = `${at.key}\0${at.sig}`;
+  let read = flights.get(flight);
+  if (!read) {
+    const started = readReasons({ card, taskId: at.taskId, ref: at.ref }).then((r) => { if (r.verdict === 'sound') keepSound(at.sig); return r; });
+    read = started;
+    flights.set(flight, started);
+    void started.then(() => { if (flights.get(flight) === started) flights.delete(flight); });
+  }
+  return { read, ...ids };
 }
+
+/** The read's one log row: ids (the door's raw ref), the verdict, the kinds and their counts, whether the door used it, how long; never words. */
+function readRow(d: DoorReasons, r: ReasonsRead, used: boolean): void {
+  if (rowed.has(r)) return;
+  rowed.add(r);
+  log.task.info('card full: reasons read', { taskId: d.taskId, ref: d.ref, door: d.door, verdict: r.verdict, ...(r.gaps ? { kinds: kindCounts(r.gaps), gaps: r.gaps.length } : {}), ...(r.why ? { why: r.why } : {}), called: r.called, ms: r.ms, used });
+}
+
+/** The door did not use the read (its gap read said MISSING or gave no answer): its row, when it ends, says so. */
+export function reasonsUnused(d: DoorReasons): void { void d.read.then((r) => readRow(d, r, false)); }
 
 /**
  * The refusal for a card whose reasons leave gaps: every gap the read found, in one message (kind and what), one
@@ -163,16 +198,28 @@ export function reasonsRefusal(door: WholeDoor, gaps: readonly ReasonGap[], refu
 
 /**
  * What the reasons read comes to at a door whose gap read read the card WHOLE: its refusal, counted in the card's row
- * (null: sound, no answer, or the row full already, and the card goes as written; a hand-in it lets through ends the
- * row, as a WHOLE gap read did alone). Logs one row on a refusal: ids, the kinds, the refusals; never words.
+ * with the signature it refused (null: sound or no answer, and the card goes as written; `through`: the row was full
+ * already). Hand-ins that share one read get one outcome. Logs the read's row (`used`: false when the row was full)
+ * and one on a refusal: ids, the kinds, the refusals; never words.
  */
-export function reasonsAtDoor(r: ReasonsRead, door: WholeDoor, key: string, taskId: string, now = Date.now()): string | null {
-  if (r.verdict !== 'gaps' || !r.gaps?.length) { endRow(key); return null; }
-  const refusals = countRefusal(key, r.gaps.map((g) => g.kind).join(', '), now);
+export async function reasonsAtDoor(d: DoorReasons, now = Date.now()): Promise<ReasonsOutcome> {
+  const r = await d.read;
+  const had = outcomes.get(r);
+  if (had) return had;
+  const out = outcomeOf(d, r, now);
+  outcomes.set(r, out);
+  return out;
+}
+
+function outcomeOf(d: DoorReasons, r: ReasonsRead, now: number): ReasonsOutcome {
+  const ids = { taskId: d.taskId, ref: d.ref, door: d.door };
+  if (r.verdict !== 'gaps' || !r.gaps?.length) { readRow(d, r, true); return { refusal: null }; }
+  const refusals = countRefusal(d.key, r.gaps.map((g) => g.kind).join(', '), now, d.sig);
+  readRow(d, r, refusals !== null);
   if (refusals === null) {
-    log.task.info('card whole: reasons gaps let through after refusals', { taskId, ref: key, door, kinds: kindCounts(r.gaps) });
-    return null;
+    log.task.info('card whole: reasons gaps let through after refusals', { ...ids, kinds: kindCounts(r.gaps) });
+    return { refusal: null, through: true };
   }
-  log.task.info('card whole: reasons refused', { taskId, ref: key, door, kinds: kindCounts(r.gaps), gaps: r.gaps.length, refusals });
-  return reasonsRefusal(door, r.gaps, refusals);
+  log.task.info('card whole: reasons refused', { ...ids, kinds: kindCounts(r.gaps), gaps: r.gaps.length, refusals });
+  return { refusal: reasonsRefusal(d.door, r.gaps, refusals) };
 }

@@ -124,8 +124,9 @@ describe('at the door, beside the gap read', () => {
     const first = (await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal!
     for (const w of ['SOURCE: the nursery price rise on 1 March', 'SOURCE: no dwarf rootstock after March', REASON_FIXES.SOURCE]) expect(first).toContain(w)
     expect(first).toContain(`refusal 1 of ${LET_THROUGH_AFTER}`)
-    expect((await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal).toContain(`refusal 2 of ${LET_THROUGH_AFTER}`)
-    const third = await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
+    const reworded = (n: number): CardFace => ({ ...FACE, summary: `${FACE.summary} Reworded ${n}.` })
+    expect((await cardNotWholeRefusal(reworded(1), 'thread', TASK, 'th-trees')).refusal).toContain(`refusal 2 of ${LET_THROUGH_AFTER}`)
+    const third = await cardNotWholeRefusal(reworded(2), 'thread', TASK, 'th-trees')
     expect(third.refusal).toBeNull()
     expect(third.mark?.verdict).toBe('through')
     expect(reasonsInputs).toHaveLength(2)
@@ -133,7 +134,65 @@ describe('at the door, beside the gap read', () => {
     const refused = rows.filter((r) => r.msg === 'card whole: reasons refused')
     expect(refused.map((r) => r.data.refusals)).toEqual([1, 2])
     expect(refused[0]!.data.kinds).toEqual({ SOURCE: 2 })
-    expect(JSON.stringify(rows)).not.toMatch(/nursery|ordering now|apple/)
+    expect(JSON.stringify(rows)).not.toMatch(/nursery|ordering now|apple|Reworded/)
+  })
+
+  it('a card handed in again as it was refused for its reasons goes through with no second read, and ends the row', async () => {
+    reads(WHOLE, TWO_GAPS)
+    expect((await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal).toContain(`refusal 1 of ${LET_THROUGH_AFTER}`)
+    const again = await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
+    expect(again.refusal).toBeNull()
+    expect(again.mark).toMatchObject({ verdict: 'whole', full: true })
+    // The gap read's WHOLE was kept and the reasons read did not run again: no model call at all.
+    expect(wholeInputs).toHaveLength(1)
+    expect(reasonsInputs).toHaveLength(1)
+    expect(rows.find((r) => r.msg === 'card full: reasons read skipped')?.data).toMatchObject({ ref: 'th-trees', why: 'handed_in_again' })
+    // The row ended: a gap refusal of the card in other words is the first again.
+    reads(MISSING, TWO_GAPS)
+    expect((await cardNotWholeRefusal({ ...FACE, summary: `${FACE.summary} Reworded.` }, 'thread', TASK, 'th-trees')).refusal).toContain('refusal 1 of')
+  })
+
+  it('a card found SOUND is not read again while its gap WHOLE is kept: the hand-in makes no model call', async () => {
+    reads(WHOLE, 'SOUND')
+    for (let i = 0; i < 3; i++) expect((await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal).toBeNull()
+    expect(wholeInputs).toHaveLength(1)
+    expect(reasonsInputs).toHaveLength(1)
+    expect(rows.filter((r) => r.msg === 'card full: reasons read skipped').map((r) => r.data.why)).toEqual(['sound_kept', 'sound_kept'])
+    // Other words are another card: read again.
+    await cardNotWholeRefusal({ ...FACE, summary: `${FACE.summary} Reworded.` }, 'thread', TASK, 'th-trees')
+    expect(reasonsInputs).toHaveLength(2)
+  })
+
+  it('the read\'s row joins the door\'s on the raw ref and says whether its verdict was used', async () => {
+    const readRows = () => rows.filter((r) => r.msg === 'card full: reasons read').map((r) => r.data)
+    reads(WHOLE, TWO_GAPS)
+    await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
+    expect(rows.find((r) => r.msg === 'card whole: judged')?.data.ref).toBe('th-trees')
+    expect(readRows()).toEqual([expect.objectContaining({ ref: 'th-trees', door: 'thread', verdict: 'gaps', used: true })])
+    expect(rows.find((r) => r.msg === 'card whole: reasons refused')?.data.ref).toBe('th-trees')
+    // The gap read MISSING: the reasons verdict was not used, and its row says so once the read ends.
+    rows = []
+    reads(MISSING, TWO_GAPS)
+    await cardNotWholeRefusal({ ...FACE, summary: 'Other words.' }, 'thread', TASK, 'th-trees')
+    await vi.waitFor(() => expect(readRows()).toEqual([expect.objectContaining({ ref: 'th-trees', verdict: 'gaps', used: false })]))
+    // Two hand-ins in other words at once, one refusal left in the row: the GAPS that ends second finds the row full
+    // and goes through, marked through as the gap read's own race does, its verdict not used.
+    rows = []; clearWholeVerdicts()
+    reads(WHOLE, TWO_GAPS)
+    await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
+    const pair = await Promise.all(['Second words.', 'Third words.'].map((summary) => cardNotWholeRefusal({ ...FACE, summary }, 'thread', TASK, 'th-trees')))
+    expect(pair.map((r) => (r.refusal ? 'refused' : r.mark?.verdict)).sort()).toEqual(['refused', 'through'])
+    expect(pair.find((r) => r.refusal)!.refusal).toContain(`refusal 2 of ${LET_THROUGH_AFTER}`)
+    expect(readRows().map((r) => r.used)).toEqual([true, true, false])
+    expect(JSON.stringify(rows)).not.toMatch(/nursery|rootstock|Other words|Third words/)
+  })
+
+  it('two hand-ins of the same words at once share one reasons read and one refusal count', async () => {
+    reads(WHOLE, TWO_GAPS)
+    const both = await Promise.all([cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees'), cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')])
+    for (const r of both) expect(r.refusal).toContain(`refusal 1 of ${LET_THROUGH_AFTER}`)
+    expect(reasonsInputs).toHaveLength(1)
+    expect(rows.filter((r) => r.msg === 'card full: reasons read')).toHaveLength(1)
   })
 
   it('one row for both reads: a gap refusal then a reasons refusal, then the card goes as written', async () => {
@@ -157,7 +216,8 @@ describe('at the door, beside the gap read', () => {
   it('SOUND, no answer in time, an unreadable answer or a failure: the card goes through, and the row ends', async () => {
     reads(MISSING, 'SOUND')
     expect((await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal).toContain('refusal 1 of')
-    for (const answer of ['SOUND', 'I am not sure.', async (): Promise<string> => { throw new Error('no model') }]) {
+    // SOUND last: a SOUND is kept, and the same card is not read again.
+    for (const answer of ['I am not sure.', async (): Promise<string> => { throw new Error('no model') }, 'SOUND']) {
       reads(WHOLE, answer)
       const r = await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
       expect(r.refusal, String(answer)).toBeNull()

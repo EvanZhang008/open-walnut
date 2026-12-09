@@ -121,7 +121,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
     expect(full).toMatch(/judgeCardWhole\(face, taskId, now, \{ rules: FULL_ANSWERED_RULES/)
     expect(full).toMatch(/const card = cardView\(t, undefined, reply \? \{ reply: true \} : undefined\)/)
     // A card that asks him: its doors read it by the stricter rules while the switch is on.
-    expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,600}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\), \.\.\.\(reasons \? \{ keepRow: true \} : \{\}\) \}\)/)
+    expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,900}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\) \}\)/)
   })
 
   it('every door that reads a card that asks him starts the reasons read beside its gap read (threads_card_reasons)', () => {
@@ -148,6 +148,6 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const extra = { f: 'core/org/new-door.ts', s: 'export async function newDoor(face, taskId, key) {\n  return judgeCardWhole(face, taskId, Date.now(), { handIn: key });\n}\n' }
     expect(askReadSites([...all, extra]).filter((x) => x.door && !x.reasons).map((x) => x.key)).toEqual(['core/org/new-door.ts: newDoor'])
     // Its verdict counts only after a WHOLE gap read: a MISSING refuses for the gap alone.
-    expect(whole).toMatch(/if \(j\.verdict === 'missing'\) return \{ refusal: notWholeRefusal\([^\n]*\n[\s\S]{0,200}if \(j\.verdict === 'whole'\) \{\s*const refusal = reasons \? [^\n]*reasonsAtDoor\(await reasons\.read, door, key, taskId, now\)/)
+    expect(whole).toMatch(/if \(reasons && j\.verdict !== 'whole'\) rs!\.reasonsUnused\(reasons\);\n\s*if \(j\.verdict === 'missing'\) return \{ refusal: notWholeRefusal\([^\n]*\n[\s\S]{0,200}if \(j\.verdict === 'whole'\) \{\s*const r = reasons \? await rs!\.reasonsAtDoor\(reasons, now\) : null;/)
   })
 })
