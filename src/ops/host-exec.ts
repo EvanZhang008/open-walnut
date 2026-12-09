@@ -47,7 +47,7 @@ defineOp({
     'Bounds. timeout_ms is the run\'s deadline: 2 minutes by default and 10 at most (background:true: 2 hours); then its whole process '
       + 'group is stopped. Through a host\'s gateway (a session on another host) the call answers after about 12 s. A run still going '
       + 'comes back running:true with its job_id: host_exec_read waits on it; never run it again (host_exec_list finds a job whose answer '
-      + 'was lost). A task runs at most 4 commands at once and a host 8 (429 busy after a 20 s wait for a slot). The answer shows the '
+      + 'was lost). A task runs at most 4 commands at once and a host 8 (429 busy after a wait for a slot, naming the runs that hold them). The answer shows the '
       + 'first lines and the last 6,000 characters of output; `outputShown` names the log file there and the host_exec_read that shows '
       + 'the rest. Lines that look like a credential are hidden.',
     'Background runs and `&`. What a line starts with `&` (`cmd &`, `nohup cmd &` too) stays in its process group: about 2 s after its '

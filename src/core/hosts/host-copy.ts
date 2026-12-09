@@ -39,6 +39,7 @@ import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { HostExecError, hostAwayError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
 import { noteFinalAnswer } from './repeat-answers.js'
+import { durationSaid } from './host-exec-slots.js'
 import { clause } from '../../utils/format.js'
 
 export const MAX_COPY_BYTES = 2 * 1024 ** 3
@@ -108,6 +109,14 @@ function where(host: string, p: string): string {
 
 function running(): CopyJob[] {
   return [...new Set(jobs.values())].filter((j) => !j.endedAt)
+}
+
+/** The copies that hold a full cap, as its refusal names them (2026-12-09: a refusal named none). */
+function copiesOf(list: CopyJob[]): Array<{ copyId: string; taskId: string; fromHost: string; toHost: string; ranMs: number }> {
+  return list.map((j) => ({ copyId: j.id, taskId: j.taskId, fromHost: j.fromHost, toHost: j.toHost, ranMs: Math.max(0, Date.now() - j.startedAt) }))
+}
+function copiesSaid(list: CopyJob[], taskId: string): string {
+  return list.map((j) => `${j.id}, ${j.taskId === taskId ? 'this task' : `task ${j.taskId}`}, ${durationSaid(Date.now() - j.startedAt)}`).join('; ')
 }
 
 /** A found ~/.ssh/config row of a machine that joined the host network is that machine (joined-twins.ts). */
@@ -498,11 +507,13 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     return answerOf(same, true)
   }
   const live = running()
-  if (live.filter((j) => j.taskId === caller.taskId).length >= MAX_COPIES_PER_TASK) {
-    throw new HostExecError(`This task already copies ${MAX_COPIES_PER_TASK} files between hosts; wait for one (host_copy_result).`, 429, 'busy')
+  const mine = live.filter((j) => j.taskId === caller.taskId)
+  if (mine.length >= MAX_COPIES_PER_TASK) {
+    throw new HostExecError(`This task already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { copying: copiesOf(mine) })
   }
   if (live.length >= MAX_COPIES_RUNNING) {
-    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts; try again in a minute.`, 429, 'busy')
+    const wait = mine.length ? 'wait for one of this task\'s (host_copy_result), or try again in a minute' : 'try again in a minute'
+    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}); ${wait}.`, 429, 'busy', { copying: copiesOf(live) })
   }
   const job: CopyJob = {
     id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, fromHost, toHost, from, to,

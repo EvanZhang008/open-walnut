@@ -64,13 +64,19 @@ export { HostExecError, callerOf, hostAwayError, hostName, sameMachineAs, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, capPlaces, capReached, ofTask, release, running, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, capPlaces, capReached, capRefusalTail, holdersOf, holdersSaid, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, slotFreed, wakeWaiters, type Slot } from './host-exec-slots.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
 /** The longest a call waits at a cap for a slot (less for a relayed call, budgetLeft). */
 const SLOT_WAIT_MAX_MS = 20_000
 /** While it waits: a look at the count this often, and at the hosts' own lists this often. */
 const SLOT_POLL_MS = 1_000
 const SLOT_REFRESH_MS = 2_000
+/** A look at a host's list that ended this recently serves another waiting call (less than SLOT_REFRESH_MS, so each still gets a new one). */
+const LOOK_FRESH_MS = 1_000
+/** One shared look's own bounds: its dial, and how long it may hold the others back. */
+const LOOK_DIAL_MS = 5_000
+/** A background run's slot wait leaves this much above START_MIN_LEFT_MS, for the dial and the start's answer. */
+const BACKGROUND_START_MARGIN_MS = 2_000
 /** A link quiet this long (the ping loop hears every 15 s) is asked whether it answers, QUIET_PROBE_MS or its round trip's need, before work goes on it. */
 const QUIET_LINK_MS = 20_000
 const QUIET_PROBE_MS = 3_000
@@ -314,20 +320,31 @@ const START_MIN_LEFT_MS = 4_000
 
 export const HOST_WAIT_MAX_MS = 60_000 // the host holds one read at most this long
 
-/** At a cap, ask the hosts which of our jobs still run: a background job nobody read again may have ended. */
+/**
+ * At a cap, ask the hosts which of our jobs still run: a background job nobody read again may have
+ * ended. One list per host at a time, shared by every call waiting there (refreshHostOnce); what
+ * it says of a run that still goes (its start, its output's size) is kept for the refusal.
+ */
 async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promise<void> {
   if (within < 2_000) return
   const hosts = new Set([...running.values()].filter(pred).map((r) => r.host))
-  const asked = Date.now()
-  await Promise.all([...hosts].map(async (h) => {
-    try {
-      const conn = await dial(h, within / 2)
-      const reply = await conn.send('exec.list', {}, Math.max(1, Math.min(LIST_MS, within - (Date.now() - asked)))) as { ok?: boolean; jobs?: Array<{ jobId: string; running: boolean }> }
-      if (!reply.ok || !Array.isArray(reply.jobs)) return
-      const live = new Set(reply.jobs.filter((j) => j.running).map((j) => j.jobId))
-      for (const [id, r] of running) if (r.host === h && !r.pending && !live.has(id) && r.at < asked - REFRESH_GRACE_MS) release(id)
-    } catch { /* the host away: its count stands until the jobs' own deadlines */ }
-  }))
+  // The look has bounds of its own, not the first waiter's: each waiter waits for it at most `within`.
+  await Promise.all([...hosts].map((h) => refreshHostOnce(h, within, LOOK_FRESH_MS, LOOK_DIAL_MS + LIST_MS + 1_000, async () => {
+    const asked = Date.now()
+    const gen = lookGeneration()
+    // The host away throws: the look failed, its count stands until the jobs' own deadlines.
+    const conn = await dial(h, LOOK_DIAL_MS)
+    const reply = await conn.send('exec.list', {}, LIST_MS) as { ok?: boolean; jobs?: Array<{ jobId: string; running: boolean; ms?: number; outputBytes?: number; detached?: boolean }> }
+    if (!reply.ok || !Array.isArray(reply.jobs)) throw new Error('no list')
+    if (gen !== lookGeneration()) return
+    const live = new Map(reply.jobs.filter((j) => j.running).map((j) => [j.jobId, j]))
+    for (const [id, r] of running) {
+      if (r.host !== h || r.pending) continue
+      const seen = live.get(id)
+      if (seen) noteSeen(r, seen)
+      else if (r.at < asked - REFRESH_GRACE_MS) release(id)
+    }
+  })))
 }
 
 /**
@@ -337,12 +354,16 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
  * hosts now and then which runs still go (a background job nobody read again may have ended).
  * A run that only waits (`waitOnly`, resumable) counts toward its host's waits, not its work (host-exec-slots.ts).
  */
-async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, recheck: () => Promise<unknown>): Promise<number> {
+async function takeSlot(caller: Caller, host: string, jobId: string, since: number, waitOnly: boolean, background: boolean, recheck: () => Promise<unknown>): Promise<number> {
   const t0 = Date.now()
-  const mine = ofTask(caller.taskId)
   // A refresh may use at most half of what is left, so the run itself still fits.
   const share = () => Math.min(DIAL_MS + LIST_MS, (budgetLeft(caller, since) - START_MIN_LEFT_MS) / 2)
-  const waitUntil = Date.now() + Math.max(0, Math.min(SLOT_WAIT_MAX_MS, (budgetLeft(caller, since) - START_MIN_LEFT_MS) / 2))
+  // A foreground run keeps half of what is left for its own output; a background run only needs
+  // its start, so it waits for a slot until just enough is left for that (a relayed call, about
+  // 6 s of its 12, not 4: fewer of the gateway's asks again, 2026-12-09).
+  const left0 = budgetLeft(caller, since) - START_MIN_LEFT_MS
+  const slotShare = background ? left0 - BACKGROUND_START_MARGIN_MS : left0 / 2
+  const waitUntil = Date.now() + Math.max(0, Math.min(SLOT_WAIT_MAX_MS, slotShare))
   let refreshAt = 0
   for (;;) {
     // A revoke or the host's hard stop while it waits answers as that at once (403), never as a
@@ -364,14 +385,17 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
       // asked again until its call's time ran out (gateway-core.ts busyRelayAgainMs).
       const late = 'and no slot came free in time for this call; nothing ran'
       // The caps count host_exec runs, wherever they run (2026-11-05 review: "on other hosts" for four runs on __local__).
+      // Every cap names the runs that hold it, whose they are, how long they ran and were silent,
+      // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
+      // its eight places were held for two hours by test runs that had hung).
+      const holders = holdersOf(capPlaces(full, caller.taskId, host), jobId)
+      const data = holders.length ? { running: holders } : {}
       if (full === 'task') {
-        // Named, so the caller knows which to read or stop (2026-11-05 review).
-        const jobs = [...running].filter(([id, r]) => mine(r) && id !== jobId && !r.pending).map(([id, r]) => ({ jobId: id, host: r.host }))
-        const named = jobs.length ? ` (${jobs.map((j) => `${j.jobId} on ${j.host}`).join(', ')})` : ''
-        throw new HostExecError(`This task already runs ${MAX_RUNNING_PER_TASK} host_exec commands${named}, the most it may run at once on all hosts together, ${late}. Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.`, 429, 'busy', jobs.length ? { running: jobs } : {})
+        const how = holdersSaid(holders, caller.taskId) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
+        throw new HostExecError(`This task already runs ${MAX_RUNNING_PER_TASK} host_exec commands, the most it may run at once on all hosts together, ${late}.${how}`, 429, 'busy', data)
       }
-      if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}. Try again in a moment.`, 429, 'busy')
-      throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands, the most it runs at once for all tasks, ${late}. Try again in a moment.`, 429, 'busy')
+      if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId)}`, 429, 'busy', data)
+      throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands, the most it runs at once for all tasks, ${late}.${capRefusalTail(holders, caller.taskId)}`, 429, 'busy', data)
     }
     await slotFreed(Math.min(left, SLOT_POLL_MS, Math.max(1, refreshAt - Date.now())))
   }
@@ -554,9 +578,9 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   if (ran && (ran.taskId !== caller.taskId || ran.host !== host)) throw jobTaken(jobId)
   if (ran) return sameJob(caller, host, jobId, t0, { ...again, ranAt: ran.startedAt })
   const waitOnly = params.resumable === true
-  const slotMs = await takeSlot(caller, host, jobId, t0, waitOnly, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
-
   const background = params.background === true
+  const slotMs = await takeSlot(caller, host, jobId, t0, waitOnly, background, () => assertStillGranted(caller.taskId, host, grantId, pinned !== null))
+
   const cap = background ? BACKGROUND_MAX_MS : FOREGROUND_MAX_MS
   const timeoutMs = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : (background ? cap : 2 * 60_000), cap)
   // Too little time left to start it and get the answer back before the caller gives up: start nothing.
@@ -608,7 +632,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     release(jobId) // nothing was sent: the slot is free
     throw keep ? keepMod.keepRefusal(err, await hostName(host), keptDir) : err
   }
-  running.set(jobId, { taskId: caller.taskId, host, until: Date.now() + timeoutMs + REPLY_MARGIN_MS, at: Date.now(), waitOnly })
+  running.set(jobId, { taskId: caller.taskId, host, until: Date.now() + timeoutMs + REPLY_MARGIN_MS, at: Date.now(), waitOnly, startedAt: Date.now() })
   // This task's runs there, for host_exec_list (an older host does not say whose a job is).
   const noteRun = () => {
     jobs.noteStarted({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
@@ -786,7 +810,7 @@ async function sameJob(caller: Caller, host: string, jobId: string, t0: number, 
     throw daemonError(reply, 'the host could not read the job')
   }
   // Still running: it holds a slot here too (a call with the same id at once, or the server restarted).
-  if (reply.running === true && !running.has(jobId)) running.set(jobId, { taskId: caller.taskId, host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true })
+  if (reply.running === true && !running.has(jobId)) running.set(jobId, { taskId: caller.taskId, host, until: Date.now() + BACKGROUND_MAX_MS + REPLY_MARGIN_MS, at: 0, waitOnly: reply.resumable === true, ...(typeof reply.ms === 'number' ? { startedAt: Date.now() - reply.ms } : {}) })
   log.session.info('host exec: the same job id again, answered with its run', { taskId: caller.taskId, host, jobId })
   const out = { ...await jobAnswer(host, jobId, reply), sameJob: true, ...(other !== undefined ? { sameJobCommand: (await redact(other)).text } : {}) }
   return waitedFor ? { ...out, waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, jobId, t0)) } : out
@@ -800,5 +824,6 @@ export function hostExecSlotsForTest(): number {
 /** Tests: forget the in-flight runs. */
 export function resetHostExecForTest(): void {
   running.clear()
+  resetRefreshesForTest()
   wakeWaiters()
 }

@@ -457,7 +457,8 @@ describe('host_exec', () => {
     const t0 = Date.now()
     const full = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, SID)
     expect(full).toMatchObject({ status: 429, body: { code: 'busy' } })
-    expect(full.body.error).toMatch(/already runs 4 host_exec commands \(hx-[^)]+ on macbox\), the most it may run at once on all hosts together, and no slot came free in time for this call; nothing ran\. Wait for one \(host_exec_read\)/)
+    expect(full.body.error).toMatch(/already runs 4 host_exec commands, the most it may run at once on all hosts together, and no slot came free in time for this call; nothing ran\. Held by: hx-[^ ]+ on macbox \(this task, running \d+ s\);.* To free one: stop one of this task's with host_exec_stop \(or wait for it with host_exec_read\)\./)
+    expect(full.body.running.map((h: any) => h.jobId).sort()).toEqual([a, c, d, e].map((r) => r.body.jobId).sort())
     expect(Date.now() - t0).toBeGreaterThan(2_000)
     // A stop while a call waits: it takes the freed slot and runs.
     const waiting = api('POST', '/api/v1/hosts/macbox/exec', { command: 'echo got-a-slot' }, SID)
@@ -812,6 +813,31 @@ describe('host_exec', () => {
       const work = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)
       expect(work).toMatchObject({ status: 429, body: { code: 'busy' } })
       expect(work.body.error).toMatch(/already runs 8 host_exec commands, the most it runs at once for all tasks/)
+      // The refusal names the 8 runs that hold the host, whose they are, and the way to free one
+      // (2026-12-09: 471 refusals of a full clouddev named none of the runs that held it).
+      expect(work.body.running).toHaveLength(8)
+      expect(new Set(work.body.running.map((h: any) => h.jobId))).toEqual(new Set(fill.map(({ r }) => r.body.jobId)))
+      expect(new Set(work.body.running.map((h: any) => h.taskId))).toEqual(new Set([a.task, b.task]))
+      expect(work.body.running.every((h: any) => h.host === 'macbox' && h.waitOnly === false && typeof h.ranMs === 'number')).toBe(true)
+      expect(work.body.error).toContain(`Held by: ${work.body.running[0].jobId} on macbox (task `)
+      expect(work.body.error).toContain('another task\'s run is that task\'s to stop: task_send its task')
+      // Calls waiting at the full host share one look at its list at a time: four at once ask it
+      // about once per 2 s between them, never once per 2 s each.
+      const lists = () => sent.filter((m) => m.cmd === 'exec.list' && m.host === 'macbox').length
+      const before = lists()
+      const burst = await Promise.all([0, 1, 2, 3].map(() => api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)))
+      expect(burst.map((r) => r.status)).toEqual([429, 429, 429, 429])
+      expect(lists() - before).toBeLessThanOrEqual(3)
+      // A background run needs only its start: it waits for a slot as long as its call has time
+      // (about 6 s of a relayed call's 12), where a foreground one keeps half for its output (4 s).
+      const t1 = Date.now()
+      const bg = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', background: true }, c.sid)
+      expect(bg).toMatchObject({ status: 429, body: { code: 'busy' } })
+      expect(Date.now() - t1).toBeGreaterThan(5_000)
+      // The ids it names are for asking their task: another task neither stops nor reads them.
+      const theirs = fill[0].r.body.jobId
+      expect(await api('POST', `/api/v1/hosts/macbox/exec/${theirs}/stop`, undefined, c.sid)).toMatchObject({ status: 409, body: { code: 'job_id_taken' } })
+      expect(await api('GET', `/api/v1/hosts/macbox/exec/${theirs}`, undefined, c.sid)).toMatchObject({ status: 409, body: { code: 'job_id_taken' } })
     } finally {
       // Stopped whatever happened above, so no place is left taken for the next test.
       for (const { sid, r } of [...fill, ...(wait ? [{ sid: c.sid, r: wait }] : [])]) {

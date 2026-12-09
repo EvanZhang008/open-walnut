@@ -16,6 +16,7 @@ import {
   type Caller,
 } from './host-exec.js'
 import { mayTendRuns } from './host-exec-grant.js'
+import { otherTasksRun } from './host-exec-slots.js'
 import { noteFinalAnswer } from './repeat-answers.js'
 import { noteJobRead, readStateOf } from './host-exec-stale-reads.js'
 
@@ -114,6 +115,7 @@ export async function readHostJob(params: { host: string; job_id: string; offset
   const caller = await callerOf(callerSid)
   const host = await targetHost(String(params.host ?? ''), caller)
   await grantFor(caller, host, null)
+  notOthersRun(String(params.job_id), caller)
   // One caller read of a job the host does not hold is one record for the stale-read watch, however
   // often the hold looked again (host-exec-stale-reads.ts).
   const gone = (err: unknown): never => {
@@ -247,12 +249,23 @@ export function repeatedTailRead(callerSid: string | undefined, host: string, jo
   return { noNewOutput: { sinceMs: now - before.at } }
 }
 
+/**
+ * A busy refusal names the runs of other tasks that hold a cap, so a task knows whom to ask; it
+ * never reads or stops one itself. The host refuses that too, but an older one does not say
+ * whose a job is: this server holds its own record of whose each run is.
+ */
+function notOthersRun(jobId: string, caller: Caller): void {
+  const owner = otherTasksRun(jobId, caller.taskId)
+  if (owner) throw new HostExecError(`Job ${jobId} is task ${owner}'s run, not this task's: only its own task reads or stops it (task_send ${owner}). Nothing was done.`, 409, 'job_id_taken')
+}
+
 /** Stop a running job (its whole process group). */
 export async function stopHostJob(params: { host: string; job_id: string }, callerSid: string | undefined): Promise<Record<string, unknown>> {
   const t0 = Date.now()
   const caller = await callerOf(callerSid)
   const host = await targetHost(String(params.host ?? ''), caller)
   const { revoked } = await mayTendRuns(caller, host)
+  notOthersRun(String(params.job_id), caller)
   const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
   const reply = await ask(conn, host, 'exec.kill', { jobId: params.job_id, taskId: caller.taskId }, Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, t0))))
   if (!reply.ok) {

@@ -20,7 +20,14 @@ export const MAX_WAITING_PER_HOST = 32
  * was sent, 0 once the host confirmed it. `waitOnly`: the run only waits (resumable), so it counts
  * toward its host's waits, not its work. Required, so every place taken says which it is.
  */
-export interface Slot { taskId: string; host: string; until: number; at: number; pending?: boolean; waitOnly: boolean }
+export interface Slot {
+  taskId: string; host: string; until: number; at: number; pending?: boolean; waitOnly: boolean
+  /** When the run started (the host's word once a refresh saw it), for the refusal that names it. */
+  startedAt?: number
+  /** Its output's size as the last refresh saw it, and since when it has not grown (refreshes only see so much). */
+  bytes?: number
+  quietSince?: number
+}
 
 export const running = new Map<string, Slot>()
 /** Calls waiting at a cap, woken when a place frees. */
@@ -72,4 +79,113 @@ export function capReached(taskId: string, host: string, waitOnly: boolean): Cap
 /** The places a refresh at that cap asks the hosts about. */
 export function capPlaces(cap: Cap, taskId: string, host: string): (r: Slot) => boolean {
   return cap === 'task' ? ofTask(taskId) : onHost(host, cap === 'host-waits')
+}
+
+/**
+ * One look at a host's runs at a time, shared by every call waiting at a cap there, and a look
+ * that ended well within `freshMs` is used again (2026-12-09: each call waiting at clouddev's full
+ * cap asked the host for its list every 2 s, and its gateway sent the call again every 5 s, for
+ * 15 minutes). `freshMs` is shorter than a waiter's own 2 s between looks, so every waiter still
+ * gets a look that is new to it. A look that failed is never reused; one in flight longer than
+ * `maxMs` no longer holds the others back. A caller waits for a shared look at most `within` ms.
+ */
+interface Look { done: Promise<void>; startedAt: number; endedAt: number | null; ok: boolean }
+const looks = new Map<string, Look>()
+let generation = 0
+export function refreshHostOnce(host: string, within: number, freshMs: number, maxMs: number, run: () => Promise<void>): Promise<void> {
+  const now = Date.now()
+  const last = looks.get(host)
+  if (last && last.endedAt === null && now - last.startedAt < maxMs) return atMost(last.done, within)
+  if (last && last.ok && last.endedAt !== null && now - last.endedAt < freshMs) return Promise.resolve()
+  const look: Look = { done: Promise.resolve(), startedAt: now, endedAt: null, ok: false }
+  look.done = run().then(() => { look.ok = true }, () => {}).finally(() => { look.endedAt = Date.now() })
+  looks.set(host, look)
+  return atMost(look.done, within)
+}
+
+/** A look's answer is applied only if no test reset came between its ask and its answer. */
+export function lookGeneration(): number {
+  return generation
+}
+
+function atMost(p: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([p, new Promise<void>((r) => { timer = setTimeout(r, Math.max(1, ms)) })]).finally(() => clearTimeout(timer))
+}
+
+/**
+ * What a host's list said of a run we count: how long it has run (the host's own `ms`, so no clock
+ * between the two machines counts) and whether its output grew since the last look. A detached
+ * run's size is known only when it ends, so it is never called silent.
+ */
+export function noteSeen(slot: Slot, seen: { ms?: unknown; outputBytes?: unknown; detached?: unknown }, now = Date.now()): void {
+  if (typeof seen.ms === 'number') slot.startedAt = now - seen.ms
+  if (seen.detached === true || typeof seen.outputBytes !== 'number') return
+  if (slot.bytes !== seen.outputBytes || slot.quietSince === undefined) slot.quietSince = now
+  slot.bytes = seen.outputBytes
+}
+
+/** Another task's run this server counts under `jobId`, or null: a task reads and stops only its own. */
+export function otherTasksRun(jobId: string, taskId: string): string | null {
+  const r = running.get(jobId)
+  return r && r.taskId !== taskId ? r.taskId : null
+}
+
+/** A place a refusal names: whose run it is and how long it has run (and been silent, when seen). */
+export interface Holder { jobId: string; host: string; taskId: string; waitOnly: boolean; ranMs?: number; quietMs?: number }
+
+/** The places `pred` picks that hold a sent run, the longest silent and then the oldest first. */
+export function holdersOf(pred: (r: Slot) => boolean, except: string, now = Date.now()): Holder[] {
+  const out: Holder[] = []
+  for (const [jobId, r] of running) {
+    if (jobId === except || r.pending || !pred(r)) continue
+    out.push({
+      jobId, host: r.host, taskId: r.taskId, waitOnly: r.waitOnly,
+      ...(r.startedAt !== undefined ? { ranMs: Math.max(0, now - r.startedAt) } : {}),
+      ...(r.quietSince !== undefined ? { quietMs: Math.max(0, now - r.quietSince) } : {}),
+    })
+  }
+  return out.sort((a, b) => (b.quietMs ?? 0) - (a.quietMs ?? 0) || (b.ranMs ?? 0) - (a.ranMs ?? 0))
+}
+
+const QUIET_SAID_MS = 5 * 60_000
+/** A duration as a refusal says it: seconds under a minute, else whole minutes. */
+export const durationSaid = (ms: number) => ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`
+
+/**
+ * The holders as the refusal says them, at most `max` (the rest counted), and the way out: this
+ * task's runs it stops itself (host_exec_stop), another task's is that task's to stop. A run whose
+ * output has not grown for minutes is said so: it may be stuck (2026-12-09: three test runs held
+ * clouddev's places for two hours each, silent after their first ten minutes, until their deadline).
+ * Empty when no sent run is known (every place is still being started).
+ */
+export function holdersSaid(holders: Holder[], taskId: string, max = 8): string {
+  if (!holders.length) return ''
+  const one = (h: Holder) => {
+    const whose = h.taskId === taskId ? 'this task' : `task ${h.taskId}`
+    const bits = [whose, ...(h.ranMs !== undefined ? [`running ${durationSaid(h.ranMs)}`] : []),
+      ...(h.quietMs !== undefined && h.quietMs >= QUIET_SAID_MS ? [`no output for ${durationSaid(h.quietMs)}`] : []), ...(h.waitOnly ? ['only waits'] : [])]
+    return `${h.jobId} on ${h.host} (${bits.join(', ')})`
+  }
+  const shown = holders.slice(0, max).map(one).join('; ')
+  const more = holders.length > max ? `; and ${holders.length - max} more` : ''
+  const mine = holders.some((h) => h.taskId === taskId)
+  const others = [...new Set(holders.filter((h) => h.taskId !== taskId).map((h) => h.taskId))]
+  const ways = [
+    ...(mine ? ['stop one of this task\'s with host_exec_stop (or wait for it with host_exec_read)'] : []),
+    ...(others.length ? [`another task's run is that task's to stop: task_send ${others.length === 1 ? 'it' : 'its task'} if it looks stuck`] : []),
+  ]
+  return ` Held by: ${shown}${more}. To free one: ${ways.join('; ')}.`
+}
+
+/** The sentence a full cap's refusal ends with: who holds it and how to free one, else to come back later. */
+export function capRefusalTail(holders: Holder[], taskId: string): string {
+  const said = holdersSaid(holders, taskId)
+  return said ? `${said} Or try again in a few minutes.` : ' Try again in a few minutes.'
+}
+
+/** Tests: forget the shared looks, and drop the answer of any look still on its way. */
+export function resetRefreshesForTest(): void {
+  looks.clear()
+  generation++
 }
