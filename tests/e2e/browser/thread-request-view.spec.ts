@@ -493,6 +493,13 @@ test('on: requests by status under their threads; every press greys its card in 
     // The new answer at once, as a correction, and no earlier choice left marked under it (round 4).
     await expect(answered.getByTestId('thread-ack-stay-label')).toHaveText(changedWord(TYPED_CHANGE))
     await expect(answered.locator('[data-testid="org-answer-option"][data-chosen="true"]')).toHaveCount(0)
+    // A long receipt gives way: Change answer stands whole inside the card, beside it.
+    const fits = await answered.evaluate((d) => {
+      const card = d.getBoundingClientRect(), key = d.querySelector('[data-testid=org-request-change]')!.getBoundingClientRect()
+      const label = d.querySelector('[data-testid=thread-ack-stay-label]')!.getBoundingClientRect()
+      return { inside: key.right <= card.right - 4 && key.left >= card.left, apart: label.right <= key.left }
+    })
+    expect(fits, 'Change answer whole, beside the receipt').toEqual({ inside: true, apart: true })
     await still(page, '6c-typed-change', answered)
     await expect.poll(() => answeredWith(request, ROSES, 58, 'B1', TYPED_CHANGE), { timeout: 30_000 }).toBe('his answer')
     expect(await endTimer(page)).toBeGreaterThan(0)

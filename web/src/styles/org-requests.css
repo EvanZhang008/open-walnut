@@ -107,6 +107,13 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-stayed-slot > * { visibility: visible; }
 /* In the slot's flow, beside Change answer: the stay's own rule places every label absolute (0,3,0). */
 .org-request-card[data-ack-stay-box] .org-request-stayed-slot .thread-ack-stay-label { position: static; transform: none; }
+/* A long receipt ("Changed to <his words>") gives way, its words cut with an ellipsis (a block line, so
+   the cut applies to its text); Change answer keeps its whole width. */
+.org-request-card[data-ack-stay-box] .org-request-stayed-slot > .thread-ack-stay-label:not(.is-slot) {
+  display: block; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; line-height: 24px;
+}
+.org-request-stayed-slot > .thread-ack-stay-label:not(.is-slot) > svg { vertical-align: -1px; margin-right: 4px; }
+.org-request-stayed-slot > .btn { flex: none; }
 /* A greyed decision keeps its choices' shape (the greyed look takes every fill and ring off, 0,2,0
    !important) and marks his own with the words' grey, a ring that takes no room. */
 .org-request-card[data-ack-stay-box] [data-testid='org-answer-option'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 18%, var(--ack-stay-ground)) !important; }
