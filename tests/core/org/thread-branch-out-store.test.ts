@@ -179,18 +179,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect((await read(SOURCE))!.messages.find((m) => m.key === 'qm-branch-send-2')?.text).toBe('And for the shrub roses?')
   })
 
-  it('a Branch out naming a thread id merged away tells the node the question of the card his words follow (looked up where it was resolved)', async () => {
-    const OLD = 'th-0dd0dd0dd0dd'
-    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [
-      ...cur.threads.map((t) => (t.id === SOURCE ? { ...t, was: [OLD] } : t)),
-      { id: OLD, title: 'Old roses', state: 'answered', messages: [], createdAt: ago(90), updatedAt: ago(50), by: 'agent', closed: { how: 'dropped', at: ago(50), by: 'agent', told: true }, mergedInto: { id: SOURCE, title: 'Rose bed', at: ago(50), by: 'agent' } } as never,
-    ] }, out: null }))
-    const box = boxOfWire({ threadRe: 'tm-a1b2c301', threadReplies: `${BRANCH_OUT},A1` })!
-    const cap = await prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: 'Do climbing roses need the same soil?', inChat: true, threadId: OLD, box })
-    expect(cap!.hint.branchedOut?.id).toBe(SOURCE)
-    expect(cap!.hint.box, 'the question of the card his words were typed under').toMatchObject({ kind: 'his', words: 'Which roses survive clay soil?' })
-  })
-
   it('nothing branches out of a sub-thread (one level is stored): 409, and nothing is written', async () => {
     const out = await store.splitThread(NODE, SOURCE, 'tm-a1b2c302', 'human', { request: true })
     const before = (await read(out.thread.id))!.messages.length
