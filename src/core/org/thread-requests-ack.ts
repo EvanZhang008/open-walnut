@@ -65,3 +65,16 @@ export function replyBoxSeen(t: OrgThread, re: string, names: readonly string[],
   if (!r || r.no === undefined) return [];
   return namedRepliesRead(t, names.map((name) => ({ req: r.no!, ...(r.node ? { node: r.node } : {}), name })), shared).flatMap((x) => (x.seen ? [x.seen] : []));
 }
+
+/**
+ * His words sent to a decision's own box (`re` with the replies it names, `reReplies`) answer the
+ * decision the thread waits on: one of the named replies of the box's request is that decision (its
+ * id, or neither has one). The old layer then reads them as his answer, as the request layer does
+ * (thread-requests-write.ts boxAsk), so the thread leaves needs and no later write of the node asks it
+ * again (round 3). Pure.
+ */
+export function boxAnswersDecision(t: OrgThread, re: string, names: readonly string[]): boolean {
+  if (t.state !== 'needs' || t.closed) return false;
+  const r = requestsOf(t as unknown as RequestThread).find((q) => q.no !== undefined && (re === 'opener' ? !q.messageIds.length && q.from !== 'person' : q.messageIds.includes(re)));
+  return !!r?.replies.some((x) => x.kind === 'ask' && names.includes(x.name) && (x.askId ?? null) === (t.askId ?? null));
+}

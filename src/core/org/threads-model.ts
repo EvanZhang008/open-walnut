@@ -120,7 +120,7 @@ export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
 import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
-import { replyBoxSeen } from './thread-requests-ack.js';
+import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
@@ -1418,7 +1418,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Typed in one box of a card waiting on his decision: about that box's question, not the decision's
     // answer, so the decision, its options and its state stay (that box read when kept, below), and the
     // node gets his question.
-    const keepsDecision = inBox && !reopened && target.state === 'needs';
+    // Sent to the decision's own box (its card's field, Change answer): his answer to it, never a box question.
+    const answers = !!box && !!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies);
+    const keepsDecision = inBox && !reopened && target.state === 'needs' && !answers;
     const { snoozed: _s, closed: _c, options: _o, ...unasked } = target;
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
@@ -1428,7 +1430,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before.
-    const next: OrgThread = box || (inBox && !reopened && target.state !== 'needs')
+    const next: OrgThread = answers ? { ...added, state: 'working' as ThreadState }
+      : box || (inBox && !reopened && target.state !== 'needs')
       ? boxFollowUpOn(added, boxSeen, input.at, sharedAnswers(file.threads))
       : keepsDecision ? added
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.

@@ -150,6 +150,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(ask.acted?.how).toBe('choice')
     expect(requestsOf(after).find((r) => r.no === 2)!.status).not.toBe('needs')
     expect(after.messages[after.messages.length - 1]!.reactsTo).toEqual({ req: 2 })
+    // The old layer reads it as his answer too: the thread waits on him no more, so a later write of the node keeping its old fields asks nothing again.
+    expect(after.state).toBe('working')
+    expect(after.options).toBeUndefined()
+    await nodeWrites(t.id, { reply: 'Ordering the small barrel.' })
+    expect((await statuses(t.id)).find(([no]) => no === 2)![1]).not.toBe('needs')
     // A label typed later picks nothing: the decision was answered.
     await store.fileThreadMessage(NODE, { text: 'Rain chain', via: 'chat', at: ago(2), threadId: t.id })
     after = await read(t.id)
