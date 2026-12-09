@@ -18,7 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { READ_REASONS, THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, setDoneKindRead, setWorkingByTaskRead, threadGroupWhy, type ReadReason, type ThreadGroup, type WaitReason, type WorkReason, type WorkingTasks } from '../../../src/core/org/thread-groups.js'
-import { listedForHim, snoozedNow } from '../../../src/core/org/thread-view.js'
+import { listedForHim, setChoiceReadsRead, snoozedNow } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -58,7 +58,7 @@ const BY_WAIT: Record<WaitReason, Where> = {
   no_one_working: 'shown',
 }
 const BY_WORK: Record<WorkReason, Where> = { task_working: 'as idle', node_working: 'shown', placed_working: 'shown', own_word: 'shown' }
-const BY_READ: Record<ReadReason, Where> = { unread_reply: 'shown', result_in: 'shown' }
+const BY_READ: Record<ReadReason, Where> = { unread_reply: 'shown', result_in: 'shown', chose_unread: 'shown' }
 
 function tableOf(group: ThreadGroup, why: string | undefined): Where {
   if (group === 'waiting') return BY_WAIT[why as WaitReason]
@@ -190,6 +190,28 @@ describe('every old group, reason and state says where it goes on the new screen
         }
       }
     }
+    // His choice on a decision that left another box of the card unread (threads_choice_reads_box): the
+    // old list keeps the card in the results group for that box, whatever its state. Its own switch,
+    // so the sweep above reads the list as it reads with it off.
+    setChoiceReadsRead(() => true)
+    try {
+      for (const { t: shape, name } of threadShapes().filter((x) => !x.listed && !x.t.closed && !x.t.owner && ['new', 'working', 'pending'].includes(x.t.state))) {
+        const asked = numbered(shape, VARIANTS['a decision']!)
+        const t = {
+          ...asked, opener: { text: 'The seed trays came cracked.', at: ago(900_000), from: 'node' },
+          messages: [...asked.messages.map((m) => ({ ...m, readsNothing: true })), { id: `${shape.id}-c`, at: ago(100_000), text: 'Small', via: 'follow-up', chose: true, notLive: true, readsNothing: true }],
+        } as unknown as OrgThread
+        const listed = listedForHim([t], NOW).includes(t)
+        const why = threadGroupWhy(t, listed, NOW, new Set(), NODE)
+        const pair = `${why.group}/${why.why ?? ''}`
+        const where = whereOf(t, why.group, why.why)
+        const label = `${name}, his choice left a box unread: old ${pair}, new ${newestStatus(t)}`
+        expect(where, `${label}: no row`).toBeDefined()
+        if (where === 'shown') expect(newestStatus(t), label).not.toBe('done')
+        reached.add(pair)
+        n++
+      }
+    } finally { setChoiceReadsRead(() => false) }
     expect(n).toBeGreaterThan(10_000)
     // Every way into the old list's groups was walked, not only named: a new reason the sweep cannot reach fails here.
     expect([...reached].sort()).toEqual(ALL_PAIRS)
