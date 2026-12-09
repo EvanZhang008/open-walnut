@@ -174,6 +174,41 @@ export function pressRecord(t: OrgThread, target: AckUndoTarget, now: number = D
   return inReach(t.ackUndo, now).find((r) => r.at === target.at && (target.boxes === undefined || sameBoxes(r.boxes, target.boxes)));
 }
 
+type Named = { name?: unknown; acted?: unknown };
+const namedList = (v: unknown): Named[] | null => (Array.isArray(v) && v.every((r) => !!r && typeof r === 'object') ? v as Named[] : null);
+
+/**
+ * A request's replies (a head message's `replies`, the first post's) that changed since the press:
+ * each reply the press marked is put back by name where it still holds the press's mark, so a reply
+ * the node filed under the same request since stays, and the press is still taken back (round 3, N4).
+ * `cur` itself when it holds no list. Pure.
+ */
+function repliesBack(cur: unknown, was: unknown, left: unknown): unknown {
+  const now = namedList(cur);
+  const pressed = namedList(left);
+  if (!now || !pressed) return cur;
+  const before = new Map((namedList(was) ?? []).map((r) => [r.name, r]));
+  const after = new Map(pressed.map((r) => [r.name, r]));
+  return now.map((r) => {
+    const p = after.get(r.name);
+    const w = before.get(r.name);
+    if (!p || json(r.acted) !== json(p.acted) || json(w?.acted) === json(p.acted)) return r;
+    const { acted: _taken, ...rest } = r;
+    return w?.acted !== undefined ? { ...rest, acted: w.acted } : rest;
+  });
+}
+
+/** A field the press changed and something else changed since: the parts the press alone changed, back by name (a request's replies). */
+function partBack(k: string, cur: unknown, f: AckUndoField): unknown {
+  if (k === 'replies') return repliesBack(cur, f.was, f.now);
+  if (k === 'opener' && cur && typeof cur === 'object' && f.now && typeof f.now === 'object') {
+    const o = cur as Record<string, unknown>;
+    const replies = repliesBack(o.replies, (f.was as Record<string, unknown> | undefined)?.replies, (f.now as Record<string, unknown>).replies);
+    return replies === o.replies ? cur : { ...o, replies };
+  }
+  return cur;
+}
+
 /** Set `k` of `o` to `f.was`, or take it off when it was absent. */
 function put(o: Record<string, unknown>, k: string, f: AckUndoField | undefined): void {
   if (f && has(f, 'was')) o[k] = f.was; else delete o[k];
@@ -190,7 +225,7 @@ export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Dat
   if (!rec) return { thread: t, undone: false, reopened: false, told: false };
   const out = { ...t } as unknown as Record<string, unknown>;
   const cur = t as unknown as Record<string, unknown>;
-  for (const [k, f] of Object.entries(rec.fields)) if (same(k, cur[k], f.now)) put(out, k, f);
+  for (const [k, f] of Object.entries(rec.fields)) if (same(k, cur[k], f.now)) put(out, k, f); else if (has(f, 'now') && (k === 'opener' || k === 'replies')) out[k] = partBack(k, cur[k], f);
   // Acknowledged by this press and still Acknowledged at it (no news cleared it, no newer press set
   // it again): what Walnut or the node hung on it since goes with it, its close by placement too.
   const ack = rec.fields.ackedAt;
@@ -206,7 +241,7 @@ export function undoPress(t: OrgThread, target: AckUndoTarget, now: number = Dat
       if (!d) return m;
       const mm = { ...m } as unknown as Record<string, unknown>;
       const now = m as unknown as Record<string, unknown>;
-      for (const [k, f] of Object.entries(d)) if (same(k, now[k], f.now)) put(mm, k, f);
+      for (const [k, f] of Object.entries(d)) if (same(k, now[k], f.now)) put(mm, k, f); else if (has(f, 'now') && k === 'replies') mm[k] = partBack(k, now[k], f);
       return mm;
     });
   }

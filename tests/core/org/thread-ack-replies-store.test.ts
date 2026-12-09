@@ -84,6 +84,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await expect(store.patchThread(NODE, t.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
   })
 
+  it('its Undo after the node filed a newer reply under the same request: the reply he pressed is unread in both layers, the new one stays (round 3, N4)', async () => {
+    const q1 = await store.fileThreadMessage(NODE, { text: 'Where does the compost bin go?', via: 'chat', at: ago(30) })
+    await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Behind the shed, out of the sun.', at: ago(29) }]]))
+    const pressed = await store.patchThread(NODE, q1.thread.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
+    // Within the stay the node says more on #1 (its summary: a new reply A2 under the same request).
+    await store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === q1.thread.id ? { ...x, state: 'working' as const, reply: 'I also ordered a lid for the bin.', replyAt: ago(1), by: 'agent' as const } : x)) }, out: null }))
+    expect(requestsOf(await read(q1.thread.id))[0]!.replies.map((r) => r.name)).toEqual(['A1', 'A2'])
+    const back = await store.patchThread(NODE, q1.thread.id, { unack: { at: pressed.ackUndo![0]!.at, boxes: ['#1 A1'] } }, 'human')
+    expect(back.ackUndo).toBeUndefined()
+    const now = await read(q1.thread.id)
+    expect(requestsOf(now)[0]!.replies.map((r) => [r.name, r.acted ?? null])).toEqual([['A1', null], ['A2', null]])
+    expect(now.messages[0]!.readAt).toBeUndefined()
+  })
+
   it('a press that was the card\'s last read closes it, and its Undo opens it again', async () => {
     const t = await twoAnswered()
     // The node said both are answered: the card's last read is his Acknowledge of it.
