@@ -10,12 +10,16 @@
  *     cards under it, one per click; with none it is disabled and says so;
  *  2. the same on Home's Threads pane beside a task's chat (a task's own threads: the same button in
  *     both kinds, each click on a marked card in the pane).
+ * On both surfaces a title that can be pressed is drawn in the theme's link colour and a disabled one in
+ * the muted text colour with the default cursor (2026-12-09: inside a chat the pane's chat palette greyed
+ * the link, so an enabled and a disabled title looked alike).
  * PARENTLINE_OUT=<dir>: two stills of the rail at 1280 wide, the line before its click and the parent's
  * marked card after it.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { withCssColor, type Rgba } from './css-color'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -94,6 +98,40 @@ async function markedIds(scope: Page | Locator): Promise<string[]> {
   return ids
 }
 
+/** The look of an enabled and a disabled parent title, and the theme's link and muted colours as the page root resolves them. */
+type TitleLook = { enabled: Rgba; disabled: Rgba; disabledCursor: string; link: Rgba; muted: Rgba }
+const looks: Record<string, TitleLook> = {}
+
+async function titleLook(page: Page, enabled: Locator, disabled: Locator): Promise<TitleLook> {
+  const colourOf = withCssColor((toRgba) => (el: Element) => toRgba(getComputedStyle(el).color))
+  const tokens = await page.evaluate(withCssColor((toRgba) => () => {
+    // A probe on the page's body, outside every chat, reads the theme's own tokens.
+    const read = (token: string) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${token})`
+      document.body.appendChild(probe)
+      const rgba = toRgba(getComputedStyle(probe).color)
+      probe.remove()
+      return rgba
+    }
+    return { link: read('--accent-text'), muted: read('--fg-muted') }
+  }))
+  return {
+    enabled: await enabled.evaluate(colourOf),
+    disabled: await disabled.evaluate(colourOf),
+    disabledCursor: await disabled.evaluate((el) => getComputedStyle(el).cursor),
+    ...tokens,
+  }
+}
+
+/** An enabled title reads as a link, a disabled one as the line's muted words: the two never look alike. */
+function expectTitleLook(look: TitleLook, where: string): void {
+  expect(look.enabled, `${where}: an enabled parent title is the theme's link colour`).toEqual(look.link)
+  expect(look.disabled, `${where}: a disabled parent title is the muted text colour`).toEqual(look.muted)
+  expect(look.disabled, `${where}: a disabled parent title does not look like an enabled one`).not.toEqual(look.enabled)
+  expect(look.disabledCursor, `${where}: a disabled parent title keeps the default cursor`).toBe('default')
+}
+
 async function openAllGroups(page: Page): Promise<void> {
   for (const head of await page.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]').all()) await head.click().catch(() => undefined)
 }
@@ -151,6 +189,8 @@ async function parentWalk(context: BrowserContext): Promise<void> {
   // A named parent with no other card here: the title is disabled and says so.
   await expect(button(page, T.lone)).toBeDisabled()
   await expect(button(page, T.lone)).toHaveAttribute('title', NO_OTHER_UNDER_PARENT)
+  looks.org = await titleLook(page, button(page, T.n1), button(page, T.lone))
+  expectTitleLook(looks.org, 'the Org list')
   await page.close()
 }
 
@@ -205,4 +245,17 @@ async function paneWalk(page: Page, request: APIRequestContext): Promise<void> {
   expect(await markedIds(pane), 'one card marked: the other card under the named parent').toEqual([P.n2])
   await expect(paneButton(P.lone)).toBeDisabled()
   await expect(paneButton(P.lone)).toHaveAttribute('title', NO_OTHER_UNDER_PARENT)
+  const look = await titleLook(page, paneButton(P.kid), paneButton(P.lone))
+  expectTitleLook(look, 'the task\'s Threads pane')
+  // The same title reads the same on both surfaces (when the Org walk ran first in this file).
+  if (looks.org) {
+    expect(look.enabled, 'an enabled title: the same colour in the pane as on the Org list').toEqual(looks.org.enabled)
+    expect(look.disabled, 'a disabled title: the same colour in the pane as on the Org list').toEqual(looks.org.disabled)
+  }
+  if (process.env.PARENTLINE_OUT) {
+    await cardIn(P.kid).scrollIntoViewIfNeeded()
+    await still(page, 'pane-title-enabled')
+    await cardIn(P.lone).scrollIntoViewIfNeeded()
+    await still(page, 'pane-title-disabled')
+  }
 }

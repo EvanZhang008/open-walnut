@@ -6,6 +6,12 @@
 /* Plain flowing text under the card's title: the parent's title is the only name of where the button goes, so it is never cut; a long one wraps inside the card, and the Walnut suffix follows it. */
 .org-thread-parent-line { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
 .btn-link.btn-link-inline.org-thread-parent-title, .org-thread-parent-by .btn-link.btn-link-inline { display: inline; }
+/* The parent title reads the same on every surface: one that can be pressed in the theme's link colour,
+   even inside a chat, whose palette greys --accent-text (chat-palette.css; --chat-hue-accent-text is the
+   theme's own, resolved before that), and one that cannot in the line's muted words, so the two never look
+   alike (2026-12-09: in a task's Threads pane both were grey). */
+.org-thread-parent-line .btn-link.org-thread-parent-title { color: var(--chat-hue-accent-text); }
+.org-thread-parent-line .btn.btn-link.org-thread-parent-title:disabled { color: var(--fg-muted); cursor: default; }
 
 /* The ⋯ of Move under / Take out, at the end of a card's tools. */
 .org-thread-layer-anchor { display: inline-flex; align-items: center; gap: 2px; }
