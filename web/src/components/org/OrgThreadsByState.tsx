@@ -94,7 +94,7 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
   const ref = useRef<HTMLLIElement>(null);
   const leave = useLeanCallback(() => {
     const li = ref.current;
-    if (li?.contains(document.activeElement)) focusUnlessTyping(headOf(li.closest('[data-testid="org-thread-groups"]'), m.from));
+    if (li?.contains(document.activeElement)) focusUnlessTyping(headOf(li.closest('[data-testid="org-thread-groups"]'), m.from), { preventScroll: true });
     onDone(m.id);
   }, [m.id, m.from, onDone]);
   useEffect(() => {

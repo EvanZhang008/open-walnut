@@ -4,10 +4,13 @@
  * his still pointer had been, then glided down over 49 s).
  *
  * Every write of a scroll position in the Threads list's code (web/src/components/org, the sessions
- * files about threads) and in the keeper itself is listed here with what it is: a scroll done for him
- * goes through jumpTo (web/src/hooks/scroll-jump.ts), which tells the keeper first; the keepers' own
- * writes; and writes to a box of its own, not the list. A new write fails here until it is listed: a
- * new focus-like writer must call jumpTo, or say why its box is not the list. Read from the source.
+ * files about threads, every shared hook or helper they reach) and in the keeper itself is listed here
+ * with what it is: a scroll done for him goes through jumpTo (web/src/hooks/scroll-jump.ts), which
+ * tells the keeper first; the keepers' own writes; scrolls of his own input; and writes to a box of its
+ * own, not the list. A focus() without preventScroll scrolls too. A new write fails here until it is
+ * listed: a new focus-like writer must call jumpTo, or say why its box is not the list. Read from the
+ * source; the scanner's own cases (a writer two imports away, a focus, a raw write beside a jumpTo)
+ * run on invented files at the end.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,8 +19,10 @@ import { jumpEndsAt, stepJump } from '../../web/src/hooks/scroll-anchor'
 
 const ROOT = process.cwd()
 const WRITE = /scrollIntoView\??\.?\(|\.scrollTo\(|\.scrollBy\(|\.scroll\(|\.scrollTop\s*(\+|-)?=[^=]/
+/** A focus() scrolls its element into view unless it says preventScroll. */
+const FOCUS = /\.focus\((?![^)]*preventScroll)/
 
-type Role = 'keeper' | 'own box' | 'down only'
+type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 
 /** `file: the line as written (trimmed)` → what it is. Every line that calls jumpTo is a jump and needs no entry. */
 const WRITERS: Record<string, { role: Role; why: string }> = {
@@ -52,48 +57,98 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/utils/chat-row-jump.ts: row.scrollIntoView({ behavior: \'smooth\', block: \'center\' });': { role: 'own box', why: 'a row of a session\'s chat (Show in chat), outside the Threads list' },
   'web/src/utils/open-at-newest.ts: el.scrollTop = el.scrollHeight;': { role: 'own box', why: 'a conversation with its own scroll area, at its end' },
   'web/src/utils/open-at-newest.ts: box.scrollTop += need;': { role: 'down only', why: 'a card\'s conversation opened inline: only ever down, which the keeper never reads as the engine\'s pull (enginePull, endClamp), and its glide owes no scroll since the mark; it stops on his own input (keepAtNewest)' },
+  'web/src/utils/focus-unless-typing.ts: target.focus(opts);': { role: 'own box', why: 'a form\'s first field (dialogs); the Threads list passes preventScroll (OrgThreadsByState MoveNote)' },
+  'web/src/utils/unsaved-work.ts: el.scrollIntoView?.({ block: \'center\' });': { role: 'own box', why: 'Go there on unsaved work: a composer in a chat, outside the Threads list' },
+  'web/src/utils/open-anywhere.ts: try { window.focus(); } catch { /* the browser decides */ }': { role: 'own box', why: 'the window, no element: nothing scrolls' },
+  'web/src/utils/dom-text-search.ts: this.win.scrollTo({ top: rect.top + this.win.scrollY - this.win.innerHeight / 2 });': { role: 'his input', why: 'the page find on his keys, the window only' },
+  'web/src/utils/page-find-geometry.ts: if (canY && dy) a.scrollTop += dy;': { role: 'his input', why: 'the page find on his keys brings a match into view: the keeper reads a scroll it did not write after his key as his' },
+  'web/src/utils/page-find-geometry.ts: window.scrollBy(0, rect.top + rect.height / 2 - window.innerHeight / 2);': { role: 'his input', why: 'the page find on his keys, the window only' },
+  'web/src/hooks/useDialogFocus.ts: if (target) { e.preventDefault(); target.focus(); }': { role: 'his input', why: 'Tab kept inside a dialog: his key' },
+  'web/src/components/org/AgentMemoryPanel.tsx: useEffect(() => { if (fresh) area.current?.focus(); }, [fresh]);': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },
+  'web/src/components/org/AgentMemoryPanel.tsx: <button type="button" className="am-link am-restore" disabled={busy} onClick={() => { mic.current?.clear(); setText(fallback); setNote(null); area.current?.focus(); }} data-testid="am-restore-default">': { role: 'own box', why: 'a node\'s memory editor, not a Threads list' },
+  'web/src/components/org/OrgChannelList.tsx: all[at + (e.key === \'ArrowDown\' ? 1 : -1)]?.focus();': { role: 'his input', why: 'the channel list on his arrow keys' },
+  'web/src/components/org/OrgChannelList.tsx: listRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(next)}"]`)?.focus();': { role: 'his input', why: 'the channel list on his keys' },
+  'web/src/components/org/OrgChartSheet.tsx: btns[next]!.focus();': { role: 'his input', why: 'the org chart\'s menu on his arrow keys' },
+  'web/src/components/org/OrgChartSheet.tsx: if (from?.isConnected) requestAnimationFrame(() => from.focus());': { role: 'own box', why: 'the org chart sheet gives the focus back to its opener' },
+  'web/src/components/org/OrgChartSheet.tsx: if (menu) { setMenu(null); menu.from.focus(); return; }': { role: 'his input', why: 'Escape closes the org chart\'s menu: back to its button' },
+  'web/src/components/org/OrgChartSheet.tsx: if (nodeMenu) { setNodeMenu(null); nodeMenu.from.focus(); return; }': { role: 'his input', why: 'Escape closes the org chart\'s node menu: back to its button' },
+  'web/src/components/org/OrgChartSheet.tsx: panel?.querySelector<HTMLElement>(`[data-testid="org-chart-project"][data-project="${CSS.escape(projectGroupKey(about))}"] [data-testid="org-chart-project-toggle"]`)?.focus();': { role: 'own box', why: 'the org chart sheet\'s project toggle' },
+  'web/src/components/sessions/ThreadPathBar.tsx: if (e.key === \'ArrowDown\') { e.preventDefault(); list[(at + 1) % list.length]?.focus(); }': { role: 'his input', why: 'the path bar\'s menu on his arrow keys' },
+  'web/src/components/sessions/ThreadPathBar.tsx: else if (e.key === \'ArrowUp\') { e.preventDefault(); list[(at - 1 + list.length) % list.length]?.focus(); }': { role: 'his input', why: 'the path bar\'s menu on his arrow keys' },
+  'web/src/components/sessions/ThreadStackCrumbs.tsx: if (e.key === \'ArrowDown\') { e.preventDefault(); list[(at + 1) % list.length]?.focus(); }': { role: 'his input', why: 'the stack crumbs\' menu on his arrow keys' },
+  'web/src/components/sessions/ThreadStackCrumbs.tsx: else if (e.key === \'ArrowUp\') { e.preventDefault(); list[(at - 1 + list.length) % list.length]?.focus(); }': { role: 'his input', why: 'the stack crumbs\' menu on his arrow keys' },
+  'web/src/components/sessions/ThreadStackMenu.tsx: const move = (i: number) => { e.preventDefault(); list[(i + list.length) % list.length]?.focus(); };': { role: 'his input', why: 'the stack menu on his arrow keys' },
+}
+
+/** Where the scanner reads: the disk, or invented files for its own cases. */
+interface Source { read: (file: string) => string; exists: (file: string) => boolean; list: (dir: string) => string[] }
+const disk: Source = {
+  read: (f) => fs.readFileSync(path.join(ROOT, f), 'utf8'),
+  exists: (f) => fs.existsSync(path.join(ROOT, f)),
+  list: (d) => fs.readdirSync(path.join(ROOT, d)),
+}
+
+const IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]/g
+
+/** The file an import names (`@/...` or relative), or null for a package. */
+function resolved(src: Source, from: string, spec: string): string | null {
+  const base = spec.startsWith('@/') ? `web/src/${spec.slice(2)}` : spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)) : null
+  if (!base) return null
+  return ['.ts', '.tsx', '/index.ts', '/index.tsx'].map((x) => base + x).find((f) => src.exists(f)) ?? null
 }
 
 /**
  * The files scanned: the Threads list's code (web/src/components/org), the sessions files about
- * threads, and every shared hook or helper they import (`@/hooks/...`, `@/utils/...`), read from
- * their imports: a helper that scrolls for the list is in the class too.
+ * threads, and every shared hook or helper (web/src/hooks, web/src/utils) they reach, by an alias or
+ * a relative import, at any depth: a helper that scrolls for the list is in the class too.
  */
-function scanned(): string[] {
-  const org = fs.readdirSync(path.join(ROOT, 'web/src/components/org')).filter((f) => /\.(ts|tsx)$/.test(f)).map((f) => `web/src/components/org/${f}`)
-  const sessions = fs.readdirSync(path.join(ROOT, 'web/src/components/sessions')).filter((f) => /thread/i.test(f) && /\.(ts|tsx)$/.test(f)).map((f) => `web/src/components/sessions/${f}`)
-  const own = [...org, ...sessions]
-  const shared = new Set<string>()
-  for (const f of own) {
-    for (const m of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/from '@\/((?:hooks|utils)\/[\w-]+)'/g)) {
-      const hit = ['.ts', '.tsx'].map((x) => `web/src/${m[1]}${x}`).find((x) => fs.existsSync(path.join(ROOT, x)))
-      if (hit) shared.add(hit)
+function scanned(src: Source = disk): string[] {
+  const of = (dir: string, keep: (f: string) => boolean) => src.list(dir).filter((f) => /\.(ts|tsx)$/.test(f) && keep(f)).map((f) => `${dir}/${f}`).sort()
+  const own = [...of('web/src/components/org', () => true), ...of('web/src/components/sessions', (f) => /thread/i.test(f))]
+  const seen = new Set(own)
+  const shared: string[] = []
+  for (let todo = [...own]; todo.length;) {
+    const f = todo.pop()!
+    for (const m of src.read(f).matchAll(IMPORT)) {
+      const hit = resolved(src, f, m[1]!)
+      if (!hit || seen.has(hit) || !/^web\/src\/(hooks|utils)\//.test(hit)) continue
+      seen.add(hit)
+      shared.push(hit)
+      todo.push(hit)
     }
   }
-  return [...own, ...[...shared].sort()]
+  return [...own, ...shared.sort()]
 }
 
-/** Every line writing a scroll position, as `file: trimmed line`, comments left out. */
-function writes(): { site: string; jump: boolean }[] {
-  const out: { site: string; jump: boolean }[] = []
-  for (const f of scanned()) {
-    for (const raw of fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n')) {
+/**
+ * Every line writing a scroll position or calling jumpTo, as `file: trimmed line`, comments left out:
+ * `write` when it scrolls by itself (a raw write, a focus without preventScroll), beside a jumpTo on
+ * the same line too.
+ */
+function writes(src: Source = disk): { site: string; jump: boolean; write: boolean }[] {
+  const out: { site: string; jump: boolean; write: boolean }[] = []
+  for (const f of scanned(src)) {
+    for (const raw of src.read(f).split('\n')) {
       const line = raw.trim()
       if (line.startsWith('//') || line.startsWith('*') || line.startsWith('/*')) continue
-      if (WRITE.test(line) || /\bjumpTo\(/.test(line)) out.push({ site: `${f}: ${line}`, jump: /\bjumpTo\(/.test(line) && !line.startsWith('export function') })
+      const jump = /\bjumpTo\(/.test(line) && !line.startsWith('export function')
+      const write = WRITE.test(line) || FOCUS.test(line)
+      if (jump || write) out.push({ site: `${f}: ${line}`, jump, write })
     }
   }
   return out
 }
 
+/** The writes not listed in WRITERS. */
+const unlisted = (src: Source = disk) => writes(src).filter((w) => w.write && !WRITERS[w.site]).map((w) => w.site)
+
 describe('every scroll write in the Threads list\'s code', () => {
   it('is a jump through jumpTo, a keeper\'s own write, or a write to a box of its own (listed)', () => {
-    const unlisted = writes().filter((w) => !w.jump && !w.site.includes('export function jumpTo') && !WRITERS[w.site]).map((w) => w.site)
-    expect(unlisted, 'a new scroll write: if it scrolls for him (a focus, a link, an open), call jumpTo; else list it in WRITERS with why').toEqual([])
+    expect(unlisted(), 'a new scroll write: if it scrolls for him (a focus, a link, an open), call jumpTo; else list it in WRITERS with why').toEqual([])
   })
 
   it('lists no write that is gone from the source', () => {
-    const seen = new Set(writes().map((w) => w.site))
+    const seen = new Set(writes().filter((w) => w.write).map((w) => w.site))
     expect(Object.keys(WRITERS).filter((k) => !seen.has(k))).toEqual([])
   })
 
@@ -143,5 +198,36 @@ describe('the jump\'s hold, one input at a time (stepJump)', () => {
     expect(stepJump({ el: card, x: null, y: null }, { type: 'keydown', x: null, y: null })).toBeNull()
     expect(stepJump({ el: card, x: null, y: null }, { type: 'pointerup', x: 5, y: 5 })?.el).toBe(card)
     expect(stepJump(null, { type: 'pointermove', x: 1, y: 1 })).toBeNull()
+  })
+})
+
+describe('the scanner itself, on invented files', () => {
+  const invented = (files: Record<string, string>): Source => ({
+    read: (f) => files[f] ?? '',
+    exists: (f) => f in files,
+    list: (d) => Object.keys(files).filter((f) => path.posix.dirname(f) === d).map((f) => path.posix.basename(f)),
+  })
+  const base = { 'web/src/components/sessions/SessionPane.tsx': '' }
+
+  it('scans a writer reached by a relative import, and one two imports away', () => {
+    const src = invented({
+      ...base,
+      'web/src/components/org/GardenList.tsx': "import { water } from '@/hooks/use-water';\nimport { prune } from '../../utils/prune';",
+      'web/src/hooks/use-water.ts': "import { soak } from './soak';",
+      'web/src/hooks/soak.ts': 'bed.scrollTop = 0;',
+      'web/src/utils/prune.ts': "row.scrollIntoView({ block: 'nearest' });",
+    })
+    expect(unlisted(src)).toEqual(['web/src/hooks/soak.ts: bed.scrollTop = 0;', "web/src/utils/prune.ts: row.scrollIntoView({ block: 'nearest' });"])
+  })
+
+  it('counts a focus() without preventScroll as a scroll writer, and not one with it', () => {
+    const src = invented({ ...base, 'web/src/components/org/SeedTray.tsx': 'tray.focus();\nlid.focus({ preventScroll: true });' })
+    expect(unlisted(src)).toEqual(['web/src/components/org/SeedTray.tsx: tray.focus();'])
+  })
+
+  it('a raw scroll on the same line as a jumpTo call is not let through', () => {
+    const src = invented({ ...base, 'web/src/components/org/Hedge.tsx': "jumpTo(rose, { block: 'start' }); tulip.scrollIntoView();\njumpTo(fern, { block: 'nearest' });" })
+    expect(unlisted(src)).toEqual(["web/src/components/org/Hedge.tsx: jumpTo(rose, { block: 'start' }); tulip.scrollIntoView();"])
+    expect(writes(src).filter((w) => w.jump).length).toBe(2)
   })
 })

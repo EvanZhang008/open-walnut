@@ -25,15 +25,16 @@ export function isTypingField(el: Element | null): boolean {
 
 /**
  * Focus `target`, unless another typing field inside its nearest form or dialog already has focus.
- * Returns whether it focused.
+ * Returns whether it focused. `opts` goes to focus() (a list that holds its own scroll passes
+ * preventScroll: the Threads list, tests/web/scroll-jump-guard.test.ts).
  */
-export function focusUnlessTyping(target: HTMLElement | null | undefined): boolean {
+export function focusUnlessTyping(target: HTMLElement | null | undefined, opts?: FocusOptions): boolean {
   if (!target || !target.isConnected) return false;
   const active = target.ownerDocument.activeElement;
   if (active && active !== target && isTypingField(active)) {
     const scope = target.closest('[role="dialog"], form');
     if (scope?.contains(active)) return false;
   }
-  target.focus();
+  target.focus(opts);
   return true;
 }
