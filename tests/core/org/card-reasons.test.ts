@@ -64,7 +64,9 @@ describe('the rules and the switch', () => {
   it('names each kind once, the never-gaps, and stays out of the other reads\' prompts', () => {
     expect(REASONS_SYSTEM).toMatch(/SOUND or GAPS/)
     for (const kind of REASON_KINDS) expect(REASONS_RULES.split(`\n${kind}: `).length - 1, kind).toBe(1)
-    for (const never of ['the result of the writer\'s own work', '"checked <where> <when>"', '"<role> says, not checked"', 'what the writer expects its own work, its own product or its own system to do', 'only an id, a version, a time or a count of the writer\'s own work', 'one option that only asks yes or no', 'how the options differ or what each one does']) expect(REASONS_RULES).toContain(never)
+    for (const never of ['what the writer did, ran or measured itself, and what that result shows', '"checked <where> <when>"', '"<role> says, not checked"', 'what the writer expects its own design, product or system to do', 'an id, a version, a time, a date or a count the writer states as plain fact about its own work', 'one option that only asks yes or no', 'how the options differ or what each one does']) expect(REASONS_RULES).toContain(never)
+    // Another agent's or task's reported work is theirs, even on the writer's own product (round 2 of the replay).
+    expect(REASONS_RULES).toMatch(/Work another agent, task or team did counts as theirs even when it is on the writer's own product/)
     expect(REASONS_RULES).toMatch(/When unsure, answer SOUND\./)
     for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES, CONFIRM_RULES, ASK_RULES]) expect(rules).not.toMatch(/\bGAPS\b|SOUND/)
     const m = '<<0011223344556677>>'
