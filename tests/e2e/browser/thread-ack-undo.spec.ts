@@ -5,7 +5,9 @@
  *  - a card with two unread boxes: he acknowledges one, it greys with "Acknowledged" and an Undo key
  *    that takes the keyboard; Undo puts the box back with its Acknowledge, and after a reload the box
  *    is still unread (stored on the server);
- *  - a card acknowledged whole: Undo puts it back live, in its group, at the same place (top within 1 px).
+ *  - a card acknowledged whole: Undo puts it back live, in its group, at the same place (top within 1 px);
+ *  - a card acknowledged whole that the node then places closed (ack_means_known: his Acknowledge sends it
+ *    to Acknowledged, the node's thread_update `place: closed` closes it): Undo brings it back open in its group.
  * Stills of each step at 1280 px. Invented garden data, written into the node's file before its first read.
  */
 import fs from 'node:fs'
@@ -29,12 +31,20 @@ const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const TOPICS = ['pea netting', 'leek bed', 'cold frame', 'water butt']
 const node = { project: `Allotment undo ${STAMP}`, lead: '', ids: [] as string[] }
 const made: string[] = []
+/** The server's own switches this spec turns on (a press is recorded only while greyed cards stay), and what they were. */
+const SERVER_ON = ['threads_ack_stays', 'ack_means_known'] as const
+const serverWas: Record<string, boolean> = {}
+/** A caller the server cannot place reads as an agent: the node's own write, as its session's would be. */
+const AGENT = { 'x-walnut-caller-sid': `spec-agent-${STAMP}` }
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 
 test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const cfg = await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }
+  for (const k of SERVER_ON) serverWas[k] = cfg.config?.experimental?.[k] === true
+  await send(request, 'put', '/api/config', { experimental: { threads_ack_stays: true, ack_means_known: false } })
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -58,15 +68,16 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  await send(request, 'put', '/api/config', { experimental: serverWas })
   for (const id of made) await removeTask(request, id)
 })
 
-async function openLead(page: Page, pinned = true): Promise<Locator> {
+async function openLead(page: Page, pinned = true, more: readonly string[] = []): Promise<Locator> {
   if (pinned) {
     await page.setViewportSize({ width: 1280, height: 800 })
     await isolateUiPrefs(page)
     await page.emulateMedia({ colorScheme: 'light' })
-    await pinPageFlags(page, ON)
+    await pinPageFlags(page, [...ON, ...more])
   }
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
@@ -161,4 +172,44 @@ test('Undo on a card he acknowledged whole: back in its group, at the same place
   await openLead(page, false)
   await expect(page.locator(cardSel(id)).getByTestId('org-thread-entry-ack')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('Undo on a card he acknowledged that the node then placed closed: open again, in its group', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await send(request, 'put', '/api/config', { experimental: { ack_means_known: true } })
+  try {
+    await openLead(page, true, ['ack_means_known'])
+    const id = node.ids[3]!
+    const card = page.locator(cardSel(id))
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await framesDrawn(page, 10)
+    const groupOf = () => card.evaluate((el) => el.closest('section[data-group]')?.getAttribute('data-group') ?? null)
+    const group = await groupOf()
+    await answered(page, id, () => card.getByTestId('org-thread-entry-ack').click())
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    // The node reads his Acknowledge and places it closed (its thread_update place).
+    const res = await request.patch(`/api/v1/tasks/${node.lead}/threads/${id}`, { data: { place: 'closed', place_why: 'The water butt is full, nothing left.' }, headers: AGENT })
+    expect(res.ok(), await res.text()).toBe(true)
+    const placed = (await res.json()) as { thread: { closed?: unknown; ackPlaced?: { to: string } } }
+    expect(placed.thread.closed, 'the node closed it').toBeTruthy()
+    expect(placed.thread.ackPlaced?.to).toBe('closed')
+    const undo = card.getByTestId('thread-ack-stay-undo')
+    await expect(undo).toHaveText(UNDO_WORD)
+    await still(page, card, '6-placed-closed-with-undo')
+    await answered(page, id, () => undo.click())
+    await expect(card).not.toHaveAttribute('data-ack-stay', '')
+    await expect(card.getByTestId('org-thread-entry-ack'), 'open again, its Acknowledge back').toBeVisible()
+    expect(await groupOf()).toBe(group)
+    await still(page, card, '7-placed-closed-after-undo')
+    const got = await request.get(`/api/v1/tasks/${node.lead}/threads/${id}`)
+    expect(got.ok(), await got.text()).toBe(true)
+    const stored = (await got.json()) as { thread: { closed?: unknown; ackPlaced?: unknown; ackedAt?: unknown } }
+    expect(stored.thread.closed ?? null).toBeNull()
+    expect(stored.thread.ackPlaced ?? null).toBeNull()
+    expect(stored.thread.ackedAt ?? null).toBeNull()
+    expect(errors).toEqual([])
+  } finally {
+    await send(request, 'put', '/api/config', { experimental: { ack_means_known: false } })
+  }
 })
