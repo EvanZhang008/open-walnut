@@ -15,7 +15,7 @@ const SRC = path.join(ROOT, 'src')
 /** Each read of the thread check (thread-audit-call.ts auditRead) and the builder of its input: pair reads take judgeInput or mergeReadInput. */
 const READS: Record<string, string> = {
   judge: 'judgeInput', matter: 'judgeInput', join: 'judgeInput', merge: 'mergeReadInput',
-  propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput',
+  propose: 'meaningInput', whole: 'wholeInput', confirm: 'confirmInput', ask: 'askInput', reasons: 'reasonsInput',
 }
 const PAIR_BUILDERS = new Set(['judgeInput', 'mergeReadInput'])
 
