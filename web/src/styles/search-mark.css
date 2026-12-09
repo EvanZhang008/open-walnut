@@ -1,12 +1,19 @@
 /* The words a search matched, marked in a result's title or snippet (components/common/HighlightedText.tsx):
    the notes tree and palette, and every thread hit (tasks/ThreadSearchRows.tsx). The accent tint, not
    the browser's harsh yellow; bold accent words keep it readable on the tint in both themes (in a
-   chat, whose accent is grey, a grey tint and bold grey words). The notes search's own look, moved
+   chat, whose accent is grey, a grey tint and bold grey words; a Threads view's hits take the
+   theme's accent back, threads-view-search.css). The notes search's own look, moved
    here unchanged so every screen shares it. */
 mark.search-mark {
   background: var(--accent-subtle);
   color: var(--accent);
   font-weight: 600;
-  border-radius: 2px;
+  /* Half the small-mark corner: the 2 px the notes search always drew. */
+  border-radius: calc(var(--radius-xs) / 2);
   padding: 0 1px;
 }
+/* A thread hit's marked words are small (11 and 12 px): the accent itself reads 3.6:1 on its tint in
+   light, under AA; its text shade passes in both themes, on the tint over the page (5.3:1 light,
+   7.3:1 dark) and over a hovered or pressed row's tint too (4.9:1, 6.4:1). The notes search keeps
+   its look in this change. */
+.thread-search-row mark.search-mark { color: var(--accent-text); }

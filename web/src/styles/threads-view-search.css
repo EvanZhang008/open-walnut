@@ -5,13 +5,19 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 12px 4px;
+  /* The standard 8 px between the bar and the field. */
+  padding: 8px 12px 4px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
   flex-shrink: 0;
-  /* Home's search row, in Home's colours: inside a chat the accent is grey (chat-palette.css), and
-     there an on key (All agents) read the same as an off one. The theme's own accent comes back
-     here, as on the draft form (draft-v6.css), so on and off look as Home's Threads key does. */
+}
+/* Home's search row and hits, in Home's colours: inside a chat the accent is grey (chat-palette.css),
+   and there an on key (All agents) read the same as an off one, and a hit's tint (its hover, press
+   and keyboard focus) and its marked words were grey where Home's are blue (2026-12-09 review). The
+   theme's own accent comes back on both, as on the draft form (draft-v6.css), so the field's keys
+   and the hits draw each state as Home's do. */
+.threads-search-row,
+.threads-search-layer {
   --accent: var(--chat-hue-accent);
   --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
   --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
@@ -34,7 +40,8 @@
 .threads-search-count {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--font-size-xs);
+  /* Home's count (filter-bar-row.css .fb-count): secondary text, 12 px. */
+  font-size: var(--font-size-sm);
   color: var(--fg-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -79,7 +86,7 @@
      every insert: tests/web/css-has-invalidation-ratchet.test.ts). */
   .session-threads-pane:has(> .threads-search-row) > .session-threads-bar,
   .org-rail:has(> .threads-search-row) > .org-top { display: none; }
-  .threads-search-row { padding: 6px 16px 4px; }
+  .threads-search-row { padding: 8px 16px 4px; }
   .threads-search-layer { padding-inline: 16px; }
   /* A finger's target: the keys' 44 px touch area (buttons.css) stays inside the line, off the field's mic. */
   .threads-search-head { min-height: 44px; }
