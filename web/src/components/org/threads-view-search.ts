@@ -42,7 +42,8 @@ export function threadsViewScopeOf(node: string, threads: readonly Pick<OrgThrea
  */
 export function threadsScopeNote(allAgents: boolean, cut: boolean): string {
   if (allAgents || !cut) return '';
-  return "Only this agent's own threads are searched. Turn on All agents to include the tasks below it.";
+  // Results are threads, so the note names threads, never tasks (2026-12-09 review).
+  return "Searching this agent's threads only. Turn on All agents to include its subtasks' threads.";
 }
 
 /**
