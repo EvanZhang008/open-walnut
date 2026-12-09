@@ -462,7 +462,8 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   under that screen's own stay (`useAckStay`). Its head wraps rather than cut its count; a card's
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never
-  its id (`thread-origin.ts`, for the old screen's cards too). A decision card of the new screen
+  its id (`thread-origin.ts`, for the old screen's cards too: the card's reply boxes, its box hint and
+  the origin filter, which folds every such task into one "A task below" choice). A decision card of the new screen
   shows only for the node's OWN thread in Needs you with its choices stored; a leader's questions
   mostly come from tasks below and stay old cards here.
 - **Undo at once**: a press that can be taken back (Acknowledge, Snooze) shows its Undo with the

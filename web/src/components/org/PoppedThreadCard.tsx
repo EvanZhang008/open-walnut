@@ -91,6 +91,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const key = useRef<{ text: string; key: string } | null>(null);
   const owner = t.owner!;
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
+  // Its task's name wherever the card says it (a task the server cannot read: "a task below", never its id).
   const origin = threadOrigin(t, name);
   const { group } = badge;
   // The result it carries for his thread: the card's own Acknowledge, one rule with the node's cards (thread-card-ack.ts poppedCardAck).
@@ -184,15 +185,15 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Its decision says its question in its own box (boxed); else the card's question line.
         {...(decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
-          ? <ThreadCardBoxes t={t} boxes={boxes} name={owner.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={t} boxes={boxes} name={origin.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
-          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={t.state === 'needs'} tasks={tasks} />
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={origin.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={t.state === 'needs'} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
-          {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{owner.title} is not running now: your reply is kept and goes to it when it is back.</p>}
+          {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{origin.found ? origin.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
           {approvals}
-          <ThreadSentWords t={t} owner={owner.title} justSent={choiceHeld ? null : sent} />
+          <ThreadSentWords t={t} owner={origin.title} justSent={choiceHeld ? null : sent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
@@ -206,7 +207,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all (CardAckAll). */}
           {boxed && <CardAckAll t={t} boxes={boxes} decides={decides} onAck={(p) => void leave.patch(p)} />}
           <ReplyComposer
-            placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
+            placeholder={group === 'needs' ? `Answer ${origin.title}` : `Follow up with ${origin.title}`}
             draftKey={draftKey('thread-follow', t.id)}
             sessionId={null}
             taskId={owner.task_id}

@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { FROM_BELOW, ORIGIN_ALL, ORIGIN_OWN, fromOrigin, originChoices, pickBrings, shownOrigin, threadOrigin } from '../../web/src/components/org/thread-origin'
+import { FROM_BELOW, ORIGIN_ALL, ORIGIN_GONE, ORIGIN_OWN, fromOrigin, originChoices, pickBrings, shownOrigin, threadOrigin } from '../../web/src/components/org/thread-origin'
 
 const ORG = join(__dirname, '..', '..', 'web', 'src', 'components', 'org')
 const AT = '2026-11-23T10:00:00.000Z'
@@ -85,6 +85,25 @@ describe('where a thread came from', () => {
     expect(threads.filter((t) => fromOrigin(t, ORIGIN_ALL))).toHaveLength(5)
   })
 
+  it('every task below it cannot read is one choice, never two chips alike nor an id', () => {
+    const threads = [
+      { id: 'a', owner: { task_id: 'child', title: 'Soil test' } },
+      { id: 'g1', owner: { task_id: 'mx9gone-0001', title: 'mx9gone-0001' } },
+      { id: 'g2', owner: { task_id: 'mx9gone-0002', title: 'mx9gone-0002' } },
+      { id: 'g3', owner: { task_id: 'mx9gone-0003', title: '  ' } },
+    ]
+    const choices = originChoices(threads, new Set(['a', 'g1', 'g2', 'g3']))!
+    expect(choices.map((c) => [c.id, c.label, c.count])).toEqual([
+      [ORIGIN_ALL, 'All', 4], [ORIGIN_OWN, 'This task', 0], ['child', 'Soil test', 1], [ORIGIN_GONE, 'A task below', 3],
+    ])
+    for (const c of choices) expect(`${c.label} ${c.hover}`).not.toMatch(/mx9gone/)
+    expect(threads.filter((t) => fromOrigin(t, ORIGIN_GONE)).map((t) => t.id)).toEqual(['g1', 'g2', 'g3'])
+    expect(threads.filter((t) => fromOrigin(t, 'child')).map((t) => t.id)).toEqual(['a'])
+    // A kept pick of one such task's id is no longer offered: All.
+    expect(shownOrigin('mx9gone-0001', choices)).toBe(ORIGIN_ALL)
+    expect(pickBrings(threads, ORIGIN_GONE, 'child')).toEqual(['a'])
+  })
+
   it('no filter when every thread is the node\'s own; a pick no longer offered reads All', () => {
     expect(originChoices([{ id: 'b' }, { id: 'e', opener: { text: 'x', at: AT, from: 'node', by: 'agent' } }], new Set(['b']))).toBeNull()
     const choices = originChoices([{ id: 'a', owner: { task_id: 'child', title: 'Soil test' } }], new Set(['a']))
@@ -110,6 +129,13 @@ describe('where a thread came from', () => {
     expect(pickBrings(list, 'bed', ORIGIN_OWN)).toEqual(['th-own-a', 'th-own-new'])
     // The same pick again brings nothing: a card waiting as new under it stays waiting.
     for (const p of [ORIGIN_ALL, ORIGIN_OWN, 'bed']) expect(pickBrings(list, p, p)).toEqual([])
+  })
+
+  it('a card of a task below names its task only through its origin: never the id of a task it cannot read', () => {
+    const src = readFileSync(join(ORG, 'PoppedThreadCard.tsx'), 'utf8')
+    // The one owner.title left is the link of a task it could read (origin.found).
+    expect(src.match(/owner\.title/g) ?? []).toHaveLength(1)
+    expect(src).toMatch(/origin\.from === 'below' && !origin\.found[\s\S]{0,300}\{owner\.title\}<\/button>/)
   })
 
   it('every card file draws its origin line through threadOrigin', () => {

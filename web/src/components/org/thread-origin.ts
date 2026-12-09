@@ -19,9 +19,10 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 
-/** The filter's picks besides a task below (its id): every thread, or this task's own. */
+/** The filter's picks besides a task below (its id): every thread, this task's own, or the ones of every task below it cannot read. */
 export const ORIGIN_ALL = 'all';
 export const ORIGIN_OWN = 'own';
+export const ORIGIN_GONE = 'gone';
 
 /** One pick of the filter: its words, how many of its threads the view lists for him, its hover. */
 export interface OriginChoice { id: string; label: string; count: number; hover: string }
@@ -33,14 +34,19 @@ export type ThreadOrigin =
 /** The word before the name of the task below a thread came from. */
 export const FROM_BELOW = 'From';
 
+/** What a card says for a task below the server could not read (removed, or not on this machine). */
+const GONE_TITLE = 'a task below';
+
+/** The server could read the task below: it came with its name, not its id for a title (core/org/thread-popup.ts poppedOne). */
+const ownerFound = (o: NonNullable<OrgThread['owner']>): boolean => { const own = o.title.trim(); return !!own && own !== o.task_id; };
+
 /** Where `t` came from, as the Threads of `name` read it. */
 export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pick<OrgThread, 'movedFrom'>>, name: string): ThreadOrigin {
   if (t.owner) {
     // A task the server could not read (removed, or not here) comes with its id for a title
     // (core/org/thread-popup.ts poppedOne): never an id on screen, and no link to open nothing.
-    const own = t.owner.title.trim();
-    const found = !!own && own !== t.owner.task_id;
-    const title = found ? own : 'a task below';
+    const found = ownerFound(t.owner);
+    const title = found ? t.owner.title.trim() : GONE_TITLE;
     return { from: 'below', taskId: t.owner.task_id, title, words: `${FROM_BELOW} ${title}`, hover: found ? `${FROM_BELOW} ${title}, a task below ${name}` : `${FROM_BELOW} a task below ${name} that cannot be found now (removed, or not on this machine)`, found };
   }
   // Moved here with its work or handed on: he did not ask this task (review 2026-11-23).
@@ -55,7 +61,8 @@ export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pi
 export function fromOrigin(t: Pick<OrgThread, 'owner'>, pick: string): boolean {
   if (pick === ORIGIN_ALL) return true;
   if (pick === ORIGIN_OWN) return !t.owner;
-  return t.owner?.task_id === pick;
+  if (pick === ORIGIN_GONE) return !!t.owner && !ownerFound(t.owner);
+  return !!t.owner && ownerFound(t.owner) && t.owner.task_id === pick;
 }
 
 /**
@@ -81,9 +88,13 @@ export function originChoices(threads: readonly Pick<OrgThread, 'id' | 'owner' |
     const n = listed.has(t.id) ? 1 : 0;
     const o = threadOrigin(t, '');
     if (o.from === 'own') { own += n; continue; }
-    const c = below.get(o.taskId);
+    // Every task below it cannot read is one choice: their names are unknown, and two chips alike would say nothing.
+    const id = o.found ? o.taskId : ORIGIN_GONE;
+    const c = below.get(id);
     if (c) c.count += n;
-    else below.set(o.taskId, { id: o.taskId, label: o.title, count: n, hover: `Only the threads from ${o.title}` });
+    else below.set(id, o.found
+      ? { id, label: o.title, count: n, hover: `Only the threads from ${o.title}` }
+      : { id, label: 'A task below', count: n, hover: 'Only the threads from tasks below that cannot be found now (removed, or not on this machine)' });
   }
   if (!below.size) return null;
   const total = own + [...below.values()].reduce((sum, c) => sum + c.count, 0);
