@@ -162,7 +162,9 @@ import {
 import { WORKER_FOLD_KEEP, foldHostOf, foldLeaderOf, foldSections, useWorkerFold, withId, type FoldedSections, type WorkerFoldView } from './worker-fold';
 import type { WorkerFoldCtl } from './WorkerFoldTree';
 import { isProjectJump, projectJumpHolds, projectJumpSection, startProjectJump, type ProjectJump } from './project-jump';
-import { usePageView } from '@/utils/view-memory';
+import { isBoolean, usePageView } from '@/utils/view-memory';
+import { useExperimental } from '@/hooks/useExperimental';
+import { ThreadSearchRows } from './ThreadSearchRows';
 import { TodoProjectsMiniBar } from './TodoProjectsMiniBar';
 import { TodoFilterEmpty, TodoListEmpty, FilterOverrideReasons, OffViewNote, isJustCreated, type ShownPastFilters } from './TodoFilterEmpty';
 import { staleDonePinIds } from './pin-search-fold';
@@ -2377,7 +2379,9 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   scrollLog('drag-trace-TodoPanel-render', { n: __renderCountRef.current, tasks: rawTasks.length });
   // A phone's host card follows the work that needs you, inside the list (N2-13, N2-15).
   const bannerInList = usePhoneLayout();
-  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, isSearching, clearSearch } = useTaskSearch();
+  // threads_search: the same search finds threads too, shown under the Threads filter (ThreadSearchRows).
+  const threadSearchOn = useExperimental('threads_search');
+  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
   const [searchReset, setSearchReset] = useState(0);
   // The empty answer's Clear search empties the field too (the bar keeps its own draft of the text).
   const clearSearchField = useLeanCallback(() => { clearSearch(); setSearchReset((version) => version + 1); }, [clearSearch]);
@@ -7754,6 +7758,12 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     : isSearchMode ? (effectiveSection === 'recent' ? visibleRecentTasks.length : (searchResultCount ?? 0))
     : (sectionCounts[effectiveSection] ?? 0);
   const toggleIncludeComplete = useLeanCallback(() => setShowDoneResults((v) => !v), []);
+  // The Threads filter of a search (threads_search), kept as the panel's view: on, the list holds the
+  // threads found instead of tasks. Offered once a thread is found, and kept while it is on.
+  const [threadsPicked, setThreadsPicked] = usePageView<boolean>('home', 'searchThreads', false, isBoolean);
+  const toggleThreads = useLeanCallback(() => setThreadsPicked((v) => !v), [setThreadsPicked]);
+  const threadsOffered = isSearchMode && threadSearchOn && (threadsPicked || (threadResults?.length ?? 0) > 0);
+  const threadsShown = threadsOffered && threadsPicked;
   // The view name rides in the filter row whenever no tab shows it: the bar is
   // hidden, or the view is Projects, which the bar never draws (F36).
   const viewItemLabel = (!quickViews || effectiveSection === 'tasks') && effectiveSection !== 'all'
@@ -7796,10 +7806,11 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       includeComplete: isSearchMode && statusIsDefault && searchDoneCount > 0 && effectiveSection !== 'recent'
         ? { count: searchDoneCount, on: showDoneResults, toggle: toggleIncludeComplete }
         : null,
+      threads: threadsOffered ? { count: threadResults?.length ?? null, on: threadsShown, toggle: toggleThreads } : null,
     },
     viewItem: viewItemLabel ? { label: viewItemLabel } : null,
     openDisplay: openFilterDisplay,
-  }), [homeFilters, openFilterDisplay, filterCount, archiveLoading, isSearchMode, effectiveSection, statusIsDefault, searchDoneCount, showDoneResults, toggleIncludeComplete, viewItemLabel]);
+  }), [homeFilters, openFilterDisplay, filterCount, archiveLoading, isSearchMode, effectiveSection, statusIsDefault, searchDoneCount, showDoneResults, toggleIncludeComplete, viewItemLabel, threadsOffered, threadsShown, threadResults, toggleThreads]);
   const footerTasks = useMemo(() => footerScope(tasks, effectiveSection, {
     pinned: pinnedTaskIds, focus: focusTaskIds, custom: customTierIds,
   }), [tasks, effectiveSection, pinnedTaskIds, focusTaskIds, customTierIds]);
@@ -8660,7 +8671,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         {loading && (
           <LoadingState testId="todo-loading" title="Loading tasks…" />
         )}
-        {!loading && isSearchMode && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
+        {!loading && threadsShown && <ThreadSearchRows rows={threadResults} query={deferredSearchQuery} />}
+        {!loading && isSearchMode && !threadsShown && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
           /* While the server pass is still in flight, "no matches yet" is a
              pending state, not an answer: declaring "No tasks match" early
              reads as a (wrong) final verdict for queries with no literal title hit. */
@@ -8698,7 +8710,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
             hit tucked under a folded parent would read as "not found", and nesting
             would move a literal hit after it was shown). Literal hits lead, server
             hits append, the loose tail folds behind the Related row. */}
-        {!loading && isSearchMode && searchFiltered.length > 0 && (
+        {!loading && isSearchMode && !threadsShown && searchFiltered.length > 0 && (
           <div className="todo-search-results">
             {(() => {
               const renderSearchRows = (rows: Task[]) => {

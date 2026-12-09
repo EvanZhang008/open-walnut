@@ -346,8 +346,12 @@ bug among them, all three decisions opened beside an answered thread.
   rebuild carries threads too.
 - **Search**: result type `thread` with `thread: { node, threadId, req, messageId, status, closed, done, at }`
   and `taskId` the node. `GET /api/search`, `GET /api/v1/search` and the `search` op accept it; their
-  default stays task, memory and session. The phone search layer asks for it while the switch is on
-  and opens the node's Threads at the thread (not at the request yet).
+  default stays task, memory and session. While the switch is on, the phone search layer asks for it
+  (a Threads group) and so does Home's task panel search, in a request of its own beside the task
+  lane (`useTaskSearch`), offering a Threads filter beside Include completed (kept with `usePageView`,
+  `home.searchThreads`; on, the list holds `ThreadSearchRows`: title, `#n` and the agent, the
+  matching words, Closed or Done). A hit opens the node's Threads at the thread through
+  `useOpenThread` (not at the request: the opener takes a thread only).
 - **Off**: no thread is indexed or found; the sweep removes the documents already written. An older
   release never asks the index for kind `thread`, so documents left in it are never shown there.
 

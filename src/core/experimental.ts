@@ -836,7 +836,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_search',
     name: 'Search finds threads',
-    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into Walnut\'s own search index on this machine. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search screen gains a Threads group whose rows open the thread. Off: no thread is indexed, searched or shown, and the thread documents already indexed are removed.',
+    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into Walnut\'s own search index on this machine. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search on Home gains a Threads filter and the phone search a Threads group; a row opens the thread. Off: no thread is indexed, searched or shown, and the thread documents already indexed are removed.',
     summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
   },

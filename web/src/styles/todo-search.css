@@ -17,3 +17,17 @@
 
 /* "Completed (N) ›" and "Related (N) ›": hits that wait behind one heading-style row. */
 .todo-search-fold-toggle { margin-top: 4px; }
+
+/* A thread hit under the Threads filter (ThreadSearchRows.tsx): the title, "#n · agent" with a quiet
+   Closed, then the words that matched, in full. It has no phase circle, so all three lines start
+   where a task row's title text does, as the second line of a task hit does. */
+.thread-search-row { cursor: pointer; }
+.thread-search-row > .todo-item-content { padding-left: 22px; }
+.home-navigation-scroll .thread-search-row > .todo-item-content { padding-left: 24px; }
+.thread-search-row .todo-search-meta-row,
+.home-navigation-scroll .thread-search-row .todo-search-meta-row { padding-left: 0; }
+.thread-search-state { flex: none; }
+.thread-search-snippet {
+  font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}

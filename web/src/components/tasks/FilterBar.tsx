@@ -257,11 +257,15 @@ export function FilterBar({ controller: c }: FilterBarProps) {
 
   if (!visible) return null;
   const countText = c.archiveLoading ? 'Loading completed tasks' : c.count === null ? '' : filterCountText(c.count); // empty-state-ok: the row tail's count word
-  const inc = c.search.active ? c.search.includeComplete : null;
+  const threads = c.search.active ? c.search.threads ?? null : null;
+  // Threads on: the list holds threads, so Include completed (a task filter) is not offered.
+  const inc = c.search.active && !threads?.on ? c.search.includeComplete : null;
   // Where the search looks (every task, whatever the view), said the same while it runs and
   // after it ends: completed tasks join only through Include completed.
-  const searchLead = chips.length > 0 ? 'Search uses these filters'
+  const searchLead = threads?.on ? 'In all threads'
+    : chips.length > 0 ? 'Search uses these filters'
     : c.search.lead ?? (inc?.on ? 'In all tasks' : 'In all open tasks');
+  const threadsCountText = threads?.on && threads.count !== null ? `${threads.count} ${threads.count === 1 ? 'thread' : 'threads'}` : '';
   const rowStyle = holdHeight !== null ? { minHeight: holdHeight } : undefined;
   return (
     <div
@@ -279,6 +283,11 @@ export function FilterBar({ controller: c }: FilterBarProps) {
         {inc && (
           <button type="button" className="fb-toggle" tabIndex={0} aria-pressed={inc.on} onClick={inc.toggle}>
             <span>{`Include completed (${inc.count})`}</span>
+          </button>
+        )}
+        {threads && (
+          <button type="button" className="fb-toggle" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
+            <span>{threads.count === null ? 'Threads' : `Threads (${threads.count})`}</span>
           </button>
         )}
         {c.viewItem && (
@@ -329,9 +338,15 @@ export function FilterBar({ controller: c }: FilterBarProps) {
           className="fb-count"
           data-testid="filter-count"
           aria-live="polite"
-          aria-label={c.count !== null && !c.archiveLoading ? countText : undefined}
+          aria-label={threads?.on ? threadsCountText || undefined : c.count !== null && !c.archiveLoading ? countText : undefined}
         >
-          {c.archiveLoading || c.count === null ? countText : (
+          {/* The Threads filter on: the list holds threads, so the tail counts them. */}
+          {threads?.on ? (threads.count === null ? '' : (
+            <>
+              <span className="fb-count-num">{threads.count}</span>
+              <span className="fb-count-word">{threads.count === 1 ? ' thread' : ' threads'}</span>
+            </>
+          )) : c.archiveLoading || c.count === null ? countText : (
             <>
               <span className="fb-count-num">{c.count}</span>
               <span className="fb-count-word">{c.count === 1 ? ' task' : ' tasks'}</span>

@@ -155,6 +155,9 @@ export interface FilterBarController {
     /** The row's lead when no chip narrows the search (null = "In all open tasks", or "In all tasks" with completed ones). */
     lead?: string | null;
     includeComplete: { count: number; on: boolean; toggle(): void } | null;
+    /** The Threads filter (experiment threads_search): on, the list shows the threads found instead
+     *  of tasks. `count` null while their answer is out. Absent or null: no such filter. */
+    threads?: { count: number | null; on: boolean; toggle(): void } | null;
   };
   viewItem: { label: string } | null;
   recent: RecentEntry[];

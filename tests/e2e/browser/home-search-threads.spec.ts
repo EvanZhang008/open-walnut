@@ -1,0 +1,182 @@
+/**
+ * The Home task panel's search finds threads (experiment threads_search): a thread is filed on a
+ * task and answered, and a word of the reply typed into the panel's search offers a Threads filter
+ * beside Include completed. On, the list holds the thread's row (its title, `#n` and the agent, the
+ * words that matched); a click opens that thread in the task's Threads beside its chat. With the
+ * switch off the panel asks for no thread and offers no Threads filter (today's screen).
+ *
+ * Real: server, the task, its session and its thread, the config read, the page and the opener.
+ * Stubbed: the thread lane of the search answer, as the shared fixture runs with its index off
+ * (WALNUT_DISABLE_SEARCH); the stub answers with the real thread's ids in the route's own shape
+ * (indexing and the route are tests/e2e/thread-search.test.ts). The switch is held on the server for
+ * the walk (holdServerFlags); the off case reads it off from a stubbed config answer.
+ */
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import fs from 'node:fs'
+import { loadHome } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const SERVER_ON = { threads_search: true }
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+// A made-up word only this run's reply holds, so the search finds this thread and no other.
+const WORD = `quincepaste${STAMP}`
+const SHOTS = process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/scratch/threadsearch-shots` : ''
+const made: string[] = []
+let release: RestoreServerFlags | undefined
+
+test.setTimeout(240_000)
+test.use({ viewport: { width: 1280, height: 860 } })
+
+async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url: string, data: unknown): Promise<T> {
+  const res = await request[method](url, { data })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return (await res.json()) as T
+}
+
+test.beforeAll(async ({ request }) => {
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, SERVER_ON)
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made.splice(0)) {
+    const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+    if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })
+    await request.delete(`/api/tasks/${id}?force=true`)
+  }
+  await release?.(request)
+})
+
+/** A task with Threads on and a session, one thread on it answered with a reply holding WORD. */
+async function answeredThread(request: APIRequestContext): Promise<{ taskId: string; sid: string; threadId: string }> {
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const title = `Orchard notes ${STAMP}`
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
+  made.push(task.id)
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  // Its turn done first: a turn ending later writes the task's report over one written before it.
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ role?: string }> }).messages?.some((m) => m.role === 'assistant') ?? false, { timeout: 90_000 }).toBe(true)
+  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text: 'What should we make with the quinces from the old tree?' })
+  await call(request, 'patch', `/api/v1/tasks/${task.id}/threads/${thread.id}`, {
+    title: 'Quince harvest',
+    reply: `Slow-cooked ${WORD} keeps for months; the rest can go into a crumble with the late apples.`,
+    state: 'answered',
+  })
+  return { taskId: task.id, sid, threadId: thread.id }
+}
+
+/** The thread lane's answer for WORD: the real thread, as the index would return it. */
+async function stubThreadLane(page: Page, taskId: string, threadId: string): Promise<string[]> {
+  const asked: string[] = []
+  await page.route((url) => url.pathname === '/api/search', async (route) => {
+    const url = new URL(route.request().url())
+    const types = url.searchParams.get('types') ?? ''
+    asked.push(types)
+    if (!types.split(',').includes('thread')) return route.continue()
+    // The phone layer asks for tasks and sessions in the same request: the server's rows, then ours.
+    const own = types === 'thread' ? [] : (((await (await route.fetch()).json()) as { results?: unknown[] }).results ?? [])
+    const results = [...own, ...((url.searchParams.get('q') ?? '').includes(WORD) ? [{
+      type: 'thread', title: 'Quince harvest', taskId, score: 0.8, matchField: 'thread',
+      snippet: `Slow-cooked <mark>${WORD}</mark> keeps for months; the rest can go into a crumble with the late apples.`,
+      thread: { node: taskId, threadId, req: 7, messageId: 'tm-unknown', status: 'done', closed: false, done: true, at: new Date().toISOString() },
+    }] : [])]
+    await route.fulfill({ json: { results } })
+  })
+  return asked
+}
+
+async function searchHome(page: Page, q: string): Promise<void> {
+  await page.locator('.todo-search-input').fill(q)
+}
+
+async function still(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+test('a word of a thread\'s reply finds it under the Threads filter, and a click opens the thread', async ({ page, request }) => {
+  const { taskId, sid, threadId } = await answeredThread(request)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await isolateUiPrefs(page)
+  const asked = await stubThreadLane(page, taskId, threadId)
+  await loadHome(page)
+  await searchHome(page, WORD)
+
+  const toggle = page.getByTestId('fb-threads-toggle')
+  await expect(toggle).toHaveText('Threads (1)', { timeout: 20_000 })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  // Off, the list is the task search as it is today.
+  await expect(page.locator('[data-thread-hit]')).toHaveCount(0)
+  // The task lane is asked as it is today; threads in a request of their own.
+  expect(asked).toContain('task,session')
+  expect(asked).toContain('thread')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.fb-row-lead')).toHaveText('In all threads')
+
+  const row = page.locator(`[data-thread-hit="${threadId}"]`)
+  await expect(row).toBeVisible()
+  await expect(row.locator('.todo-item-title')).toHaveText('Quince harvest')
+  await expect(row.locator('.todo-search-context-pill').first()).toContainText(`Orchard notes ${STAMP}`)
+  await expect(row.locator('.todo-search-context-pill').first()).toHaveText(`#7 · Orchard notes ${STAMP}`)
+  await expect(row.locator('.thread-search-state')).toHaveText('Done')
+  await expect(row.locator('.thread-search-snippet')).toContainText(WORD)
+  await still(page, 'home-threads-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await still(page, 'home-threads-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  await row.click()
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 20_000 })
+  const card = panel.getByTestId('session-threads-pane').locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`)
+  await expect(card).toBeVisible({ timeout: 20_000 })
+  await still(page, 'home-threads-opened')
+  expect(errors).toEqual([])
+})
+
+test('at 390 wide the same search is the phone layer, its thread hit under Threads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await isolateUiPrefs(page)
+  // An invented thread: this walk looks at the row, it opens nothing.
+  await stubThreadLane(page, 'tk-invented-orchard', 'th-invented00001')
+  await page.goto('/')
+  await page.locator('.todo-search-input').click({ timeout: 30_000 })
+  const layer = page.getByTestId('phone-search-layer')
+  await expect(layer).toBeVisible({ timeout: 10_000 })
+  await page.locator('.phone-search-input').fill(WORD)
+  await expect(layer.getByRole('region', { name: 'Threads' }).locator('.phone-search-row')).toHaveCount(1, { timeout: 20_000 })
+  await still(page, 'narrow-390-threads')
+})
+
+test('with threads_search off the panel asks for no thread and offers no Threads filter', async ({ page }) => {
+  await isolateUiPrefs(page)
+  await page.route((url) => url.pathname === '/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const json = await res.json()
+    const config = json.config ?? {}
+    await route.fulfill({ response: res, json: { ...json, config: { ...config, experimental: { ...(config.experimental ?? {}), threads_search: false } } } })
+  })
+  const typesAsked: string[] = []
+  page.on('request', (req) => {
+    const url = new URL(req.url())
+    if (url.pathname === '/api/search') typesAsked.push(url.searchParams.get('types') ?? '')
+  })
+  await loadHome(page)
+  const answered = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/search', { timeout: 20_000 })
+  await searchHome(page, WORD)
+  await answered
+  await expect(page.getByTestId('todo-search-pending')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.getByTestId('fb-threads-toggle')).toHaveCount(0)
+  await expect(page.locator('[data-thread-hit]')).toHaveCount(0)
+  expect(typesAsked.every((t) => !t.split(',').includes('thread'))).toBe(true)
+})
