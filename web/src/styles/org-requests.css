@@ -160,7 +160,7 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-tree { gap: 6px; }
 .org-request-tree-closed { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .org-request-tree-row { display: flex; flex-direction: column; min-width: 0; }
-.org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 8px; min-width: 0; text-align: left; white-space: normal; height: auto; }
+.org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 8px; text-align: left; white-space: normal; }
 .org-request-tree-title { color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; }
 .org-request-tree-branches { padding-left: 16px; border-left: 1px solid var(--border); margin-left: 8px; }
 .org-request-tree-name { font-weight: 600; color: var(--fg-secondary); overflow-wrap: anywhere; }

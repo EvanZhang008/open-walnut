@@ -34,6 +34,8 @@ const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\
 const WRITES: Record<string, string> = {
   'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
+  'useKeepCardPlace.ts: box.scrollTop = to;':
+    'the new screen\'s thread page: a sub-thread row joining above the card he uses while his press stays scrolls the box by what it pushed his card, so the card keeps its place (no close runs there)',
   'OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;':
     'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
   'OrgChannelList.tsx: if (top) el.scrollTop = top;':

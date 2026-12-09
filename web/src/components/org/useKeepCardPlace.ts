@@ -7,7 +7,7 @@
  * gets the room below it needs to scroll that far (a min-height on the page), let go when the stay ends.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { anchorDrift, ANCHOR_SLOP_PX } from '@/hooks/scroll-anchor';
+import { ANCHOR_SLOP_PX } from '@/hooks/scroll-anchor';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 
 /** A card of the page: a reply card or a decision. */
@@ -21,7 +21,8 @@ export function cardInUse(root: HTMLElement | null, doc: Pick<Document, 'activeE
   return focused ?? root.querySelector<HTMLElement>('[data-testid=org-request-branch-sent]')?.closest<HTMLElement>(CARDS) ?? null;
 }
 
-interface Mark { el: HTMLElement; top: number; scrollTop: number; rows: number; page: string }
+/** His card's top in the box, and the box's scroll (`st`) then: anchorDrift's mark (scroll-anchor.ts). */
+interface Mark { el: HTMLElement; top: number; st: number; rows: number; page: string }
 
 /** `rows`: the page's Sub-threads count; `page`: the thread it shows; `holding`: his press stays. */
 export function useKeepCardPlace(rootRef: RefObject<HTMLElement | null>, page: string, rows: number, holding: boolean): void {
@@ -37,17 +38,24 @@ export function useKeepCardPlace(rootRef: RefObject<HTMLElement | null>, page: s
     const box = root ? scrollBoxOf(root) : null;
     if (root && box && was && was.page === page && rows > was.rows && was.el.isConnected) {
       const top = was.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      // How far the row above pushed his card (a scroll of his since the mark taken out).
-      const drift = anchorDrift(was, top, box.scrollTop);
+      // How far the row above pushed his card, a scroll of his since the mark taken out (as anchorDrift).
+      const drift = top - (was.top - (box.scrollTop - was.st));
       if (drift > ANCHOR_SLOP_PX) {
         const to = box.scrollTop + drift;
-        const short = to - (box.scrollHeight - box.clientHeight);
-        if (short > 0) { root.style.minHeight = `${root.getBoundingClientRect().height + short}px`; room.current = page; }
+        // Room below when the box cannot scroll that far: the page made tall enough to run past the
+        // box's foot by `to` (the box's empty space under a short page counted in), measured again.
+        const max = () => box.scrollHeight - box.clientHeight;
+        for (let i = 0; i < 3 && to - max() > ANCHOR_SLOP_PX; i++) {
+          const r = root.getBoundingClientRect();
+          const free = Math.max(0, box.getBoundingClientRect().bottom - r.bottom);
+          root.style.minHeight = `${r.height + free + (to - max())}px`;
+          room.current = page;
+        }
         // The keeper of this page's box: the row joined above his card, which stays where he had it.
         box.scrollTop = to;
       }
     }
     const el = cardInUse(root);
-    mark.current = box && el ? { el, top: el.getBoundingClientRect().top - box.getBoundingClientRect().top, scrollTop: box.scrollTop, rows, page } : null;
+    mark.current = box && el ? { el, top: el.getBoundingClientRect().top - box.getBoundingClientRect().top, st: box.scrollTop, rows, page } : null;
   });
 }
