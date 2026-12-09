@@ -41,8 +41,18 @@
   min-width: 0;
 }
 .org-request-thread-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-/* The thread's title opens its page: a link key (buttons.css .btn-link) that wraps, never cut. */
-.org-request-thread-title { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+/* The thread's title opens its page: a link key (buttons.css .btn-link) that wraps inside the card,
+   never cut and never an ellipsis. Two classes: the family's .btn says nowrap with one, and a single
+   class here lost to it by load order (QA recheck 2026-12-09: titles cut at the card's edge at 800 and
+   390 px). As a flex item it may shrink below its words' width, and it starts its lines at the left. */
+.btn.org-request-thread-title {
+  max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .org-request { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .org-request + .org-request { padding-top: 12px; border-top: 1px solid var(--border); }
 .org-request-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--font-size-xs); color: var(--fg-muted); }
