@@ -57,7 +57,7 @@ export const REASONS_RULES = [
 /**
  * Room for the model's thinking and its one line: the other reads' FULL_MAX_TOKENS. At 1,024 the replay above got no
  * answer in 53 of 150 runs (the budget went to thinking, the card went through); at 2,048 in 1 of 150, p50 4.1 s, p90
- * 5.8 s per read (one run of 14 s, past the door's cap: it tells nothing and the card goes through).
+ * 5.8 s per read (2 of 150 runs past the door's cap of 8 s: such a run tells nothing and the card goes through).
  */
 export const REASONS_MAX_TOKENS = FULL_MAX_TOKENS;
 /** The read's cap: the gap read's own (WHOLE_CAP_MS), started with it, so a door waits no longer for both than for one. */
