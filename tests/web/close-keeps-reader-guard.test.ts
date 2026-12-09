@@ -40,8 +40,6 @@ const WRITES: Record<string, string> = {
     'a node\'s teams come back scrolled where he left them (org-place.ts), once as they mount',
   'OrgChannelList.tsx: if (top) el.scrollTop = top;':
     'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',
-  'OrgThreadsByState.tsx: if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: \'start\', behavior: \'smooth\' }));':
-    'his click opening a group: its head goes to the top so its cards show (his own action)',
   'OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);':
     'his click on New: the form he opened comes into view',
   'thread-reply-card.tsx: useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);':

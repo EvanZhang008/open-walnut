@@ -166,7 +166,7 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     // Sending brings his card into view where it stands, never the top of the list.
     const only = fs.readFileSync(`${process.cwd()}/web/src/components/sessions/ThreadsOnlyView.tsx`, 'utf8')
     expect(only).not.toMatch(/scrollTo\?\.\(\{ top: 0 \}\)/)
-    expect(only).toMatch(/card\?\.scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
+    expect(only).toMatch(/if \(card\) jumpTo\(card, \{ block: 'nearest' \}\)/)
   })
   it('the Threads view keeps the threads of Pending triage out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
