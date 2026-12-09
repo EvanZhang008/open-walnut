@@ -282,7 +282,6 @@ export function applyKeptProps(el: HTMLElement, props: Record<string, unknown>):
     // A new owner's box starts at the top as a fresh one did, now that its rows are in.
     s.resetDue = false;
     el.scrollTop = 0;
-    el.scrollLeft = 0;
   }
 }
 
