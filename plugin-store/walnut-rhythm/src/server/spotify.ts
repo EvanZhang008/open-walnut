@@ -16,6 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { StorageService } from '@open-walnut/plugin-api/server'
 import type { Runner } from './exec'
+import { refuse } from './refuse'
 
 export interface SpotifyPlaylist {
   uri: string
@@ -113,7 +114,7 @@ export class SpotifyControl {
   /** Add (or rename) one; the newest comes right after the ones already there. */
   async add(uri: string, name: string): Promise<SpotifyPlaylist[]> {
     const list = (await this.playlists()).filter((one) => one.uri !== uri)
-    if (list.length >= MAX_PLAYLISTS) throw new Error(`Rhythm keeps at most ${MAX_PLAYLISTS} Spotify playlists. Remove one first.`)
+    if (list.length >= MAX_PLAYLISTS) throw refuse('too_many_playlists', `Rhythm keeps at most ${MAX_PLAYLISTS} Spotify playlists. Remove one first.`)
     const next = [...list, { uri, name: name.trim().slice(0, 80) || 'Spotify playlist' }]
     await this.deps.storage.writeJson(FILE, { playlists: next })
     return next

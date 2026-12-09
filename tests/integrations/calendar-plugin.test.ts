@@ -214,9 +214,10 @@ describe('calendar plugin lifecycle over a real server', () => {
     }
 
     // A refused call is a failed op, not a successful one carrying error text.
-    const refused = await callOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true });
-    expect(refused.ok).toBe(false);
-    expect(refused.message).toMatch(/\(not_found\)/);
+    // Its page reads the calendar's own words, the code beside them (server-api.ts refusalInItsWords).
+    const refused = await callOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true }) as { ok: boolean; message?: string; code?: string };
+    expect(refused).toMatchObject({ ok: false, code: 'not_found' });
+    expect(refused.message).not.toMatch(/^Walnut API error/);
   });
 
   it('a refused calendar op is the caller\'s to fix in real use, never a thrown error of the plugin', async () => {
@@ -229,7 +230,7 @@ describe('calendar plugin lifecycle over a real server', () => {
     expect(bad.ok).toBe(false);
     expect(bad).toMatchObject({ code: 'usage', status: 400, invalidArgs: true });
     expect(failureClass(bad as Parameters<typeof failureClass>[0])).toEqual({ cls: 'bad_args', code: 'usage' });
-    if (!bad.ok) expect(bad.message).toMatch(/YYYY-MM-DD \(a day, no time\)/);
+    if (!bad.ok) expect(bad.message).toMatch(/a day with no time or zone, such as 2026-12-10 \(from "2026-12-10T00:00:00"/);
     // An event the calendar does not hold is its refusal, counted apart from a bad argument.
     const gone = await executeOp('calendar_event_visibility', { id: 'ev-nope#1770000000', hidden: true }, agent);
     expect(failureClass(gone as Parameters<typeof failureClass>[0])).toEqual({ cls: 'refused', code: 'not_found' });

@@ -12,10 +12,15 @@
  */
 import { describe, expect, it } from 'vitest'
 import { createCalendarActions, asTool } from '../../src/integrations/calendar/tools.js'
-import { calendarErrorStatus, calendarOpError } from '../../src/integrations/calendar/op-errors.js'
+import { calendarOpError } from '../../src/integrations/calendar/op-errors.js'
+import { CALENDAR_ERROR_STATUS, CALENDAR_FAULT_CODES, calendarErrorStatus, dayRangeRefusal } from '../../src/integrations/calendar/errors.js'
 import { CalendarHelperError } from '../../src/core/calendar/helper-error.js'
-import { codedRefusalOf, isBadArgumentStatus } from '../../src/lib/coded-refusal.js'
+import { codedRefusalOf, isBadArgumentStatus, refusal } from '../../src/lib/coded-refusal.js'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { CalendarService } from '../../src/integrations/calendar/service.js'
+
+const ROOT = path.resolve(__dirname, '../..')
 
 /** A service whose every call refuses: only an action that reaches it gets this far. */
 const service = new Proxy({}, {
@@ -52,27 +57,47 @@ describe('a calendar op refuses with its status and code', () => {
     })
   }
 
-  it('the 12-09 call names what a day is', async () => {
+  it('the 12-09 call is told what it sent and what a day looks like', async () => {
     const query = actions.find((a) => a.name === 'calendar_query')!
     const err = await query.run(REFUSED.calendar_query.args).then(() => null, (e: unknown) => e)
     const coded = codedRefusalOf(calendarOpError(err))
     expect(coded).toMatchObject({ status: 400, code: 'usage' })
-    expect(coded?.message).toMatch(/YYYY-MM-DD \(a day, no time\)/)
-    expect(await asTool(query).execute(REFUSED.calendar_query.args)).toBe('Error: from/to must be YYYY-MM-DD (a day, no time) with from <= to.')
+    expect(coded?.message).toBe('from/to must be YYYY-MM-DD, a day with no time or zone, such as 2026-12-10 (from "2026-12-10T00:00:00-08:00", to "2026-12-10T23:59:59-08:00").')
+    expect(await asTool(query).execute(REFUSED.calendar_query.args)).toBe(`Error: ${coded?.message}`)
+    // Two days the wrong way round say so, not that a day looks wrong.
+    expect(dayRangeRefusal('2026-12-11', '2026-12-10')).toBe('from must not be after to (from "2026-12-11", to "2026-12-10").')
+    expect(dayRangeRefusal('2026-12-10', '2026-12-10')).toBeNull()
   })
 
-  it('a calendar this box does not run is a 501; a failure stays a fault', () => {
-    expect(codedRefusalOf(calendarOpError(new CalendarHelperError('Calendar is off.', 'disabled')))).toMatchObject({ status: 501, code: 'disabled' })
+  it('a calendar this box never runs is a 501, one turned off a 409; a sign-in that ended is the person\'s; a failure stays a fault', () => {
+    // Off or not set up passes once the person sets it; a follower never reads calendars.
+    expect(codedRefusalOf(calendarOpError(new CalendarHelperError('Calendar is off.', 'disabled')))).toMatchObject({ status: 409, code: 'disabled' })
+    expect(codedRefusalOf(calendarOpError(new CalendarHelperError('Calendars are read on the Mac.', 'cloud')))).toMatchObject({ status: 501, code: 'cloud' })
     expect(codedRefusalOf(calendarOpError(new CalendarHelperError('The approval was cancelled.', 'approval-canceled')))).toMatchObject({ status: 403, code: 'approval_canceled' })
-    // The helper crashed or the server answered 500: the plugin's own fault, in the tool's words.
+    expect(codedRefusalOf(calendarOpError(new CalendarHelperError('Sign in to the calendar again.', 'needs-sign-in')))).toMatchObject({ status: 409, code: 'needs_sign_in' })
+    // The helper crashed or the server answered 500: the plugin's own fault, in its own words.
     const fault = calendarOpError(new CalendarHelperError('helper exited 9', 'fetch-error'))
     expect(codedRefusalOf(fault)).toBeNull()
-    expect(fault.message).toBe('Error (fetch-error): helper exited 9')
-    expect(codedRefusalOf(calendarOpError(new TypeError('x is undefined')))).toBeNull()
+    expect(fault.message).toBe('helper exited 9 (fetch-error)')
+    const crash = new TypeError('x is undefined')
+    expect(calendarOpError(crash)).toBe(crash)
+    // A refusal a core call inside an action threw (a config write) keeps its own status and code.
+    const core = refusal('bad_input', 'hidden_event_ids is full', 400)
+    expect(calendarOpError(core)).toBe(core)
+  })
+
+  it('every helper code thrown in src/ is in the status table or named a fault', () => {
+    // Each `new CalendarHelperError(<words>, '<code>')`, however its words are written.
+    const files = (fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'))
+    const codes = [...new Set(files.flatMap((f) => [...fs.readFileSync(path.join(ROOT, 'src', f), 'utf8')
+      .matchAll(/new CalendarHelperError\((?:[^;])*?,\s*'([a-z][a-z-]*)'\s*\)/g)].map((m) => m[1])))]
+    expect(codes.length).toBeGreaterThanOrEqual(8)
+    const known = new Set([...Object.keys(CALENDAR_ERROR_STATUS), ...CALENDAR_FAULT_CODES])
+    expect(codes.filter((c) => !known.has(c)), 'a new helper code: give it a status in errors.ts CALENDAR_ERROR_STATUS, or list it in CALENDAR_FAULT_CODES').toEqual([])
   })
 
   it('the routes answer each helper code by the same table', () => {
-    expect([calendarErrorStatus('not-found'), calendarErrorStatus('usage'), calendarErrorStatus('readonly'), calendarErrorStatus('cloud'), calendarErrorStatus('fetch-error')])
-      .toEqual([404, 400, 409, 503, 502])
+    expect(['not-found', 'usage', 'readonly', 'needs-sign-in', 'cloud', 'fetch-error'].map(calendarErrorStatus))
+      .toEqual([404, 400, 409, 409, 503, 502])
   })
 })

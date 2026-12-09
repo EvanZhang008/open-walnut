@@ -18,6 +18,7 @@ import { spotifyUriOf, spotifyWebUrl, type SpotifyView } from './spotify'
 import { KEY_BREAK_OVER, KEY_FOCUS_DONE } from './notices'
 import { buildPublicState, type RhythmPublicState } from './public-state'
 import type { RhythmRuntime } from './runtime'
+import { badInput, notHere, refuse } from './refuse'
 
 export interface ActionResult {
   message: string
@@ -45,11 +46,11 @@ async function settle(runtime: RhythmRuntime): Promise<void> {
 
 /** The ONLY way a run starts: an op the person (or an agent they asked) called. */
 export async function focusStart(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (args.mode !== undefined && args.mode !== 'focus' && args.mode !== 'rest') throw new Error('mode is "focus" or "rest".')
+  if (args.mode !== undefined && args.mode !== 'focus' && args.mode !== 'rest') throw badInput('mode is "focus" or "rest".')
   if (args.mode === 'rest') return focusRest(runtime, args)
   const spotifyUri = args.spotify === undefined || args.spotify === null || args.spotify === '' ? null : spotifyUriOf(args.spotify)
   if (args.spotify !== undefined && args.spotify !== null && args.spotify !== '' && !spotifyUri) {
-    throw new Error('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
+    throw badInput('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
   }
   const started = await startBlock(runtime, args, spotifyUri)
   // A preview playing gives way to the block (a refused Start leaves it playing out).
@@ -101,11 +102,11 @@ async function playlistName(runtime: RhythmRuntime, uri: string): Promise<string
 export async function focusMusic(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
   const given = args.spotify !== undefined && args.spotify !== null && args.spotify !== ''
   const uri = given ? spotifyUriOf(args.spotify) : null
-  if (given && !uri) throw new Error('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
+  if (given && !uri) throw badInput('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
   const { had, wasPaused } = await runtime.serial(async () => {
     await settle(runtime)
     // Never a way to start a block: only Start does that.
-    if (runtime.focus.phase !== 'focus') throw new Error('No focus block is running. Pick the music in the Start form instead.')
+    if (runtime.focus.phase !== 'focus') throw refuse('no_focus_block', 'No focus block is running. Pick the music in the Start form instead.')
     const before = runtime.focus.spotifyUri
     // A pick plays: the pause ends with it.
     const { spotifyUri: _old, musicPaused: _paused, ...rest } = runtime.focus
@@ -146,13 +147,13 @@ export async function focusMusic(runtime: RhythmRuntime, args: Record<string, un
  * A folder track plays in the browser that started it, which pauses it there itself.
  */
 export async function focusMusicPause(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (typeof args.paused !== 'boolean') throw new Error('Say paused: true or paused: false.')
+  if (typeof args.paused !== 'boolean') throw badInput('Say paused: true or paused: false.')
   const paused = args.paused
   const { uri, name, sent } = await runtime.serial(async () => {
     await settle(runtime)
-    if (runtime.focus.phase !== 'focus') throw new Error('No focus block is running, so no block music plays.')
+    if (runtime.focus.phase !== 'focus') throw refuse('no_focus_block', 'No focus block is running, so no block music plays.')
     const playing = runtime.focus.spotifyUri
-    if (!playing) throw new Error('The block plays no Spotify music. A folder track pauses in the window that plays it.')
+    if (!playing) throw refuse('no_spotify_music', 'The block plays no Spotify music. A folder track pauses in the window that plays it.')
     const { musicPaused: _was, ...rest } = runtime.focus
     runtime.focus = paused ? { ...rest, musicPaused: true } : rest
     runtime.markDirty()
@@ -189,7 +190,7 @@ async function markPausedAgain(runtime: RhythmRuntime, uri: string): Promise<voi
 
 /** Set (or, with an empty goal, clear) the goal of the block running now. */
 export async function focusGoal(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (args.goal !== undefined && args.goal !== null && typeof args.goal !== 'string') throw new Error('goal is text; empty clears it.')
+  if (args.goal !== undefined && args.goal !== null && typeof args.goal !== 'string') throw badInput('goal is text; empty clears it.')
   const goal = normalizeGoal(args.goal)
   return runtime.serial(async () => {
     await settle(runtime)
@@ -201,8 +202,8 @@ export async function focusGoal(runtime: RhythmRuntime, args: Record<string, unk
 
 /** Star a sound (it sits on top of every music list, on every device) or unstar it. */
 export async function musicStar(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (!isStarKey(args.key)) throw new Error('Name the music by its key: "track:<file name>" or "spotify:<Spotify URI>", as music_tracks lists them.')
-  if (typeof args.on !== 'boolean') throw new Error('Say on: true to star it or on: false to unstar it.')
+  if (!isStarKey(args.key)) throw badInput('Name the music by its key: "track:<file name>" or "spotify:<Spotify URI>", as music_tracks lists them.')
+  if (typeof args.on !== 'boolean') throw badInput('Say on: true to star it or on: false to unstar it.')
   const key = args.key
   const on = args.on
   return runtime.serial(async () => {
@@ -240,7 +241,7 @@ export async function spotifyPreview(runtime: RhythmRuntime, args: Record<string
     return { message: was ? 'Preview stopped.' : 'No preview was playing.', state: buildPublicState(runtime, runtime.now()) }
   }
   const uri = spotifyUriOf(args.uri)
-  if (!uri) throw new Error('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
+  if (!uri) throw badInput('That is not a Spotify link. Paste a playlist link from Spotify (Share, Copy link).')
   cancelSpotifyPreview(runtime)
   const preview = runtime.spotifyPreview
   const token = preview.token
@@ -271,7 +272,7 @@ function startBlock(runtime: RhythmRuntime, args: Record<string, unknown>, spoti
     let title: string | undefined
     if (taskId) {
       const task = await runtime.walnut.tasks.get(taskId)
-      if (!task) throw new Error(`Task ${taskId} was not found.`)
+      if (!task) throw refuse('task_not_found', `Task ${taskId} was not found.`, 404)
       title = task.title
     }
     const minutes = clampMinutes(args.minutes, runtime.config.focusMinutes, 1, MAX_FOCUS_MINUTES)
@@ -381,13 +382,13 @@ export function focusStop(runtime: RhythmRuntime): Promise<ActionResult> {
 
 /** Turn macOS Do Not Disturb on or off for the block running now (the popover's switch). */
 export async function focusDnd(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (typeof args.on !== 'boolean') throw new Error('Say on: true or on: false.')
-  if (!runtime.dnd.available) throw new Error('Do Not Disturb is turned on by the Mac that hosts your primary Walnut.')
+  if (typeof args.on !== 'boolean') throw badInput('Say on: true or on: false.')
+  if (!runtime.dnd.available) throw notHere('Do Not Disturb is turned on by the Mac that hosts your primary Walnut.')
   const block = await runtime.serial(async () => {
     await settle(runtime)
     // Never a way to start a block: only Start does that. Off needs no block: it only ends Rhythm's own.
     const running = runtime.runningBlock()
-    if (!running && args.on) throw new Error('No focus block is running. Do Not Disturb follows a block; start one first.')
+    if (!running && args.on) throw refuse('no_focus_block', 'No focus block is running. Do Not Disturb follows a block; start one first.')
     return running
   })
   if (args.on && block) await runtime.dnd.turnOn(block)
@@ -398,7 +399,7 @@ export async function focusDnd(runtime: RhythmRuntime, args: Record<string, unkn
 
 /** The "Mac Do Not Disturb during focus blocks" setting, from the App's switch. */
 export async function dndSetting(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<ActionResult> {
-  if (typeof args.on !== 'boolean') throw new Error('Say on: true or on: false.')
+  if (typeof args.on !== 'boolean') throw badInput('Say on: true or on: false.')
   const on = args.on
   await runtime.walnut.config.patch({ macos_focus_shortcuts: on })
   return runtime.serial(async () => {
@@ -500,7 +501,7 @@ export async function musicTracks(runtime: RhythmRuntime, fs: MusicFs = nodeMusi
 /** Keep a Spotify playlist for the Start form. Its name comes from Spotify when none is given. */
 export async function spotifyPlaylistAdd(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<{ message: string; spotify: SpotifyView }> {
   const uri = spotifyUriOf(args.link)
-  if (!uri) throw new Error('That is not a Spotify link. In Spotify, open the playlist, then Share, Copy link, and paste it here.')
+  if (!uri) throw badInput('That is not a Spotify link. In Spotify, open the playlist, then Share, Copy link, and paste it here.')
   const name = str(args.name) ?? await spotifyName(runtime, uri)
   await runtime.spotify.add(uri, name)
   return { message: `Added ${name}. Pick it as the music for the next block.`, spotify: await runtime.spotify.view() }
@@ -508,7 +509,7 @@ export async function spotifyPlaylistAdd(runtime: RhythmRuntime, args: Record<st
 
 export async function spotifyPlaylistRemove(runtime: RhythmRuntime, args: Record<string, unknown>): Promise<{ message: string; spotify: SpotifyView }> {
   const uri = spotifyUriOf(args.uri)
-  if (!uri) throw new Error('Name the playlist to remove by its Spotify link or URI.')
+  if (!uri) throw badInput('Name the playlist to remove by its Spotify link or URI.')
   await runtime.spotify.remove(uri)
   return { message: 'Removed the playlist from Rhythm. It is still in your Spotify.', spotify: await runtime.spotify.view() }
 }
@@ -529,9 +530,9 @@ async function spotifyName(runtime: RhythmRuntime, uri: string): Promise<string>
 
 /** Show the focus music folder in Finder (Mac only, from the App). */
 export async function musicFolderOpen(runtime: RhythmRuntime): Promise<{ message: string }> {
-  if (process.platform !== 'darwin') throw new Error('Opening the folder works on a Mac only.')
+  if (process.platform !== 'darwin') throw notHere('Opening the folder works on a Mac only.')
   const target = musicFolder(runtime)
-  if (target.error) throw new Error(target.error)
+  if (target.error) throw refuse('music_folder', target.error)
   if (target.isDefault) await fsp.mkdir(target.folder, { recursive: true })
   const result = await runProcess('open', [target.folder], { timeoutMs: 10_000 })
   if (!result.ok) throw new Error(`Finder could not open ${target.folder}: ${result.error ?? 'unknown error'}`)

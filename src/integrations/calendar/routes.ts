@@ -39,8 +39,7 @@ import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js'
 import { thisMachine } from '../../core/own-machine.js'
 import type { PluginRouteReply, PluginRouteRequest } from '../../core/plugins/plugin-route-adapter.js'
 import { calendarErrorCode } from './api.js'
-import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js'
-import { calendarErrorStatus } from './op-errors.js'
+import { calendarDoorRefusal, calendarErrorStatus, dayRangeRefusal } from './errors.js'
 import { ORIGIN_HEADER, LOCAL_ORIGIN } from '../../lib/caller-origin.js'
 import type { CalendarService } from './service.js'
 import { backendOnHostOn, readExperimentalFlags } from './config.js'
@@ -55,20 +54,17 @@ export function fromPersonHere(request: Pick<PluginRouteRequest, 'headers'>): bo
   return !request.headers['x-walnut-caller-sid'] && (!origin || origin === LOCAL_ORIGIN)
 }
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const LOCAL_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$/
 const QUERY_BOOLEANS = new Set(['1', 'true', '0', 'false'])
 const VISIBILITY_SUFFIX = '/visibility'
 
-/** Map helper error codes to HTTP statuses (op-errors.ts: the op answers by the same table). */
+/** Map helper error codes to HTTP statuses (errors.ts: the op answers by the same table). */
 function errorReply(walnut: WalnutServerPluginApi, err: unknown): PluginRouteReply {
-  const code = calendarErrorCode(err)
-  if (code) {
-    const status = calendarErrorStatus(code)
-    return { status, json: { error: err instanceof Error ? err.message : String(err), code } }
-  }
   // An outward door refused the write (leader switch, or a copy of the person's data): not a crash, so no error card.
-  if (isPermitRefusal(err)) return { status: 503, json: { error: doorRefusalMessage(err), code: isIsolationRefusal(err) ? 'isolated' : 'not-leader' } }
+  const door = calendarDoorRefusal(err)
+  if (door) return { status: 503, json: { error: door.message, code: door.code } }
+  const code = calendarErrorCode(err)
+  if (code) return { status: calendarErrorStatus(code), json: { error: err instanceof Error ? err.message : String(err), code } }
   walnut.log.error('calendar route failed', { error: String(err).slice(0, 300) })
   return { status: 500, json: { error: 'internal calendar error' } }
 }
@@ -132,9 +128,8 @@ export function registerCalendarRoutes(
     const to = firstQuery(request.query.to)
     const fresh = firstQuery(request.query.fresh)
     const includeHiddenRaw = firstQuery(request.query.include_hidden)
-    if (!from || !to || !DAY_RE.test(from) || !DAY_RE.test(to) || from > to) {
-      return { status: 400, json: { error: 'from/to must be YYYY-MM-DD with from <= to' } }
-    }
+    const badRange = dayRangeRefusal(from, to)
+    if (badRange !== null || !from || !to) return { status: 400, json: { error: badRange ?? 'from and to are required', code: 'usage' } }
     if (includeHiddenRaw !== undefined && !QUERY_BOOLEANS.has(includeHiddenRaw)) {
       return { status: 400, json: { error: 'include_hidden must be 1, true, 0 or false' } }
     }

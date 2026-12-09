@@ -22,6 +22,7 @@
  * and the old stand-up break (`stand`) are still read from a stored state, so an
  * upgrade mid-run lands in the right place.
  */
+import { badInput, refuse } from './refuse'
 
 export type FocusPhase = 'idle' | 'focus' | 'break_due' | 'break'
 export type BreakKind = 'short' | 'long' | 'stand'
@@ -100,7 +101,7 @@ export function normalizeGoal(input: unknown): string | undefined {
 
 /** Set or clear the goal of the block running now. PURE. */
 export function setGoal(state: FocusState, goal: string | undefined): FocusState {
-  if (state.phase !== 'focus') throw new Error('No focus block is running. Set the goal in the Start form instead.')
+  if (state.phase !== 'focus') throw refuse('no_focus_block', 'No focus block is running. Set the goal in the Start form instead.')
   const { goal: _old, ...rest } = state
   return goal ? { ...rest, goal } : rest
 }
@@ -137,7 +138,7 @@ export function startFocus(
   state: FocusState,
   input: { now: number; minutes: number; breakMinutes?: number; spotifyUri?: string; taskId?: string; title?: string; goal?: string },
 ): FocusState {
-  if (state.phase === 'focus') throw new Error('A focus block is already running. Stop it first with focus_stop.')
+  if (state.phase === 'focus') throw refuse('focus_running', 'A focus block is already running. Stop it first with focus_stop.')
   // "Another block" during a break: the run being cut off is the last run now.
   if (state.phase !== 'idle') state = off(state, input.now)
   const freshCycle = state.phase === 'idle' && state.lastEndedAt > 0 && input.now - state.lastEndedAt > CYCLE_RESET_MS
@@ -172,7 +173,7 @@ export function stopFocus(state: FocusState, now: number): { state: FocusState; 
  * `minutes`, then Rhythm asks once about the next block, as after any break.
  */
 export function startRest(state: FocusState, input: { now: number; minutes: number }): FocusState {
-  if (state.phase === 'break' || state.phase === 'break_due') throw new Error('A break is already running. Add time to it with focus_extend, or end it with break_skip.')
+  if (state.phase === 'break' || state.phase === 'break_due') throw refuse('break_running', 'A break is already running. Add time to it with focus_extend, or end it with break_skip.')
   const fromBlock = state.phase === 'focus'
   const freshCycle = !fromBlock && state.lastEndedAt > 0 && input.now - state.lastEndedAt > CYCLE_RESET_MS
   return {
@@ -196,9 +197,9 @@ export const MAX_PHASE_MINUTES = 240
 
 /** More time on the block or break running now (Extend, More break). The run keeps its place. */
 export function extendPhase(state: FocusState, input: { now: number; minutes: number }): FocusState {
-  if (state.phase !== 'focus' && state.phase !== 'break') throw new Error('Nothing is running to extend. Start a focus block or a rest first.')
+  if (state.phase !== 'focus' && state.phase !== 'break') throw refuse('nothing_running', 'Nothing is running to extend. Start a focus block or a rest first.')
   const endsAt = Math.max(state.endsAt, input.now) + input.minutes * MIN
-  if (endsAt - state.startedAt > MAX_PHASE_MINUTES * MIN) throw new Error(`A ${state.phase === 'focus' ? 'block' : 'break'} runs at most ${MAX_PHASE_MINUTES} minutes.`)
+  if (endsAt - state.startedAt > MAX_PHASE_MINUTES * MIN) throw badInput(`A ${state.phase === 'focus' ? 'block' : 'break'} runs at most ${MAX_PHASE_MINUTES} minutes.`)
   // `minutes` stays the person's pick, so the next block runs it again; the log counts the time it ran.
   return { ...state, endsAt }
 }

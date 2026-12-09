@@ -151,7 +151,24 @@ describe('activate', () => {
     await activate(fake.api)
     expect(await op(fake, 'status')()).toEqual({ version: 1, replica: true })
     await expect(op(fake, 'focus_start')({})).rejects.toThrow(/primary Walnut/)
+    await expect(op(fake, 'focus_start')({})).rejects.toMatchObject({ status: 501, code: 'replica' })
     expect(fake.notices).toEqual([])
+  })
+
+  it('what an op refuses carries its status and code: a bad argument a 400, a state a 409 (never a bare error)', async () => {
+    // 2026-12-09: a bare Error reads `internal` everywhere and real use counts it as Rhythm's own fault.
+    const fake = createFakeWalnut({ pluginId: 'walnut-rhythm', config: SAFE_CONFIG })
+    await activate(fake.api)
+    try {
+      await expect(op(fake, 'focus_music_pause')({ paused: 'yes' })).rejects.toMatchObject({ status: 400, code: 'bad_input' })
+      await expect(op(fake, 'focus_goal')({ goal: 7 })).rejects.toMatchObject({ status: 400, code: 'bad_input' })
+      await expect(op(fake, 'focus_music_pause')({ paused: true })).rejects.toMatchObject({ status: 409, code: 'no_focus_block' })
+      await op(fake, 'focus_start')({})
+      await expect(op(fake, 'focus_start')({})).rejects.toMatchObject({ status: 409, code: 'focus_running', message: expect.stringMatching(/already running/) })
+      await op(fake, 'focus_stop')()
+    } finally {
+      await deactivate()
+    }
   })
 })
 

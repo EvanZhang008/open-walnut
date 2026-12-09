@@ -24,6 +24,7 @@ import {
 } from './service.js'
 import { asTool, createCalendarActions } from './tools.js'
 import { calendarOpError } from './op-errors.js'
+import { codedRefusalOf } from '../../lib/coded-refusal.js'
 import { mailCalendarSourceFactory, readSignedInCalendar, registerMailCalendarRoutes } from './mail-calendars.js'
 import type { CoreMailCalendarCredentialsApi } from '../../core/calendar/mail-credentials.js'
 import { WALNUT_HOME } from '../../constants.js'
@@ -110,8 +111,13 @@ export async function activate(walnut: WalnutServerPluginApi): Promise<Disposabl
       readonly: tool.name === 'calendar_query',
       remote: 'allow',
       ...(tool.name === 'calendar_event_delete' ? { destructive: true } : {}),
-      // What it refused is thrown with its status and code, never as a bare error (op-errors.ts).
-      handler: (args) => tool.run(args).catch((err: unknown) => { throw calendarOpError(err) }),
+      // What it refused is thrown with its status and code, never as a bare error (op-errors.ts);
+      // what failed is logged, as the routes log theirs.
+      handler: (args) => tool.run(args).catch((err: unknown) => {
+        const answer = calendarOpError(err)
+        if (!codedRefusalOf(answer)) walnut.log.error('calendar op failed', { op: tool.name, error: answer.message.slice(0, 300) })
+        throw answer
+      }),
     })
   }
 

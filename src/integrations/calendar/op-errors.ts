@@ -1,6 +1,5 @@
 /**
- * How the calendar answers what an action refused or failed at, on its routes and its ops: one
- * table, so a code reads the same on both.
+ * What the calendar's op throws for an action that did not finish.
  *
  * The op used to turn the tool's `Error...` answer into a bare throw, which every client reads as
  * `internal` and real use counts as a thrown error, a fault of the plugin's own (2026-12-09: three
@@ -8,41 +7,31 @@
  * throws with its status and code (lib/coded-refusal.ts), as the plugin contract asks
  * (docs/reference/plugin-development.md, "Refuse with a status and a code").
  */
-import { refusal } from '../../lib/coded-refusal.js';
-import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js';
-import { calendarErrorCode } from './api.js';
-import { CalendarArgumentError, errText } from './tools.js';
-
-/** The HTTP status of a calendar helper error's code. */
-export function calendarErrorStatus(code: string): number {
-  return code === 'not-found' ? 404
-    : code === 'usage' ? 400
-    : code === 'human-approval-required' || code === 'approval-canceled' ? 403
-    : code === 'readonly' || code === 'conflict' ? 409
-    : code === 'permission-denied' ? 403
-    : code === 'disabled' || code === 'not-configured' || code === 'unsupported-platform' || code === 'cloud' ? 503
-    : 502;
-}
-
-/** The words of the tool's answer without its `Error` opening. */
-const wordsOf = (err: unknown): string => errText(err).replace(/^Error(?: \([^)]*\))?:\s*/, '');
+import { codedRefusalOf, refusal } from '../../lib/coded-refusal.js';
+import { calendarDoorRefusal, calendarErrorCode, calendarErrorStatus, calendarErrorWords } from './errors.js';
 
 /**
- * What the calendar's op throws for an action that did not finish. An argument it refused is a 400
- * under `usage` (a bad argument); a refusal of the calendar's (an event that is not there, a write
- * only the person may make) its own 4xx; a calendar this box does not run now (off, not set up, not
- * a Mac, a copy of the person's data, not the leader) a 501. Anything else stays a fault, in the
- * words the tool answers.
+ * An error that already carries its status and code (the calendar's own argument check, a core
+ * call inside an action) goes as it is. A helper's refusal is its own 4xx under its code in snake
+ * case. What the route answers 503, a calendar this box does not run now, is a 501 when this box
+ * never does it (a follower, not a Mac, a copy of the person's data) and a 409 when it passes (a
+ * calendar turned off or not set up yet, a leader switch under way). Anything else stays a fault, in
+ * its own words and code.
  */
 export function calendarOpError(err: unknown): Error {
-  if (err instanceof CalendarArgumentError) return refusal('usage', err.message, 400);
-  if (isPermitRefusal(err)) return refusal(isIsolationRefusal(err) ? 'isolated' : 'not_leader', doorRefusalMessage(err), 501);
+  if (err instanceof Error && codedRefusalOf(err)) return err;
+  const door = calendarDoorRefusal(err);
+  if (door) return refusal(snake(door.code), door.message, BY_DESIGN.has(door.code) ? 501 : 409);
   const code = calendarErrorCode(err);
-  if (code) {
-    const status = calendarErrorStatus(code);
-    const opCode = code.replace(/-/g, '_');
-    if (status < 500) return refusal(opCode, wordsOf(err), status);
-    if (status === 503) return refusal(opCode, wordsOf(err), 501);
-  }
-  return new Error(errText(err));
+  if (!code) return err instanceof Error ? err : new Error(String(err));
+  const status = calendarErrorStatus(code);
+  const words = calendarErrorWords(err, code);
+  if (status < 500) return refusal(snake(code), words, status);
+  if (status === 503) return refusal(snake(code), words, BY_DESIGN.has(code) ? 501 : 409);
+  return new Error(`${words} (${code})`);
 }
+
+/** What this box never does, whatever the person sets: the one 501 a coded refusal takes. */
+const BY_DESIGN: ReadonlySet<string> = new Set(['cloud', 'unsupported-platform', 'isolated']);
+
+const snake = (code: string): string => code.replace(/-/g, '_');

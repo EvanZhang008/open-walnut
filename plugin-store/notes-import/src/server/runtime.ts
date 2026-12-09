@@ -140,8 +140,17 @@ export function mergeReport(prev: JobState, next: JobState): void {
   next.startedAt = prev.startedAt
 }
 
+/**
+ * What the person (or an agent) must do first, or an argument the importer does not take: thrown
+ * with its status so every client reads it as a refusal, never as a fault of the plugin's own
+ * (docs/reference/plugin-development.md, "Refuse with a status and a code"). 409 by default, 400 for
+ * an argument.
+ */
 class UserError extends Error {
   readonly code = 'user'
+  constructor(message: string, readonly status: 400 | 409 = 409) {
+    super(message)
+  }
 }
 
 export class Runtime {
@@ -272,10 +281,10 @@ export class Runtime {
     if (this.walnut.testRun?.()) throw new UserError('An automated test run cannot connect your Notion.')
     const trimmed = String(token ?? '').trim()
     if (/^(ntn_|secret_)/.test(trimmed) && !/^(ntn_|secret_)\S{20,}$/.test(trimmed)) {
-      throw new UserError(/\s/.test(trimmed) ? 'A Notion secret has no spaces in it: copy it again from the connection\'s Configuration tab.' : 'That secret looks too short: copy the whole secret from the connection\'s Configuration tab (Show, then Copy).')
+      throw new UserError(/\s/.test(trimmed) ? 'A Notion secret has no spaces in it: copy it again from the connection\'s Configuration tab.' : 'That secret looks too short: copy the whole secret from the connection\'s Configuration tab (Show, then Copy).', 400)
     }
     if (!/^(ntn_|secret_)\S{20,}$/.test(trimmed)) {
-      throw new UserError('That does not look like a Notion secret. It starts with "ntn_" (older ones with "secret_"): copy it from the connection\'s Configuration tab.')
+      throw new UserError('That does not look like a Notion secret. It starts with "ntn_" (older ones with "secret_"): copy it from the connection\'s Configuration tab.', 400)
     }
     const account = await new NotionSource(new NotionClient(trimmed)).account()
     await this.walnut.secrets.set(TOKEN_SECRET, trimmed)
@@ -514,10 +523,10 @@ export class Runtime {
   async startImport(input: { folder?: string; rootIds?: string[]; takeNotion?: string[]; bringBack?: string[] }): Promise<PublicState> {
     this.guardWrite()
     const typed = safeFolder(input.folder || this.saved.defaultFolder || DEFAULT_FOLDER)
-    if (!typed) throw new UserError('Pick a folder to import into.')
+    if (!typed) throw new UserError('Pick a folder to import into.', 400)
     // A folder the notes have under another case is that folder (one folder on a Mac's disk).
     const folder = matchCase(typed, [...(this.saved.history ?? []).map((run) => run.folder), ...await this.folders().catch(() => [])])
-    if (folder.split('/').includes('_attachment')) throw new UserError('Folders named _attachment hold the files of notes. Pick another folder.')
+    if (folder.split('/').includes('_attachment')) throw new UserError('Folders named _attachment hold the files of notes. Pick another folder.', 400)
     const rootIds = (input.rootIds ?? []).filter((id) => typeof id === 'string' && id)
     this.take('import')
     const abort = new AbortController()
@@ -629,7 +638,7 @@ export class Runtime {
   async plan(folderInput: string | undefined): Promise<PublicState> {
     this.guardWrite()
     const folder = safeFolder(folderInput || this.saved.job?.folder || this.saved.defaultFolder || DEFAULT_FOLDER)
-    if (!folder) throw new UserError('Pick a folder to organize.')
+    if (!folder) throw new UserError('Pick a folder to organize.', 400)
     // A run that stopped part way is undone first: a new run would take its Undo away.
     if (this.saved.undo && !this.saved.undo.finished) throw new UserError('The last organize stopped part way. Undo it first, so the folder is whole again.')
     this.take('plan')

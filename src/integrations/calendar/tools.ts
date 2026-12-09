@@ -13,40 +13,28 @@
  * Date contract: tz-less LOCAL ISO — "2026-08-05T09:00:00" or "2026-08-05".
  */
 import type { ToolDefinition } from '../../model/tools.js';
-import { calendarErrorCode } from './api.js';
+import { CalendarArgumentError, calendarDoorRefusal, calendarErrorCode, calendarErrorWords, dayRangeRefusal } from './errors.js';
 import type { CalendarConfigPatcher, CalendarService } from './service.js';
 
 function json(data: unknown): string {
   return JSON.stringify(data, null, 2);
 }
 
-/**
- * An argument the calendar's own check refused: the caller's to fix. The tool answers it as
- * `Error: <words>`, the loop's error signal; the op as a 400 under `usage` (op-errors.ts), so real
- * use counts a bad argument, never a fault of the plugin's own (2026-12-09: three calendar_query
- * calls with a time in `from` read as thrown errors).
- */
-export class CalendarArgumentError extends Error {
-  override name = 'CalendarArgumentError';
-}
-
 /** What the tool answers for an action that failed: text that opens with `Error`, never a throw. */
 export function errText(err: unknown): string {
   if (err instanceof CalendarArgumentError) return `Error: ${err.message}`;
+  const door = calendarDoorRefusal(err);
+  if (door) return `Error: ${door.message}`;
   const code = calendarErrorCode(err);
   if (code) {
-    const message = err instanceof Error ? err.message : String(err);
-    // A message that already names its fix (a write refused before it could prompt) keeps it.
-    if (code === 'permission-denied' && !message.includes('Settings')) {
-      return `Error: ${message} The user must grant Calendar access in System Settings → Privacy & Security → Calendars.`;
-    }
-    return `Error (${code}): ${message}`;
+    const words = calendarErrorWords(err, code);
+    // A message given the fix reads as that sentence; any other keeps its code.
+    return words !== (err instanceof Error ? err.message : String(err)) ? `Error: ${words}` : `Error (${code}): ${words}`;
   }
   return `Error: ${String(err).slice(0, 300)}`;
 }
 
 const LOCAL_ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?$/;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * One calendar action: what both its tool and its op run. `run` throws what it refused or what
@@ -102,9 +90,8 @@ export function createCalendarActions(
       async run(params) {
         const from = params.from as string;
         const to = params.to as string;
-        if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) {
-          throw new CalendarArgumentError('from/to must be YYYY-MM-DD (a day, no time) with from <= to.');
-        }
+        const badRange = dayRangeRefusal(from, to);
+        if (badRange) throw new CalendarArgumentError(badRange);
         if (params.include_hidden !== undefined && typeof params.include_hidden !== 'boolean') {
           throw new CalendarArgumentError('include_hidden must be true or false.');
         }

@@ -23,7 +23,11 @@ export interface DemoActionRunner {
   stopTimers(): Promise<void>
 }
 
-class DemoInputError extends Error {}
+/** What the demo will not do as asked: a refusal with its status and code, never a fault of the plugin's. */
+class DemoInputError extends Error {
+  readonly status = 409
+  readonly code = 'demo_refused'
+}
 
 export function safeActionError(action: string, error: unknown): string {
   return error instanceof DemoInputError

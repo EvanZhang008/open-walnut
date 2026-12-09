@@ -178,35 +178,70 @@ describe('an executor refusal is read by its code everywhere', () => {
     } finally { await op.dispose() }
   })
 
-  it('ratchet: a file that registers a plugin\'s ops holds no bare Error but the listed ones', () => {
-    // The plugins this repository ships (the store, the examples, the built-in integrations): a
-    // handler there refuses with a status and a code. A new bare Error fails until it is one.
-    const LISTED: Record<string, [number, string]> = {
-      'plugin-store/walnut-rhythm/src/server/ops.ts': [1, 'a replica\'s refusal: changed with the plugin\'s next build (its built file is committed)'],
-      'src/integrations/calendar/index.ts': [1, 'a helper\'s own error text passed on: Walnut cannot tell whose it is'],
+  it('ratchet: the server code of a plugin that registers ops holds no bare Error but the listed faults', () => {
+    // The plugins this repository ships (the store, the examples, the built-in integrations): what a
+    // handler refuses throws with a status and a code. The whole server side of such a plugin counts,
+    // not only the file that registers the ops: 2026-12-09, Rhythm's refusals sat in actions.ts and
+    // focus.ts, the calendar's in a wrapper that turned its tool's text into a bare throw, and every one
+    // read `internal`. A new bare Error, or a new error class without a status, fails until it is one
+    // or is listed here as a fault.
+    const FAULTS: Record<string, [number, string]> = {
+      'plugin-store/walnut-rhythm/src/server/actions.ts': [2, 'shortcuts that did not install; Finder that did not open the folder'],
+      'plugin-store/walnut-rhythm/src/server/macos-bridge.ts': [2, 'System Settings that did not open; Shortcuts that could not be listed'],
+      'plugin-store/notes-import/src/server/notion/client.ts': [1, 'a write the read-only client was asked for: a bug of the importer'],
+      'plugin-store/notes-import/src/server/organize.ts': [1, 'a merge target gone in the middle of applying a plan'],
+      'plugin-store/notes-import/src/server/undo.ts': [2, 'an undo journal id that is not one; an undo stopped by the plugin\'s signal (both inside the job, never an op\'s answer)'],
+      'examples/plugins/walnut-demo/src/server/sync.ts': [1, 'a sync method the demo adapter never gets: a bug of the host'],
+    }
+    // Plugins whose every op answers through one door that already turns each throw into its answer.
+    const ONE_DOOR: Record<string, [RegExp, string]> = {
+      'src/integrations/mail/': [/handler: \(args\) => asText\(/g, 'every op answers through asText (agent-surface.ts), which turns any throw into text'],
+      'src/integrations/calendar/': [/calendarOpError\(err\)/g, 'every op throws through calendarOpError (op-errors.ts); tests/integrations/calendar-op-refusals.test.ts lists each action and each helper code'],
     }
     const root = new URL('../../../', import.meta.url)
+    const rel = (u: URL) => u.pathname.slice(root.pathname.length)
     const walk = (dir: URL, out: string[] = []): string[] => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (e.name === 'node_modules' || e.name === 'dist') continue
+        if (e.name === 'node_modules' || e.name === 'dist' || e.name === 'web' || e.name === 'tests') continue
         const at = new URL(e.name + (e.isDirectory() ? '/' : ''), dir)
         if (e.isDirectory()) walk(at, out)
-        else if (/\.(?:ts|mjs|js)$/.test(e.name) && !/\.test\./.test(e.name)) out.push(at.pathname)
+        else if (/\.(?:ts|mjs|js)$/.test(e.name) && !/\.test\.|^web\./.test(e.name)) out.push(rel(at))
       }
       return out
     }
-    const files = ['plugin-store/', 'examples/plugins/', 'src/integrations/'].flatMap((d) => walk(new URL(d, root)))
+    // One plugin per folder; its server side is its `src/server` file and folder (an older plugin's
+    // `index.ts`), or the whole folder of a built-in one.
+    const plugins = ['plugin-store/', 'examples/plugins/', 'src/integrations/'].flatMap((d) =>
+      fs.readdirSync(new URL(d, root), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `${d}${e.name}/`))
+    const serverFiles = (dir: string): string[] => dir.startsWith('src/integrations/')
+      ? walk(new URL(dir, root))
+      : walk(new URL(dir, root)).filter((f) => f.startsWith(`${dir}src/server`) || f === `${dir}index.ts`)
     const found: Record<string, number> = {}
-    let registering = 0
-    for (const file of files) {
-      const src = fs.readFileSync(file, 'utf8')
-      if (!/\bregistry\.op\(/.test(src)) continue
-      registering += 1
-      const n = [...src.matchAll(/throw (?:new )?Error\(/g)].length
-      if (n) found[file.slice(root.pathname.length)] = n
+    const uncodedClasses: string[] = []
+    const registering: string[] = []
+    for (const dir of plugins) {
+      const files = serverFiles(dir)
+      const texts = files.map((f) => [f, fs.readFileSync(new URL(f, root), 'utf8')] as const)
+      if (!texts.some(([, src]) => /\bregistry\.op\(/.test(src))) continue
+      registering.push(dir)
+      const door = ONE_DOOR[dir]
+      if (door) {
+        // The door is really in front of every op the plugin registers.
+        const all = texts.map(([, src]) => src).join('\n')
+        expect([...all.matchAll(door[0])].length, `${dir}: ${door[1]}`).toBeGreaterThan(0)
+        continue
+      }
+      for (const [file, src] of texts) {
+        const n = [...src.matchAll(/throw (?:new )?Error\(/g)].length
+        if (n) found[file] = n
+        for (const m of src.matchAll(/class (\w+) extends Error\b[^{]*\{(\}|[\s\S]*?\n\})/g)) {
+          if (!/\bstatus\b/.test(m[2])) uncodedClasses.push(`${file}: ${m[1]}`)
+        }
+      }
     }
-    expect(registering).toBeGreaterThanOrEqual(5)
-    expect(found).toEqual(Object.fromEntries(Object.entries(LISTED).map(([file, [n]]) => [file, n])))
+    expect(registering.length).toBeGreaterThanOrEqual(5)
+    expect(uncodedClasses, 'an error class a plugin op can throw carries a status (and a code) or names why it is a fault').toEqual([])
+    expect(found).toEqual(Object.fromEntries(Object.entries(FAULTS).map(([file, [n]]) => [file, n])))
   })
 
   it('a reworded refusal keeps its class, code and status', () => {

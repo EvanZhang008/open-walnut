@@ -13,6 +13,7 @@
 import type { PluginOpDefinition, WalnutServerApi } from '@open-walnut/plugin-api/server'
 import * as actions from './actions'
 import type { RhythmRuntime } from './runtime'
+import { refuse } from './refuse'
 
 type Handler = (args: Record<string, unknown>) => Promise<unknown>
 
@@ -155,11 +156,11 @@ function handlers(runtime: RhythmRuntime): Record<string, Handler> {
 
 /** On a cloud replica: Rhythm's timers live on the primary, so nothing here acts. */
 function replicaHandlers(): Record<string, Handler> {
-  const refuse: Handler = async () => {
-    throw new Error('Rhythm runs on your primary Walnut; this is a cloud replica.')
+  const refused: Handler = async () => {
+    throw refuse('replica', 'Rhythm runs on your primary Walnut; this is a cloud replica.', 501)
   }
   const out: Record<string, Handler> = {}
-  for (const spec of OP_SPECS) out[spec.name] = spec.name === 'status' ? async () => ({ version: 1, replica: true }) : refuse
+  for (const spec of OP_SPECS) out[spec.name] = spec.name === 'status' ? async () => ({ version: 1, replica: true }) : refused
   return out
 }
 

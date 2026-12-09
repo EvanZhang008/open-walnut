@@ -114,6 +114,7 @@ Check the App against all seven before calling it done, and write down which rul
 ## 5. Write safe handlers
 
 - Validate every input at the boundary, including anything that arrived over HTTP or from a model.
+- Refuse with a status and a code, never a bare error: `throw Object.assign(new Error('That bed is closed'), { status: 409, code: 'bed_closed' })` (400 for an argument, 409 for a state, 501 for what this box never does). A plain `throw new Error(...)` reads `internal` and real use counts it as a fault of your plugin; keep it for what really failed.
 - Put a deadline on every network call (`walnut.http.fetch` takes `timeoutMs`).
 - Keep request and response bodies bounded.
 - Never block the event loop. No synchronous filesystem, process, database, or multi-megabyte parse work in the server entry. Trusted code shares one process with every route, so one blocking call freezes the whole console.

@@ -52,6 +52,8 @@ export interface NoteSource {
   lookup?(id: string, signal: AbortSignal): Promise<SourceItem | null>
 }
 
+/** The source refused the saved secret: the person connects again (a refusal, never a fault of the plugin's). */
 export class SourceAuthError extends Error {
   readonly code = 'source_auth'
+  readonly status = 409
 }

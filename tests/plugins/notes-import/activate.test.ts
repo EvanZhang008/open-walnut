@@ -78,7 +78,15 @@ describe('notes-import activate', () => {
     ;(replica.api as { replica: boolean }).replica = true
     await activate(replica.api)
     await expect(op(replica, 'import_start')({})).rejects.toThrow(/main Walnut/)
+    // A refusal, with its status and code: never counted as the plugin's own fault (2026-12-09).
+    await expect(op(replica, 'import_start')({})).rejects.toMatchObject({ status: 409, code: 'user' })
     expect((await op(replica, 'status')()).replica).toBe(true)
+  })
+
+  it('a secret or a folder it does not take is a bad argument, a 400', async () => {
+    const fake = createFakeWalnut({ pluginId: 'notes-import' })
+    await activate(fake.api)
+    await expect(op(fake, 'notion_connect')({ token: 'not a secret' })).rejects.toMatchObject({ status: 400, code: 'user' })
   })
 
   it('runs one change at a time: a second click, a retry or another window is refused, and Undo stays possible', async () => {

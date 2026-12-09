@@ -209,8 +209,16 @@ revoked; its events read before still show), tell the user to choose "Sign in ag
 | 404 | `not-found` | event id doesn't resolve |
 | 409 | `readonly` | target calendar is read-only, or a mail account's event has other people on it (`message` says which) |
 | 409 | `conflict` | a mail account's calendar: the event changed on its server meanwhile; nothing was saved, read it again |
+| 409 | `needs-sign-in` / `auth-failed` | a mail account's calendar: the sign-in ended, or its server refused the saved password; tell the user to sign in again on that row |
+| 404 | `no-calendar` | a mail account's server offers no calendar for that address |
 | 503 | `disabled` / `cloud` / `not-configured` | source off in Settings, cloud companion (no Mac calendars), or helper unavailable |
 | 502 | other | EventKit helper failure — surface `message` to the user |
+
+The calendar's ops (`walnut tools call calendar_query ...`) answer the same refusals under the same
+code in snake case (`not_found`, `human_approval_required`, `usage`) with the same 4xx status. Of
+the 503 ones, `disabled` and `not_configured` answer 409 (they pass once the person sets the
+calendar up) and `cloud` and `unsupported_platform` 501 (this box never reads calendars). A 502
+failure answers `internal`.
 
 ## Tips
 

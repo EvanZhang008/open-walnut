@@ -16,6 +16,7 @@ import {
   type InstallStep,
   type ShortcutsStatus,
 } from './macos-shortcuts'
+import { notHere } from './refuse'
 
 export type MirrorPhase = 'off' | 'inactive' | 'active' | 'unavailable'
 
@@ -140,7 +141,7 @@ export class MacosBridge {
 
   /** Open Full Disk Access in System Settings, for a person who clicked the App's button. */
   async openPrivacySettings(): Promise<void> {
-    if (!this.deps.enabled) throw new Error('Privacy settings open on the Mac that hosts your primary Walnut.')
+    if (!this.deps.enabled) throw notHere('Privacy settings open on the Mac that hosts your primary Walnut.')
     const result = await this.deps.run('open', [FULL_DISK_ACCESS_URL], { timeoutMs: 10_000 })
     if (!result.ok) throw new Error(`System Settings did not open: ${result.error ?? 'unknown error'}`)
   }
@@ -158,7 +159,7 @@ export class MacosBridge {
 
   /** Build, sign and open the missing shortcuts. Throws only for a plain-words refusal. */
   async install(now: () => number): Promise<{ steps: InstallStep[]; alreadyInstalled: boolean }> {
-    if (!this.deps.enabled) throw new Error('Shortcuts install runs on the Mac that hosts your primary Walnut.')
+    if (!this.deps.enabled) throw notHere('Shortcuts install runs on the Mac that hosts your primary Walnut.')
     const status = await this.checkShortcuts(now(), true)
     if (status.installed === null) throw new Error(`Could not list your Shortcuts: ${status.error ?? 'unknown error'}`)
     if (status.missing.length === 0) return { steps: [], alreadyInstalled: true }
