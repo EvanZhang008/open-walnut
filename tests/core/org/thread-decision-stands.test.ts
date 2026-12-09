@@ -114,6 +114,55 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await statuses(t.id)).toEqual([[1, 'fyi'], [2, 'needs']])
   })
 
+  it.each([
+    ['its box', (first: string) => ({ re: first })],
+    ['one card of it (a Reply on A1)', (first: string) => ({ re: first, reReplies: ['A1'] })],
+  ])('"Yes" typed in #1\'s box (%s) never answers #2\'s decision [Yes, No] (round 3, N1)', async (_way, box) => {
+    const { t, first } = await twoRequests(['Yes', 'No'])
+    await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: ago(5), threadId: t.id, ...box(first) })
+    const after = await read(t.id)
+    const reqs = requestsOf(after)
+    expect(reqs.find((r) => r.no === 2)!.status).toBe('needs')
+    expect(reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted).toBeUndefined()
+    expect(reqs.find((r) => r.no === 1)!.replies.find((x) => x.name === 'A1')!.acted).toBeTruthy()
+    const yes = after.messages[after.messages.length - 1]!
+    expect(yes.reactsTo?.req ?? yes.req, 'his "Yes" acts on #1 or is #1\'s next round').not.toBe(2)
+  })
+
+  it('his own words in the decision\'s own field answer it: out of Needs you, its labels no longer alive (round 3, N2)', async () => {
+    const { t } = await twoRequests()
+    const q2 = (await read(t.id)).messages.find((m) => m.req === 2)!.id
+    await store.fileThreadMessage(NODE, { text: 'A barrel, but the small one', via: 'follow-up', at: ago(5), threadId: t.id, re: q2, reReplies: ['B1'] })
+    let after = await read(t.id)
+    const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
+    expect(ask.acted?.how).toBe('choice')
+    expect(requestsOf(after).find((r) => r.no === 2)!.status).not.toBe('needs')
+    expect(after.messages[after.messages.length - 1]!.reactsTo).toEqual({ req: 2 })
+    // A label typed later picks nothing: the decision was answered.
+    await store.fileThreadMessage(NODE, { text: 'Rain chain', via: 'chat', at: ago(2), threadId: t.id })
+    after = await read(t.id)
+    expect(requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted).toEqual(ask.acted)
+    expect(after.messages[after.messages.length - 1]!.reactsTo, 'his later "Rain chain" is no choice on it').toBeUndefined()
+  })
+
+  it.each([
+    ['an option', 'Barrel'],
+    ['his own words', 'The barrel after all, with a lid'],
+  ])('Change answer (%s) records his new answer on the decision and keeps the earlier one (round 3, N3)', async (_way, words) => {
+    const { t } = await twoRequests()
+    const q2 = (await read(t.id)).messages.find((m) => m.req === 2)!.id
+    const first = ago(6)
+    const second = ago(3)
+    await store.fileThreadMessage(NODE, { text: 'Rain chain', via: 'follow-up', at: first, threadId: t.id, re: q2, reReplies: ['B1'] })
+    await store.fileThreadMessage(NODE, { text: words, via: 'follow-up', at: second, threadId: t.id, re: q2, reReplies: ['B1'] })
+    const after = await read(t.id)
+    const ask = requestsOf(after).find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!
+    expect(ask.acted).toEqual({ at: second, how: 'choice' })
+    const his = after.messages.filter((m) => m.reactsTo?.req === 2).map((m) => m.text)
+    expect(his, 'the earlier answer stays, the new one after it').toEqual(['Rain chain', words])
+    expect(requestsOf(after).map((r) => r.no)).toEqual([1, 2])
+  })
+
   it('"Yes" on a decision the node took back is no choice on it', async () => {
     const { t } = await twoRequests(['Yes', 'No'])
     await nodeWrites(t.id, { state: 'working' })

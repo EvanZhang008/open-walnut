@@ -40,7 +40,7 @@ const read = async (id: string) => (await store.readThreads(NODE)).threads.find(
 const ASK_ID = 'ak-0000000061'
 
 /** The ways his choice reaches a thread, each as its door files it (DOORS below names the doors). */
-const WAYS: Record<string, (threadId: string) => Omit<FileMessageInput, 'threadId'>> = {
+const WAYS: Record<string, (t: OrgThread) => Omit<FileMessageInput, 'threadId'>> = {
   // A click on a choice on his card: the label, sent as his Follow up (thread-card-answer.tsx useThreadChoice).
   'a click on a choice': () => ({ text: '180 litres', via: 'follow-up', at: ago(5) }),
   // Words he typed in the chat that are the label (case and spaces aside).
@@ -51,6 +51,10 @@ const WAYS: Record<string, (threadId: string) => Omit<FileMessageInput, 'threadI
   'an answer naming the decision': () => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), answers: { ask_id: ASK_ID } } as never),
   // A click on a choice whose label reads as a plain reaction ("Yes", "OK", "Done"), on a Yes/No decision (OPTIONS_OF).
   'a click on "Yes", which reads as a plain reaction': () => ({ text: 'Yes', via: 'follow-up', at: ago(5) }),
+  // The label typed in the box of the request that holds the decision (his card's box, `re`): only that request's decision counts (round 3, N1).
+  'the label typed in its own request\'s box': (t) => ({ text: '180 litres', via: 'follow-up', at: ago(5), re: t.messages[0]!.id }),
+  // The decision card's own field on the new Threads screen: its box naming the decision reply (round 3, N2), his own words.
+  'his words in the decision card\'s own field': (t) => ({ text: 'The smaller one, by the shed', via: 'follow-up', at: ago(5), re: t.messages[0]!.id, reReplies: ['A1'] }),
 }
 /** The decision's choices for a way that needs other ones than the water butt's sizes. */
 const OPTIONS_OF: Partial<Record<keyof typeof WAYS, string[]>> = { 'a click on "Yes", which reads as a plain reaction': ['Yes', 'No'] }
@@ -88,7 +92,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   it.each(Object.keys(WAYS))('%s: settles the decision and files no request', async (way) => {
     const t = await asked(OPTIONS_OF[way])
-    await store.fileThreadMessage(NODE, { ...WAYS[way]!(t.id), threadId: t.id })
+    await store.fileThreadMessage(NODE, { ...WAYS[way]!(t), threadId: t.id })
     const after = await read(t.id)
     const reqs = requestsOf(after)
     expect(reqs.map((r) => r.no), 'no new request').toEqual([1])
@@ -108,7 +112,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
 
   it('the label of a choice again once he answered the decision is a request: the node reads it', async () => {
     const t = await asked()
-    await store.fileThreadMessage(NODE, { ...WAYS['a click on a choice']!(t.id), threadId: t.id })
+    await store.fileThreadMessage(NODE, { ...WAYS['a click on a choice']!(t), threadId: t.id })
     // His first answer took the decision (the thread waits on him no more): he changed his mind.
     await store.fileThreadMessage(NODE, { text: '250 litres', via: 'chat', at: ago(1), threadId: t.id })
     const reqs = requestsOf(await read(t.id))
