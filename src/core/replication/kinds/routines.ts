@@ -62,7 +62,7 @@ const stateFile = () => path.join(path.dirname(CRON_FILE), 'cron-state.json')
  * on the host, as a config row is (config-allowlist.ts).
  */
 export function routineRowSecrets(row: RoutineRow): SecretFinding[] {
-  return findSecrets({ job: row.job, status: row.status }, 'routine')
+  return findSecrets({ job: row.job, status: row.status }, 'routine', true)
 }
 
 let lastWarned = ''

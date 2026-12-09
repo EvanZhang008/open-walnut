@@ -398,7 +398,7 @@ export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, 
     }
     const value = allowThrough(config[key], spec)
     if (value === undefined) continue
-    const findings = findSecrets(value, key)
+    const findings = findSecrets(value, key, spec)
     if (findings.length > 0) {
       refused.push({ key, findings })
       if (key === 'engines' || key === 'host_engines') rows.push({ key, value: withheldEngines(value, key === 'host_engines') })
@@ -485,5 +485,5 @@ export function configRowAdmissible(row: ConfigCopyRow): boolean {
   const spec = Object.prototype.hasOwnProperty.call(CONFIG_COPY_ALLOWLIST, row.key) ? CONFIG_COPY_ALLOWLIST[row.key] : undefined
   if (spec === undefined) return false
   const through = allowThrough(row.value, spec)
-  return JSON.stringify(through) === JSON.stringify(row.value) && findSecrets(row.value, row.key).length === 0
+  return JSON.stringify(through) === JSON.stringify(row.value) && findSecrets(row.value, row.key, spec).length === 0
 }

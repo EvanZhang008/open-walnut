@@ -299,6 +299,15 @@ describe('a map keyed by names never refuses its row for a name', () => {
     }
   })
 
+  it('the redactor still masks a credential-shaped value under a name that reads like a secret', () => {
+    const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ'
+    const out = redactConfig({ experimental_on: { api_key: key, [NAME]: '2026-12-08T00:00:00.000Z' }, stt_corrections: { token: [key] } }) as Record<string, Record<string, unknown>>
+    expect(out.experimental_on.api_key).not.toBe(key)
+    expect(String(out.experimental_on.api_key)).toMatch(/^\u2022+/)
+    expect(out.experimental_on[NAME]).toBe('2026-12-08T00:00:00.000Z')
+    expect(out.stt_corrections.token).not.toEqual([key])
+  })
+
   it('every experiment id reaches the copy whole, its switch and its date', () => {
     const ids = [...EXPERIMENTAL_FEATURES.map((f) => f.id), NAME]
     const experimental = Object.fromEntries(ids.map((id) => [id, true]))

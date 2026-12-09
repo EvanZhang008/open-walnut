@@ -91,20 +91,21 @@ export function maskPushTokens<T>(config: T): T {
  * usual. Every map the config copy takes by any name is one of them
  * (tests/core/replication/config-allowlist.test.ts walks the allowlist).
  */
-export const NAME_KEYED_MAPS: readonly (readonly string[])[] = [
+const NAME_KEYED_MAPS: readonly (readonly string[])[] = [
   'plugins', 'providers', 'engines', 'hosts', 'host_engines', 'session_limits', 'placement_weights',
   'tag_display', 'tag_links', 'link_tags', 'hooks.overrides', 'external_session_import.excluded_cwds',
   'experimental', 'experimental_on', 'stt_corrections', 'ui.shortcuts', 'ui.shortcuts.*',
 ].map((p) => p.split('.'))
 
 /** Is the map at `path` keyed by names (NAME_KEYED_MAPS)? Compared segment by segment, so a name holding a '.' is one segment. */
-export function nameKeyedPath(path: readonly string[]): boolean {
+function nameKeyedPath(path: readonly string[]): boolean {
   return NAME_KEYED_MAPS.some((p) => p.length === path.length && p.every((seg, i) => seg === '*' || seg === path[i]))
 }
 
 /** Every secret, by name or by shape, and the dropped bookkeeping. */
 const redactJudge: KeyJudge = (key, path) => {
-  if (nameKeyedPath(path)) return null
+  // A name that reads like a secret's (`sync_masks_credentials`) keeps its value unless that value reads as one.
+  if (nameKeyedPath(path)) return isSecretKey(key) || SECRET_FIELDS.has(key) ? 'shape' : null
   const parentKey = path.at(-1)
   if (parentKey && DROPPED_FIELDS_BY_PARENT[parentKey]?.has(key)) return 'drop'
   if (SECRET_FIELDS.has(key) || (parentKey && SECRET_FIELDS_BY_PARENT[parentKey]?.has(key)) || isSecretKey(key)) return 'secret'

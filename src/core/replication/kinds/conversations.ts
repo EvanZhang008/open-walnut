@@ -64,7 +64,7 @@ export const WITHHELD_TITLE = 'Untitled chat'
  * before the row is hashed and on the host before it is written.
  */
 export function withholdMetaSecrets(meta: ConversationMeta): { meta: ConversationMeta; withheld: boolean } {
-  const found = findSecrets(meta, 'c')
+  const found = findSecrets(meta, 'c', true)
   if (found.length === 0) return { meta, withheld: false }
   const out: Record<string, unknown> = { ...meta }
   for (const f of found) {

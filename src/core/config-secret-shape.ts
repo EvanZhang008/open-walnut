@@ -25,6 +25,7 @@
  * still holds a run of bullets after the pairing (a mask with other text typed
  * next to it) is refused too, as `edited_mask`.
  */
+import { redactSensitiveText } from '../logging/redact.js'
 
 const BULLET = '\u2022'
 
@@ -177,11 +178,12 @@ function setOwn(out: Record<string, unknown>, key: string, value: unknown): void
 }
 
 /**
- * How a walk judges one key: secret (mask its strings), dropped (leave it out),
- * or neither. `path` holds the keys from where the walk started down to the
+ * How a walk judges one key: secret (mask its strings), shape (mask only its strings that
+ * read as a credential, the log redactor's patterns: a name someone chose that looks like a
+ * secret's, whose value is most often not one), dropped (leave it out), or neither. `path` holds the keys from where the walk started down to the
  * key's parent (array positions left out).
  */
-export type KeyJudge = (key: string, path: readonly string[]) => 'secret' | 'drop' | null
+export type KeyJudge = (key: string, path: readonly string[]) => 'secret' | 'shape' | 'drop' | null
 
 const byShape: KeyJudge = (key) => (isSecretKey(key) ? 'secret' : null)
 
@@ -197,7 +199,7 @@ const byShape: KeyJudge = (key) => (isSecretKey(key) ? 'secret' : null)
  * (`MaskPlace`): an entry of a list, and whether that entry may show a tail.
  */
 export function maskByKey<T>(value: T, mask: (v: string, place: MaskPlace) => string, judge: KeyJudge = byShape): T {
-  return walk(value, [], false, false, mask, judge, NOT_IN_LIST) as T
+  return walk(value, [], false, false, false, mask, judge, NOT_IN_LIST) as T
 }
 
 /**
@@ -208,16 +210,17 @@ export interface MaskPlace { inList: boolean; blind: boolean }
 const NOT_IN_LIST: MaskPlace = { inList: false, blind: false }
 
 function walk(
-  value: unknown, path: readonly string[], named: boolean, inherited: boolean,
+  value: unknown, path: readonly string[], named: boolean, inherited: boolean, shaped: boolean,
   mask: (v: string, place: MaskPlace) => string, judge: KeyJudge, place: MaskPlace,
 ): unknown {
   if (typeof value === 'string') {
     if (value.length === 0) return value
-    return named || inherited ? mask(value, place) : maskUrlPasswords(value)
+    if (named || inherited || (shaped && redactSensitiveText(value) !== value)) return mask(value, place)
+    return maskUrlPasswords(value)
   }
   if (Array.isArray(value)) {
     const blind = listEntriesWithoutTail(value)
-    return value.map((v) => walk(v, path, isRecord(v) ? false : named, inherited, mask, judge, { inList: true, blind: typeof v === 'string' && blind.has(v) }))
+    return value.map((v) => walk(v, path, isRecord(v) ? false : named, inherited, !isRecord(v) && shaped, mask, judge, { inList: true, blind: typeof v === 'string' && blind.has(v) }))
   }
   if (isRecord(value)) {
     const inner = inherited || named
@@ -226,7 +229,7 @@ function walk(
     for (const [k, v] of Object.entries(value)) {
       const verdict = k === 'value' && valueIsSecret ? 'secret' : judge(k, path)
       if (verdict === 'drop') continue
-      setOwn(out, k, walk(v, [...path, k], verdict === 'secret', inner, mask, judge, NOT_IN_LIST))
+      setOwn(out, k, walk(v, [...path, k], verdict === 'secret', inner, verdict === 'shape', mask, judge, NOT_IN_LIST))
     }
     return out
   }
