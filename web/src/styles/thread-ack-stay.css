@@ -104,19 +104,20 @@
    word's own pill where it stood and, on the side away from the row's edge, one grey round key
    (standard: the card's Action key, the family's .btn .btn-sm). The key is the one control in the greyed
    card or box that takes the pointer and the keyboard. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label.is-slot {
   gap: 6px;
   padding: 0;
   min-height: 0;
   background-color: transparent !important;
 }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label.is-slot > .thread-ack-stay-label {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label.is-slot > .thread-ack-stay-label {
   position: static;
   transform: none;
 }
 /* The key is the family's own small key (buttons.css .btn .btn-sm), untouched: the stay's grey rules
-   above leave it out by name, and here it only takes the pointer back from the label that holds it. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-undo { pointer-events: auto; }
+   above leave it out by name, and here it only takes the pointer back from the label that holds it
+   (the new Threads screen's held "Acknowledge n replies" row too: its receipt's Undo). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-undo { pointer-events: auto; }
 /* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
 

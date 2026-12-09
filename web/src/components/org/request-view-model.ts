@@ -60,6 +60,8 @@ export interface ThreadInGroup {
   requests: RequestEntry[];
   /** How many of its requests stand in the other groups. */
   elsewhere: number;
+  /** Snoozed, drawn only while the stay holds it in place: counted in no group. */
+  snoozed?: true;
 }
 
 export type RequestGroups = Record<RequestStatus, ThreadInGroup[]>;
@@ -157,8 +159,10 @@ export function requestGroups(threads: readonly OrgThread[], now: number, placed
     // While the stay holds, a row's "n more requests" counts only the requests drawn at his first press:
     // a request filed since (his own Reply's next round) never grows the header above the card he pressed.
     const counted = placed ? entries.filter((e) => placed.has(e.key)) : entries;
+    // Snoozed and held in place by the stay: drawn greyed, counted nowhere (it asks nothing of him until it is back).
+    const away = snoozedNow(t, now);
     for (const [g, list] of by) {
-      const row: ThreadInGroup = { t, requests: list, elsewhere: counted.filter((e) => !list.includes(e)).length };
+      const row: ThreadInGroup = { t, requests: list, elsewhere: counted.filter((e) => !list.includes(e)).length, ...(away ? { snoozed: true } : {}) };
       newest.set(row, list.reduce((m, e) => { const a = lastAt(e.r); return a > m ? a : m; }, ''));
       out[g].push(row);
     }
@@ -181,11 +185,12 @@ export function rowOrder(groups: RequestGroups): Map<string, number> {
 /**
  * How many requests each group holds, by their status as the server has it now: the ONE rule the
  * group heads, the thread page and the header count read. A request the stay keeps drawn in the group
- * it was in (greyed, his choice made) is no longer counted there. Pure.
+ * it was in (greyed, his choice made) is no longer counted there, nor a thread he snoozed that it
+ * holds in place; his Undo brings it back into the count. Pure.
  */
 export function groupCounts(groups: RequestGroups): Record<RequestStatus, number> {
   const out = { needs: 0, fyi: 0, working: 0, done: 0 } as Record<RequestStatus, number>;
-  for (const g of REQUEST_GROUPS) for (const row of groups[g]) for (const e of row.requests) out[e.r.status]++;
+  for (const g of REQUEST_GROUPS) for (const row of groups[g]) if (!row.snoozed) for (const e of row.requests) out[e.r.status]++;
   return out;
 }
 

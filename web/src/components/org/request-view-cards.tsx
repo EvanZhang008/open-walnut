@@ -126,7 +126,7 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
       {writing && (
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
         <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>
-          <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} box={{ key: `${e.key}|${cardKey(c)}`, name: c.name }}
+          <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}`, name: c.name }}
             onSend={async (text, images) => {
               // Held from the press at its height as last drawn (the composer empties itself before this
               // runs), so it is never drawn shorter; let go if the send did not go.
@@ -185,7 +185,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       </header>
       {follows && <p className="org-request-note" data-testid="org-request-follows">Follow-up to <RequestLink t={e.t} no={follows} acts={acts} /></p>}
       <HisWords e={e} acts={acts} />
-      {following && <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} box={{ key: e.key, name: no ?? e.r.round }} onSend={async (text, images) => { const ok = await sendTo(acts, leave, e, null, text, images).catch(() => false); if (ok) setFollowing(false); return ok; }} />}
+      {following && <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: e.key, name: no ?? e.r.round }} onSend={async (text, images) => { const ok = await sendTo(acts, leave, e, null, text, images, true).catch(() => false); if (ok) setFollowing(false); return ok; }} />}
       {e.r.shared?.length ? <p className="org-request-note" data-testid="org-request-shared">Answered with {e.r.shared.map((s) => `#${s.no} ${s.name}`).join(', ')}</p> : null}
       {cards.length > 0 && <ol className="org-request-cards">{cards.map((c, i) => card(c, i, true))}</ol>}
       {all && <div className="ask-card-answer org-request-foot"><button type="button" className={`btn${asking ? '' : ' btn-primary'}`} data-testid="org-request-ack-all" onClick={() => { setFootPressed(all.names); acts.focusOn(e.key, ''); void ackPress(acts, leave, e, all.names, all.patch); }}>{ackRepliesLabel(all.n)}</button></div>}

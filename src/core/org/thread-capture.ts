@@ -138,6 +138,8 @@ async function boxFields(input: Pick<CaptureInput, 'threadId' | 'box' | 'fileOnl
   if (!input.threadId || !input.box) return {};
   // A Reply from one card of the new Threads screen (BoxRef.replies) names its request and its replies
   // itself: kept whatever threads_box_input says, those replies alone read (threads-model.ts fileMessage).
+  // A name no reply holds reads nothing: the screen's Follow up on a request names "A0" (replies count
+  // from 1), so his words are a new request that follows that one up, nothing of it read or answered.
   if (input.box.replies?.length) return { re: input.box.re, reReplies: input.box.replies };
   const on = await boxInputOn();
   return { re: input.box.re, ...(on && !input.fileOnly && input.box.at !== undefined ? { reAt: input.box.at } : {}), ...(on ? {} : { boxOff: true as const }) };

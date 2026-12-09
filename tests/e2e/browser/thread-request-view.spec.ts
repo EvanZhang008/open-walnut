@@ -38,7 +38,7 @@ import { endTimer, preparePage, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { wordsMark } from '../../../src/core/org/thread-readable'
 import { answerMark } from '../../../src/core/org/thread-requests'
-import { choseWord } from '../../../web/src/components/org/stay-words'
+import { changedWord, choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Rose garden ${STAMP}`
@@ -58,6 +58,8 @@ const MULCH = 'th-e1a0000000a5'
 const REPLY_WORDS = 'Do the climbers need the same compost?'
 const FOLD_WORDS = 'Should valve 3 get a filter?'
 const TYPED_CHANGE = '200 litres, I will dig half the bed'
+const FOLLOW_WORDS = 'Is pine bark safe near the pond?'
+const BELOW = 'th-e1a0000000b1'
 let picture = ''
 const LONG = 'Last year six of the roses I planted died, four of them from root rot. The bed is on the north side of the house, in the sun only after three in the afternoon, and water stands two days after rain. I want roses that flower again, ideally scented, not taller than 1.5 m. Which ones survive clay soil and minus 20?'
 
@@ -369,6 +371,15 @@ test('on: requests by status under their threads; every press greys its card in 
     await expect(req(61).getByTestId('org-request-foot-held')).toContainText('2 replies acknowledged')
     await expect.poll(() => repliesOf(request, LEAF, 61), { timeout: 30_000 }).toEqual([['A1', 'ack'], ['A2', 'ack']])
     await holdsStill(below, belowTop, 'after the server answered "Acknowledge 2 replies"')
+    // Its receipt has a visible Undo that takes the pointer (round 4): a real click puts both back unread.
+    const footUndo = req(61).getByTestId('org-request-foot-held').getByTestId('thread-ack-stay-undo')
+    await expect(footUndo).toBeVisible({ timeout: 15_000 })
+    await pause(page)
+    await still(page, '3c-foot-undo', req(61))
+    await footUndo.click()
+    await expect.poll(() => repliesOf(request, LEAF, 61), { timeout: 30_000 }).toEqual([['A1', null], ['A2', null]])
+    await expect(cardOf(61, 'A1')).not.toHaveAttribute('data-ack-stay-box', '')
+    await expect(req(61).getByTestId('org-request-ack-all')).toHaveText('Acknowledge 2 replies')
 
     // His choice on #58's decision: greyed in place, its options drawn with his marked, the receipt and
     // Change answer; nothing below moves; the Needs you count follows the server.
@@ -416,7 +427,7 @@ test('on: requests by status under their threads; every press greys its card in 
     await still(page, '4c-change-answer', decision)
     await decision.getByTestId('org-answer-option').filter({ hasText: '240 litres' }).click()
     await holdsStill(below, belowTop, 'at his changed choice')
-    await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('240 litres'))
+    await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(changedWord('240 litres'))
     await expect.poll(() => answeredWith(request, ROSES, 58, 'B1', '240 litres'), { timeout: 30_000 }).toBe('his answer')
     await holdsStill(below, belowTop, 'after the server answered his changed choice')
 
@@ -428,6 +439,7 @@ test('on: requests by status under their threads; every press greys its card in 
     await expect(pageView.getByTestId('org-request').nth(1)).toHaveAttribute('data-no', '58')
     // It opens at its title, never scrolled to where the list was.
     expect(await topInView(pageView.getByTestId('org-request-page-title')), 'the page opens at its title').toBeLessThan(80)
+    await expect(pageView.getByTestId('org-request-back'), '"All threads" stays in sight (round 4)').toBeInViewport()
     await expect(pageView.getByTestId('org-request-who').nth(0)).toContainText('#57')
     await expect(pageView.getByTestId('org-request-who').nth(1)).toContainText('#58')
     const page58 = pageView.locator('[data-testid="org-request"][data-no="58"]')
@@ -478,7 +490,10 @@ test('on: requests by status under their threads; every press greys its card in 
     await answered.getByTestId('org-thread-box-follow-input').click()
     await page.keyboard.type(TYPED_CHANGE)
     await page.keyboard.press('Enter')
-    await expect(answered.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
+    // The new answer at once, as a correction, and no earlier choice left marked under it (round 4).
+    await expect(answered.getByTestId('thread-ack-stay-label')).toHaveText(changedWord(TYPED_CHANGE))
+    await expect(answered.locator('[data-testid="org-answer-option"][data-chosen="true"]')).toHaveCount(0)
+    await still(page, '6c-typed-change', answered)
     await expect.poll(() => answeredWith(request, ROSES, 58, 'B1', TYPED_CHANGE), { timeout: 30_000 }).toBe('his answer')
     expect(await endTimer(page)).toBeGreaterThan(0)
     await expect(pageView.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 15_000 })
@@ -579,7 +594,32 @@ test('on: Snooze keeps its card in place greyed with Undo, then moves the thread
   expect(look.recOpacity, '"Recommended" at full strength').toBe('1')
   await still(page, '8-decision-look', decision)
 
+  // Follow up on #42 (round 4): sent to #42's box, a new request that says "Follow-up to #42" and links
+  // back; #42's decision still waits on him on both layers.
+  await req(42).getByTestId('org-request-follow').click()
+  await req(42).getByTestId('org-thread-box-follow-input').first().click()
+  await page.keyboard.type(FOLLOW_WORDS)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await threadOf(request, MULCH))?.messages.find((m) => m.text === FOLLOW_WORDS)?.re ?? '', { timeout: 30_000 }).toBe('tm-e1a00007')
+  const followed = (await threadOf(request, MULCH))!
+  expect(followed.messages.find((m) => m.text === FOLLOW_WORDS)?.req, 'a request of its own').toBeGreaterThan(42)
+  expect(followed.messages.find((m) => m.req === 42)?.replies?.find((x) => x.name === 'B1')?.acted, '#42\'s decision is not answered nor read').toBeUndefined()
+  expect((followed as { state?: string }).state, 'the old layer still waits on his decision').toBe('needs')
+  const follow = view.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText(FOLLOW_WORDS, { exact: true }) })
+  await expect(follow.getByTestId('org-request-follows')).toHaveCount(0)
+  await follow.locator('xpath=ancestor::*[@data-testid="org-request-thread"][1]').getByTestId('org-request-thread-open').click()
+  const mulchPage = rail.locator('[data-testid="org-requests"][data-view="thread"]')
+  const followOnPage = mulchPage.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText(FOLLOW_WORDS, { exact: true }) })
+  await expect(followOnPage.getByTestId('org-request-follows')).toHaveText('Follow-up to #42')
+  await expect(mulchPage.locator('[data-testid="org-request"][data-no="42"]')).toHaveAttribute('data-status', 'needs')
+  await pause(page)
+  await still(page, '10-follow-up', followOnPage)
+  await mulchPage.getByTestId('org-request-back').click()
+  await expect(view).toBeVisible()
+  await expect(group('needs').locator('h4 [data-testid="org-request-count"]')).toHaveText('1 request')
+
   // Snooze: the card greys "Snoozed" in place with its Undo, nothing below moves, the server snoozes it.
+  await decision.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const below = await nextBelow(view, req(42))
   const belowTop = (await boxOf(below))!.top
   const snoozeIn = async () => {
@@ -595,11 +635,14 @@ test('on: Snooze keeps its card in place greyed with Undo, then moves the thread
   await holdsStill(below, belowTop, 'at his Snooze')
   await expect(group('needs').locator('[data-testid="org-request"][data-no="42"]'), 'it keeps its place while the stay runs').toHaveCount(1)
   await expect(view.locator(`[data-testid="org-request-group"][data-group="snoozed"] [data-thread-id="${MULCH}"]`)).toHaveCount(0)
-  await still(page, '9-snooze-held', req(42))
-  // Undo: unsnoozed on the server, the card live again.
+  // Held in place, it is counted nowhere: Needs you says 0 while it stays (round 4).
+  await expect(group('needs').locator('h4 [data-testid="org-request-count"]'), 'a snoozed card held in place is not counted').toHaveText('0 requests')
+  await still(page, '9-snooze-held', group('needs'))
+  // Undo: unsnoozed on the server, the card live again, and counted again.
   await decision.getByTestId('thread-ack-stay-undo').click()
   await expect(decision).not.toHaveAttribute('data-ack-stay-box', '')
   await expect.poll(async () => !!(await threadOf(request, MULCH))?.snoozed, { timeout: 30_000 }).toBe(false)
+  await expect(group('needs').locator('h4 [data-testid="org-request-count"]'), 'Undo brings it back into the count').toHaveText('1 request')
   // Snoozed again, and at the stay's end it moves to Snoozed.
   await snoozeIn()
   expect(await endTimer(page)).toBeGreaterThan(0)
@@ -617,4 +660,38 @@ test('on: Snooze keeps its card in place greyed with Undo, then moves the thread
   await expect(r62).toBeInViewport({ ratio: 0.95 })
   await expect(r62.getByTestId('org-request-no')).toBeFocused()
   await pageView.getByTestId('org-request-back').click()
+})
+
+test('on: a thread popped up from a task below is drawn with its old card inside the new view, its keys as today, and in no group (round 4)', async ({ page }) => {
+  // The lead's Threads as the server sends them, with a thread of the task below popped up here (threads_pop_up).
+  await page.route(`**/api/v1/tasks/${ids.lead}/threads*`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const body = await res.json() as { threads?: unknown[] }
+    const popped = {
+      id: BELOW, title: `Hedge height ${STAMP}`, titled: true, state: 'needs', createdAt: at(15), updatedAt: at(2), needsAt: at(2),
+      owner: { task_id: made[0], title: `Prune the hedge ${STAMP}` },
+      reply: 'The hedge is 2.1 m now.', ask: 'Cut it to 1.8 m or 1.5 m?', options: [{ id: 'o-18', label: '1.8 m', recommended: true }, { id: 'o-15', label: '1.5 m' }],
+      messages: [{ id: 'tm-e1a00011', at: at(15), text: 'How high should the hedge be?', via: 'chat' }],
+    }
+    return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), popped] } })
+  })
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view', 'threads_pop_up'], ['threads_box_input'])
+  const rail = await openLeadThreads(page)
+  const view = rail.locator('[data-testid="org-requests"][data-view="list"]')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  const old = view.getByTestId('org-request-old')
+  const card = old.locator(`[data-testid="org-thread"][data-thread-id="${BELOW}"]`)
+  await expect(card, 'the old card, inside the new view').toBeVisible({ timeout: 30_000 })
+  await expect(card).toHaveClass(/is-popped/)
+  await expect(card.getByTestId('org-thread-owner')).toHaveText(`Prune the hedge ${STAMP}`)
+  // Its keys as on the old screen: the choices it carries, and the box that answers the task.
+  await expect(card.getByTestId('org-answer-option').filter({ hasText: '1.8 m' })).toBeVisible()
+  await expect(card.getByTestId('org-thread-popped-input')).toBeVisible()
+  // Drawn there alone, never in a request group too.
+  await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${BELOW}"]`)).toHaveCount(0)
+  await expect(old.getByTestId('org-request-old-count')).toHaveText('1 thread')
+  await old.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await pause(page)
+  await still(page, '11-old-card-below', old)
 })

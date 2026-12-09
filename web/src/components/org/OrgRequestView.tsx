@@ -61,6 +61,11 @@ export interface OrgRequestViewProps {
   pending?: ReactNode;
   /** Watching, drawn by the list (OrgThreads, as the cards' Watching): `onOpen` opens a thread's page. */
   watching?: (onOpen: (id: string) => void) => ReactNode;
+  /**
+   * The threads drawn with their old card above the groups (request-view-old-cards.tsx: from a task
+   * below, or an approval waits on it): `ids` are drawn there alone, never in a group too.
+   */
+  oldCards?: { ids: ReadonlySet<string>; node: ReactNode };
 }
 
 /** One card view per thread object, read once (built at module level: it keeps no render alive, useLeanCallback.ts). */
@@ -94,8 +99,11 @@ function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups,
   };
 }
 
-export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending, watching }: OrgRequestViewProps) {
+export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending, watching, oldCards }: OrgRequestViewProps) {
   const all = state.threads;
+  // What the groups draw: every thread but those drawn with their old card.
+  const oldIds = oldCards?.ids;
+  const listed = useMemo(() => (all && oldIds?.size ? all.filter((t) => !oldIds.has(t.id)) : all ?? []), [all, oldIds]);
   const ownNow = useMinuteNow(nowGiven === undefined && !!all?.length);
   const now = nowGiven ?? ownNow;
   const node = owner?.id ?? name;
@@ -104,7 +112,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const [threadId, setThreadId] = usePageViewOf(PAGE, 'thread', node, '', isText);
   const [doneUnfolded, setDoneUnfolded] = usePageViewOf(PAGE, 'done', node, false, isFlag);
   const [snoozedUnfolded, setSnoozedUnfolded] = usePageViewOf(PAGE, 'snoozed', node, false, isFlag);
-  const groups = useMemo(() => requestGroups(all ?? [], now, stay.placed, stay.order), [all, now, stay.placed, stay.order]);
+  const groups = useMemo(() => requestGroups(listed, now, stay.placed, stay.order), [listed, now, stay.placed, stay.order]);
   const counts = groupCounts(groups);
   // A thread he snoozed in this stay keeps its place till the stay ends (request-view-model.ts drawnHere), then moves here.
   const snoozed = useMemo(() => snoozedThreads(all ?? [], now, stay.placed), [all, now, stay.placed]);
@@ -169,13 +177,14 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
       </div>
     );
   }
-  const empty = REQUEST_GROUPS.every((g) => !groups[g].length) && !pending && !snoozed.length;
+  const empty = REQUEST_GROUPS.every((g) => !groups[g].length) && !pending && !snoozed.length && !oldCards;
   return (
     <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
       {watching?.(go)}
       {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
+      {oldCards?.node}
       {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
       {REQUEST_GROUPS.map((g) => groups[g].length > 0 && (
         <section key={g} className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
@@ -210,15 +219,16 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
 }
 
 /**
- * The page opened at the thread's title, or at request `no` when he named one: brought to the top of
- * its view (never left scrolled where the list was), the focus on it without a second scroll.
+ * The page opened at its header ("All threads" and the title in sight), or at request `no` when he
+ * named one: brought to the top of its view (never left scrolled where the list was), the focus on
+ * the title or the request's number without a second scroll.
  */
 function showOnPage(root: HTMLElement | null, no: number | null): void {
   const at = no !== null ? root?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${no}"]`) : null;
-  const el = at ?? root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]');
+  const el = at ?? root?.querySelector<HTMLElement>('.org-request-page-head');
   if (!el) return;
   el.scrollIntoView({ block: 'start' });
-  (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : el).focus({ preventScroll: true });
+  (at ? at.querySelector<HTMLElement>('[data-testid=org-request-no]') ?? at : root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]') ?? el).focus({ preventScroll: true });
 }
 
 /**

@@ -93,18 +93,26 @@ export function replyRe(e: RequestEntry): string | null {
  * says and reads those replies alone (thread-requests-write.ts boxReplies): a Reply on A1 never
  * leaves A1 unread, never reads A2, and his words on one request never move another. A request of a
  * thread from before the numbers is read as its Acknowledge reads it (useLeaveCard.ts boxWords).
- * Else (his follow-up on a request, the decision's own field) as every card sends them
- * (useLeaveCard.ts words).
+ * His Follow up on a request (`follow`, no card): to that request's box, naming FOLLOW_ONLY, so the
+ * server keeps the box whatever threads_box_input says and reads nothing with it: his words are a
+ * new request that says "Follow-up to #n", and no reply or decision of #n is read or answered.
+ * Else as every card sends them (useLeaveCard.ts words).
  */
-export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[]): Promise<boolean> {
-  const re = c ? replyRe(e) : null;
+export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[], follow = false): Promise<boolean> {
+  const re = c || (follow && e.r.no !== undefined) ? replyRe(e) : null;
   const go = acts.onFollowUp;
-  const replies = c && e.r.no !== undefined ? namesOf(c) : [];
+  const replies = c ? (e.r.no !== undefined ? namesOf(c) : []) : re ? [FOLLOW_ONLY] : [];
   const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }) : go(e.t.id, text, images));
   if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
   const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));
   return leave.boxWords({ re, seen }, text, send);
 }
+
+/**
+ * The reply name a Follow up on a request names: round A's reply 0, which no reply ever holds (replies
+ * count from 1). The box is kept as every named box is and reads nothing (core/org/thread-capture.ts boxFields).
+ */
+export const FOLLOW_ONLY = 'A0';
 
 /** A decision still waiting on him, as its card's by-line says it. */
 export const OPEN_DECISION = 'Needs your choice';

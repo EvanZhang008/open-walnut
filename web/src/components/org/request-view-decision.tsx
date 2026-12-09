@@ -24,7 +24,7 @@ import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFol
 import { clock } from './thread-card-text';
 import { ChoiceStatus, FollowUp, ThreadTools, useThreadChoice } from './thread-card-answer';
 import { AskOptions } from './OrgInlineAnswer';
-import { REPLIED_WORD, SNOOZED_WORD, choseWord } from './stay-words';
+import { REPLIED_WORD, SNOOZED_WORD, changedWord, choseWord } from './stay-words';
 import { cardData, OPEN_DECISION, pressed, sendTo, snoozePress, sourceOf, Stayed, type CardProps } from './request-view-parts';
 import { choiceOf, earlierChoicesOf, type ReplyCard } from './request-view-model';
 
@@ -72,7 +72,7 @@ export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: 
     const fix = changing;
     setChanging(false);
     // A first choice goes as every card's choice; a change goes to this decision's box, a correction.
-    void pressed(acts.press(e, [c.name], choseWord(label)), fix ? sendTo(acts, choice.leave, e, c, label) : choice.answer(label));
+    void pressed(acts.press(e, [c.name], fix ? changedWord(label) : choseWord(label)), fix ? sendTo(acts, choice.leave, e, c, label) : choice.answer(label));
   };
   const change = <button type="button" className="btn" data-stay-live="" data-testid="org-request-change" onClick={() => setChanging(true)}>{CHANGE_WORD}</button>;
   // The one dot: red while it waits on him and he has not acted on it; none once greyed or answered.
@@ -99,8 +99,13 @@ export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: 
               <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={choice.leave.failure} placeholder="" box={{ key: `${e.key}|${c.name}`, name: changing ? CHANGE_WORD : c.name }}
                 onSend={async (text, images) => {
                   // His words in the decision's own field go with its box: his answer to this decision (a correction while changing).
-                  const ok = await pressed(acts.press(e, [c.name], REPLIED_WORD), sendTo(acts, choice.leave, e, c, text, images));
+                  // A correction says the new answer at once, and no earlier option stays marked under it.
+                  const fix = changing;
+                  const was = chosen;
+                  if (fix) setChosen(text);
+                  const ok = await pressed(acts.press(e, [c.name], fix ? changedWord(text) : REPLIED_WORD), sendTo(acts, choice.leave, e, c, text, images));
                   if (ok) setChanging(false);
+                  else if (fix) setChosen(was);
                   return ok;
                 }} />
               {/* The receipt over the field's kept room: what he did, its Undo, and Change answer. */}

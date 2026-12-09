@@ -16,6 +16,8 @@ export const MERGED_WORD = 'Merged into';
 export const CLOSED_WORD = 'Closed';
 /** A choice he clicked on a decision, or words he typed in its field: "Chose <the option's label>", else "Replied". */
 export const CHOSE_WORD = 'Chose';
+/** His new answer to a decision he answered before (Change answer): "Changed to <the option or his words>". */
+export const CHANGED_WORD = 'Changed to';
 /** His words typed in a decision's own field. */
 export const REPLIED_WORD = 'Replied';
 /** His Snooze of the thread (the new Threads screen keeps the card in place, greyed, till the stay ends). */
@@ -39,4 +41,11 @@ export function choseWord(label: string): string {
   const t = label.trim().replace(/\s+/g, ' ');
   if (!t) return CHOSE_WORD;
   return `${CHOSE_WORD} ${t.length <= CHOSE_LABEL_MAX ? t : `${t.slice(0, CHOSE_LABEL_MAX - 1).trimEnd()}\u2026`}`;
+}
+
+/** What a decision greyed by his Change answer says: "Changed to <label or his words>", cut as choseWord cuts. Pure. */
+export function changedWord(words: string): string {
+  const t = words.trim().replace(/\s+/g, ' ');
+  if (!t) return CHANGED_WORD;
+  return `${CHANGED_WORD} ${t.length <= CHOSE_LABEL_MAX ? t : `${t.slice(0, CHOSE_LABEL_MAX - 1).trimEnd()}\u2026`}`;
 }

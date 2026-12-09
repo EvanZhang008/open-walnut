@@ -235,6 +235,25 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(after.find((r) => r.no === 2)!.status).toBe('needs')
   })
 
+  it.each([
+    ['the request holding the decision (#2)', 2],
+    ['an earlier request (#1)', 1],
+  ])('his Follow up on %s, sent to its box naming no reply (the new screen\'s FOLLOW_ONLY "A0"), is a new request that follows it up and reads or answers nothing (round 4)', async (_way, target) => {
+    const { t } = await twoRequests(['Yes', 'No'])
+    const box = (await read(t.id)).messages.find((m) => m.req === target)!.id
+    const unreadBefore = requestsOf(await read(t.id)).find((r) => r.no === 1)!.replies.filter((x) => !x.acted).map((x) => x.name)
+    await store.fileThreadMessage(NODE, { text: 'Does the barrel need a lid?', via: 'follow-up', at: ago(5), threadId: t.id, re: box, reReplies: ['A0'] })
+    const after = await read(t.id)
+    const reqs = requestsOf(after)
+    const mine = after.messages[after.messages.length - 1]!
+    expect(mine.re, 'the box was kept').toBe(box)
+    expect(mine.req, 'a new request').toBe(3)
+    expect(reqs.find((r) => r.no === 2)!.replies.find((x) => x.kind === 'ask')!.acted, 'no decision answered').toBeUndefined()
+    expect(reqs.find((r) => r.no === 1)!.replies.filter((x) => !x.acted).map((x) => x.name), 'nothing of #1 read').toEqual(unreadBefore)
+    expect(after.state, 'old layer').toBe('needs')
+    expect(after.options?.map((o) => o.label), 'old layer').toEqual(['Yes', 'No'])
+  })
+
   it('"Yes" on a decision the node took back is no choice on it', async () => {
     const { t } = await twoRequests(['Yes', 'No'])
     await nodeWrites(t.id, { state: 'working' })
