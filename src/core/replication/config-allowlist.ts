@@ -266,8 +266,21 @@ export const CONFIG_COPY_RETIRED_FIELDS: Readonly<Record<string, Readonly<Record
   },
 })
 
-/** Maps keyed by a name someone chose (a host alias, a tag, a path): the name is not judged, what is inside it is. */
-const NAME_KEYED = new Set(['hosts', 'host_engines', 'session_limits', 'tag_display', 'tag_links', 'link_tags', 'external_session_import.excluded_cwds', 'stt_corrections'])
+/** Every path the allowlist copies by any key (`'*'`): such a map is keyed by names, never by fields. */
+function anyKeyPaths(spec: AllowSpec, path: string[] = []): string[] {
+  if (spec === true) return []
+  return Object.entries(spec).flatMap(([k, sub]) => (k === '*' ? [path.join('.')] : anyKeyPaths(sub, [...path, k])))
+}
+
+/**
+ * Maps keyed by a name someone chose (a host alias, a tag, a path, an experiment id): the name is not
+ * judged, what is inside it is. Every `'*'` map of the allowlist is one by construction, so a new
+ * name can never refuse its whole row (2026-12-08: the experiment id `sync_masks_credentials` read as
+ * a credential field, and every host lost every experiment switch for a day); the rest are listed.
+ */
+export const NAME_KEYED: ReadonlySet<string> = new Set([
+  ...anyKeyPaths(ALLOW), 'link_tags', 'stt_corrections',
+])
 
 /** Field names that hold a credential and that the shape rule does not name. */
 const EXTRA_SECRET_KEYS = new Set(['credential_process', 'credentials', 'authorization', 'cookie', 'cookies'])
