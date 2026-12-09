@@ -63,8 +63,8 @@ export function ThreadParentLine({ t, all, state, node }: {
     <p className="org-thread-parent-line" data-testid="org-thread-parent-line" data-parent-id={line.id}>
       {PARENT_LABEL}:{' '}
       <button
-        type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" data-goes={aim.to ? aim.goes : 'nowhere'}
-        disabled={!node || !aim.to} {...(aim.to ? {} : { title: aim.why })} onClick={show}
+        type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" data-goes={'why' in aim ? 'nowhere' : aim.goes}
+        disabled={!node || 'why' in aim} {...('why' in aim ? { title: aim.why } : {})} onClick={show}
       >{line.title}</button>
       {line.walnut && (
         <span className="org-thread-parent-by">
