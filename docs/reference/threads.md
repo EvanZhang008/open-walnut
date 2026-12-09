@@ -211,8 +211,9 @@ yet. "Every experiment on" turns it on.
   an option's label or his own words, the first or a change: the message `reactsTo` the request and
   the decision's `acted` is `{at: <his message's time>, how: 'choice'}`; a change moves `acted.at` to
   the newer message, and the earlier answer stays in the thread with its `reactsTo` (the screen shows
-  it under Earlier). The old layer reads these words as a box reply (they read nothing of the old
-  card); the thread's own decision, once a request holds it answered, picks no later words either.
+  it under Earlier). The old layer reads them as his answer too (`thread-requests-ack.ts
+  boxAnswersDecision`): the thread leaves needs, its options go, so the node's next write asks it no
+  second time; the thread's own decision, once a request holds it answered, picks no later words.
   An Acknowledge, his or a session's, marks the request layer by one rule: the boxes it names
   (`ack_answers`) mark their requests whether or not `ack_replies` rides with them; a session's marks
   no holding words he must read himself, and its close marks nothing as read by him (round 3, N6).
