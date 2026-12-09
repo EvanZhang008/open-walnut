@@ -1,11 +1,14 @@
 /**
  * A reply linked to the threads its turn wrote (experiment reply_turn_threads; src/core/org/turn-wrote.ts,
- * web/src/components/sessions/SessionMessage.tsx): a turn of a lead's chat answers in the chat and
- * opens two of his threads with thread_create (after its reply, as the mock CLI has no tools); that reply shows one thread line per thread, the same line
- * as under an answer on a thread, and a click opens that card. After a reload the lines are still there.
+ * web/src/components/sessions/SessionMessage.tsx): a turn of a lead's chat calls thread_create in its
+ * shell (the mock CLI's `op-hold-turn`: its Bash row shows the call's id), the spec plays that call
+ * (two thread_create writes as the session, under that call id), and the turn answers in the chat;
+ * that reply shows one thread line per thread, the same line as under an answer on a thread, and a
+ * click opens that card. After a reload the lines are still there.
  * The fixture is shared: this file makes its own project and tasks, and holds its server switches.
  */
 import fs from 'node:fs'
+import path from 'node:path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -18,7 +21,10 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Turn lines ${STAMP}`
 const made: string[] = []
 const ids = { lead: '', leadSid: '', seeds: '', fence: '' }
-const ASK = `Anything new in the garden today? ${STAMP}`
+const SAID = `The seed order and the fence are both settled. ${STAMP}`
+/** The turn's one thread_create call: its id rides its writes (x-walnut-op-id) and shows in its Bash row. */
+const CALL = `oc-turnlines${STAMP}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 51)
+let holdDir = ''
 const SHOTS = process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/shots` : 'test-results/shots'
 const SEEDS = `Seed order for spring ${STAMP}`
 const FENCE = `Fence by the beds ${STAMP}`
@@ -30,8 +36,8 @@ test.use({ viewport: { width: 1280, height: 800 } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
-async function post<T>(request: APIRequestContext, url: string, data: unknown, sid?: string): Promise<T> {
-  const res = await request.post(url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
+async function post<T>(request: APIRequestContext, url: string, data: unknown, sid?: string, opId?: string): Promise<T> {
+  const res = await request.post(url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid, ...(opId ? { 'x-walnut-op-id': opId } : {}) } } : {}) })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
   return (await res.json()) as T
 }
@@ -65,6 +71,8 @@ const answerLine = (page: Page, id: string) => chat(page).locator(`[data-testid=
 test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000)
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  holdDir = path.join(walnutHome, `op-holds-${STAMP}`)
+  fs.mkdirSync(holdDir, { recursive: true })
   releaseServer = await holdServerFlags(request, walnutHome, { reply_thread_line: true, reply_turn_threads: true })
   // A project with two or more teams gets a lead (org_contact).
   for (const title of [`Seeds ${STAMP}`, `Fences ${STAMP}`]) {
@@ -91,22 +99,25 @@ test('a reply shows a line for each thread its turn wrote; a click opens that ca
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  // A turn in the lead's chat: its reply first shows no line (typed in the chat, it answered no thread).
+  // A turn in the lead's chat that calls thread_create in its shell and waits inside that call.
+  const hold = path.join(holdDir, 'hold-1')
+  const spec = Buffer.from(JSON.stringify({ op: 'thread_create', args: { _call_id: CALL }, hold, text: SAID })).toString('base64url')
   const composer = chat(page).locator('.chat-input-textarea[data-draft-key^="draft:session:"]')
   await expect(composer).toBeVisible({ timeout: 30_000 })
   await composer.click()
-  await page.keyboard.type(ASK, { delay: 10 })
+  await page.keyboard.type(`op-hold-turn:${spec}`, { delay: 5 })
   await composer.press('Enter')
-  const said = `I processed your message: ${ASK}`
-  await expect(chat(page).getByText(said)).toBeVisible({ timeout: 60_000 })
-  await expect.poll(async () => (await rows(request)).some((r) => r.role === 'assistant' && r.text.includes(said)), { timeout: 30_000 }).toBe(true)
-  await expect(chat(page).locator('[data-testid="msg-reply-thread"][data-side="answer"]')).toHaveCount(0)
-  // That turn writes two of his threads, as its session does with thread_create.
-  const open = async (title: string, text: string) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text, from: 'task', state: 'answered', reply: text }, ids.leadSid)).thread.id
-  ids.seeds = await open(SEEDS, 'The seed order went out: tomatoes, beans and peas arrive next week.')
-  ids.fence = await open(FENCE, 'The fence posts by the beds are set; the wire goes on Friday.')
-  await expect.poll(async () => (await rows(request)).find((r) => r.text.includes(said))?.wrote?.map((t) => t.id).sort().join(',') ?? '', { timeout: 30_000 })
+  await expect.poll(() => fs.existsSync(`${hold}.called`), { timeout: 60_000 }).toBe(true)
+  // The call: two threads opened as the session, both writes under the call's id.
+  const open = async (title: string, text: string, seq: number) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text, from: 'task', state: 'answered', reply: text }, ids.leadSid, `${CALL}-0a1b2c3d-${seq}`)).thread.id
+  ids.seeds = await open(SEEDS, 'The seed order went out: tomatoes, beans and peas arrive next week.', 0)
+  ids.fence = await open(FENCE, 'The fence posts by the beds are set; the wire goes on Friday.', 1)
+  fs.writeFileSync(hold, 'ok')
+  await expect(chat(page).getByText(SAID)).toBeVisible({ timeout: 60_000 })
+  await expect.poll(async () => (await rows(request)).find((r) => r.text.includes(SAID))?.wrote?.map((t) => t.id).sort().join(',') ?? '', { timeout: 30_000 })
     .toBe([ids.seeds, ids.fence].sort().join(','))
+  // Only that reply: the first turn's carries no line.
+  expect((await rows(request)).filter((r) => r.wrote?.length).map((r) => r.text)).toEqual([expect.stringContaining(SAID)])
   await page.reload()
   await openLead(page)
 

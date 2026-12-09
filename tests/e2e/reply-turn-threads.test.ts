@@ -3,8 +3,10 @@
  * src/core/org/turn-wrote.ts, reply-thread-index.ts): a turn the user did not start (a peer's note)
  * writes one of his threads and answers in the chat; the answer's row carries `wrote`, the thread
  * line of each thread that turn wrote, on the web's history rows (the phone's history read serves none).
- * A thread op's mark is placed by the turn's own tool call of that op (turn-wrote.ts turnReplyRows),
- * so each turn here writes the Bash row of its call before the op runs, as the CLI does.
+ * A thread op's mark is placed by the turn's own tool call of that op (turn-wrote.ts turnReplyRows):
+ * each turn here writes the Bash row of its call before the op runs, and the call carries its id
+ * (`x-walnut-op-id`, which the row shows as a re-run does), so every mark is placed by its own call
+ * however close the turns are. reply-turn-threads-real-turn.test.ts covers the op rule without ids.
  *
  *   1. a peer note's turn calls thread_update (summary + answered): its reply is linked;
  *   2. a turn that wrote two threads (thread_update and thread_create): both, once each;
@@ -69,13 +71,14 @@ async function typeIntoChat(text: string): Promise<string> {
 let n = 0
 /**
  * Rows as the CLI writes them; the next write's time comes after them. Answers the assistant rows'
- * message ids. `op`: an assistant row that is the session's Bash call of that Walnut op.
+ * message ids. `op`: an assistant row that is the session's Bash call of that Walnut op, with its
+ * call id `call`.
  */
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; op?: string }>): Promise<string[]> {
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; op?: string; call?: string }>): Promise<string[]> {
   const lines = rows.map((r) => {
     n += 1
     const content = r.op
-      ? [{ type: 'tool_use', id: `toolu_turn_${n}`, name: 'Bash', input: { command: `walnut tools call ${r.op} @/tmp/garden-${n}.json` } }]
+      ? [{ type: 'tool_use', id: `toolu_turn_${n}`, name: 'Bash', input: { command: `walnut tools call ${r.op} '{"_call_id":"${r.call}"}'` } }]
       : [{ type: 'text', text: r.text }]
     return {
       type: r.type, uuid: `77777777-0000-4000-8000-${String(n).padStart(12, '0')}`, timestamp: new Date().toISOString(),
@@ -111,22 +114,27 @@ async function threads(): Promise<OrgThread[]> {
   return ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`)).json()) as { threads: OrgThread[] }).threads
 }
 
-/** thread_update as the node's session calls it. */
-async function update(id: string, body: unknown): Promise<void> {
-  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify(body) })
+let calls = 0
+/** One op call's id (lib/op-call-id.ts shape) and the op id its write carries. */
+const newCall = () => `oc-garden${String(++calls).padStart(8, '0')}`
+const opIdOf = (call: string | undefined): Record<string, string> => (call ? { 'x-walnut-op-id': `${call}-0a1b2c3d-0` } : {})
+
+/** thread_update as the node's session calls it (`call`: the call's id). */
+async function update(id: string, body: unknown, call?: string): Promise<void> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID, ...opIdOf(call) }, body: JSON.stringify(body) })
   expect(res.status, await res.clone().text()).toBe(200)
 }
 
 /** thread_create as the node's session calls it. */
-async function create(title: string, text: string): Promise<string> {
-  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ title, text, from: 'task', state: 'answered', reply: text }) })
+async function create(title: string, text: string, call: string): Promise<string> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID, ...opIdOf(call) }, body: JSON.stringify({ title, text, from: 'task', state: 'answered', reply: text }) })
   expect(res.status, await res.clone().text()).toBe(201)
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
 const rowOf = (rows: Row[], text: string) => rows.find((r) => (r.text ?? '').includes(text))
-/** The session's Bash call of a thread op, in its turn. */
-const call = (op: string) => ({ type: 'assistant' as const, text: '', op })
+/** The session's Bash call of a thread op, in its turn, showing the call's id. */
+const call = (op: string, id: string) => ({ type: 'assistant' as const, text: '', op, call: id })
 const wroteOf = (rows: Row[], text: string) => rowOf(rows, text)?.wrote?.map((t) => t.id)
 
 let tomatoes = ''
@@ -164,8 +172,9 @@ afterAll(async () => {
 
 describe('a reply linked to the threads its turn wrote', () => {
   it('a peer note\'s turn that answers a thread with thread_update: its reply carries that thread', async () => {
-    await writeChat([{ type: 'user', text: peerNote('Frost is over after next Tuesday.') }, call('thread_update')])
-    await update(tomatoes, { reply: 'Plant the tomatoes out after next Tuesday.', state: 'answered' })
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('Frost is over after next Tuesday.') }, call('thread_update', c)])
+    await update(tomatoes, { reply: 'Plant the tomatoes out after next Tuesday.', state: 'answered' }, c)
     await writeChat([{ type: 'assistant', text: 'Working on the weather answer.' }, { type: 'assistant', text: 'The tomatoes can go out after Tuesday.' }])
     const rows = await webRows()
     expect(wroteOf(rows, 'can go out after Tuesday')).toEqual([tomatoes])
@@ -183,10 +192,11 @@ describe('a reply linked to the threads its turn wrote', () => {
   })
 
   it('a turn that wrote two threads shows both, once each', async () => {
-    await writeChat([{ type: 'user', text: peerNote('The compost reads 60 degrees, and the hose leaks.') }, call('thread_update'), call('thread_create')])
-    await update(compost, { reply: 'The compost needs two more weeks.', state: 'answered' })
-    await update(compost, { reply: 'The compost needs two more weeks, then sieve it.' })
-    const hose = await create('Leaking hose', 'The garden hose leaks at the tap; a new washer fixes it.')
+    const [c1, c2, c3] = [newCall(), newCall(), newCall()]
+    await writeChat([{ type: 'user', text: peerNote('The compost reads 60 degrees, and the hose leaks.') }, call('thread_update', c1), call('thread_update', c2), call('thread_create', c3)])
+    await update(compost, { reply: 'The compost needs two more weeks.', state: 'answered' }, c1)
+    await update(compost, { reply: 'The compost needs two more weeks, then sieve it.' }, c2)
+    const hose = await create('Leaking hose', 'The garden hose leaks at the tap; a new washer fixes it.', c3)
     await writeChat([{ type: 'assistant', text: 'Compost in two weeks; the hose needs a washer.' }])
     const rows = await webRows()
     expect(wroteOf(rows, 'the hose needs a washer')?.sort()).toEqual([compost, hose].sort())
@@ -221,8 +231,9 @@ describe('a reply linked to the threads its turn wrote', () => {
   })
 
   it('a server restart between the op and the turn\'s end: the reply is still linked', async () => {
-    await writeChat([{ type: 'user', text: peerNote('The beans flowered.') }, call('thread_update')])
-    await update(tomatoes, { reply: 'Tomatoes out after Tuesday; the beans flowered too.' })
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('The beans flowered.') }, call('thread_update', c)])
+    await update(tomatoes, { reply: 'Tomatoes out after Tuesday; the beans flowered too.' }, c)
     await stopServer()
     _resetReplyThreadIndexForTesting()
     await boot()
@@ -234,8 +245,9 @@ describe('a reply linked to the threads its turn wrote', () => {
     await setFlags(false)
     for (const r of await webRows()) expect(r.wrote).toBeUndefined()
     const before = (await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0
-    await writeChat([{ type: 'user', text: peerNote('Rain tomorrow.') }, call('thread_update')])
-    await update(compost, { reply: 'Ready in ten days; cover it before the rain.' })
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('Rain tomorrow.') }, call('thread_update', c)])
+    await update(compost, { reply: 'Ready in ten days; cover it before the rain.' }, c)
     await writeChat([{ type: 'assistant', text: 'Covering the compost.' }])
     expect((await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0).toBe(before)
     await setFlags(true)

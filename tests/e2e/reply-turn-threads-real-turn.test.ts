@@ -11,11 +11,13 @@
  *   1. a peer note's turn that answers a thread: the turn's last words carry `wrote` with that thread,
  *      and no other row carries it; the phone's history read carries no `wrote` at all;
  *   2. a peer note sent while that turn's call runs (taken mid-turn): the line is on the final words;
- *   3. a turn that writes nothing shows no line; two writing turns back to back (well inside the op
- *      row's 10 s): each line is on its own turn's reply;
+ *   3. a turn that writes nothing shows no line; two writing turns back to back (inside the op rule's
+ *      window, turn-wrote.ts): each line is on its own turn's reply or absent, never on the other's;
  *   4. the thread moved to another node after the turn: the row names where it lives now, or nothing;
  *      never a dead id;
  *   5. the switch off: no `wrote` anywhere, and the write stores no mark.
+ * The calls carry no call id, so each mark is placed by the op rule: a call of the same op by another
+ * turn within its window places it nowhere. The other writing turns are spaced past that window.
  * Only the Claude CLI is mocked (the mock daemon spawns tests/providers/mock-claude.mjs).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -37,6 +39,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { ReplyThread } from '../../src/core/org/reply-thread.js'
+import { MARK_SLACK_MS, OP_ROW_SLACK_MS } from '../../src/core/org/turn-wrote.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 const ENV_KEYS = ['WALNUT_HOME_OVERRIDE', 'MOCK_CLAUDE_PERSIST_DIR', 'MOCK_CLAUDE_PERSIST_ALL', 'WALNUT_THREAD_JOIN_SECS', 'WALNUT_THREAD_REOPEN_SECS'] as const
@@ -120,17 +123,25 @@ async function turnEnded(): Promise<void> {
 }
 
 let holds = 0
+/** When the last op call ran: the next writing turn starts past the op rule's window of it. */
+let lastOpAt = 0
+const OP_GAP_MS = Math.max(OP_ROW_SLACK_MS, MARK_SLACK_MS) + 1_000
+
 /**
  * One turn of the lead started by a peer note: it calls `op` in its shell, the test runs that call
  * as the session (the Bash tool's part), `during` runs while the call is still open, and the turn
- * then says `text` and ends. Waits until the final words are in the served rows.
+ * then says `text` and ends. Waits until the final words are in the served rows. It starts once the
+ * last call's window has passed, unless `backToBack`.
  */
-async function opTurn(note: string, op: string, args: Record<string, unknown>, text: string, during?: () => Promise<void>): Promise<void> {
+async function opTurn(note: string, op: string, args: Record<string, unknown>, text: string, during?: () => Promise<void>, backToBack = false): Promise<void> {
+  const wait = lastOpAt + OP_GAP_MS - Date.now()
+  if (!backToBack && wait > 0) await new Promise((r) => setTimeout(r, wait))
   const hold = path.join(holdDir, `hold-${++holds}`)
   const spec = Buffer.from(JSON.stringify({ op, args, hold, text })).toString('base64url')
   await peerNote(`${note} op-hold-turn:${spec}`)
   await until(`the turn calls ${op}`, async () => existsSync(`${hold}.called`), Boolean, 60_000)
   const output = await asSession(sid, op, args)
+  lastOpAt = Date.now()
   if (during) await during()
   await fs.writeFile(hold, output)
   await until(`the final words "${text}"`, async () => !!rowOf(await webRows(), text), Boolean, 60_000)
@@ -232,17 +243,21 @@ describe('a real session turn that writes a thread links its reply', () => {
     expect(carrying(rows, compost)).toEqual([reply])
   }, 180_000)
 
-  it('a turn that writes nothing shows no line; two writing turns back to back each get their own', async () => {
+  it('a turn that writes nothing shows no line; two writing turns back to back: each line is its own or none', async () => {
     await opTurn('Just checking in on the shed.', 'thread_get', { id: shed }, 'Nothing new on the shed today.')
-    // Back to back: the second note is sent the moment the first turn ended.
+    // A spaced writing turn first: its line is drawn.
     await opTurn('The hinge task finished.', 'thread_update', { id: shed, reply: 'New hinges are on the shed door.', state: 'answered' }, 'The shed door is fixed with new hinges.')
-    await opTurn('The washer arrived.', 'thread_update', { id: hose, reply: 'A new washer stopped the leak at the tap.', state: 'answered' }, 'The hose no longer leaks.')
-    const rows = await webRows()
+    let rows = await webRows()
     expect(rowOf(rows, 'Nothing new on the shed')?.wrote).toBeUndefined()
     expect(rowOf(rows, 'fixed with new hinges')?.wrote?.map((t) => t.id)).toEqual([shed])
-    expect(rowOf(rows, 'no longer leaks')?.wrote?.map((t) => t.id)).toEqual([hose])
-    expect(carrying(rows, shed)).toEqual([rowOf(rows, 'fixed with new hinges')])
-    expect(carrying(rows, hose)).toEqual([rowOf(rows, 'no longer leaks')])
+    // Back to back: the next note is sent the moment that turn ended, its call inside the window.
+    await opTurn('The washer arrived.', 'thread_update', { id: hose, reply: 'A new washer stopped the leak at the tap.', state: 'answered' }, 'The hose no longer leaks.', undefined, true)
+    rows = await webRows()
+    // Which call made which write cannot be told by time: each reply keeps its own line or has none, never the other's.
+    const shedReply = rowOf(rows, 'fixed with new hinges')
+    const hoseReply = rowOf(rows, 'no longer leaks')
+    for (const r of carrying(rows, shed)) expect(r).toBe(shedReply)
+    for (const r of carrying(rows, hose)) expect(r).toBe(hoseReply)
   }, 240_000)
 
   it('the thread moved to another node after the turn: the row names where it lives now, or nothing', async () => {
