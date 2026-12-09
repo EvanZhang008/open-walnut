@@ -38,7 +38,8 @@
   scroll-padding-top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + var(--sp-top-h, 0px) + 8px);
 }
 :root .session-panel-split.is-changed-open .session-panel-chat-col .session-history,
-:root .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]))) .session-history,
+:root .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
+:root .session-panel-body:where([data-kept]):has(> :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
 :root .session-panel:not(.pending-session-panel):not(.draft-session-panel):has(> .session-error-banner, > .session-action-panel) .session-panel-body .session-history {
   scroll-padding-top: calc(12px + var(--sp-top-h, 0px));
 }

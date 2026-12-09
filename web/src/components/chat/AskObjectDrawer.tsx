@@ -42,6 +42,7 @@ import {
 import '@/styles/ask-object-drawer.css';
 import '@/styles/header-fit.css';
 import '@/styles/walnut-agent.css';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 export interface AskObjectQuote {
   /** Who the object is from. */
@@ -160,6 +161,7 @@ async function sendIntoSession(sessionId: string, message: string): Promise<void
 }
 
 export function AskObjectDrawer(props: AskObjectDrawerProps) {
+  const keptChat = useKeptChatScrollers();
   const { objectKey, agentId, quote, contextBlock, contextName, preset, autoSend } = props;
   const scope = useMemo<AskSessionScope>(() => ({ agentId, key: objectKey }), [agentId, objectKey]);
   // Drawn from the remembered record in the first frame (firstAskView); the effect below checks it.
@@ -511,7 +513,7 @@ export function AskObjectDrawer(props: AskObjectDrawerProps) {
           </p>
         ) : null}
         <SessionPanel
-          key={view.sessionId}
+          key={keptChatKey(keptChat, view.sessionId)}
           sessionId={view.sessionId}
           viewPlace="ask-object"
           embedded

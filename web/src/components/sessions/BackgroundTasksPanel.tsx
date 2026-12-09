@@ -46,6 +46,7 @@ import { commandOutput, commandView, findToolInBlocks, findToolInHistory, type T
 import { isSubagentCall } from '@open-walnut/tool-header-text';
 import { useLiveAgentsForSession, useLiveTasksForSession, type LiveAgentStatus } from '@/stores/background-agents-store';
 import { openBackgroundPanel, closeBackgroundPanel, registerKnownAgents, unregisterKnownAgents, useBackgroundPanelOpen, useKnownAgents, useLiveLanes, useToolSource } from '@/stores/background-panel-store';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 /** An agent the conversation knows about (an Agent tool call), independent of the ledger. */
 export interface KnownAgent {
@@ -220,10 +221,11 @@ function LightSubagentDetail({ task, sessionId }: { task: BackgroundTask; sessio
  *  panel draws no header of its own; inset: no split views, popout or full screen inside a
  *  dialog; no onClose, so nothing in it closes the dialog. */
 function WalnutSubagentChat({ walnutSessionId }: { walnutSessionId: string }) {
+  const keptChat = useKeptChatScrollers();
   return (
     <div className="bg-tasks-subagent-chat" data-testid="walnut-subagent-chat">
       <Suspense fallback={<LoadingState size="pane" title="Loading the conversation…" />}>
-        <SessionPanel key={walnutSessionId} sessionId={walnutSessionId} viewPlace="subagent-pane" embedded inset plainChat
+        <SessionPanel key={keptChatKey(keptChat, walnutSessionId)} sessionId={walnutSessionId} viewPlace="subagent-pane" embedded inset plainChat
           emptyHistory="The subagent has not written anything yet." />
       </Suspense>
     </div>

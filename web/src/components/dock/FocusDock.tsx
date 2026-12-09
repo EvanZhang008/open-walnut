@@ -20,6 +20,7 @@ import { readHomeChatVisible, showHomeChatToggle } from '@/pages/home-panel-flag
 import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import '@/styles/header-fit.css';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 // ── Custom events for Dock ↔ MainPage communication ──
 
@@ -68,6 +69,7 @@ interface DockTaskCardProps {
 }
 
 const DockTaskCard = memo(function DockTaskCard({ task, isActive, onActivate, onUnpin }: DockTaskCardProps) {
+  const keptChat = useKeptChatScrollers();
   const sessionId = resolveTaskSessionId(task);
   const storedStatus = useSessionStatus(sessionId);
   const effectiveStatus = storedStatus ?? task.session_status;
@@ -165,7 +167,8 @@ const DockTaskCard = memo(function DockTaskCard({ task, isActive, onActivate, on
       <div className="dock-task-body">
         {sessionId ? (
           <SessionChatHistory
-            key={sessionId}
+            key={keptChatKey(keptChat, sessionId)}
+            {...(keptChat ? { remountKey: sessionId } : {})}
             sessionId={sessionId}
             engine={effectiveStatus?.engine}
             optimisticMessages={optimisticMsgs}

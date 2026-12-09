@@ -183,6 +183,8 @@ import { keepTiledProps } from '@/utils/webkit-layer-tiling';
 import { selectionInside } from './timeline-rows';
 import { publishRecallRows } from '@/components/chat/prompt-recall';
 import { Tab, TabList } from '@/components/controls';
+import { KeptBox, useKeptChain, useKeptChatScrollers } from '@/components/common/KeptBox';
+import { HISTORY_CHAIN, type KeptHistory } from './kept-chat';
 
 /** A merged tool run's member rows, for the find bar: a member's words are
  *  not drawn while the run is shut, and the bar opens it to land on them. */
@@ -381,6 +383,12 @@ const NEVER_RESET = () => false;
 
 interface SessionChatHistoryProps {
   sessionId: string;
+  /** The frame and scroll box this history draws into instead of its own (experiment
+   *  stable_chat_scrollers): the panel's, kept across a session switch. */
+  kept?: KeptHistory | null;
+  /** With the experiment on, the key of the history's own render (the session, a rewind's epoch)
+   *  in place of a React key on this component, so the scroll box outlives it (KeptBox.tsx). */
+  remountKey?: string;
   /** What an empty conversation says instead of "No messages yet" (a string is its title). */
   emptyHistory?: ReactNode;
   /** Whether the conversation has anything to show, said once its history has answered (content,
@@ -756,7 +764,18 @@ const HISTORY_BUMP_COALESCE_MS = 150;
 /** Whether the session's host is connected (null: no status yet): the chat reads only this. */
 const hostConnectedOf = (status: HostStatus | undefined): boolean | null => (status ? status.connected === true : null);
 
-export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+/**
+ * The chat history. Its own render is keyed by `remountKey` when a host passes one, and draws
+ * into kept elements (the panel's `kept`, or its own while the experiment is on): a switch then
+ * builds the timeline again inside the same scroll box. Without either it is exactly the render.
+ */
+export const SessionChatHistory = memo(function SessionChatHistoryShell(props: SessionChatHistoryProps) {
+  const keepOwn = useKeptChatScrollers() && !props.kept && props.remountKey !== undefined;
+  const own = useKeptChain(keepOwn, HISTORY_CHAIN);
+  return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
+});
+
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // Dev-only render counter per session: lets a browser test prove a hot
   // interaction (the pointer over a question mark) never re-renders this tree.
@@ -6985,6 +7004,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
           wraps the ONE scroll container at every depth (display: contents for a
           session without questions, so nothing about it changes). */}
       <ThreadStackFrame
+        keep={kept?.stack}
         active={stackMode}
         depth={stackMode ? stack.depth : 0}
         bars={sliver}
@@ -7012,7 +7032,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         }}
         onPopTo={(key) => stack.popTo(key, 'sliver')}
       >
-      <div
+      <KeptBox
+        keep={kept?.history}
         className="session-history"
         ref={containerRef}
         onClick={handleContainerClick}
@@ -7340,7 +7361,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}
         <TimelineBottomPills containerRef={containerRef} arrow={scrollArrow} onJump={handleScrollToBottom} />
-      </div>
+      </KeptBox>
       </ThreadStackFrame>
       {lightboxSrc && <Lightbox src={lightboxSrc} onClose={closeLightbox} />}
     </DeniedNowContext.Provider>

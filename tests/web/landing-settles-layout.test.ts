@@ -35,7 +35,8 @@ function walk(dir: string): string[] {
 function historyBoxTag(src: string): string {
   const at = src.indexOf('className="session-history"');
   expect(at, 'the history box is in SessionChatHistory').toBeGreaterThan(0);
-  const open = src.lastIndexOf('<div', at);
+  // A div, or with the experiment stable_chat_scrollers a KeptBox that draws into the kept box.
+  const open = Math.max(src.lastIndexOf('<div', at), src.lastIndexOf('<KeptBox', at));
   // The tag ends at the first `>` that closes it at brace depth 0.
   let depth = 0;
   for (let i = open; i < src.length; i++) {
@@ -55,6 +56,7 @@ function historyBoxTag(src: string): string {
 const BOX_LAYOUT: Record<string, string> = {
   'className': 'static',
   'ref': 'not layout',
+  'keep': 'the element the box is (kept across a switch); the same props land on it',
   'onClick': 'not layout',
   'data-view-mode': 'follows the mode, not the width; a mode switch lands its own scroll',
   'data-thread-map': 'settled',

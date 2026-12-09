@@ -22,6 +22,7 @@ import '@/styles/header-fit.css';
 import { locateTaskOnHome, openSessionOnHome } from '@/utils/open-session';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { projectDisplayName } from '@/utils/project-display';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 /** What the panel shows: a task (its session, when it has one) or one session by id. */
 export type OrgSideTarget = { kind: 'task'; id: string } | { kind: 'session'; id: string };
@@ -68,6 +69,7 @@ const HOME_ICON = (
  *  store (useStoreTask), never the whole list, so another task's status write leaves it and its
  *  chat as they are (2026-11-23: the chat beside the Org page drew on every task update). */
 export const OrgSidePanel = memo(function OrgSidePanel({ panelId, onClose, onOpenSession, onStartChat, inboxRequest, locked, onToggleLock, onRestoredGone }: Props) {
+  const keptChat = useKeptChatScrollers();
   countRender('OrgSidePanel');
   const navigate = useNavigate();
   const target = useMemo(() => parseSideTarget(panelId) ?? { kind: 'session' as const, id: panelId }, [panelId]);
@@ -114,7 +116,7 @@ export const OrgSidePanel = memo(function OrgSidePanel({ panelId, onClose, onOpe
     return (
       <aside className={`org-side${locked ? ' is-locked' : ''}`} data-testid="org-side" data-session-id={sessionId} data-target={sideTargetParam(target)} aria-label="Opened task">
         <SessionPanel
-          key={sessionId}
+          key={keptChatKey(keptChat, sessionId)}
           sessionId={sessionId}
           viewPlace="org-side"
           embedded

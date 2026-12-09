@@ -28,7 +28,9 @@ export interface SessionSlot {
    * area's auto-animate never plays the swap as a remove plus an insert, which
    * scaled the new panel in under a click aimed at its header (2026-10-31,
    * WebKit: Files 24 px off for a frame). The panel inside still remounts (keyed
-   * by the id). Never persisted (writeColumns keeps id and locked).
+   * by the id; with the experiment stable_chat_scrollers on it stays and keys its body by the id,
+   * and a column a new session takes in place carries the closed one's key, keepColumnKeys).
+   * Never persisted (writeColumns keeps id and locked).
    */
   key?: string;
   /** The id this slot held before its latest in-place swap (replaceSessionColumn): the
@@ -41,6 +43,64 @@ let columnKeySeq = 0;
 /** The React key of a column: kept across in-place id swaps (SessionSlot.key). */
 export function columnKey(slot: SessionSlot): string {
   return slot.key ?? slot.id;
+}
+
+/**
+ * The strip with one React key per column, never two alike, for every later strip too: a slot
+ * whose own id is the key another column carries (a recycled column keeps the key of the session
+ * it replaced, recycleClosedColumn; that session opened again comes in as a new column) takes a
+ * fresh `col:<n>` as it comes in, and keeps it, so neither column's key changes later. MainPage
+ * runs every strip it sets through this; the same array when nothing changes.
+ */
+export function settleColumnKeys(cols: SessionSlot[]): SessionSlot[] {
+  const carried = new Set(cols.flatMap(c => (c.key ? [c.key] : [])));
+  if (!cols.some(c => !c.key && carried.has(c.id))) return cols;
+  return cols.map(c => (!c.key && carried.has(c.id) ? { ...c, key: `col:${++columnKeySeq}` } : c));
+}
+
+/**
+ * Experiment stable_chat_scrollers (through keepColumnKeys): an open that put the new session exactly where the one it
+ * closed was (one in, one out at the same place, every other column where it was: a strip with one
+ * unpinned column, or the pins' free slot) gives the new slot the closed column's key, so the
+ * column, its panel and the panel's scroll box stay the same elements and only the session in them
+ * changes (utils/kept-element.ts). Any other open is returned as it is: a column React has to move
+ * is taken out and put back, which tears its scroll box down like a removal. No `from`: the closed
+ * session left the strip, it was not replaced by its own continuation.
+ */
+export function recycleClosedColumn(before: SessionSlot[], after: SessionSlot[], openedId: string): SessionSlot[] {
+  if (before.some(c => c.id === openedId)) return after;
+  const at = after.findIndex(c => c.id === openedId);
+  if (at === -1) return after;
+  const gone = before.filter(c => !after.some(a => a.id === c.id));
+  if (gone.length !== 1) return after;
+  const closed = gone[0];
+  if (isPlaceholderColumnId(closed.id) || before.indexOf(closed) !== at || after[at].locked !== closed.locked) return after;
+  const othersBefore = before.filter(c => c !== closed).map(columnKey);
+  const othersAfter = after.filter((_, i) => i !== at).map(columnKey);
+  if (othersBefore.length !== othersAfter.length || othersBefore.some((k, i) => k !== othersAfter[i])) return after;
+  return after.map((c, i) => (i === at ? { ...c, key: columnKey(closed) } : c));
+}
+
+/**
+ * Experiment stable_chat_scrollers, run on every strip MainPage sets: a column keeps its key
+ * whatever wrote the strip. A slot the writer rebuilt from bare ids (the address on Back and
+ * Forward, a restore) takes the key its session's column had; a session that came in where the one
+ * that left was takes that column (recycleClosedColumn), whichever open put it there.
+ */
+export function keepColumnKeys(before: SessionSlot[], after: SessionSlot[]): SessionSlot[] {
+  const had = new Map(before.flatMap(c => (c.key ? [[c.id, c.key] as const] : [])));
+  const taken = new Set(after.flatMap(c => (c.key ? [c.key] : [])));
+  let next = after;
+  if (after.some(c => !c.key && had.has(c.id) && !taken.has(had.get(c.id)!))) {
+    next = after.map(c => {
+      const key = !c.key ? had.get(c.id) : undefined;
+      if (!key || taken.has(key)) return c;
+      taken.add(key);
+      return { ...c, key };
+    });
+  }
+  const opened = next.filter(c => !c.key && !isPlaceholderColumnId(c.id) && !before.some(b => b.id === c.id));
+  return opened.length === 1 ? recycleClosedColumn(before, next, opened[0].id) : next;
 }
 
 /** Real (budget-counting) columns: everything but the free-riding placeholders. */

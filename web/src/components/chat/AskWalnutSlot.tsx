@@ -67,6 +67,7 @@ import {
 } from './ask-walnut-slot-model';
 import '@/styles/walnut-agent.css';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 // Which task the slot shows (`askSelected`) and which agent the drawer is on (`askAgent`)
 // are layout record fields: they survive a relaunch. Two windows each keep their own
@@ -185,6 +186,7 @@ export function AskWalnutSlot({
   inspectorOpen, onToggleInspector, onFixWalnut, onCloseChat, onOpenOrg, onSelectionChange, onContentChange, phoneOpen,
   onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced, onOpenForkDraft,
 }: AskWalnutSlotProps) {
+  const keptChat = useKeptChatScrollers();
   // The console agents, from the shared agent store (the /agents page writes to
   // the same store, so a rename lands here without a reload). Walnut is always
   // first and always present: before the list resolves (or if it never does) the
@@ -823,7 +825,7 @@ export function AskWalnutSlot({
         ) : sessionId ? (
           <div className="ask-walnut-session" data-testid="ask-walnut-session" data-session-id={sessionId}>
             <SessionPanel
-              key={sessionId}
+              key={keptChatKey(keptChat, sessionId)}
               sessionId={sessionId}
               viewPlace="ask-slot"
               embedded

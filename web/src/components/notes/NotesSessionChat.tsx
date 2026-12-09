@@ -10,6 +10,7 @@ import type { SessionRecord } from '@/types/session';
 import { log } from '@/utils/log';
 import { visibleInterval } from '@/utils/page-visibility';
 import { UnavailableState } from '@/components/common/EmptyState';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 /**
  * NotesSessionChat — the PENDING shell for a REAL Claude Code session launched
@@ -56,6 +57,7 @@ interface NotesSessionChatProps {
 }
 
 export function NotesSessionChat({ taskId, sessionId: knownSessionId, onResolved, onGone, headerLeft }: NotesSessionChatProps) {
+  const keptChat = useKeptChatScrollers();
   const [sessionId, setSessionId] = useState<string | null>(knownSessionId ?? null);
   const [session, setSession] = useState<SessionRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +226,8 @@ export function NotesSessionChat({ taskId, sessionId: knownSessionId, onResolved
           </div>
         ) : (
           <SessionChatHistory
-            key={sessionId}
+            key={keptChatKey(keptChat, sessionId!)}
+            {...(keptChat ? { remountKey: sessionId! } : {})}
             sessionId={sessionId!}
             engine={session?.engine}
             sessionCwd={session?.cwd}

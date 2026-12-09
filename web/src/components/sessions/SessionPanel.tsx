@@ -15,6 +15,8 @@ import { needsContextRecovery } from '@/utils/context-full';
 import { useNavigate } from 'react-router-dom';
 import { copyTextDeferred } from '@/utils/clipboard';
 import { SessionChatHistory } from './SessionChatHistory';
+import { KeptBox, keptChatKey, useKeptChain, useKeptChatScrollers } from '@/components/common/KeptBox';
+import { PANEL_CHAIN, type KeptPanel } from './kept-chat';
 import { SessionSupervisionBar, useSessionSupervision } from './SessionSupervisionBar';
 import { CronPill } from './CronPill';
 import { TriggerPill } from '@/components/routines/TriggerPill';
@@ -529,6 +531,12 @@ const TRACK_MARGINS = typeof CSS !== 'undefined' && typeof CSS.supports === 'fun
 export const SessionPanel = memo(function SessionPanel(props: SessionPanelProps) {
   const { sessionId, onSessionReplaced } = props;
   const [followed, setFollowed] = useState<{ from: string; to: string } | null>(null);
+  // A host that switches sessions forgets the follow, as a panel built again for each did (a kept
+  // panel, experiment stable_chat_scrollers, outlives the switch): back on the first session it
+  // shows that session, not the one it once followed.
+  const keptOn = useKeptChatScrollers();
+  const [followedFor, setFollowedFor] = useState(sessionId);
+  if (followedFor !== sessionId) { setFollowedFor(sessionId); if (followed && keptOn) setFollowed(null); }
   const shown = followed?.from === sessionId ? followed.to : sessionId;
   const replaced = useCallback((oldId: string, newId: string) => {
     if (onSessionReplaced) { onSessionReplaced(oldId, newId); return; }
@@ -539,7 +547,12 @@ export const SessionPanel = memo(function SessionPanel(props: SessionPanelProps)
   // the other places a chat shows (Ask Walnut, Notes, Org, a popout) are their own pages' use.
   const homeColumn = props.viewPlace === 'home-column';
   useEffect(() => { if (homeColumn) recordVisit('part:session-panel'); }, [sessionId, homeColumn]);
-  return <SessionPanelBody {...props} sessionId={shown} onSessionReplaced={replaced} />;
+  // Experiment stable_chat_scrollers: the host keeps this panel across a switch (keptChatKey), the
+  // body is keyed by the host's session here instead (all of its state fresh, as before), and draws
+  // into elements this panel keeps, so the timeline's scroll box stays the same element. Keyed by
+  // the host's id, not the followed one: a replacement the panel follows stays in place, as before.
+  const keptChain = useKeptChain(keptOn, PANEL_CHAIN);
+  return <SessionPanelBody key={keptChain ? sessionId : undefined} {...props} sessionId={shown} onSessionReplaced={replaced} keptChain={keptChain} />;
 });
 
 /** The composer controls a plain chat (the browser side panel) shows: the mode and the model pill (its effort inside). */
@@ -556,7 +569,7 @@ const carriedTitles = new Map<string, string>();
 /** How long a chat waits for the rest of a burst of events before it re-reads its record. */
 const RECORD_REREAD_COALESCE_MS = 250;
 
-const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps) {
+const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
   // One place decides what "close this panel" means, so every exit (the header
   // button, the error boundary, the missing-session card) goes through the same
@@ -3061,7 +3074,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   if (missing && onRestoredGone) return null;
   if (missing) {
     return (
-      <div className="session-panel" data-session-id={sessionId} data-session-missing="true">
+      <KeptBox keep={keptChain?.root} className="session-panel" data-session-id={sessionId} data-session-missing="true">
         <div className="session-panel-missing">
           <p className="session-panel-missing-title">Session not found</p>
           <p className="session-panel-missing-body">
@@ -3076,7 +3089,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             </button>
           )}
         </div>
-      </div>
+      </KeptBox>
     );
   }
 
@@ -3409,7 +3422,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
           rule that drops the 1400px cap actually matches — otherwise the split
           view stays guttered at 1400px in this slide-out. */}
       <ThreadToastProvider panelRef={panelRef} composerRef={composerWrapRef}>
-      <div
+      <KeptBox
+        keep={keptChain?.root}
         className={`session-panel${fullscreenClass}${splitOpen ? ' is-changed-open' : ''}${unread && !plainChat ? ' session-panel-unread' : ''}${inset ? ' session-panel-inset' : ''}${plainChat ? ' is-plain-chat' : ''}${(phoneLayer || phoneHostSlot) && phoneBar.phone ? ' is-phone-layer' : ''}${hostHeader ? ' has-host-header' : ''}${glassChat ? ' is-glass-chat' : ''}${glassChat && treeSplit.barShown && !treeGrid && !splitOpen ? ' has-glass-bar' : ''}`}
         data-session-id={sessionId}
         // Rendered with the full-screen class in one commit (useSheetInHost: never a layout without it).
@@ -4009,7 +4023,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             the chat lays out exactly as before. The chat subtree below NEVER changes
             shape — same JSX, same position — so SessionChatHistory's WS/stream stays
             mounted (no remount). */}
-        <div className={`session-panel-split${splitOpen ? ' is-changed-open' : ''}${splitOpen && chatCollapsed ? ' is-chat-collapsed' : ''}`}>
+        <KeptBox keep={keptChain?.split} className={`session-panel-split${splitOpen ? ' is-changed-open' : ''}${splitOpen && chatCollapsed ? ' is-chat-collapsed' : ''}`}>
           {(() => {
             // Chat toggle while the chat is COLLAPSED: parks at the far right
             // of the left view's toolbar, so the (now full-width) bar keeps
@@ -4150,7 +4164,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
                         onSendToSession={handleBoardSend}
                         renderSession={(cardSessionId, opts) => (
                           <InsetSessionPanel
-                            key={cardSessionId}
+                            key={keptChatKey(!!keptChain, cardSessionId)}
                             sessionId={cardSessionId}
                             viewPlace={`${viewPlace}:board`}
                             embedded
@@ -4227,7 +4241,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
           {splitOpen && !chatCollapsed && (
             <div className="session-panel-chat-resize" {...chatPanel.handleProps} title="Drag to resize chat" />
           )}
-          <div
+          <KeptBox
+            keep={keptChain?.chatCol}
             className={`session-panel-chat-col${threadsOnly ? ` is-threads-only${onlyChatShown ? ' is-only-chat' : ''}${onlyNarrow ? ' is-only-narrow' : ''}` : ''}${treeSplit.barShown ? ' has-tree-bar' : ''}${treeGrid ? ' is-tree-split' : ''}${anyTreeSibling ? ' has-tree-sibling' : ''}${treeSibling ? ' has-right-sibling' : ''}${reader.colClass}`}
             data-time-view="chat"
             onClick={handleServiceLinkClick}
@@ -4388,7 +4403,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} />
           </Suspense>
         )}
-        <div className="session-panel-body" ref={bodyRef}>
+        <KeptBox keep={keptChain?.body} className="session-panel-body" ref={bodyRef}>
           {/* What its task asks the user, right under the title bar (experiment action_needed_everywhere):
               the body's first flow child, so the glass header's offset rule places it. With
               chat_glass_edges on it comes last of these rows instead (below). */}
@@ -4409,7 +4424,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
           <TreeHalfContext.Provider value={rightHalf}>
           <SessionReaderContext.Provider value={reader.api}>
           <SessionChatHistory
-            key={`${sessionId}:${rewindEpoch}`}
+            // With the panel's kept elements the history outlives a rewind too: its own render is
+            // keyed inside (remountKey), into the same scroll box.
+            key={keptChatKey(!!keptChain, `${sessionId}:${rewindEpoch}`)}
+            {...(keptChain ? { kept: keptChain, remountKey: `${sessionId}:${rewindEpoch}` } : {})}
             sessionId={sessionId}
             emptyHistory={emptyHistory}
             {...(onHistoryShown ? { onHistoryShown } : {})}
@@ -4455,7 +4473,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
           </TreeHalfContext.Provider>
           </MessageAboutContext.Provider>
           </IslandHostContext.Provider>
-        </div>
+        </KeptBox>
 
         <div className="session-panel-input" ref={composerWrapRef}>
           {sendError && !isFolderGoneReason(sendError) && (
@@ -4588,8 +4606,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             light={ownComposerLight}
           />
         </div>
-          </div>{/* .session-panel-chat-col */}
-        </div>{/* .session-panel-split */}
+          </KeptBox>{/* .session-panel-chat-col */}
+        </KeptBox>{/* .session-panel-split */}
         {engineSettingsEntry.popover}
         {triggerPicker.popover}
         {latestUpdate.popover}
@@ -4630,7 +4648,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
         <ThreadToastBridge apiRef={threads.toastRef} />
         {/* Full screen on a desktop window: its side edges drag it wider or narrower, with or without a split open (a phone-width window keeps its own width). */}
         {shownFullscreen && !phoneWidth && !(phoneLayer || phoneHostSlot) && <SheetWidthEdges panelRef={panelRef} holdMargin={!splitOpen && !reader.shown && !treeGrid} wide={activeView === 'app'} />}
-      </div>
+      </KeptBox>
       </ThreadToastProvider>
     </SessionPanelErrorBoundary>
     </SessionRewindContext.Provider>

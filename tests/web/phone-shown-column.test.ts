@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   addSessionColumn, fitRestoredColumns, forceAddSessionColumn, mergeUrlColumns, regrowColumns, removeSessionColumn,
-  replaceSessionColumn, restoreSessionColumn, settleOpenedColumns, toggleLockSlot, trimUnlockedToMax, withDraftSlots,
+  keepColumnKeys, recycleClosedColumn, replaceSessionColumn, restoreSessionColumn, settleColumnKeys, settleOpenedColumns, toggleLockSlot, trimUnlockedToMax, withDraftSlots,
   type SessionSlot,
 } from '../../web/src/pages/sessionColumns'
 import { NO_STAMPS, phoneShownIndex, stampOpened, stampStrip, type OpenStamps } from '../../web/src/pages/phone-shown-column'
@@ -238,6 +238,21 @@ describe('nothing picks the phone\'s column by its place', () => {
       const p = new Phone([slot('a'), slot('b')]).set(before)
       const real = replaceSessionColumn(before, 'pending:1', 'real')
       expect(p.set(settleOpenedColumns(real, before, false, 2)).shown).toBe('real')
+    },
+    recycleClosedColumn: () => {
+      // The next session takes the one column in place: the phone shows it.
+      const p = new Phone().open('a', 1)
+      expect(p.set(recycleClosedColumn(p.cols, addSessionColumn(p.cols, 'b', false, 1), 'b')).shown).toBe('b')
+    },
+    keepColumnKeys: () => {
+      // The next session takes the one column in place, whichever writer put it there: the phone shows it.
+      const p = new Phone().open('a', 1)
+      expect(p.set(keepColumnKeys(p.cols, addSessionColumn(p.cols, 'b', false, 1))).shown).toBe('b')
+    },
+    settleColumnKeys: () => {
+      // A slot given a key of its own is the same session in the same place: the phone keeps it.
+      const p = new Phone().open('a', 3).open('b', 3)
+      expect(p.set(settleColumnKeys([...p.cols.map((c) => (c.id === 'a' ? { ...c, key: 'b' } : c))])).shown).toBe('b')
     },
     toggleLockSlot: () => {
       const p = new Phone().open('a', 3).open('b', 3)

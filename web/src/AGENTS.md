@@ -164,6 +164,18 @@ show inline after the open ones, other completed hits that show the query fold i
   dump is Ctrl+Alt+Shift+D): the spec presses each one in the Mac app's and a Linux browser's keys. See
   [Keyboard and undo](../../docs/reference/keyboard-and-undo.md). Ratchet:
   `tests/e2e/browser/keyboard-triage.spec.ts`.
+- **A switch never rebuilds a chat's scroll box (experiment `stable_chat_scrollers`).** In the Mac app
+  WebKit keeps the scrolling layer of a scroll box the reader scrolled, with its tiles, after the page
+  removes the box (1.4 to 1.8 GB on 2026-12-08, freed only by quitting). With the experiment on, a host
+  keys its `SessionPanel` / `SessionChatHistory` with `keptChatKey`, the panel keys its body by the
+  session inside, and the elements down to `.session-history` are kept ones (`common/KeptBox.tsx`,
+  `utils/kept-element.ts`): created once per panel, filled through portals, placed right after a
+  `<template data-kept-anchor>`. Never move a kept element (a move tears its box down like a removal),
+  never put a DOM wrapper between a kept element and its kept parent, and a selector that names a
+  kept element's neighbour must allow the anchor between them. A Home open that puts the new session
+  where the closed one was reuses that column (`recycleClosedColumn`). Ratchets:
+  `tests/web/kept-chat-key-ratchet.test.ts`, `tests/web/kept-element.test.ts`,
+  `tests/e2e/browser/stable-chat-scrollers.spec.ts`.
 - **The session header's tool row never moves when the session record lands, and a session with no
   task shows no task controls.** The record arrives 60 to 130 ms after the row is painted (seconds on
   a slow box), and a chip that appears then in front of others pushes them under a click already on

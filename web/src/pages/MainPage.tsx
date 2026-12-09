@@ -1,5 +1,5 @@
 import { countRender } from '@/utils/render-count';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { useSameSet } from '@/hooks/useSameSet';
@@ -108,6 +108,8 @@ import {
   removeSessionColumn,
   replaceSessionColumn,
   columnKey,
+  keepColumnKeys,
+  settleColumnKeys,
   toggleLockSlot,
   restoreSessionColumn,
   regrowColumns,
@@ -132,6 +134,7 @@ import { recordTaskOpened, recentOpenRecorder } from '@/utils/recent-opened';
 import { restoreDraftColumns, saveDraftColumns } from '@/components/sessions/draft-column-persist';
 import { onOpenProjectSettings } from '@/utils/project-settings-open';
 import { useExperimental } from '@/hooks/useExperimental';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 import { draftProjectStart, leaveForFolderPick, projectStartEligible, projectStartRequest, projectStartRefusalWords, settleProjectStart, startReadsDraftWorkspace, startSourceOf, type ProjectStartRequest } from '@/components/sessions/draft-project-start';
 import { sendsFolderProject, stampFolderDetection, withDetectedOwner } from '@/components/sessions/draft-work-in';
 import { forgetDraftWhere } from '@/components/sessions/useDraftWhere';
@@ -491,6 +494,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const { projectByCwd, projectDefaults } = projectRegistry;
   // Start from a project (experiment): the Start reads the flag and the picked project's source live.
   const projectFirstOn = useExperimental('project_first_start');
+  const keptChat = useKeptChatScrollers();
+  const keptChatRef = useRef(keptChat);
+  keptChatRef.current = keptChat;
   const projectStartRef = useRef({ on: projectFirstOn, rows: projectRegistry.rows });
   projectStartRef.current = { on: projectFirstOn, rows: projectRegistry.rows };
   const ordering = useOrdering();
@@ -629,11 +635,22 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // card; a reset Demo or a deleted session left it there, not the user (D05).
   const restoredColumnIdsRef = useRef(new Set<string>());
   // Session columns state — up to 2 sessions displayed side by side
-  const [sessionColumns, setSessionColumns] = useState<SessionSlot[]>(() => {
+  const [sessionColumns, setSessionColumnsState] = useState<SessionSlot[]>(() => {
     const saved = loadSessionColumns();
     markRestored(restoredColumnIdsRef.current, saved.map((s) => s.id));
     return restoredDrafts.reduce((cols, d) => forceAddSessionColumn(cols, d.id), saved);
   });
+  // Every strip set here keeps one React key per column, never two alike (settleColumnKeys).
+  // With the experiment stable_chat_scrollers on, a column also keeps its key whatever wrote the
+  // strip, and the column a session left is taken by the one that came in at its place
+  // (keepColumnKeys), so the chat's scroll box in it stays.
+  const setSessionColumns: Dispatch<SetStateAction<SessionSlot[]>> = useLeanCallback((next: SetStateAction<SessionSlot[]>) => {
+    setSessionColumnsState(prev => {
+      const strip = typeof next === 'function' ? next(prev) : next;
+      if (strip === prev) return prev;
+      return settleColumnKeys(keptChatRef.current ? keepColumnKeys(prev, strip) : strip);
+    });
+  }, []);
 
   // ── The taskbar (pages/sessionTaskbarStore.ts, drawn by the app shell on every page) ──
   // Its chips are only the sessions the user minimized (handleMinimizeSession, the one
@@ -4006,7 +4023,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
             adopting its full id, pending -> real, draft -> launch, plan -> exec) keeps:
             the column element stays, so auto-animate never plays the swap as a
             remove + insert under a click. The panel inside is keyed by the id, so it
-            still remounts for its new session (tests/web/session-column-key.test.ts). */}
+            still remounts for its new session (tests/web/session-column-key.test.ts);
+            with the experiment stable_chat_scrollers on it stays, and keys its own body
+            by the id instead, so the chat's scroll box stays the same element. */}
         {sessionColumns.map((slot, idx) => {
           const sid = slot.id;
           const colKey = columnKey(slot);
@@ -4111,7 +4130,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
                   onClose={() => handleCloseSession(sid)}
                 />
               ) : (
-                <SessionPanel key={sid}
+                <SessionPanel key={keptChatKey(keptChat, sid)}
                   sessionId={sid}
                   viewPlace="home-column"
                   locked={slot.locked}

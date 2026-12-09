@@ -17,6 +17,7 @@ import {
   type MutableRefObject, type ReactNode, type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { KeptBox } from '@/components/common/KeptBox';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { THREAD_OVERLAY_ATTR } from '@/components/sessions/ThreadConfirm';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
@@ -132,6 +133,8 @@ const ThreadSliver = memo(function ThreadSliver({ bars, panelWidth, left, top, o
 });
 
 export interface ThreadStackFrameProps {
+  /** The frame element kept across a session switch (experiment stable_chat_scrollers). */
+  keep?: HTMLDivElement | null;
   /** The session has questions and the stack view is on. */
   active: boolean;
   depth: number;
@@ -158,7 +161,7 @@ function contentLeftOf(scroller: HTMLElement): number {
   return scroller.offsetLeft + inner;
 }
 
-export function ThreadStackFrame({ active, depth, bars, containerRef, header, onPopTo, children }: ThreadStackFrameProps) {
+export function ThreadStackFrame({ keep, active, depth, bars, containerRef, header, onPopTo, children }: ThreadStackFrameProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [geom, setGeom] = useState({ left: 4, top: 0, width: 0, rail: false });
   const showSliver = active && depth > 0 && bars.length > 0;
@@ -220,7 +223,8 @@ export function ThreadStackFrame({ active, depth, bars, containerRef, header, on
   // glass header rules then treat the frame like the inactive one, so the root
   // page has the geometry of a session without questions (globals.css).
   return (
-    <div
+    <KeptBox
+      keep={keep}
       ref={frameRef}
       className={active ? 'thread-stack' : 'thread-stack-off'}
       {...(active ? { 'data-thread-depth': depth } : {})}
@@ -233,6 +237,6 @@ export function ThreadStackFrame({ active, depth, bars, containerRef, header, on
       {showSliver ? (
         <ThreadSliver bars={bars} panelWidth={geom.width} left={geom.left} top={geom.top} onPopTo={onPopTo} />
       ) : null}
-    </div>
+    </KeptBox>
   );
 }

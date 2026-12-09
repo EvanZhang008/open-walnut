@@ -23705,11 +23705,15 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 /* Non-scroll siblings rendered above the history (team tab bar, workflow
    card) sit in normal flow at the panel top — push the first one below the
    glass header and drop the history's compensating padding (the history's
-   top edge is then below them; content can't slide under the header). */
-.session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float])) {
+   top edge is then below them; content can't slide under the header).
+   A kept frame (experiment stable_chat_scrollers) has its anchor first: the
+   `:where(anchor) + :nth-child(2)` form is the same rule, at the same weight. */
+.session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
+.session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
   margin-top: var(--sp-first-flow-top, calc(var(--sp-header-h, 76px) + 4px));
 }
-.session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]))) .session-history {
+.session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
+.session-panel-body:where([data-kept]):has(> :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history {
   padding-top: 12px;
 }
 
@@ -23723,7 +23727,8 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 .session-panel-split.is-changed-open .session-history {
   padding-top: calc(12px + var(--sp-top-h, 0px));
 }
-.session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float])) {
+.session-panel-split.is-changed-open .session-panel-body > :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])),
+.session-panel-split.is-changed-open .session-panel-body:where([data-kept]) > :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])) {
   margin-top: 4px;
 }
 

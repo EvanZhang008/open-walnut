@@ -30,6 +30,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { isMacDesktopWebKit } from '@/utils/webkit-engine';
 import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite } from '@/utils/layer-release-mark';
 import { isTimelineRow, selectionInside } from './timeline-rows';
+import { KEPT_ATTR } from '@/utils/kept-element';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -138,13 +139,16 @@ export function releaseRows(
   // writing it would undo their scroll.
   const putBack = (holdingPlace: boolean) => {
     if (held.length === 0) return;
+    // A kept box (experiment stable_chat_scrollers) whose rows left with their history is the next
+    // session's now: its place is not this pass's to put back. Any other box is as before.
+    const rowsHere = !box.hasAttribute(KEPT_ATTR) || held.some((row) => row.isConnected && box.contains(row));
     for (const row of held) {
       noteLayerReleaseWrite(row);
       row.removeAttribute(RELEASE_ATTR);
       row.style.removeProperty(RELEASE_HEIGHT_VAR);
     }
     held = [];
-    if (holdingPlace) restore?.();
+    if (holdingPlace && rowsHere) restore?.();
     restore = null;
   };
   const finish = (holdingPlace: boolean) => {

@@ -36,6 +36,7 @@ import { dropUnsavedEdits, moveUnsavedEdits } from '@/components/notes/locked-no
 import { isLockablePath, useLockNote } from '@/components/notes/useLockNote';
 import { useNoteAutoName } from '@/hooks/useNoteAutoName';
 import { fileBaseFromTitle, followAutoName, forgetAutoName, markAutoNamed, pickUntitledPath } from '@/components/notes/note-auto-name';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 const LS_WIDTH_KEY = 'open-walnut-notes-tree-width';
 const LS_TABS_KEY = 'open-walnut-notes-tabs';
@@ -247,6 +248,7 @@ function findTextInDom(root: HTMLElement, needles: string[]): HTMLElement | null
 const JUMP_FLASH_CLASS = 'notes-jump-flash';
 
 export function NotesPage() {
+  const keptChat = useKeptChatScrollers();
   const [searchParams, setSearchParams] = useSearchParamsNow();
   const navigationType = useNavigationType();
   const location = useLocation();
@@ -1283,7 +1285,7 @@ export function NotesPage() {
                       <div className="notes-chat-header notes-session-host-head">{tabs}</div>
                       <div className="notes-session-host-panel">
                         <SessionPanel
-                          key={activeCcTab.sessionId}
+                          key={keptChatKey(keptChat, activeCcTab.sessionId)}
                           sessionId={activeCcTab.sessionId}
                           viewPlace="notes"
                           onClose={() => handleCcClose(activeCcTab.key)}

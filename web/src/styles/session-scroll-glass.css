@@ -95,7 +95,8 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
 .session-panel.is-glass-chat:has(> .session-error-banner, > .session-action-panel) .session-panel-body {
   --sp-cover: 0px;
 }
-.session-panel.is-glass-chat .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]))) .session-history {
+.session-panel.is-glass-chat .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
+.session-panel.is-glass-chat .session-panel-body:where([data-kept]):has(> :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history {
   --sp-cover: 0px;
 }
 
@@ -203,10 +204,13 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
   mask-image: linear-gradient(to top, transparent, #000 8px);
 }
 /* A page with its own head (a question's page) sits below the strip, in flow as before. */
-.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + .thread-stack:not([data-thread-bare]) {
+/* A kept frame (experiment stable_chat_scrollers) has its anchor between the strip and it. */
+.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + .thread-stack:not([data-thread-bare]),
+.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + [data-kept-anchor] + .thread-stack:not([data-thread-bare]) {
   margin-top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + var(--sp-top-h, 0px) + 4px);
 }
-.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + .thread-stack:not([data-thread-bare]) > .session-history {
+.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + .thread-stack:not([data-thread-bare]) > .session-history,
+.session-panel.is-glass-chat .session-panel-body > .session-top[data-float] + [data-kept-anchor] + .thread-stack:not([data-thread-bare]) > .session-history {
   --sp-cover: 0px;
   --sp-top-h: 0px;
   padding-top: 12px;

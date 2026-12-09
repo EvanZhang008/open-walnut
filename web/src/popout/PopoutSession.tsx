@@ -21,6 +21,7 @@ import { sessionRecordTitle } from '@/stores/entity-label-store';
 import type { ImageAttachment } from '@/api/chat';
 import { openPopout, openTaskInApp, popoutPath } from './openPopout';
 import './popout-session.css';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 export function PopoutSession() {
   return <TasksProvider><NotificationProvider><FocusBarProvider>
@@ -32,6 +33,7 @@ export function PopoutSession() {
 }
 
 function PopoutSessionPanel() {
+  const keptChat = useKeptChatScrollers();
   const [params, setParams] = useSearchParamsNow();
   const navigate = useNavigate();
   const id = params.get('id') ?? '';
@@ -89,7 +91,7 @@ function PopoutSessionPanel() {
 
   return <div className="popout-session popout-session-interactive">
     <SessionPanel
-      key={id}
+      key={keptChatKey(keptChat, id)}
       sessionId={id}
       viewPlace="popout"
       embedded

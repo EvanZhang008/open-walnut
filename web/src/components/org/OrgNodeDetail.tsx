@@ -71,6 +71,7 @@ import {
 } from './org-channels-model';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
+import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 export type OrgTab = 'board' | 'team' | 'chat';
 
@@ -201,6 +202,7 @@ function TeamBoard({ columns, onPick, emptyText }: {
 }
 
 export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, initialTab, onTabUsed, onSelect: selectRow, onOpenLetterOf, onOpenSession, answers, onStartChat, tasksLoading, onBack }: Props) {
+  const keptChat = useKeptChatScrollers();
   countRender('OrgNodeDetail');
   // What opens instead of this node or beside it (another node, a letter's panel, the chat this
   // fills) lies under a full-screen sheet, its side bar's or its chat's: leave it first, as a home
@@ -490,7 +492,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
       {...(sessionId ? { onSendToSession: (text: string) => send(sessionId, text) } : {})}
       quietEmpty
       renderSession={(cardSessionId, opts) => (
-        <SessionPanel key={cardSessionId} sessionId={cardSessionId} viewPlace="org-node-card" embedded inset onClose={opts.onClose} onSessionClick={onOpenSession} />
+        <SessionPanel key={keptChatKey(keptChat, cardSessionId)} sessionId={cardSessionId} viewPlace="org-node-card" embedded inset onClose={opts.onClose} onSessionClick={onOpenSession} />
       )}
     />
   ) : null;
@@ -567,7 +569,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
           <div ref={chatHostRef} className="org-chat-host" data-testid="org-chat">
             <ReplyThreadContext.Provider value={replyHost}>
               <ReplyThreadsContext.Provider value={threads.threads}>
-                <SessionPanel key={sessionId} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
+                <SessionPanel key={keptChatKey(keptChat, sessionId)} sessionId={sessionId} viewPlace="org-node" embedded headerSlot={chatTools} headerPillsInMenu={headNarrow} {...(!isRouter && hasBoard && row.contactId ? { onHostBoard: openBoard } : {})} inboxRequest={chatInbox?.sid === sessionId ? chatInbox.n : 0} {...(routerEmptyChat ? { emptyHistory: routerEmptyChat } : {})} threadsBeside={threadsShown} onSessionClick={onOpenSession} />
               </ReplyThreadsContext.Provider>
             </ReplyThreadContext.Provider>
           </div>

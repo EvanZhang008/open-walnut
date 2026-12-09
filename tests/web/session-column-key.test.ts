@@ -39,6 +39,12 @@ const TRANSFORMS: Record<string, (cols: SessionSlot[]) => SessionSlot[]> = {
   regrowColumns: (cols) => columns.regrowColumns(cols.filter((c) => c.id !== 'sess-full'), [{ ...keyed }], 6),
   // The waiting list of a regrow, filtered: a slot still waiting keeps its key for the regrow.
   pendingRegrow: (cols) => columns.pendingRegrow(cols, [], new Set(['a'])),
+  // An open that recycles the column it closed (experiment stable_chat_scrollers).
+  recycleClosedColumn: (cols) => columns.recycleClosedColumn(cols, cols.map((c) => (c.id === 'a' ? { id: 'c', locked: false } : c)), 'c'),
+  // Keys settled on every strip MainPage sets: a column that has one keeps it.
+  settleColumnKeys: (cols) => columns.settleColumnKeys([...cols, { id: 'col:sess', locked: false }]),
+  // A strip rebuilt from bare ids (the address) takes back the keys its sessions' columns had.
+  keepColumnKeys: (cols) => columns.keepColumnKeys(cols, cols.map((c) => ({ id: c.id, locked: c.locked }))),
 }
 /** Exports that read a strip or build one from saved ids (which carry no key). */
 const NOT_TRANSFORMS = ['columnKey', 'realColumnCount', 'panelBudget', 'splitByLock', 'mergeUrlColumns']
@@ -95,14 +101,25 @@ describe('a column keeps its key while its id changes in place', () => {
     expect(exported.filter((k) => !(k in TRANSFORMS) && !NOT_TRANSFORMS.includes(k)), 'exports with no key check').toEqual([])
   })
 
-  it('MainPage keys the column by columnKey and the panel inside by its id', () => {
+  it('MainPage keys the column by its strip key and the panel inside by its id', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/pages/MainPage.tsx'), 'utf8')
+    expect(src).toMatch(/return settleColumnKeys\(keptChatRef\.current \? keepColumnKeys\(prev, strip\) : strip\);/)
     const block = src.slice(src.indexOf('{sessionColumns.map((slot, idx) => {'))
     expect(block).toMatch(/const colKey = columnKey\(slot\);/)
     expect(block).toMatch(/<Fragment key=\{colKey\}>/)
     expect(block).not.toMatch(/<(Fragment|div) key=\{sid\}/)
-    for (const panel of ['DraftSessionPanel', 'WorkspacePreparingPanel', 'PendingSessionPanel', 'SessionPanel']) {
+    for (const panel of ['DraftSessionPanel', 'WorkspacePreparingPanel', 'PendingSessionPanel']) {
       expect(block, `${panel} remounts for its new id`).toMatch(new RegExp(`<${panel} key=\\{sid\\}`))
     }
+    // The session panel remounts for its new id too, unless the experiment stable_chat_scrollers
+    // keeps it (it then keys its own body by the id, components/sessions/SessionPanel.tsx).
+    expect(block).toMatch(/<SessionPanel key=\{keptChatKey\(keptChat, sid\)\}/)
+  })
+
+  it('the recycled column carries the closed one\'s key, and every other slot keeps its own', () => {
+    const before = strip()
+    const after = columns.recycleClosedColumn(before, before.map((c) => (c.id === 'a' ? { id: 'c', locked: false } : c)), 'c')
+    expect(after.map(columnKey)).toEqual(['a', 'col:sess', 'b'])
+    expect(after[0].id).toBe('c')
   })
 })

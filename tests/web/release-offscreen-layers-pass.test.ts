@@ -168,6 +168,21 @@ describe('releaseRows', () => {
     g.frame(); g.frame();
     expect(mid.state.scrollTop).toBe(3012);
   });
+
+  it('writes no place into a box whose rows left with their history (a kept box the next session took)', () => {
+    // Experiment stable_chat_scrollers: the scroll box outlives a switch; the old session's pass
+    // puts its rows back after they left, and the box's scroll is the new session's.
+    const { box, rows, state } = history(Array(10).fill(600), 5200);
+    box.setAttribute('data-kept', 'history');
+    const f = frameClock();
+    releaseRows(box, [rows[0]!], () => true, undefined, f.clock);
+    for (const r of rows) r.remove();
+    state.scrollTop = 0;
+    state.scrolls = 0;
+    f.frame(); f.frame();
+    expect(state.scrollTop).toBe(0);
+    expect(state.scrolls).toBe(0);
+  });
 });
 
 describe('useReleaseOffscreenLayers', () => {

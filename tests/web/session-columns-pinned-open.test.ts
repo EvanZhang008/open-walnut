@@ -136,6 +136,11 @@ const CLASSIFIED: Record<string, 'open' | 'not-open'> = {
   realColumnCount: 'not-open',
   splitByLock: 'not-open',
   columnKey: 'not-open',
+  settleColumnKeys: 'not-open', // gives a slot a key of its own, opens nothing
+  // Re-keys the slot an open just placed where the closed column was (stable_chat_scrollers); the
+  // open itself is addSessionColumn's.
+  recycleClosedColumn: 'not-open',
+  keepColumnKeys: 'not-open', // carries keys across a strip someone else wrote; opens nothing
 }
 
 describe('ratchet: the column queue helpers', () => {

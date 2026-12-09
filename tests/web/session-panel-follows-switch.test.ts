@@ -40,7 +40,9 @@ describe('a session panel follows the task to its new session in every host', ()
     const wrapper = panel.slice(panel.indexOf('export const SessionPanel = memo('), panel.indexOf('const SessionPanelBody = memo('));
     expect(wrapper.length).toBeGreaterThan(0);
     expect(wrapper).toContain('setFollowed({ from: sessionId, to: newId })');
-    expect(wrapper).toContain('<SessionPanelBody {...props} sessionId={shown} onSessionReplaced={replaced} />');
+    // Keyed by the host's session only with the kept chain (experiment stable_chat_scrollers), so a
+    // replacement the panel follows still changes the body's id in place.
+    expect(wrapper).toContain('<SessionPanelBody key={keptChain ? sessionId : undefined} {...props} sessionId={shown} onSessionReplaced={replaced} keptChain={keptChain} />');
     expect(panel).not.toMatch(/export\s+(const|function)\s+SessionPanelBody/);
   });
 
