@@ -107,7 +107,8 @@ describe('switch on', () => {
     await draw([BEANS, SHED])
     await ackOn(BEANS.id)
     expect(update).toHaveBeenCalledTimes(1)
-    expect(update).toHaveBeenCalledWith(BEANS.id, ACK, undefined, undefined)
+    // Its card is not passed on; the write is asked for the server's record of the press (its Undo, filedPress).
+    expect(update).toHaveBeenCalledWith(BEANS.id, ACK, undefined, expect.objectContaining({ saved: expect.any(Function) }))
     await draw([acked(BEANS), SHED])
     expect(drawn(BEANS.id)).toBe(BEANS)
   })
