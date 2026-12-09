@@ -38,13 +38,16 @@ export const TOO_LATE_WORDS = 'Too late to undo.';
 /** Any other refusal. English UI text. */
 export const NOT_SAVED_WORDS = 'Not saved. Try again.';
 
+/** The server refused his Undo as too late: it holds no record of that press any more. Pure. */
+export const undoGone = (err: unknown): boolean => err instanceof ApiError && errorBodyCode(err.body) === 'undo_gone';
+
 /** What a failed write says to him, from what the server answered (or no answer at all). Pure. */
 export function failureWords(err: unknown): string {
   if (!(err instanceof ApiError)) return UNREACHED_WORDS;
   const code = errorBodyCode(err.body);
   if (code === 'thread_changed') return CHANGED_WORDS;
   if (code === 'thread_closed') return CLOSED_WORDS;
-  if (code === 'undo_gone') return TOO_LATE_WORDS;
+  if (undoGone(err)) return TOO_LATE_WORDS;
   // No answer (a proxy's or a host's 502 to 504): the server was not reached.
   if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return UNREACHED_WORDS;
   return NOT_SAVED_WORDS;

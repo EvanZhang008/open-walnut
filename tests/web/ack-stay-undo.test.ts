@@ -5,8 +5,10 @@
  * out get none. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, cardGreyed, pressFiled, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, cardGreyed, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
 import { filedPress } from '../../web/src/components/org/useAckStay'
+import { undoGone } from '../../web/src/components/org/thread-write-failure'
+import { ApiError } from '../../web/src/api/api-error'
 import { ACK_UNDO_MS } from '../../src/core/org/thread-ack-undo'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -93,5 +95,24 @@ describe('taken back', () => {
     expect(cardGreyed(back, ID)).toBe(false)
     expect(boxGreyed(back, ID, B)).toBe(false)
     expect(boxGreyed(back, ID, A)).toBe(true)
+  })
+})
+
+describe('refused as too late', () => {
+  it('the grey stays, and no Undo key offers that press again', () => {
+    const m = pressFiled(stayBoxes(NO_STAYS, CARD, [A], T0), ID, { at: iso(1), boxes: [A] })
+    const gone = pressGone(m, ID, undoOf(m, ID, A)!)
+    expect(boxGreyed(gone, ID, A)).toBe(true)
+    expect(undoOf(gone, ID, A)).toBeUndefined()
+    const card = pressFiled(stayAcked(NO_STAYS, CARD, T0), ID, { at: iso(2), boxes: [] })
+    const cardGone = pressGone(card, ID, undoOf(card, ID)!)
+    expect(cardGreyed(cardGone, ID)).toBe(true)
+    expect(undoOf(cardGone, ID)).toBeUndefined()
+  })
+
+  it('only the server\'s undo_gone counts as too late', () => {
+    expect(undoGone(new ApiError(409, 'gone', { error: 'Too late to undo.', code: 'undo_gone' }))).toBe(true)
+    expect(undoGone(new ApiError(409, 'changed', { error: 'Changed.', code: 'thread_changed' }))).toBe(false)
+    expect(undoGone(new Error('offline'))).toBe(false)
   })
 })

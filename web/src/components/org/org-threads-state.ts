@@ -56,7 +56,8 @@ export interface OrgThreadsState {
  * (useAckStay.tsx); `skipped`, told what the server did not read; `saved`, told the thread's record the
  * server answered with (open or closed), before it resolves.
  */
-export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void }
+/** `failed`: the write was refused or never reached the server, with what it threw. */
+export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

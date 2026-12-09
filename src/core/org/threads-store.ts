@@ -1031,7 +1031,8 @@ export const UNDO_GONE = 'Too late to undo: that Acknowledge can no longer be ta
  * (`by`): the press it names is his, the record says so, and a node's session that sends it takes
  * back his act just as his own click would (no refusal by role). A press with no record in reach
  * (taken back already, never filed, older than ACK_UNDO_MS, or a thread merged or moved away since) is
- * refused `undo_gone`, nothing written.
+ * refused `undo_gone`, nothing written; one whose every change was changed again since is refused the
+ * same, its record dropped.
  * Put back last (mutateThreads `last`), after every wrapper, so none reads it as a move of its own:
  * no push, no new decision id, no new entry time. The node hears it once when it had been told of
  * what the press did (rideToNode).
@@ -1053,8 +1054,8 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
     const { ackUndo: _a, ...was } = t!;
     const { ackUndo: _b, ...now } = r.thread;
     result.changed = JSON.stringify(was) !== JSON.stringify(now);
-    // Everything it changed was changed again since: nothing to take back, said so, nothing written.
-    if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
+    // Everything it changed was changed again since: nothing to take back, said so after the write,
+    // which drops only that record (no reader is offered its Undo again).
     return { ...made, threads: made.threads.map((x) => (x.id === id ? r.thread : x)) };
   };
   const thread = await mutateThreads(taskId, (cur) => {
@@ -1063,8 +1064,9 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
     if (!undoPress(t, target).undone) throw new ThreadError('undo_gone', 409, UNDO_GONE);
     return { file: cur, out: t };
   }, { last, heard: false });
-  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at });
   emit({ taskId, kind: 'updated', threadId: id });
+  if (!result.changed) throw new ThreadError('undo_gone', 409, UNDO_GONE);
+  log.task.info('org thread acknowledge taken back', { taskId, threadId: id, by, at: target.at });
   if (result.told) await (await import('./thread-ack.js')).rideToNode(taskId, id, undoLine(thread));
   return thread;
 }

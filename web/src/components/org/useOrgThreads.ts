@@ -428,6 +428,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // Said on the card, beside the control he pressed, in his words (thread-write-failure.tsx); the
       // read after it draws what the card holds now (a refusal because it changed: the new version).
       if (!opts?.quiet) { node.failures.set(threadId, failureOfPatch(patch, failureWords(err), opts?.box)); notifyLeft(); }
+      opts?.failed?.(err);
       void load('failed');
       return false;
     } finally {

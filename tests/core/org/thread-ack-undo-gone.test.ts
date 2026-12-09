@@ -143,6 +143,16 @@ describe('only his Acknowledge is a press to record', () => {
   })
 })
 
+describe('an Undo refused because everything changed since', () => {
+  it('drops that record, so no reader is offered its Undo again', async () => {
+    const rec = record(1)
+    await seed([{ ...asked(), ackUndo: [rec] }])
+    expect((await one(A)).ackUndo).toHaveLength(1)
+    await expect(store.patchThread(NODE, A, { unack: { at: rec.at } }, 'human')).rejects.toMatchObject({ code: 'undo_gone', status: 409 })
+    expect((await one(A)).ackUndo).toBeUndefined()
+  })
+})
+
 describe('every form of a thread merged or moved away keeps no record and refuses its Undo', () => {
   const pressedA = () => ({ ...asked(), state: 'pending', ackUndo: [record(1)] }) as unknown as OrgThread
   const into = { id: 'th-000000b80009', title: 'Vents' }

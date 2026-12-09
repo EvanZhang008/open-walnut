@@ -338,9 +338,19 @@ export function undoOf(m: AckStays, id: string, ackId?: string): FiledPress | un
 export function undoStay(m: AckStays, id: string, press: FiledPress): AckStays {
   const s = m.stays.get(id);
   if (!s) return m;
-  const rest = { ...m, stays: new Map(m.stays).set(id, { ...s, taken: (s.taken ?? []).filter((p) => p.at !== press.at) }) };
+  const rest = pressGone(m, id, press);
   const card = s.whole ? refusePress(rest, id) : rest;
   return press.boxes.length && card.stays.has(id) ? refusePress(card, id, press.boxes) : card;
+}
+
+/**
+ * The server holds no record of `press` on `id` any more (its Undo refused as too late, or taken back):
+ * what it greyed stays greyed, with no Undo key for it. Pure.
+ */
+export function pressGone(m: AckStays, id: string, press: FiledPress): AckStays {
+  const s = m.stays.get(id);
+  if (!s?.taken?.some((p) => p.at === press.at)) return m;
+  return { ...m, stays: new Map(m.stays).set(id, { ...s, taken: s.taken.filter((p) => p.at !== press.at) }) };
 }
 
 /**

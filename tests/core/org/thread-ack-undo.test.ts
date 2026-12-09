@@ -181,7 +181,9 @@ describe('an Undo that must change nothing is refused as too late', () => {
     await seed([{ ...card(), ackUndo: [{ at: recent, boxes: [], fields: { state: { was: 'needs', now: 'pending' } } }] }])
     const before = await read()
     await expect(store.patchThread(NODE, ID, { unack: { at: recent } }, 'human')).rejects.toThrow(GONE)
-    expect(await read()).toEqual(before)
+    // The card as it was; only that record goes, so no reader is offered its Undo again.
+    expect(face(await read())).toEqual(face(before))
+    expect((await read()).ackUndo).toBeUndefined()
   })
 
   it('it rides with nothing else, and its target has the recorded shape', async () => {
