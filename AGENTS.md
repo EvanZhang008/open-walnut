@@ -54,7 +54,7 @@ it. Nothing skips it (no `--no-verify`, no `core.hooksPath`). (`scripts/leak-sca
 - **New behavior users see by default ships behind an experimental flag**: id, name, description and
   default `false` in `src/core/experimental.ts`; today's behavior stays when it is off.
 - **Existing users keep working, can upgrade and can go back**: data an older version wrote still
-  opens; older hosts, daemons and apps keep working; the updater their OLD version has reaches the
+  opens; older hosts and apps keep working; the updater their OLD version has reaches the
   new one; the previous release starts on new data or refuses clearly. Prove it against the published
   release (`scripts/release-rehearsal/`).
 
@@ -77,7 +77,7 @@ bun run dev:ephemeral             # Ephemeral server (random port, temp data, au
 ```
 
 - **No sync blocking on the event loop** (`execSync`, sync native calls, a multi-MB parse): one call freezes every route. Ratchet: `tests/core/event-loop-blocking-ratchet.test.ts`.
-- **Every route touching a daemon, SSH, the network or a huge file has a deadline**: answer degraded, never hang.
+- **Every route touching a host's process manager, SSH, the network or a huge file has a deadline**: answer degraded, never hang.
 - **Live verification runs on an ephemeral server, never on :3456** (reading :3456 is fine). A check that must write there runs as a test run (`x-walnut-test-run: <label>`, `src/core/test-run.ts`): delete what you made, never touch the user's own objects.
 - **A proof video that types into Walnut's UI is recorded on a dev host's isolated Walnut**, never in the Mac's live UI.
 - Testing a task sync plugin writes to the user's real account (`WALNUT_ALLOW_REMOTE_SYNC_IN_TEST=1`): change and clean up only tasks you created.
@@ -88,8 +88,10 @@ bun run dev:ephemeral             # Ephemeral server (random port, temp data, au
 Personal AI: tasks + knowledge + AI sessions. **Tasks are the atom.** `Project → Folder → Task → Subtask`;
 a task with no project lives in the **Inbox**. The product is four surfaces on one core: the web
 console (Mac, :3456), the iOS app (`ios-native/`, the frozen `/api/v1`), the cloud companion (a
-replica with capabilities) and the session daemon (on every exec host, owning the `claude` CLI
-processes). The subsystem map is in [repo rules](./docs/reference/repo-rules.md); the design in
+replica with capabilities) and the Walnut server on every exec host, whose process manager owns the
+`claude` CLI processes. **Every machine runs one Walnut server and nothing beside it**: the files
+and identifiers still named `daemon*` are that process manager, and anything an agent or the user reads
+says "Walnut server", never `daemon` (`tests/docs/one-name-walnut-server.test.ts`). The subsystem map is in [repo rules](./docs/reference/repo-rules.md); the design in
 [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ### Read the file of an area before you change it
@@ -101,7 +103,7 @@ processes). The subsystem map is in [repo rules](./docs/reference/repo-rules.md)
 | text Walnut adds to a message or a prompt | `docs/reference/message-hints.md` |
 | Main, VPs, the Brief, Threads, the inbox, letters, the charter | `docs/reference/org-and-inbox.md` |
 | a session's start, resume, compaction, lost answers, task directory | `docs/reference/session-lifecycle.md` |
-| the daemon, remote hosts, the companion, crons | `docs/reference/session-daemon.md` |
+| a host's Walnut server and its process manager, remote hosts, the companion, crons | `docs/reference/session-daemon.md` |
 | what an agent may run on a machine | `docs/reference/agent-guards.md` |
 | `src/core/`, `web/src/`, `tests/`, logs and incidents | skills `walnut-core-internals`, `walnut-web-frontend`, `walnut-testing`, `walnut-ops` |
 
@@ -111,9 +113,9 @@ processes). The subsystem map is in [repo rules](./docs/reference/repo-rules.md)
 - **Server brakes, never prompt-only**: a limit that matters is enforced by the server, not by words in a prompt.
 - **Every human action is an agent action too**: no route refuses a session caller for being one. Ratchet: `tests/core/agent-parity-ratchet.test.ts`.
 - **Text Walnut adds to every message or prompt costs every session on every turn**: a hint is defined in the one registry (`src/core/hints/`), an always-loaded block in `src/core/sessions/prompt-blocks.ts` with a cap; measure it in bytes before landing.
-- **Host-local work belongs to the daemon, not the server**: what touches one host's files or processes runs in that host's daemon; only the small result crosses the tunnel. Capability-gate new daemon commands.
+- **Host-local work runs on that host's own Walnut server, not on the leader**: what touches one host's files or processes runs in that host's process manager; only the small result crosses the tunnel. Capability-gate new commands to it (`daemon-capabilities.ts`).
 - **The companion is a replica with capabilities**: ask `isFollower()`, `leaderAnswers()` or `hasCapability(<name>)`, never "am I the companion". Ratchet: `tests/core/companion-is-a-replica-ratchet.test.ts`.
-- **A new daemon module joins both version hash lists** (`scripts/build-daemon.sh` SOURCES and `daemon-version-check.ts` DAEMON_SOURCE_FILES, same order; `tests/providers/daemon-version-hash-parity.test.ts`); the daemon deploys itself, **never scp it**. `claude -p --input-format stream-json` is long-running, not per-turn; the server never signals a CLI pid.
+- **A new process manager module joins both version hash lists** (`scripts/build-daemon.sh` SOURCES and `daemon-version-check.ts` DAEMON_SOURCE_FILES, same order; `tests/providers/daemon-version-hash-parity.test.ts`); a host's Walnut server updates itself, **never scp it**. `claude -p --input-format stream-json` is long-running, not per-turn; the server never signals a CLI pid.
 - **NEVER force-kill Claude Code processes; nobody kills by pattern** (`pkill`, `killall` are refused).
 - **Type checks never pile up**: no new `tsc`-style check while your own still runs.
 - **No agent makes sound or takes foreground input on the machine it works on** (no `say`/`afplay`, no volume change, no `cliclick`).
@@ -140,7 +142,7 @@ noise; rerun the file alone and attribute before acting. **Never raise the local
 
 - **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A docs-only or config-only change is verified by its real effect, with no browser.
 - **List the acceptance scenarios before writing code; the main agent owns the final result**: it walks the user's flow itself on the final build. A subagent's report, a type check, a started test run or a deploy never replaces that. While anything fails or still runs, report progress, never done.
-- **Testing and review scale with the change.** Small (a revert, CSS, copy, docs, a few dozen lines with no new branch): the one or two tests it touches, read your own diff, deploy. Medium (new logic in one area): its test groups, the touched flow in Playwright, one review agent on a mid-size model. Large (any trigger, or across subsystems): the scenario matrix, `test:pre-commit`, an independent review on the strongest model. Triggers: user data or storage formats, a migration, concurrency, security, permissions or credentials, an outward send, the daemon or process lifecycle, deploy or release scripts, the frozen `/api/v1` or older clients.
+- **Testing and review scale with the change.** Small (a revert, CSS, copy, docs, a few dozen lines with no new branch): the one or two tests it touches, read your own diff, deploy. Medium (new logic in one area): its test groups, the touched flow in Playwright, one review agent on a mid-size model. Large (any trigger, or across subsystems): the scenario matrix, `test:pre-commit`, an independent review on the strongest model. Triggers: user data or storage formats, a migration, concurrency, security, permissions or credentials, an outward send, process lifecycle on a host, deploy or release scripts, the frozen `/api/v1` or older clients.
 - **A bug fix covers the whole class, with a guard test** that fails when a new member of the class appears; it is fixed only when it works on the data that showed it, in the user's own engine when the bug depends on the engine.
 - **Browser checks run in Chromium; WebKit only for an engine-dependent bug** (scrolling, painting, layout, focus, input, media), on a Linux dev host (`PW_WEBKIT=1 bun x playwright test <spec> --project webkit`), never as a test run on the Mac. The Mac gets a short read-only look at live prod after the land. Only MediaRecorder specs (`stt-*`, `voice-*`) and macOS-font layouts run on the Mac, in its :3457 queue.
 - **NEVER** commit a UI change without Playwright verification; **NEVER** use `page.goto()`: real UI clicks. Sessions render in two surfaces on Home: scope locators to `.main-page-session-column`.

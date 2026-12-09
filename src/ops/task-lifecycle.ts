@@ -59,7 +59,7 @@ defineOp({
   description:
     'Stop the session running a task, the same as Stop in its session panel menu: the host stops the Claude Code process ' +
     'gracefully (never a kill) and the task keeps its conversation, so a later task_send or task_start resumes it. ' +
-    'Only when the user asked, or when the work needs it (a runaway or stuck worker, a session to move onto a new daemon). ' +
+    'Only when the user asked, or when the work needs it (a runaway or stuck worker, a session to move onto an updated Walnut server). ' +
     'Any task\'s session a person may stop, your lead\'s and Main\'s included; never your own (409 own_session: complete your task or end your turn instead). ' +
     'A session that owns scheduled jobs is refused (409 cron_owner) unless force is true.',
   input: {
@@ -186,7 +186,7 @@ defineOp({
   title: 'Restart a task\'s session',
   description:
     'Restart the session running a task, the same as Restart in its session panel menu: Walnut starts a fresh Claude Code ' +
-    'process on the same conversation (for example to move it onto an upgraded daemon, or to wake a dead one); messages ' +
+    'process on the same conversation (for example to move it onto an updated Walnut server, or to wake a dead one); messages ' +
     'waiting for it are delivered after. It runs no new turn by itself. Only when the user asked, or when the work needs it. ' +
     'Any task\'s session a person may restart, your lead\'s and Main\'s included; never your own (409 own_session).',
   input: {

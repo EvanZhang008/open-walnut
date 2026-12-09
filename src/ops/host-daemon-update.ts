@@ -8,7 +8,7 @@ const NEXT: Record<string, string> = {
   running: 'Call host_daemon_update again in a few minutes to see how it went; the host reconnects on the new build by itself.',
   checking: 'Call host_daemon_update again in a minute to see how it went.',
   updated: 'Nothing more to do.',
-  failed: 'Read `message`; the running daemon keeps serving. Fix what it names, then ask again.',
+  failed: 'Read `message`; the running Walnut server keeps serving. Fix what it names, then ask again.',
   skipped: 'Read `message`: nothing was changed on the host.',
   postponed: 'Walnut asks again by itself in a minute.',
   held: 'Nothing was changed on the host.',
@@ -16,14 +16,14 @@ const NEXT: Record<string, string> = {
 
 defineOp({
   name: 'host_daemon_update',
-  title: 'Update a host\'s Walnut daemon now',
+  title: 'Update a host\'s Walnut server now',
   description:
-    'Update the Walnut session daemon on another host to this server\'s build, now: a host reached over SSH or one that joined '
-    + 'over the host network. Walnut does this by itself after a deploy, but replaces a host\'s daemon at most once every 2 hours, '
-    + 'so a fix to host-side code can wait that long; this op puts it there now (past that gap, a shared daemon kept, the busy '
+    'Update the Walnut server on another host to this one\'s build, now: a host reached over SSH or one that joined '
+    + 'over the host network. Walnut does this by itself after a deploy, but replaces a host\'s Walnut server at most once every 2 hours, '
+    + 'so a fix to host-side code can wait that long; this op puts it there now (past that gap, a shared program kept, the busy '
     + 'clock, the cooldown after a try and a build\'s day off; never past an update still running there or another host name of the '
-    + 'same daemon updating it). By default it still waits for the work in progress there (writes in flight, host_exec runs, open '
-    + 'ACP turns, relays and requests the daemon serves), and a busy host can hold it a long time; the answer then names what is '
+    + 'same program updating it). By default it still waits for the work in progress there (writes in flight, host_exec runs, open '
+    + 'ACP turns, relays and requests it serves), and a busy host can hold it a long time; the answer then names what is '
     + `open. With \`over_busy: true\` it goes over that work, as an update hours overdue does: ${OVER_BUSY_GOES_OVER}. `
     + 'It holds for that build\'s later tries until the build runs there, at most 3 swaps over the work per over_busy ask, and only while your grant '
     + 'for the host stands; over_busy rides the grant this task already has for the host (no new letter when it has one). '

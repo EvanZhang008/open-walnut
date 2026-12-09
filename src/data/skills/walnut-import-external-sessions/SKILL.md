@@ -48,7 +48,7 @@ id (`sessions.describeExternal`, so a transcript older than the scan window is
 still fixed) until a real title exists, imports an older scanner took in by
 mistake (Walnut's own sessions per the spawn journal, forks, reply-less probes,
 runs a program started) are removed together with their session row (each import is
-re-read once per server start, and again once its host's daemon learns a newer
+re-read once per server start, and again once its host's Walnut server learns a newer
 rule, at most 100 per tick, open tasks first), and idle imports are swept.
 
 ## Run an import now
@@ -62,7 +62,7 @@ curl -s -X POST http://localhost:3456/api/sessions/import-external \
 - Response fields: `imported` new tasks, `retitled` placeholder titles replaced,
   `completed` idle imports auto-completed, `foldered` old imports filed into a
   cwd folder, `removed` imports that were never outside sessions, `skipped` candidates already tracked or excluded. `hostsScanned` /
-  `hostsSkipped` say whether a host was reached; a daemon that is not connected
+  `hostsSkipped` say whether a host was reached; a host whose Walnut server is not connected
   or too old is skipped, and so is an ~/.ssh/config row for a machine that has
   joined since (its joined row is scanned instead). `truncated` means a cap was hit, not that the import is
   finished.
@@ -76,7 +76,7 @@ walnut sessions --json | grep <session-id-prefix>
 If it's missing after an import run, the usual reasons:
 
 1. **Host not scanned**: check `hostsSkipped` in the response. The host's
-   daemon must be connected and advertise `external-scan-v1`. A machine that
+   Walnut server must be connected and advertise `external-scan-v1`. A machine that
    is both in ~/.ssh/config and joined is scanned through its joined row only,
    so its sessions land in that row's project.
 2. **Older than the window**: re-run with a bigger `days`.
@@ -84,7 +84,7 @@ If it's missing after an import run, the usual reasons:
    (next section), or have the program's plugin claim its runs.
 4. **Directory filter**: `external_session_import.excluded_cwds` (per host)
    applies to every entry point. A host with exclusions configured needs
-   `external-scan-filter-v1`; an older daemon is skipped rather than allowed to
+   `external-scan-filter-v1`; an older Walnut server is skipped rather than allowed to
    ignore the rules.
 
 ## Import specific sessions by id
@@ -108,8 +108,8 @@ with a reason (`already-tracked`, `not-found`, or `walnut-spawned` / `fork` /
 |---|---|
 | Terminal `claude` / Claude Desktop / VS Code extension | Yes, unless a directory rule excludes it |
 | codex TUI / Codex Desktop | Yes, unless a directory rule excludes it |
-| A program's runs (`claude -p`, Agent SDK apps, `codex exec`) | Only when a plugin claims them by id (`sessionImports.include`, how a plugin that owns such a program puts its runs on the board). Otherwise never: see "Who started it". Needs `external-human-v1` on the host's daemon; an older one still imports them |
-| Walnut's own sessions | Never. It is answered by id, not by guessing. The daemon on each host keeps a **spawn journal**, `~/.open-walnut/local/spawn-journal.jsonl`: one append-only JSON line per session it ever started, under the CLI's own session id, saying how (`new`, `fork` with its `parent`, `resume`) and for whom (the asking Walnut's data dir as `home`, and the `task`). So a session started by ANY Walnut instance on that host (prod, a dev server, an ephemeral test server whose own database is gone) is skipped even when this server holds no record of it, and a removal names who started it. The file stays on its host (git-sync ignores `local/`); at startup the daemon folds older records into it (the per-id marker files it replaced, and its streams captures). Text rules back it up for transcripts older than any record: a programmatic fork (its first message predates earlier lines, copied history), or a Walnut envelope in a user turn (the side-thread cache warm-up, the output-mode reminder) |
+| A program's runs (`claude -p`, Agent SDK apps, `codex exec`) | Only when a plugin claims them by id (`sessionImports.include`, how a plugin that owns such a program puts its runs on the board). Otherwise never: see "Who started it". Needs `external-human-v1` on the host's Walnut server; an older one still imports them |
+| Walnut's own sessions | Never. It is answered by id, not by guessing. The Walnut server on each host keeps a **spawn journal**, `~/.open-walnut/local/spawn-journal.jsonl`: one append-only JSON line per session it ever started, under the CLI's own session id, saying how (`new`, `fork` with its `parent`, `resume`) and for whom (the asking Walnut's data dir as `home`, and the `task`). So a session started by ANY Walnut instance on that host (prod, a dev server, an ephemeral test server whose own database is gone) is skipped even when this server holds no record of it, and a removal names who started it. The file stays on its host (git-sync ignores `local/`); at startup that server folds older records into it (the per-id marker files it replaced, and its streams captures). Text rules back it up for transcripts older than any record: a programmatic fork (its first message predates earlier lines, copied history), or a Walnut envelope in a user turn (the side-thread cache warm-up, the output-mode reminder) |
 | Sessions with no real reply | Never, when the whole transcript was read: a probe or a first turn that only errored has nothing to adopt |
 | Subagent sidechains | Never |
 

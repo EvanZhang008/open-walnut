@@ -248,7 +248,7 @@ function notRunningMessage(base: string): string {
 
 /** "Nothing sent": a caller with no address of its own, where the default may be another Walnut's (rawRequest). */
 function noAddressMessage(root: string): string {
-  return `Walnut: nothing was sent to ${root}: this session, check or run was given no OPEN_WALNUT_API_URL, and the default address may be another Walnut's; use \`walnut tools call <op>\`, which goes through this host's daemon`
+  return `Walnut: nothing was sent to ${root}: this session, check or run was given no OPEN_WALNUT_API_URL, and the default address may be another Walnut's; use \`walnut tools call <op>\`, which goes through this host's Walnut server`
 }
 
 /**

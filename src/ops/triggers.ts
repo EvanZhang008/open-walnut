@@ -39,7 +39,7 @@ const TRIGGER_LIST_BINDING: HttpBinding = { method: 'GET', path: '/routines' }
 
 /** What resuming does, in one place for both ops and the skill. */
 const RESUME_SEMANTICS =
-  'Resuming picks up where it left off: the daemon kept the trigger\'s seen ids and the script\'s cursor, so '
+  'Resuming picks up where it left off: the host kept the trigger\'s seen ids and the script\'s cursor, so '
   + 'whatever appeared while it was paused arrives as ONE fire on the first check (a few seconds after resume; '
   + 'up to 200 items, the rest on the next check), ids it delivered in the last 30 days are not delivered again, '
   + 'and the fire budget still applies (a spent budget holds the backlog for a later check, it never drops it). After about 30 '
@@ -101,7 +101,7 @@ defineOp({
   name: 'trigger_create',
   title: 'Create a Walnut trigger',
   description:
-    'Arm a check script the daemon on a host runs on an interval; when it fires, its prompt is delivered into a session. '
+    'Arm a check script the Walnut server on a host runs on an interval; when it fires, its prompt is delivered into a session. '
     + 'For "tell me when X happens", "watch this and act". Look at trigger_templates FIRST: when a plugin offers the watch '
     + '(a Slack channel, new mail), pass `template` + `params` instead of a script. '
     + `${CHECK_CONTRACT} `
@@ -142,9 +142,9 @@ defineOp({
       + 'When left out, Walnut makes one from the description'),
     session: z.string().optional().describe('"this" (default) = the calling session\'s task; or an explicit task id'),
     cwd: z.string().optional().describe('Working directory for the check (defaults to the calling session\'s cwd)'),
-    host: z.string().optional().describe('Host whose daemon runs the check (defaults to the calling session\'s host). '
+    host: z.string().optional().describe('Host that runs the check (defaults to the calling session\'s host). '
       + 'A session on another host may arm checks only on its own host'),
-    timeoutSeconds: z.number().int().positive().optional().describe('The check\'s time limit: the daemon kills it after this long '
+    timeoutSeconds: z.number().int().positive().optional().describe('The check\'s time limit: the host kills it after this long '
       + '(default 30, max 300). Every call in the script needs a shorter timeout of its own, and its timeouts times its retries '
       + 'must fit inside this limit, or the check is killed before its retry runs'),
     maxFiresPerDay: z.number().int().min(0).optional().describe('Fire budget: up to this many fires in a burst, refilling at this many per 24h (default 24, so once an hour once spent; a held fire comes later, never lost). For a busy source checked often (chat, mail) set it to the checks per day, e.g. 288 for every 5m. 0 = unlimited'),
@@ -178,7 +178,7 @@ defineOp({
     const id = b.job?.id ?? ''
     const every = everyLabel(b.job?.schedule?.everyMs)
     const limit = typeof b.timeLimit?.seconds === 'number' ? ` and kills a check still running after ${b.timeLimit.seconds} s` : ''
-    const armed = `Trigger armed on ${b.host ?? 'its host'}: the daemon there runs the check every ${every}${limit}, and `
+    const armed = `Trigger armed on ${b.host ?? 'its host'}: the Walnut server there runs the check every ${every}${limit}, and `
       + 'delivers the prompt when it fires. It keeps polling while Walnut restarts.'
     const timeWarning = b.timeLimit?.warning ? ` WARNING: ${b.timeLimit.warning}` : ''
     // A check on this session's own background job: Claude Code already wakes it when that ends.
@@ -438,9 +438,9 @@ defineOp({
   name: 'trigger_test',
   title: 'Test a trigger check script',
   description:
-    'Run a check ONCE on its host and report what the daemon saw: exit code, stdout/stderr tails, the parsed object, '
+    'Run a check ONCE on its host and report what the host saw: exit code, stdout/stderr tails, the parsed object, '
     + 'whether it WOULD fire, how many items are new, and how long it ran against its time limit (`timeLimit`; over half of '
-    + 'it is a warning: the daemon kills a check at its limit, so call timeouts times retries must fit inside it). Reads and '
+    + 'it is a warning: the host kills a check at its limit, so call timeouts times retries must fit inside it). Reads and '
     + 'writes no state, so run it as often as needed: always before trigger_create, until `parsed` is non-null (`error` names '
     + 'the contract violation). wouldFire:false with parsed set is a WORKING script with nothing to report now, except when '
     + 'newItemCount > 0 for an existing trigger id: its fire budget holds the fire (trigger_list shows reason "rate-limited"). '
@@ -452,7 +452,7 @@ defineOp({
     testId: z.string().optional().describe('The id a "still running" answer gave (tt_...): wait for that same run\'s result '
       + 'instead of starting a new one. Pass nothing else with it'),
     cwd: z.string().optional().describe('Working directory for the run (defaults to the calling session\'s cwd, as trigger_create)'),
-    host: z.string().optional().describe('Host whose daemon runs it (default: the calling session\'s host, else this machine). '
+    host: z.string().optional().describe('Host that runs it (default: the calling session\'s host, else this machine). '
       + 'A session on another host may run checks only on its own host'),
     timeoutSeconds: z.number().int().positive().optional().describe('Kill it after this long (default 30, max 300). '
       + 'Test with the timeoutSeconds you will arm it with'),
@@ -500,7 +500,7 @@ defineOp({
     const armed = typeof id === 'string' && id.trim() ? id.trim() : ''
     const warnings = Array.isArray(result.parsed?.warnings) ? result.parsed.warnings.map(String) : []
     const repaired = warnings.length
-      ? ` The daemon had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.`
+      ? ` Walnut had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.`
       : ''
     const outcome = result.parsed
       ? result.wouldFire
@@ -531,7 +531,7 @@ defineOp({
             ? `give trigger ${armed} the same timeoutSeconds with trigger_update (same id, nothing it saw is lost).`
             : 'arm it with the same timeoutSeconds.'}`
         : warnings.length
-          ? 'Fix what the daemon repaired (keep each item id under 200 chars, every item an object with a string "id"), then test again.'
+          ? 'Fix what Walnut repaired (keep each item id under 200 chars, every item an object with a string "id"), then test again.'
           : armed
             ? `Put this run and its settings on trigger ${armed} with trigger_update if they changed (same id, nothing it saw is lost); never arm a second one for it.`
             : 'Arm it with trigger_create (same run/cwd/host), then tell the user what is watched and how often.',
@@ -547,7 +547,7 @@ defineOp({
   name: 'trigger_pause',
   title: 'Pause a Walnut trigger',
   description:
-    'Stop a trigger from polling without deleting it: the daemon disarms it but keeps its memory, the task card '
+    'Stop a trigger from polling without deleting it: the host disarms it but keeps its memory, the task card '
     + 'keeps showing it as Paused, and trigger_resume turns it back on. Use it for "pause that for now", '
     + '"stop watching for a while", or before a change that would make the check noisy. Already paused is not '
     + 'an error. Prefer this over trigger_delete unless the user wants the trigger gone. '
@@ -562,7 +562,7 @@ defineOp({
     return withOutcome(
       { id: job.id ?? args.id, name: job.name, state, changed },
       changed
-        ? `Paused "${job.name ?? args.id}": the daemon stops checking it within seconds; it stays on the task as Paused.`
+        ? `Paused "${job.name ?? args.id}": the host stops checking it within seconds; it stays on the task as Paused.`
         : state === 'stopped'
           ? `"${job.name ?? args.id}" was already off: Walnut stopped it after its check kept failing. Nothing changed.`
           : `"${job.name ?? args.id}" was already paused; nothing changed.`,
@@ -627,7 +627,7 @@ defineOp({
   description:
     'Change a trigger without deleting it: its interval, time limit, fire budget, prompt, description, name, '
     + 'command or directory. It keeps its id, the items it has seen and the script\'s cursor, so nothing it '
-    + 'already delivered fires again, and the daemon runs the new settings from its next check. Pass the id and '
+    + 'already delivered fires again, and the host runs the new settings from its next check. Pass the id and '
     + 'only the fields to change. Use it whenever a trigger needs a fix: a check killed at its time limit '
     + '(raise timeoutSeconds), a source that needs a slower or faster poll, a fire budget that holds fires back, '
     + 'a prompt that asks the wrong thing. A new trigger in its place would start with nothing seen, so change '
@@ -684,7 +684,7 @@ defineOp({
         timeLimit: updated.check?.timeoutSeconds ?? TIME_LIMIT_DEFAULT_S,
       },
       `Updated "${name}" in place (${changed}). Same id; it keeps the items it has seen and the script's cursor, `
-        + `so nothing it already delivered fires again.${state === 'armed' ? ' The daemon uses the new settings from its next check.' : ''}${off}`,
+        + `so nothing it already delivered fires again.${state === 'armed' ? ' The host uses the new settings from its next check.' : ''}${off}`,
       `${testIt}Tell the user in one line what changed. See its next check with trigger_list.`,
     )
   },
@@ -695,7 +695,7 @@ defineOp({
   name: 'trigger_delete',
   title: 'Delete a Walnut trigger',
   description:
-    'Remove a trigger: the daemon drops its timer, its seen set and any queued fire on the next push. '
+    'Remove a trigger: the host drops its timer, its seen set and any queued fire on the next push. '
     + 'The check script FILE is left on disk, so this is reversible by arming it again — which is why it '
     + 'is not marked destructive. Deleting a routine that is not a trigger works the same way.',
   input: {

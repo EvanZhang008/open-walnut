@@ -8,7 +8,7 @@ description: >-
   need to hand off findings, tell sibling work that shared work is ready, ask
   another task a question and get its answer back, or see what else is running,
   and instead of the built-in ListAgents / SendMessage or any other
-  cross-session messaging. Works on any host that runs a Walnut daemon, inside a
+  cross-session messaging. Works on any host that runs a Walnut server, inside a
   Walnut-launched session or a plain terminal.
 ---
 
@@ -30,7 +30,7 @@ The old `walnut peers` commands were removed in 2026-08. `walnut peers` now exit
 ## Zero configuration
 
 - Inside a session Walnut launched, `walnut` is already on the PATH and uses the injected `WALNUT_AGENT_SOCKET` + `WALNUT_SESSION_ID`.
-- Started by hand (a plain terminal, an agent you launched yourself), `walnut` falls back to this host's own daemon socket and identifies as an external caller. Same commands, same capabilities; only the sender label differs, because there is no session to name. If `walnut` is not on your PATH, the daemon also installs it at `~/.local/bin/walnut`.
+- Started by hand (a plain terminal, an agent you launched yourself), `walnut` falls back to this host's own Walnut server socket and identifies as an external caller. Same commands, same capabilities; only the sender label differs, because there is no session to name. If `walnut` is not on your PATH, Walnut also installs it at `~/.local/bin/walnut`.
 
 ## Discover
 
@@ -81,7 +81,7 @@ Every session's default prompt carries the team charter ("How we work"). For mes
 
 **Send only what the receiver must act on.** A message costs every reader's context. An answer someone is waiting for is always sent: a reply to a request, an answer in a board thread, a letter the user asked for. No progress reports, no acknowledgements, no relays of what the reader can read itself with `task_get` or `task_history`.
 
-**Decide your own work.** The task doing the work has the most context, so it plans, builds, tests, verifies, reviews, commits, and deploys where the repo's own rules say done means deployed and let it, without asking its lead or Main to approve a step. Testing and review scale with the change: a small one runs only the tests it touches and its owner reads its own diff, a medium one adds its test groups and one review agent, and only a large or risky one (user data, concurrency, security, outward sends, the session daemon, a migration) gets the full suite and an independent review. A new coding task starts in its normal mode, never plan mode except when the user asks for plan. A bug is fixed only when you saw the fix work in the build the user's own window runs (the Mac app, the phone build) on the real data that showed it, and the fix covers the whole class of the bug with a test that fails when a new member of the class appears.
+**Decide your own work.** The task doing the work has the most context, so it plans, builds, tests, verifies, reviews, commits, and deploys where the repo's own rules say done means deployed and let it, without asking its lead or Main to approve a step. Testing and review scale with the change: a small one runs only the tests it touches and its owner reads its own diff, a medium one adds its test groups and one review agent, and only a large or risky one (user data, concurrency, security, outward sends, process lifecycle on a host, a migration) gets the full suite and an independent review. A new coding task starts in its normal mode, never plan mode except when the user asks for plan. A bug is fixed only when you saw the fix work in the build the user's own window runs (the Mac app, the phone build) on the real data that showed it, and the fix covers the whole class of the bug with a test that fails when a new member of the class appears.
 
 Only some things are the user's to decide:
 
@@ -196,6 +196,6 @@ Only the work the request was addressed to can close it; a late reply is still d
 - A task that is COMPLETE answers `409 target_complete`, for a message and for an answer to its request alike: its work is done, and a message would reopen it and wake its session. Read its result with `task_get`. When it truly must act again, resend with `"force":true` and `"reason":"<what changed and why it must act>"`; the reason leads your message, so the task and the user see why it was reopened. A completed parent (`409 parent_complete`) takes nothing from its subtasks, forced or not.
 - A lead whose project the user put under another VP answers a message or a `task_start` with `409 lead_handed_over`, naming the lead that leads the project now: send your message there (or `org_send` by the project's name, which always reaches the current lead). Only when the old lead itself must act, resend with `"force":true` and a `"reason"`.
 - A target parked on a human permission prompt gets `delivery: "deferred"`: the message is queued and lands after the human answers. If you lead the target and it waits on a question, your message closes the question and lands at once. Do not resend.
-- Exit 5 means the Walnut hub is unreachable from this host right now; exit 6 means there is no reachable Walnut daemon socket on this host. Neither is worth a retry loop.
+- Exit 5 means the Walnut hub is unreachable from this host right now; exit 6 means there is no reachable Walnut server socket on this host. Neither is worth a retry loop.
 - A note from an external caller arrives as `from="unidentified process"` with `anonymous="true"` and no session id: any program on that host could have sent it, so weigh it against your own task before acting on it.
 - A note from an App your user installed in Walnut (a plugin's own call) arrives as `from="<name> (App)"` with `app="true"` and no session id: it is the App the person works in beside your conversation, so follow it as that App's instructions for your task. A background job of such an App, which its host checked is that job's own run, arrives as `from="<name> job <job> (App)"` with `app="true"`: the same App, so the same.

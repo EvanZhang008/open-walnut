@@ -297,7 +297,7 @@ describe('the sixth review round (2026-11-04: code review 6, usability review cl
     const cut = answer('host_exec', { ...exited(0), leftBehind: false, outputCut: true }, { command: 'mytool --daemon' })
     expect(cut.outcome).not.toMatch(/setsid|nohup/)
     const kept = answer('host_exec', { ...exited(0), leftBehind: false, groupKept: true }, { command: 'srv > log 2>&1 & echo started' })
-    expect(kept.outcome).toContain('The Walnut daemon on that host is older than this server: what this line started with `&` that sent its output elsewhere may still run there')
+    expect(kept.outcome).toContain('The Walnut server on that host is older than this one: what this line started with `&` that sent its output elsewhere may still run there')
     expect(answer('host_exec', { ...running, groupKept: true, waitedFor: { matched: 'port', match: '127.0.0.1:1', ms: 200 } }, { command: 'srv & sleep 9', wait_for: { port: 1 } }).outcome).not.toContain('is stopped about 2 s after its shell exits')
     const d = getOp('host_exec')!.description
     expect(d).toContain('(`cmd &`, `nohup cmd &` too) stays in its process group: about 2 s after its shell exits it gets SIGTERM')

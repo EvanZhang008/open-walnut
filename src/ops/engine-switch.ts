@@ -84,7 +84,7 @@ defineOp({
     + 'Its current session stops and a new one starts on the target host in the task\'s task directory there, carrying everything the old session had in its context. '
     + 'What moves is what the TASK works in, never a shared checkout\'s other files: every git repository in its task directory that holds anything a remote lacks '
     + '(commits no remote has, uncommitted and untracked files), the task directory\'s own files (drafts, plans, notes), and, when the session ran in a shared checkout '
-    + 'outside the task directory, only the files that session itself changed there. The target\'s daemon sets each repository up (a `--shared` clone of a checkout it '
+    + 'outside the task directory, only the files that session itself changed there. The target host\'s Walnut server sets each repository up (a `--shared` clone of a checkout it '
     + 'already has, else a clone of the remote, then the commits, the changes and the untracked files); anything it could not set up becomes the new session\'s first steps. '
     + 'The old host\'s copies stay as they are. While the session is in a turn (an agent moving itself), the move waits for that turn to end (state pending). '
     + '`team: true` moves every open task under it too, one after another. Starts need no subtask budget: a move replaces a session, it adds none. '

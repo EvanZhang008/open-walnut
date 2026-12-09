@@ -134,7 +134,7 @@ function fleetRows({ result }: { result: unknown }): unknown {
     ...(typeof b.checkedAt === 'number' ? { checkedAt: b.checkedAt } : {}),
     outcome: b.outcome,
     next: 'Ask for a host by tag in task_create or task_start: host "@ios", "@ios+always-on". host_get {"host":"<alias>"} gives one host\'s whole card '
-      + '(system, vitals, history, daemon, placement reasons); "_full": true gives every card.',
+      + '(system, vitals, history, its Walnut server, placement reasons); "_full": true gives every card.',
   }
 }
 
@@ -179,10 +179,10 @@ defineOp({
   description:
     'Every host Walnut runs work on, one row each (this Mac first): alias, label, whether it is connected, its kind, `tags` (what '
     + 'a task can use it for: always-on, cloud or local, macos or linux, ios, browser = the user\'s own signed-in browser through the '
-    + 'Walnut extension, docker, mcp:<server>, and the user\'s own tags; `unknown` names what its daemon has not reported yet), '
+    + 'Walnut extension, docker, mcp:<server>, and the user\'s own tags; `unknown` names what its Walnut server has not reported yet), '
     + 'sessions open there, whether placement finds it busy, and whether a job that must keep running fits (`long_running_ok`). '
     + '`outcome` has one line per host. Ask for a host by tag in task_create or task_start: host "@ios", "@browser", "@ios+always-on". '
-    + 'host_get gives one host\'s whole card (system, vitals, history, spend, daemon, server, placement reasons). Read-only; never dials a host.',
+    + 'host_get gives one host\'s whole card (system, vitals, history, spend, its Walnut server, placement reasons). Read-only; never dials a host.',
   input: {
     days: z.number().int().min(1).max(31).optional().describe('History window in days (default 30, one bucket a day)'),
   },

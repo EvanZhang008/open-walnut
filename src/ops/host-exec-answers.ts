@@ -97,7 +97,7 @@ function endedWords(b: Record<string, unknown>): string {
   if (b.timedOut) return 'stopped at its deadline'
   if (b.blocked) return 'was stopped at a dialog'
   // host_exec_stop ended it (2026-11-05 review: "ended by SIGTERM" sent the reader to find out why).
-  if (b.daemonEnded) return 'lost its daemon before it ended (a daemon update or restart), so no exit code was kept'
+  if (b.daemonEnded) return 'lost its Walnut server before it ended (an update or restart of it), so no exit code was kept'
   if (b.stoppedByCall) return `was stopped by host_exec_stop${typeof b.signal === 'string' ? ` (${b.signal})` : typeof b.exitCode === 'number' ? ` (exit ${b.exitCode})` : ''}`
   if (b.exitCode === null || b.exitCode === undefined) return b.signal ? `ended by ${String(b.signal)}` : 'ended without an exit code'
   return `exited ${String(b.exitCode)}`
@@ -397,7 +397,7 @@ function leftLine(b: Record<string, unknown>, args: Record<string, unknown>): st
   }
   // An older daemon there stops only what still holds the output (src/core/hosts/host-exec.ts GROUP_CAPABILITY).
   if (b.groupKept && b.running !== true && typeof args.command === 'string' && LONE_AMP.test(args.command)) {
-    out.push('The Walnut daemon on that host is older than this server: what this line started with `&` that sent its output elsewhere may still run there (it updates on its next connect).')
+    out.push('The Walnut server on that host is older than this one: what this line started with `&` that sent its output elsewhere may still run there (it updates on its next connect).')
   }
   return out.join(' ')
 }
@@ -442,7 +442,7 @@ function keepLine(b: Record<string, unknown>, args: Record<string, unknown>): st
       : `It started where this task's last keep call on ${host} ended (its directory and exported variables; the home directory on the first)`
   // A host that could not hand Walnut the kept directory: the shell entered it, after the host's own checks.
   const inShell = k.shellCd === true && !named(args.cwd)
-    ? ` The Walnut daemon on ${host} could not hand Walnut the kept directory, so the shell entered it itself: the host's macOS permission check and a relative wait_for.file did not see that directory, and cwd in this answer is where the shell was started.`
+    ? ` The Walnut server on ${host} could not hand Walnut the kept directory, so the shell entered it itself: the host's macOS permission check and a relative wait_for.file did not see that directory, and cwd in this answer is where the shell was started.`
     : ''
   if (k.saves !== true) return `${from}; as a background run, its own directory and variables do not carry to the next keep call.${inShell}`
   if (k.saved === false) return `${from}; its state was not saved (${String(k.why)}), so the next keep call starts from the last saved one.${inShell}`

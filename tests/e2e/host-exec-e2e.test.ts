@@ -1732,7 +1732,7 @@ describe('host_exec', () => {
         expect(sent.filter((m) => m.cmd === 'exec.run' && m.params.jobId === amp.result.jobId).map((m) => m.params.endGroup)).toEqual([undefined])
         expect(amp.result).toMatchObject({ running: false, exitCode: 0, groupKept: true })
         expect(amp.result.leftBehind).toBeUndefined()
-        expect(amp.result.outcome).toContain('The Walnut daemon on that host is older than this server: what this line started with `&` that sent its output elsewhere may still run there (it updates on its next connect).')
+        expect(amp.result.outcome).toContain('The Walnut server on that host is older than this one: what this line started with `&` that sent its output elsewhere may still run there (it updates on its next connect).')
       } finally {
         if (child > 1) { try { process.kill(child, 'SIGKILL') } catch { /* gone */ } }
       }

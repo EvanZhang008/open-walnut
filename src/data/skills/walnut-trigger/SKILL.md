@@ -1,8 +1,8 @@
 ---
 name: walnut-trigger
 description: >-
-  Watch something with a small script and act when it changes: write a check the
-  daemon runs every few minutes, and get a prompt delivered into this session
+  Watch something with a small script and act when it changes: write a check
+  Walnut runs every few minutes, and get a prompt delivered into this session
   when it fires. Use when the user says "tell me when", "let me know if",
   "watch for", "keep an eye on", "as soon as X happens", "poll until", or wants
   to be pinged on new mail / PR comments / build results / a file appearing.
@@ -17,7 +17,7 @@ description: >-
 
 # Trigger
 
-A trigger is a **check script + an interval + a prompt + a description**. The daemon on the host
+A trigger is a **check script + an interval + a prompt + a description**. The Walnut server on the host
 runs the script; when it says something happened, Walnut delivers the prompt into
 a session (the same conversation, resumed if it has gone quiet; a new session on
 the same task only if none can be resumed). You write the script, test it, arm it.
@@ -47,7 +47,7 @@ walnut tools call trigger_create '{"template":"slack:channel-message","params":{
 
 - The template builds the check, the interval, the description and a default
   prompt; pass your own `prompt` when the user said what should happen. It runs
-  on this machine's daemon, so `host`/`cwd`/`run` are not used and there is
+  on this machine's Walnut server, so `host`/`cwd`/`run` are not used and there is
   nothing to `trigger_test`.
 - A refused param comes back as a 400 with the plugin's own sentence ("No channel
   #foo"): look the value up with the options call and try again.
@@ -163,7 +163,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
          {"fire": false, "idle": true}
 ```
 
-- **`items` vs a bare fire.** With `items`, the daemon dedups on `id`: only ids it
+- **`items` vs a bare fire.** With `items`, Walnut dedups on `id`: only ids it
   has never delivered count, so a run whose ids are all known is quiet. Use it
   whenever the thing you watch has identity (a comment, a message, a file, a
   build). With **no** `items`, `fire: true` fires EVERY time it is true, so only
@@ -181,7 +181,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   (2026-11-23: a task read Working with its session idle and its queue empty).
   Only a quiet run counts it (`fire: false`, or every item already delivered): a
   fire, or one the fire budget holds back, is never idle. Leave it out while the
-  work runs. An older daemon ignores it.
+  work runs. An older Walnut server ignores it.
 - **`input` vs `state`.** `input` is the script talking to the AI **this run**
   (max 8 KB, free text). `state` is the script talking to its **next run** (a
   cursor, stored verbatim, handed back on stdin). They are never merged, and
@@ -205,7 +205,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
 - **Stale fires say so.** A fire delivered over 5 minutes after its check ran,
   or a trigger message that sat over an hour in the session's queue, carries a
   line saying how old it is. Check the current state before you act on it.
-- **Time limit.** The daemon kills a check still running after its
+- **Time limit.** Walnut kills a check still running after its
   `timeoutSeconds` (30 s by default, at most 300). Give every call in the script
   its own shorter timeout, and keep its timeouts times its retries inside the
   limit: a `curl --max-time 20 --retry 2` under a 30 s limit is killed before its
@@ -218,7 +218,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   every 10s, and a fire budget: `maxFiresPerDay` (default 24) fires in a burst,
   refilling at that many per 24 hours, so a spent budget gives back one fire
   every 24h / cap (an hour at the default). A fire the budget holds back is late,
-  not lost: the daemon keeps your previous `state` cursor and the next allowed
+  not lost: Walnut keeps your previous `state` cursor and the next allowed
   check reports the same items again, in one fire with everything newer. One
   fire carries at most 200 new items; with more, the cursor is kept too and the
   next check carries the rest. Keep stdout under 64 KB even after a long hold:

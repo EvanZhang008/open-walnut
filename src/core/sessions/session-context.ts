@@ -174,7 +174,7 @@ export const MAIN_STAYS_ACTIVE_LINE =
 export const MAIN_DELEGATES_LINE =
   'Know Walnut and the user\'s meaning at a high level, and delegate the rest. Walnut is the user\'s personal AI: '
   + 'a TypeScript server on the user\'s main computer keeps the board (tasks, projects, sessions, memory, notes) and serves '
-  + 'the web console; a native iOS app talks to it; a session daemon on each host runs the coding sessions; an '
+  + 'the web console; a native iOS app talks to it; every other host runs its own Walnut server for the coding sessions there; an '
   + 'optional cloud companion keeps it reachable while that computer sleeps; plugins connect outside services. Each '
   + 'project\'s lead and teams know the detail. Gather only the understanding you need to decide who should do '
   + 'the work and to write a clear hand-over, then stop. Every investigation, check, evaluation, research or '

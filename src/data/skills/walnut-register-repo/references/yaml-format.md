@@ -56,7 +56,7 @@ architecture: |                       # Components, data flow, key directories
   src/core/      Task manager, memory, sessions, event bus, cron
   src/ops/       Operation registry (what sessions and the CLI call)
   src/model/     Model calls, provider adapters, model catalog
-  src/providers/ Claude Code session runner, daemon, named-agent runner
+  src/providers/ Claude Code session runner, process manager, named-agent runner
   src/web/       Express server, REST routes, WebSocket
   web/src/       React SPA (pages, components, hooks, API client)
   tests/         — Vitest E2E and unit tests

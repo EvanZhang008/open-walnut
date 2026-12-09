@@ -91,7 +91,7 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
   { id: 'health', title: 'The user\'s health data, places and day reviews', ops: ['day_review'], prefixes: ['health_', 'places_'] },
   { id: 'time', title: 'Where the user\'s time went: reports, timelines, work hours, meetings', prefixes: ['time_'] },
   {
-    id: 'mcp', title: 'The MCP servers Walnut runs here, and a host\'s daemon and profile',
+    id: 'mcp', title: 'The MCP servers Walnut runs here, and a host\'s Walnut server and profile',
     ops: ['host_daemon_update', 'host_bridge_token_rotate', 'host_profile_get'],
     prefixes: ['mcp_'],
   },
