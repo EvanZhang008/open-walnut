@@ -26,7 +26,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, unreadAnswerLeft, type AckStays } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import '@/styles/thread-ack-stay.css';
@@ -162,8 +162,10 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
     focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS);
     if (!owed) boxSeen.current.delete(threadId);
+    // The stay before his choice, put back as it was when the write did not go (refuseChoice).
+    const was = latest.current.stays.get(threadId);
     setHeld((h) => ({ key: h.key, m: stayChose(h.m, row, Date.now(), choiceWord(row, how, words), owed) }));
-    return () => setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, owed ? [DECISION_BOX] : undefined) }));
+    return () => setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) }));
   }, [given.threads]);
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other

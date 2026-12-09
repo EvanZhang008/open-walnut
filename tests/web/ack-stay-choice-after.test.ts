@@ -86,6 +86,19 @@ describe('the stay model after his choice', () => {
     expect(drawStays([live], m)![0]).toEqual(drawn)
   })
 
+  it('M3: a refused choice on a card with a box greyed before it puts the stay back as it was', () => {
+    for (const owed of [true, false]) {
+      const t = decision(owed ? 'th-basil0000103' : 'th-basil0000104')
+      const m0 = stayBoxes(NO_STAYS, t, [boxOf(t).id], T0, false, { [boxOf(t).id]: boxOf(t).at })
+      const was = m0.stays.get(t.id)
+      const m1 = stayChose(m0, drawStays([t], m0)![0]!, T0 + 1_000, WORD, owed)
+      const m2 = refuseChoice(m1, t.id, was, owed)
+      expect(m2.stays.get(t.id), `${owed}: the stay as before`).toEqual(was)
+      expect(boxGreyed(m2, t.id, boxOf(t).id, boxOf(t).at), `${owed}: the earlier box still greyed`).toBe(true)
+      expect(choseWordOf(m2, t.id) ?? choseWordOf(m2, t.id, DECISION_BOX), `${owed}: no "Chose" left`).toBeUndefined()
+      expect(m2.deadline, `${owed}: the choice's time taken back`).toBe(m0.deadline)
+    }
+  })
 })
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
@@ -136,6 +149,19 @@ describe('the list after his choice', () => {
     expect(out!.greyed.stays.has(t.id), 'the stay goes on').toBe(true)
     expect(choseWordOf(out!.greyed, t.id) ?? choseWordOf(out!.greyed, t.id, DECISION_BOX), 'the decision keeps its word').toBe(WORD)
     expect(s, 'drawn as at his choice').toEqual(t)
+  })
+
+  it('M3: a refused choice after a box press leaves that box greyed and nothing saying "Chose"', async () => {
+    const t = decision('th-basil0000112')
+    await draw([t])
+    await act(async () => { await out!.state.update(t.id, { ack_answers: [boxOf(t)] }, 'card-1', { box: boxOf(t).id }) })
+    const was = out!.greyed.stays.get(t.id)
+    expect(boxGreyed(out!.greyed, t.id, boxOf(t).id)).toBe(true)
+    let undo: (() => void) | undefined
+    await act(async () => { undo = out!.state.hold!(t.id, 'choice', NOW) })
+    expect(out!.greyed.stays.get(t.id)?.said).toBe(true)
+    await act(async () => { undo!() })
+    expect(out!.greyed.stays.get(t.id)).toEqual(was)
   })
 
 })

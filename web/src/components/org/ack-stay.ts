@@ -305,6 +305,22 @@ export function refusePress(m: AckStays, id: string, ackIds?: readonly string[])
   return { stays, presses, deadline: presses.size ? Math.max(...presses.values()) : m.deadline };
 }
 
+/**
+ * His choice on `id` (stayChose; `owed`: it greyed the decision box only) was refused: the stay is put
+ * back as it was before it (`was`; none: the card is live again), the boxes greyed since kept, and the
+ * time the choice added is taken back (2026-12-09 review M3: with a box greyed before it, the card
+ * stayed frozen as "Chose" for the rest of the stay). Pure.
+ */
+export function refuseChoice(m: AckStays, id: string, was: Stay | undefined, owed: boolean): AckStays {
+  const s = m.stays.get(id);
+  if (!was || !s?.said) return refusePress(m, id, owed ? [DECISION_BOX] : undefined);
+  const boxes = new Set([...was.boxes, ...[...s.boxes].filter((b) => b !== DECISION_BOX)]);
+  const presses = new Map(m.presses);
+  presses.delete(pressKey(id, owed ? [DECISION_BOX] : undefined));
+  const stays = new Map(m.stays).set(id, { ...was, boxes, ...(s.seen ? { seen: s.seen } : {}), ...(s.followed ? { followed: s.followed } : {}) });
+  return { stays, presses, deadline: presses.size ? Math.max(...presses.values()) : m.deadline };
+}
+
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
   if (!m.stays.has(id)) return m;
