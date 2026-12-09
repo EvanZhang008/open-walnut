@@ -7,7 +7,8 @@
  *     in it; typing asks for this agent's threads alone (`within=`) and shows only its matching ones
  *     in Home's row look; the bar and the list's top stay put across keystrokes.
  *  2. A hit's click brings its card into view in this pane, the field keeps the word; Results brings
- *     the hits back; clearing gives back the list at its old scroll place.
+ *     the hits back; a hit reached by Tab shows its focus ring and Space opens it; clearing gives
+ *     back the list at its old scroll place.
  *  3. All agents on: the other agent's hit is there (no `within=`) and opens that agent's thread.
  *  4. No hits: the empty state with the words and Clear search. A failed request: Retry.
  *  5. Esc on the empty field closes it, focus on the key.
@@ -212,6 +213,20 @@ test('the pane searches its own threads, opens a hit in place, and gives the lis
   const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${target}"]`)
   await expect(card).toBeInViewport({ timeout: 15_000 })
   await expect(field).toHaveValue(WORD)
+  await pane.getByTestId('threads-search-back').click()
+  await expect(hits(pane)).toHaveCount(herbHits().length)
+
+  // From the keys: a hit reached by Tab shows the family's ring on its highlight, and Space opens it
+  // as Enter does (a role="button" row, so the browser does neither for it).
+  const keyHit = pane.getByTestId('threads-search-layer').locator(`[data-thread-hit="${target}"]`)
+  await keyHit.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(keyHit).toBeFocused()
+  expect(await keyHit.locator('.todo-row-pill').evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`)).toBe('solid 2px')
+  await page.keyboard.press(' ')
+  await expect(pane.getByTestId('threads-search-layer')).toHaveCount(0)
+  await expect(card).toBeInViewport({ timeout: 15_000 })
   await pane.getByTestId('threads-search-back').click()
   await expect(hits(pane)).toHaveCount(herbHits().length)
 

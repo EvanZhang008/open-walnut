@@ -119,7 +119,8 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
             data-thread-hit={r.threadId}
             data-node={r.node}
             onClick={open}
-            onKeyDown={(e) => { if (e.key === 'Enter') open(); }}
+            // A button's keys: Enter and Space open it (Space would scroll the hits).
+            onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); open(); } }}
           >
             <span className="todo-row-pill" aria-hidden="true" />
             <div className="todo-item-content">

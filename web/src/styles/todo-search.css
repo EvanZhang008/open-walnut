@@ -30,6 +30,10 @@
    own on a press), and the whole row is the one thing to press. The row's highlight is its only fill. */
 .thread-search-row .todo-item-title:not(.editing),
 .thread-search-row .todo-item-title:not(.editing):hover { background: transparent; cursor: pointer; }
+/* Keyboard focus shows the family's row ring (2 px accent, inside the row), drawn on the row's
+   highlight so it keeps its corner: the task row's own :focus-visible removes the outline and keeps
+   only the tint every hover draws too (globals.css .todo-panel-item:focus-visible). */
+.thread-search-row:focus-visible > .todo-row-pill { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The state word is set off by the same " · " as the line's other parts (THREAD_META_SEP), so the
    row's gap is dropped and the separator keeps its own spaces. */
 .thread-search-row .todo-search-meta-row { gap: 0; }
