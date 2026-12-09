@@ -5,7 +5,7 @@
  * data: a card of a task below sat in Working with a grey dot and no word, beside a green "Working").
  *
  * A card greyed by his choice on its decision (ack-stay.ts stayChose) is drawn as at his press, so its
- * group still reads as asking him: its word says what the stay says instead ("Chose ...", "Replied"),
+ * group still reads as asking him: its word says what the stay says instead ("Chose", "Replied"; the option's label is on the card where the choices were, and on hover),
  * never "Needs you" for a decision he answered (choseWordOf, the one reading of it). It takes the box
  * the group's word had (thread-ack-stay.css .org-thread-state-stay): a narrower or wider word would
  * let the pieces beside it wrap again, and the card change height (2026-12-09: "Replied" shrank it
@@ -15,6 +15,7 @@ import { useContext } from 'react';
 import type { ThreadBadge } from './thread-badge';
 import { choseWordOf } from './ack-stay';
 import { AckStayContext } from './useAckStay';
+import { stateWordOf } from './stay-words';
 
 export function ThreadState({ badge, threadId }: { badge: ThreadBadge; threadId?: string }) {
   const stays = useContext(AckStayContext);
@@ -23,7 +24,7 @@ export function ThreadState({ badge, threadId }: { badge: ThreadBadge; threadId?
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
       <i className={known ? 'is-known' : undefined} style={known ? undefined : { background: badge.dot }} />
-      {chose === undefined ? badge.label : <span className="org-thread-state-stay" data-was={badge.label} title={chose}><span>{chose}</span></span>}
+      {chose === undefined ? badge.label : <span className="org-thread-state-stay" data-was={badge.label} title={chose}><span>{stateWordOf(chose)}</span></span>}
     </span>
   );
 }

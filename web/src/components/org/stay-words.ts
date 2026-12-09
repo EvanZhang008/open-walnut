@@ -22,6 +22,14 @@ export const REPLIED_WORD = 'Replied';
 /** The longest option label a stay says whole; a longer one is cut. */
 export const CHOSE_LABEL_MAX = 40;
 
+/**
+ * The card's state word for his choice (ThreadState.tsx): "Chose" alone, since the option's label is on the
+ * card where the choices were and the state's box is only as wide as the group's word; "Replied" as it is. Pure.
+ */
+export function stateWordOf(word: string): string {
+  return word === CHOSE_WORD || word.startsWith(`${CHOSE_WORD} `) ? CHOSE_WORD : word;
+}
+
 /** What a card greyed by his choice says: "Chose <label>", the label cut at CHOSE_LABEL_MAX with an ellipsis. Pure. */
 export function choseWord(label: string): string {
   const t = label.trim().replace(/\s+/g, ' ');

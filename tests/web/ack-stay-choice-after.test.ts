@@ -17,7 +17,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 const { AckStayContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
 const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, drawStays, refuseChoice, settleStays, stayBoxes, stayChose, stayLastBox } = await import('../../web/src/components/org/ack-stay')
-const { choseWord } = await import('../../web/src/components/org/stay-words')
+const { choseWord, stateWordOf } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -176,7 +176,7 @@ describe('the list after his choice', () => {
     const box = host.querySelector('.org-thread-state-stay')
     const sized = [box?.getAttribute('data-was'), box?.getAttribute('title'), host.querySelectorAll('.org-thread-state-stay').length]
     await act(async () => { r.unmount() })
-    expect(words).toEqual([WORD, 'Needs you'])
+    expect(words).toEqual([stateWordOf(WORD), 'Needs you'])
     expect(sized).toEqual(['Needs you', WORD, 1])
   })
 })

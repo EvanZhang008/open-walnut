@@ -26,7 +26,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, boxOf, cardSel, endTimer, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
-import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
+import { CHOSE_WORD, REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Herb garden ${STAMP}`
@@ -273,7 +273,7 @@ test('his choice on a card of a task below greys it whole in place, and nothing 
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Runner beans'))
   // Drawn as at his press, its state word says what the stay says, never that it needs him.
-  await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('Runner beans'))
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText(CHOSE_WORD)
 })
 
 test('his answer typed in the decision field of a card of a task below greys it whole in place, saying Replied', async ({ page, request }) => {
@@ -321,5 +321,5 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
   // Greyed whole by his choice, its state word says what the stay says.
-  if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('The far bed'))
+  if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(CHOSE_WORD)
 })
