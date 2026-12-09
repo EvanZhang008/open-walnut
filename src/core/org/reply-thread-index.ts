@@ -22,6 +22,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { answerThreads, threadOfHints, type ReplyThread } from './reply-thread.js';
 import { ROW_AFTER_MS, ROW_BEFORE_MS, rowMatches } from './thread-answers.js';
 import type { ThreadMessage } from './threads-model.js';
+import { turnReplyRows, turnThreadsOn } from './turn-wrote.js';
 
 /** The fields of a served row this step reads. */
 export interface ReplyRow {
@@ -33,11 +34,13 @@ export interface ReplyRow {
   hints?: CarriedHint[];
   textWithoutContext?: string;
   thread?: ReplyThread;
+  /** An answer: the threads its turn wrote besides `thread` (experiment reply_turn_threads, turn-wrote.ts). */
+  wrote?: ReplyThread[];
 }
 
 /** A filed message of his, with its time read once. */
 interface Kept { m: ThreadMessage; atMs: number }
-interface Entry { id: string; title: string; closed: boolean; movedTo?: string; into?: string; messages: readonly Kept[] }
+interface Entry { id: string; title: string; closed: boolean; movedTo?: string; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number }> }
 /** An answer a thread keeps, by the time of its row: two rows of one moment are told apart by their words. */
 interface KeptAnswer { thread: string; head: string; askedAt: number }
 interface NodeIndex {
@@ -85,7 +88,8 @@ async function readIndex(node: string): Promise<NodeIndex> {
   const timeline: NodeIndex['timeline'] = [];
   for (const t of file.threads) {
     const messages = t.messages.map((m) => ({ m, atMs: Date.parse(m.at) }));
-    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages };
+    const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at) }));
+    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages, ...(writes?.length ? { writes } : {}) };
     byId.set(t.id, entry);
     for (const k of messages) {
       if (Number.isFinite(k.atMs)) timeline.push({ ...k, entry });
@@ -207,7 +211,33 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
     const thread = entry ? lineOf(await holderOf(ctx.chat, entry), ctx.chat) : carried.get(i);
     if (thread) out[i] = { ...row, thread };
   }
+  if (ctx.sid && (await turnThreadsOn())) await withTurnThreads(out, own, { chat: ctx.chat, sid: ctx.sid });
   return out;
+}
+
+/**
+ * Each reply row with the threads its turn wrote (turn-wrote.ts): the marks of this session on the
+ * chat's own threads, a moved or merged one followed to where it is now. In place on `out`.
+ */
+async function withTurnThreads<R extends ReplyRow>(out: R[], own: NodeIndex, ctx: { chat: string; sid: string }): Promise<void> {
+  const marks: Array<{ atMs: number; value: string }> = [];
+  const lines = new Map<string, ReplyThread>();
+  for (const entry of own.byId.values()) {
+    let at = { node: ctx.chat, entry };
+    if (entry.into) { const into = own.byId.get(entry.into); if (into) at = { node: ctx.chat, entry: into }; }
+    if (at.entry.movedTo) at = await holderOf(ctx.chat, at.entry);
+    // Marked where it is now (a moved thread's marks went with it), or here before it moved.
+    const writes = [...(entry.writes ?? []), ...(at.entry !== entry ? at.entry.writes ?? [] : [])].filter((w) => w.sid === ctx.sid);
+    if (!writes.length) continue;
+    const line = lineOf(at, ctx.chat);
+    lines.set(line.id, line);
+    for (const w of writes) marks.push({ atMs: w.atMs, value: line.id });
+  }
+  for (const [i, ids] of turnReplyRows(out, marks)) {
+    const row = out[i]!;
+    const wrote = ids.filter((id) => id !== row.thread?.id).map((id) => lines.get(id)!);
+    if (wrote.length) out[i] = { ...row, wrote };
+  }
 }
 
 /**

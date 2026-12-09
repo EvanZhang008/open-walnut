@@ -1,0 +1,231 @@
+/**
+ * A reply linked to the threads its turn wrote, on a real server (experiment reply_turn_threads;
+ * src/core/org/turn-wrote.ts, reply-thread-index.ts): a turn the user did not start (a peer's note)
+ * writes one of his threads and answers in the chat; the answer's row carries `wrote`, the thread
+ * line of each thread that turn wrote, on the web's and the phone's history rows (additive).
+ *
+ *   1. a peer note's turn calls thread_update (summary + answered): its reply is linked;
+ *   2. a turn that wrote two threads (thread_update and thread_create): both, once each;
+ *   3. a turn that wrote none, and a quiet write (add_tasks, a title): no link;
+ *   4. a card line in the turn's last words, its end heard after his next message: the reply of
+ *      that turn is linked, not the next one;
+ *   5. a server restart between the op and the turn's end: still linked;
+ *   6. the switch off: nothing linked, and a write then leaves no mark.
+ * Only the Claude CLI is mocked (no CLI runs), and the local daemon's file reader is served from the
+ * test's own Claude home.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
+import { encodeProjectPath } from '../../src/core/session-history.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { getTask } from '../../src/core/task-manager.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
+import { applyReplyCards } from '../../src/core/org/reply-card.js'
+import { _resetReplyThreadIndexForTesting } from '../../src/core/org/reply-thread-index.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import type { ReplyThread } from '../../src/core/org/reply-thread.js'
+import type { Task } from '../../src/core/types.js'
+
+const SID = '77777777-6666-4777-8888-999999999999'
+let base = ''
+let leadId = ''
+
+interface Row { role: string; text: string; thread?: ReplyThread; wrote?: ReplyThread[] }
+
+async function setFlags(turnThreads: boolean): Promise<void> {
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { reply_thread_line: true, reply_turn_threads: turnThreads, threads_reply_tag: true, threads_kept_by_walnut: true } }) })
+  expect(put.status).toBe(200)
+}
+
+async function boot(): Promise<void> {
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+/** His words typed into the chat (routes/session-chat.ts' own steps): Walnut files them as a thread. */
+async function typeIntoChat(text: string): Promise<string> {
+  const record = await getSessionByClaudeId(SID)
+  const prepared = await prepareHintedSend(SID, record, text, { sentBy: 'person' })
+  await sendMessageToSession(SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
+  await prepared.commit()
+  return prepared.enqueueText
+}
+
+let n = 0
+/** Rows as the CLI writes them; the next write's time comes after them. */
+async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string }>): Promise<void> {
+  const lines = rows.map((r) => {
+    n += 1
+    return {
+      type: r.type, uuid: `77777777-0000-4000-8000-${String(n).padStart(12, '0')}`, timestamp: new Date().toISOString(),
+      message: r.type === 'user'
+        ? { role: 'user', content: [{ type: 'text', text: r.text }] }
+        : { id: `msg-turn-${n}`, role: 'assistant', content: [{ type: 'text', text: r.text }] },
+    }
+  })
+  const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
+  await fs.mkdir(dir, { recursive: true })
+  await fs.appendFile(path.join(dir, `${SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  // The next write's time comes after every row written.
+  await new Promise((r) => setTimeout(r, 5))
+}
+
+const peerNote = (text: string) => `<walnut-message from-task="peer-1" kind="message">${text}</walnut-message>`
+
+async function webRows(): Promise<Row[]> {
+  const res = await fetch(`${base}/api/sessions/${SID}/history`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { messages: Row[] }).messages
+}
+
+/** The phone's history read (the frozen /api/v1 one; its transcript read gains no field). */
+async function phoneRows(): Promise<Row[]> {
+  const res = await fetch(`${base}/api/v1/sessions/${SID}/history`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { messages: Row[] }).messages
+}
+
+async function threads(): Promise<OrgThread[]> {
+  return ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`)).json()) as { threads: OrgThread[] }).threads
+}
+
+/** thread_update as the node's session calls it. */
+async function update(id: string, body: unknown): Promise<void> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify(body) })
+  expect(res.status, await res.clone().text()).toBe(200)
+}
+
+/** thread_create as the node's session calls it. */
+async function create(title: string, text: string): Promise<string> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID }, body: JSON.stringify({ title, text, from: 'task', state: 'answered', reply: text }) })
+  expect(res.status, await res.clone().text()).toBe(201)
+  return ((await res.json()) as { thread: { id: string } }).thread.id
+}
+
+const rowOf = (rows: Row[], text: string) => rows.find((r) => r.text.includes(text))
+const wroteOf = (rows: Row[], text: string) => rowOf(rows, text)?.wrote?.map((t) => t.id)
+
+let tomatoes = ''
+let compost = ''
+let shed = ''
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  await boot()
+  leadId = (await ensureProjectLead('Garden')).id
+  await createSessionRecord(SID, leadId, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(SID, { process_status: 'stopped' })
+  await setFlags(true)
+  // Two of his requests, typed in the chat: Walnut files each as a thread.
+  await writeChat([{ type: 'user', text: await typeIntoChat('when should the tomatoes go out?') }, { type: 'assistant', text: 'I will ask the weather task.' }])
+  await writeChat([{ type: 'user', text: await typeIntoChat('is the compost ready to use?') }, { type: 'assistant', text: 'Checking the compost log.' }])
+  await writeChat([{ type: 'user', text: await typeIntoChat('the shed door sticks, can it be fixed?') }, { type: 'assistant', text: 'I will look at the hinges.' }])
+  const list = await threads()
+  shed = list.find((t) => t.messages.some((m) => m.text.includes('shed door')))!.id
+  tomatoes = list.find((t) => t.messages.some((m) => m.text.includes('tomatoes')))!.id
+  compost = list.find((t) => t.messages.some((m) => m.text.includes('compost')))!.id
+  expect(tomatoes).not.toBe(compost)
+})
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  await stopServer()
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('a reply linked to the threads its turn wrote', () => {
+  it('a peer note\'s turn that answers a thread with thread_update: its reply carries that thread', async () => {
+    await writeChat([{ type: 'user', text: peerNote('Frost is over after next Tuesday.') }])
+    await update(tomatoes, { reply: 'Plant the tomatoes out after next Tuesday.', state: 'answered' })
+    await writeChat([{ type: 'assistant', text: 'Working on the weather answer.' }, { type: 'assistant', text: 'The tomatoes can go out after Tuesday.' }])
+    for (const rows of [await webRows(), await phoneRows()]) {
+      expect(wroteOf(rows, 'can go out after Tuesday')).toEqual([tomatoes])
+      expect(rowOf(rows, 'can go out after Tuesday')?.wrote?.[0]).toMatchObject({ id: tomatoes, title: expect.any(String) })
+      // Only the turn's last words, and nothing filed: the peer's row and the earlier rows carry nothing.
+      expect(rowOf(rows, 'Working on the weather answer')?.wrote).toBeUndefined()
+      expect(rowOf(rows, 'I will ask the weather task')?.wrote).toBeUndefined()
+      expect(rowOf(rows, 'can go out after Tuesday')?.thread).toBeUndefined()
+    }
+    // Linked, not filed: his message there still has no answer from this row, and the thread is still answered.
+    const t = (await threads()).find((x) => x.id === tomatoes)!
+    expect(t.state).toBe('answered')
+    expect(t.turnWrites?.map((w) => w.sid)).toEqual([SID])
+  })
+
+  it('a turn that wrote two threads shows both, once each', async () => {
+    await writeChat([{ type: 'user', text: peerNote('The compost reads 60 degrees, and the hose leaks.') }])
+    await update(compost, { reply: 'The compost needs two more weeks.', state: 'answered' })
+    await update(compost, { reply: 'The compost needs two more weeks, then sieve it.' })
+    const hose = await create('Leaking hose', 'The garden hose leaks at the tap; a new washer fixes it.')
+    await writeChat([{ type: 'assistant', text: 'Compost in two weeks; the hose needs a washer.' }])
+    const rows = await webRows()
+    expect(wroteOf(rows, 'the hose needs a washer')?.sort()).toEqual([compost, hose].sort())
+  })
+
+  it('a turn that wrote nothing, or only a quiet change, shows no line', async () => {
+    await writeChat([{ type: 'user', text: peerNote('Just checking in.') }, { type: 'assistant', text: 'Nothing new today.' }])
+    await writeChat([{ type: 'user', text: peerNote('Here is the seed task.') }])
+    await update(tomatoes, { add_tasks: [leadId] })
+    await update(tomatoes, { title: 'Tomatoes out' })
+    await writeChat([{ type: 'assistant', text: 'Noted the seed task.' }])
+    const rows = await webRows()
+    expect(rowOf(rows, 'Nothing new today')?.wrote).toBeUndefined()
+    expect(rowOf(rows, 'Noted the seed task')?.wrote).toBeUndefined()
+    // The earlier link holds, under the thread's new title.
+    expect(rowOf(rows, 'can go out after Tuesday')?.wrote?.[0]).toMatchObject({ id: tomatoes, title: 'Tomatoes out' })
+  })
+
+  it('a card line in the turn\'s last words, its end heard after his next message: that turn\'s reply is linked', async () => {
+    await writeChat([{ type: 'user', text: peerNote('The hinge task finished.') }])
+    const reply = `The shed door is fixed with new hinges.\n<walnut-card thread="${shed}" state="answered" summary="New hinges are on."/>`
+    await writeChat([{ type: 'assistant', text: reply }])
+    const endedAt = new Date().toISOString()
+    await new Promise((r) => setTimeout(r, 5))
+    await writeChat([{ type: 'user', text: peerNote('Another note.') }, { type: 'assistant', text: 'Got the other note.' }])
+    const out = await applyReplyCards({ task: await getTask(leadId) as Task, sessionId: SID, reply, endedAt })
+    expect(out.applied, JSON.stringify(out.refused)).toContain(shed)
+    const rows = await webRows()
+    expect(wroteOf(rows, 'fixed with new hinges')).toEqual([shed])
+    expect(rowOf(rows, 'Got the other note')?.wrote).toBeUndefined()
+  })
+
+  it('a server restart between the op and the turn\'s end: the reply is still linked', async () => {
+    await writeChat([{ type: 'user', text: peerNote('The beans flowered.') }])
+    await update(tomatoes, { reply: 'Tomatoes out after Tuesday; the beans flowered too.' })
+    await stopServer()
+    _resetReplyThreadIndexForTesting()
+    await boot()
+    await writeChat([{ type: 'assistant', text: 'Beans are flowering.' }])
+    expect(wroteOf(await webRows(), 'Beans are flowering')).toEqual([tomatoes])
+  })
+
+  it('the switch off: nothing is linked, and a write then leaves no mark', async () => {
+    await setFlags(false)
+    for (const r of await webRows()) expect(r.wrote).toBeUndefined()
+    const before = (await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0
+    await writeChat([{ type: 'user', text: peerNote('Rain tomorrow.') }])
+    await update(compost, { reply: 'Ready in ten days; cover it before the rain.' })
+    await writeChat([{ type: 'assistant', text: 'Covering the compost.' }])
+    expect((await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0).toBe(before)
+    await setFlags(true)
+    expect(rowOf(await webRows(), 'Covering the compost')?.wrote).toBeUndefined()
+  })
+})

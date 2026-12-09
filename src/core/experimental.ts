@@ -244,6 +244,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'reply_turn_threads',
+    name: 'Link a reply to the threads its turn wrote',
+    description: 'With the thread line on, a reply whose turn wrote one of your threads (a new thread, a new summary, or a move to answered or needs) shows a line under it for each such thread, also when you did not start that turn. Click a line to open that thread.',
+    summary: 'A reply shows a thread line for each thread its turn wrote, also in a turn you did not start.',
+    default: false,
+  },
+  {
     id: 'project_first_start',
     name: 'Start new tasks from a project',
     description: 'A new task asks one question, "Work in": a project or a folder. A project that knows where its code comes from (a git checkout, or a workspace plugin with its list of packages) and its host gives every new task a fresh isolated workspace from there, and removes it once the task is done and its work is merged. A folder is tagged with the project whose code it holds, which offers a fresh workspace instead. Projects without a code source, and the Inbox, work in a folder.',

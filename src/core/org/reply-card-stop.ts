@@ -46,6 +46,7 @@ import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
 import { endsDecision, holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
 import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
+import { writtenByTurn } from './turn-wrote.js';
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -282,7 +283,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       noteStopWrite(sid, turn, needsKey(c), true);
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
-        if (!(await applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd))).yielded) asked.push(needsKey(c));
+        // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts).
+        if (!(await writtenByTurn({ sid }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd)))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);

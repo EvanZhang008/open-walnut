@@ -1,0 +1,89 @@
+/**
+ * Guard: every way a session's turn writes a thread is seen by the reply's link
+ * (src/core/org/turn-wrote.ts, experiment reply_turn_threads). Enumerated from the source:
+ *   - every write route of the Threads routers (the doors the thread ops call);
+ *   - every thread op a session calls (src/ops, `name: 'thread_...'`);
+ *   - the turn's card lines, at its end (reply-card.ts) and at the check before it (reply-card-stop.ts).
+ * A door named "links" runs its store write inside writtenByTurn; a "quiet" one says why it changes
+ * nothing he sees. A new door, op or card-line write that is in neither list fails here.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { linkingWrite, TURN_WRITE_DOORS, TURN_WRITE_OPS } from '../../../src/core/org/turn-wrote.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+const ROUTE_FILES = ['src/web/routes/org-threads-v1.ts', 'src/web/routes/thread-parents-v1.ts']
+const ROUTE_RE = /\b\w+Router\.(post|patch|put|delete)\('([^']+)'/g
+
+/** Each write route of a Threads router, with the text of its handler (up to the next route). */
+function writeRoutes(): Array<{ door: string; body: string }> {
+  const out: Array<{ door: string; body: string }> = []
+  for (const file of ROUTE_FILES) {
+    const src = read(file)
+    const all = [...src.matchAll(/\b\w+Router\.(get|post|patch|put|delete)\('([^']+)'/g)]
+    for (const [k, m] of all.entries()) {
+      if (m[1] === 'get') continue
+      out.push({ door: `${m[1]!.toUpperCase()} ${m[2]}`, body: src.slice(m.index!, all[k + 1]?.index ?? src.length) })
+    }
+  }
+  return out
+}
+
+describe('every way a turn writes a thread is seen by the link', () => {
+  it('every write route of the Threads routers is named, and each that links runs inside writtenByTurn', () => {
+    const routes = writeRoutes()
+    expect(routes.length).toBeGreaterThan(5)
+    for (const file of ROUTE_FILES) expect([...read(file).matchAll(ROUTE_RE)].length).toBeGreaterThan(0)
+    const named = new Set(Object.keys(TURN_WRITE_DOORS))
+    for (const r of routes) {
+      expect(named.has(r.door), `${r.door} is a door a turn writes threads through: name it in TURN_WRITE_DOORS (links, or quiet with why)`).toBe(true)
+      if (TURN_WRITE_DOORS[r.door]!.startsWith('links')) expect(r.body, `${r.door} links: its store write runs inside writtenByTurn`).toContain('writtenByTurn(')
+      else expect(TURN_WRITE_DOORS[r.door]).toMatch(/^quiet: \S/)
+    }
+    // No door is named that no longer exists (a card-line door is checked below).
+    const doors = new Set(routes.map((r) => r.door))
+    for (const d of named) if (!d.startsWith('reply card lines')) expect(doors.has(d), `${d} is named but is no route`).toBe(true)
+  })
+
+  it('every thread op a session calls is named with the door it writes through', () => {
+    const ops = new Set<string>()
+    const dir = path.join(ROOT, 'src/ops')
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+      for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/\bname: '(thread_[a-z_]+)'/g)) ops.add(m[1]!)
+    }
+    expect(ops.size).toBeGreaterThan(5)
+    for (const op of ops) {
+      if (op === 'thread_list' || op === 'thread_get') continue
+      expect(op in TURN_WRITE_OPS, `${op} writes threads: name its door in TURN_WRITE_OPS`).toBe(true)
+      const door = TURN_WRITE_OPS[op]
+      if (door) expect(TURN_WRITE_DOORS[door], `${op}'s door ${door}`).toBeDefined()
+    }
+  })
+
+  it('the turn\'s card lines write inside writtenByTurn, at its end and at the check before it', () => {
+    const end = read('src/core/org/reply-card.ts')
+    expect(end).toMatch(/writtenByTurn\(\{ sid: sessionId, at: [^}]+\}, \(\) => writeCards\(/)
+    // Every store write the card lines make goes through writeCards, the one call wrapped above.
+    expect([...end.matchAll(/await writeCards\(|\(\) => writeCards\(/g)]).toHaveLength(1)
+    const stop = read('src/core/org/reply-card-stop.ts')
+    const stopWrites = [...stop.matchAll(/await (applyNeedsCard|applyCloseCard|store\.patchThread|patchThread|applyThreadLines)\(/g)].map((m) => m[1])
+    // The check's decision line links (it puts a decision up); its close is quiet (a closed thread is out of his sight).
+    expect(stop).toContain('writtenByTurn({ sid }, () => applyNeedsCard(')
+    expect(stopWrites).toEqual(['applyCloseCard'])
+    expect(TURN_WRITE_DOORS['reply card lines']).toMatch(/^links/)
+    expect(TURN_WRITE_DOORS['reply card lines at stop']).toMatch(/^links/)
+  })
+
+  it('only a new thread, a new summary, or a move to answered or needs links', () => {
+    const t = { reply: 'Two weeks.', state: 'answered' as const }
+    expect(linkingWrite(undefined, t)).toBe(true)
+    expect(linkingWrite(t, { ...t, reply: 'Ten days.' })).toBe(true)
+    expect(linkingWrite({ reply: 'x', state: 'working' }, { reply: 'x', state: 'needs' })).toBe(true)
+    expect(linkingWrite(t, { ...t })).toBe(false)
+    expect(linkingWrite({ reply: 'x', state: 'answered' }, { reply: 'x', state: 'working' })).toBe(false)
+    expect(linkingWrite(t, { ...t, reply: 'Ten days.', closed: { how: 'acked', at: '2026-01-01T00:00:00Z', by: 'human' } })).toBe(false)
+    expect(linkingWrite(t, { ...t, reply: '' })).toBe(false)
+  })
+})

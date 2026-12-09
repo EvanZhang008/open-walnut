@@ -67,6 +67,7 @@ import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
+import { writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
@@ -714,12 +715,13 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   }
   // threads_one_matter_open: an agent's open about what an open thread already names is written there (thread-one-object-join.ts).
   const join = await import('../../core/org/thread-one-object-join.js')
-  const joined = await join.joinOnObject(task.id, input, by, source)
+  // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
+  const joined = await writtenByTurn(source, () => join.joinOnObject(task.id, input, by, source))
   if (joined) {
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) } })
     return
   }
-  const opened = await openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under })
+  const opened = await writtenByTurn(source, () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under }))
   const thread = opened
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
@@ -859,7 +861,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
   }
   if (there) {
-    thread = await patchThread(there.node, id, patch, by, source, { author: true, told })
+    thread = await writtenByTurn(source, () => patchThread(there.node, id, patch, by, source, { author: true, told }))
     await noteNodeHandOff(task.id, by, was, patch, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
@@ -868,7 +870,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     return
   }
   if (Object.keys(patch).length) {
-    thread = await patchThread(task.id, id, patch, by, source, { author: true, told })
+    // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
+    thread = await writtenByTurn(source, () => patchThread(task.id, id, patch, by, source, { author: true, told }))
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
   let mergedOn: { task: string; title: string } | undefined
@@ -906,7 +909,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   if (b.request === true && mergeInto) throw new RouteError(400, 'bad_request', 'request branches the request out into a sub-thread of its own: leave merge_into out.')
   const by = await writerOf(req)
   const turn = mergeInto ? await callerTurn(req, task, by) : undefined
-  const out = await splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}), ...(b.request === true ? { request: true } : {}) })
+  // reply_turn_threads: the calling session's turn is linked to the thread it made (core/org/turn-wrote.ts).
+  const out = await writtenByTurn((await callerOf(req)).source, () => splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}), ...(b.request === true ? { request: true } : {}) }))
   log.task.info('org thread split', { taskId: task.id, threadId: id, newThreadId: mergeInto ? undefined : out.thread.id, mergeInto, closedFrom: out.closedFrom, by })
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),

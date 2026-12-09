@@ -67,6 +67,7 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
+import { turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { asksBranchOut } from './thread-branch-out.js';
 import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
@@ -308,6 +309,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const latestKept = mutate;
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
+  // reply_turn_threads: a session turn's door (turn-wrote.ts writtenByTurn) marks each thread it changed for him.
+  const turn = await turnWritingNow();
+  if (turn) { const titled = mutate; mutate = (cur) => { const r = titled(cur); return { ...r, file: withTurnWrites(cur, r.file, turn) }; }; }
   // threads_below: his new words this write files, told to the nearest leader above once it is written.
   // threads_request_readable: the requests they joined get their readable version once he stops typing.
   const below = threadsBelowNow();

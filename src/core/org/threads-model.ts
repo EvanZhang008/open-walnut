@@ -53,6 +53,7 @@
  * store (threads-store.ts) runs them under the file lock.
  */
 import type { ThreadVia } from './thread-row-words.js';
+import { normalizeTurnWrites, type TurnWrite } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
@@ -518,6 +519,12 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
    * older version keeps it unread.
    */
   seenNote?: string;
+  /**
+   * The session turns that wrote this thread for him (a new thread, summary, answered or needs), newest
+   * last (experiment reply_turn_threads, turn-wrote.ts): the chat reply of each such turn shows its
+   * thread line. Additive: absent on data written before it; an older version keeps it unread.
+   */
+  turnWrites?: TurnWrite[];
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -953,6 +960,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.fullTold !== undefined) { const f = normalizeFullTold(next.fullTold); if (f) next.fullTold = f; else delete next.fullTold; }
   if (next.askRead !== undefined) { const m = normalizeAskRead(next.askRead); if (m) next.askRead = m; else delete next.askRead; }
   if (next.handQuoted !== undefined) { const q = normalizeHandQuoted(next.handQuoted); if (q.length) next.handQuoted = q; else delete next.handQuoted; }
+  if (next.turnWrites !== undefined) { const w = normalizeTurnWrites(next.turnWrites); if (w) next.turnWrites = w; else delete next.turnWrites; }
   if (next.quoteKept !== undefined && !(next.quoteKept && typeof next.quoteKept === 'object' && isStr(next.quoteKept.owners) && isStr(next.quoteKept.at))) delete next.quoteKept;
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;

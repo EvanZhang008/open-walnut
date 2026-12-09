@@ -657,6 +657,41 @@ bug among them, all three decisions opened beside an answered thread.
 - **An older release** never opens `cache/thread-search.sqlite` (it does not know the name), so the
   file sits unused in `cache/` until this version's next sweep; it never asks for kind `thread`.
 
+## A reply is linked to the threads its turn wrote (`reply_turn_threads`, 2026-12-09)
+
+A turn the user did not start (a subtask's reply, a notice, a trigger, a background command ending)
+often writes one of his threads and answers in the chat too. The thread line under a chat reply
+(`reply_thread_line`) was drawn only for the answer to a message he sent on a thread, so that reply
+belonged to no thread. With both switches on, the reply carries a line for each thread its turn
+wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
+
+- **How a filed row's link is kept today**: his message names its thread in the `threads` hint it
+  carried (`reply-thread.ts threadOfHints`); its answer is the thread's `messages[].answer` (keyed by
+  the row's time and first words) or the thread of the message it answers. Both are read when the
+  rows are served (`reply-thread-index.ts withReplyThreads`).
+- **What a turn's write keeps**: on the thread itself, in the same store, `turnWrites`: `{ sid, at }`
+  per write, newest last, at most 10. The mark is written inside the write that changed the thread
+  (`threads-store.ts mutateThreads`) when the write runs inside `writtenByTurn` (a door of a session's
+  turn). Additive: older data has none, an older release keeps it unread.
+- **Which writes link** (`linkingWrite`): a new thread, a new non-empty summary, or a state moved to
+  answered or needs, on a thread that is not closed or moved by that write. Nothing else links: a
+  close, a merge, `known`, `add_tasks`, `tasks`, a title, a watch, a snooze, an ack.
+- **The doors** (`TURN_WRITE_DOORS`; guard `tests/core/org/turn-wrote-guard.test.ts` enumerates
+  them from the routes, the thread ops and the card-line writes): `thread_update` (its own thread or
+  a task's below), `thread_create`, `thread_split`, the card lines of the turn's last words at its
+  end (`at` is the turn's end, so an end heard late still lands on its own reply) and the decision
+  line the check before the end puts up. Quiet, with why: `thread_file`, his follow-up, `thread_move`,
+  `thread_parent`. A status answer's lines are not a turn's chat reply and link nothing.
+- **Where a mark lands**: at read, on the last row with words of the turn holding its time (turns as
+  `turnStartsOf` splits them: a row sent in, or a turn the CLI began on a hidden line). It holds after
+  a reload and a restart; nothing is kept in memory. A served row gets `wrote: ReplyThread[]` (the
+  threads besides its own `thread`), on the web's history and `/api/v1/sessions/:id/history`
+  (additive); the phone's transcript read gains nothing. Linked, never filed: no answer is filed, no
+  read mark, state, summary or order moves.
+- **Not covered**: a lead's write on a thread of a task below that was never on the lead's own
+  Threads (no record there to follow): its mark is on that task's thread, which the lead's chat read
+  does not open.
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,
