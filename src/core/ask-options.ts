@@ -57,3 +57,16 @@ export function storedOptions(raw: unknown): AskOption[] | undefined {
     return undefined;
   }
 }
+
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+
+/**
+ * The option an answer's words name (its value or its label, case-blind, spaces folded), if any: a
+ * Board choice's, a letter's, and a thread decision's (thread-requests-write.ts: his words that name an
+ * option are his choice, never a new request). Pure.
+ */
+export function optionNamedBy(text: string, options: ReadonlyArray<{ value: string; label: string }>): string | undefined {
+  const t = oneLine(text).toLowerCase();
+  if (!t) return undefined;
+  return options.find((o) => o.value.toLowerCase() === t || oneLine(o.label).toLowerCase() === t)?.value;
+}

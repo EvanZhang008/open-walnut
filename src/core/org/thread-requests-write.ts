@@ -22,6 +22,7 @@ import { movedAway, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { exchangesOf, heldForHisAct } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
@@ -128,7 +129,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   }
   for (const e of [...live].filter((x) => x.t.tno === undefined).sort((a, b) => a.t.createdAt.localeCompare(b.t.createdAt))) e.setThread({ tno: marks.thread++ });
 
-  const reactions = numberRequests(live, marks);
+  const reactions = numberRequests(live, marks, curThreads);
   // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
   placeReactions(reactions, curMsgs, acting);
@@ -155,15 +156,58 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
 /** A group of items that will be one new request. */
 interface NewGroup { e: Edit; at: string; msgs: number[]; opener: boolean }
 
-/** His message that acts on a request instead of being one (reactsTo): placed once the requests have their numbers. */
-interface Reaction { e: Edit; id: string; how: 'choice' | 'reaction' }
+/**
+ * His message that acts on a request instead of being one (reactsTo): placed once the requests have
+ * their numbers. `ask`: for a choice in words (no ask_id), the decision reply his words picked, when
+ * one is stored (its request and name).
+ */
+interface Reaction { e: Edit; id: string; how: 'choice' | 'reaction'; ask?: { key: string; name: string; askId?: string } | { askId?: string } }
+
+/** A decision open on a thread: its choices' labels, from when it was asked, and the reply that keeps it (none: the thread's own, not filed yet). */
+interface OpenAsk { labels: string[]; at: string; reply?: { key: string; name: string }; askId?: string }
+
+/**
+ * The decisions open on a thread as this write finds them: each stored decision reply not answered
+ * yet (a choice or a close answers one), and the thread's own choices, before the write or after it,
+ * while it waits on him (a decision not filed as a reply yet: a thread numbered now, or asked while
+ * the switch was off). Pure.
+ */
+function openAsks(e: Edit, before: OrgThread | undefined): OpenAsk[] {
+  const out: OpenAsk[] = [];
+  for (const key of e.keys()) {
+    for (const r of e.head(key)?.replies() ?? []) {
+      if (r.kind !== 'ask' || !r.options?.length || actSettlesDecision(r.acted?.how)) continue;
+      out.push({ labels: r.options, at: r.at, reply: { key, name: r.name }, ...(r.askId ? { askId: r.askId } : {}) });
+    }
+  }
+  for (const t of [before, e.t]) {
+    if (!t || t.state !== 'needs' || t.closed || !t.options?.length) continue;
+    out.push({ labels: t.options.map((o) => o.label), at: t.needsAt ?? t.createdAt, ...(t.askId ? { askId: t.askId } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The open decision his words pick: words that are, whole, the label of one of its choices (the click
+ * on a choice sends its label; typed words that name it; an agent's answer in his place), asked
+ * before he wrote them. A stored decision reply first, the newest first. Pure.
+ */
+function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
+  if (m.answer || m.images?.length || !m.text?.trim()) return null;
+  let hit: OpenAsk | null = null;
+  for (const a of asks) {
+    if (a.at > m.at || !optionNamedBy(m.text, a.labels.map((label) => ({ value: label, label })))) continue;
+    if (!hit || (!!a.reply && !hit.reply) || (!!a.reply === !!hit.reply && a.at > hit.at)) hit = a;
+  }
+  return hit;
+}
 
 function sameAnswer(a: Msg['answer'], b: Msg['answer']): boolean {
   if (!a || !b) return !a && !b;
   return a.at === b.at && a.text === b.text;
 }
 
-function numberRequests(live: Edit[], marks: NumberMarks): Reaction[] {
+function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMap<string, OrgThread>): Reaction[] {
   const groups: NewGroup[] = [];
   const reactions: Reaction[] = [];
   for (const e of live) {
@@ -175,12 +219,16 @@ function numberRequests(live: Edit[], marks: NumberMarks): Reaction[] {
     for (const m of e.msgs) if (m.req !== undefined && m.replies?.length) replied.add(requestKey(m.req, m.reqNode));
     let spoke = !!op;
     let pending: NewGroup | null = null;
+    let asks: OpenAsk[] | null = null;
     e.msgs.forEach((m, i) => {
       const earlierSpoke = spoke;
       if (m.answer || m.replies?.length) spoke = true;
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       const how = reactionOf(m, earlierSpoke);
       if (how) { reactions.push({ e, id: m.id, how }); pending = null; return; }
+      // His words that name a choice of an open decision are his choice, whichever door filed them.
+      const named = askNamedBy(m, asks ??= openAsks(e, curThreads.get(e.t.id)));
+      if (named) { reactions.push({ e, id: m.id, how: 'choice', ask: named.reply ? { ...named.reply, ...(named.askId ? { askId: named.askId } : {}) } : { ...(named.askId ? { askId: named.askId } : {}) } }); pending = null; return; }
       const prev = e.msgs[i - 1];
       if (prev && prev.req !== undefined && sameAnswer(prev.answer, m.answer) && (prev.answer || !replied.has(requestKey(prev.req, prev.reqNode)))) {
         e.setMessage(i, { req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) });
@@ -288,7 +336,9 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       if (!ids.has(m.id)) return;
       const r = ids.get(m.id)!;
       let key: string | null = null;
-      if (m.answers?.ask_id) key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === m.answers!.ask_id)) ?? null;
+      const askId = m.answers?.ask_id ?? (r.ask && 'askId' in r.ask ? r.ask.askId : undefined);
+      if (r.ask && 'key' in r.ask) key = r.ask.key;
+      else if (askId) key = e.keys().find((k) => e.head(k)?.replies().some((x) => x.kind === 'ask' && x.askId === askId)) ?? null;
       if (!key && m.re) key = boxKey(e, m.re);
       if (!key) key = r.how === 'reaction' ? newestReplied ?? newest : newest;
       if (!key) return;
@@ -296,7 +346,10 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
       const node = key.slice(0, at);
       e.setMessage(i, { reactsTo: { req: Number(key.slice(at + 1)), ...(node ? { reqNode: node } : {}) } });
       if (!acting(e) || curMsgs.has(m.id)) return;
-      if (r.how === 'choice') actOnAsk(e, m.answers!.ask_id, m.at);
+      if (r.how === 'choice') {
+        if (r.ask && 'key' in r.ask) actOnAskReply(e, r.ask.key, r.ask.name, m.at);
+        else actOnAsk(e, askId, m.at);
+      }
       // His "ok, thanks" typed in that box acts on it; one anywhere else never acts on holding words
       // with real words, which only his own act on their box reads (heldReply; the read mark: recordReaction).
       else stampRequest(e, key, m.at, m.at, 'reaction', m.re && boxKey(e, m.re) === key ? undefined : (x) => !heldReply(x));
@@ -317,9 +370,17 @@ function boxReplies(e: Edit, curMsgs: ReadonlySet<string>): void {
   for (const m of e.msgs) if (!curMsgs.has(m.id) && !m.reactsTo && m.re) actOn(e, [{ id: m.re, at: m.at }], m.at, 'reply');
 }
 
-function actOnAsk(e: Edit, askId: string, at: string): void {
+/** His choice in words picked this stored decision reply: it is answered. */
+function actOnAskReply(e: Edit, key: string, name: string, at: string): void {
+  const head = e.head(key);
+  const replies = head?.replies() ?? [];
+  const hit = replies.findIndex((r) => r.name === name && r.kind === 'ask' && !actSettlesDecision(r.acted?.how));
+  if (head && hit >= 0) { replies[hit] = { ...replies[hit]!, acted: { at, how: 'choice' } }; head.set({ replies }); }
+}
+
+function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
   let done = false;
-  for (const key of e.keys()) {
+  if (askId) for (const key of e.keys()) {
     const head = e.head(key);
     const replies = head?.replies();
     if (!head || !replies?.length) continue;

@@ -15,6 +15,9 @@
 import type { Task } from '../types.js';
 import type { AskWhere } from './ask-answer.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
+import { optionNamedBy } from '../ask-options.js';
+
+export { optionNamedBy };
 
 export type SettledVia = (
   | { via: 'board_choice'; board: string; choice: string; delivery: string }
@@ -60,11 +63,6 @@ export async function settlerFor(input: SettleInput): Promise<(() => Promise<Set
 
 const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
 
-/** The option an answer's words name (its value or its label, case-blind), if any: a Board choice's or a letter's. */
-export function optionNamedBy(text: string, options: ReadonlyArray<{ value: string; label: string }>): string | undefined {
-  const t = oneLine(text).toLowerCase();
-  return options.find((o) => o.value.toLowerCase() === t || oneLine(o.label).toLowerCase() === t)?.value;
-}
 
 async function choiceSettler(input: SettleInput): Promise<() => Promise<SettledVia>> {
   const ref = input.choice;
