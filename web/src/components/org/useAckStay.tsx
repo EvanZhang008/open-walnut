@@ -74,7 +74,7 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   // The boxes each card draws with their own Acknowledge, as it last drew them (AckStayDrawnContext).
   const drawnAcks = useRef(new Map<string, readonly DrawnAck[]>());
   // `was`: what a card no longer drawn had told; another copy of it that told since keeps its own.
-  const noteDrawn = useMemo(() => (threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]) => {
+  const noteDrawn = useLeanCallback((threadId: string, acks: readonly DrawnAck[] | null, was?: readonly DrawnAck[]): void => {
     if (acks) drawnAcks.current.set(threadId, acks);
     else if (drawnAcks.current.get(threadId) === was) drawnAcks.current.delete(threadId);
   }, []);
