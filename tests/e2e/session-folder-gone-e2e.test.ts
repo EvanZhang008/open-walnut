@@ -33,6 +33,7 @@ import { encodeProjectPath } from '../../src/core/session-file-reader.js'
 import { localClaudeProjectsDir } from '../../src/core/claude-config-dir.js'
 import { localTaskDirRoot } from '../../src/core/sessions/task-dir-place.js'
 import { sendWhereFoldersCameBack } from '../../src/core/sessions/folder-back.js'
+import { folderGoneFixture, pathExists } from '../helpers/folder-gone-fixture.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -42,38 +43,8 @@ let scratch: string
 const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${p}`, init)
 const post = (p: string) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
 
-async function startIn(title: string, cwd: string, existingTaskId?: string): Promise<{ taskId: string; sid: string }> {
-  const taskId = existingTaskId ?? (await addTask({ title, project: 'Test' })).task.id
-  const sid = (await sessionRunner.startSession({ taskId, cwd, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
-  daemon.simulateDeath(sid, 0)
-  await updateSessionRecord(sid, { process_status: 'stopped' })
-  return { taskId, sid }
-}
-
-/** The conversation Claude Code keeps for `sid` in `cwd`'s project dir, with a subagent beside it. */
-async function writeTranscript(sid: string, cwd: string): Promise<string> {
-  const dir = path.join(localClaudeProjectsDir(), encodeProjectPath(cwd))
-  await fs.mkdir(path.join(dir, sid, 'subagents'), { recursive: true })
-  await fs.writeFile(path.join(dir, sid, 'subagents', 'agent-a.jsonl'), '{}\n')
-  const file = path.join(dir, `${sid}.jsonl`)
-  await fs.writeFile(file, JSON.stringify({ type: 'user', cwd, sessionId: sid, message: { role: 'user', content: 'remember PINEAPPLE' } }) + '\n')
-  return file
-}
-
-const exists = (p: string) => fs.stat(p).then(() => true, () => false)
-
-/** Every line that reached `sid`'s CLI after the `since` mark: a resume's start line, a send, a FIFO write. */
-function linesTo(sid: string, since: { start: number; send: number; fifo: number }): Array<{ cwd?: string; message: string }> {
-  return [
-    ...daemon.getCommandHistoryFor('start').slice(since.start).filter((c) => c.payload.sid === sid).map((c) => ({ cwd: c.payload.cwd as string, message: String(c.payload.message ?? '') })),
-    ...daemon.getCommandHistoryFor('send').slice(since.send).filter((c) => c.payload.sid === sid).map((c) => ({ message: String(c.payload.message ?? '') })),
-    ...daemon.getFifoWrites().slice(since.fifo).filter((w) => w.sid === sid).map((w) => ({ message: w.message })),
-  ]
-}
-const mark = () => ({ start: daemon.getCommandHistoryFor('start').length, send: daemon.getCommandHistoryFor('send').length, fifo: daemon.getFifoWrites().length })
+const { startIn, writeTranscript, linesTo, mark } = folderGoneFixture(() => daemon)
+const exists = pathExists
 
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
