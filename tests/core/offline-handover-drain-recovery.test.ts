@@ -83,15 +83,22 @@ describe('offline handover: the drain retires the errors its retries raised', ()
   })
 
   it('a record that timed out once and applied on its retry leaves no open card', async () => {
-    executeOp.mockResolvedValueOnce(TIMEOUT).mockResolvedValue({ ok: true, result: {} })
+    // The retry answers only once the card is in the store. The first card of a process is
+    // written after a cold import that can take seconds on a busy machine, far past the settle
+    // wait set above: a retry that won that race retired nothing and the card stayed open, which
+    // says nothing about the drain (production waits 15 s for the card).
+    let cardSeen!: () => void
+    const cardInStore = new Promise<void>((resolve) => { cardSeen = resolve })
+    executeOp.mockResolvedValueOnce(TIMEOUT).mockImplementation(async () => { await cardInStore; return { ok: true, result: {} } })
     const conn = host([op(4716)])
     expect(await runOfflineHandover(conn)).toMatchObject({ failed: 1 })
     // The bridge wrote the card, keyed to the drain of this host (not only to the caller's session).
-    await vi.waitFor(async () => expect(await cards(SID)).toHaveLength(1), { timeout: 5000 })
+    await vi.waitFor(async () => expect(await cards(SID)).toHaveLength(1), { timeout: 10_000 })
     const [card] = await cards(SID)
     expect(card).toMatchObject({ recoveryKey: drainRecoveryKey(HOST), sessionId: SID })
     expect(card.resolved).toBeFalsy()
     // The scheduled retry applies it; that drain ends with nothing waiting.
+    cardSeen()
     await vi.waitFor(async () => expect((await cards(SID))[0]?.resolved).toBe('recovered'), { timeout: 5000 })
     expect(conn.drains).toBeGreaterThanOrEqual(2)
   })
