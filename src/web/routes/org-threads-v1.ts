@@ -814,6 +814,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     // His box's own press from a page that reads `skipped` (thread-answer-ack.ts ownBoxPress).
     if (b.ack_skip_stale === true) patch.ack_skip_stale = true
   }
+  // His Undo of one Acknowledge (core/org/thread-ack-undo.ts): checked by the store, which takes it alone.
+  if (b.unack !== undefined) patch.unack = b.unack as ThreadPatch['unack']
   // What he saw goes with his ack of one answer (review round 3, S2); a node's own ack is held to his reaction instead.
   if (patch.ack_answer !== undefined && by === 'human' && !ackAtValid(patch.ack_answer_at)) throw new RouteError(400, 'bad_request', 'ack_answer needs ack_answer_at: the answer\'s time as his card drew it (ISO).')
   // `pin` is the watch's older name (2026-11-03 to 11-23): a page or a phone from then still sends it.

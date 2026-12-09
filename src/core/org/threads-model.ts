@@ -119,6 +119,7 @@ export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
 export type { ThreadVia };
+import { validAckUndo, type AckUndo, type AckUndoTarget } from './thread-ack-undo.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
@@ -584,6 +585,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   askThread?: ThreadAskMark;
   /** In needs: the choices he picks from with one click, 1 to ASK_OPTIONS_MAX (thread-options.ts); gone when it leaves needs. */
   options?: AskOption[];
+  /** His presses on it still in reach of their Undo: what each changed (thread-ack-undo.ts). An older build keeps it unread. */
+  ackUndo?: AckUndo[];
 }
 
 /**
@@ -974,6 +977,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.titleHeld !== undefined && (next.titled || !(typeof next.titleHeld === 'object' && isStr(next.titleHeld.title) && THREAD_ID_RE.test(String(next.titleHeld.like)) && isStr(next.titleHeld.at)))) delete next.titleHeld;
   for (const k of ['ackedAt', 'ackDone'] as const) if (next[k] !== undefined && !(isStr(next[k]) && Number.isFinite(Date.parse(next[k]!)))) delete next[k];
   if (next.ackPlaced !== undefined && !validAckPlaced(next.ackPlaced)) delete next.ackPlaced;
+  if (next.ackUndo !== undefined) { const kept = validAckUndo(next.ackUndo); if (kept.length) next.ackUndo = kept; else delete next.ackUndo; }
   const letter = next.letter !== undefined ? normalizeThreadLetter(next.letter) : undefined;
   if (letter) next.letter = letter; else delete next.letter;
   const choice = next.choice !== undefined ? normalizeThreadChoice(next.choice) : undefined;
@@ -1509,6 +1513,8 @@ export interface ThreadPatch {
    * Without it (an older phone app, a node, an agent) the press is refused as before (thread-answer-ack.ts ownBoxPress).
    */
   ack_skip_stale?: boolean;
+  /** His Undo of one press of his (an Acknowledge): its time and the boxes it named; goes alone (thread-ack-undo.ts). */
+  unack?: AckUndoTarget;
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
