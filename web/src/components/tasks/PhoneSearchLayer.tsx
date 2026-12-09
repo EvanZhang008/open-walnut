@@ -22,6 +22,7 @@ import { log } from '@/utils/log';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { SearchField } from '@/components/common/SearchField';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOpenThread } from '@/components/org/open-thread';
 import { threadMetaLine, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
 import { searchThreadRows } from '@/api/thread-search';
@@ -136,7 +137,7 @@ function useSearch(query: string, withThreads: boolean): {
     }, threadsTry > 0 ? 0 : DEBOUNCE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
   }, [q, withThreads, threadsTry]);
-  const retryThreads = useCallback(() => setThreadsTry((n) => n + 1), []);
+  const retryThreads = useLeanCallback(() => setThreadsTry((n) => n + 1), []);
   const groups = useMemo(
     () => (q ? groupSearchHits(server ?? [], notes ?? [], threads ?? []) : NO_GROUPS),
     [q, server, notes, threads],

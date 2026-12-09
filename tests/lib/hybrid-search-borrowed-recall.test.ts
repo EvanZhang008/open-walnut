@@ -113,21 +113,24 @@ describe('a borrower\'s recall read', () => {
 })
 
 describe('the real worker\'s recall job', () => {
-  it('answers partial at its work budget, and a rescore that arrives while it reads is answered first', async () => {
+  it('answers partial at its work budget, and rescores that arrive while it reads are answered first', async () => {
     // One passage per doc, many docs: a read that lasts well past the moment the rescore arrives.
     const { dbPath, ids } = vecFile(40_000, 2)
     embedder = createEmbedder({ modelId: 'none', dims: DIMS, workerPath: REAL_WORKER, dbPath }, () => {})
     // Warm the worker (process start, the readonly connection) so the order below is the job's own.
     expect((await embedder.rescore!(QUERY, ids.slice(0, 1), 30_000))?.get(1)).toBeCloseTo(1, 12)
 
-    const order: string[] = []
-    const recall = embedder.recallRead!(QUERY, ids, 30_000, 30_000, dbPath).then((r) => { order.push('recall'); return r })
-    // Sent once the worker is reading: without the yield between statements it waits for the whole read.
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    const rescore = embedder.rescore!(QUERY, ids.slice(0, 2), 30_000).then((r) => { order.push('rescore'); return r })
-    const [read, best] = await Promise.all([recall, rescore])
-    expect(order).toEqual(['rescore', 'recall'])
-    expect(best?.size).toBe(2)
+    let recallSettled = false
+    const recall = embedder.recallRead!(QUERY, ids, 30_000, 30_000, dbPath).finally(() => { recallSettled = true })
+    // Searches of the main index, one after another, while the recall reads: each is answered between
+    // two of its statements. Without the yield the second one (sent once the worker is reading) would
+    // wait for the whole read, and the recall would answer first.
+    for (let i = 0; i < 5; i++) {
+      const best = await embedder.rescore!(QUERY, ids.slice(0, 2), 30_000)
+      expect(best?.size).toBe(2)
+    }
+    expect(recallSettled).toBe(false)
+    const read = await recall
     expect(read?.partial).toBe(false)
     expect(read?.best.size).toBe(40_000)
 
