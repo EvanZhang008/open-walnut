@@ -30,7 +30,7 @@ const FACE: CardFace = {
 }
 const WHOLE = 'He picks from: "Order now", "Wait for March"\nWHOLE'
 const MISSING = 'He picks from: not written: the trees\nMISSING: which six trees'
-const TWO_GAPS = 'GAPS: SOURCE: the nursery price rise on 1 March | GOAL: what ordering now gets him'
+const TWO_GAPS = 'GAPS: SOURCE: the nursery price rise on 1 March | SOURCE: no dwarf rootstock after March'
 
 let reasonsOn = true
 let wholeInputs: string[] = []
@@ -61,10 +61,10 @@ describe('the rules and the switch', () => {
     expect(e.summary!.length).toBeLessThanOrEqual(120)
   })
 
-  it('names each kind once, the five never-gaps, and stays out of the other reads\' prompts', () => {
+  it('names each kind once, the never-gaps, and stays out of the other reads\' prompts', () => {
     expect(REASONS_SYSTEM).toMatch(/SOUND or GAPS/)
     for (const kind of REASON_KINDS) expect(REASONS_RULES.split(`\n${kind}: `).length - 1, kind).toBe(1)
-    for (const never of ['the result of the writer\'s own work', '"checked <where> <when>"', '"<role> says, not checked"', 'only an id, a version or a time', 'one option that only asks yes or no', 'say what they do in their own line of detail']) expect(REASONS_RULES).toContain(never)
+    for (const never of ['the result of the writer\'s own work', '"checked <where> <when>"', '"<role> says, not checked"', 'what the writer expects its own work, its own product or its own system to do', 'only an id, a version, a time or a count of the writer\'s own work', 'one option that only asks yes or no', 'how the options differ or what each one does']) expect(REASONS_RULES).toContain(never)
     expect(REASONS_RULES).toMatch(/When unsure, answer SOUND\./)
     for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES, CONFIRM_RULES, ASK_RULES]) expect(rules).not.toMatch(/\bGAPS\b|SOUND/)
     const m = '<<0011223344556677>>'
@@ -72,10 +72,9 @@ describe('the rules and the switch', () => {
   })
 
   it('the refusal names every gap and one fix per kind, in the row\'s count', () => {
-    const why = reasonsRefusal('thread', [{ kind: 'SOURCE', what: 'the price rise' }, { kind: 'NUMBERS', what: 'a saving of 40 liters' }, { kind: 'SOURCE', what: 'no stock after March' }], 1)
-    for (const w of ['SOURCE: the price rise', 'NUMBERS: a saving of 40 liters', 'SOURCE: no stock after March', REASON_FIXES.SOURCE, REASON_FIXES.NUMBERS]) expect(why).toContain(w)
+    const why = reasonsRefusal('thread', [{ kind: 'SOURCE', what: 'the price rise' }, { kind: 'SOURCE', what: 'no stock after March' }], 1)
+    for (const w of ['SOURCE: the price rise', 'SOURCE: no stock after March', REASON_FIXES.SOURCE]) expect(why).toContain(w)
     expect(why.split(REASON_FIXES.SOURCE).length - 1).toBe(1)
-    expect(why).not.toContain(REASON_FIXES.GOAL)
     expect(why).toMatch(/^Not handed to the user: /)
     expect(why).toContain(`This is refusal 1 of ${LET_THROUGH_AFTER} for this card`)
   })
@@ -90,16 +89,16 @@ describe('the rules and the switch', () => {
 describe('the answer, read strictly', () => {
   it('every kind, several gaps in one answer, SOUND, garbage and nothing', () => {
     for (const kind of REASON_KINDS) expect(readReasonsAnswer(`Thinking.\nGAPS: ${kind}: a thing he cannot weigh`)).toEqual({ verdict: 'gaps', gaps: [{ kind, what: 'a thing he cannot weigh' }] })
-    expect(readReasonsAnswer(`${TWO_GAPS} | EFFECT: <what Wait does>.`)).toEqual({ verdict: 'gaps', gaps: [
-      { kind: 'SOURCE', what: 'the nursery price rise on 1 March' }, { kind: 'GOAL', what: 'what ordering now gets him' }, { kind: 'EFFECT', what: 'what Wait does' },
+    expect(readReasonsAnswer(`${TWO_GAPS} | SOURCE: <the spraying day>.`)).toEqual({ verdict: 'gaps', gaps: [
+      { kind: 'SOURCE', what: 'the nursery price rise on 1 March' }, { kind: 'SOURCE', what: 'no dwarf rootstock after March' }, { kind: 'SOURCE', what: 'the spraying day' },
     ] })
     // Gaps on lines of their own under GAPS, in bold, cut at 12 words.
-    expect(readReasonsAnswer('**GAPS:**\n- NUMBERS: one two three four five six seven eight nine ten eleven twelve thirteen\n- GOAL: what he gets')).toEqual({ verdict: 'gaps', gaps: [
-      { kind: 'NUMBERS', what: 'one two three four five six seven eight nine ten eleven twelve' }, { kind: 'GOAL', what: 'what he gets' },
+    expect(readReasonsAnswer('**GAPS:**\n- SOURCE: one two three four five six seven eight nine ten eleven twelve thirteen\n- source: what he gets')).toEqual({ verdict: 'gaps', gaps: [
+      { kind: 'SOURCE', what: 'one two three four five six seven eight nine ten eleven twelve' }, { kind: 'SOURCE', what: 'what he gets' },
     ] })
     expect(readReasonsAnswer('The card sources its facts.\nSOUND')).toEqual({ verdict: 'sound' })
     expect(readReasonsAnswer('**SOUND**')).toEqual({ verdict: 'sound' })
-    for (const bad of [null, '', 'maybe', 'GAPS', 'GAPS:', 'GAPS: OTHER: a thing', 'GAPS: SOURCE: a thing | nonsense', 'SOUND\nbut not sure', 'SOUND, mostly', 'NO_ASK']) expect(readReasonsAnswer(bad), String(bad)).toEqual({ verdict: 'none' })
+    for (const bad of [null, '', 'maybe', 'GAPS', 'GAPS:', 'GAPS: OTHER: a thing', 'GAPS: NUMBERS: a dropped kind', 'GAPS: SOURCE: a thing | GOAL: a dropped kind', 'GAPS: SOURCE: a thing | nonsense', 'SOUND\nbut not sure', 'SOUND, mostly', 'NO_ASK']) expect(readReasonsAnswer(bad), String(bad)).toEqual({ verdict: 'none' })
   })
 })
 
@@ -121,7 +120,7 @@ describe('at the door, beside the gap read', () => {
   it('a GAPS verdict refuses with every gap, counts in the shared row, and the third hand-in goes through', async () => {
     reads(WHOLE, TWO_GAPS)
     const first = (await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal!
-    for (const w of ['SOURCE: the nursery price rise on 1 March', 'GOAL: what ordering now gets him', REASON_FIXES.SOURCE, REASON_FIXES.GOAL]) expect(first).toContain(w)
+    for (const w of ['SOURCE: the nursery price rise on 1 March', 'SOURCE: no dwarf rootstock after March', REASON_FIXES.SOURCE]) expect(first).toContain(w)
     expect(first).toContain(`refusal 1 of ${LET_THROUGH_AFTER}`)
     expect((await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal).toContain(`refusal 2 of ${LET_THROUGH_AFTER}`)
     const third = await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')
@@ -131,7 +130,7 @@ describe('at the door, beside the gap read', () => {
     // The log rows keep kinds and counts, never the model's words or the card's.
     const refused = rows.filter((r) => r.msg === 'card whole: reasons refused')
     expect(refused.map((r) => r.data.refusals)).toEqual([1, 2])
-    expect(refused[0]!.data.kinds).toEqual({ SOURCE: 1, GOAL: 1 })
+    expect(refused[0]!.data.kinds).toEqual({ SOURCE: 2 })
     expect(JSON.stringify(rows)).not.toMatch(/nursery|ordering now|apple/)
   })
 
@@ -149,7 +148,7 @@ describe('at the door, beside the gap read', () => {
     reads(MISSING, TWO_GAPS)
     const why = (await cardNotWholeRefusal(FACE, 'thread', TASK, 'th-trees')).refusal!
     expect(why).toContain('which six trees')
-    expect(why).not.toMatch(/SOURCE|nursery price rise|GOAL/)
+    expect(why).not.toMatch(/SOURCE|nursery price rise|rootstock/)
     expect(rows.filter((r) => r.msg === 'card whole: reasons refused')).toEqual([])
   })
 
@@ -182,7 +181,7 @@ describe('at the door, beside the gap read', () => {
     for (const door of ['thread', 'report', 'letter', 'choice'] as const) {
       clearWholeVerdicts()
       reads(WHOLE, TWO_GAPS)
-      expect((await cardNotWholeRefusal(FACE, door, TASK, `on-${door}`)).refusal, door).toContain(REASON_FIXES.GOAL)
+      expect((await cardNotWholeRefusal(FACE, door, TASK, `on-${door}`)).refusal, door).toContain(REASON_FIXES.SOURCE)
     }
   })
 })
