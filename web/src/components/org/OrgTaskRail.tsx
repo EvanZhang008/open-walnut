@@ -41,6 +41,8 @@ import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { useFullscreen, useSheetPlace } from '@/hooks/useFullscreen';
 import { OrgBrief } from './OrgBrief';
 import { OrgThreads } from './OrgThreads';
+import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from './ThreadsViewSearch';
+import { useThreadsViewSearch } from './useThreadsViewSearch';
 import type { OrgThreadsState } from './useOrgThreads';
 import { OrgInlineAnswer, type AnswerFailure, type AnswerSettle } from './OrgInlineAnswer';
 import { OrgAlertSnooze } from './OrgAlertSnooze';
@@ -448,6 +450,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   // widen beside the chat before): entering it here leaves a session's, a reload keeps it.
   const sheetAt = useSheetPlace('org-rail', row.key);
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt });
+  // Search inside the node's Threads (threads_search): its key in the head, its field under it, its hits over the list.
+  const search = useThreadsViewSearch(contact?.id, threads.threads);
   return (<>
     {FullscreenBackdrop}
     <aside className={`org-rail is-${placement}${isFullscreen ? ' is-wide' : ''}${fullscreenClass}`} data-testid="org-rail" data-placement={placement} {...(isFullscreen ? { 'data-fullscreen': '1' } : {})} {...(width && !isFullscreen ? { style: { width } } : {})}>
@@ -480,6 +484,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
           </DisclosureButton>
         )}
         <span className="org-top-acts">
+          {view === 'threads' && <ThreadsSearchKey search={search} className="btn-sm btn-ghost" />}
           <button type="button" className="btn btn-icon btn-sm btn-ghost" data-testid="org-rail-fullscreen" aria-pressed={isFullscreen}
             aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'} title={isFullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
             onClick={isFullscreen ? exitFullscreen : enterFullscreen}>{isFullscreen ? ICONS.ICON_COLLAPSE : ICONS.ICON_EXPAND}</button>
@@ -492,11 +497,14 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
         <div className="org-rail-body">
           <OrgBrief owner={contact} tasks={tasks} name={title} folded={briefFolded} fresh={briefFresh} updating={briefUpdating} />
         </div>
-      ) : view === 'threads' ? (
-        <div className="org-rail-body">
-          <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
-        </div>
-      ) : (
+      ) : view === 'threads' ? (<>
+        <ThreadsSearchRow search={search} />
+        <ThreadsSearchHost search={search}>
+          <div className="org-rail-body">
+            <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
+          </div>
+        </ThreadsSearchHost>
+      </>) : (
         <div className="org-task-view" data-testid="org-task-view" data-mode={shownMode}>
           {/* A node with no Board has one way to draw its work: no switch. */}
           {renderBoard && <ModeSwitch mode={shownMode} modes={ORG_TASK_MODES} onPick={onMode} />}

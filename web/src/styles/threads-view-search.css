@@ -1,0 +1,38 @@
+/* Search inside an agent's Threads view (components/org/ThreadsViewSearch.tsx): a row under the
+   view's bar while the field is open, and the hits over the list while it holds words. The field,
+   its keys and the rows keep their own looks (input-box.css, buttons.css, todo-search.css). */
+.threads-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  flex-shrink: 0;
+}
+.threads-search-field { flex: 1 1 auto; min-width: 0; }
+.threads-search-count {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs);
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Around the view's own scroller: the list stays as it was beneath the hits (its scroll place too). */
+.threads-search-host {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.threads-search-host > :first-child { flex: 1 1 auto; min-height: 0; }
+.threads-search-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
+  padding: 4px 4px 12px;
+  background: var(--bg);
+}
+

@@ -18,6 +18,8 @@ import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { ICON_EYE_OFF } from '@/components/common/Icons';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
+import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
+import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
 import '@/styles/session-threads.css';
 
 export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
@@ -35,6 +37,8 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
   const barRef = useHeaderFit();
+  // Search inside this view (threads_search): its key in the bar, its field under it, its hits over the list.
+  const search = useThreadsViewSearch(task.id, threads.threads);
   const [now, setNow] = useState(() => Date.now());
   // "3 min ago" stays true while the pane is open.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
@@ -51,18 +55,22 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
         <span className="session-threads-bar-sub" data-fit-sub="">Your requests to this task, one per subject</span>
         <div className="session-threads-bar-right" data-fit-actions="">
           {failed && <span className="session-threads-error" role="alert">Did not save. Try again.</span>}
+          <ThreadsSearchKey search={search} />
           <FitButton icon={ICON_EYE_OFF} label="Turn off" onClick={() => void turnOff()} data-testid="session-threads-off"
             title="Turn off: stop filing your messages to this task as threads" />
           <HeaderFitMore />
           {barRightSlot}
         </div>
       </div>
-      <div className="session-threads-body">
-        <CardStreamContext.Provider value={stream}>
-          {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
-          <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="chat-pane" /></ChatBeside.Provider>
-        </CardStreamContext.Provider>
-      </div>
+      <ThreadsSearchRow search={search} />
+      <ThreadsSearchHost search={search}>
+        <div className="session-threads-body">
+          <CardStreamContext.Provider value={stream}>
+            {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
+            <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="chat-pane" /></ChatBeside.Provider>
+          </CardStreamContext.Provider>
+        </div>
+      </ThreadsSearchHost>
     </div>
   );
 }

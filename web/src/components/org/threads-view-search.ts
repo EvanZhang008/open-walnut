@@ -1,0 +1,47 @@
+/**
+ * Search inside an agent's Threads view (experiment threads_search; 2026-12-09, the user asked to
+ * search an agent's threads without leaving its view). Pure model: which threads the view searches,
+ * whether a hit is one of them, and the shape of what the view keeps.
+ *
+ * The scope is exactly what the view lists under its "All" filter (ThreadOriginFilter): the node's
+ * own threads (closed and done ones too) and each thread of a task below it that the view lists
+ * (core/org/thread-popup.ts: carrying `owner`). It is sent as `within=` (web/src/api/thread-search.ts)
+ * and applied on the server, never by filtering every agent's hits here.
+ */
+import type { OrgThread } from '@/api/org-threads';
+import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+
+/** The view's scope: its node, then `<task below>/<thread>` for each thread of a task below it lists. */
+export function threadsViewScope(node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): string[] {
+  const out = [node];
+  const seen = new Set(out);
+  for (const t of threads ?? []) {
+    if (!t.owner?.task_id) continue;
+    const item = `${t.owner.task_id}/${t.id}`;
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+/** Whether a hit is listed in this view (its node's own, or a thread of a task below it the view lists). */
+export function hitListedHere(row: Pick<ThreadHitRow, 'node' | 'threadId'>, node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): boolean {
+  if (row.node === node) return true;
+  return (threads ?? []).some((t) => t.id === row.threadId && t.owner?.task_id === row.node);
+}
+
+/** What a view keeps of its search (a page view per node, view-memory.ts): open or not, the words, All agents. */
+export interface ThreadsViewSearchKept {
+  open: boolean;
+  q: string;
+  all: boolean;
+}
+
+export const THREADS_SEARCH_CLOSED: ThreadsViewSearchKept = { open: false, q: '', all: false };
+
+export function isThreadsSearchKept(v: unknown): v is ThreadsViewSearchKept {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.open === 'boolean' && typeof o.q === 'string' && o.q.length <= 500 && typeof o.all === 'boolean';
+}

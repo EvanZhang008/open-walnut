@@ -1,0 +1,165 @@
+/**
+ * The search of one agent's Threads view (experiment threads_search; model: threads-view-search.ts,
+ * drawn by ThreadsViewSearch.tsx). One controller per view: its bar's key, its field row and the
+ * hits over its list all read it.
+ *
+ * - What he typed, whether the field is open and All agents are a page view per node (view-memory.ts),
+ *   so a reload or another page and back finds the search as he left it. All agents is off each time
+ *   the field opens.
+ * - The request is the live thread search (api/thread-search.ts), its scope the view's own
+ *   (`within=`) unless All agents is on, after Home's pause (SEARCH_DEBOUNCE_MS). A failed one is
+ *   said in place with a Retry.
+ * - A hit listed in this view opens its card here (open-thread.ts `here`): the hits step aside, the
+ *   words stay, and Back to results (or more typing) brings them back. Emptying the field gives back
+ *   the list where he left it (its scroll place, saved when the words came).
+ */
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
+import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
+import { log } from '@/utils/log';
+import { usePageViewOf } from '@/utils/view-memory';
+import { useOpenThread } from './open-thread';
+import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, threadsViewScope } from './threads-view-search';
+
+export interface ThreadsViewSearch {
+  /** The experiment is on: the key is drawn. */
+  on: boolean;
+  /** The field is open. */
+  open: boolean;
+  query: string;
+  allAgents: boolean;
+  /** The hits cover the list (the field holds words and no hit's card is on show). */
+  showHits: boolean;
+  /** A hit's card is on show, the words kept: Back to results is offered. */
+  fromHit: boolean;
+  /** null while the request runs. */
+  answer: ThreadSearchAnswer | null;
+  failed: boolean;
+  keyRef: RefObject<HTMLButtonElement | null>;
+  fieldRef: RefObject<HTMLInputElement | null>;
+  hostRef: RefObject<HTMLDivElement | null>;
+  openField: () => void;
+  close: () => void;
+  setQuery: (q: string) => void;
+  setAllAgents: (on: boolean) => void;
+  retry: () => void;
+  openHit: (row: ThreadHitRow) => void;
+  backToHits: () => void;
+}
+
+/** The list's scroller: the host's first child (ThreadsSearchHost wraps the view's own scroller). */
+const scrollerOf = (host: HTMLDivElement | null): HTMLElement | null => (host?.firstElementChild as HTMLElement | null) ?? null;
+
+/** `nodeId`: the task whose Threads the view draws (none yet: no key). */
+export function useThreadsViewSearch(nodeId: string | undefined, threads: readonly OrgThread[] | null): ThreadsViewSearch {
+  const node = nodeId ?? '';
+  const on = useExperimental('threads_search') && !!node;
+  const [kept, setKept] = usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
+  const [answer, setAnswer] = useState<ThreadSearchAnswer | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [hitCard, setHitCard] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
+  const keyRef = useRef<HTMLButtonElement | null>(null);
+  const fieldRef = useRef<HTMLInputElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const savedScroll = useRef<number | null>(null);
+  const openThread = useOpenThread();
+
+  const open = on && kept.open;
+  const q = open ? kept.q.trim() : '';
+  const scope = threadsViewScope(node, threads);
+  const scopeKey = scope.join(',');
+  const within = kept.all ? '' : scopeKey;
+
+  // The request: after Home's pause, its scope the view's own unless All agents is on.
+  useEffect(() => {
+    setAnswer(null);
+    setFailed(false);
+    if (!q) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchThreadRows(q, { signal: controller.signal, ...(within ? { within: within.split(',') } : {}) }).then((a) => {
+        if (!controller.signal.aborted) setAnswer(a);
+      }, (err: unknown) => {
+        if (controller.signal.aborted) return;
+        log.warn('threads', 'threads view search failed', { node, error: err instanceof Error ? err.message : String(err) });
+        setFailed(true);
+      });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [q, within, retries, node]);
+
+  const showHits = open && !!q && hitCard === null;
+
+  // The list under the hits is out of reach while they cover it (keyboard and screen reader alike).
+  useEffect(() => {
+    const scroller = scrollerOf(hostRef.current);
+    if (!scroller) return;
+    scroller.inert = showHits;
+    return () => { scroller.inert = false; };
+  }, [showHits]);
+
+  /** The words came (save where the list was) or went (give it back there). */
+  const noteWords = (had: boolean, has: boolean) => {
+    const scroller = scrollerOf(hostRef.current);
+    if (!scroller) return;
+    if (!had && has) savedScroll.current = scroller.scrollTop;
+    if (had && !has && savedScroll.current !== null) {
+      const top = savedScroll.current;
+      savedScroll.current = null;
+      requestAnimationFrame(() => { scroller.scrollTop = top; });
+    }
+  };
+
+  // Focus in the field as it opens: pressing the key is asking to type (a reload that finds it open
+  // leaves focus where the page puts it).
+  const openField = useLeanCallback(() => {
+    setHitCard(null);
+    setKept({ open: true, q: '', all: false });
+    requestAnimationFrame(() => fieldRef.current?.focus());
+  }, [setKept]);
+
+  const close = useLeanCallback(() => {
+    noteWords(!!kept.q.trim(), false);
+    setHitCard(null);
+    setKept(THREADS_SEARCH_CLOSED);
+    requestAnimationFrame(() => keyRef.current?.focus());
+  }, [kept.q, setKept]);
+
+  const setQuery = useLeanCallback((next: string) => {
+    noteWords(!!kept.q.trim(), !!next.trim());
+    setHitCard(null);
+    setKept((k) => ({ ...k, q: next }));
+  }, [kept.q, setKept]);
+
+  const setAllAgents = useLeanCallback((all: boolean) => {
+    setHitCard(null);
+    setKept((k) => ({ ...k, all }));
+  }, [setKept]);
+
+  const retry = useLeanCallback(() => setRetries((n) => n + 1), []);
+
+  const openHit = useLeanCallback((row: ThreadHitRow) => {
+    if (hitListedHere(row, node, threads)) {
+      setHitCard(row.threadId);
+      openThread(row.node, row.threadId, node);
+      return;
+    }
+    // Another agent's thread (All agents): it opens where it is kept, as Home's hit does.
+    openThread(row.node, row.threadId);
+  }, [node, threads, openThread]);
+
+  const backToHits = useLeanCallback(() => {
+    setHitCard(null);
+    fieldRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  return {
+    on, open, query: open ? kept.q : '', allAgents: open && kept.all, showHits, fromHit: open && !!q && hitCard !== null,
+    answer, failed, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
+  };
+}
