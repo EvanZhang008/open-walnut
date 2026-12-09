@@ -409,6 +409,41 @@ describe('a reworded line is told once, as its new wording (2026-11-11)', () => 
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(words + 700)
   })
 
+  it('a sub-heading renamed with no word in common: the lines kept under it are not told again (2026-12-09)', async () => {
+    // "## How to Respond to Evan" became "## Responding": nine unchanged lines went to 8 sessions as
+    // new, and again as removed, about 3.4 KB each.
+    await writeUser(profile({ standing: 'How to answer him', lines: LINES }))
+    const before = defaultInstructions(task)
+    await writeUser(profile({ standing: 'Replying', lines: LINES, extra: [ADDED] }))
+    const due = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!
+    const block = due.blocks[0]
+    expect(block.removed).toEqual([])
+    expect(block.added.map((l) => [l.word, !!l.reworded])).toEqual([['## Replying', true], [`- ${ADDED}`, false]])
+    const text = renderDue(due)
+    for (const l of LINES) expect(text).not.toContain(l)
+    expect(text).not.toContain('Removed, no longer in force')
+    // The session reads which heading it holds was renamed.
+    expect(text).toContain('## Replying (renamed from "## How to answer him")')
+  })
+
+  it('one shared line is no rename: the old part is told removed', async () => {
+    await writeUser(profile({ standing: 'How to answer him', lines: [LINES[0]] }))
+    const before = defaultInstructions(task)
+    await writeUser(profile({ standing: 'Replying', lines: [LINES[0], ...LINES.slice(1)] }))
+    const due = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!
+    expect(due.blocks[0].removed.map((l) => l.word)).toContain('## How to answer him')
+  })
+
+  it('a heading dropped and another added over different lines is no rename', async () => {
+    await writeUser(profile({ standing: 'How to answer him', lines: LINES.slice(0, 3) }))
+    const before = defaultInstructions(task)
+    await writeUser(profile({ standing: 'Replying', lines: LINES.slice(3) }))
+    const due = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!
+    const block = due.blocks[0]
+    expect(block.added.some((l) => l.word === '## Replying' && l.reworded)).toBe(false)
+    expect(block.removed.map((l) => l.word)).toContain('## How to answer him')
+  })
+
   // The class: every kind of rewording a budget trim makes. A reworded line is never also removed.
   const REWORDINGS: Array<[string, (l: string) => string]> = [
     ['a word dropped', (l) => l.replace(/ own\b| all\b| any of\b/, '')],

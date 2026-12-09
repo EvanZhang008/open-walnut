@@ -356,23 +356,47 @@ const keyOf = (l: Line) => `${l.author ?? ''}\u0000${l.section ?? ''}\u0000${l.w
 
 /**
  * The older lines read under the sub-headings they were renamed to, so an unchanged line under a
- * renamed heading counts as unchanged. The heading line itself stays a change (it is reworded).
+ * renamed heading counts as unchanged. A heading reads as renamed when its words match
+ * (headingScore) or when at least half the lines under it stand unchanged under the new one. The heading line itself stays a change (it is reworded).
  */
-function underRenamedHeadings(had: Keyed[], now: Keyed[]): Keyed[] {
+function underRenamedHeadings(had: Keyed[], now: Keyed[]): { had: Keyed[]; renamed: Map<string, string> } {
   const nowHeads = new Set(now.filter((l) => opensSection(l.word)).map((l) => `${l.author ?? ''}\u0000${l.word}`));
   const hadHeads = new Set(had.filter((l) => opensSection(l.word)).map((l) => `${l.author ?? ''}\u0000${l.word}`));
   const gone = had.filter((l) => opensSection(l.word) && !nowHeads.has(`${l.author ?? ''}\u0000${l.word}`));
   const fresh = now.filter((l) => opensSection(l.word) && !hadHeads.has(`${l.author ?? ''}\u0000${l.word}`));
-  if (!gone.length || !fresh.length) return had;
-  const pairs = pairUp(gone, fresh, (a, b) => (a.author === b.author ? headingScore(a.word, b.word) : null));
-  if (!pairs.length) return had;
-  const renamed = new Map(pairs.map((p) => [`${gone[p.from].author ?? ''}\u0000${gone[p.from].word}`, fresh[p.to].word]));
-  return had.map((l) => {
-    const to = l.section ? renamed.get(`${l.author ?? ''}\u0000${l.section}`) : undefined;
-    if (!to) return l;
-    const line: Line = { word: l.word, ...(l.author ? { author: l.author } : {}), section: to };
-    return { ...line, key: keyOf(line) };
+  if (!gone.length || !fresh.length) return { had, renamed: new Map() };
+  // Paired by the heading's words, or by the lines under it: most of them kept word for word under the
+  // new one (2026-12-09: "## How to Respond to Evan" renamed "## Responding" shares no word, and its
+  // nine unchanged lines went to every session as new, and again as removed).
+  const under = (ls: Keyed[], h: Keyed) => ls.filter((l) => l.section === h.word && (l.author ?? '') === (h.author ?? '')).map((l) => l.word);
+  const linesScore = (a: Keyed, b: Keyed): number | null => {
+    const was = under(had, a);
+    if (!was.length) return null;
+    const left = new Map<string, number>();
+    for (const w of under(now, b)) left.set(w, (left.get(w) ?? 0) + 1);
+    let same = 0;
+    for (const w of was) { const n = left.get(w) ?? 0; if (n > 0) { left.set(w, n - 1); same++; } }
+    // At least two kept lines: one shared line (a "- None yet.") says nothing about which part it is.
+    return same >= 2 && same * 2 >= was.length ? same / was.length : null;
+  };
+  const pairs = pairUp(gone, fresh, (a, b) => {
+    if (a.author !== b.author || /^#+/.exec(a.word)?.[0] !== /^#+/.exec(b.word)?.[0]) return null;
+    const byWords = headingScore(a.word, b.word);
+    // Lines shared outrank a weak word match: one scale, the closer evidence wins.
+    const byLines = byWords === null || byWords < 1 ? linesScore(a, b) : null;
+    return byWords === null ? byLines : Math.max(byWords, byLines ?? 0);
   });
+  if (!pairs.length) return { had, renamed: new Map() };
+  const renamed = new Map(pairs.map((p) => [`${gone[p.from].author ?? ''}\u0000${gone[p.from].word}`, fresh[p.to].word]));
+  return {
+    renamed,
+    had: had.map((l) => {
+      const to = l.section ? renamed.get(`${l.author ?? ''}\u0000${l.section}`) : undefined;
+      if (!to) return l;
+      const line: Line = { word: l.word, ...(l.author ? { author: l.author } : {}), section: to };
+      return { ...line, key: keyOf(line) };
+    }),
+  };
 }
 
 /**
@@ -394,7 +418,7 @@ function wordChanges(had: string[], now: string[]): { added: Line[]; removed: Li
     return { lines, kept };
   };
   const b = keyed(now);
-  const a = underRenamedHeadings(keyed(had), b);
+  const { had: a, renamed } = underRenamedHeadings(keyed(had), b);
   const { lines: added, kept } = take(b, a);
   const { lines: removed } = take(a, b);
   const words = new Map<string, Set<string>>();
@@ -403,7 +427,9 @@ function wordChanges(had: string[], now: string[]): { added: Line[]; removed: Li
   const pairs = pairUp(removed, added, (r, x) => {
     if (!samePart(r, x) || opensAuthor(r.word) || opensAuthor(x.word)) return null;
     // A sub-heading renamed (underRenamedHeadings matched it the same way).
-    if (opensSection(r.word) || opensSection(x.word)) return headingScore(r.word, x.word);
+    if (opensSection(r.word) || opensSection(x.word)) {
+      return headingScore(r.word, x.word) ?? (renamed.get(`${r.author ?? ''}\u0000${r.word}`) === x.word ? 1 : null);
+    }
     // A long line is told by its sentences, each one's "never" with it: a flip in one sentence is no other rule.
     const long = r.word.length >= LONG_LINE_CHARS && x.word.length >= LONG_LINE_CHARS;
     if (!long && polarity(r.word) !== polarity(x.word)) return null;
@@ -421,7 +447,8 @@ function wordChanges(had: string[], now: string[]): { added: Line[]; removed: Li
   const was = new Map(pairs.map((p) => [p.to, removed[p.from].word]));
   const long = (i: number) => added[i].word.length >= LONG_LINE_CHARS;
   return {
-    added: added.map((l, i) => (was.has(i) ? { ...l, reworded: true as const, ...(long(i) ? { was: was.get(i)! } : {}) } : l)),
+    // A renamed heading keeps the one it replaces, so the session knows which part it renames.
+    added: added.map((l, i) => (was.has(i) ? { ...l, reworded: true as const, ...(long(i) || opensSection(l.word) ? { was: was.get(i)! } : {}) } : l)),
     removed: removed.filter((_, i) => !paired.has(i)),
   };
 }
@@ -646,7 +673,7 @@ function withParts(added: Line[]): string {
     if (l.section && l.section !== section) lines.push(l.section);
     author = opensAuthor(l.word) ? l.word : l.author;
     section = opensAuthor(l.word) ? undefined : opensSection(l.word) ? l.word : l.section;
-    lines.push((l.was && sentenceText(l.was, l.word)) || l.word);
+    lines.push(opensSection(l.word) && l.was ? `${l.word} (renamed from "${short(l.was)}")` : (l.was && sentenceText(l.was, l.word)) || l.word);
   }
   return lines.join('\n');
 }
