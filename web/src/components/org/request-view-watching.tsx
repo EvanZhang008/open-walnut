@@ -20,7 +20,7 @@ export function pageCounts(entries: readonly RequestEntry[]): string {
     const n = entries.filter((e) => e.r.status === g).length;
     if (n) parts.push(`${n} ${REQUEST_GROUP_LABEL[g].toLowerCase()}`);
   }
-  return parts.join(' · ') || 'No requests';
+  return parts.join(' · ') || 'No requests'; // empty-state-ok: the words of a count line, never a state of its own
 }
 
 /** One watched thread in Watching: its grip, its header (the title opens its page) and its requests' counts. */

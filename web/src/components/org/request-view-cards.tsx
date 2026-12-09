@@ -8,6 +8,7 @@
  * did (useRequestStay.ts), with its Undo and its Reply, and keeps its size, as does every row under it
  * (the "Acknowledge n replies" row, an open Reply field): nothing below his press moves.
  */
+import { EmptyState } from '@/components/common/EmptyState';
 import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
@@ -195,7 +196,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
         </div>
       )}
       {!cards.length && holding && <p className="org-request-note" data-testid="org-request-holding">{name} said: {holding.text}</p>}
-      {!cards.length && !holding && !read.length && e.r.status === 'working' && <p className="org-request-note" data-testid="org-request-no-reply">No reply yet</p>}
+      {!cards.length && !holding && !read.length && e.r.status === 'working' && <EmptyState size="row" title="No reply yet" testId="org-request-no-reply" />}
       {page && e.r.status === 'working' && cards.length > 0 && <p className="org-request-note" data-testid="org-request-still">Still working on the rest</p>}
       {followUps.length > 0 && <p className="org-request-note" data-testid="org-request-followups">Follow-ups: {followUps.map((n, i) => <span key={n}>{i ? ', ' : ''}<RequestLink t={e.t} no={n} acts={acts} /></span>)}</p>}
       {read.length > 0 && (page || !cards.length) && (

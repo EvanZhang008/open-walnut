@@ -21,7 +21,7 @@ import { cardView, replyIsCardIn, sharedAnswers, watchedNow } from '@open-walnut
 import type { OrgThread } from '@/api/org-threads';
 import { usePageViewOf } from '@/utils/view-memory';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { LoadingState } from '@/components/common/EmptyState';
+import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-card-answer';
@@ -165,7 +165,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           <ThreadWriteFailure t={open} state={state} />
         </header>
         {entries.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} page />)}
-        {!entries.length && <p className="org-request-note">Nothing in this thread yet.</p>}
+        {!entries.length && <EmptyState size="row" title="Nothing in this thread yet" />}
       </div>
     );
   }
@@ -176,7 +176,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
       {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
       {watching?.(go)}
       {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
-      {empty && <p className="org-request-note" data-testid="org-requests-empty">No requests yet. What you ask {name} shows here.</p>}
+      {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
       {REQUEST_GROUPS.map((g) => groups[g].length > 0 && (
         <section key={g} className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
           <h4 className="org-request-group-head">

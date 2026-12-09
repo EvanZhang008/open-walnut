@@ -19,6 +19,8 @@ export const HEADER_FIT_EXEMPT: Record<string, string> = {
   'components/sessions/DraftSessionPanel.tsx session-panel-header': 'The same two-line shell as the session panel: an empty tool row, then the title row, where the "for:" text gives way first.',
   'components/sessions/ThreadStackHeader.tsx thread-stack-header': 'A block shell of a row plus a subtitle; the inner row keeps its title block at least min(34%, 200px) wide beside the back button.',
   'components/sessions/SessionUsageDialog.tsx session-usage-heading': 'A dialog title beside one fixed 32 px close button; the title and the session name wrap (overflow-wrap), top-aligned on purpose.',
+  'components/org/OrgRequestView.tsx org-request-page-head': 'A column on purpose (org-requests.css): the Back key, the thread title, its counts and its tools each on their own line; nothing shares a line with the title.',
+  'components/org/request-view-cards.tsx org-request-thread-head': 'A wrapping row (flex-wrap, org-requests.css): the title is the link key itself and wraps whole; Reopen and the count words go to the next line before they would press on it.',
   // Rows whose "title" is inside the one button, or that have no title to crush.
   'components/settings/SettingsFoldGroup.tsx settings-fold-group-heading': 'The only button is the full-width fold toggle that holds the title itself; nothing ever sits beside the title.',
   'components/routines/RoutinesView.tsx routine-group-heading': 'The whole h2 is one expand button holding the group name and count; no button sits beside it, and the name has its own truncation.',
