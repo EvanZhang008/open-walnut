@@ -9,20 +9,36 @@
  * and applied on the server, never by filtering every agent's hits here.
  */
 import type { OrgThread } from '@/api/org-threads';
+import type { ThreadSearchAnswer } from '@/api/thread-search';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
 
-/** The view's scope: its node, then `<task below>/<thread>` for each thread of a task below it lists. */
+/** The most items the route takes in one scope (src/core/search/thread-docs.ts THREAD_SCOPE_MAX). */
+export const THREADS_VIEW_SCOPE_MAX = 200;
+
+/**
+ * The view's scope: its node, then `<task below>/<thread>` for each thread of a task below it lists,
+ * in one order whatever order the list is in (a thread popping to the top asks nothing new). Past the
+ * route's cap, the node alone: the route would refuse the whole scope, and the node's own threads
+ * are still this view's (a thread of a task below is then found with All agents).
+ */
 export function threadsViewScope(node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): string[] {
-  const out = [node];
-  const seen = new Set(out);
+  const below = new Set<string>();
   for (const t of threads ?? []) {
-    if (!t.owner?.task_id) continue;
-    const item = `${t.owner.task_id}/${t.id}`;
-    if (seen.has(item)) continue;
-    seen.add(item);
-    out.push(item);
+    if (t.owner?.task_id) below.add(`${t.owner.task_id}/${t.id}`);
   }
-  return out;
+  below.delete(node);
+  if (below.size + 1 > THREADS_VIEW_SCOPE_MAX) return [node];
+  return [node, ...[...below].sort()];
+}
+
+/**
+ * The answer of a request scoped to this view, with only the rows the view lists: a server that does
+ * not know `within` (an older one behind a newer page) answers every agent's threads, which must not
+ * read as this view's.
+ */
+export function keepListedHere(answer: ThreadSearchAnswer, node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): ThreadSearchAnswer {
+  const rows = answer.rows.filter((r) => hitListedHere(r, node, threads));
+  return rows.length === answer.rows.length ? answer : { rows, more: answer.more };
 }
 
 /** Whether a hit is listed in this view (its node's own, or a thread of a task below it the view lists). */

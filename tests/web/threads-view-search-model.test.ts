@@ -5,7 +5,8 @@
  * its search (a page view per node) is read back only in its own shape.
  */
 import { describe, expect, it } from 'vitest'
-import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, threadsViewScope } from '../../web/src/components/org/threads-view-search'
+import { THREADS_SEARCH_CLOSED, THREADS_VIEW_SCOPE_MAX, hitListedHere, isThreadsSearchKept, keepListedHere, threadsViewScope } from '../../web/src/components/org/threads-view-search'
+import { THREAD_SCOPE_MAX } from '../../src/core/search/thread-docs'
 
 const own = (id: string) => ({ id })
 const below = (id: string, task: string) => ({ id, owner: { task_id: task, title: 'Seed bed' } })
@@ -15,6 +16,28 @@ describe('threads view search model', () => {
     expect(threadsViewScope('node-garden', null)).toEqual(['node-garden'])
     expect(threadsViewScope('node-garden', [own('th-1'), below('th-2', 'task-bed'), below('th-2', 'task-bed'), below('th-3', 'task-pond')]))
       .toEqual(['node-garden', 'task-bed/th-2', 'task-pond/th-3'])
+  })
+
+  it('sends one scope whatever order the list is in: a thread popping to the top asks nothing new', () => {
+    const a = [below('th-2', 'task-bed'), below('th-3', 'task-pond'), own('th-1')]
+    const b = [below('th-3', 'task-pond'), own('th-1'), below('th-2', 'task-bed')]
+    expect(threadsViewScope('node-garden', a)).toEqual(threadsViewScope('node-garden', b))
+  })
+
+  it('past the route\'s cap sends the node alone, never a scope the route refuses', () => {
+    expect(THREADS_VIEW_SCOPE_MAX).toBe(THREAD_SCOPE_MAX)
+    const many = Array.from({ length: THREADS_VIEW_SCOPE_MAX }, (_, i) => below(`th-${i}`, 'task-bed'))
+    expect(threadsViewScope('node-garden', many)).toEqual(['node-garden'])
+    expect(threadsViewScope('node-garden', many.slice(1))).toHaveLength(THREADS_VIEW_SCOPE_MAX)
+  })
+
+  it('keeps only the rows the view lists (a server that ignores within answers every agent\'s)', () => {
+    const threads = [own('th-1'), below('th-2', 'task-bed')]
+    const row = (node: string, threadId: string) => ({ node, threadId }) as never
+    const answer = { rows: [row('node-garden', 'th-1'), row('node-orchard', 'th-5'), row('task-bed', 'th-2')], more: false }
+    expect(keepListedHere(answer, 'node-garden', threads).rows).toEqual([row('node-garden', 'th-1'), row('task-bed', 'th-2')])
+    const mine = { rows: [row('node-garden', 'th-1')], more: true }
+    expect(keepListedHere(mine, 'node-garden', threads)).toBe(mine)
   })
 
   it('a hit is here when it is the node\'s own or a thread of a task below the view lists', () => {
