@@ -166,7 +166,7 @@ import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
 import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL, CLOUD_BOX_OTHER_MAC_SENTENCE, TUNNEL_REFUSAL_HEADER, getCloudBoxState } from '../core/hosts/cloud-box-host.js'
 import { creditCurrentRead } from '../core/hosts/read-progress.js'
-import { linkFailureKind, markLinkFailure } from './link-failure.js'
+import { linkFailureFields, linkFailureKind, markLinkFailure } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
@@ -2536,7 +2536,7 @@ export class DaemonConnection {
           log.session.info('DaemonConnection: bridge config push dropped, the link closed (pushed again on reconnect)', { host: this.hostKey, error })
           return
         }
-        log.session.warn('DaemonConnection: bridge config push failed', { host: this.hostKey, error })
+        log.session.warn('DaemonConnection: bridge config push failed', { host: this.hostKey, ...linkFailureFields(err) })
         this.bridgePushFailed(off)
       } finally {
         this.bridgePushInFlight = false
@@ -2602,7 +2602,7 @@ export class DaemonConnection {
         } while (this.hooksPushRerun)
       } catch (err) {
         log.session.warn('DaemonConnection: daemon hooks push failed', {
-          host: this.hostKey, error: err instanceof Error ? err.message : String(err),
+          host: this.hostKey, ...linkFailureFields(err),
         })
       } finally {
         this.hooksPushInFlight = false
@@ -2734,7 +2734,7 @@ export class DaemonConnection {
         } while (this.triggersPushRerun)
       } catch (err) {
         log.session.warn('DaemonConnection: triggers push failed', {
-          host: this.hostKey, error: err instanceof Error ? err.message : String(err),
+          host: this.hostKey, ...linkFailureFields(err),
         })
       } finally {
         this.triggersPushInFlight = false
@@ -2787,7 +2787,7 @@ export class DaemonConnection {
     // push carries before their first push there (service-set-move-seed.ts). Not handed over: no push.
     if (fresh && this.serviceSetLink && !(await this.serviceSetLink.beforeTriggerPush(compiled.payload.triggers.flatMap((t) => (t && typeof t === 'object' && typeof (t as { id?: unknown }).id === 'string' ? [(t as { id: string }).id] : []))).catch((err: unknown) => {
       // A gate that cannot answer is no yes: the memory may still be owed (round 2, L-2).
-      log.session.warn('DaemonConnection: the service set gate before the first trigger push failed; nothing is pushed now, asked again in a minute', { host: this.hostKey, error: err instanceof Error ? err.message : String(err) })
+      log.session.warn('DaemonConnection: the service set gate before the first trigger push failed; nothing is pushed now, asked again in a minute', { host: this.hostKey, ...linkFailureFields(err) })
       const again = setTimeout(() => { if (this._connected && this._connectionEpoch === epoch) this.pushTriggers() }, 60_000)
       again.unref?.()
       return false
@@ -2904,6 +2904,8 @@ export class DaemonConnection {
   private async routineHostStart(): Promise<boolean> {
     if (this.hostKey === '__local__' || !this.capabilitiesKnown || !this.leaderConfigured) return false
     if (!this.hasCapability('replica-start-v1') || !this.hasCapability('clock-host-start-v1')) return false
+    // A link that is down takes no push: the reconnect pushes the set again, and with it this.
+    if (!this._connected) return false
     try {
       const { pushRoutineSpawnTemplate } = await import('./spawn-template.js')
       const instance = this._daemonInstanceId
@@ -2918,7 +2920,7 @@ export class DaemonConnection {
     } catch (err) {
       this.routineTemplateHash = null
       log.session.warn('DaemonConnection: routine spawn template push failed; routine runs on this host wait for this Mac', {
-        host: this.hostKey, error: err instanceof Error ? err.message : String(err),
+        host: this.hostKey, ...linkFailureFields(err),
       })
       return false
     }
@@ -3100,7 +3102,7 @@ export class DaemonConnection {
         }
       } catch (err) {
         log.session.warn('DaemonConnection: host slice push failed', {
-          host: this.hostKey, error: err instanceof Error ? err.message : String(err),
+          host: this.hostKey, ...linkFailureFields(err),
         })
         // Pushes ride task changes; a quiet board would otherwise leave the
         // daemon answering offline (its journal untaken) while we are connected.

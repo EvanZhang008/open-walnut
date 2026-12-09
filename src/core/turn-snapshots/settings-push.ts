@@ -13,6 +13,7 @@
 
 import { bus } from '../event-bus.js'
 import { log } from '../../logging/index.js'
+import { linkFailureFields } from '../../providers/link-failure.js'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import type { Config } from '../types.js'
 import { TURN_SNAPSHOT_CAPABILITY } from './service.js'
@@ -67,7 +68,7 @@ export async function pushTurnSnapshotSettings(hostKey: string): Promise<void> {
     lastPushed.set(hostKey, key)
     log.session.info('turn snapshot settings pushed', { host: hostKey, ...settings, daemonEnabled: reply.enabled })
   } catch (err) {
-    log.session.warn('turn snapshot settings push failed', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
+    log.session.warn('turn snapshot settings push failed', { host: hostKey, ...linkFailureFields(err) })
   }
 }
 

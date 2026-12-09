@@ -36,6 +36,15 @@
  * text names a failed lookup of a name is folded the same way, keyed `dns:<name>`
  * (errors keep their level: they raise cards of their own).
  *
+ * A warn that says what it hit was a host link failing (`linkDown`, the kind link-failure.ts tags
+ * the error with, written by linkFailureFields) repeats that host's outage too, whatever its
+ * words: the daemon pushes (triggers, the routine template, the host's copy, hooks, the bridge
+ * config) are tried again on every change, and while a link is down or stalls each try fails
+ * with a timeout, "lost" or "not connected". On 2026-12-09 a 15 minute network drop on the Mac
+ * logged 36 "routine spawn template push failed" warns across five hosts and the log-spike alarm
+ * rang; only the "not connected" ones were folded, the timeouts named no link by their words.
+ * Its repeats are folded by host and message: the kinds alternate inside one outage.
+ *
  * A dial that fails in the seconds after this machine's own wake or network change says
  * nothing about the host: a Mac asleep with its lid shut dark-wakes every 10 to 20 minutes,
  * each wake redials every host while its network is still down, and on 2026-11-28 the two
@@ -49,6 +58,7 @@
  */
 import { causeKeyForError, linkCauseKey, namesLinkDown } from '../core/notifications/error-cause.js';
 import { ownWakeExplains } from '../providers/daemon-reconnect-cause.js';
+import { isLinkFailureKind } from '../providers/link-failure.js';
 
 /** What a link failure that this machine's own wake explains is marked with (`outageRepeat`). */
 export const OWN_WAKE = 'own-wake';
@@ -152,6 +162,12 @@ export function outageRepeatOf(
     if (cause && level === 'warn' && ownWakeExplains(now)) return OWN_WAKE;
     const sameCause = sameCauseText(linkFailure);
     return cause ? toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}\u0000${sameCause}`, cause, now) : null;
+  }
+  // A warn about work a host link failed (linkFailureFields): one outage per host, whatever the kind.
+  if (level === 'warn' && isLinkFailureKind(meta?.linkDown)) {
+    const cause = linkCauseKey(hostHint);
+    if (cause && ownWakeExplains(now)) return OWN_WAKE;
+    if (cause) return toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}`, cause, now);
   }
   const text = outageText(message, meta);
   // The bridge's own test for a host card (log-error-bridge.ts): the text says the link is

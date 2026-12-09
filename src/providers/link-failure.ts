@@ -45,5 +45,21 @@ export function markLinkFailure<E>(err: E, kind: LinkFailureKind): E {
 export function linkFailureKind(err: unknown): LinkFailureKind | null {
   if (!err || typeof err !== 'object') return null
   const kind = (err as Record<symbol, unknown>)[KIND]
-  return kind === 'no-link' || kind === 'lost' || kind === 'no-answer' ? kind : null
+  return isLinkFailureKind(kind) ? kind : null
+}
+
+/** Whether a log field's value names one of the link failure kinds (outage-repeat.ts reads `linkDown`). */
+export function isLinkFailureKind(value: unknown): value is LinkFailureKind {
+  return value === 'no-link' || value === 'lost' || value === 'no-answer'
+}
+
+/**
+ * A failure's log fields: its message as `error`, and the link failure it is as `linkDown`.
+ * A warn that carries `linkDown` and `host` repeats that host's outage, so the logger tells it
+ * once per outage instead of on every retry (src/logging/outage-repeat.ts).
+ */
+export function linkFailureFields(err: unknown): { error: string; linkDown?: LinkFailureKind } {
+  const error = err instanceof Error ? err.message : String(err)
+  const kind = linkFailureKind(err)
+  return kind ? { error, linkDown: kind } : { error }
 }
