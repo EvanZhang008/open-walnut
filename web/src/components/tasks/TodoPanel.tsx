@@ -1062,7 +1062,7 @@ function FolderHeaderRow({ groupId, label, count, project, depth, folderDepth: n
             title="Folder actions"
             onClick={(e) => folderMenu.openFrom(e, { groupId, label, project, collapsed })}
           >
-            ···
+            {ICONS.ICON_MORE}
           </button>
         )}
       </div>
@@ -1607,7 +1607,7 @@ function ProjectHeaderRow({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => projectMenu.open(e, { project, collapsed, favorite: isFavorite, sort })}
               >
-                ···
+                {ICONS.ICON_MORE}
               </button>
             </span>
           </div>
@@ -1680,7 +1680,7 @@ function EmptyFolderRow({ groupId, label, project, onRename, onDelete, onMoveToP
           title="Folder actions"
           onClick={(e) => folderMenu.openFrom(e, { groupId, label, project })}
         >
-          ···
+          {ICONS.ICON_MORE}
         </button>
       )}
     </div>

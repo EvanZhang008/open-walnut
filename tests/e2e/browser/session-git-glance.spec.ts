@@ -97,7 +97,8 @@ test('the Changed chip shows no count, in the header, in "..." and its menu; its
   }
   await expect(folded).toHaveCount(1, { timeout: 10_000 })
   const more = panel.getByTestId('session-header-more-btn')
-  await expect(more).toHaveText('···')
+  await expect(more).toHaveText('')
+  await expect(more.locator('svg circle')).toHaveCount(3)
   const moreTitle = await more.getAttribute('title')
   expect(moreTitle).toContain('Changed')
   expect(moreTitle).not.toMatch(/Changed \(/)
@@ -107,7 +108,7 @@ test('the Changed chip shows no count, in the header, in "..." and its menu; its
   // Opened from the menu, Changed reads "Open" there and lights "...", still with no number.
   await menuRow.click()
   await expect(panel.locator('[data-header-id="changed"][aria-pressed="true"]')).toHaveCount(1)
-  await expect(more).toHaveText('···')
+  await expect(more).toHaveText('')
   await expect(more).toHaveAttribute('data-on', 'true')
   await more.click()
   await expect(menuRow).toHaveAttribute('data-state', 'Open')

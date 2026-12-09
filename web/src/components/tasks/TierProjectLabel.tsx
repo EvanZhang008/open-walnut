@@ -224,7 +224,7 @@ export function TierProjectLabelRow({
         >
           <button type="button" className="navigation-more" aria-label={`${projectDisplayName(project)} menu`} aria-haspopup="menu"
             onPointerDown={event => event.stopPropagation()}
-            onClick={event => projectMenu.open(event, { project, collapsed, favorite: isFavorite })}>···</button>
+            onClick={event => projectMenu.open(event, { project, collapsed, favorite: isFavorite })}>{ICONS.ICON_MORE}</button>
         </span>
       </div>
       {/* Sibling, not child — see the note in ProjectContextMenu.tsx. */}

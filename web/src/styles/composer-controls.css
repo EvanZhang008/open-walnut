@@ -96,11 +96,9 @@
   font-size: var(--font-size-xs);
 }
 
-/* The family's small icon key (.btn.btn-icon.btn-sm); the glyph is three dots, not a
-   font-dependent ellipsis, spaced so it reads as a key in both engines. */
+/* The family's small icon key (.btn.btn-icon.btn-sm) drawing the dots icon. */
 .composer-overflow-btn {
   flex: 0 0 auto;
-  letter-spacing: 1px;
 }
 
 /* Placed by useMenuPlacement (position: fixed + maxHeight), which requires the

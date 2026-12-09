@@ -60,7 +60,7 @@ import { MailSmartRows } from './MailSmartRows';
 import { MailAccountFolders } from './MailAccountFolders';
 import { ComposeIcon, RefreshIcon } from './mail-icons';
 import { NewKey } from '@/components/common/PageHeader';
-import { ICON_PLUS } from '@/components/common/Icons';
+import { ICON_MORE, ICON_PLUS } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 
 interface Props {
@@ -453,7 +453,7 @@ export function MailAccountsPane({
           aria-haspopup="menu"
           onClick={(event) => { setMenuPoint(menuPointFor(event)); }}
         >
-          <span className="mail-overflow-glyph" aria-hidden="true">···</span>
+          {ICON_MORE}
         </button>
       </div>
 

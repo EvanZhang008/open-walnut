@@ -188,15 +188,6 @@
 /* .mail-text-btn is every Mail family key that was a bare text link: only the phone's finger size
    hooks on it (phone-pages.css). */
 
-/* The overflow button's glyph. Three periods rather than an ellipsis character, tightened, so it
-   reads as a menu affordance at 26px instead of as clipped text. */
-.mail-overflow-glyph {
-  font-size: var(--font-size-md);
-  line-height: 1;
-  letter-spacing: -1px;
-  transform: translateY(-2px);
-}
-
 /* ── Talk to CEO / New task, and the pill of a task made earlier ── */
 
 .mail-task-slot {

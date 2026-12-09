@@ -10,6 +10,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { detailFits, foldDirectButtons, pickVisibleControls, rowExcess, type ControlFitInput, type RowShape } from './composer-controls-fit';
 import { log } from '@/utils/log';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
+import { ICON_MORE } from '@/components/common/Icons';
 import '@/styles/composer-controls.css';
 
 /** What the row tells the controls on it about the room it has. */
@@ -517,7 +518,7 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
             title="More controls"
             data-testid="composer-overflow-btn"
           >
-            <span aria-hidden="true">···</span>
+            {ICON_MORE}
           </button>
         )}
       </div>

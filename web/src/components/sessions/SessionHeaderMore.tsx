@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { ICON_FILE, ICON_FOLDER_OUTLINE, ICON_MINIMIZE, ICON_TERMINAL } from '../common/Icons';
+import { ICON_FILE, ICON_FOLDER_OUTLINE, ICON_MINIMIZE, ICON_MORE, ICON_TERMINAL } from '../common/Icons';
 import { MirroredIcon } from '../common/MirroredIcon';
 import { TAG_ICON } from './SessionHeaderLabels';
 import { APPS_ICON, BOARD_ICON, FORK_ICON, PLAN_ICON, THREADS_ICON } from './SessionMenuRow';
@@ -154,7 +154,7 @@ export function SessionHeaderMoreMenu({ rowRef, ids: folded, spacerIds }: MoreMe
   if (ids.length === 0) {
     return (
       <button type="button" className={`${HEADER_TOOL_CLASS} session-header-more-btn`} data-header-more="true" {...TASK_SLOT_SPACER}>
-        <span aria-hidden="true">···</span>
+        {ICON_MORE}
       </button>
     );
   }
@@ -179,7 +179,7 @@ export function SessionHeaderMoreMenu({ rowRef, ids: folded, spacerIds }: MoreMe
         aria-label={`More (${ids.length})`}
         title={`More: ${ids.map(label).join(', ')}`}
       >
-        <span aria-hidden="true">···</span>
+        {ICON_MORE}
       </button>
       {open && createPortal(
         <div

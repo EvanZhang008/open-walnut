@@ -183,7 +183,9 @@ describe('SessionHeaderMoreMenu: spacers fold like the rest but are never listed
     expect(html).toContain('tabindex="-1"')
     expect(html).not.toContain('aria-label')
     expect(html).not.toContain('data-testid')
-    expect(html.replace(/<[^>]+>/g, '')).toBe('\u00b7\u00b7\u00b7')
+    // The dots are the drawn icon (three circles), never typed characters.
+    expect(html.replace(/<[^>]+>/g, '')).toBe('')
+    expect(html.match(/<circle\b/g)).toHaveLength(3)
   })
 
   it('renders nothing when nothing is folded', () => {

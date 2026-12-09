@@ -46,6 +46,11 @@
  * (KEY_TABLE_FILES), and in a screen of key hints (KEY_HINT_FILES) a key's name as the first of a
  * hint pair (`['↑↓', 'move']`), as a `<Key k="↵" />` or before a hint's words ("⏎ inserts"); a run of
  * bullets (`'••••'`, hidden characters); punctuation (`·`, `–`, `—`, `…`), which is words, not an icon.
+ * One run of punctuation is an icon all the same: three middle dots (typed, escaped or as `&middot;`),
+ * three periods or three bullets that are an element's only words, and three middle dots that are a
+ * whole string. That is the More key typed (2026-12-09: the session header's,
+ * the composer's, the mail head's and the navigation rows' More keys typed three middle dots, each with
+ * a letter spacing of its own); it draws `ICON_MORE`, or `KebabIcon` where the dots stand upright.
  * What it cannot see: a symbol in the middle of a sentence, one built from parts at run time, and a
  * string the server's code builds (src/). One of those is known and still typed: the host-ready
  * sentence, "✓ <host> is ready" (src/core/hosts/host-problem.ts), read as text by its own tests.
@@ -76,6 +81,10 @@ const SET_AS_TEXT = new RegExp(`\\b(?:textContent|innerText|innerHTML)\\s*=\\s*(
 const ONLY_CHOICE = new RegExp(`(?<!=)>\\s*\\{(?:[^{}]|\\{[^{}]*\\})*?[?:]\\s*['"\`]${MARK}['"\`](?:[^{}]|\\{[^{}]*\\})*\\}\\s*</(?<tag>[A-Za-z][\\w.]*)`, 'gd')
 /** A button whose only words are a typed plus or dash, bare or in one span. */
 const KEY_SIGN = new RegExp(/<button\b(?:[^<>{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*>\s*(?:<span\b[^<>]*>\s*)?(?<mark>[+\-\u2013\u2014\u2212])\s*(?:<\/span>\s*)?<\/button>/.source, 'gd')
+/** An element whose only words are three dots typed as punctuation (middle dots, periods, bullets): the More key typed. */
+const ONLY_DOTS = new RegExp(`(?<!=)>\\s*(?:\\{\\s*['"\`])?\\s*(?<mark>\\u00b7{3}|\\.{3}|\\u2022{3})\\s*(?:['"\`]\\s*\\})?\\s*</(?<tag>[A-Za-z][\\w.]*)`, 'gd')
+/** The same dots held as a whole string (`label: '\u00b7\u00b7\u00b7'`); three periods in a string end a cut sentence. */
+const HELD_DOTS = new RegExp(`(?<q>['"\`])(?<mark>\\u00b7{3})\\k<q>`, 'gd')
 /** A string that is only symbols (one to five, a bullet too), with or without a space beside them, wherever it
  *  stands: a table of data, a prop, a variable, a choice. */
 const HELD = new RegExp(`(?<q>['"\`])(?<pad>[ \\u00a0]*)(?<mark>(?:(?:${SYMBOL}|\\u2022)[\\ufe0e\\ufe0f]?){1,5})(?<pad2>[ \\u00a0]*)\\k<q>`, 'gd')
@@ -105,7 +114,7 @@ const KEY_NAME = /^[\u2318\u21e7\u2325\u2303\u23ce\u21b5\u21a9\u21e5\u232b\u2326
 const KEY_NOT_ARROW = /^[\u2318\u21e7\u2325\u2303\u23ce\u21b5\u21a9\u21e5\u232b\u2326\u238b\ufe0e\ufe0f]+$/
 
 /** The named entities that type a symbol. */
-const NAMED = { nbsp: '\u00a0', times: '\u00d7', larr: '\u2190', rarr: '\u2192', uarr: '\u2191', darr: '\u2193', check: '\u2713', starf: '\u2605', star: '\u2606', minus: '\u2212' }
+const NAMED = { nbsp: '\u00a0', times: '\u00d7', larr: '\u2190', rarr: '\u2192', uarr: '\u2191', darr: '\u2193', check: '\u2713', starf: '\u2605', star: '\u2606', minus: '\u2212', middot: '\u00b7' }
 
 /** Tables of key names (no screen of their own): every key's name and arrow is words there. */
 const KEY_TABLE_FILES = new Set([
@@ -132,9 +141,11 @@ const AHEAD = "git's ahead and behind counts (\u21911, \u21932), one text with i
 const LOG = 'a line written to the log, never to the page'
 const NOTE = 'a checkbox value written into the text of an imported note: the note holds text, not an icon'
 const TWIN = "the text twin of a card's step icon: the card draws the icon (CardWho), the twin is never on screen"
+const OTHER_APP = "the name of another app's More key inside a sentence of help (where to click in that app): words, read as text"
 
 /** `<file>: <mark>` of a typed symbol that stays: how many the file holds, and why. One more in it fails. */
 const ALLOWED: Record<string, [number, string]> = {
+  'plugin-store/notes-import/src/web/connect.tsx: \u2022\u2022\u2022': [2, OTHER_APP],
   'plugin-store/notes-import/src/server/notion/properties.ts: \u2610': [2, NOTE],
   'plugin-store/notes-import/src/server/notion/properties.ts: \u2713': [2, NOTE],
   'plugin-store/notes-import/src/web/import-panel.tsx: \u2212': [2, "the minus of a text diff's lines and of its count of lines: the diff's own characters, read as text"],
@@ -175,7 +186,7 @@ export function findTypedSymbols(src: string, kind: 'code' | 'css' = 'code', key
     ? src.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
     : decodeEntities(decodeEscapes(stripComments(src)))
       .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-      .replace(/&(nbsp|times|larr|rarr|uarr|darr|check|starf|star|minus);/g, (_, n: keyof typeof NAMED) => NAMED[n])
+      .replace(/&(nbsp|times|larr|rarr|uarr|darr|check|starf|star|minus|middot);/g, (_, n: keyof typeof NAMED) => NAMED[n])
   const out = new Map<number, { line: number; mark: string }>()
   const add = (at: number, mark: string) => { if (!out.has(at)) out.set(at, { line: text.slice(0, at).split('\n').length, mark }) }
   const before = (at: number, n: number) => text.slice(Math.max(0, at - n), at)
@@ -195,7 +206,7 @@ export function findTypedSymbols(src: string, kind: 'code' | 'css' = 'code', key
     if (re === LEADS) return g.open !== '>' && spaced(g.pad)
     return g.close !== '<' && spaced(g.pad)
   }
-  for (const re of kind === 'css' ? [] : [ONLY_WORDS, ONLY_CHILD, SET_AS_TEXT, ONLY_CHOICE, KEY_SIGN, HELD, LEADS, TRAILS]) {
+  for (const re of kind === 'css' ? [] : [ONLY_WORDS, ONLY_CHILD, SET_AS_TEXT, ONLY_CHOICE, KEY_SIGN, ONLY_DOTS, HELD_DOTS, HELD, LEADS, TRAILS]) {
     for (const m of text.matchAll(re)) {
       const mark = m.groups!.mark!
       const at = markAt(m)
@@ -263,6 +274,14 @@ describe('an icon is drawn, never a typed symbol', () => {
     expect(findTypedSymbols('<button type="button" onClick={() => zoom(index - 1)}>−</button><button>+</button>').length).toBe(2)
     expect(findTypedSymbols('<button className="min"><span aria-hidden="true">–</span></button>').length).toBe(1)
     expect(findTypedSymbols('<span className="cell-empty">–</span><span>—</span><span>…</span><span>·</span><button>+ Add</button>')).toEqual([])
+    // Three dots typed as punctuation are the More key typed; one dot, an ellipsis and dots that end words are words.
+    expect(findTypedSymbols('<button className="navigation-more">\u00b7\u00b7\u00b7</button><button><span aria-hidden="true">\u00b7\u00b7\u00b7</span></button>').map((h) => h.mark)).toEqual(['\u00b7\u00b7\u00b7', '\u00b7\u00b7\u00b7'])
+    expect(findTypedSymbols("<button>{'\u00b7\u00b7\u00b7'}</button><button>...</button>").length).toBe(2)
+    expect(findTypedSymbols("const more = { label: '\u00b7\u00b7\u00b7' }")).toEqual([{ line: 1, mark: '\u00b7\u00b7\u00b7' }])
+    expect(findTypedSymbols('<button>&middot;&middot;&middot;</button><button>\u2022\u2022\u2022</button>').length).toBe(2)
+    // Two dots, a dot between two values and a callback's arrow are not the More key.
+    expect(findTypedSymbols("<span>\u00b7\u00b7</span><i>{'\u00b7\u00b7'}</i><span>{a} &middot; {b}</span>")).toEqual([])
+    expect(findTypedSymbols("<span>a \u00b7 b</span><span>Loading...</span><span>\u2026</span><span>{name + '...'}</span><button>{ICON_MORE}</button>")).toEqual([])
     // A key's name, a drawn icon.
     expect(findTypedSymbols("<kbd>⌘</kbd><kbd>{'\\u2191'}</kbd><kbd>⌘↵</kbd>")).toEqual([])
     expect(findTypedSymbols('<span className="fav wn-text-icon">{ICON_STAR_FILLED}</span><button className="btn btn-icon"><KebabIcon /></button>')).toEqual([])

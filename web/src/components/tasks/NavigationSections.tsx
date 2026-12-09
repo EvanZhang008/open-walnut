@@ -1,5 +1,6 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useState, type ReactNode, type MouseEvent } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
+import { ICON_MORE } from '@/components/common/Icons';
 import { DisclosureChevron } from '@/components/controls';
 import { useNotifications } from '@/contexts/notifications';
 import { TASK_SHORTCUTS_KEY, useNavigationPreference } from '@/hooks/useNavigationPreference';
@@ -111,7 +112,7 @@ export function NavigationHeading({ id, label, className = '', collapsed, icon, 
         {divider && <span className="navigation-heading-rule" aria-hidden="true" />}
         {collapsed !== undefined && <DisclosureChevron open={!collapsed} className="navigation-chevron" />}
       </button>
-      <button type="button" className="navigation-more" aria-label={`${label} menu`} aria-haspopup="menu" onClick={event => openMenu(event)} onPointerDown={event => event.stopPropagation()}>···</button>
+      <button type="button" className="navigation-more" aria-label={`${label} menu`} aria-haspopup="menu" onClick={event => openMenu(event)} onPointerDown={event => event.stopPropagation()}>{ICON_MORE}</button>
     </div>
     {menu && <ContextMenu point={menu} items={items} onClose={() => setMenu(null)} returnFocus={menu.origin} ariaLabel={`${label} actions`} />}
   </>;

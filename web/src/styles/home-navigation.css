@@ -106,7 +106,8 @@
 .navigation-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The shared DisclosureChevron (its look and turn are choice-controls.css's); placed only. */
 .navigation-chevron { flex-shrink: 0; }
-.navigation-more { font-size: 14px; width: 24px; height: 24px; flex-shrink: 0; padding: 0; opacity: 0; pointer-events: none; }
+/* The dots are drawn (ICON_MORE), centred in the key. */
+.navigation-more { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; padding: 0; opacity: 0; pointer-events: none; }
 .navigation-heading:hover .navigation-more, .navigation-heading:focus-within .navigation-more,
 .tier-project-label:hover .navigation-more, .tier-project-label:focus-within .navigation-more,
 .todo-group-project-header:hover .navigation-more, .todo-group-project-header:focus-within .navigation-more,

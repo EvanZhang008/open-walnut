@@ -227,7 +227,7 @@ export function GroupChip({ groupId, tier, label, path, leafId, project, showPro
           title="Folder actions"
           onClick={(e) => folderMenu.openFrom(e, { groupId: target, label, project, collapsed })}
         >
-          ···
+          {ICONS.ICON_MORE}
         </button>
       )}
     </div>
