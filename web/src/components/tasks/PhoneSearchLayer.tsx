@@ -25,7 +25,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from '@/components/org/open-thread';
 import { threadMetaLine, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
 import { searchThreadRows } from '@/api/thread-search';
-import { useThreadAgentNames } from './ThreadSearchRows';
+import { ThreadSearchFailed, useThreadAgentNames } from './ThreadSearchRows';
 import { plainSnippet } from '@/utils/plain-snippet';
 
 const DEBOUNCE_MS = 250;
@@ -84,42 +84,71 @@ export function isEmptyGroups(g: SearchGroups): boolean {
 }
 
 type Phase = 'idle' | 'loading' | 'done' | 'failed';
+/** The thread request's own state: its group is drawn when it lands, and a failure is said in place. */
+type ThreadsPhase = 'off' | 'loading' | 'done' | 'failed';
 
 const NO_GROUPS: SearchGroups = { tasks: [], threads: [], sessions: [], notes: [] };
 
-function useSearch(query: string, withThreads: boolean): { phase: Phase; groups: SearchGroups } {
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [groups, setGroups] = useState<SearchGroups>(NO_GROUPS);
+/** A request's rows: undefined while it is out, null when it failed. */
+type Landed<T> = T[] | null | undefined;
+
+/**
+ * The layer's three requests, each drawn when it lands: tasks and sessions, notes, and threads (a
+ * request of its own, api/thread-search.ts). A slow or failed thread request never blanks or delays
+ * the other groups; its failure shows Home's "did not answer" line with a Retry that asks again.
+ */
+function useSearch(query: string, withThreads: boolean): {
+  phase: Phase; groups: SearchGroups; threadsPhase: ThreadsPhase; pending: boolean; retryThreads: () => void;
+} {
+  const [server, setServer] = useState<Landed<ServerHit>>(undefined);
+  const [notes, setNotes] = useState<Landed<NoteHit>>(undefined);
+  const [threads, setThreads] = useState<Landed<ThreadHitRow>>(undefined);
+  const [threadsTry, setThreadsTry] = useState(0);
+  const q = query.trim();
   useEffect(() => {
-    const q = query.trim();
-    if (!q) { setPhase('idle'); setGroups(NO_GROUPS); return undefined; }
-    setPhase('loading');
+    setServer(undefined);
+    setNotes(undefined);
+    if (!q) return undefined;
     const ac = new AbortController();
     const timer = setTimeout(() => {
       // The UI's verbose rows (taskId, sessionId, snippet), as the desktop list
       // reads them: `slim=1` is the machine shape (id + ref) and its 2 s
       // semantic wait, which this parser does not read.
-      const server = apiGet<{ results: ServerHit[] }>('/api/search', { q, types: 'task,session', limit: '40' }, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
+      void apiGet<{ results: ServerHit[] }>('/api/search', { q, types: 'task,session', limit: '40' }, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
         .then((r) => r.results ?? [])
-        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'task search failed', { error: String(err) }); return null; });
-      // Threads in a request of their own (api/thread-search.ts): its failure leaves the other groups.
-      const threads = withThreads
-        ? searchThreadRows(q, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
-          .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'thread search failed', { error: String(err) }); return null; })
-        : Promise.resolve([] as ThreadHitRow[]);
-      const notes = searchNotesHybrid(q, { limit: 10, signal: ac.signal })
+        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'task search failed', { error: String(err) }); return null; })
+        .then((rows) => { if (!ac.signal.aborted) setServer(rows); });
+      void searchNotesHybrid(q, { limit: 10, signal: ac.signal })
         .then((r) => r.results ?? [])
-        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'notes search failed', { error: String(err) }); return null; });
-      void Promise.all([server, notes, threads]).then(([s, n, t]) => {
-        if (ac.signal.aborted) return;
-        if (s === null && n === null && (t === null || !withThreads)) { setPhase('failed'); return; }
-        setGroups(groupSearchHits(s ?? [], n ?? [], t ?? []));
-        setPhase('done');
-      });
+        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'notes search failed', { error: String(err) }); return null; })
+        .then((rows) => { if (!ac.signal.aborted) setNotes(rows); });
     }, DEBOUNCE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
-  }, [query, withThreads]);
-  return { phase, groups };
+  }, [q]);
+  useEffect(() => {
+    setThreads(undefined);
+    if (!q || !withThreads) return undefined;
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      void searchThreadRows(q, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
+        .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'thread search failed', { error: String(err) }); return null; })
+        .then((rows) => { if (!ac.signal.aborted) setThreads(rows); });
+    }, threadsTry > 0 ? 0 : DEBOUNCE_MS);
+    return () => { clearTimeout(timer); ac.abort(); };
+  }, [q, withThreads, threadsTry]);
+  const retryThreads = useCallback(() => setThreadsTry((n) => n + 1), []);
+  const groups = useMemo(
+    () => (q ? groupSearchHits(server ?? [], notes ?? [], threads ?? []) : NO_GROUPS),
+    [q, server, notes, threads],
+  );
+  const threadsPhase: ThreadsPhase = !withThreads || !q ? 'off' : threads === undefined ? 'loading' : threads === null ? 'failed' : 'done';
+  // Done once any group has landed; failed only when every request asked has failed.
+  const phase: Phase = !q ? 'idle'
+    : server === null && notes === null && (!withThreads || threads === null) ? 'failed'
+      : server === undefined && notes === undefined && (!withThreads || threads === undefined) ? 'loading'
+        : 'done';
+  const pending = !!q && (server === undefined || notes === undefined || threadsPhase === 'loading');
+  return { phase, groups, threadsPhase, pending, retryThreads };
 }
 
 export interface PhoneSearchLayerProps {
@@ -152,7 +181,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   });
   cancel.current = layer.close;
   const withThreads = useExperimental('threads_search');
-  const { phase, groups } = useSearch(open ? query : '', withThreads);
+  const { phase, groups, threadsPhase, pending, retryThreads } = useSearch(open ? query : '', withThreads);
   const openThread = useOpenThread();
   const agentNames = useThreadAgentNames(groups.threads);
 
@@ -189,7 +218,11 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   }, [layer, navigate]);
 
   if (!open) return null;
-  const empty = phase === 'done' && isEmptyGroups(groups);
+  // "Searching" while nothing is drawn and a request is still out; empty only once every request
+  // asked has answered (a group still out may yet bring rows) and none failed.
+  const nothingDrawn = isEmptyGroups(groups) && threadsPhase !== 'failed';
+  const searching = phase === 'loading' || (phase === 'done' && nothingDrawn && pending);
+  const empty = phase === 'done' && nothingDrawn && !pending;
   return createPortal(
     <div className="phone-search-layer is-phone-layer" role="dialog" aria-label="Search" data-testid="phone-search-layer">
       <form className="phone-search-field" role="search" onSubmit={(e) => { e.preventDefault(); inputRef.current?.blur(); }}>
@@ -210,7 +243,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
         />
       </form>
       <div className="phone-search-results" data-phase={phase}>
-        {phase === 'loading' && <LoadingState title="Searching…" />}
+        {searching && <LoadingState title="Searching…" />}
         {phase === 'failed' && <UnavailableState title="Search did not answer" hint="Try again." />}
         {empty && <EmptyState testId="phone-search-empty" title={`No matches for “${query.trim()}”`} />}
         {phase === 'done' && groups.tasks.length > 0 && (
@@ -218,6 +251,11 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
             {groups.tasks.map((r) => (
               <ResultRow key={r.taskId} title={r.title} snippet={r.snippet} onOpen={() => openTaskResult(r.taskId)} />
             ))}
+          </SearchGroup>
+        )}
+        {phase === 'done' && threadsPhase === 'failed' && (
+          <SearchGroup label="Threads">
+            <ThreadSearchFailed hint="Try again." onRetry={retryThreads} />
           </SearchGroup>
         )}
         {phase === 'done' && groups.threads.length > 0 && (

@@ -2,7 +2,9 @@
  * The phone search's Threads group (experiment threads_search): with the switch on, the layer asks
  * the search for thread rows too, in a request of its own beside the task and session request, and
  * draws them under Threads, one row per thread, a closed one marked Closed; a tap leaves the search
- * and opens the thread's task. A refused thread request (an older Mac) leaves the task rows. With the
+ * and opens the thread's task. Each group is drawn when its own request lands: the task rows show
+ * while the thread request is still out. A refused thread request (an older Mac) leaves the task
+ * rows and says "Thread search did not answer" under Threads, with a Retry that asks again. With the
  * switch off it asks for no thread rows and draws no Threads group (today's screen).
  *
  * The search answers come from a stub (the shared fixture holds no thread documents), and the switch
@@ -23,8 +25,9 @@ test.use({
   userAgent: PHONE.userAgent,
 })
 
-/** `refuseThreads`: the thread request answers 400, as an older Mac that does not know the type does. */
-async function boot(page: Page, threadsSearch: boolean, opts: { refuseThreads?: boolean } = {}): Promise<{ errors: string[]; typesAsked: string[] }> {
+/** `refuseThreads`: the thread request answers 400, as an older Mac that does not know the type does.
+ *  `holdThreads`: the thread request answers only once this promise settles (a slow Mac). */
+async function boot(page: Page, threadsSearch: boolean, opts: { refuseThreads?: boolean; holdThreads?: Promise<void> } = {}): Promise<{ errors: string[]; typesAsked: string[] }> {
   await isolateUiPrefs(page)
   await page.addInitScript(() => {
     try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ }
@@ -42,6 +45,7 @@ async function boot(page: Page, threadsSearch: boolean, opts: { refuseThreads?: 
     const url = new URL(route.request().url())
     const types = url.searchParams.get('types') ?? ''
     typesAsked.push(types)
+    if (opts.holdThreads && types.split(',').includes('thread')) await opts.holdThreads
     if (opts.refuseThreads && types.split(',').includes('thread')) {
       await route.fulfill({ status: 400, json: { error: 'invalid types: thread (valid: task, memory, session)' } })
       return
@@ -102,14 +106,37 @@ test('with threads_search off, the search asks for no threads and shows no Threa
   expect(errors).toEqual([])
 })
 
-test('an older Mac that refuses the thread type fails only the Threads group: the task rows still show', async ({ page }) => {
+test('an older Mac that refuses the thread type fails only the Threads group: the task rows still show, with a Retry', async ({ page }) => {
   const { errors, typesAsked } = await boot(page, true, { refuseThreads: true })
   await searchFor(page, 'strawberries')
   const layer = page.getByTestId('phone-search-layer')
   await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row-title')).toHaveText(['Strawberry patch'], { timeout: 10_000 })
-  await expect(layer.getByRole('heading', { name: 'Threads' })).toHaveCount(0)
   await expect(layer.locator('.phone-search-results')).not.toHaveAttribute('data-phase', 'failed')
-  expect(typesAsked).toContain('thread')
+  // Home's words and component, under Threads.
+  const failed = layer.getByRole('region', { name: 'Threads' }).getByTestId('thread-search-failed')
+  await expect(failed).toContainText('Thread search did not answer', { timeout: 10_000 })
   await page.screenshot({ path: test.info().outputPath('threads-refused.png') })
+  const asked = typesAsked.filter((t) => t === 'thread').length
+  await failed.getByRole('button', { name: 'Retry' }).tap()
+  await expect.poll(() => typesAsked.filter((t) => t === 'thread').length, { timeout: 10_000 }).toBe(asked + 1)
+  await expect(failed).toBeVisible({ timeout: 10_000 })
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row')).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('the task rows show while the thread request is still out, and Threads joins them when it lands', async ({ page }) => {
+  let release = () => {}
+  const holdThreads = new Promise<void>((resolve) => { release = resolve })
+  const { errors, typesAsked } = await boot(page, true, { holdThreads })
+  await searchFor(page, 'strawberries')
+  const layer = page.getByTestId('phone-search-layer')
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row-title')).toHaveText(['Strawberry patch'], { timeout: 10_000 })
+  await expect.poll(() => typesAsked.includes('thread'), { timeout: 10_000 }).toBe(true)
+  await expect(layer.getByRole('region', { name: 'Threads' })).toHaveCount(0)
+  await expect(layer.getByText('Searching…')).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('threads-pending.png') })
+  release()
+  await expect(layer.getByRole('region', { name: 'Threads' }).locator('.phone-search-row')).toHaveCount(2, { timeout: 10_000 })
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row')).toHaveCount(1)
   expect(errors).toEqual([])
 })
