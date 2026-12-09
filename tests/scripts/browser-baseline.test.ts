@@ -425,6 +425,16 @@ describe('the committed list and CI', () => {
     expect(step.env?.BROWSER_LEGS).toBe('${{ needs.browser-legs.outputs.legs }}')
     // 2026-11-01: "only 15 of 16" with no number; the missing one was found by reading 16 logs.
     expect(judge).toContain('$(seq 1 "$BROWSER_LEGS")')
+    // A failed or skipped plan job leaves no leg run and BROWSER_LEGS empty: red, never "0 reports,
+    // nothing to judge". A step before the judge, and not under its continue-on-error.
+    const steps = doc.jobs['browser-baseline']!.steps as { name?: string; run?: string; env?: Record<string, string>; 'continue-on-error'?: boolean; if?: string }[]
+    const planned = steps.findIndex((s) => s.name === 'A leg plan exists')
+    expect(planned).toBeGreaterThanOrEqual(0)
+    expect(planned).toBeLessThan(steps.indexOf(step as never))
+    expect(steps[planned]!['continue-on-error']).toBeUndefined()
+    expect(steps[planned]!.if).toBeUndefined()
+    expect(steps[planned]!.env?.BROWSER_LEGS).toBe('${{ needs.browser-legs.outputs.legs }}')
+    expect(steps[planned]!.run!.trim()).toMatch(/^\[ -n "\$BROWSER_LEGS" \] \|\| \{ .*exit 1; \}$/)
     expect(judge).toContain('"$RUNNER_TEMP/browser-reports/browser-$i.json"')
     expect(judge).toMatch(/no report from shard\$missing/)
   })

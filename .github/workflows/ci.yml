@@ -845,6 +845,9 @@ jobs:
       - name: Plan the legs
         id: plan
         run: |
+          # Without the measured times every spec weighs its default and the plan is another
+          # number than the one the Node side checks: the times file must be in the checkout.
+          test -s tests/e2e/browser/ci-spec-times.json || { echo "::error::tests/e2e/browser/ci-spec-times.json is not in the plan job's checkout"; exit 1; }
           legs=$(bun scripts/browser-legs.mjs legs)
           shards=$(bun scripts/browser-legs.mjs matrix)
           echo "legs=$legs" >> "$GITHUB_OUTPUT"
@@ -984,6 +987,14 @@ jobs:
           name: browser-spec-times
           path: ${{ runner.temp }}/ci-spec-times.json
           if-no-files-found: ignore
+      # No plan means no leg ran: red, never a green "nothing to judge". Its own step, outside
+      # the judge's continue-on-error, so the job fails here and skips the rest.
+      - name: A leg plan exists
+        shell: bash
+        env:
+          BROWSER_LEGS: ${{ needs.browser-legs.outputs.legs }}
+        run: |
+          [ -n "$BROWSER_LEGS" ] || { echo "::error::no browser leg plan (job browser-legs: ${{ needs.browser-legs.result }}): no browser test ran" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
       # shell: bash is `bash -eo pipefail`; the default (`bash -e`) took tee's exit
       # code, so a new failure left the job green.
       - name: Judge the browser reports

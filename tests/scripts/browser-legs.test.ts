@@ -197,8 +197,9 @@ describe('legs and matrix: the count CI reads', () => {
   it('needs no install: the planner imports only node: modules and files under tests/e2e/browser/', () => {
     const files = ['scripts/browser-legs.mjs', ...localImports('scripts/browser-legs.mjs')]
     for (const f of files) {
-      for (const m of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/^import\s[^'"]*['"]([^'"]+)['"]/gm)) {
-        expect(m[1]!.startsWith('node:') || m[1]!.startsWith('.'), `${f}: ${m[1]}`).toBe(true)
+      for (const m of fs.readFileSync(path.join(ROOT, f), 'utf8').matchAll(/^(?:import|export)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]|^import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"`]([^'"`]+)['"`]/gm)) {
+        const spec = (m[1] ?? m[2] ?? m[3])!
+        expect(spec.startsWith('node:') || spec.startsWith('.'), `${f}: ${spec}`).toBe(true)
       }
     }
     expect(files.filter((f) => f !== 'scripts/browser-legs.mjs' && !f.startsWith(`${TEST_DIR}/`))).toEqual([])
@@ -227,6 +228,10 @@ describe('ci.yml runs the planned legs', () => {
     const step = planJob.steps.find((s) => s.id === 'plan')!
     expect(step.run).toContain('legs=$(bun scripts/browser-legs.mjs legs)\n')
     expect(step.run).toContain('shards=$(bun scripts/browser-legs.mjs matrix)\n')
+    // readTimes() reads a missing times file as no times: the plan would weigh every spec by
+    // its default and differ from the Node side's. The step refuses that before it plans.
+    expect(step.run!.indexOf('test -s tests/e2e/browser/ci-spec-times.json ||')).toBeGreaterThanOrEqual(0)
+    expect(step.run!.indexOf('test -s tests/e2e/browser/ci-spec-times.json')).toBeLessThan(step.run!.indexOf('legs=$('))
     expect(step.run).toContain('echo "legs=$legs" >> "$GITHUB_OUTPUT"')
     expect(step.run).toContain('echo "shards=$shards" >> "$GITHUB_OUTPUT"')
     // No install: the planner needs none (above), and the job stays a few seconds long.
