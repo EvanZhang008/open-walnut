@@ -1595,8 +1595,15 @@ not his own carries its summary only with `threads_merge_lossless` on (below).
 
 What a card shows of its parent (2026-12-03): nothing is nested. Every thread is its own card in the
 list or group its own state gives it, as with the switch off; a thread under another carries one quiet
-line under its title, "Part of <parent title>", the title a link that takes him to the parent's card
-(a folded group it sits in opens first), and nothing else of the parent. One Walnut placed by itself
+line under its title, "Parent: <parent title>" (`PARENT_LABEL`), the title always a button, and nothing
+else of the parent. A parent that is a thread the node holds (drawn or folded, closed too) takes him to its
+card, brought into view and marked, the folded group or the Done part it sits in opening first (and on the
+card above a chat, the Threads pane first). A parent that is only a name (`tp-...`, a name a session gave
+sibling threads), or no thread here, takes him to the first OTHER card under that parent, the next one on
+each click; with none drawn the button is disabled and says "No other thread under this parent here"
+(`ParentLine.held`, `ParentLine.siblings`, `thread-layers-view.ts` `parentLines`;
+`web/src/components/org/ThreadParentLine.tsx`; one focus path, `askThreadFocus`; spec
+`tests/e2e/browser/thread-parent-line.spec.ts`). One Walnut placed by itself
 adds "put here by Walnut" and a one-click Take out on that line. The parent's own card says nothing of
 its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
 
