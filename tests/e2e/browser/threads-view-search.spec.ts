@@ -26,6 +26,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
+import { cssColorToRgba } from './css-color'
 import { PHONE } from './phone-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -185,6 +186,21 @@ test('the pane searches its own threads, opens a hit in place, and gives the lis
   const first = hits(pane).first()
   await expect(first).toHaveClass(/todo-panel-item/)
   await expect(first.locator('.thread-search-snippet')).toContainText(WORD)
+  // The count says what it counts, in Home's words, on the hits' head line under the field.
+  await expect(pane.getByTestId('threads-search-count')).toHaveText(`${herbHits().length} threads`)
+  const fieldBox = await box(field)
+  expect((await box(pane.getByTestId('threads-search-head'))).y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.h - 1)
+  // No empty column at the row's left: its title starts just inside the row's highlight.
+  expect((await box(first.locator('.todo-item-title'))).x - (await box(first)).x).toBeLessThanOrEqual(12)
+  // Each hit says where its thread stands as its card does (a dot and its group's word), and the
+  // searched word is marked with the one search mark.
+  for (const id of herbHits()) {
+    const hit = pane.getByTestId('threads-search-layer').locator(`[data-thread-hit="${id}"]`)
+    await expect(hit.locator('.thread-search-state .thread-search-dot')).toHaveCount(1)
+    const cardState = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"] [data-testid="org-thread-state"]`).first()
+    if (await cardState.count()) await expect(hit.locator('.thread-search-state')).toHaveText((await cardState.textContent())!.trim())
+    await expect(hit.locator('.thread-search-snippet mark.search-mark')).toHaveText(WORD)
+  }
   await lightAndDark(page, pane, 'hits-1440')
 
   // A hit opens its card here; the words stay; Results brings the hits back.
@@ -222,8 +238,19 @@ test('All agents finds the other agent\'s thread and opens it there; no hits and
 
   const all = pane.getByTestId('threads-search-all')
   await expect(all).toHaveAttribute('aria-pressed', 'false')
+  // The family's on/off key, as Home's Threads key: off the plain key, on the theme's own accent
+  // (a hue, not the chat's grey), so on never reads as off.
+  await expect(all).toHaveClass('btn btn-round')
+  const look = () => all.evaluate((el) => { const s = getComputedStyle(el); return { bg: s.backgroundColor, color: s.color, edge: s.borderTopColor } })
+  await page.mouse.move(0, 0)
+  const off = await look()
   await all.click()
   await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.move(0, 0)
+  const on = await look()
+  expect(on.bg).not.toBe(off.bg)
+  const [r, g, b] = cssColorToRgba(on.color)
+  expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(24)
   const pondDoc = docs.find((d) => d.node === pond.id)!
   const pondHit = pane.locator(`[data-thread-hit="${pondDoc.threadId}"]`)
   await expect(pondHit).toBeVisible({ timeout: 15_000 })
@@ -318,8 +345,15 @@ test.describe('at 390 wide', () => {
     const field = pane.getByRole('searchbox', { name: 'Search threads' })
     await field.fill(WORD)
     await expect(hits(pane).first()).toBeInViewport({ timeout: 15_000 })
+    // The field takes the row: the words he typed are whole, never squeezed by the count or the key.
+    expect(await field.evaluate((el: HTMLInputElement) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect((await field.boundingBox())!.width).toBeGreaterThanOrEqual(200)
+    await expect(pane.getByTestId('threads-search-count')).toHaveText(`${herbHits().length} threads`)
     // A finger on a hit scrolls the hits: no drag gesture of the task list's rows.
     expect(await hits(pane).first().evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-y')
+    // Pressed, a hit draws one fill, the row's: no second box behind its title.
+    await hits(pane).nth(1).hover()
+    expect(cssColorToRgba(await hits(pane).nth(1).locator('.todo-item-title').evaluate((el) => getComputedStyle(el).backgroundColor))[3]).toBe(0)
     await still(page.locator('body'), 'hits-390')
   })
 

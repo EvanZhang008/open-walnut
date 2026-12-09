@@ -5,7 +5,7 @@
  * its search (a page view per node) is read back only in its own shape.
  */
 import { describe, expect, it } from 'vitest'
-import { THREADS_SEARCH_CLOSED, THREADS_VIEW_SCOPE_MAX, hitListedHere, isThreadsSearchKept, keepListedHere, threadsViewScope } from '../../web/src/components/org/threads-view-search'
+import { THREADS_SEARCH_CLOSED, THREADS_VIEW_SCOPE_MAX, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScope, threadsViewScopeOf } from '../../web/src/components/org/threads-view-search'
 import { THREAD_SCOPE_MAX } from '../../src/core/search/thread-docs'
 
 const own = (id: string) => ({ id })
@@ -54,5 +54,16 @@ describe('threads view search model', () => {
     expect(isThreadsSearchKept({ open: true, q: 3, all: false })).toBe(false)
     expect(isThreadsSearchKept({ open: true, q: 'x'.repeat(501), all: false })).toBe(false)
     expect(isThreadsSearchKept('mulch')).toBe(false)
+  })
+
+  it('says so when the scope was cut to the node alone, and only then', () => {
+    const many = Array.from({ length: THREADS_VIEW_SCOPE_MAX }, (_, i) => below(`th-${i}`, 'task-bed'))
+    expect(threadsViewScopeOf('node-garden', many)).toEqual({ scope: ['node-garden'], cut: true })
+    expect(threadsViewScopeOf('node-garden', many.slice(1)).cut).toBe(false)
+    // A node with no thread below sends itself alone, and that is no cut.
+    expect(threadsViewScopeOf('node-garden', [own('th-mine')])).toEqual({ scope: ['node-garden'], cut: false })
+    expect(threadsScopeNote(false, true)).toMatch(/^Only this agent's own threads: .*All agents/)
+    expect(threadsScopeNote(true, true)).toBe('')
+    expect(threadsScopeNote(false, false)).toBe('')
   })
 })

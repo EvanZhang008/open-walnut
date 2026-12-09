@@ -4,8 +4,11 @@
  *
  *   ThreadsSearchKey   the bar's icon key with the magnifier ("Search threads"); nothing else of the
  *                      view changes until it is pressed
- *   ThreadsSearchRow   under the bar while open: the one search field (SearchField, as Home's) and
- *                      the small All agents key; on a phone it takes the bar's own row
+ *   ThreadsSearchRow   under the bar while open: the one search field (SearchField, as Home's) across
+ *                      its line, and under it the hits' head line: what was found in Home's words
+ *                      ("3 threads"), a scope cut said plainly, and the family's on/off key All
+ *                      agents (as Home's Threads key). It opens at its full height, so nothing above
+ *                      the list moves while he types; on a phone it takes the bar's own row
  *   ThreadsSearchHost  around the view's scroller: while the field holds words the hits cover the
  *                      list in Home's row look (ThreadSearchRows), the list kept as it was beneath
  *
@@ -17,7 +20,7 @@ import { FitButton } from '@/components/common/HeaderFit';
 import { ICON_CHEVRON_LEFT, ICON_SEARCH } from '@/components/common/Icons';
 import { SearchField } from '@/components/common/SearchField';
 import { ThreadSearchRows } from '@/components/tasks/ThreadSearchRows';
-import { foundThreadsLabel } from '@/components/tasks/thread-search-hits';
+import { foundThreadsWords } from '@/components/tasks/thread-search-hits';
 import type { ThreadsViewSearch } from './useThreadsViewSearch';
 import '@/styles/threads-view-search.css';
 
@@ -40,11 +43,9 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
     if (search.query) search.setQuery('');
     else search.close();
   };
-  // The count's place is kept while the field holds words (empty until the first answer), and it is
-  // as wide as its longest text ("20+"): the field's width never moves while he types.
-  const words = !!search.query.trim();
-  // No count for no hits: the empty state under the field already says so.
-  const count = search.answer?.rows.length ? foundThreadsLabel(search.answer.rows.length, search.answer.more) : '';
+  // No count for no hits: the empty state under the field already says so. The count's place is
+  // kept from the opening (as wide as "20+ threads"), so the note beside it never rewraps as he types.
+  const count = search.query.trim() && search.answer?.rows.length ? foundThreadsWords(search.answer.rows.length, search.answer.more) : '';
   return (
     <div className="threads-search-row" data-testid="threads-search-row">
       <SearchField small fieldClassName="threads-search-field" data-no-draft="search"
@@ -64,16 +65,22 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
         clearTestId="threads-search-clear"
         onClear={() => (search.query ? search.setQuery('') : search.close())}
       />
-      {words && <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{count}</span>}
-      <button type="button" className="btn btn-round" aria-pressed={search.allAgents} data-testid="threads-search-all"
-        title="Search the threads of every agent" onClick={() => search.setAllAgents(!search.allAgents)}>
-        <span>All agents</span>
-      </button>
-      {search.fromHit && (
-        <button type="button" className="btn btn-ghost btn-sm threads-search-back" data-testid="threads-search-back" onClick={search.backToHits}>
-          {ICON_CHEVRON_LEFT}<span>Results</span>
+      <div className="threads-search-head" data-testid="threads-search-head">
+        <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{count}</span>
+        {search.scopeNote
+          ? <span className="threads-search-note" data-testid="threads-search-note">{search.scopeNote}</span>
+          : <span className="threads-search-note" aria-hidden="true" />}
+        {search.fromHit && (
+          <button type="button" className="btn btn-ghost btn-sm threads-search-back" data-testid="threads-search-back" onClick={search.backToHits}>
+            {ICON_CHEVRON_LEFT}<span>Results</span>
+          </button>
+        )}
+        {/* The family's on/off key, the one Home's search row uses for Threads (FilterBar.tsx). */}
+        <button type="button" className="btn btn-round" aria-pressed={search.allAgents} data-testid="threads-search-all"
+          title="Search the threads of every agent" onClick={() => search.setAllAgents(!search.allAgents)}>
+          <span>All agents</span>
         </button>
-      )}
+      </div>
     </div>
   );
 }
@@ -88,7 +95,7 @@ export function ThreadsSearchHost({ search, children }: { search: ThreadsViewSea
       {search.showHits && (
         <div className="threads-search-layer" data-testid="threads-search-layer">
           <ThreadSearchRows rows={search.answer?.rows ?? null} more={search.answer?.more ?? false} query={search.answerQuery}
-            failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} />
+            failed={search.failed} onRetry={search.retry} onOpen={search.openHit} onClearSearch={() => search.setQuery('')} states={search.states} />
         </div>
       )}
     </div>

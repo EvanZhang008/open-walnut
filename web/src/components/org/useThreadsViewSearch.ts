@@ -18,14 +18,15 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
-import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
+import type { ThreadHitRow, ThreadHitState } from '@/components/tasks/thread-search-hits';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
-import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsViewScope } from './threads-view-search';
+import { useThreadHitStates } from './thread-hit-states';
+import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf } from './threads-view-search';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -45,6 +46,10 @@ export interface ThreadsViewSearch {
   /** A request for what the field holds now is still running. */
   busy: boolean;
   failed: boolean;
+  /** The hits' head line's note on where it looks (a scope cut to the node alone), else ''. */
+  scopeNote: string;
+  /** Where each listed thread stands, as its card says (thread-hit-states.ts), for its hit row. */
+  states: ReadonlyMap<string, ThreadHitState> | undefined;
   keyRef: RefObject<HTMLButtonElement | null>;
   fieldRef: RefObject<HTMLInputElement | null>;
   hostRef: RefObject<HTMLDivElement | null>;
@@ -81,7 +86,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
 
   const open = on && kept.open;
   const q = open ? kept.q.trim() : '';
-  const scope = threadsViewScope(node, threads);
+  const { scope, cut } = threadsViewScopeOf(node, threads);
   const scopeKey = scope.join(',');
   const within = kept.all ? '' : scopeKey;
   /** The request the field asks for now. */
@@ -113,6 +118,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const answerQuery = answer ? got!.q : q;
   const busy = !!q && !failed && got?.key !== askKey;
   const showHits = open && !!q && hitCard === null;
+  const states = useThreadHitStates(node, threads, showHits);
 
   // The list under the hits is out of reach while they cover it (keyboard and screen reader alike).
   // Only while the experiment is on: off, nothing of the search touches the list.
@@ -184,6 +190,6 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
 
   return {
     on, open, query: open ? kept.q : '', allAgents: open && kept.all, showHits, fromHit: open && !!q && hitCard !== null,
-    answer, answerQuery, busy, failed, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
+    answer, answerQuery, busy, failed, scopeNote: open ? threadsScopeNote(kept.all, cut) : '', states, keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit, backToHits,
   };
 }

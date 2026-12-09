@@ -22,13 +22,27 @@ export const THREADS_VIEW_SCOPE_MAX = 200;
  * are still this view's (a thread of a task below is then found with All agents).
  */
 export function threadsViewScope(node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): string[] {
+  return threadsViewScopeOf(node, threads).scope;
+}
+
+/** The scope, and whether it was cut to the node alone (the view then says so over its hits). */
+export function threadsViewScopeOf(node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): { scope: string[]; cut: boolean } {
   const below = new Set<string>();
   for (const t of threads ?? []) {
     if (t.owner?.task_id) below.add(`${t.owner.task_id}/${t.id}`);
   }
   below.delete(node);
-  if (below.size + 1 > THREADS_VIEW_SCOPE_MAX) return [node];
-  return [node, ...[...below].sort()];
+  if (below.size + 1 > THREADS_VIEW_SCOPE_MAX) return { scope: [node], cut: true };
+  return { scope: [node, ...[...below].sort()], cut: false };
+}
+
+/**
+ * The hits' head line: where the search looks, in plain words, only where the field's own words
+ * (its placeholder) no longer say it: a scope cut to the node alone (past the route's cap).
+ */
+export function threadsScopeNote(allAgents: boolean, cut: boolean): string {
+  if (allAgents || !cut) return '';
+  return "Only this agent's own threads: its tasks below have too many to search here. All agents finds theirs.";
 }
 
 /**
