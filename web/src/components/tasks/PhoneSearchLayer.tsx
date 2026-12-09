@@ -23,6 +23,8 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { SearchField } from '@/components/common/SearchField';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from '@/components/org/open-thread';
+import { threadRowsOf, threadStateWord, type ServerThreadRef } from './thread-search-hits';
+import { plainSnippet } from '@/utils/plain-snippet';
 
 const DEBOUNCE_MS = 250;
 const TIMEOUT_MS = 10_000;
@@ -35,7 +37,7 @@ export interface ServerHit {
   sessionId?: string;
   isAutoExpanded?: boolean;
   /** A thread row (src/core/search/thread-docs.ts ThreadHit). */
-  thread?: { node: string; threadId: string; req?: number; messageId?: string; closed?: boolean; done?: boolean };
+  thread?: ServerThreadRef;
 }
 
 export interface SearchGroups {
@@ -50,8 +52,10 @@ export interface SearchGroups {
 /** Server rows to the three groups: one row per task, one per session. */
 export function groupSearchHits(server: readonly ServerHit[], notes: readonly NoteHit[]): SearchGroups {
   const tasks: SearchGroups['tasks'] = [];
-  const threads: SearchGroups['threads'] = [];
-  const seenThreads = new Set<string>();
+  const threads: SearchGroups['threads'] = threadRowsOf(server).map((r) => {
+    const meta = threadStateWord(r);
+    return { node: r.node, threadId: r.threadId, title: r.title, ...(meta ? { meta } : {}), snippet: r.snippet };
+  });
   const sessions: SearchGroups['sessions'] = [];
   const seenTasks = new Set<string>();
   const seenSessions = new Set<string>();
@@ -60,10 +64,6 @@ export function groupSearchHits(server: readonly ServerHit[], notes: readonly No
     if (h.type === 'task' && h.taskId && !seenTasks.has(h.taskId)) {
       seenTasks.add(h.taskId);
       tasks.push({ taskId: h.taskId, title: h.title, snippet: h.snippet });
-    } else if (h.type === 'thread' && h.thread && !seenThreads.has(`${h.thread.node}/${h.thread.threadId}`)) {
-      seenThreads.add(`${h.thread.node}/${h.thread.threadId}`);
-      const meta = h.thread.closed ? 'Closed' : h.thread.done ? 'Done' : undefined;
-      threads.push({ node: h.thread.node, threadId: h.thread.threadId, title: h.title, ...(meta ? { meta } : {}), snippet: h.snippet });
     } else if (h.type === 'session' && h.sessionId && !seenSessions.has(h.sessionId)) {
       seenSessions.add(h.sessionId);
       sessions.push({ sessionId: h.sessionId, taskId: h.taskId, title: h.title, snippet: h.snippet });
@@ -79,30 +79,6 @@ export function groupSearchHits(server: readonly ServerHit[], notes: readonly No
     noteRows.push({ path: n.path, title: label.name, ...(meta ? { meta } : {}), snippet: n.snippet });
   }
   return { tasks, threads, sessions, notes: noteRows };
-}
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ' };
-
-/**
- * A result's snippet as plain words (N26): search snippets carry the note or
- * message source (markdown marks, wiki links, highlight tags, entities, line
- * breaks), which a phone row would print as punctuation.
- */
-export function plainSnippet(raw: string | undefined): string {
-  if (!raw) return '';
-  return raw
-    .replace(/```[a-z]*\n?/gi, ' ')
-    .replace(/<\/?[a-z][^<>]{0,200}>/gi, '')
-    .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e] ?? '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a: string, b?: string) => b ?? a)
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
-    .replace(/(\*\*|__|\*|`|~~)/g, '')
-    // `_word_` emphasis; an identifier's own underscores (snake_case) stay.
-    .replace(/(^|[^\w])_([^_\n]+)_(?=[^\w]|$)/g, '$1$2')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 export function isEmptyGroups(g: SearchGroups): boolean {

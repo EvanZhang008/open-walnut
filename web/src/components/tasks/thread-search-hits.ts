@@ -1,0 +1,67 @@
+/**
+ * Thread hits of a search answer (experiment threads_search), one model for every search screen
+ * that draws them: the phone search layer's Threads group and the Home task panel's Threads filter.
+ * The server sends one row per request of a thread (src/core/search/thread-docs.ts ThreadHit); a
+ * screen shows one row per thread, its best ranked request, as the answer orders them.
+ */
+
+/** What a search row carries for a thread (`thread` on a row of type `thread`). */
+export interface ServerThreadRef {
+  node: string;
+  threadId: string;
+  req?: number;
+  messageId?: string;
+  closed?: boolean;
+  done?: boolean;
+}
+
+export interface ServerThreadRow {
+  type: string;
+  title: string;
+  snippet?: string;
+  thread?: ServerThreadRef;
+}
+
+export interface ThreadHitRow {
+  /** The task whose Threads hold it. */
+  node: string;
+  threadId: string;
+  /** The request's number on its node (`#57`), absent on a thread written before numbers. */
+  req?: number;
+  messageId?: string;
+  title: string;
+  snippet?: string;
+  closed: boolean;
+  done: boolean;
+}
+
+/** One row per thread, in the answer's order (its best request first). */
+export function threadRowsOf(server: readonly ServerThreadRow[]): ThreadHitRow[] {
+  const out: ThreadHitRow[] = [];
+  const seen = new Set<string>();
+  for (const h of server) {
+    const t = h.type === 'thread' ? h.thread : undefined;
+    if (!t?.node || !t.threadId) continue;
+    const key = `${t.node}/${t.threadId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      node: t.node,
+      threadId: t.threadId,
+      ...(typeof t.req === 'number' ? { req: t.req } : {}),
+      ...(t.messageId ? { messageId: t.messageId } : {}),
+      title: h.title,
+      ...(h.snippet ? { snippet: h.snippet } : {}),
+      closed: !!t.closed,
+      done: !!t.done,
+    });
+  }
+  return out;
+}
+
+/** The one quiet state word a thread row may carry: Closed, else Done, else none. */
+export function threadStateWord(row: Pick<ThreadHitRow, 'closed' | 'done'>): 'Closed' | 'Done' | undefined {
+  if (row.closed) return 'Closed';
+  if (row.done) return 'Done';
+  return undefined;
+}

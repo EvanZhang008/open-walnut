@@ -4,7 +4,7 @@
  * entities, line breaks).
  */
 import { describe, expect, it } from 'vitest';
-import { plainSnippet } from '../../web/src/components/tasks/PhoneSearchLayer';
+import { plainSnippet } from '../../web/src/utils/plain-snippet';
 
 describe('plainSnippet', () => {
   it('drops markdown marks and keeps the words', () => {
