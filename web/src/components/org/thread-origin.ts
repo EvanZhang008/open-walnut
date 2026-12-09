@@ -28,7 +28,7 @@ export interface OriginChoice { id: string; label: string; count: number; hover:
 
 export type ThreadOrigin =
   | { from: 'own'; opened: 'you' | 'task'; words: string; hover: string }
-  | { from: 'below'; taskId: string; title: string; words: string; hover: string };
+  | { from: 'below'; taskId: string; title: string; words: string; hover: string; /** The task could be read: its name opens it. */ found: boolean };
 
 /** The word before the name of the task below a thread came from. */
 export const FROM_BELOW = 'From';
@@ -36,8 +36,12 @@ export const FROM_BELOW = 'From';
 /** Where `t` came from, as the Threads of `name` read it. */
 export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pick<OrgThread, 'movedFrom'>>, name: string): ThreadOrigin {
   if (t.owner) {
-    const title = t.owner.title.trim() || 'a task below';
-    return { from: 'below', taskId: t.owner.task_id, title, words: `${FROM_BELOW} ${title}`, hover: `${FROM_BELOW} ${title}, a task below ${name}` };
+    // A task the server could not read (removed, or not here) comes with its id for a title
+    // (core/org/thread-popup.ts poppedOne): never an id on screen, and no link to open nothing.
+    const own = t.owner.title.trim();
+    const found = !!own && own !== t.owner.task_id;
+    const title = found ? own : 'a task below';
+    return { from: 'below', taskId: t.owner.task_id, title, words: `${FROM_BELOW} ${title}`, hover: found ? `${FROM_BELOW} ${title}, a task below ${name}` : `${FROM_BELOW} a task below ${name} that cannot be found now (removed, or not on this machine)`, found };
   }
   // Moved here with its work or handed on: he did not ask this task (review 2026-11-23).
   const came = t.movedFrom?.title.trim();

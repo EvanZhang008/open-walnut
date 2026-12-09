@@ -125,3 +125,13 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-card[data-ack-stay-box] :is([data-stay-live], [data-stay-live] :is(a[href], button, summary, input, select, textarea, [role="button"], *)) { pointer-events: auto; }
 .org-request-card[data-ack-stay-box] :is(button[data-stay-live], [data-stay-live] :is(a[href], button, summary, [role="button"])) { cursor: pointer; }
 .org-request-card[data-ack-stay-box] [data-stay-live] :is(input, textarea):not([disabled]) { cursor: text; }
+/* The section of old cards (request-view-old-cards.tsx) has no stay note: its head wraps rather than
+   cut its count at a narrow width (QA walk 2026-12-09: "1 thre" at 800 px). */
+.org-request-group.is-old > .org-request-group-head { white-space: normal; flex-wrap: wrap; row-gap: 2px; }
+.org-request-group.is-old > .org-request-group-head > .org-request-count { white-space: nowrap; }
+/* An old card's "From <task below>" there: the name gives way letter by letter, never whole (its key
+   is one piece, which an ellipsis on the line hid entirely: "From ..." at 390 and 800 px), and the
+   line wraps so the name keeps room beside the state and the id. */
+.org-request-group.is-old .org-thread .ask-card-title:has(> .org-thread-from) { flex-wrap: wrap; row-gap: 2px; }
+.org-request-group.is-old .ask-card-title > .org-thread-from { display: inline-flex; align-items: baseline; gap: 0.3em; flex: 1 1 10em; max-width: 100%; justify-content: flex-end; }
+.org-request-group.is-old .org-thread-from > .org-thread-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

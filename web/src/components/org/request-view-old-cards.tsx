@@ -1,7 +1,7 @@
 /**
  * On the new Threads screen (experiment threads_request_view): the threads whose old card has actions
  * the new cards do not have, drawn with that same old card (OrgThreads.tsx ThreadItem, the component
- * the switch-off screen draws) in a section of their own above the request groups, so a leader loses
+ * the switch-off screen draws) in a section of their own among the request groups (OrgRequestView, oldCardsAfter), so a leader loses
  * nothing it handles in Threads today:
  *   - a thread popped up here from a task below (`owner`): its card answers that task's ask
  *     (PoppedThreadCard), which the new cards cannot;

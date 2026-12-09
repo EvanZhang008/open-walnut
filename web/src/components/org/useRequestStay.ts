@@ -21,8 +21,14 @@ import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
 import { REQUEST_GROUPS, rowOrder, type PagePress, type RequestGroups } from './request-view-model';
 
-/** What the Undo of one greyed press takes back: his Acknowledge (the server's record or the page's own), or his Snooze. */
-export type StayRecord = PagePress | { snooze: true; take: () => Promise<boolean> };
+/** What the Undo of one press the server has answered takes back: his Acknowledge (the server's record or the page's own), or his Snooze. */
+export type FiledRecord = PagePress | { snooze: true; take: () => Promise<boolean> };
+/**
+ * What the Undo of one greyed press takes back: a filed record, or, from his press until the server
+ * answers, the promise of it (`waiting`: the Undo shows at once and runs on the answer; QA walk
+ * 2026-12-09: it came only after about 1.5 s). Resolves to none when the press did not go.
+ */
+export type StayRecord = FiledRecord | { waiting: Promise<FiledRecord | undefined> };
 
 const recordKey = (key: string, names: readonly string[]) => `${key}\u0000${[...names].sort().join(',')}`;
 
@@ -59,7 +65,7 @@ export interface RequestStay {
   press: (groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => () => void;
   /** His Undo went: these replies of this request are no longer greyed, whatever they said (the stay itself runs on). */
   release: (key: string, names: readonly string[]) => void;
-  /** The server answered his press on these replies: what its Undo takes back (none: no Undo). */
+  /** What his press on these replies' Undo takes back: the promise of it at the press, the record once the server answered (none: no Undo). */
   file: (key: string, names: readonly string[], record: StayRecord | undefined) => void;
   /** What the Undo of his press on these replies takes back, while it stays greyed. */
   record: (key: string, names: readonly string[]) => StayRecord | undefined;
@@ -107,9 +113,9 @@ export function useRequestStay(): RequestStay {
   }), []);
   const file = useLeanCallback((key: string, names: readonly string[], record: StayRecord | undefined) => setS((cur) => {
     // Filed only while its card still stays greyed (an Undo or a refusal since takes it off).
-    if (!cur || !record || !names.some((n) => cur.kept.get(key)?.has(n))) return cur;
+    if (!cur || !names.some((n) => cur.kept.get(key)?.has(n))) return cur;
     const records = new Map(cur.records);
-    records.set(recordKey(key, names), record);
+    if (record) records.set(recordKey(key, names), record); else records.delete(recordKey(key, names));
     return { ...cur, records };
   }), []);
   return useMemo<RequestStay>(() => stayOf(s, press, release, file), [s, press, release, file]);

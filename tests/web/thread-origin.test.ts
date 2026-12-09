@@ -57,7 +57,14 @@ describe('where a thread came from', () => {
   })
 
   it('a task below with a blank title still reads as below', () => {
-    expect(threadOrigin({ owner: { task_id: 'child', title: '  ' } }, 'Garden plan')).toMatchObject({ from: 'below', words: 'From a task below' })
+    expect(threadOrigin({ owner: { task_id: 'child', title: '  ' } }, 'Garden plan')).toMatchObject({ from: 'below', words: 'From a task below', found: false })
+  })
+
+  it('a task below the server could not read (its id for a title) reads as below, never its id, and opens nothing', () => {
+    const o = threadOrigin({ owner: { task_id: 'mx1a2b3c-4d5e', title: 'mx1a2b3c-4d5e' } }, 'Garden plan')
+    expect(o).toMatchObject({ from: 'below', words: 'From a task below', found: false })
+    expect(o.hover).not.toContain('mx1a2b3c')
+    expect(threadOrigin({ owner: { task_id: 'child', title: 'Soil test' } }, 'Garden plan')).toMatchObject({ found: true })
   })
 
   it('the filter offers All, This task and each task below, counting what the view lists for him', () => {

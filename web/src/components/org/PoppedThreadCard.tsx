@@ -175,7 +175,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
-            {FROM_BELOW}{' '}<button type="button" className="org-thread-link" data-testid="org-thread-owner" onClick={() => openTask(owner.task_id)}>{owner.title}</button>
+            {FROM_BELOW}{' '}{origin.from === 'below' && !origin.found
+              ? <span className="org-thread-link is-gone" data-testid="org-thread-owner">{origin.title}</span>
+              : <button type="button" className="org-thread-link" data-testid="org-thread-owner" onClick={() => openTask(owner.task_id)}>{owner.title}</button>}
           </span>
           <ThreadIdMark id={t.id} node={node} />
         </>)}

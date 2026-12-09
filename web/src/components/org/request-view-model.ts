@@ -115,6 +115,14 @@ export function oldCardThreads(all: readonly OrgThread[], waiting: ReadonlyMap<s
     .sort((a, b) => Number(b.state === 'needs') - Number(a.state === 'needs') || changedForHimAt(b).localeCompare(changedForHimAt(a)) || a.id.localeCompare(b.id));
 }
 
+/**
+ * The group the section of old cards is drawn right after (QA walk 2026-12-09: at 390 px the old
+ * cards filled the first screen and the groups that need him came after a scroll): after Needs you
+ * when one of them waits on him (a task below's question, an approval), else after For your
+ * information, so the groups that need him always come first. Pure.
+ */
+export const oldCardsAfter = (anyNeeds: boolean): RequestStatus => (anyNeeds ? 'needs' : 'fyi');
+
 /** His snoozed threads, the soonest back first (the Snoozed list at the bottom); one the stay still holds in its group is not here yet. Pure. */
 export function snoozedThreads(threads: readonly OrgThread[], now: number, placed?: ReadonlyMap<string, RequestStatus>): OrgThread[] {
   return threads.filter((t) => liveHere(t) && snoozedNow(t, now) && !heldHere(t, placed)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until));

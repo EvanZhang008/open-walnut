@@ -578,7 +578,7 @@ function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => vo
   const old = useOldCardThreads(state.threads, tasks, now);
   const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
   const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) }} />;
-  const oldCards = old.threads.length ? { ids, node: <RequestOldCards threads={old.threads} node={owner?.id ?? name} state={state} tasks={tasks} now={now} card={card} /> } : undefined;
+  const oldCards = old.threads.length ? { ids, needs: old.threads.some((t) => t.state === 'needs' || old.waiting.has(t.id)), node: <RequestOldCards threads={old.threads} node={owner?.id ?? name} state={state} tasks={tasks} now={now} card={card} /> } : undefined;
   return <OrgRequestView name={name} state={state} onFollowUp={onFollowUp} watching={props.watching} {...(owner ? { owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} {...(props.pending ? { pending: props.pending } : {})} {...(oldCards ? { oldCards } : {})} />;
 }
 

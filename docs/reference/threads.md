@@ -420,12 +420,48 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
     the list takes the ask (`useFocusedThread`), the page's head is brought into view and the page is
     marked a moment (`data-focused`).
   - Walked in `tests/e2e/browser/thread-request-view-entries.spec.ts`, with the switch off too.
+- **The old groups on the new screen** (QA walk 2026-12-09 on a copy of real data;
+  `thread-requests.ts openThreadStatus`, guard `tests/core/org/thread-request-old-groups.test.ts`,
+  which enumerates every old group, reason and thread state from the source). The newest request of
+  an open thread is the one its state speaks for; older requests keep their own status. A thread
+  still open never puts its request into Done only because it waits on someone else, and nothing
+  the old list showed by default is hidden by default. Old group (reason) to new group:
+  - Needs you: Needs you (a decision that stands, or the node says it waits on him with no decision
+    stored: Needs you even when he read its words), For your information while a reply is unread.
+  - Done / For your information (unread reply, result in): For your information while a reply is
+    unread; In progress when its only new words are holding words of up to 120 characters (no card
+    by the new model) or a summary line the old list read as news; a thread of a task below or one
+    an approval waits on: the old cards' section.
+  - Working (task working, node working, placed in Working, the node's word): In progress.
+  - Waiting, handed to a team or something outside (`pending`), placed in Waiting after his
+    Acknowledge, none of its tasks working: In progress, never Done; its update or first post is no
+    news there (as the old list read it), so only an unread result reads For your information.
+    Before this rule a result he read read Done there, and an unread update For your information.
+  - Waiting, its decision asked in a task: In progress (the task has it), Needs you while the
+    decision stands here.
+  - Waiting, a result he has already read, or placed to close after his Acknowledge: Done (the
+    old group was folded too; nobody else has the thread).
+  - Waiting, snoozed: the Snoozed list. Waiting, a task below's thread: the old cards' section.
+  - Acknowledged (the node deciding): Done (his Acknowledge read it; it moves to In progress if the
+    node places it in Waiting or Working).
+  - Done (finished kind): Done once read, else For your information. Closed and Archived: Done.
 - **Old cards inside the new view** (`request-view-old-cards.tsx`, round 4): a thread whose old card has
   actions the new cards lack is drawn with that same card (`OrgThreads.tsx ThreadItem`) in a section
-  above the groups, "From tasks below and approvals", and in no group: a thread popped up from a task
+  of its own, "From tasks below and approvals", right after Needs you when one of its cards waits on
+  him (a question of a task below, an approval), else right after For your information, so the
+  groups that need him come first (`request-view-model.ts oldCardsAfter`); in no group: a thread popped up from a task
   below (`owner`: its card answers the task, `PoppedThreadCard`) and a thread an approval waits on
   (`useWaitingApprovals`: its card holds the approval's keys). Its controls write as on the old screen,
-  under that screen's own stay (`useAckStay`).
+  under that screen's own stay (`useAckStay`). Its head wraps rather than cut its count; a card's
+  "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
+  not on this machine: its id comes as its title) reads "From a task below", with no link and never
+  its id (`thread-origin.ts`, for the old screen's cards too). A decision card of the new screen
+  shows only for the node's OWN thread in Needs you with its choices stored; a leader's questions
+  mostly come from tasks below and stay old cards here.
+- **Undo at once**: a press that can be taken back (Acknowledge, Snooze) shows its Undo with the
+  grey, before the server answers (`useRequestStay.ts` `waiting`); an Undo given then is written when
+  the answer comes (nothing when the press did not go, which takes its own grey off), once, and a
+  refused Undo is said on the card.
 - **Follow up on a request** sends that request's box naming the reply name `A0`, which no reply holds
   (`request-view-parts.tsx FOLLOW_ONLY`): the box is kept whatever `threads_box_input` says (a named
   box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that

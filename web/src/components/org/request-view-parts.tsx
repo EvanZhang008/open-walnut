@@ -12,7 +12,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { StayLabel } from './useAckStay';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
-import type { RequestStay, StayRecord } from './useRequestStay';
+import type { FiledRecord, RequestStay, StayRecord } from './useRequestStay';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 
 /**
@@ -52,17 +52,32 @@ export async function pressed(undo: () => void, write: Promise<boolean>): Promis
 }
 
 /**
- * His Acknowledge of these replies: greyed at once, written through the card's one way (useLeaveCard.ts),
- * and once the server answered, the record its Undo takes back kept with the grey (pagePressOf: the
- * server's record of this press, or the page's own of one it read nothing of). Resolves whether it went.
+ * One press: greyed at once with its Undo (the promise of its record, useRequestStay.ts `waiting`), the
+ * write, and once the server answered, the record its Undo takes back kept with the grey (`recordOf`;
+ * none when it did not go, and the grey comes off). Resolves whether it went.
+ */
+function pressWithUndo(acts: RequestActs, e: RequestEntry, names: readonly string[], word: string, write: Promise<boolean>, recordOf: () => FiledRecord | undefined): Promise<boolean> {
+  let answer!: (r: FiledRecord | undefined) => void;
+  const waiting = new Promise<FiledRecord | undefined>((resolve) => { answer = resolve; });
+  const ungrey = acts.press(e, names, word);
+  acts.filed(e, names, { waiting });
+  return pressed(ungrey, write.then((ok) => {
+    const rec = ok ? recordOf() : undefined;
+    answer(rec);
+    acts.filed(e, names, rec);
+    return ok;
+  }, (err: unknown) => { answer(undefined); throw err; }));
+}
+
+/**
+ * His Acknowledge of these replies, written through the card's one way (useLeaveCard.ts); its Undo is
+ * there from the press (pressWithUndo) and takes back the server's record of this press, or the
+ * page's own of one it read nothing of (pagePressOf).
  */
 export function ackPress(acts: RequestActs, leave: CardLeave, e: RequestEntry, names: readonly string[], patch: OrgThreadPatch): Promise<boolean> {
   const before = new Set((e.t.ackUndo ?? []).map((r) => r.at));
   let saved: OrgThread | undefined;
-  return pressed(acts.press(e, names, ACK_WORD), leave.patch(patch, undefined, (t) => { saved = t; }).then((ok) => {
-    if (ok) acts.filed(e, names, pagePressOf(before, saved, patchBoxes(patch), Date.now()));
-    return ok;
-  }));
+  return pressWithUndo(acts, e, names, ACK_WORD, leave.patch(patch, undefined, (t) => { saved = t; }), () => pagePressOf(before, saved, patchBoxes(patch), Date.now()));
 }
 
 /**
@@ -70,10 +85,7 @@ export function ackPress(acts: RequestActs, leave: CardLeave, e: RequestEntry, n
  * keeps its place till the stay ends; its Undo unsnoozes it through the same card path.
  */
 export function snoozePress(acts: RequestActs, leave: CardLeave, e: RequestEntry, names: readonly string[], write: () => Promise<boolean>): void {
-  void pressed(acts.press(e, names, SNOOZED_WORD), write().then((ok) => {
-    if (ok) acts.filed(e, names, { snooze: true, take: () => leave.patch({ snooze: '' }) });
-    return ok;
-  }));
+  void pressWithUndo(acts, e, names, SNOOZED_WORD, write(), () => ({ snooze: true, take: () => leave.patch({ snooze: '' }) }));
 }
 
 /**

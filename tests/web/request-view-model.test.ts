@@ -6,7 +6,7 @@
  * readable version shown only for the words it was made from. Invented garden data.
  */
 import { describe, expect, it } from 'vitest';
-import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, oldCardThreads, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, oldCardsAfter, oldCardThreads, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
 import { heardOn } from '../../web/src/components/org/thread-drawn-now';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -329,3 +329,10 @@ describe('review round 1 of slice A: what stays put and what one rule counts', (
   });
 });
 
+
+describe('where the old cards stand among the groups (QA walk 2026-12-09)', () => {
+  it('after Needs you when one waits on him, else after For your information: what needs him comes first', () => {
+    expect(oldCardsAfter(true)).toBe('needs');
+    expect(oldCardsAfter(false)).toBe('fyi');
+  });
+});
