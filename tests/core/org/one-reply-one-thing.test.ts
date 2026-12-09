@@ -20,7 +20,7 @@
  * listed again. Invented orchard data; the reported shape pinned with invented words.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cardView, changedForHimAt, exchangesOf, hasThreadNews, heldOpen, listedForHim, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { cardView, changedForHimAt, choiceLeftUnread, exchangesOf, hasThreadNews, heldOpen, listedForHim, setChoiceReadsRead, summaryUnread, threadOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { descriptionOf, drawnSummary, replyKeyOf, summaryHost } from '../../../src/core/org/thread-reply-view.js'
 import { ackAnswersOn, ackClosesCard, ackLeavesOwed, type AckSeen } from '../../../src/core/org/thread-answer-ack.js'
 import { unreadReplyOf } from '../../../src/core/org/thread-answer-facts.js'
@@ -275,5 +275,28 @@ describe('the invariant, over generated shapes (answers in and out of order, sum
       else expect(cardView(after, new Set(), { reply: true }).entries ?? [], t.id).toEqual([])
     }
     expect(judged).toBeGreaterThan(50)
+  })
+  it('with threads_choice_reads_box: a card listed for a box his choice left unread has it to acknowledge; after all of it, never listed again', () => {
+    setChoiceReadsRead(() => true)
+    try {
+      let judged = 0
+      for (const base of cases) {
+        // His choice on the decision the card asked, after everything on it: the node works on it now.
+        const t = { ...base, state: 'pending', messages: [...base.messages, { id: `tm-${base.id}-c`, at: '2026-12-04T12:59:00.000Z', text: 'the far row', via: 'follow-up', chose: true, notLive: true, readsNothing: true } as M] } as T
+        if (!choiceLeftUnread(t)) continue
+        judged++
+        expect(listed(t, now), `${t.id}: a box his choice left unread, not listed`).toBe(true)
+        const seen = everything(t)
+        expect(seen.length, `${t.id}: listed with nothing to acknowledge`).toBeGreaterThan(0)
+        const a = ackAnswersOn(t, seen, '2026-12-04T13:00:00.000Z')
+        expect(a.ok, t.id).toBe(true)
+        const after = apply(t, a, '2026-12-04T13:00:00.000Z')
+        expect(choiceLeftUnread(after), `${t.id}: a box left after he acknowledged everything`).toBe(false)
+        if (after.state === 'pending') expect(listed(after, now), `${t.id}: listed again after he acknowledged everything`).toBe(false)
+      }
+      expect(judged).toBeGreaterThan(50)
+    } finally {
+      setChoiceReadsRead(() => false)
+    }
   })
 })

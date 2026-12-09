@@ -60,6 +60,7 @@ const HOST_READERS: Record<string, RegExp | RegExp[]> = {
 const REASONS: Record<string, string> = {
   "if (t.state === 'needs') return true;": 'his decision: the card asks it (its choices), nothing to acknowledge',
   'if (hasUnreadReply(t, {}, now)) return true;': 'words for him he has not read: an entry, or holding words he can acknowledge (invariant)',
+  'if (choiceLeftUnread(t, shared)) return true;': 'a box his card drew at his choice, still unread: an entry with its own Acknowledge (invariant, threads_choice_reads_box)',
   "if (t.state === 'answered') return hasThreadNews(t, shared);": 'news: an unread answer or summary, each an entry (invariant)',
   'return overdueShown(t, shared, now);': 'the reminder of a late node: its overdue line names what waits, nothing to acknowledge',
 }
