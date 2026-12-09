@@ -13,6 +13,7 @@ import { useOpenThread } from '@/components/org/open-thread';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { plainSnippet } from '@/utils/plain-snippet';
 import { THREAD_META_SEP, threadMetaParts, type ThreadHitRow } from './thread-search-hits';
+import '@/styles/todo-search.css';
 
 /** The agent of each thread row: the task whose Threads hold it, by its live name in the task list. */
 export function useThreadAgentNames(rows: readonly Pick<ThreadHitRow, 'node'>[] | null): ReadonlyMap<string, string> {
@@ -40,8 +41,18 @@ export function ThreadSearchFailed({ canTurnOff = false, onRetry }: { canTurnOff
   );
 }
 
-export function ThreadSearchRows({ rows, query, failed = false, onRetry }: {
+/**
+ * The quiet last line under a full list of thread hits when the search found more than it shows
+ * (the count above says "20+"): Home's Threads filter and the phone's Threads group.
+ */
+export function ThreadSearchMore({ shown }: { shown: number }) {
+  return <div className="thread-search-more" data-testid="thread-search-more">{`Showing the first ${shown} threads. Add words to narrow the search.`}</div>;
+}
+
+export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry }: {
   rows: readonly ThreadHitRow[] | null;
+  /** More threads match than `rows` holds: a last line says the list shows the first ones. */
+  more?: boolean;
   query: string;
   /** The thread request failed: said here with a Retry, never left on "Searching threads". */
   failed?: boolean;
@@ -90,6 +101,7 @@ export function ThreadSearchRows({ rows, query, failed = false, onRetry }: {
           </div>
         );
       })}
+      {more && <ThreadSearchMore shown={rows.length} />}
     </div>
   );
 }

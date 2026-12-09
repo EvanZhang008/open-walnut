@@ -87,3 +87,8 @@ export function threadMetaLine(row: Pick<ThreadHitRow, 'req' | 'closed' | 'done'
   const { where, state } = threadMetaParts(row, agentName);
   return [where, state ?? ''].filter(Boolean).join(THREAD_META_SEP);
 }
+
+/** A thread count as a screen says it: "20+" when more exist than it shows. */
+export function threadCountLabel(count: number, more: boolean): string {
+  return more ? `${count}+` : String(count);
+}

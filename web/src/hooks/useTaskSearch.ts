@@ -11,7 +11,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { taskIdsFromSearchResults } from '@/components/tasks/search-results';
 import { queryTerms, serverRowShowsQuery } from '@/components/tasks/search-relevance';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
-import { searchThreadRows } from '@/api/thread-search';
+import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
 
 export interface TaskSearchResult {
   taskId: string;
@@ -34,6 +34,8 @@ export interface UseTaskSearchReturn {
   results: TaskSearchResult[] | null; // null = no active search
   /** One row per thread found (only when asked with `threads`); null until the answer lands. */
   threadResults: ThreadHitRow[] | null;
+  /** More threads match than `threadResults` holds (the screen says "20+"). */
+  threadsMore: boolean;
   /** The thread request failed (a timeout, an error, an older server that refuses the type). */
   threadsFailed: boolean;
   /** Ask for the thread rows of the current query again. */
@@ -57,7 +59,7 @@ const DEBOUNCE_MS = 500;
 export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchReturn {
   const [query, setQueryState] = useState('');
   const [results, setResults] = useState<TaskSearchResult[] | null>(null);
-  const [threadResults, setThreadResults] = useState<ThreadHitRow[] | null>(null);
+  const [threadAnswer, setThreadAnswer] = useState<ThreadSearchAnswer | null>(null);
   const [threadsFailed, setThreadsFailed] = useState(false);
   const threadAbortRef = useRef<AbortController | null>(null);
   const queryRef = useRef('');
@@ -75,9 +77,9 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     const controller = new AbortController();
     threadAbortRef.current = controller;
     setThreadsFailed(false);
-    searchThreadRows(q, { signal: controller.signal }).then((rows) => {
+    searchThreadRows(q, { signal: controller.signal }).then((answer) => {
       if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
-      setThreadResults(rows);
+      setThreadAnswer(answer);
     }, () => {
       if (controller.signal.aborted || generation !== requestGenerationRef.current) return;
       // Said in place with a Retry (ThreadSearchRows), never left on "Searching threads".
@@ -94,7 +96,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
   const retryThreads = useLeanCallback(() => {
     const q = queryRef.current.trim();
     if (!q || !threadsRef.current) return;
-    setThreadResults(null);
+    setThreadAnswer(null);
     fetchThreads(q, requestGenerationRef.current);
   }, [fetchThreads]);
 
@@ -103,7 +105,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     queryRef.current = '';
     setQueryState('');
     setResults(null);
-    setThreadResults(null);
+    setThreadAnswer(null);
     stopThreads();
     setIsSearching(false);
     if (abortRef.current) {
@@ -136,7 +138,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
       debounceRef.current = null;
     }
 
-    setThreadResults(null);
+    setThreadAnswer(null);
     stopThreads();
     if (!q.trim()) {
       setResults(null);
@@ -217,5 +219,5 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     };
   }, []);
 
-  return { query, setQuery, results, threadResults, threadsFailed, retryThreads, isSearching, clearSearch };
+  return { query, setQuery, results, threadResults: threadAnswer?.rows ?? null, threadsMore: threadAnswer?.more ?? false, threadsFailed, retryThreads, isSearching, clearSearch };
 }

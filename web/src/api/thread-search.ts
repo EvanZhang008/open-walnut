@@ -18,15 +18,29 @@ export const THREAD_ROWS_SHOWN = 20;
 const REQUEST_ROWS_PER_THREAD = 3;
 const THREAD_SEARCH_TIMEOUT_MS = 30_000;
 
+/** Request rows of a full screen; the request asks for one more, so a full answer says more exist. */
+const REQUEST_ROWS = THREAD_ROWS_SHOWN * REQUEST_ROWS_PER_THREAD;
+
 /** The query string of the thread request: thread rows alone. */
 export function threadSearchParams(q: string): Record<string, string> {
-  return { q: q.trim(), types: 'thread', limit: String(THREAD_ROWS_SHOWN * REQUEST_ROWS_PER_THREAD) };
+  return { q: q.trim(), types: 'thread', limit: String(REQUEST_ROWS + 1) };
+}
+
+/** The threads a screen shows, and whether the server found more than it shows. */
+export interface ThreadSearchAnswer {
+  rows: ThreadHitRow[];
+  /** More threads match than `rows` holds: the screen says "20+" and that it shows the first 20. */
+  more: boolean;
 }
 
 /** One row per thread, at most THREAD_ROWS_SHOWN; rejects when the request fails (the caller says so in place). */
-export async function searchThreadRows(q: string, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ThreadHitRow[]> {
+export async function searchThreadRows(q: string, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ThreadSearchAnswer> {
   const res = await apiGet<{ results?: ServerThreadRow[] }>('/api/search', threadSearchParams(q), {
     signal: opts.signal, timeoutMs: opts.timeoutMs ?? THREAD_SEARCH_TIMEOUT_MS,
   });
-  return threadRowsOf(res.results ?? []).slice(0, THREAD_ROWS_SHOWN);
+  const server = res.results ?? [];
+  const all = threadRowsOf(server);
+  // More threads than a screen, or the server cut its answer (it had the one row more it was asked for).
+  return { rows: all.slice(0, THREAD_ROWS_SHOWN), more: all.length > THREAD_ROWS_SHOWN || server.length > REQUEST_ROWS };
 }
+

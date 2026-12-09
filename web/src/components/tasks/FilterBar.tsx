@@ -24,6 +24,7 @@ import { FilterChipMenu } from './FilterChipMenu';
 import { filterCountText } from './FilterMenu';
 import { FilterChipView, FilterOverflowMenu, type RemoveHow } from './FilterOverflowMenu';
 import { useFilterWriter } from './FilterValueList';
+import { threadCountLabel } from './thread-search-hits';
 
 export const ROW_COLLAPSE_MS = 120;
 
@@ -265,7 +266,9 @@ export function FilterBar({ controller: c }: FilterBarProps) {
   const searchLead = threads?.on ? 'In all threads'
     : chips.length > 0 ? 'Search uses these filters'
     : c.search.lead ?? (inc?.on ? 'In all tasks' : 'In all open tasks');
-  const threadsCountText = threads?.on && threads.count !== null ? `${threads.count} ${threads.count === 1 ? 'thread' : 'threads'}` : '';
+  // "20+" when the search found more threads than the list shows (the toggle and the tail say it alike).
+  const threadsCount = threads && threads.count !== null ? threadCountLabel(threads.count, !!threads.more) : null;
+  const threadsCountText = threads?.on && threadsCount !== null ? `${threadsCount} ${threads.count === 1 && !threads.more ? 'thread' : 'threads'}` : '';
   const rowStyle = holdHeight !== null ? { minHeight: holdHeight } : undefined;
   return (
     <div
@@ -287,7 +290,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
         )}
         {threads && (
           <button type="button" className="btn btn-round" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
-            <span>{threads.count === null ? 'Threads' : `Threads (${threads.count})`}</span>
+            <span>{threadsCount === null ? 'Threads' : `Threads (${threadsCount})`}</span>
           </button>
         )}
         {c.viewItem && (
@@ -341,10 +344,10 @@ export function FilterBar({ controller: c }: FilterBarProps) {
           aria-label={threads?.on ? threadsCountText || undefined : c.count !== null && !c.archiveLoading ? countText : undefined}
         >
           {/* The Threads filter on: the list holds threads, so the tail counts them. */}
-          {threads?.on ? (threads.count === null ? '' : (
+          {threads?.on ? (threadsCount === null ? '' : (
             <>
-              <span className="fb-count-num">{threads.count}</span>
-              <span className="fb-count-word">{threads.count === 1 ? ' thread' : ' threads'}</span>
+              <span className="fb-count-num">{threadsCount}</span>
+              <span className="fb-count-word">{threads.count === 1 && !threads.more ? ' thread' : ' threads'}</span>
             </>
           )) : c.archiveLoading || c.count === null ? countText : (
             <>

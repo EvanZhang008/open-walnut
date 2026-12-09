@@ -2381,7 +2381,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const bannerInList = usePhoneLayout();
   // threads_search: the same search finds threads too, shown under the Threads filter (ThreadSearchRows).
   const threadSearchOn = useExperimental('threads_search');
-  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, threadsFailed, retryThreads, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
+  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, threadsMore, threadsFailed, retryThreads, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
   const [searchReset, setSearchReset] = useState(0);
   // The empty answer's Clear search empties the field too (the bar keeps its own draft of the text).
   const clearSearchField = useLeanCallback(() => { clearSearch(); setSearchReset((version) => version + 1); }, [clearSearch]);
@@ -7806,11 +7806,11 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       includeComplete: isSearchMode && statusIsDefault && searchDoneCount > 0 && effectiveSection !== 'recent'
         ? { count: searchDoneCount, on: showDoneResults, toggle: toggleIncludeComplete }
         : null,
-      threads: threadsOffered ? { count: threadResults?.length ?? null, on: threadsShown, toggle: toggleThreads } : null,
+      threads: threadsOffered ? { count: threadResults?.length ?? null, more: threadsMore, on: threadsShown, toggle: toggleThreads } : null,
     },
     viewItem: viewItemLabel ? { label: viewItemLabel } : null,
     openDisplay: openFilterDisplay,
-  }), [homeFilters, openFilterDisplay, filterCount, archiveLoading, isSearchMode, effectiveSection, statusIsDefault, searchDoneCount, showDoneResults, toggleIncludeComplete, viewItemLabel, threadsOffered, threadsShown, threadResults, toggleThreads]);
+  }), [homeFilters, openFilterDisplay, filterCount, archiveLoading, isSearchMode, effectiveSection, statusIsDefault, searchDoneCount, showDoneResults, toggleIncludeComplete, viewItemLabel, threadsOffered, threadsShown, threadResults, threadsMore, toggleThreads]);
   const footerTasks = useMemo(() => footerScope(tasks, effectiveSection, {
     pinned: pinnedTaskIds, focus: focusTaskIds, custom: customTierIds,
   }), [tasks, effectiveSection, pinnedTaskIds, focusTaskIds, customTierIds]);
@@ -8671,7 +8671,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         {loading && (
           <LoadingState testId="todo-loading" title="Loading tasks…" />
         )}
-        {!loading && threadsShown && <ThreadSearchRows rows={threadResults} query={deferredSearchQuery} failed={threadsFailed} onRetry={retryThreads} />}
+        {!loading && threadsShown && <ThreadSearchRows rows={threadResults} more={threadsMore} query={deferredSearchQuery} failed={threadsFailed} onRetry={retryThreads} />}
         {!loading && isSearchMode && !threadsShown && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
           /* While the server pass is still in flight, "no matches yet" is a
              pending state, not an answer: declaring "No tasks match" early

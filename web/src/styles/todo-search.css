@@ -35,3 +35,11 @@
   font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
+/* "Showing the first 20 threads..." under a full list when more match (ThreadSearchMore): muted
+   small text, where the rows' text starts (the row's 22px padding plus its content's own, less the
+   row's -8px margin on Home). */
+.thread-search-more {
+  padding: 8px 0 4px 44px;
+  font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted);
+}
+.home-navigation-scroll .thread-search-more { padding-left: 38px; }

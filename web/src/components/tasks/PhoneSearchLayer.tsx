@@ -26,7 +26,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOpenThread } from '@/components/org/open-thread';
 import { threadMetaLine, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
 import { searchThreadRows } from '@/api/thread-search';
-import { ThreadSearchFailed, useThreadAgentNames } from './ThreadSearchRows';
+import { ThreadSearchFailed, ThreadSearchMore, useThreadAgentNames } from './ThreadSearchRows';
 import { plainSnippet } from '@/utils/plain-snippet';
 
 const DEBOUNCE_MS = 250;
@@ -99,11 +99,12 @@ type Landed<T> = T[] | null | undefined;
  * the other groups; its failure shows Home's "did not answer" line with a Retry that asks again.
  */
 function useSearch(query: string, withThreads: boolean): {
-  phase: Phase; groups: SearchGroups; threadsPhase: ThreadsPhase; pending: boolean; retryThreads: () => void;
+  phase: Phase; groups: SearchGroups; threadsPhase: ThreadsPhase; threadsMore: boolean; pending: boolean; retryThreads: () => void;
 } {
   const [server, setServer] = useState<Landed<ServerHit>>(undefined);
   const [notes, setNotes] = useState<Landed<NoteHit>>(undefined);
   const [threads, setThreads] = useState<Landed<ThreadHitRow>>(undefined);
+  const [threadsMore, setThreadsMore] = useState(false);
   const [threadsTry, setThreadsTry] = useState(0);
   const q = query.trim();
   useEffect(() => {
@@ -128,12 +129,17 @@ function useSearch(query: string, withThreads: boolean): {
   }, [q]);
   useEffect(() => {
     setThreads(undefined);
+    setThreadsMore(false);
     if (!q || !withThreads) return undefined;
     const ac = new AbortController();
     const timer = setTimeout(() => {
       void searchThreadRows(q, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
         .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'thread search failed', { error: String(err) }); return null; })
-        .then((rows) => { if (!ac.signal.aborted) setThreads(rows); });
+        .then((answer) => {
+          if (ac.signal.aborted) return;
+          setThreads(answer ? answer.rows : null);
+          setThreadsMore(!!answer?.more);
+        });
     }, threadsTry > 0 ? 0 : DEBOUNCE_MS);
     return () => { clearTimeout(timer); ac.abort(); };
   }, [q, withThreads, threadsTry]);
@@ -149,7 +155,7 @@ function useSearch(query: string, withThreads: boolean): {
       : server === undefined && notes === undefined && (!withThreads || threads === undefined) ? 'loading'
         : 'done';
   const pending = !!q && (server === undefined || notes === undefined || threadsPhase === 'loading');
-  return { phase, groups, threadsPhase, pending, retryThreads };
+  return { phase, groups, threadsPhase, threadsMore, pending, retryThreads };
 }
 
 export interface PhoneSearchLayerProps {
@@ -182,7 +188,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
   });
   cancel.current = layer.close;
   const withThreads = useExperimental('threads_search');
-  const { phase, groups, threadsPhase, pending, retryThreads } = useSearch(open ? query : '', withThreads);
+  const { phase, groups, threadsPhase, threadsMore, pending, retryThreads } = useSearch(open ? query : '', withThreads);
   const openThread = useOpenThread();
   const agentNames = useThreadAgentNames(groups.threads);
 
@@ -264,6 +270,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
             {groups.threads.map((r) => (
               <ResultRow key={`${r.node}/${r.threadId}`} title={r.title} meta={threadMetaLine(r, agentNames.get(r.node))} snippet={r.snippet} onOpen={() => openThreadResult(r.node, r.threadId)} />
             ))}
+            {threadsMore && <ThreadSearchMore shown={groups.threads.length} />}
           </SearchGroup>
         )}
         {phase === 'done' && groups.sessions.length > 0 && (

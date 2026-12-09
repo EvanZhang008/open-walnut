@@ -616,6 +616,11 @@
     background: var(--bg-secondary);
   }
 
+  /* "Showing the first 20 threads..." under the Threads group (ThreadSearchMore), where row text starts. */
+  .phone-search-group-rows .thread-search-more {
+    padding: 8px 16px 4px;
+  }
+
   .phone-search-row-title {
     font-size: 16px;
     overflow-wrap: anywhere;

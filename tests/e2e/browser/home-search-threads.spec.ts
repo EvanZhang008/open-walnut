@@ -25,7 +25,7 @@ const SERVER_ON = { threads_search: true }
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 // A made-up word only this run's reply holds, so the search finds this thread and no other.
 const WORD = `quincepaste${STAMP}`
-const SHOTS = process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/scratch/threadsearch-shots` : ''
+const SHOTS = process.env.THREADSEARCH_SHOTS ?? (process.env.WALNUT_TASK_DIR ? `${process.env.WALNUT_TASK_DIR}/scratch/threadsearch-shots` : '')
 const made: string[] = []
 let release: RestoreServerFlags | undefined
 
@@ -101,10 +101,12 @@ async function searchHome(page: Page, q: string): Promise<void> {
   await page.locator('.todo-search-input').fill(q)
 }
 
-async function still(page: Page, name: string): Promise<void> {
+async function still(page: Page, name: string, of?: string): Promise<void> {
   if (!SHOTS) return
   fs.mkdirSync(SHOTS, { recursive: true })
-  await page.screenshot({ path: `${SHOTS}/${name}.png` })
+  // A wide page is cut to the part shown, so a still stays at most 1280 px wide.
+  if (of) await page.locator(of).first().screenshot({ path: `${SHOTS}/${name}.png` })
+  else await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
 test('a word of a thread\'s reply finds it under the Threads filter, and a click opens the thread', async ({ page, request }) => {
@@ -230,4 +232,34 @@ test('with threads_search off the panel asks for no thread and offers no Threads
   await expect(page.getByTestId('fb-threads-toggle')).toHaveCount(0)
   await expect(page.locator('[data-thread-hit]')).toHaveCount(0)
   expect(typesAsked.every((t) => !t.split(',').includes('thread'))).toBe(true)
+})
+
+test('a search with more threads than a screen says 20+ and that the list shows the first 20', async ({ page, request }) => {
+  const title = `Orchard notes ${STAMP} many`
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: title, source: 'local' })
+  made.push(task.id)
+  await isolateUiPrefs(page)
+  // 34 threads match, as the server answers a thread request: one request row past the ask, so it says more exist.
+  await page.route((url) => url.pathname === '/api/search', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('types') !== 'thread') return route.continue()
+    const asked = Number(url.searchParams.get('limit'))
+    const results = Array.from({ length: Math.min(asked, 34 * 2) }, (_, i) => ({
+      type: 'thread', title: `Herb bed ${i % 34}`, taskId: task.id, score: 0.8 - i / 1000, matchField: 'thread',
+      snippet: `Bed ${i % 34}: <mark>${WORD}</mark> after the frost.`,
+      thread: { node: task.id, threadId: `th-many${String(i % 34).padStart(8, '0')}`, req: i + 1, messageId: `tm-many-${i}`, status: 'done', closed: false, done: true, at: new Date().toISOString() },
+    }))
+    await route.fulfill({ json: { results } })
+  })
+  await loadHome(page)
+  await searchHome(page, WORD)
+  const toggle = page.getByTestId('fb-threads-toggle')
+  await expect(toggle).toHaveText('Threads (20+)', { timeout: 20_000 })
+  await toggle.click()
+  await expect(page.locator('[data-thread-hit]')).toHaveCount(20)
+  await expect(page.getByTestId('filter-count')).toHaveText('20+ threads')
+  const more = page.getByTestId('thread-search-more')
+  await expect(more).toHaveText('Showing the first 20 threads. Add words to narrow the search.')
+  await more.scrollIntoViewIfNeeded()
+  await still(page, 'threads-capped')
 })

@@ -156,8 +156,9 @@ export interface FilterBarController {
     lead?: string | null;
     includeComplete: { count: number; on: boolean; toggle(): void } | null;
     /** The Threads filter (experiment threads_search): on, the list shows the threads found instead
-     *  of tasks. `count` null while their answer is out. Absent or null: no such filter. */
-    threads?: { count: number | null; on: boolean; toggle(): void } | null;
+     *  of tasks. `count` null while their answer is out; `more` when more match than it counts ("20+").
+     *  Absent or null: no such filter. */
+    threads?: { count: number | null; more?: boolean; on: boolean; toggle(): void } | null;
   };
   viewItem: { label: string } | null;
   recent: RecentEntry[];
