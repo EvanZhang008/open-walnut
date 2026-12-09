@@ -5,6 +5,7 @@
  * thread-answer-facts.ts, which the view and the web read too.
  * Guards: tests/core/org/reply-part-answers-guard.test.ts, tests/core/org/thread-answer-off-guard.test.ts.
  */
+import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import type { ThreadMessage, ThreadsFile } from './threads-model.js';
 import { hasThreadNews } from './thread-view.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -254,6 +255,17 @@ export const sameEndPart = (was: ThreadAnswer, a: ThreadAnswer): boolean => !!wa
  */
 const judgedNow = (was: ThreadAnswer, a: ThreadAnswer): boolean => sameReply(was, a) && !!a.judged && !was.judged;
 
+/** Clocks of two hosts may differ by this much: a reply this little before his message may still be after it. */
+export const ANSWER_CLOCK_SKEW_MS = 60_000;
+
+/** The reply was written before his message (beyond clock skew), with threads_one_matter_open on. */
+export function answerPredates(m: Pick<ThreadMessage, 'at' | 'via'>, a: Pick<ThreadAnswer, 'at' | 'from'>): boolean {
+  // A letter's answer is dated by its letter, sent before his answer to it.
+  if (!oneMatterOpenNow() || m.via === 'letter' || a.from === 'letter') return false;
+  const [mt, at] = [Date.parse(m.at), Date.parse(a.at)];
+  return Number.isFinite(mt) && Number.isFinite(at) && at < mt - ANSWER_CLOCK_SKEW_MS;
+}
+
 /**
  * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
  * that answers a holding part): `m` with `a` as its answer, or `m` itself when it keeps its own. An
@@ -275,6 +287,10 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;
+  // threads_one_matter_open: a reply written before his message never answers it (design note 28,
+  // 2026-12-08: a reply of 12-03 was filed under his follow-up of 12-07). His message reads as
+  // unanswered until a reply after it.
+  if (answerPredates(m, a)) return m;
   // New holding words restart the wait (2026-12-06, review round 2 of the hand-off box): they never
   // inherit the hand-off they replace (its tasks, its requests, its settle). Plain holding words wait
   // on the node by the ordinary rule; a new hand-off row carries only its own requests.

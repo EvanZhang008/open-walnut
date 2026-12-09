@@ -595,7 +595,11 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
  * tests/core/org/ask-clarity-doors.test.ts lists every caller of the store's doors by which it is.
  * `told`: hears what an Acknowledge named that was not read (patchThread).
  */
-export interface ThreadDoor { author?: boolean; told?: (skipped: AckSkipped) => void }
+export interface ThreadDoor {
+  author?: boolean; told?: (skipped: AckSkipped) => void;
+  /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
+  openOnly?: boolean;
+}
 
 /**
  * A card its author hands him, or rewords while it waits, that refers to content not on it: 409
@@ -900,6 +904,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);
+    if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
     // His answers read, or his Acknowledge of the whole card, decided again from the card as it is
     // now (thread-answer-ack.ts ackPatchNow, cardCloseNow): a question of his filed since keeps it open.
     const acking = ackPlan ? ackPatchNow(before, sharedAnswers(cur.threads), rest, ackPlan, at, replyIsCardNow())

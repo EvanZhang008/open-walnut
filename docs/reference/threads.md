@@ -284,6 +284,48 @@ words stay as typed: every agent reads them as typed, and nothing but a screen r
   never the title alone (a title keeps fewer of his conditions than the summary).
 - **Not done.** A restart drops what waited (his next line on it starts it again).
 
+## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
+
+Agents kept opening a new thread for a matter already open (design note 28: a trigger's thread about
+a code review beside an agent's open thread on the same review, then made its sub-thread). The
+object a thread is about is what its words name exactly (`thread-one-object.ts`): its `ref` when
+that is a link, letter id or key (a task id or a mail's subject is no object of its own), the links
+(query kept, fragment dropped), letter ids (`lt-...`) and ticket keys (`ABC-1234`, never `AES-256`
+or `CVE-2024-1234`) of its title, and its first post's object when that post names only one. What
+the new open is ABOUT is matched against what an open thread NAMES (up to three objects; a digest
+naming more takes none). On his data copy of 12-08, joining on every link of both sides matched 16
+opens, 5 of them on one node by one shared link; this rule matches 3, the repeat that showed the
+bug among them, all three decisions opened beside an answered thread.
+
+- **Open.** An agent's, cron job's or trigger's `thread_create` whose object an open thread of the
+  node names opens nothing (`thread-one-object-join.ts joinOnObject`, before any other check). An
+  update or a result is written on that thread: its summary (or with none its first post) is the
+  node's update there, its state with it, and the route answers 200 with `joined: {into, object,
+  words}` and the thread (the `thread_create` op's receipt says so; a `branch_of` is not applied).
+  A decision (an open in needs) is refused with `409 bad_input` naming the thread to ask it on
+  (`thread_update`): putting a thread before him again needs words only the node has (what changed
+  since he wrote, whether it is the same decision: `thread-return.ts`); the three matches on his
+  data copy would each have been refused so. An open that says why it stands apart
+  (`separate_reason`) opens as before. A thread waiting on his decision, or holding a letter or a
+  topic, takes nothing (an update would stand in its card's place): beside one, the open goes on as
+  before. A thread closed or moved between the read and the write takes nothing either (checked
+  under the lock). His own opens are never joined.
+- **Sub-thread.** An agent's branch (`via: said`) of a thread about the same object is refused
+  (`thread-layers.ts branchFor`), at both doors (an open's `branch_of`, `thread_update`). His own
+  Branch out and Walnut's placements are not.
+- **Old answers.** A reply written over a minute before his message is never filed as its answer
+  (`thread-answer-write.ts answerPredates`, inside `fileAnswer`, the one rule every answer write
+  passes): his message reads as unanswered until a reply after it. A letter's answer is dated by its
+  letter and is exempt. The data copy held one such answer (a reply of 12-03 under a follow-up of
+  12-07); what is already stored stays.
+- **Other doors.** A card line opening a new decision (`reply-card-decision.ts`) supersedes its own
+  thread on purpose, and Walnut's own letter and topic threads are no agent's opens: none of them is
+  joined.
+- **Not done.** Words that only resemble an open thread's are still the meaning check's
+  (`threads_card_check`); the 12-03 answer already stored is not moved; a reply the old-answer rule
+  keeps off his message is not logged; the first post of a joined open is not kept (only its
+  summary).
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,

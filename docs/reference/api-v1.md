@@ -1292,6 +1292,14 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `POST .../threads/open` with state needs stores its ask as the task's report (the report door's
   refusals apply) and answers `201 { task_id, thread, report }`; any other state answers
   `409 threads_off`, and every other route refuses as before. Off, all of them refuse again.
+- **`threads_one_matter_open`** (experiment, default off): a session's `POST .../threads/open`
+  whose object (its `ref` when a link, letter id or key; a link, letter id or ticket key of its
+  title; its first post's only object) an open thread of the node already names, and that thread is
+  not waiting on the user's decision, opens nothing: its words are written on that thread as `PATCH` would, and the answer is
+  `200` with that `thread` and `joined: { into, object, words }` (`words` says which thread took
+  them); one in `needs` answers `409 bad_input` naming that thread instead, and one with
+  `separate_reason` opens as before. The user's own opens are never joined. An agent's `branch_of` (on the open or on `PATCH`)
+  of a thread about the same object answers `409 bad_input`. Off: as before.
 - Threads under a parent (additive, 2026-12-02, experiment `threads_layers`): a thread may carry
   `branchOf: { id, name?, by, at, via? }` (stored): `id` the thread (`th-...`) or named parent
   (`tp-...`) it branched from, `name` a named parent's name (for a thread, its title then), `by` the

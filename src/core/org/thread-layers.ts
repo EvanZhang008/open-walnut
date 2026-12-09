@@ -39,6 +39,8 @@ import { branchViaOf, isParentId, parentName, PARENT_ID_RE, rootOf, WALNUT_WRITE
 export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchVia, type ThreadBranchOf };
 
 import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
+import { oneMatterOpenNow } from './thread-one-object-switch.js';
+import { sharedObject } from './thread-one-object.js';
 
 export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 
@@ -102,8 +104,9 @@ export interface BranchTarget {
 /**
  * The thread's parent as it will be stored, checked against the file: the root of the named thread
  * (one level only), never the thread itself or one of its own branches (no cycle), never a closed
- * thread, and a named parent only one this node knows (or with its name given). Throws LayerRefusal.
- * Pure.
+ * thread, and a named parent only one this node knows (or with its name given), and with
+ * threads_one_matter_open on (its switch as last read) no agent's branch of a thread about the same
+ * object. Throws LayerRefusal.
  */
 export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, target: BranchTarget, by: ThreadWriter, at: string): ThreadBranchOf | null {
   if (!target.id) return null;
@@ -126,6 +129,10 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   // split's source may close with it (nothing left open there): the new thread still came out of it.
   const rootThread = byId.get(id);
   if (rootThread?.closed && target.via !== 'split') throw new LayerRefusal('thread_closed', 409, `Thread ${id}${id === want ? '' : ` (the parent of ${want})`} is closed: put ${threadId} under an open thread or a named parent.`);
+  // threads_one_matter_open: an agent never makes one thread a sub-thread of another about the same object (thread-one-object.ts).
+  const child = byId.get(threadId);
+  const same = target.via === 'said' && by !== 'human' && rootThread && child && oneMatterOpenNow() ? sharedObject(child, rootThread) : null;
+  if (same) throw new LayerRefusal('bad_input', 409, `${threadId} and ${id} are about the same ${same.replace(/^[a-z]+:/, '')}: one matter is one thread. Write on ${id} (thread_update), or merge ${threadId} into it; a sub-thread is only for a separate question of his.`);
   const title = rootThread ? rootThread.title : root?.name ?? parent.title;
   return { id, ...(title ? { name: title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via };
 }

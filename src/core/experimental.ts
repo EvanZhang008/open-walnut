@@ -812,6 +812,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_one_matter_open',
+    name: 'One thread per matter: an agent writes on the open thread about the same thing',
+    description: 'When an agent, a cron job or a trigger opens a thread about something an open thread of its task already names (the same code review, pull request, ticket, letter or task), Walnut writes its words on that open thread as its update instead of opening a second one, and tells the agent which thread took them. A thread waiting on your decision takes nothing: beside one, the new thread opens as before. An agent never makes one thread a sub-thread of another about the same thing. A reply written before your question is never filed as its answer. Your own new threads are never joined. Off: threads open as before.',
+    summary: 'An agent\'s new thread about something already open is written on the open thread instead.',
+    default: false,
+  },
+  {
     id: 'phone_plugin_apps',
     name: 'Plugin apps on the phone',
     summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',

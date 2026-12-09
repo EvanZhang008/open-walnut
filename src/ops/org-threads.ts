@@ -444,10 +444,12 @@ defineOp({
   handler: async (args, call) => {
     const id = await ownTask(args, call)
     const { task: _t, ...open } = args as Record<string, unknown>
-    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string } & CardRead
+    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string; joined?: { into: string; object: string; words: string } } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
+    // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
+    if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
     const long = cardNext(body, await summaryLengthHint(typeof open.reply === 'string' ? open.reply : undefined))
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
     const { same_matter: sameMatter, card_note: _note, card_whole: _whole, ...opened } = body
