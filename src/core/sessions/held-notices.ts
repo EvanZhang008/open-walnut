@@ -468,6 +468,12 @@ export async function moveHeldNotices(fromSid: string, toSid: string): Promise<n
   return slot.size;
 }
 
+/** Why a held quiet note has nobody to tell it still waits (tellStillWaiting skips it): who made it. */
+function noSenderWords(key: string, part: unknown): string {
+  if (!quietWatched(key, part) || metaOf(part).batch) return 'nobody to tell: Walnut itself made this notice';
+  return metaOf(part).by === 'script' ? 'nobody to tell: a script sent it and has no session to read a tell' : 'nobody to tell: its sender left no session to tell';
+}
+
 /** Where a note stands now, by its message id (op_result): waiting, delivered, dropped, or unknown here. */
 export async function heldNoteState(mid: string): Promise<{
   message_id: string; state: 'waiting' | 'delivered' | 'dropped' | 'unknown'; at?: string; session_id?: string; why?: string; row?: string;
@@ -486,9 +492,12 @@ export async function heldNoteState(mid: string): Promise<{
         why: quietWatched(waiting.key, waiting.part) ? quietWaitWhy(waiting.sid, goesAlone(waiting.key, waiting.part)) : 'Walnut\'s own notice: it rides its target\'s next message and wakes nothing',
       } : {}),
       ...(tell ? { sender_told: tell }
+        : waiting.key.startsWith(QUIET_NOTE_KEY) && (!quietWatched(waiting.key, waiting.part) || !metaOf(waiting.part).from)
+          ? { sender_told: noSenderWords(waiting.key, waiting.part) }
         : typeof told === 'number' ? { sender_told: `told at ${new Date(told).toISOString()} that it is not delivered yet` }
           : untold ? { sender_told: untold.final ? `not told (${new Date(untold.at).toISOString()}): ${untold.why}`
-            : `not told yet (tried ${new Date(untold.at).toISOString()}: ${untold.why}); tried again a max hold later` } : {}),
+            : `not told yet (tried ${new Date(untold.at).toISOString()}: ${untold.why}); tried again a max hold later` }
+            : waiting.key.startsWith(QUIET_NOTE_KEY) ? { sender_told: 'not told yet: its sender is told once it waits past its max hold' } : {}),
     };
   }
   const f = fateOf(mid);

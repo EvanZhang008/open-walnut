@@ -311,6 +311,9 @@ export interface DeliveryTrail {
   waitingMin?: number;
   /** removed with no step of its own: where it is not (settleGone). */
   gone?: string;
+  /** Still held: why it waits and whether its sender was told (held-notices.ts heldNoteState), read from the hold. */
+  why?: string;
+  senderTold?: string;
   steps: DeliveryLine[];
 }
 

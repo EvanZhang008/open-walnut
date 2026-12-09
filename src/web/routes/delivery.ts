@@ -7,10 +7,12 @@
  * began days ago, and a 3-day window hid one held 3.5 days (2026-12-06 audit). A message still waiting says
  * for how many minutes (`waitingMin`); one that reads as waiting but is no longer in this server's
  * queue or hold reads `removed` with `gone` (settleGone). The answer says how many
- * matched and counts them by state.
+ * matched and counts them by state. A message still held also says why it waits (`why`) and whether
+ * its sender was told, or why nobody is (`senderTold`).
  */
+import { log } from '../../logging/index.js'
 import { Router, type NextFunction, type Request, type Response } from 'express'
-import { readDeliveryLines, settleGone, trailsOf, DELIVERY_KEEP_DAYS, type WaitingPlaces } from '../../core/sessions/delivery-ledger.js'
+import { readDeliveryLines, settleGone, trailsOf, DELIVERY_KEEP_DAYS, type DeliveryTrail, type WaitingPlaces } from '../../core/sessions/delivery-ledger.js'
 
 export const deliveryRouter = Router()
 
@@ -57,11 +59,32 @@ deliveryRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
     const byState: Record<string, number> = {}
     for (const t of trails) byState[t.state] = (byState[t.state] ?? 0) + 1
     const newest = trails.sort((a, b) => (b.steps[0]?.at ?? '').localeCompare(a.steps[0]?.at ?? '')).slice(0, limit)
+    await explainHeld(newest)
     res.json({ count: trails.length, byState, days, messages: newest })
   } catch (err) {
     next(err)
   }
 })
+
+/**
+ * Each message still held says why it waits and whether its sender was told, from the hold itself
+ * (2026-12-09 audit: a note held 23 hours read as "held" with no told step, its sender Walnut's own
+ * title check, and one held 182 hours read as never told although its sender was told on day one).
+ */
+async function explainHeld(trails: DeliveryTrail[]): Promise<void> {
+  const held = trails.filter((t) => t.state === 'held')
+  if (!held.length) return
+  const { heldNoteState } = await import('../../core/sessions/held-notices.js')
+  for (const t of held) {
+    const s = await heldNoteState(t.id).catch((err: unknown) => {
+      log.web.warn('delivery: a held note\'s state could not be read', { id: t.id, error: err instanceof Error ? err.message : String(err) })
+      return null
+    })
+    if (!s || s.state !== 'waiting') continue
+    if (s.why) t.why = s.why
+    if (s.sender_told) t.senderTold = s.sender_told
+  }
+}
 
 /**
  * Where a waiting message could still be on this server: its queues and their transits (a fresh

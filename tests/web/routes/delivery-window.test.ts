@@ -84,3 +84,46 @@ describe('the class', () => {
     expect([...DELIVERY_WAITING_STATES].sort()).toEqual(waiting.sort())
   })
 })
+
+/**
+ * 2026-12-09 audit: a note held 23 hours for a stopped task read as "held" with no told step (its
+ * sender was Walnut's own title check, nobody to tell), and one held 182 hours read as never told
+ * although its sender was told an hour after it was held. Every held quiet note the route lists
+ * says whether its sender was told, or why nobody is: each kind of sender below.
+ */
+describe('a held note says whether its sender was told', () => {
+  it('a session sender told, a script and Walnut itself with nobody to tell', async () => {
+    const { holdQuietNote } = await import('../../../src/core/sessions/quiet-notes.js')
+    const { _clearHeldNotices, tellStillWaiting } = await import('../../../src/core/sessions/held-notices.js')
+    const { recordDelivery } = await import('../../../src/core/sessions/delivery-ledger.js')
+    _clearHeldNotices()
+    const sid = 'ffffffff-1111-4111-8111-999999999999'
+    const at = Date.now() - 3 * 3600_000
+    await holdQuietNote(sid, { key: 'eeeeeeee-1111-4111-8111-999999999999', label: 'VP' },
+      { at, mid: 'qm-from-session', text: 'FYI.', from: 'eeeeeeee-1111-4111-8111-999999999999', whole: true, fromTask: 't-vp', task: 't-stopped', by: 'session' })
+    await holdQuietNote(sid, { key: 'automation: watchdog@local', label: 'automation: watchdog' },
+      { at, mid: 'qm-from-script', text: 'Paused.', task: 't-stopped', by: 'script' })
+    await holdQuietNote(sid, { key: 'Walnut (title-topic)@local', label: 'Walnut (title-topic)' },
+      { at, mid: 'qm-from-walnut', text: 'Your title moved.', by: 'walnut' })
+    expect(tellStillWaiting(sid, 'stopped', Date.now(), 'the stopped task')).toBe(1)
+    // Held after the tell: its sender is not told yet.
+    await holdQuietNote(sid, { key: 'eeeeeeee-1111-4111-8111-999999999999', label: 'VP' },
+      { at: Date.now(), mid: 'qm-fresh', text: 'FYI 2.', from: 'eeeeeeee-1111-4111-8111-999999999999', whole: true, fromTask: 't-vp', task: 't-stopped', by: 'session' })
+    const { holdBelowNotice } = await import('../../../src/core/org/thread-below-notice.js')
+    await holdBelowNotice(sid, { messageId: 'qm-below', at: Date.now(), taskId: 't-child', taskTitle: 'Child', threadId: 'th-1', threadTitle: 'A thread', words: 'It moved.', rule: { afterMs: 3600_000, count: 6 } })
+    for (const mid of ['qm-from-session', 'qm-from-script', 'qm-from-walnut', 'qm-fresh', `qm-below@${sid}`]) {
+      await recordDelivery({ step: 'held', id: mid, sessionId: sid, taskId: 't-stopped', at: new Date(at).toISOString() })
+    }
+
+    const res = await request(app()).get('/api/delivery?state=held')
+    const told = Object.fromEntries(res.body.messages.map((m: { id: string; senderTold?: string }) => [m.id, m.senderTold]))
+    expect(told['qm-from-session']).toMatch(/^told at /)
+    expect(told['qm-from-script']).toMatch(/^nobody to tell: a script/)
+    expect(told['qm-from-walnut']).toBe('nobody to tell: Walnut itself made this notice')
+    expect(told['qm-fresh']).toMatch(/^not told yet/)
+    expect(told[`qm-below@${sid}`]).toBe('nobody to tell: Walnut itself made this notice')
+    // The class: no held quiet note is left saying nothing about its sender.
+    expect(res.body.messages.filter((m: { senderTold?: string }) => !m.senderTold).map((m: { id: string }) => m.id)).toEqual([])
+    _clearHeldNotices()
+  })
+})
