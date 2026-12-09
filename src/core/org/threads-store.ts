@@ -101,7 +101,7 @@ export async function threadTaskIds(): Promise<string[]> {
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
-  return askThreadsView(shownFile(await readStoredThreads(taskId)));
+  return askThreadsView(await readStoredThreads(taskId));
 }
 
 /** A file as a reader gets it: each record of his presses only its time and boxes, and only in reach (thread-ack-undo.ts recordsShown). */
@@ -109,15 +109,15 @@ function shownFile(file: ThreadsFile): ThreadsFile {
   return file.threads.some((t) => t.ackUndo) ? { ...file, threads: file.threads.map((t) => recordsShown(t)) } : file;
 }
 
-/** The stored threads as parsed, shared by every reader (readThreads). */
+/** The stored threads as parsed, shared by every reader (readThreads), each record of his presses as a reader gets it (shownFile). */
 async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
   const file = threadsFile(taskId);
-  if (await useThreadsDb()) return dbReadThreads(taskId);
+  if (await useThreadsDb()) return shownFile(await dbReadThreads(taskId));
   await jsonReady(taskId);
   const lang = await letterLang();
-  return readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS });
+  return shownFile(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS }));
 }
 
 /**

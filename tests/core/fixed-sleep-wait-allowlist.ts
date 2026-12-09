@@ -142,6 +142,7 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/org-node-edit.test.ts", sleep: "await new Promise((r) => setTimeout(r, 5));", reason: "time under test: the clock moves so the edit gets a new version stamp" },
   { file: "tests/core/org-node-edit.test.ts", sleep: "await new Promise((r) => setTimeout(r, 5));", reason: "time under test: the clock moves so the edit gets a new version stamp" },
   { file: "tests/core/org-node-edit.test.ts", sleep: "await new Promise((r) => setTimeout(r, 5));", reason: "time under test: the clock moves so the edit gets a new version stamp" },
+  { file: "tests/core/org/thread-ack-undo.test.ts", sleep: "await new Promise((r) => setTimeout(r, 200))", reason: "negative: an Undo that puts a needs card back must not buzz the phone again" },
   { file: "tests/core/peers/relay-waits-for-listen.test.ts", sleep: "await new Promise((r) => setTimeout(r, 150))", reason: "negative: a relay that reached a booting server is not routed before the server listens" },
   { file: "tests/core/plugin-cli-dev.test.ts", sleep: "await new Promise((resolve) => setTimeout(resolve, 700))", reason: "negative: startup must not build twice (exactly one reload, no rebuilt)" },
   { file: "tests/core/plugin-manager.test.ts", sleep: "await new Promise((resolve) => setTimeout(resolve, 20))", reason: "negative: no unhandled rejection after a turn" },
