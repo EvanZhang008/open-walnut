@@ -19,7 +19,9 @@ import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, stepJump, type JumpHold } from 
  */
 export function jumpTo(el: Element, how: ScrollIntoViewOptions): boolean {
   const told = !jumpStays(el, how);
-  if (told) el.dispatchEvent(new Event(SCROLL_JUMP_EVENT, { bubbles: true }));
+  // The event of the element's own window: one made in another realm (a test's DOM, a frame) cannot be dispatched on it.
+  const Ev = el.ownerDocument?.defaultView?.Event ?? Event;
+  if (told) el.dispatchEvent(new Ev(SCROLL_JUMP_EVENT, { bubbles: true }));
   el.scrollIntoView?.(how);
   return told;
 }

@@ -15,7 +15,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { jumpEndsAt, stepJump } from '../../web/src/hooks/scroll-anchor'
+import { parseHTML } from 'linkedom'
+import { jumpEndsAt, SCROLL_JUMP_EVENT, stepJump } from '../../web/src/hooks/scroll-anchor'
+import { jumpTo } from '../../web/src/hooks/scroll-jump'
 
 const ROOT = process.cwd()
 const WRITE = /scrollIntoView\??\.?\(|\.scrollTo\(|\.scrollBy\(|\.scroll\(|\.scrollTop\s*(\+|-)?=[^=]/
@@ -159,9 +161,24 @@ describe('every scroll write in the Threads list\'s code', () => {
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
     const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8')
-    expect(src).toMatch(/const told = !jumpStays\(el, how\);\s*if \(told\) el\.dispatchEvent\(new Event\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);\s*el\.scrollIntoView\?\.\(how\);/)
+    expect(src.replace(/^\s*\/\/.*$/gm, '')).toMatch(/const told = !jumpStays\(el, how\);\s*const Ev = el\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*if \(told\) el\.dispatchEvent\(new Ev\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);\s*el\.scrollIntoView\?\.\(how\);/)
     const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useScrollAnchor.ts'), 'utf8')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_JUMP_EVENT, onJump\)/)
+  })
+})
+
+describe('jumpTo on an element of another window', () => {
+  // A page element whose window is not the global one (a test's DOM, a frame): the global Event cannot
+  // be dispatched on it, and a jump from a timer then threw after its test ended (an unhandled error
+  // that failed a whole run with every test passing).
+  it('tells the keepers above with that window\'s own Event, never throwing', () => {
+    const { document } = parseHTML('<!DOCTYPE html><html><body><div id="box"><div id="row"></div></div></body></html>')
+    const heard: string[] = []
+    document.getElementById('box')!.addEventListener(SCROLL_JUMP_EVENT, (e: Event) => heard.push(e.type))
+    const row = document.getElementById('row') as unknown as Element
+    expect(() => row.dispatchEvent(new Event(SCROLL_JUMP_EVENT, { bubbles: true }))).toThrow()
+    expect(jumpTo(row, { block: 'start' })).toBe(true)
+    expect(heard).toEqual([SCROLL_JUMP_EVENT])
   })
 })
 
