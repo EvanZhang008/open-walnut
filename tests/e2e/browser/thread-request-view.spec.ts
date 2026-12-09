@@ -8,6 +8,8 @@
  *   T13 Watering            #59 three updates unread for three hours (fold into A(1,2,3))
  *   T14 Seedling frost      #60 "OK, on it" only (no card: In progress)
  *   T15 Leaf spots          #61 his words with a picture, A1 and A2 updates (Acknowledge 2 replies)
+ *   T16 Mulch (snoozed)     #41 A1 and A2 two answers that both stand, A3 a correction of A1 (replaces);
+ *                           #42 B1 a decision with two choices
  *
  * Off: the screen is the cards as before. On: requests in their groups under thread headers; one
  * thread in two groups; his words whole, his picture drawn; every press (a card's Acknowledge, by
@@ -17,7 +19,12 @@
  * the fold says it shows the newest and opens all its originals; the greyed choice keeps its options
  * with his marked, its receipt and Change answer; the Needs you count follows the server; the thread
  * page names #57 and #58, the follow-up, and Back gives the focus to the thread's title; at the
- * stay's end the list is drawn as the server has it. Never production.
+ * stay's end the list is drawn as the server has it. Round 3: Change answer to another choice and to
+ * typed words, each the server's new answer (B1's acted.at moves to it), the earlier ones under
+ * Earlier; the thread page opens at its title or at the request a "#n" link names; Snooze keeps its
+ * card in place greyed "Snoozed" with Undo, then moves the thread to Snoozed; only a real correction
+ * folds an answer; one red dot; the decision's choices before its full-width field; the stay's note
+ * under a zero count. Never production.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -47,8 +54,10 @@ const ROSES = 'th-e1a0000000a1'
 const WATER = 'th-e1a0000000a2'
 const FROST = 'th-e1a0000000a3'
 const LEAF = 'th-e1a0000000a4'
+const MULCH = 'th-e1a0000000a5'
 const REPLY_WORDS = 'Do the climbers need the same compost?'
 const FOLD_WORDS = 'Should valve 3 get a filter?'
+const TYPED_CHANGE = '200 litres, I will dig half the bed'
 let picture = ''
 const LONG = 'Last year six of the roses I planted died, four of them from root rot. The bed is on the north side of the house, in the sun only after three in the afternoon, and water stands two days after rain. I want roses that flower again, ideally scented, not taller than 1.5 m. Which ones survive clay soil and minus 20?'
 
@@ -87,7 +96,20 @@ function threadsFile(lead: string) {
     messages: [{ id: 'tm-e1a00005', at: at(12), text: 'Black spots on the lower leaves, see the photo. Spray or cut?', via: 'chat', readsNothing: true, req: 61, round: 'A', images: [picture],
       replies: [reply('A1', 8, 'update', 'It is black spot, a fungus: cut the spotted leaves and bin them.'), reply('A2', 5, 'update', 'Water at the roots in the morning so the leaves dry by noon.')] }],
   }
-  return { version: 1, taskId: lead, threads: [roses, water, frost, leaf] }
+  // Snoozed till later, so the walk above counts one decision; the Snooze walk brings it back first.
+  const a3 = { text: 'Correction: pine bark, 7 cm deep.', at: at(30) }
+  const mulch = {
+    id: MULCH, title: `Mulch ${STAMP}`, titled: true, state: 'needs', tno: 16, createdAt: at(50), updatedAt: at(3),
+    ask: 'Pine bark or cocoa shells?', options: [{ id: 'o-pine', label: 'Pine bark', recommended: true }, { id: 'o-cocoa', label: 'Cocoa shells' }], needsAt: at(3),
+    snoozed: { until: at(-600), at: at(30), by: 'human' },
+    messages: [
+      { id: 'tm-e1a00006', at: at(50), text: 'Which mulch for the rose bed, and how deep?', via: 'chat', readsNothing: true, req: 41, round: 'A', answer: a3, answerFiled: answerMark(a3),
+        replies: [reply('A1', 40, 'answer', 'Bark mulch, 5 cm deep.'), reply('A2', 35, 'answer', 'Keep it 10 cm away from the stems.'), reply('A3', 30, 'answer', a3.text, { replaces: 'A1' })] },
+      { id: 'tm-e1a00007', at: at(10), text: 'Which kind should I buy?', via: 'chat', readsNothing: true, req: 42, round: 'B', re: 'tm-e1a00006',
+        replies: [reply('B1', 3, 'ask', 'Pine bark lasts three years; cocoa shells smell of chocolate but go mouldy in wet clay.', { from: 'ask', ask: 'Pine bark or cocoa shells?', options: ['Pine bark', 'Cocoa shells'] })] },
+    ],
+  }
+  return { version: 1, taskId: lead, threads: [roses, water, frost, leaf, mulch] }
 }
 
 test.beforeAll(async ({ request }) => {
@@ -129,9 +151,27 @@ test.afterAll(async ({ request }) => {
   if (picture) fs.rmSync(path.dirname(picture), { recursive: true, force: true })
 })
 
-type Msg = { id: string; text?: string; re?: string; req?: number; replies?: Array<{ name: string; acted?: { how: string } }> }
+type Msg = { id: string; at: string; text?: string; re?: string; req?: number; replies?: Array<{ name: string; acted?: { how: string; at?: string } }> }
 async function threadOf(request: import('@playwright/test').APIRequestContext, id: string) {
-  return (((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads?: Array<{ id: string; messages: Msg[] }> }).threads ?? []).find((x) => x.id === id)
+  return (((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads?: Array<{ id: string; messages: Msg[]; snoozed?: { until: string } }> }).threads ?? []).find((x) => x.id === id)
+}
+/** Whether the server holds `words` as his answer to decision `name` of request `req`: its acted.at is the time of his message with those words. */
+async function answeredWith(request: import('@playwright/test').APIRequestContext, id: string, req: number, name: string, words: string): Promise<string> {
+  const t = await threadOf(request, id)
+  const r = t?.messages.find((m) => m.req === req && m.replies)?.replies?.find((x) => x.name === name)
+  const m = t?.messages.filter((x) => x.text === words).at(-1)
+  if (!m) return `no message "${words}"`
+  return r?.acted?.how === 'choice' && r.acted.at === m.at ? 'his answer' : `acted ${JSON.stringify(r?.acted)} vs ${m.at}`
+}
+
+/** How far `el`'s top stands below the top of the box it scrolls in (the nearest scrolling ancestor), in px. */
+async function topInView(el: Locator): Promise<number> {
+  return el.evaluate((n) => {
+    let p = n.parentElement
+    while (p && !(p.scrollHeight > p.clientHeight && /(auto|scroll)/.test(getComputedStyle(p).overflowY))) p = p.parentElement
+    const top = p ? p.getBoundingClientRect().top : 0
+    return Math.round(n.getBoundingClientRect().top - top)
+  })
 }
 async function repliesOf(request: import('@playwright/test').APIRequestContext, id: string, req: number) {
   const t = await threadOf(request, id)
@@ -365,6 +405,20 @@ test('on: requests by status under their threads; every press greys its card in 
     expect(status58, 'the server no longer has #58 waiting on him').not.toBe('needs')
     await still(page, '4-chose')
     await still(page, '4b-chose-greyed', decision)
+    // The Needs you group under a count of 0 says why the card he answered is still there.
+    await expect(group('needs').getByTestId('org-request-stay-note')).toBeVisible()
+
+    // Change answer: the choices live again, his earlier answer named; 240 litres goes to B1's box and
+    // the server files it as his new answer (B1's acted.at moves to it), nothing below moves.
+    await decision.getByTestId('org-request-change').click()
+    await expect(decision.getByTestId('org-request-changing')).toContainText('180 litres')
+    await expect(decision).not.toHaveAttribute('data-ack-stay-box', '')
+    await still(page, '4c-change-answer', decision)
+    await decision.getByTestId('org-answer-option').filter({ hasText: '240 litres' }).click()
+    await holdsStill(below, belowTop, 'at his changed choice')
+    await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('240 litres'))
+    await expect.poll(() => answeredWith(request, ROSES, 58, 'B1', '240 litres'), { timeout: 30_000 }).toBe('his answer')
+    await holdsStill(below, belowTop, 'after the server answered his changed choice')
 
     // The thread page: its title opens the whole thread in order, each request with its status as the list counts it.
     await group('fyi').locator(`[data-testid="org-request-thread"][data-thread-id="${ROSES}"] [data-testid="org-request-thread-open"]`).click()
@@ -372,15 +426,21 @@ test('on: requests by status under their threads; every press greys its card in 
     await expect(pageView).toHaveAttribute('data-thread-id', ROSES)
     await expect(pageView.getByTestId('org-request').nth(0)).toHaveAttribute('data-no', '57')
     await expect(pageView.getByTestId('org-request').nth(1)).toHaveAttribute('data-no', '58')
+    // It opens at its title, never scrolled to where the list was.
+    expect(await topInView(pageView.getByTestId('org-request-page-title')), 'the page opens at its title').toBeLessThan(80)
     await expect(pageView.getByTestId('org-request-who').nth(0)).toContainText('#57')
     await expect(pageView.getByTestId('org-request-who').nth(1)).toContainText('#58')
     const page58 = pageView.locator('[data-testid="org-request"][data-no="58"]')
     await expect(page58.getByTestId('org-request-status'), 'the thread page says the status the count reads').toHaveAttribute('data-status', status58!)
     await expect(page58.getByTestId('org-request-follows')).toHaveText('Follow-up to #57')
-    // The thread page's copy of the greyed decision marks his choice too, as the server filed it.
-    await expect(page58.locator('[data-testid="org-request-decision"] [data-testid="org-answer-option"][data-chosen="true"]')).toHaveText(/180 litres/)
+    // The thread page's copy of the greyed decision marks his choice too, as the server filed it: the changed one.
+    await expect(page58.locator('[data-testid="org-request-decision"] [data-testid="org-answer-option"][data-chosen="true"]')).toHaveText(/240 litres/)
     await pause(page)
     await still(page, '5-thread-page')
+    // "#57" in "Follow-up to #57" is a link: it brings #57 into view on this page.
+    await page58.getByTestId('org-request-follows').getByTestId('org-request-ref').click()
+    await expect(pageView).toHaveAttribute('data-thread-id', ROSES)
+    expect(Math.abs(await topInView(pageView.locator('[data-testid="org-request"][data-no="57"]'))), '#57 brought to the top').toBeLessThan(80)
     await pageView.getByTestId('org-request-back').click()
     await expect(view).toBeVisible()
     // Back gives the focus to that thread's title in the list.
@@ -399,9 +459,34 @@ test('on: requests by status under their threads; every press greys its card in 
       .map((e) => ({ no: Number((e as HTMLElement).dataset.no), words: (e.querySelector('[data-testid=org-request-his-words]') as HTMLElement | null)?.innerText.trim() ?? '' }))
       .filter((x) => !(x.no <= 61)))
     expect(filed, 'his Reply alone filed a request').toEqual([{ no: 62, words: REPLY_WORDS }])
-    await expect(view.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText('180 litres', { exact: true }) })).toHaveCount(0)
+    for (const words of ['180 litres', '240 litres']) await expect(view.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText(words, { exact: true }) })).toHaveCount(0)
     await pause(page)
     await still(page, '6-after-stay')
+
+    // On the thread page after the stay: #58's folded line keeps his answer in sight; open, the decision
+    // says it and the earlier one. Change answer there with typed words: the server's new answer again.
+    await view.locator(`[data-testid="org-request-thread"][data-thread-id="${ROSES}"] [data-testid="org-request-thread-open"]`).first().click()
+    const after58 = pageView.locator('[data-testid="org-request"][data-no="58"]')
+    await expect(after58.getByTestId('org-request-read-choice')).toHaveText('Your answer: 240 litres')
+    await after58.getByTestId('org-request-read-toggle').click()
+    const answered = after58.getByTestId('org-request-decision')
+    await expect(answered.getByTestId('org-request-choice')).toContainText('Your answer: 240 litres')
+    await expect(answered.getByTestId('org-request-choice-earlier')).toContainText('Earlier: 180 litres')
+    await still(page, '6b-answered-earlier', after58)
+    await answered.getByTestId('org-request-change').click()
+    await expect(answered.getByTestId('org-request-changing')).toContainText('240 litres')
+    await answered.getByTestId('org-thread-box-follow-input').click()
+    await page.keyboard.type(TYPED_CHANGE)
+    await page.keyboard.press('Enter')
+    await expect(answered.getByTestId('thread-ack-stay-label')).toHaveText('Replied')
+    await expect.poll(() => answeredWith(request, ROSES, 58, 'B1', TYPED_CHANGE), { timeout: 30_000 }).toBe('his answer')
+    expect(await endTimer(page)).toBeGreaterThan(0)
+    await expect(pageView.locator('[data-ack-stay]')).toHaveCount(0, { timeout: 15_000 })
+    await expect(answered.getByTestId('org-request-choice')).toContainText(`Your answer: ${TYPED_CHANGE}`)
+    await expect(answered.getByTestId('org-request-choice-earlier')).toContainText('Earlier: 180 litres, 240 litres')
+    // His typed change filed no request of its own.
+    await expect(pageView.getByTestId('org-request').filter({ has: page.getByTestId('org-request-his-words').getByText(TYPED_CHANGE, { exact: true }) })).toHaveCount(0)
+    await pageView.getByTestId('org-request-back').click()
   } finally {
     await releaseBox(request)
   }
@@ -438,4 +523,98 @@ test('on, with threads_box_input on: a Reply on the fold A(1,2,3) files after #5
   } finally {
     await releaseBox(request)
   }
+})
+
+test('on: Snooze keeps its card in place greyed with Undo, then moves the thread to Snoozed; a real correction folds an answer, two answers stand; the decision\'s look; a "#n" link opens the page at that request', async ({ page, request }) => {
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], ['threads_box_input'])
+  const rail = await openLeadThreads(page)
+  const view = rail.locator('[data-testid="org-requests"][data-view="list"]')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  const group = (g: string) => view.locator(`[data-testid="org-request-group"][data-group="${g}"]`)
+  const req = (no: number) => view.locator(`[data-testid="org-request"][data-no="${no}"]`)
+  // T16 is snoozed: brought back from the Snoozed list first.
+  await view.getByTestId('org-request-snoozed-toggle').click()
+  await group('snoozed').locator(`[data-testid="org-request-thread"][data-thread-id="${MULCH}"] [data-testid="org-thread-unsnooze"]`).click()
+  await expect(group('needs').locator('[data-testid="org-request"][data-no="42"]')).toHaveCount(1, { timeout: 30_000 })
+
+  // Only a real correction folds an answer: A3 replaces A1 (A1 under its Earlier); A2 stands beside it.
+  const cards41 = req(41).getByTestId('org-request-card')
+  await expect(cards41).toHaveCount(2)
+  await expect(req(41).locator('[data-testid="org-request-card"][data-name="A2"]')).toBeVisible()
+  const a3 = req(41).locator('[data-testid="org-request-card"][data-name="A3"]')
+  await expect(a3.getByTestId('org-request-earlier-toggle')).toHaveText(/Earlier \(1\)/)
+  await a3.getByTestId('org-request-earlier-toggle').click()
+  await expect(a3.getByTestId('org-request-earlier-item')).toHaveText([/Bark mulch, 5 cm/])
+
+  // The decision's look: one dot, red; its choices first, its field after them at full width, empty
+  // with its name; "Recommended" at full strength.
+  const decision = req(42).getByTestId('org-request-decision')
+  await decision.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const look = await decision.evaluate((d) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--error)'
+    document.body.append(probe)
+    const red = getComputedStyle(probe).color
+    probe.remove()
+    const dots = [...d.querySelectorAll<HTMLElement>('.wn-dot')].filter((x) => x.getBoundingClientRect().width > 0).map((x) => getComputedStyle(x).backgroundColor)
+    const q = d.querySelector('.ask-card-question')!
+    const opts = [...d.querySelectorAll('[data-testid=org-answer-option]')].map((x) => x.getBoundingClientRect())
+    // The field's own box (its follow group is display: contents inside the answer row).
+    const field = d.querySelector('.org-request-field')!.getBoundingClientRect()
+    const input = d.querySelector<HTMLElement>('[data-testid=org-thread-box-follow-input]')!
+    const rec = d.querySelector('[data-recommended]')
+    return {
+      dots, red, before: getComputedStyle(q, '::before').content,
+      optionsFirst: opts.every((o) => o.bottom <= field.top + 1), wide: field.width / Math.max(...opts.map((o) => o.width)),
+      placeholder: input.getAttribute('placeholder') ?? input.getAttribute('data-placeholder') ?? '', named: input.getAttribute('aria-label') ?? d.querySelector('[data-testid=org-thread-box-follow]')!.getAttribute('aria-label') ?? '',
+      recOpacity: rec ? getComputedStyle(rec, '::after').opacity : 'none',
+    }
+  })
+  expect(look.dots, 'one dot, red').toEqual([look.red])
+  expect(look.before, 'no second dot before the question').toBe('none')
+  expect(look.optionsFirst, 'the choices come before the field').toBe(true)
+  expect(look.wide, 'the field is as wide as the choices, near enough').toBeGreaterThan(0.6)
+  expect(look.placeholder, 'an empty field shows no placeholder').toBe('')
+  expect(look.named, 'its name is kept').not.toBe('')
+  expect(look.recOpacity, '"Recommended" at full strength').toBe('1')
+  await still(page, '8-decision-look', decision)
+
+  // Snooze: the card greys "Snoozed" in place with its Undo, nothing below moves, the server snoozes it.
+  const below = await nextBelow(view, req(42))
+  const belowTop = (await boxOf(below))!.top
+  const snoozeIn = async () => {
+    await decision.getByTestId('org-thread-snooze').click()
+    const menu = page.getByTestId('org-thread-snooze-menu')
+    await expect(menu).toBeVisible()
+    await menu.getByRole('button', { name: '2h', exact: true }).click()
+    await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+    await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText('Snoozed')
+    await expect.poll(async () => !!(await threadOf(request, MULCH))?.snoozed, { timeout: 30_000 }).toBe(true)
+  }
+  await snoozeIn()
+  await holdsStill(below, belowTop, 'at his Snooze')
+  await expect(group('needs').locator('[data-testid="org-request"][data-no="42"]'), 'it keeps its place while the stay runs').toHaveCount(1)
+  await expect(view.locator(`[data-testid="org-request-group"][data-group="snoozed"] [data-thread-id="${MULCH}"]`)).toHaveCount(0)
+  await still(page, '9-snooze-held', req(42))
+  // Undo: unsnoozed on the server, the card live again.
+  await decision.getByTestId('thread-ack-stay-undo').click()
+  await expect(decision).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect.poll(async () => !!(await threadOf(request, MULCH))?.snoozed, { timeout: 30_000 }).toBe(false)
+  // Snoozed again, and at the stay's end it moves to Snoozed.
+  await snoozeIn()
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(group('needs').locator('[data-testid="org-request"][data-no="42"]')).toHaveCount(0, { timeout: 15_000 })
+  await expect(group('snoozed').locator(`[data-testid="org-request-thread"][data-thread-id="${MULCH}"]`)).toHaveCount(1)
+
+  // A request number in the list is a link: the thread page opens at that request.
+  // #62 is his Reply after #57 (the first walk), the third request of T12's page.
+  await req(62).getByTestId('org-request-no').click()
+  const pageView = rail.locator('[data-testid="org-requests"][data-view="thread"]')
+  await expect(pageView).toHaveAttribute('data-thread-id', ROSES)
+  // The last request of the page: scrolled to as far as the page goes, whole in view.
+  const r62 = pageView.locator('[data-testid="org-request"][data-no="62"]')
+  expect(await topInView(r62), '#62 is not above the view').toBeGreaterThanOrEqual(0)
+  await expect(r62).toBeInViewport({ ratio: 0.95 })
+  await expect(r62.getByTestId('org-request-no')).toBeFocused()
+  await pageView.getByTestId('org-request-back').click()
 })
