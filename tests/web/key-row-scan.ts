@@ -79,6 +79,15 @@ export const isMainKey = (el: El) =>
   el.name === 'button' ? has(className(el.attrs), 'btn-primary')
     : el.name === SETTINGS_KEY && /(?:^|\s)variant=(?:"(?:primary|danger-confirm)"|\{[^}]*['"](?:primary|danger-confirm)['"])/.test(el.attrs)
 
+/** A key of a destructive step: the red label on the plain key, or the solid red confirm. */
+export const isDestructive = (el: El) =>
+  el.name === 'button' ? has(className(el.attrs), 'btn-danger')
+    : el.name === SETTINGS_KEY && /(?:^|\s)variant=(?:"(?:danger|danger-confirm)"|\{[^}]*['"](?:danger|danger-confirm)['"])/.test(el.attrs)
+/** The solid red confirm (`btn-primary btn-danger`; a Settings key's `danger-confirm`, also as one arm of an expression). */
+export const isSolidConfirm = (el: El) =>
+  el.name === 'button' ? has(className(el.attrs), 'btn-danger') && has(className(el.attrs), 'btn-primary')
+    : el.name === SETTINGS_KEY && /(?:^|\s)variant=(?:"danger-confirm"|\{[^}]*['"]danger-confirm['"])/.test(el.attrs)
+
 /** The `{...}` values among a tag's attributes, each with where its text starts in them: a prop may hold markup
  *  (a Settings row's `control`, a dialog's `footer`), and its keys are keys of the screen. */
 export const braceValues = (attrs: string): { at: number; text: string }[] => {

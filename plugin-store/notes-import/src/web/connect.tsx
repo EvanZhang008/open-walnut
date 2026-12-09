@@ -124,8 +124,8 @@ export function ConnectedRow({ state, store }: { state: PublicState; store: Impo
             <span className="ni-help">Walnut forgets the secret. The notes you imported stay in your notes; connect again later to bring in changes.</span>
           </div>
           <div className="ni-row-actions">
-            <button className="btn" disabled={busy} onClick={() => setConfirming(false)} data-testid="ni-disconnect-cancel">Cancel</button>
-            <button className="btn btn-danger" disabled={busy || running} onClick={() => { setConfirming(false); void run('notion_disconnect') }} data-testid="ni-disconnect-yes">Disconnect</button>
+            <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirming(false)} data-testid="ni-disconnect-cancel">Cancel</button>
+            <button className="btn btn-primary btn-danger" disabled={busy || running} onClick={() => { setConfirming(false); void run('notion_disconnect') }} data-testid="ni-disconnect-yes">Disconnect</button>
           </div>
         </div>
       )}

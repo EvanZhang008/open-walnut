@@ -27,7 +27,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { keyFiles } from './ui-standard-scan'
-import { DISMISSAL, SETTINGS_KEY, className, has, isMainKey, keysOf, under, type El } from './key-row-scan'
+import { DISMISSAL, className, isDestructive, isMainKey, keysOf, under, type El } from './key-row-scan'
 
 const ROOT = join(__dirname, '..', '..')
 
@@ -37,10 +37,6 @@ const ALLOWED: Record<string, string> = {
   "web/src/components/settings/sections/PasswordsSection.tsx: {foreverTo === 'always' ? 'Turn on' : 'Remove'} before Cancel": 'kept as an inline form (its field, its submit, then Cancel, as the other inline editors of Settings), though its submit is red when it removes the key: not looked at in a browser, so not moved',
 }
 
-/** A key that goes ahead with a destructive step: the red label or the solid red confirm. */
-const isDestructive = (el: El) =>
-  el.name === 'button' ? has(className(el.attrs), 'btn-danger')
-    : el.name === SETTINGS_KEY && /(?:^|\s)variant=(?:"(?:danger|danger-confirm)"|\{[^}]*['"](?:danger|danger-confirm)['"])/.test(el.attrs)
 const FOOT = /(?:^|[\s'"`])(?:wn-dialog-foot|app-modal-actions)(?=[\s'"`]|$)/
 /** A dialog's foot: the parent itself, or the foot a fragment or span of keys stands in. */
 const isFoot = (el: El) => FOOT.test(className(el.attrs)) || ((el.name === '' || el.name === 'span') && !!el.parent && FOOT.test(className(el.parent.attrs)))

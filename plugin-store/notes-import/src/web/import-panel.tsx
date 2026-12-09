@@ -494,8 +494,8 @@ function RunCard({ job, store, openNote, quietFor, useView, locked, otherFolder 
                     <span className="ni-confirm-inline">
                       {job.goneEdited?.includes(p) ? 'You edited this note in Walnut. Delete it, your edits too?' : 'Delete this note from Walnut?'}
                       <span className="ni-acts">
-                        <button className="btn btn-sm" onClick={() => setRemoving(null)}>Cancel</button>
-                        <button className="btn btn-sm btn-danger" onClick={() => void removeGone([p])} disabled={locked} data-testid="ni-gone-delete-yes">Delete</button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => setRemoving(null)}>Cancel</button>
+                        <button className="btn btn-sm btn-primary btn-danger" onClick={() => void removeGone([p])} disabled={locked} data-testid="ni-gone-delete-yes">Delete</button>
                       </span>
                     </span>
                   ) : (
@@ -510,8 +510,8 @@ function RunCard({ job, store, openNote, quietFor, useView, locked, otherFolder 
                 <span className="ni-confirm-inline">
                   Delete {job.gonePaths!.length === 2 ? 'both' : `all ${job.gonePaths!.length}`} from Walnut?{(job.goneEdited?.length ?? 0) > 0 ? ` ${job.goneEdited!.length === 1 ? 'One has' : `${job.goneEdited!.length} have`} your edits.` : ''}
                   <span className="ni-acts">
-                    <button className="btn btn-sm" onClick={() => setRemoving(null)}>Cancel</button>
-                    <button className="btn btn-sm btn-danger" onClick={() => void removeGone(job.gonePaths!)} disabled={locked} data-testid="ni-gone-delete-all-yes">Delete all</button>
+                    <button className="btn btn-sm btn-ghost" onClick={() => setRemoving(null)}>Cancel</button>
+                    <button className="btn btn-sm btn-primary btn-danger" onClick={() => void removeGone(job.gonePaths!)} disabled={locked} data-testid="ni-gone-delete-all-yes">Delete all</button>
                   </span>
                 </span>
               ) : (

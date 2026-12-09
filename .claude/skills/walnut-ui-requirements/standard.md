@@ -100,6 +100,11 @@ then Delete; Keep, then Remove; Keep, then Back to Needs you). A row of actions 
 at the left (a message's Save and Cancel, a failed send's Retry and Dismiss) keeps the action first.
 `tests/web/confirm-key-order-guard.test.ts` holds the first two and lists every exception with why.
 
+**The confirm's key.** The first step of a destructive action is the red label (`.btn-danger`: a
+row's Delete); the key that confirms it, after the dismissal, is the solid red confirm
+(`.btn-primary.btn-danger`, a Settings key's `danger-confirm`). A confirm of a step that destroys
+nothing keeps the blue main key. `tests/web/confirm-key-look-guard.test.ts` holds it.
+
 **The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
 every key, the family's and any other, and it is never translucent: its words (and icon) at full
 strength in `--btn-off-text` (#5E5E62, dark #AEAEB2); a key with a fill (plain, main, red confirm, a

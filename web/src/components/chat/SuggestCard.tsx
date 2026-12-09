@@ -55,6 +55,9 @@ function staticBlock(action: SuggestAction): string | null {
 /** The record's key for the card's own ×, never an action id a card names (those are its buttons'). */
 const CLOSE_ACTION_ID = '__close';
 
+/** Ops that destroy something, as the server lists them (DESTRUCTIVE, src/ops/human-action-policy.ts): their confirm is the solid red key. */
+const DESTRUCTIVE_TOOLS = new Set(['task_delete', 'task_merge']);
+
 /**
  * What the click will actually run. The label is free text the model chose, and
  * the model's input includes task titles, notes and transcripts it did not write,
@@ -207,8 +210,10 @@ export function SuggestCard({ card, onContentClick }: {
                   >
                     Cancel
                   </button>
+                  {/* The main key; red only for a step that destroys something. A confirm is asked for every
+                      powerful op (start a task, send a message), and most of them destroy nothing. */}
                   <button
-                    className="btn btn-sm btn-danger sug-btn"
+                    className={`btn btn-sm btn-primary${action.style === 'danger' || DESTRUCTIVE_TOOLS.has(action.tool ?? '') ? ' btn-danger' : ''} sug-btn`}
                     onClick={() => void fire(action, true)}
                   >
                     Confirm

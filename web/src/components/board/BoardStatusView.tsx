@@ -220,7 +220,7 @@ function TeamStopControl({ owner, ownerId, working }: { owner: Task | undefined;
         <>
           Stop this task and every open task under it{working > 0 ? `, ${working} working now` : ''}?{' '}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirming(false)} data-testid="board-team-stop-cancel">Cancel</button>{' '}
-          <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => run('team-stop')} data-testid="board-team-stop-confirm">Stop the team</button>
+          <button type="button" className="btn btn-sm btn-primary btn-danger" disabled={busy} onClick={() => run('team-stop')} data-testid="board-team-stop-confirm">Stop the team</button>
         </>
       ) : (
         <button
