@@ -57,7 +57,7 @@ import {
   W_RECENCY,
   type KeywordHit,
 } from './query.js';
-import { createEmbedder, embedFailureKind, type Embedder, type RescoreStats } from './embedder.js';
+import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
 import {
@@ -158,8 +158,9 @@ export interface SearchIndexOptions {
   embedder?: EmbedderConfig;
   /** Embed with this other index's embedder instead of starting one (borrowed-embedder.ts):
    *  one model in memory for both, the same vector space, the lender's workers and lifecycle.
-   *  No recall lane here; the rescore reads this file in the lender's query worker. Ignored
-   *  with `embedder`; keyword only when the lender has no embedder. */
+   *  Its recall lane is a capped scan of its own vectors (the newest BORROWED_RECALL_MAX_DOCS),
+   *  read like the rescore, in the lender's query worker on this file. Ignored with `embedder`;
+   *  keyword only when the lender has no embedder. */
   borrowEmbedder?: SearchIndex;
   /** Tokens with document frequency above this fraction of the corpus are
    *  excluded from the OR recall lane (kept in the AND lane). Default 0.15. */
@@ -486,7 +487,10 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // possible for a real file (a :memory: db is invisible across threads).
       dbPath: options.dbPath !== ':memory:' ? options.dbPath : undefined,
     }, log, { queryIdleMs: options.embedder.queryIdleMs })
-    : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined) : null;
+    : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined, (max) => (
+      // The borrower's recall candidates: its docs with vectors, newest first (two index reads, no vector).
+      db.prepare('SELECT id FROM doc WHERE id IN (SELECT doc_id FROM doc_vec WHERE seq = 0) ORDER BY updated_at DESC LIMIT ?')
+        .all(max) as Array<{ id: number }>).map((r) => r.id)) : null;
   let closed = false;
   /** stopEmbedder() was called (the host is shutting down): the workers are
    *  gone for good, which is no doc's fault. */
@@ -589,14 +593,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
    *  mixed pools, well under 0.1 on same-topic near-duplicate pools). */
   const SPAN_REF = 0.15;
 
-  /** How long the query worker gets to read the pool's vectors (Embedder.rescore).
-   *  Its own budget, not the embed deadline: that one (150 ms) is already
-   *  spent by the query embed (~140 ms), and the read is cold I/O (two random
-   *  page reads per vector, 800-2200 vectors) measured at 80-145 ms on a cold
-   *  copy and 270-480 ms in production under memory pressure. The host loop is
-   *  free while it waits, so a wait costs only this query's latency; 1 s covers
-   *  the worst measured read twice over and still bounds a stuck worker. */
-  const RESCORE_BUDGET_MS = 1000;
 
   // Slow-query warn throttle (see SLOW_QUERY_LOG_MIN_GAP_MS). Per index handle,
   // which is one per process — the fan-out this collapses is within one request.

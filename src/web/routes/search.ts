@@ -127,21 +127,37 @@ searchRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
     const files = typeof typesAsked !== 'string' || !typesAsked || typesAsked.split(',').includes('memory')
     // Threads live in the leader's thread index alone (core/search/thread-search-index.ts): a
     // replica's copy never holds them.
+    const kept = await import('../../replica/search-kept.js')
     const threads = typeof typesAsked === 'string' && typesAsked.split(',').includes('thread')
-      && (await import('../../core/server-role.js')).isFollower()
-    const partial = threads || (files && await (await import('../../replica/search-kept.js')).searchLeavesOut())
+    const followerThreads = threads && (await import('../../core/server-role.js')).isFollower()
+    const filesLeftOut = files && await kept.searchLeavesOut()
+    // What an answer here leaves out, named for what it is (threads, or notes, memory and skills).
+    const partial = followerThreads ? kept.THREADS_NOT_HERE : filesLeftOut ? kept.PARTIAL_RESULTS : null
     if (partial && (await import('../../core/server-role.js')).followerKind() === 'companion') {
       const { forwardUnkept } = await import('../../core/companion-forward.js')
-      forwardUnkept(req, res, () => { void searchHere(req, res, next, true) })
+      forwardUnkept(req, res, () => { void searchHere(req, res, next, partial) })
       return
     }
-    await searchHere(req, res, next, partial)
+    // The leader's thread index embeds in the background: until it is done, say finding by meaning lags.
+    await searchHere(req, res, next, partial ?? (threads ? await threadsMeaningPending() : null))
   } catch (err) {
     next(err)
   }
 })
 
-async function searchHere(req: Request, res: Response, next: NextFunction, partial: boolean): Promise<void> {
+type PartialNote = Readonly<{ why: string; message: string }>
+
+/** The leader with the switch on, and some thread document still without its vectors. */
+async function threadsMeaningPending(): Promise<PartialNote | null> {
+  const [{ threadsSearchOn }, { threadsByMeaningReady }, kept] = await Promise.all([
+    import('../../core/search/threads-search-switch.js'),
+    import('../../core/search/thread-index.js'),
+    import('../../replica/search-kept.js'),
+  ])
+  return (await threadsSearchOn()) && !threadsByMeaningReady() ? kept.THREADS_MEANING_PENDING : null
+}
+
+async function searchHere(req: Request, res: Response, next: NextFunction, partial: PartialNote | null): Promise<void> {
   try {
     const q = (req.query.q as string) ?? ''
     // `type` (singular) is accepted as an alias: it was silently ignored for
@@ -171,8 +187,7 @@ async function searchHere(req: Request, res: Response, next: NextFunction, parti
     if (!slim) prewarmAgentSearchChild()
 
     const results = await search(q, { types, limit, semanticDeadlineMs })
-    const { PARTIAL_RESULTS } = await import('../../replica/search-kept.js')
-    res.json({ results: slim ? await toSlimResults(results) : results, ...(partial ? { partial: { ...PARTIAL_RESULTS } } : {}) })
+    res.json({ results: slim ? await toSlimResults(results) : results, ...(partial ? { partial: { ...partial } } : {}) })
   } catch (err) {
     next(err)
   }

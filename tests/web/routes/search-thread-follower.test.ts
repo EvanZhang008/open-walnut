@@ -2,8 +2,9 @@
  * A follower holds no thread index (src/core/search/thread-search-index.ts): its search copy is of
  * the shared index alone. Asked for `thread`, the companion's console takes the forward its copy
  * already uses for what it leaves out (core/companion-forward.ts forwardUnkept, the leader while
- * it answers); when that answers here, the answer holds no thread row and says it is partial. A
- * search that does not ask for threads is never forwarded for them.
+ * it answers); when that answers here, the answer holds no thread row and says it is partial, naming
+ * threads. A search that does not ask for threads is never forwarded for them. The leader with the
+ * switch on says, the same way, when finding threads by meaning still lags (no backfill drained).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -33,6 +34,8 @@ import { searchRouter } from '../../../src/web/routes/search.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { resetSearchV2IndexForTests } from '../../../src/core/search/wiring.js'
+import { resetThreadSearchIndexForTests } from '../../../src/core/search/thread-search-index.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
 
 function createApp() {
   const app = express()
@@ -62,7 +65,9 @@ describe('a follower asked for threads', () => {
     expect(res.status).toBe(200)
     expect(forwarded.urls).toEqual(['/api/search?q=apple%20harvest&types=thread&semanticWaitMs=0'])
     expect(res.body.results.filter((r: { type: string }) => r.type === 'thread')).toEqual([])
-    expect(res.body.partial).toBeDefined()
+    // Named for what it leaves out: threads, not notes, memory or skills.
+    expect(res.body.partial.why).toBe('threads_not_here')
+    expect(res.body.partial.message).toMatch(/threads/)
   })
 
   it('a search without threads is not forwarded for them', async () => {
@@ -70,6 +75,23 @@ describe('a follower asked for threads', () => {
     expect(res.status).toBe(200)
     expect(forwarded.urls).toEqual([])
     expect(res.body.partial).toBeUndefined()
+  })
+
+  it('the leader with the switch on says when finding threads by meaning still lags', async () => {
+    role.follower = false
+    await updateConfig({ experimental: { threads_search: true } } as never)
+    try {
+      const res = await request(createApp()).get('/api/search?q=apple%20harvest&types=thread&semanticWaitMs=0')
+      expect(res.status).toBe(200)
+      expect(forwarded.urls).toEqual([])
+      // No thread backfill ran in this process: by meaning is not ready.
+      expect(res.body.partial.why).toBe('threads_meaning_pending')
+      const tasksOnly = await request(createApp()).get('/api/search?q=apple%20harvest&types=task&semanticWaitMs=0')
+      expect(tasksOnly.body.partial).toBeUndefined()
+    } finally {
+      await updateConfig({ experimental: { threads_search: false } } as never)
+      resetThreadSearchIndexForTests()
+    }
   })
 
   it('the leader is never forwarded', async () => {

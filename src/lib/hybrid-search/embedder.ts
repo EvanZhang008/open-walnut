@@ -122,6 +122,14 @@ export interface Embedder {
   dispose(): Promise<void>;
 }
 
+/** How long the query worker gets to read a set of docs' vectors (Embedder.rescore). Its own budget,
+ *  not the embed deadline: that one (150 ms) is already spent by the query embed (~140 ms), and the
+ *  read is cold I/O (two random page reads per vector, 800-2200 vectors) measured at 80-145 ms on a
+ *  cold copy and 270-480 ms in production under memory pressure. The host loop is free while it
+ *  waits, so a wait costs only this query's latency; 1 s covers the worst measured read twice over
+ *  and still bounds a stuck worker. */
+export const RESCORE_BUDGET_MS = 1000;
+
 /** Truncation budget per text: ~500 tokens for the e5 family's 512 cap. The
  *  chunker keeps passages under this anyway; queries are always tiny. */
 export const MAX_EMBED_CHARS = 2000;

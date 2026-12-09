@@ -344,8 +344,11 @@ bug among them, all three decisions opened beside an answered thread.
   does not ask for `thread` now reads exactly what it read before (proof:
   `tests/core/search/thread-index-isolation.test.ts`). The same library and ranking; keyword at once,
   meaning once its vectors are in, with the shared index's model (a borrowed embedder: no second
-  model, one query embedding for both, the rescore read in the shared index's query worker; no
-  recall lane of its own). The vectors come from the shared index's vector walk: at the end of each
+  model, one query embedding for both, the rescore read in the shared index's query worker). By
+  meaning finds a thread that shares no word with the query too: the thread index's own recall
+  reads its newest 5,000 documents' vectors in that worker (`BORROWED_RECALL_MAX_DOCS`). Until every
+  thread document has its vectors, a thread search's answer says so (`partial`,
+  `threads_meaning_pending`). The vectors come from the shared index's vector walk: at the end of each
   pass, paced by its own pause (memory pressure, free memory, CPU), and the passage worker is
   released once for both; a thread write never starts an embed. Derived from the thread files and
   machine-local (`cache/`: never synced, never backed up).
@@ -371,7 +374,7 @@ bug among them, all three decisions opened beside an answered thread.
 - **A follower** (the cloud companion, a server on a host) holds no thread index: its search copy is
   of the shared index alone. Asked for `thread`, the companion's console asks the leader while it
   answers (`web/routes/search.ts`, the forward its copy uses for what it leaves out); otherwise, and
-  on `/api/v1/search`, it finds no thread and the answer is marked `partial`.
+  on `/api/v1/search`, it finds no thread and the answer is marked `partial` (`threads_not_here`).
 - **An older release** never opens `cache/thread-search.sqlite` (it does not know the name), so the
   file sits unused in `cache/` until this version's next sweep; it never asks for kind `thread`.
 

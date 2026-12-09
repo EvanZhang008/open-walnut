@@ -13,6 +13,18 @@ export const PARTIAL_RESULTS = Object.freeze({
   message: 'Some of your notes, memory or skills are kept only on your Mac, so they are not in these results.',
 })
 
+/** A follower asked for threads: they live in the leader's thread index alone (core/search/thread-search-index.ts). */
+export const THREADS_NOT_HERE = Object.freeze({
+  why: 'threads_not_here',
+  message: 'Your threads are searched only on your Mac, so they are not in these results.',
+})
+
+/** The leader's thread index still embeds some threads: those are found by their words, not yet by meaning. */
+export const THREADS_MEANING_PENDING = Object.freeze({
+  why: 'threads_meaning_pending',
+  message: 'Some threads are not indexed by meaning yet, so for now they are found only by their words.',
+})
+
 export async function searchLeavesOut(): Promise<boolean> {
   const { followerKind, isHostReplicaProgram } = await import('../core/server-role.js')
   const companion = followerKind() === 'companion'

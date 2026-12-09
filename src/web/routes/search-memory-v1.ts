@@ -139,7 +139,9 @@ searchMemoryV1Router.get('/search', async (req: Request, res: Response, next: Ne
       // search the Mac runs; without it, a keyword search of the task copy.
       // A copy that leaves notes, memory or skills out says so (replica/search-kept.ts).
       const kept = await import('../../replica/search-kept.js')
-      const partial = (!types || types.includes('memory')) && await kept.searchLeavesOut() ? { partial: { ...kept.PARTIAL_RESULTS } } : {}
+      // Threads live in the Mac's thread index alone: asked for, this box's answer names them first.
+      const partial = types?.includes('thread') ? { partial: { ...kept.THREADS_NOT_HERE } }
+        : (!types || types.includes('memory')) && await kept.searchLeavesOut() ? { partial: { ...kept.PARTIAL_RESULTS } } : {}
       const ready = await import('../../core/search/companion-ready.js')
       if (ready.companionSearchReady()) {
         const asOf = ready.companionSearchAsOf()
