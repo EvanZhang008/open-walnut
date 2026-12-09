@@ -17,6 +17,7 @@
  */
 import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContextMenu } from '@/components/common/ContextMenu';
+import { ICON_MORE } from '@/components/common/Icons';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { SettingsRow, SettingsTag } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
@@ -81,14 +82,6 @@ interface Props {
 /** One line under a row's state line. */
 export function RowLine({ tone, children, testId }: { tone: 'warn' | 'bad' | 'note' | 'good'; children: ReactNode; testId?: string }) {
   return <span className="rh-row-line" data-tone={tone} data-testid={testId} role={tone === 'warn' ? undefined : 'status'}>{children}</span>;
-}
-
-function MoreGlyph() {
-  return (
-    <svg className="rh-more-glyph" viewBox="0 0 14 4" width="14" height="4" fill="currentColor" aria-hidden="true">
-      <circle cx="2" cy="2" r="1.5" /><circle cx="7" cy="2" r="1.5" /><circle cx="12" cy="2" r="1.5" />
-    </svg>
-  );
 }
 
 /** The focus fell to the page (the element that held it went away; WebKit may still name it for a while). */
@@ -240,7 +233,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
                 onKeyDown={moreMenu.buttonProps.onKeyDown}
                 onClick={moreMenu.buttonProps.onClick}
               >
-                <MoreGlyph />
+                {ICON_MORE}
               </button>
             ) : (
               // A new host has no menu (its Cancel is its one action); the column keeps its width.

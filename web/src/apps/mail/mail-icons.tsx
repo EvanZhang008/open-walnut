@@ -133,17 +133,6 @@ export function CheckIcon({ size = 14 }: IconProps) {
   return frame(size, <path d="M5 12.5l4.5 4.5L19 7.5" />);
 }
 
-/** Three dots: a group's actions menu. Filled, so the dots read at 14px. */
-export function MoreIcon({ size = 14 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="5.5" cy="12" r="1.7" />
-      <circle cx="12" cy="12" r="1.7" />
-      <circle cx="18.5" cy="12" r="1.7" />
-    </svg>
-  );
-}
-
 /** A task: a box with a tick, which is what a Walnut todo row looks like. */
 export function TaskIcon({ size = 15 }: IconProps) {
   return frame(size, <>

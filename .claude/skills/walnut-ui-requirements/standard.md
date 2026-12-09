@@ -327,8 +327,9 @@ or end of a key's words or a string, fails the guard in any class, and only one 
 ("Settings › Voice") is prose. The session timeline's folds wear `DisclosureChevron` too, never an
 icon set's own chevron.
 
-Every other mark is drawn too, never typed: three dots (`KebabIcon` upright, `ICON_MORE` lying; three
-middle dots or periods typed as a key's only words are the same typed mark), a star, a tick, a cross, an
+Every other mark is drawn too, never typed: three dots (`KebabIcon` upright, `ICON_MORE` lying; a key
+draws no other three dots, but for the phone web's message menu until the direction of its dots is settled;
+three middle dots or periods typed as a key's only words are the same typed mark), a star, a tick, a cross, an
 arrow, a gear, a stop square, a state dot are icons of Icons.tsx. A typed symbol comes from whatever
 font holds it on that machine: the 44 symbols the app typed came from twelve fonts on a Mac, 0.41em
 to 1.08em wide (2026-12-08 UI audit). An icon that stands where a character stood, in a host sized

@@ -11,10 +11,10 @@ export interface ThreadIconProps {
   className?: string;
 }
 
-function Svg({ size = 14, className, children, name, fill = 'none' }: ThreadIconProps & { children: ReactNode; name: string; fill?: string }) {
+function Svg({ size = 14, className, children, name }: ThreadIconProps & { children: ReactNode; name: string }) {
   return (
     <svg
-      width={size} height={size} viewBox="0 0 16 16" fill={fill} stroke="currentColor" strokeWidth="1.6"
+      width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
       className={className ? `thread-icon ${className}` : 'thread-icon'} data-thread-icon={name}
     >
@@ -57,14 +57,6 @@ export function ThreadTrashIcon(p: ThreadIconProps) {
 
 export function ThreadPinIcon(p: ThreadIconProps) {
   return <Svg {...p} name="pin"><path d="M6 2.5h4l-.6 4 2.3 2.2v1H4.3v-1l2.3-2.2zM8 9.7v3.8" /></Svg>;
-}
-
-export function ThreadMoreIcon(p: ThreadIconProps) {
-  return (
-    <Svg {...p} name="more" fill="currentColor">
-      <circle cx="3.5" cy="8" r="1.2" stroke="none" /><circle cx="8" cy="8" r="1.2" stroke="none" /><circle cx="12.5" cy="8" r="1.2" stroke="none" />
-    </Svg>
-  );
 }
 
 export function ThreadCloseIcon(p: ThreadIconProps) {

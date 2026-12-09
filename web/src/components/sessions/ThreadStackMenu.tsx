@@ -14,7 +14,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Reac
 import { createPortal } from 'react-dom';
 import type { ThreadStackMenuProps } from '@/components/sessions/thread-ui-contract';
 import { ThreadConfirm, THREAD_OVERLAY_SELECTOR } from '@/components/sessions/ThreadConfirm';
-import { ThreadMoreIcon, ThreadReopenIcon, ThreadTrashIcon } from '@/components/sessions/ThreadIcons';
+import { ThreadReopenIcon, ThreadTrashIcon } from '@/components/sessions/ThreadIcons';
+import { ICON_MORE } from '@/components/common/Icons';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { pluralFollowUps } from '@/utils/thread-meta';
@@ -123,7 +124,7 @@ export function ThreadStackMenu(props: ThreadStackMenuProps & ThreadStackMenuExt
         title="More"
         onClick={() => setOpen((o) => !o)}
       >
-        <ThreadMoreIcon size={14} />
+        {ICON_MORE}
       </button>
       {open && createPortal(
         <div

@@ -39,7 +39,8 @@ import {
 import { groupSampleRows, loadGroupPage, setGroupOpen, useGroupPage } from './mail-groups-store';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { RETRYING_LINE } from './mail-load-retry';
-import { CheckIcon, MoreIcon, TwistIcon } from './mail-icons';
+import { CheckIcon, TwistIcon } from './mail-icons';
+import { ICON_MORE } from '@/components/common/Icons';
 import { moveInGroupedList } from './mail-list-nav';
 import { isOpenRow, MailRowView, selectingInside, usePreviewSkipsWarning } from './MailMessageRow';
 import { pairKey, type MailSnapshot } from './mail-store';
@@ -223,7 +224,7 @@ export function MailGroupLine({
                   onClick={openMenu}
                   onKeyDown={(event) => event.stopPropagation()}
                 >
-                  <MoreIcon size={13} />
+                  {ICON_MORE}
                 </button>
               </span>
             </>

@@ -14,6 +14,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useLeanCallback } from '@/hooks/useLeanCallback'
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu'
+import { ICON_MORE } from '@/components/common/Icons'
 import { useMenuButton } from '@/components/settings/sections/useMenuButton'
 import { PluginIcon } from '@/components/settings/PluginIcon'
 import { AppBadge } from './app-bits'
@@ -26,14 +27,6 @@ export interface HomeItemActions {
   run: (entry: HomeEntry) => void
   /** Its menu's rows. */
   menuFor: (entry: HomeEntry) => ContextMenuItem[]
-}
-
-function MoreGlyph() {
-  return (
-    <svg viewBox="0 0 14 4" width="14" height="4" fill="currentColor" aria-hidden="true">
-      <circle cx="2" cy="2" r="1.5" /><circle cx="7" cy="2" r="1.5" /><circle cx="12" cy="2" r="1.5" />
-    </svg>
-  )
 }
 
 function ItemIcon({ entry, tint, big }: { entry: HomeEntry; tint: string; big: boolean }) {
@@ -99,7 +92,7 @@ function useItemMenu(entry: HomeEntry, actions: HomeItemActions) {
         {...button.buttonProps}
         onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.focus({ preventScroll: true }); button.buttonProps.onPointerDown(e) }}
       >
-        <MoreGlyph />
+        {ICON_MORE}
       </button>
     </span>
   )
