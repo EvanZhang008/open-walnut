@@ -266,22 +266,6 @@ export const CONFIG_COPY_RETIRED_FIELDS: Readonly<Record<string, Readonly<Record
   },
 })
 
-/** Every path the allowlist copies by any key (`'*'`): such a map is keyed by names, never by fields. */
-function anyKeyPaths(spec: AllowSpec, path: string[] = []): string[] {
-  if (spec === true) return []
-  return Object.entries(spec).flatMap(([k, sub]) => (k === '*' ? [path.join('.')] : anyKeyPaths(sub, [...path, k])))
-}
-
-/**
- * Maps keyed by a name someone chose (a host alias, a tag, a path, an experiment id): the name is not
- * judged, what is inside it is. Every `'*'` map of the allowlist is one by construction, so a new
- * name can never refuse its whole row (2026-12-08: the experiment id `sync_masks_credentials` read as
- * a credential field, and every host lost every experiment switch for a day); the rest are listed.
- */
-export const NAME_KEYED: ReadonlySet<string> = new Set([
-  ...anyKeyPaths(ALLOW), 'link_tags', 'stt_corrections',
-])
-
 /** Field names that hold a credential and that the shape rule does not name. */
 const EXTRA_SECRET_KEYS = new Set(['credential_process', 'credentials', 'authorization', 'cookie', 'cookies'])
 
@@ -309,24 +293,44 @@ export function secretKeyName(key: string): boolean {
 
 export interface SecretFinding { path: string; reason: SecretReason }
 
-/** Every secret-shaped place in `value` (a row of `topKey`). Paths only, never a value. */
-export function findSecrets(value: unknown, topKey: string): SecretFinding[] {
+/** The spec under `key` of a record spec; `true` (judge everything) where the spec names nothing. */
+function specUnder(spec: AllowSpec, key: string): AllowSpec {
+  if (spec === true) return true
+  if (Object.prototype.hasOwnProperty.call(spec, '*')) return spec['*']
+  return Object.prototype.hasOwnProperty.call(spec, key) ? spec[key] : true
+}
+
+/**
+ * Every secret-shaped place in `value` (a row of `topKey`). Paths only, never a value.
+ * The walk follows `spec` (by default the allowlist's own for `topKey`): the keys of a map the
+ * allowlist copies by any key (`'*'`, a host alias, a tag, an experiment id, a shortcut's command)
+ * are names someone chose, so the name is never judged, only what is inside it; every other key
+ * is judged as a field. 2026-12-08: the experiment id `sync_masks_credentials` read as a credential
+ * field, the leader refused the whole `experimental` row, and every host read every experiment
+ * switch at its default for a day.
+ */
+export function findSecrets(value: unknown, topKey: string, spec?: AllowSpec): SecretFinding[] {
   const out: SecretFinding[] = []
-  const walk = (v: unknown, path: string[]): void => {
+  const walk = (v: unknown, path: string[], at: AllowSpec): void => {
     if (typeof v === 'string') {
       const reason = secretShapedValue(v)
       if (reason) out.push({ path: path.join('.'), reason })
       return
     }
-    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, [...path, String(i)])); return }
+    if (Array.isArray(v)) {
+      const elem = at !== true && Object.prototype.hasOwnProperty.call(at, '[]') ? at['[]'] : true
+      v.forEach((x, i) => walk(x, [...path, String(i)], elem))
+      return
+    }
     if (!v || typeof v !== 'object') return
-    const named = NAME_KEYED.has(path.join('.'))
+    const named = at !== true && Object.prototype.hasOwnProperty.call(at, '*')
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       if (!named && secretKeyName(k) && x !== null && x !== undefined && x !== '') out.push({ path: [...path, k].join('.'), reason: 'secret_key' })
-      walk(x, [...path, k])
+      walk(x, [...path, k], specUnder(at, k))
     }
   }
-  walk(value, [topKey])
+  const top = spec ?? (Object.prototype.hasOwnProperty.call(CONFIG_COPY_ALLOWLIST, topKey) ? CONFIG_COPY_ALLOWLIST[topKey] : true)
+  walk(value, [topKey], top)
   return out
 }
 
@@ -464,8 +468,10 @@ function withheldEngines(value: unknown, perHost: boolean): Record<string, unkno
   const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
   // Each engine entry is checked by itself, never by splitting a finding's path: a host key or an
   // engine id may hold a '.' ("dev.box"), and a split path then matched no entry and withheld nothing.
+  // An entry is judged by its own spec (its fields are the allowlist's), never as a top-level row.
+  const engineSpec = perHost ? specUnder(ALLOW.host_engines, '*') : ALLOW.engines
   const withhold = (engines: unknown): Record<string, unknown> => Object.fromEntries(Object.entries(isMap(engines) ? engines : {})
-    .map(([id, entry]) => [id, findSecrets(entry, id).length > 0 ? { provider: { withheld: true } } : entry]))
+    .map(([id, entry]) => [id, findSecrets(entry, id, specUnder(engineSpec, id)).length > 0 ? { provider: { withheld: true } } : entry]))
   const all = (engines: unknown): Record<string, unknown> => Object.fromEntries(Object.keys(isMap(engines) ? engines : {}).map((id) => [id, { provider: { withheld: true } }]))
   const src = isMap(value) ? value : {}
   const out = perHost ? Object.fromEntries(Object.entries(src).map(([host, engines]) => [host, withhold(engines)])) : withhold(src)

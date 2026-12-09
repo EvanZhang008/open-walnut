@@ -85,18 +85,26 @@ export function maskPushTokens<T>(config: T): T {
 
 /**
  * Maps keyed by a name someone chose (a plugin id, a provider, a host, a tag, a
- * hook id), by their path in the config. The name is not a field and is never
- * judged: a host called `secret-box` keeps its record, while every field inside
- * it is judged as usual.
+ * hook id, an experiment id, a shortcut's place and command), by their path in the
+ * config, `*` for any one name. The name is not a field and is never judged: a host
+ * called `secret-box` keeps its record, while every field inside it is judged as
+ * usual. Every map the config copy takes by any name is one of them
+ * (tests/core/replication/config-allowlist.test.ts walks the allowlist).
  */
-const NAME_KEYED_MAPS = new Set([
-  'plugins', 'providers', 'engines', 'hosts', 'session_limits', 'placement_weights', 'tag_display', 'tag_links', 'link_tags',
-  'hooks.overrides', 'external_session_import.excluded_cwds',
-])
+export const NAME_KEYED_MAPS: readonly (readonly string[])[] = [
+  'plugins', 'providers', 'engines', 'hosts', 'host_engines', 'session_limits', 'placement_weights',
+  'tag_display', 'tag_links', 'link_tags', 'hooks.overrides', 'external_session_import.excluded_cwds',
+  'experimental', 'experimental_on', 'stt_corrections', 'ui.shortcuts', 'ui.shortcuts.*',
+].map((p) => p.split('.'))
+
+/** Is the map at `path` keyed by names (NAME_KEYED_MAPS)? Compared segment by segment, so a name holding a '.' is one segment. */
+export function nameKeyedPath(path: readonly string[]): boolean {
+  return NAME_KEYED_MAPS.some((p) => p.length === path.length && p.every((seg, i) => seg === '*' || seg === path[i]))
+}
 
 /** Every secret, by name or by shape, and the dropped bookkeeping. */
 const redactJudge: KeyJudge = (key, path) => {
-  if (NAME_KEYED_MAPS.has(path.join('.'))) return null
+  if (nameKeyedPath(path)) return null
   const parentKey = path.at(-1)
   if (parentKey && DROPPED_FIELDS_BY_PARENT[parentKey]?.has(key)) return 'drop'
   if (SECRET_FIELDS.has(key) || (parentKey && SECRET_FIELDS_BY_PARENT[parentKey]?.has(key)) || isSecretKey(key)) return 'secret'

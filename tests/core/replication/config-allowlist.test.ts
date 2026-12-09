@@ -10,9 +10,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   CONFIG_COPY_ALLOWLIST, CONFIG_COPY_DROPPED, CONFIG_COPY_DROPPED_FIELDS, CONFIG_COPY_RETIRED_FIELDS, allowThrough, configCopyRows, configRowAdmissible, findSecrets,
-  secretKeyName, secretShapedValue, NAME_KEYED, RETIRED_CONFIG_KEYS, type AllowSpec,
+  secretKeyName, secretShapedValue, RETIRED_CONFIG_KEYS, type AllowSpec,
 } from '../../../src/core/replication/config-allowlist.js'
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js'
+import { redactConfig } from '../../../src/core/config-redact.js'
 import { COPY_ONLY_CONFIG_KEYS } from '../../../src/core/replication/copy-only-keys.js'
 import { maskSecretTail, PLUGIN_FORM_MASK } from '../../../src/core/config-secret-shape.js'
 import { fullConfigFixture, PLANTED_SECRETS } from '../../helpers/full-config-fixture.js'
@@ -261,31 +262,57 @@ describe('ordinary values are not secrets', () => {
 describe('a map keyed by names never refuses its row for a name', () => {
   // 2026-12-08: the experiment id `sync_masks_credentials` read as a credential field, so the leader
   // refused the whole `experimental` row and every host read every experiment switch at its default.
-  it('every map the allowlist copies by any key is name-keyed, the ones listed before included', () => {
-    const anyKey: string[] = []
-    const walk = (spec: AllowSpec, at: string[]): void => {
-      if (spec === true) return
-      for (const [k, sub] of Object.entries(spec)) k === '*' ? anyKey.push(at.join('.')) : walk(sub, [...at, k])
-    }
-    walk(CONFIG_COPY_ALLOWLIST as unknown as AllowSpec, [])
-    for (const p of [...anyKey, 'hosts', 'host_engines', 'session_limits', 'tag_display', 'tag_links', 'link_tags',
-      'external_session_import.excluded_cwds', 'stt_corrections', 'experimental', 'experimental_on']) expect([p, NAME_KEYED.has(p)]).toEqual([p, true])
+  const NAME = 'sync_masks_credentials'
+  const TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
+  /** A value of `spec` with every field it names, the name NAME at every any-key (`'*'`) level, and `leaf` at the leaves. */
+  const sample = (spec: AllowSpec, leaf: string): unknown => {
+    if (spec === true) return leaf
+    if ('[]' in spec) return [sample(spec['[]'], leaf)]
+    if ('*' in spec) return { [NAME]: sample(spec['*'], leaf) }
+    return Object.fromEntries(Object.entries(spec).map(([k, sub]) => [k, sample(sub, leaf)]))
+  }
+  const keysWithNames = Object.entries(CONFIG_COPY_ALLOWLIST).filter(([, spec]) => JSON.stringify(spec).includes('"*"'))
+
+  it('the name reads as a secret field, and the allowlist has name-keyed maps nested and at the top', () => {
+    expect(secretKeyName(NAME)).toBe(true)
+    expect(keysWithNames.map(([k]) => k)).toEqual(expect.arrayContaining(['experimental', 'experimental_on', 'hosts', 'engines', 'ui', 'external_session_import']))
   })
 
-  it('every experiment id, and ids that read like a secret field, reach the copy whole', () => {
-    const ids = [...EXPERIMENTAL_FEATURES.map((f) => f.id), 'sync_masks_credentials', 'api_key_rotation', 'password_hints', 'token']
+  it('every row with a map keyed by names passes the leader and the host with a secret-looking name at every level', () => {
+    for (const [key, spec] of keysWithNames) {
+      const value = allowThrough(sample(spec, 'on'), spec)
+      expect([key, findSecrets(value, key)]).toEqual([key, []])
+      expect([key, configRowAdmissible({ key, value })]).toEqual([key, true])
+    }
+  })
+
+  it('a secret-shaped value under such a name is still found in every such row', () => {
+    for (const [key, spec] of keysWithNames) {
+      expect([key, findSecrets(allowThrough(sample(spec, TOKEN), spec), key).length > 0]).toEqual([key, true])
+    }
+  })
+
+  it('the redactor never masks what such a name holds (GET /api/config in cloud mode, bug reports)', () => {
+    for (const [key, spec] of keysWithNames) {
+      const value = allowThrough(sample(spec, '2026-12-08T00:00:00.000Z'), spec)
+      expect([key, (redactConfig({ [key]: value }) as Record<string, unknown>)[key]]).toEqual([key, value])
+    }
+  })
+
+  it('every experiment id reaches the copy whole, its switch and its date', () => {
+    const ids = [...EXPERIMENTAL_FEATURES.map((f) => f.id), NAME]
     const experimental = Object.fromEntries(ids.map((id) => [id, true]))
     const experimental_on = Object.fromEntries(ids.map((id) => [id, '2026-12-08T00:00:00.000Z']))
     const r = configCopyRows({ version: 1, experimental, experimental_on })
     expect(r.refused).toEqual([])
     expect(r.rows.find((x) => x.key === 'experimental')?.value).toEqual(experimental)
     expect(r.rows.find((x) => x.key === 'experimental_on')?.value).toEqual(experimental_on)
-    expect(configRowAdmissible({ key: 'experimental', value: experimental })).toBe(true)
+    expect(configRowAdmissible({ key: 'experimental_on', value: experimental_on })).toBe(true)
   })
 
-  it('a secret-shaped value under a name is still refused', () => {
-    const r = configCopyRows({ version: 1, experimental_on: { sync_masks_credentials: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' } })
-    expect(r.refused.map((x) => x.key)).toEqual(['experimental_on'])
-    expect(r.refused[0]!.findings.map((f) => f.reason)).toEqual(['secret_value'])
+  it('a field of an engine entry is still judged as a field', () => {
+    const r = configCopyRows({ version: 1, engines: { codex: { provider: { base_url: `https://u:${TOKEN}@example.org` } } } })
+    expect(r.refused.map((x) => x.key)).toEqual(['engines'])
+    expect(r.rows.find((x) => x.key === 'engines')?.value).toEqual({ codex: { provider: { withheld: true } } })
   })
 })
