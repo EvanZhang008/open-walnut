@@ -1,8 +1,9 @@
 /**
  * The phone search's Threads group (experiment threads_search): with the switch on, the layer asks
- * the search for thread rows too and draws them under Threads, one row per thread, a closed one
- * marked Closed; a tap leaves the search and opens the thread's task. With the switch off it asks for
- * no thread rows and draws no Threads group (today's screen).
+ * the search for thread rows too, in a request of its own beside the task and session request, and
+ * draws them under Threads, one row per thread, a closed one marked Closed; a tap leaves the search
+ * and opens the thread's task. A refused thread request (an older Mac) leaves the task rows. With the
+ * switch off it asks for no thread rows and draws no Threads group (today's screen).
  *
  * The search answers come from a stub (the shared fixture holds no thread documents), and the switch
  * from a stubbed config read, so the fixture server's own switches stay as they are.
@@ -22,7 +23,8 @@ test.use({
   userAgent: PHONE.userAgent,
 })
 
-async function boot(page: Page, threadsSearch: boolean): Promise<{ errors: string[]; typesAsked: string[] }> {
+/** `refuseThreads`: the thread request answers 400, as an older Mac that does not know the type does. */
+async function boot(page: Page, threadsSearch: boolean, opts: { refuseThreads?: boolean } = {}): Promise<{ errors: string[]; typesAsked: string[] }> {
   await isolateUiPrefs(page)
   await page.addInitScript(() => {
     try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ }
@@ -40,6 +42,14 @@ async function boot(page: Page, threadsSearch: boolean): Promise<{ errors: strin
     const url = new URL(route.request().url())
     const types = url.searchParams.get('types') ?? ''
     typesAsked.push(types)
+    if (opts.refuseThreads && types.split(',').includes('thread')) {
+      await route.fulfill({ status: 400, json: { error: 'invalid types: thread (valid: task, memory, session)' } })
+      return
+    }
+    if (types === 'task,session' && /strawberr/i.test(url.searchParams.get('q') ?? '')) {
+      await route.fulfill({ json: { results: [{ type: 'task', title: 'Strawberry patch', snippet: 'Plant the new strawberry patch', taskId: NODE_TASK_ID, score: 1 }] } })
+      return
+    }
     const results = /strawberr/i.test(url.searchParams.get('q') ?? '') && types.split(',').includes('thread') ? [
       { type: 'thread', title: 'Strawberry bed', snippet: 'Should I mulch the strawberries with straw?', taskId: NODE_TASK_ID, score: 0.9, matchField: 'thread', thread: { node: NODE_TASK_ID, threadId: 'th-garden00001', req: 57, messageId: 'tm-g001', status: 'done', closed: false, done: true, at: '2026-12-08T08:05:00.000Z' } },
       { type: 'thread', title: 'Strawberry bed', snippet: 'When do the runners get cut?', taskId: NODE_TASK_ID, score: 0.7, matchField: 'thread', thread: { node: NODE_TASK_ID, threadId: 'th-garden00001', req: 58, messageId: 'tm-g003', closed: false, done: false, at: '2026-12-08T09:30:00.000Z' } },
@@ -70,7 +80,10 @@ test('with threads_search on, thread rows sit under Threads, one per thread, and
   await expect(group.locator('.phone-search-row')).toHaveCount(2)
   await expect(group.locator('.phone-search-row-title')).toHaveText(['Strawberry bed', 'Strawberry netting'])
   await expect(group.locator('.phone-search-row').nth(1).locator('.phone-search-row-meta')).toHaveText('Closed')
-  expect(typesAsked.at(-1)).toBe('task,session,thread')
+  // Threads in a request of their own; the task and session request is what it is with the switch off.
+  expect(typesAsked).toContain('thread')
+  expect(typesAsked.filter((t) => t !== 'thread').every((t) => t === 'task,session')).toBe(true)
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row')).toHaveCount(1)
   await page.screenshot({ path: test.info().outputPath('threads-group.png') })
   await group.locator('.phone-search-row').first().tap()
   await expect(layer).toHaveCount(0, { timeout: 10_000 })
@@ -82,8 +95,20 @@ test('with threads_search off, the search asks for no threads and shows no Threa
   const { errors, typesAsked } = await boot(page, false)
   await searchFor(page, 'strawberries')
   const layer = page.getByTestId('phone-search-layer')
-  await expect(layer.getByTestId('phone-search-empty')).toBeVisible({ timeout: 10_000 })
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row')).toHaveCount(1, { timeout: 10_000 })
   await expect(layer.getByRole('heading', { name: 'Threads' })).toHaveCount(0)
   expect(typesAsked.every((t) => t === 'task,session')).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('an older Mac that refuses the thread type fails only the Threads group: the task rows still show', async ({ page }) => {
+  const { errors, typesAsked } = await boot(page, true, { refuseThreads: true })
+  await searchFor(page, 'strawberries')
+  const layer = page.getByTestId('phone-search-layer')
+  await expect(layer.getByRole('region', { name: 'Tasks' }).locator('.phone-search-row-title')).toHaveText(['Strawberry patch'], { timeout: 10_000 })
+  await expect(layer.getByRole('heading', { name: 'Threads' })).toHaveCount(0)
+  await expect(layer.locator('.phone-search-results')).not.toHaveAttribute('data-phase', 'failed')
+  expect(typesAsked).toContain('thread')
+  await page.screenshot({ path: test.info().outputPath('threads-refused.png') })
   expect(errors).toEqual([])
 })

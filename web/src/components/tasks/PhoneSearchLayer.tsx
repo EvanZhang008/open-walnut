@@ -23,7 +23,8 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { SearchField } from '@/components/common/SearchField';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenThread } from '@/components/org/open-thread';
-import { threadMetaLine, threadRowsOf, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
+import { threadMetaLine, type ServerThreadRef, type ThreadHitRow } from './thread-search-hits';
+import { searchThreadRows } from '@/api/thread-search';
 import { useThreadAgentNames } from './ThreadSearchRows';
 import { plainSnippet } from '@/utils/plain-snippet';
 
@@ -50,10 +51,9 @@ export interface SearchGroups {
   notes: { path: string; title: string; meta?: string; snippet?: string }[];
 }
 
-/** Server rows to the three groups: one row per task, one per session. */
-export function groupSearchHits(server: readonly ServerHit[], notes: readonly NoteHit[]): SearchGroups {
+/** Server rows to the groups: one row per task, one per session; threads come from their own request. */
+export function groupSearchHits(server: readonly ServerHit[], notes: readonly NoteHit[], threads: readonly ThreadHitRow[] = []): SearchGroups {
   const tasks: SearchGroups['tasks'] = [];
-  const threads = threadRowsOf(server);
   const sessions: SearchGroups['sessions'] = [];
   const seenTasks = new Set<string>();
   const seenSessions = new Set<string>();
@@ -76,7 +76,7 @@ export function groupSearchHits(server: readonly ServerHit[], notes: readonly No
     const meta = [label.folder, label.title].filter(Boolean).join(' · ');
     noteRows.push({ path: n.path, title: label.name, ...(meta ? { meta } : {}), snippet: n.snippet });
   }
-  return { tasks, threads, sessions, notes: noteRows };
+  return { tasks, threads: [...threads], sessions, notes: noteRows };
 }
 
 export function isEmptyGroups(g: SearchGroups): boolean {
@@ -99,17 +99,21 @@ function useSearch(query: string, withThreads: boolean): { phase: Phase; groups:
       // The UI's verbose rows (taskId, sessionId, snippet), as the desktop list
       // reads them: `slim=1` is the machine shape (id + ref) and its 2 s
       // semantic wait, which this parser does not read.
-      const types = withThreads ? 'task,session,thread' : 'task,session';
-      const server = apiGet<{ results: ServerHit[] }>('/api/search', { q, types, limit: '40' }, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
+      const server = apiGet<{ results: ServerHit[] }>('/api/search', { q, types: 'task,session', limit: '40' }, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
         .then((r) => r.results ?? [])
         .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'task search failed', { error: String(err) }); return null; });
+      // Threads in a request of their own (api/thread-search.ts): its failure leaves the other groups.
+      const threads = withThreads
+        ? searchThreadRows(q, { signal: ac.signal, timeoutMs: TIMEOUT_MS })
+          .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'thread search failed', { error: String(err) }); return null; })
+        : Promise.resolve([] as ThreadHitRow[]);
       const notes = searchNotesHybrid(q, { limit: 10, signal: ac.signal })
         .then((r) => r.results ?? [])
         .catch((err) => { if (!ac.signal.aborted) log.warn('phone-search', 'notes search failed', { error: String(err) }); return null; });
-      void Promise.all([server, notes]).then(([s, n]) => {
+      void Promise.all([server, notes, threads]).then(([s, n, t]) => {
         if (ac.signal.aborted) return;
-        if (s === null && n === null) { setPhase('failed'); return; }
-        setGroups(groupSearchHits(s ?? [], n ?? []));
+        if (s === null && n === null && (t === null || !withThreads)) { setPhase('failed'); return; }
+        setGroups(groupSearchHits(s ?? [], n ?? [], t ?? []));
         setPhase('done');
       });
     }, DEBOUNCE_MS);

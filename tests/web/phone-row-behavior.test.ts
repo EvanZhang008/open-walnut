@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { phoneOpenKeepsList, phonePhaseAttrs, phoneRowFocusOpts, phoneTitleTapOpens } from '../../web/src/components/tasks/phone-row-behavior';
 import { pullDistance, PULL_TRIGGER_PX } from '../../web/src/components/tasks/PhonePullToRefresh';
 import { groupSearchHits, isEmptyGroups } from '../../web/src/components/tasks/PhoneSearchLayer';
+import { threadRowsOf } from '../../web/src/components/tasks/thread-search-hits';
 import { sessionIsAlive } from '../../web/src/components/tasks/PhonePhaseSheet';
 import { noteTitleOf } from '../../web/src/components/notes/usePhoneNoteLayer';
 import { bellAriaLabel } from '../../web/src/components/layout/PhoneNotificationBell';
@@ -70,14 +71,14 @@ describe('phone search groups', () => {
     expect(isEmptyGroups(groupSearchHits([], []))).toBe(true);
   });
 
-  it('groups thread rows one per thread (threads_search), with their number and Closed or Done', () => {
-    const g = groupSearchHits([
-      { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 57, messageId: 'tm-1' } },
-      { type: 'thread', title: 'Strawberry bed', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-1', req: 58, messageId: 'tm-3' } },
-      { type: 'thread', title: 'Tomato cages', taskId: 'lead1', thread: { node: 'lead1', threadId: 'th-2', closed: true, done: true } },
-      { type: 'thread', title: 'Fig pruning', taskId: 'lead2', thread: { node: 'lead2', threadId: 'th-3', done: true } },
+  it('groups thread rows one per thread (threads_search), from their own answer, with their number and Closed or Done', () => {
+    const g = groupSearchHits([], [], threadRowsOf([
+      { type: 'thread', title: 'Strawberry bed', thread: { node: 'lead1', threadId: 'th-1', req: 57, messageId: 'tm-1' } },
+      { type: 'thread', title: 'Strawberry bed', thread: { node: 'lead1', threadId: 'th-1', req: 58, messageId: 'tm-3' } },
+      { type: 'thread', title: 'Tomato cages', thread: { node: 'lead1', threadId: 'th-2', closed: true, done: true } },
+      { type: 'thread', title: 'Fig pruning', thread: { node: 'lead2', threadId: 'th-3', done: true } },
       { type: 'thread', title: 'No hit fields' },
-    ], []);
+    ]));
     expect(g.threads.map((t) => [t.node, t.threadId, t.req, t.closed, t.done])).toEqual([
       ['lead1', 'th-1', 57, false, false], ['lead1', 'th-2', undefined, true, true], ['lead2', 'th-3', undefined, false, true],
     ]);
