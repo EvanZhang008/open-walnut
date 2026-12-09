@@ -125,7 +125,11 @@ searchRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
     // Notes, memory and skills ride the `memory` lane: a search of tasks or sessions alone leaves nothing out.
     const typesAsked = req.query.types ?? req.query.type
     const files = typeof typesAsked !== 'string' || !typesAsked || typesAsked.split(',').includes('memory')
-    const partial = files && await (await import('../../replica/search-kept.js')).searchLeavesOut()
+    // Threads live in the leader's thread index alone (core/search/thread-search-index.ts): a
+    // replica's copy never holds them.
+    const threads = typeof typesAsked === 'string' && typesAsked.split(',').includes('thread')
+      && (await import('../../core/server-role.js')).isFollower()
+    const partial = threads || (files && await (await import('../../replica/search-kept.js')).searchLeavesOut())
     if (partial && (await import('../../core/server-role.js')).followerKind() === 'companion') {
       const { forwardUnkept } = await import('../../core/companion-forward.js')
       forwardUnkept(req, res, () => { void searchHere(req, res, next, true) })
