@@ -188,6 +188,11 @@ export function leaderFileBuild(): Promise<string | null> {
   return read
 }
 
+/** Whether this leader's build was read (leaderFileBuild settled), so peekLeaderFileBuild's null means "none", not "not yet". */
+export function leaderFileBuildKnown(): boolean {
+  return leaderId !== undefined
+}
+
 /** The leader build once read (leaderFileBuild); null before. */
 export function peekLeaderFileBuild(): string | null {
   return leaderId ?? null

@@ -70,7 +70,7 @@ import { bootLines } from './daemon-update-shell.js'
 import { parseProbing, probingCheckScript } from './daemon-update-probation.js'
 import { updateRemoteDaemonService, type ServiceDaemonSource } from './daemon-service-update.js'
 import { fileBuildFromHello, platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, servesThisWalnut, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
-import { fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, leaderFileBuild, noteFileBuildSent, onDaemonVersion, peekLeaderFileBuild, runningKeyOf, updateDue, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildFacts, type FileBuildGap } from './one-service-file-build.js'
+import { leaderFileBuildKnown, fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, leaderFileBuild, noteFileBuildSent, onDaemonVersion, peekLeaderFileBuild, runningKeyOf, updateDue, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildFacts, type FileBuildGap } from './one-service-file-build.js'
 import { hostServiceOfferWanted, serviceLauncherWanted } from './service-launcher-flag.js'
 import { readBackUpdate, sshUpdateHost, unreadUpdates, type ReadBack, type UnreadUpdate } from './daemon-update-readback.js'
 import { reviveServes, reviveServiceOn } from './local-daemon-service.js'
@@ -7421,18 +7421,30 @@ export class DaemonConnection {
       // A one-service host's walnut file, server code included (one-service-file-build.ts). This leader's build is
       // read ahead, never awaited here (a hello waits for nothing slow); the hello peeks, the decision awaits it.
       this._helloFileBuild = fileBuildFromHello(res)
-      if (this._helloFileBuild) void leaderFileBuild()
-      const expectedNow = this.getExpectedDaemonVersion()
-      const fileGap = this.fileGapOn(this._daemonVersion, expectedNow)
-      // Every hello says which build runs there: the update wait and the behind clock end here, on any path
-      // (a reconnect after a swap makes no update decision of its own: daemon-update-wait.ts noteRunningBuild).
-      // A one-service host on this daemon version with another walnut file runs another build.
-      noteRunningBuild(this.hostKey, runningKeyOf(this._daemonVersion, fileGap), expectedNow && updateKeyOf(expectedNow, fileGap))
-      // A daemon answers: a failed update's "no daemon runs there" is over (2026-11-04 review: it
-      // read 'down' again at the next ordinary disconnect, days after a revive), and the build it
-      // wanted serving ends the failure.
-      const failed = this._updateFailure
-      if (failed) this._updateFailure = updateStillDue(failed.expected, this._daemonVersion, fileGap) ? { ...failed, down: false } : null
+      const runningNow = this._daemonVersion
+      const fileNow = this._helloFileBuild
+      const settleHelloBuild = () => {
+        const expectedNow = this.getExpectedDaemonVersion()
+        const fileGap = this.fileGapOn(runningNow, expectedNow)
+        // Every hello says which build runs there: the update wait and the behind clock end here, on any path
+        // (a reconnect after a swap makes no update decision of its own: daemon-update-wait.ts noteRunningBuild).
+        // A one-service host on this daemon version with another walnut file runs another build.
+        noteRunningBuild(this.hostKey, runningKeyOf(runningNow, fileGap), expectedNow && updateKeyOf(expectedNow, fileGap))
+        // A daemon answers: a failed update's "no daemon runs there" is over (2026-11-04 review: it
+        // read 'down' again at the next ordinary disconnect, days after a revive), and the build it
+        // wanted serving ends the failure.
+        const failed = this._updateFailure
+        if (failed) this._updateFailure = updateStillDue(failed.expected, runningNow, fileGap) ? { ...failed, down: false } : null
+      }
+      // Before this leader's build is read (right after its start: every deploy), a file build would read as
+      // "the same build" and end the host's file build wait and behind clock: the hello settles once it is read.
+      if (fileNow && !leaderFileBuildKnown()) {
+        void leaderFileBuild().then(() => {
+          if (leaderFileBuildKnown() && this._daemonVersion === runningNow && this._helloFileBuild === fileNow) settleHelloBuild()
+        }, () => {})
+      } else {
+        settleHelloBuild()
+      }
       const served = res.served as { twin?: unknown; walnuts?: unknown; pty?: unknown } | undefined
       this._daemonServes = served && typeof served === 'object'
         ? parseServes({ version: this._daemonVersion ?? '', twin: served.twin, capabilities: caps, walnuts: served.walnuts, pty: served.pty })
