@@ -20,7 +20,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel, endTimer, preparePage, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
-import { CHOSE_WORD } from '../../../web/src/components/org/stay-words'
+import { choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Herb garden ${STAMP}`
@@ -143,7 +143,7 @@ test('his choice on a decision box greys the card in place, says what he chose, 
     await wait()
     await expect(card, `${when} after the server answered: still drawn`).toHaveCount(1)
     await expect(card, `${when}: greyed in place`).toHaveAttribute('data-ack-stay', '')
-    await expect(card.getByTestId('thread-ack-stay-label').first(), `${when}: says what he chose`).toHaveText(`${CHOSE_WORD} ${FIRST}`)
+    await expect(card.getByTestId('thread-ack-stay-label').first(), `${when}: says what he chose`).toHaveText(choseWord(FIRST))
     const now = (await boxOfCard(card))!
     expect(Math.abs(now.top - before.top), `${when}: its top as at his click`).toBeLessThanOrEqual(1)
     expect(Math.abs(now.height - before.height), `${when}: its height as at his click`).toBeLessThanOrEqual(1)

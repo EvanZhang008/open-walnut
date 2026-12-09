@@ -192,7 +192,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
-        answer={<><AckStayLabel m={stays} threadId={t.id} />{decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
+        // Greyed with a decision box, the box says the stay's word (DecisionStayLabel): never a second one here.
+        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} />}{decision ? null : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
               Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
