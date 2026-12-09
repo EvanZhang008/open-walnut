@@ -107,6 +107,9 @@ for (const bound of [false, true]) test(`a wheel up before the box can scroll ke
   await expect(earlier).toBeVisible({ timeout: 30_000 });
   const firstAsk = () => history.evaluate((el) => Number(/whale ask (\d+)/.exec(el.textContent ?? '')?.[1] ?? NaN));
   const firstBefore = await firstAsk();
+  // A reader at the top wheels on up to the button, as the Load earlier ratchet asks.
+  await history.hover();
+  await page.mouse.wheel(0, -2000);
   await earlier.click();
   await expect.poll(firstAsk, { timeout: 30_000 }).toBeLessThan(firstBefore);
 });
