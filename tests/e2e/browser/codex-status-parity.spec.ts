@@ -70,6 +70,11 @@ async function expectQueued(surface: Locator, message: string): Promise<void> {
 test('broadcasts active Codex status across Home, task pill, and reload', async ({ page }) => {
   test.setTimeout(60_000)
   const audit = await installBrowserAudit(page, walnutHome)
+  // The /tasks table's Session column is one the user turns on (tasks-table-columns.ts,
+  // TP_DEFAULT_COLUMNS): this person has it on, so the row carries the task's session pill.
+  await page.addInitScript(() => {
+    try { localStorage.setItem('walnut-tasks-page-columns', JSON.stringify(['priority', 'session', 'updated'])) } catch { /* off */ }
+  })
 
   await openCodexQuickStart(page)
   const quickStartResponse = page.waitForResponse((response) =>

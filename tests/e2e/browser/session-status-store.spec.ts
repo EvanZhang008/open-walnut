@@ -209,6 +209,8 @@ test('rejects delayed REST N after WS N+1 across every desktop status surface', 
   test.setTimeout(120_000)
   await page.addInitScript(() => {
     localStorage.setItem('open-walnut-focus-dock-visible', 'true')
+    // The /tasks table's Session column is one the user turns on (tasks-table-columns.ts).
+    localStorage.setItem('walnut-tasks-page-columns', JSON.stringify(['priority', 'session', 'updated']))
   })
   const audit = await installBrowserAudit(page, walnutHome)
 
