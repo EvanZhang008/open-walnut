@@ -456,7 +456,7 @@ it again as it was, the close the node or Walnut placed on that Acknowledge incl
 of it hears that he took it back. No caller is refused for being a session: the press it names is his
 (only his Acknowledge is recorded), so a session acting for him, the node's own included, takes back
 his act exactly as his click would, named in the log by `by`; no write of a node can be undone this way.
-The grey ends once the server answered. His choice on a decision and his words from a box get no Undo.
+The grey ends once the server answered. A box his press greys whose read the server takes reading nothing (what he saw there was read already, by his choice or a write elsewhere, or was filed anew since) keeps its Undo too (2026-12-09): the page's own record of that press (`ack-stay.ts` localPress, `useAckStay.tsx` pressRecordOf), never the server's record of another press that named the same box (its Undo took back that other press and the box vanished); its Undo writes nothing and puts the box back as the card drew it before the press. His choice on a decision and his words from a box get no Undo.
 On a card held by his choice, his Acknowledge of another box greys that box alone, even its last one,
 never the card whole: its Undo takes back that box only, and the decision still says what he chose.
 A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the

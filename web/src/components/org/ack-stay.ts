@@ -74,8 +74,17 @@ export const ACK_STAY_MS = 300_000;
  */
 export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[] }
 
-/** One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named. */
-export interface FiledPress { at: string; boxes: readonly string[] }
+/**
+ * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
+ * `local`: a press on boxes the server took and read nothing of (what he saw there was read already,
+ * by his choice, or filed anew since: thread-answer-ack.ts ackAnswersOn `own`): the page's own record
+ * of it, so its box keeps an Undo as every box his press greys does; its Undo puts that box back as
+ * the card drew it before the press and sends the server nothing (localPress).
+ */
+export interface FiledPress { at: string; boxes: readonly string[]; local?: true }
+
+/** The page's own record of his press on `boxes` that the server took reading nothing (FiledPress `local`), at `now` (ms). Pure. */
+export const localPress = (boxes: readonly string[], now: number): FiledPress => ({ at: new Date(now).toISOString(), boxes: [...boxes], local: true });
 
 /** The decision's own box among a card's boxes (thread-decision-box.tsx `data-entry`). */
 export const DECISION_BOX = 'decision';
@@ -336,8 +345,11 @@ export function pressFiled(m: AckStays, id: string, press: FiledPress): AckStays
 
 /**
  * The press the Undo on the card `id` (`ackId` none) or on its box `ackId` takes back: the last filed
- * press that greyed it. None for his choice on a decision (stayChose), his words from a box's field
- * (stayFollowed), a press still out (stayLastBox) or one the server never filed. Pure.
+ * press that greyed it, a press the server took reading nothing included (localPress). The one
+ * reading of "this greyed box can be undone": its key (useAckStay.tsx useBoxStay), its press and the
+ * header after it (headWordOf, over the boxes undoStay leaves greyed) all go by it. None for his choice
+ * on a decision (stayChose), his words from a box's field (stayFollowed), a press still out
+ * (stayLastBox) or one the server refused. Pure.
  */
 export function undoOf(m: AckStays, id: string, ackId?: string): FiledPress | undefined {
   const s = m.stays.get(id);

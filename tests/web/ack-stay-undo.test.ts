@@ -6,7 +6,7 @@
  * takes back that box only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, headWordOf, localPress, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
 import { filedPress } from '../../web/src/components/org/useAckStay'
 import { undoGone } from '../../web/src/components/org/thread-write-failure'
 import { ApiError } from '../../web/src/api/api-error'
@@ -146,4 +146,50 @@ describe('on a card held by his choice', () => {
       expect(back.deadline, 'the choice\'s time stays').toBe(T0 + ACK_STAY_MS)
     })
   }
+})
+
+describe('a press the server took reading nothing (his choice read that box already)', () => {
+  const WORD = 'Chose Yes'
+  /** The boxes the card draws with their own Acknowledge, as at his choice: both answers. */
+  const ACKS = [{ id: A, at: iso(-6) }, { id: B, at: iso(-5) }]
+  /** His choice with both answers still drawn unread, then his Acknowledge of `box`, which the server read nothing of. */
+  function choseThenNone(box: string, how: 'box' | 'last') {
+    let m = stayChose(NO_STAYS, CARD, T0, WORD, true)
+    m = how === 'last'
+      ? boxPressAnswered(stayLastBox(m, CARD, box, T0 + 1000), ID, false, T0 + 1500)
+      : stayBoxes(m, CARD, [box], T0 + 1000)
+    return pressFiled(m, ID, localPress([box], T0 + 1500))
+  }
+
+  for (const how of ['box', 'last'] as const) {
+    it(`its box (${how}) keeps an Undo, which needs no server and puts that box back as drawn before`, () => {
+      const m = choseThenNone(A, how)
+      expect(boxGreyed(m, ID, A)).toBe(true)
+      const press = undoOf(m, ID, A)
+      expect(press?.local, 'the page\'s own record of the press').toBe(true)
+      expect(press?.boxes).toEqual([A])
+      const back = undoStay(m, ID, press!)
+      expect(boxGreyed(back, ID, A), 'that box waits again').toBe(false)
+      expect(undoOf(back, ID, A), 'no second Undo').toBeUndefined()
+      expect(choseWordOf(back, ID, DECISION_BOX), 'the decision still says what he chose').toBe(WORD)
+      expect(back.stays.get(ID)?.row, 'the card drawn as at his choice').toBe(CARD)
+    })
+  }
+
+  it('the header says Chose once both boxes are greyed, and the group\'s word again after the Undo of either', () => {
+    let m = choseThenNone(A, 'box')
+    expect(headWordOf(m, ID, ACKS), 'one box waits').toBeUndefined()
+    m = pressFiled(stayBoxes(m, CARD, [B], T0 + 2000), ID, localPress([B], T0 + 2500))
+    expect(headWordOf(m, ID, ACKS), 'none waits').toBe(WORD)
+    for (const box of [A, B]) {
+      const back = undoStay(m, ID, undoOf(m, ID, box)!)
+      expect(headWordOf(back, ID, ACKS), `after the Undo of ${box}: the group's word`).toBeUndefined()
+    }
+  })
+
+  it('his choice itself still gets no Undo', () => {
+    const m = choseThenNone(A, 'box')
+    expect(undoOf(m, ID, DECISION_BOX)).toBeUndefined()
+    expect(undoOf(m, ID)).toBeUndefined()
+  })
 })

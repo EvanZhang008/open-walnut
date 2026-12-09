@@ -310,6 +310,21 @@ describe('a box he acknowledges while its card stays', () => {
     const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
     expect(greyed.stays.get(PLOT.id)?.whole, 'one greyed card, not two greyed boxes').toBe(true)
   })
+  it('a box press the server took reading nothing (read already) keeps its box greyed with an Undo of the page\'s own', async () => {
+    await draw([PLOT])
+    // Taken, nothing read: the answer named back as read already, the row as it was, no record of the press.
+    update.mockImplementationOnce(async (...a: unknown[]) => {
+      const o = a[3] as { skipped?: (s: Array<{ id: string; code: string }>) => void; saved?: (t: Thread) => void } | undefined
+      o?.skipped?.([{ id: 'tm-plot0000001', code: 'already_read' }])
+      o?.saved?.(PLOT)
+      return true
+    })
+    await act(async () => { await out!.state.update(PLOT.id, BOX1, 'card-1', { box: 'tm-plot0000001' }) })
+    const { boxGreyed, undoOf } = await import('../../web/src/components/org/ack-stay')
+    const greyed = (out as unknown as { greyed: import('../../web/src/components/org/ack-stay').AckStays }).greyed
+    expect(boxGreyed(greyed, PLOT.id, 'tm-plot0000001')).toBe(true)
+    expect(undoOf(greyed, PLOT.id, 'tm-plot0000001'), 'its Undo, recorded on the page').toMatchObject({ boxes: ['tm-plot0000001'], local: true })
+  })
   it('a refused box press brings the card back as the list holds it', async () => {
     await draw([PLOT])
     ok = false

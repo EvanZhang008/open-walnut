@@ -31,7 +31,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { RAIL, boxOf, cardSel, endTimer, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
+import { RAIL, boxOf, cardSel, endTimer, framesOfCard, heldPlace, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { withCssColor } from './css-color'
 import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, UNDO_WORD, choseWord } from '../../../web/src/components/org/stay-words'
@@ -226,31 +226,6 @@ async function stillOf(card: Locator, name: string): Promise<void> {
   await card.screenshot({ path: `${STILLS}/${name}.png` })
 }
 
-/** The card's top and height on every frame for `ms` (performance clock), and the frames it was not drawn in. */
-async function framesOfCard(page: Page, sel: string, ms = 2_000): Promise<{ frames: number; missing: number; tops: number[]; heights: number[] }> {
-  return page.evaluate(({ sel, ms }) => new Promise((resolve) => {
-    const out = { frames: 0, missing: 0, tops: [] as number[], heights: [] as number[] }
-    const since = performance.now()
-    const step = () => {
-      const el = document.querySelector(sel)
-      out.frames++
-      if (!el) out.missing++
-      else { const r = el.getBoundingClientRect(); out.tops.push(r.top); out.heights.push(r.height) }
-      if (performance.now() - since < ms) requestAnimationFrame(step); else resolve(out)
-    }
-    requestAnimationFrame(step)
-  }), { sel, ms })
-}
-
-/** Every frame read kept the card's top and height as at his press, within `px` (a pixel; 0: exactly). */
-function heldPlace(label: string, before: { top: number; height: number }, f: { frames: number; missing: number; tops: number[]; heights: number[] }, px = 1): void {
-  expect(f.frames, `${label}: frames read`).toBeGreaterThan(10)
-  expect(f.missing, `${label}: frames with no card`).toBe(0)
-  const off = (xs: number[], y: number) => Math.max(...xs.map((x) => Math.abs(x - y)))
-  expect(off(f.tops, before.top), `${label}: its top as at his press`).toBeLessThanOrEqual(px)
-  expect(off(f.heights, before.height), `${label}: its height as at his press`).toBeLessThanOrEqual(px)
-}
-
 type Act = { kind: 'option'; label: string } | { kind: 'typed'; words: string }
 
 /**
@@ -339,11 +314,28 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   heldPlace('two seconds after the server answered the other box', pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))), 0)
   await expect(card.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
   const greyed = card.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(OWN_TWO, 2)}"][data-ack-stay-box]`)
-  const whole = (await card.getAttribute('data-ack-stay')) !== null
-  expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
+  await expect(card, 'never the card whole: its Undo would read as the choice\'s').not.toHaveAttribute('data-ack-stay', '')
+  await expect(greyed.getByTestId('thread-ack-stay-label')).toHaveText(ACK_WORD)
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
-  // Greyed whole by his choice, its state word says what the stay says.
-  if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(CHOSE_WORD)
+  const word = card.getByTestId('org-thread-state').first()
+  await expect(word, 'no box waits: the stay\'s word').toHaveText(CHOSE_WORD)
+  // The box his press greyed has its Undo, though the server read nothing of the press (2026-12-09: no key ever came).
+  const undo = greyed.getByTestId('thread-ack-stay-undo')
+  await expect(undo).toHaveText(UNDO_WORD)
+  await expect(decision.getByTestId('thread-ack-stay-undo'), 'no Undo on his choice').toHaveCount(0)
+  await stillOf(card, 'own-two-1-undo-key-after-choice')
+  // Its Undo writes nothing (the server keeps what his choice read) and puts that box back waiting.
+  const writes: string[] = []
+  const onWrite = (r: import('@playwright/test').Request) => { if (r.method() !== 'GET' && r.url().includes(tid(OWN_TWO))) writes.push(r.method()) }
+  page.on('request', onWrite)
+  await undo.click()
+  heldPlace('two seconds after his Undo', pressed, await framesOfCard(page, cardSel(tid(OWN_TWO))), 0)
+  page.off('request', onWrite)
+  expect(writes, 'no write for a press the server read nothing of').toEqual([])
+  await expect(other.getByTestId('org-thread-entry-ack'), 'that box waits again').toBeVisible()
+  await expect(word, 'a box waits again: the group\'s word').toHaveText(NEEDS_WORD)
+  await expect(decision.getByTestId('thread-ack-stay-label'), 'the decision still says what he chose').toHaveText(choseWord('The far bed'))
+  await stillOf(card, 'own-two-2-after-undo')
 })
 
 /** A task below of its own with card `k`, each answer filed now and too long for his choice a few seconds on to have read it (thread-view.ts readAfter). */

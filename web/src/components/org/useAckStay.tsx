@@ -26,7 +26,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, pressGone, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, pressGone, refusePress, localPress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
@@ -146,7 +146,8 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
     else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
     else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
-    if (ok && filed && (whole || boxes)) { const p = filed; setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, p) })); }
+    const record = ok && (whole || boxes) ? pressRecordOf(filed, boxes, none, Date.now()) : undefined;
+    if (record) setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, record) }));
     return ok;
   }, [given.update, given.threads]);
 
@@ -204,6 +205,8 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     if (!press || undoing.current.has(key)) return;
     undoing.current.add(key);
     try {
+      // A press the server read nothing of: nothing to take back there, the box goes back as the card drew it before.
+      if (press.local) { setHeld((h) => ({ key: h.key, m: undoStay(h.m, threadId, press) })); return; }
       // Refused as too late: the grey stays, its failure said there, and no Undo key offers that press again.
       const failed = (err: unknown) => { if (undoGone(err)) setHeld((h) => ({ key: h.key, m: pressGone(h.m, threadId, press) })); };
       const ok = await given.update(threadId, { unack: { at: press.at, ...(press.boxes.length ? { boxes: [...press.boxes] } : {}) } }, undefined, { ...(ackId !== undefined ? { box: ackId } : {}), failed });
@@ -224,6 +227,16 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
 export function filedPress(t: OrgThread | undefined, boxes: readonly string[]): FiledPress | undefined {
   const r = t?.ackUndo?.at(-1);
   return r && r.boxes.length === boxes.length && r.boxes.every((b) => boxes.includes(b)) ? { at: r.at, boxes: r.boxes } : undefined;
+}
+
+/**
+ * What the Undo of his press takes back, from the server's answer to it: its record of the press
+ * (`filed`, filedPress), or, for a press on `boxes` it took reading nothing of (`none`: what he saw
+ * there was read already, by his choice, or filed anew since), the page's own (ack-stay.ts localPress),
+ * never another press's record. So every box his press greys has its Undo. Pure.
+ */
+export function pressRecordOf(filed: FiledPress | undefined, boxes: readonly string[] | undefined, none: boolean, now: number): FiledPress | undefined {
+  return boxes?.length && none ? localPress(boxes, now) : filed;
 }
 
 /** His acts on a card's decision that hold it greyed for the stay (stayChose). */
