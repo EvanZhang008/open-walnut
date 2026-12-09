@@ -36,3 +36,8 @@
   background: var(--bg);
 }
 
+/* A phone: the field takes the bar's row while it is open, the bar's other controls give way. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.session-threads-pane, .org-rail):has(> .threads-search-row) > :is(.session-threads-bar, .org-top) { display: none; }
+  .threads-search-row { min-height: var(--split-bar-h); padding: 6px 16px; }
+}

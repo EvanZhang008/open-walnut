@@ -11,6 +11,7 @@
  *  3. All agents on: the other agent's hit is there (no `within=`) and opens that agent's thread.
  *  4. No hits: the empty state with the words and Clear search. A failed request: Retry.
  *  5. Esc on the empty field closes it, focus on the key.
+ *  6. At 390 wide the field takes the bar's row and the first hit is in view.
  *
  * Real: server, tasks, sessions, threads, the page, the opener. Stubbed: the thread lane of the search
  * answer, as the shared fixture runs with its index off (WALNUT_DISABLE_SEARCH): the stub answers
@@ -22,6 +23,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
+import { PHONE } from './phone-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
@@ -247,3 +249,26 @@ test('All agents finds the other agent\'s thread and opens it there; no hits and
   await expect(pondCard).toBeVisible({ timeout: 30_000 })
 })
 
+test.describe('at 390 wide', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent, deviceScaleFactor: PHONE.deviceScaleFactor })
+
+  test('the field takes the bar\'s row and the first hit is in view', async ({ page }) => {
+    await stubThreadLane(page)
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, FLAGS)
+    await loadHome(page)
+    const row = page.getByRole('button', { name: new RegExp(`^${herbs.title}`) }).first()
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await row.click()
+    await page.locator('.phone-topbar').getByRole('button', { name: 'More actions' }).click()
+    await page.getByTestId('phone-row-threads').click()
+    const pane = page.getByTestId('session-threads-pane')
+    await expect(pane.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+    await pane.getByTestId('threads-search-key').tap()
+    await expect(pane.locator('.session-threads-bar')).toBeHidden()
+    const field = pane.getByRole('searchbox', { name: 'Search threads' })
+    await field.fill(WORD)
+    await expect(hits(pane).first()).toBeInViewport({ timeout: 15_000 })
+    await still(page.locator('body'), 'hits-390')
+  })
+})
