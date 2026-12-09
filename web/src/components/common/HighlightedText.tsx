@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import '@/styles/search-mark.css';
 
 /**
- * XSS-safe search-match highlighting (no dangerouslySetInnerHTML).
+ * XSS-safe search-match highlighting (no dangerouslySetInnerHTML): the one mark of matched words
+ * on every search screen (the notes tree and palette, and every thread hit: tasks/ThreadSearchRows.tsx).
  *
  * The notes search API returns snippets with the matched span wrapped in literal
  * `<mark>…</mark>` tags (see makeSnippet in the notes-v2 route). Instead of
@@ -22,7 +24,7 @@ export function HighlightedText({ text }: { text: string }) {
     <>
       {text.split(MARK_SPLIT_RE).map((part, i) => {
         const m = MARK_CAPTURE_RE.exec(part);
-        if (m) return <mark key={i} className="notes-search-mark">{m[1]}</mark>;
+        if (m) return <mark key={i} className="search-mark">{m[1]}</mark>;
         return part ? <span key={i}>{part}</span> : null;
       })}
     </>
@@ -64,7 +66,7 @@ export function HighlightedTitle({ text, query, tokens }: { text: string; query:
     return (
       <>
         {text.slice(0, idx)}
-        <mark className="notes-search-mark">{text.slice(idx, idx + q.length)}</mark>
+        <mark className="search-mark">{text.slice(idx, idx + q.length)}</mark>
         {text.slice(idx + q.length)}
       </>
     );
@@ -89,7 +91,7 @@ export function HighlightedTitle({ text, query, tokens }: { text: string; query:
   let cursor = 0;
   ranges.forEach(([s, e], i) => {
     if (s > cursor) parts.push(text.slice(cursor, s));
-    parts.push(<mark key={i} className="notes-search-mark">{text.slice(s, e)}</mark>);
+    parts.push(<mark key={i} className="search-mark">{text.slice(s, e)}</mark>);
     cursor = e;
   });
   if (cursor < text.length) parts.push(text.slice(cursor));

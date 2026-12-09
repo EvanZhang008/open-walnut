@@ -7,7 +7,7 @@ import { NotesBookmarksGroup } from './NotesBookmarksGroup';
 import { NotesRecentGroup, RECENT_GROUP_KEY } from './NotesRecentGroup';
 import { markOf, protectedNotes } from './LockedMark';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { HighlightedText, HighlightedTitle } from './HighlightedText';
+import { HighlightedText, HighlightedTitle } from '@/components/common/HighlightedText';
 import { jumpNeedles, findQueries } from './jump-target';
 import { useConfirm, useAlert } from '@/hooks/useConfirm';
 import { copyTextDeferred } from '@/utils/clipboard';

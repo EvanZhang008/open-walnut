@@ -25,7 +25,7 @@ import { createPortal } from 'react-dom';
 import { fetchNotesList, searchNotesHybrid } from '@/api/notes-v2';
 import type { NoteListItem, SearchResult, MatchType } from '@/api/notes-v2';
 import { renderNoteSnippet } from './notes-markdown';
-import { HighlightedTitle } from './HighlightedText';
+import { HighlightedTitle } from '@/components/common/HighlightedText';
 import { jumpNeedles, findQueries } from './jump-target';
 import { noteHitLabel, type NoteHitLabel } from '../../../../src/core/note-hit-label';
 import { log } from '@/utils/log';

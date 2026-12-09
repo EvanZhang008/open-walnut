@@ -514,22 +514,13 @@ html .notes-slash-group.wn-menu-heading {
   overflow: hidden;
 }
 .notes-cmdk-item-snippet mark,
-.notes-cmdk-item-snippet .notes-search-mark {
+.notes-cmdk-item-snippet .search-mark {
   background: var(--accent-subtle);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
 }
-/* Shared search-match mark (tree results + palette titles): accent tint, not the
-   browser's default harsh yellow. Bold accent text keeps it readable on the
-   subtle background in both themes. */
-mark.notes-search-mark {
-  background: var(--accent-subtle);
-  color: var(--accent);
-  font-weight: 600;
-  border-radius: 2px;
-  padding: 0 1px;
-}
+/* The search-match mark itself is shared: styles/search-mark.css (components/common/HighlightedText.tsx). */
 /* Searching… hint row while the palette has no previous results to keep showing. */
 .notes-cmdk-searching {
   padding: 14px;
