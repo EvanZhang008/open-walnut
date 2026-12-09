@@ -15,7 +15,8 @@ export interface OrgThreadsState {
   /** `box`: the box whose own control sent it (its ack id); none: the card's own control. Its failure is said there. */
   /** `skipped`: told what the server did not read of his press (an entry filed anew since he saw it), before it resolves. */
   update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts) => Promise<boolean>;
-  split: (threadId: string, messageId: string) => Promise<boolean>;
+  /** One message out into its own thread; `request`: its whole request, a sub-thread (Branch out), `made` hearing the thread it made. */
+  split: (threadId: string, messageId: string, opts?: { request?: boolean; made?: (t: OrgThread) => void }) => Promise<boolean>;
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
    * server files it at once (his message makes it working, out of Needs you), `saved` when the

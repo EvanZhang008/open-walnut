@@ -436,12 +436,14 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, tasks, load, leaveAtOnce]);
 
-  const split = useCallback(async (threadId: string, messageId: string): Promise<boolean> => {
+  // `request`: Branch out of a whole request into a sub-thread (new Threads screen); `made` hears the thread it made.
+  const split = useCallback(async (threadId: string, messageId: string, opts: { request?: boolean; made?: (t: OrgThread) => void } = {}): Promise<boolean> => {
     if (!taskId) return false;
     const node = nodeOf(taskId);
     if (node.failures.delete(threadId)) notifyLeft();
     try {
-      await splitOrgThread(taskId, threadId, messageId);
+      const made = await splitOrgThread(taskId, threadId, messageId, opts.request ? { request: true } : {});
+      opts.made?.(made);
       void load('split');
       return true;
     } catch (err) {

@@ -80,6 +80,8 @@ const CANNOT_EXPLAIN = new Set([
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
   'e.kind', 'e.at', 'e.key', 'e.described', 'e.exchange',
   'h.n', 'line.id', 'line.walnut',
+  // A named parent (a name, no thread): where the new screen's Parent link goes (request-view-tree.tsx).
+  'line.named',
 ])
 
 /**

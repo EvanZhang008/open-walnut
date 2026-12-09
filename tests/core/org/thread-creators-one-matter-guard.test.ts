@@ -38,6 +38,7 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/threads-store.ts fileThreadMessage fileThreadMessage': 'his own message, filed where its thread moved',
   'src/core/org/threads-store.ts splitThread splitMessageInto': 'a split: he, the node or a check took a message out as its own matter',
   'src/core/org/threads-store.ts splitThread splitThreadMessage': 'a split: he, the node or a check took a message out as its own matter',
+  'src/core/org/thread-branch-out.ts branchOutRequest splitThreadMessage': 'a branch out: he or the node moves one request of a thread into a sub-thread under it, a question of the same matter kept under its parent',
   'src/core/org/threads-store.ts moveThreadNow moveThreadIn': 'a move: the same card goes to the node that does its work',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree moveThreadIn': 'a trial move on a copy before a merge: nothing is made',
   'src/core/org/thread-audit-rules.ts mergeTakes moveThreadIn': 'the thread check\'s dry run of that trial move, on a copy of two cards: nothing is made',

@@ -145,3 +145,17 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-group.is-old .org-thread .ask-card-title:has(> .org-thread-from) { flex-wrap: wrap; row-gap: 2px; }
 .org-request-group.is-old .ask-card-title > .org-thread-from { display: inline-flex; align-items: baseline; gap: 0.3em; flex: 1 1 10em; max-width: 100%; justify-content: flex-end; }
 .org-request-group.is-old .org-thread-from > .org-thread-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sub-threads (request-view-tree.tsx): the bar's List / Tree, a sub-thread's quiet parent line, a
+   parent page's sub-threads, and the tree, one row per thread with its branches indented under it. */
+.org-request-bar { display: flex; align-items: center; gap: 8px; }
+.org-request-head .org-request-link + .org-request-link { margin-left: 0; }
+.org-request-parent { overflow-wrap: anywhere; }
+.org-request-parent .org-request-link, .org-request-subthreads .org-request-link, [data-testid='org-request-started-here'] .org-request-link { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.org-request-subthreads { display: flex; flex-direction: column; gap: 2px; }
+.org-request-subthread-list { list-style: none; margin: 0; padding: 0 0 0 12px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-xs); }
+.org-request-tree, .org-request-tree-branches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.org-request-tree { gap: 8px; }
+.org-request-tree-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.org-request-tree-branches { flex: 1 1 100%; padding-left: 20px; border-left: 1px solid var(--border); margin-left: 4px; }
+.org-request-tree-name { font-size: var(--font-size-sm); font-weight: 600; color: var(--fg-secondary); }

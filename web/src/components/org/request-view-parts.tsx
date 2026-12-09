@@ -14,6 +14,9 @@ import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
 import type { FiledRecord, RequestStay, StayRecord } from './useRequestStay';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { BRANCH_OUT } from '../../../../src/core/org/box-ref';
+import type { ParentLine } from '@open-walnut/thread-groups';
+import type { TreeNav } from './request-view-tree';
 
 /**
  * What a card's controls need: the node's thread store and its send, each written through the one way
@@ -40,6 +43,19 @@ export interface RequestActs {
   open: (threadId: string, no?: number) => void;
   /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (useAckStay.tsx focusOnwardFrom). */
   focusOn: (key: string, name: string) => void;
+  /** Sub-threads (threads_layers on: request-view-tree.tsx); null with that switch off: no parent line, no Branch out. */
+  tree: RequestTreeActs | null;
+}
+
+/** What the cards read and do of sub-threads (request-view-tree-model.ts). */
+export interface RequestTreeActs {
+  /** Each thread's parent here, by thread id (parentsHere). */
+  parents: ReadonlyMap<string, ParentLine>;
+  /** The threads under `threadId` here, oldest first. */
+  branches: (threadId: string) => OrgThread[];
+  nav: TreeNav;
+  /** His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose page opens. */
+  branchOut: (e: RequestEntry) => void;
 }
 
 export interface CardProps { e: RequestEntry; now: number; stay: RequestStay; acts: RequestActs }
@@ -110,10 +126,11 @@ export function replyRe(e: RequestEntry): string | null {
  * new request that says "Follow-up to #n", and no reply or decision of #n is read or answered.
  * Else as every card sends them (useLeaveCard.ts words).
  */
-export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[], follow = false): Promise<boolean> {
+export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: ReplyCard | null, text: string, images?: ImageAttachment[], follow = false, branch = false): Promise<boolean> {
   const re = c || (follow && e.r.no !== undefined) ? replyRe(e) : null;
   const go = acts.onFollowUp;
-  const replies = c ? (e.r.no !== undefined ? namesOf(c) : []) : re ? [FOLLOW_ONLY] : [];
+  // His Branch out from card `c`: its Reply's box, naming BRANCH_OUT too, so the server makes his words a sub-thread (core/org/thread-branch-out.ts).
+  const replies = c ? (e.r.no !== undefined ? [...(branch ? [BRANCH_OUT] : []), ...namesOf(c)] : []) : re ? [FOLLOW_ONLY] : [];
   const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }) : go(e.t.id, text, images));
   if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
   const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));

@@ -81,7 +81,7 @@ export const threadNo = (t: OrgThread): string | null => {
 export const requestNo = (r: Pick<ThreadRequestView, 'no'>): string | null => (r.no !== undefined ? `#${r.no}` : null);
 
 /** A thread record the screen draws: the node's own, live (no merged or moved copy, no pointer, no task's thread popped up here). */
-function liveHere(t: OrgThread): boolean {
+export function liveHere(t: OrgThread): boolean {
   if (t.owner || t.mergedInto || t.movedTo) return false;
   return !!t.messages.length || !!t.opener;
 }

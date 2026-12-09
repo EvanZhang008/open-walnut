@@ -1,0 +1,83 @@
+/**
+ * Sub-threads on the new Threads screen, the model (web/src/components/org/request-view-tree-model.ts):
+ * the tree is the top-level threads with their branches (one level, as stored), a named parent heads its
+ * branches, a closed thread on its own is left out, a parent no longer here leaves its branch at the
+ * top; a page lists its branches and the ones started from a request; Branch out is offered on a
+ * later request only. Invented garden data.
+ */
+import { describe, expect, it } from 'vitest'
+import { branchableRequest, branchesOf, parentsHere, startedAt, startedFrom, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { entriesOf } from '../../web/src/components/org/request-view-model'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const at = (min: number) => new Date(Date.parse('2026-12-09T12:00:00Z') - min * 60_000).toISOString()
+let n = 0
+function thread(id: string, title: string, more: Partial<OrgThread> & { tno?: number } = {}): OrgThread {
+  n++
+  return {
+    id, title, state: 'answered', createdAt: at(600 - n), updatedAt: at(100 - n),
+    messages: [{ id: `tm-${id.slice(3)}01`, at: at(500), text: `${title}?`, via: 'chat', req: n, round: 'A', replies: [] }],
+    ...more,
+  } as unknown as OrgThread
+}
+const under = (id: string, from?: { req: number; name?: string }) => ({ branchOf: { id, by: 'human', at: at(10), via: 'split' as const, ...(from ? { from } : {}) } })
+
+describe('the tree', () => {
+  const plan = thread('th-aaaaaa000001', 'Garden 2027 plan')
+  const roses = thread('th-aaaaaa000002', 'Rose bed makeover', under('th-aaaaaa000001'))
+  const water = thread('th-aaaaaa000003', 'Irrigation', under('th-aaaaaa000001', { req: 1, name: 'A1' }))
+  const shed = { ...thread('th-aaaaaa000004', 'Tool shed'), messages: [{ id: 'tm-aaaa000401', at: at(5), text: 'Clear the tool shed?', via: 'chat', req: 40, round: 'A', replies: [] }] } as unknown as OrgThread
+  const oldDone = thread('th-aaaaaa000005', 'Last year\'s bulbs', { closed: { by: 'human', at: at(50) } })
+  const named1 = thread('th-aaaaaa000006', 'Hedge height', { branchOf: { id: 'tp-abcdef123456', name: 'Boundary', by: 'agent', at: at(5), via: 'said' } })
+  const orphan = thread('th-aaaaaa000007', 'Frost cover', under('th-ffffff999999'))
+  const all = [plan, roses, water, shed, oldDone, named1, orphan]
+
+  it('draws each top-level thread with its branches, oldest branch first; a named parent heads its own; a closed thread alone is left out', () => {
+    const tree = threadTree(all, true)
+    // Newest change for him first (his words on the shed came last), then by id; the named parent after the threads.
+    expect(tree.map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([
+      ['th-aaaaaa000004', []],
+      ['th-aaaaaa000001', ['th-aaaaaa000002', 'th-aaaaaa000003']],
+      ['th-aaaaaa000007', []],
+      ['tp-abcdef123456', ['th-aaaaaa000006']],
+    ])
+    expect(tree[3]!.t).toBeUndefined()
+    expect(tree[3]!.title).toBe('Boundary')
+  })
+
+  it('names each sub-thread\'s parent here, and none for a parent that is no longer here', () => {
+    const p = parentsHere(all, true)
+    expect(p.get('th-aaaaaa000002')).toMatchObject({ id: 'th-aaaaaa000001', title: 'Garden 2027 plan', named: false })
+    expect(p.get('th-aaaaaa000006')).toMatchObject({ id: 'tp-abcdef123456', title: 'Boundary', named: true })
+    expect(p.has('th-aaaaaa000007')).toBe(false)
+    expect(p.has('th-aaaaaa000001')).toBe(false)
+  })
+
+  it('a page lists its branches, and under a request the ones he started from its replies', () => {
+    expect(branchesOf(all, 'th-aaaaaa000001', true).map((t) => t.id)).toEqual(['th-aaaaaa000002', 'th-aaaaaa000003'])
+    expect(startedFrom(water)).toEqual({ req: 1, name: 'A1' })
+    const [first] = entriesOf(plan)
+    expect(startedAt(branchesOf(all, 'th-aaaaaa000001', true), { r: { ...first!.r, no: 1 } }).map((t) => t.id)).toEqual(['th-aaaaaa000003'])
+  })
+
+  it('leaves out a merged or moved copy', () => {
+    const merged = thread('th-aaaaaa000008', 'Old roses', { ...under('th-aaaaaa000001'), mergedInto: { id: 'th-aaaaaa000002', title: 'x', at: at(1), by: 'human' } } as never)
+    expect(branchesOf([...all, merged], 'th-aaaaaa000001', true).map((t) => t.id)).toEqual(['th-aaaaaa000002', 'th-aaaaaa000003'])
+  })
+})
+
+describe('Branch out on a request', () => {
+  it('is offered on a later numbered request of an open thread, never on the first', () => {
+    const t = {
+      ...thread('th-bbbbbb000001', 'Compost'),
+      messages: [
+        { id: 'tm-bbbb0001', at: at(90), text: 'How much compost?', via: 'chat', req: 11, round: 'A', replies: [] },
+        { id: 'tm-bbbb0002', at: at(60), text: 'Which supplier?', via: 'chat', req: 12, round: 'B', replies: [] },
+      ],
+    } as unknown as OrgThread
+    const [first, second] = entriesOf(t)
+    expect(branchableRequest(first!)).toBe(false)
+    expect(branchableRequest(second!)).toBe(true)
+    expect(branchableRequest(entriesOf({ ...t, closed: { by: 'human', at: at(1) } } as OrgThread)[1]!)).toBe(false)
+  })
+})

@@ -10,14 +10,15 @@
  *                cards he has read folded behind one line. Its title on the list opens it.
  *
  * Every press greys its card in place for the page's one stay (useRequestStay.ts); nothing animates
- * away. Room is left for what comes next (the sub-thread tree and the search box): neither is here.
+ * away. With threads_layers on a sub-thread says its parent, a parent lists its sub-threads, and the
+ * list's bar switches to the Tree (request-view-tree.tsx); room is left beside it for the search box.
  */
 import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
 import { useMinuteNow } from '@/utils/minute-clock';
-import { useExperimentalFlags } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { cardView, replyIsCardIn, sharedAnswers, watchedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -31,7 +32,10 @@ import { SnoozedUntil } from './OrgThreadSnooze';
 import { focusOnwardFrom } from './useAckStay';
 import { useRequestStay, type FiledRecord, type RequestStay } from './useRequestStay';
 import { entriesOf, groupCounts, oldCardsAfter, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
-import { DisclosureButton } from '@/components/controls';
+import { DisclosureButton, SegmentedControl } from '@/components/controls';
+import { RequestParentLine, RequestTree, SubThreads } from './request-view-tree';
+import { branchesOf, parentsHere, startedFrom, threadTree } from './request-view-tree-model';
+import type { RequestTreeActs } from './request-view-parts';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
 import { useFocusedThread } from './thread-focus';
@@ -42,6 +46,9 @@ import '@/styles/org-requests.css';
 
 const PAGE = REQUEST_VIEW_PAGE;
 const isText = (v: unknown): v is string => typeof v === 'string';
+type ViewName = 'list' | 'tree';
+const isView = (v: unknown): v is ViewName => v === 'list' || v === 'tree';
+const VIEW_OPTIONS = [{ value: 'list', label: 'List', testId: 'org-request-view-list' }, { value: 'tree', label: 'Tree', testId: 'org-request-view-tree' }] as const;
 const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 
 /** Where the focus goes on after a press (useAckStay.tsx focusOnwardFrom): the next key he can press, never a greyed one. */
@@ -81,11 +88,28 @@ function entriesMemo(shared: ReturnType<typeof sharedAnswers>, replyCard: boolea
 interface ActsInput {
   state: OrgThreadsState; onFollowUp: OnFollowUp; entriesFor: RequestActs['entries']; node: string; owner: Task | undefined;
   stay: RequestStay; groups: RequestGroups; now: number; go: (id: string, no?: number) => void; rootRef: RefObject<HTMLDivElement | null>;
+  tree: RequestActs['tree'];
+}
+
+/**
+ * Sub-threads' reads and Branch out (threads_layers on; request-view-tree-model.ts), or null. His Branch
+ * out of a request is the split door's `request` (core/org/thread-branch-out.ts): the sub-thread's page opens.
+ */
+function treeActs(all: readonly OrgThread[], walnutOn: boolean, state: OrgThreadsState, go: (id: string, no?: number) => void, showTree: () => void): RequestTreeActs {
+  const parents = parentsHere(all, walnutOn);
+  const under = new Map<string, OrgThread[]>();
+  return {
+    parents,
+    branches: (id) => under.get(id) ?? under.set(id, branchesOf(all, id, walnutOn)).get(id)!,
+    nav: { open: go, tree: showTree },
+    branchOut: (e) => { const head = e.r.messageIds[0]; if (head) void state.split(e.t.id, head, { request: true, made: (t) => go(t.id) }); },
+  };
 }
 
 /** The page's controls (built at module level, so they keep no render alive: useLeanCallback.ts). */
-function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef }: ActsInput): RequestActs {
+function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree }: ActsInput): RequestActs {
   return {
+    tree,
     state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
     press: (e, names, word) => stay.press(groups, e.key, names, word, now),
     undoOf: (e, names) => undoOfPress(state, e, names, stay),
@@ -137,8 +161,14 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     moved.current = true;
     setThreadId(id);
   }, [setThreadId]);
+  // List or Tree (threads_layers on): one click shows every thread with its sub-threads (request-view-tree.tsx).
+  const layersOn = useExperimental('threads_layers');
+  const walnutOn = useExperimental('threads_layers_auto');
+  const [view, setView] = usePageViewOf(PAGE, 'view', node, 'list', isView);
+  const showTree = useLeanCallback(() => { setThreadId(''); setView('tree'); }, [setThreadId, setView]);
+  const tree = useMemo(() => (layersOn && all ? treeActs(all, walnutOn, state, go, showTree) : null), [layersOn, all, walnutOn, state, go, showTree]);
   // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
-  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go]);
+  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go, tree]);
 
   const open = threadId && all ? pageThread(all, threadId) : undefined;
   useEffect(() => {
@@ -164,7 +194,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
         <header className="org-request-page-head" data-thread-id={open.id}>
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
+          {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
           <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
+          {tree && <SubThreads branches={tree.branches(open.id)} nav={tree.nav} />}
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}
           <div className="org-request-page-tools">
             {open.closed
@@ -180,49 +212,64 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   }
   const empty = REQUEST_GROUPS.every((g) => !groups[g].length) && !pending && !snoozed.length && !oldCards;
   const oldAt = oldCardsAfter(!!oldCards?.needs);
-  return (
-    <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
-      {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
-      {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
-      {watching?.(go)}
-      {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
-      {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
-      {REQUEST_GROUPS.map((g) => (
-        <Fragment key={g}>
-          {groups[g].length > 0 && (
-          <section className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
-            <h4 className="org-request-group-head">
-              {g === 'done'
-                ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
-                : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span>{counts[g] === 0 && stay.until && <span className="org-request-count org-request-stay-note" data-testid="org-request-stay-note">{STAY_NOTE}</span>}</>}
-            </h4>
-            {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
-          </section>
-          )}
-          {/* The old cards come where they belong by what they ask of him (oldCardsAfter): first screen what needs him. */}
-          {g === oldAt && oldCards?.node}
-        </Fragment>
-      ))}
-      {snoozed.length > 0 && (
-        <section className="org-request-group is-snoozed" data-testid="org-request-group" data-group="snoozed">
-          <h4 className="org-request-group-head">
-            <DisclosureButton expanded={snoozedUnfolded} data-testid="org-request-snoozed-toggle" trailing={<span className="org-request-count">{snoozed.length} {snoozed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setSnoozedUnfolded((v) => !v)}>Snoozed</DisclosureButton>
-          </h4>
-          {snoozedUnfolded && (
-            <ul className="org-request-threads">
-              {snoozed.map((t) => (
-                <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
-                  <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
-                  <SnoozedUntil until={t.snoozed!.until} now={now} />
-                  <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+  // The bar above the list: List / Tree; the search box goes beside it (not built here).
+  const bar = tree && (
+    <div className="org-request-bar" data-testid="org-request-bar">
+      <SegmentedControl<ViewName> size="sm" aria-label="Show threads as" value={view} onChange={setView} options={VIEW_OPTIONS} />
     </div>
   );
+  if (tree && view === 'tree') {
+    return (
+      <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="tree">
+        {bar}
+        <RequestTree tree={threadTree(listed, walnutOn)} nav={tree.nav} />
+      </div>
+    );
+  }
+  return (
+  <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
+    {bar}
+    {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
+    {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
+    {watching?.(go)}
+    {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
+    {empty && <EmptyState size="section" title="No requests yet" hint={`What you ask ${name} shows here.`} testId="org-requests-empty" />}
+    {REQUEST_GROUPS.map((g) => (
+      <Fragment key={g}>
+        {groups[g].length > 0 && (
+        <section className={`org-request-group is-${g}`} data-testid="org-request-group" data-group={g}>
+          <h4 className="org-request-group-head">
+            {g === 'done'
+              ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
+              : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span>{counts[g] === 0 && stay.until && <span className="org-request-count org-request-stay-note" data-testid="org-request-stay-note">{STAY_NOTE}</span>}</>}
+          </h4>
+          {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
+        </section>
+        )}
+        {/* The old cards come where they belong by what they ask of him (oldCardsAfter): first screen what needs him. */}
+        {g === oldAt && oldCards?.node}
+      </Fragment>
+    ))}
+    {snoozed.length > 0 && (
+      <section className="org-request-group is-snoozed" data-testid="org-request-group" data-group="snoozed">
+        <h4 className="org-request-group-head">
+          <DisclosureButton expanded={snoozedUnfolded} data-testid="org-request-snoozed-toggle" trailing={<span className="org-request-count">{snoozed.length} {snoozed.length === 1 ? 'thread' : 'threads'}</span>} onClick={() => setSnoozedUnfolded((v) => !v)}>Snoozed</DisclosureButton>
+        </h4>
+        {snoozedUnfolded && (
+          <ul className="org-request-threads">
+            {snoozed.map((t) => (
+              <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
+                <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
+                <SnoozedUntil until={t.snoozed!.until} now={now} />
+                <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
+  </div>
+);
 }
 
 /**
@@ -286,7 +333,7 @@ function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { gro
     <ul className="org-request-threads">
       {groups[g].map((row) => (
         <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id}>
-          <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} state={acts.state} />
+          <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} state={acts.state} tree={acts.tree} />
           <ThreadWriteFailure t={row.t} state={acts.state} />
           {row.requests.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} />)}
         </li>

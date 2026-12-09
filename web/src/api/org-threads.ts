@@ -222,7 +222,8 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
 }
 
-export async function splitOrgThread(taskId: string, threadId: string, messageId: string): Promise<OrgThread> {
-  const res = await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId });
+/** One message out into a thread of its own; `request`: its whole request with its follow-ups, a sub-thread under this one (Branch out). */
+export async function splitOrgThread(taskId: string, threadId: string, messageId: string, opts: { request?: boolean } = {}): Promise<OrgThread> {
+  const res = await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, ...(opts.request ? { request: true } : {}) });
   return res.thread;
 }

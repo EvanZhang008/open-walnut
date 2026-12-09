@@ -22,6 +22,8 @@ export const CHANGED_WORD = 'Changed to';
 export const REPLIED_WORD = 'Replied';
 /** His Snooze of the thread (the new Threads screen keeps the card in place, greyed, till the stay ends). */
 export const SNOOZED_WORD = 'Snoozed';
+/** His Branch out from a reply card: his words went to a new sub-thread (the new Threads screen). */
+export const BRANCHED_WORD = 'Branched out';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
 

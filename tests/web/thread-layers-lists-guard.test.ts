@@ -42,7 +42,8 @@ const LIST_COMPONENT = 'export function OrgThreads('
 /** The names of the nested display, gone from the web source. */
 const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
 /** Who reads a thread's parent in the web. */
-const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx']
+// The new Threads screen's sub-threads (threads_request_view) read the same parentLines for its Parent line and tree.
+const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/request-view-tree-model.ts']
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

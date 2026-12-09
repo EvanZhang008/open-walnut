@@ -27,12 +27,14 @@ import { useLeaveCard, type CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { CardWriteFailure } from './thread-write-failure';
 import { StayLabel } from './useAckStay';
-import { ACK_WORD, REPLIED_WORD } from './stay-words';
+import { ACK_WORD, BRANCHED_WORD, REPLIED_WORD } from './stay-words';
 import { replyAcks } from './thread-card-actions';
 import { ackRepliesLabel } from './thread-card-ack';
 import { ackAllOf, ackPatchOf, ackSeenOf, askedBy, cardKey, choiceOf, followUpOf, followUpsOf, namesOf, readableOf, readByAck, requestCards, requestMessages, requestNo, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type ReplyCard, type RequestEntry } from './request-view-model';
 import { ackPress, cardData, KIND_LABEL, pressed, sendTo, sourceOf, Stayed, type CardProps, type RequestActs } from './request-view-parts';
 import { DecisionCard } from './request-view-decision';
+import { RequestParentLine, StartedHere } from './request-view-tree';
+import { branchableRequest, startedAt, startedFrom } from './request-view-tree-model';
 
 export type { RequestActs } from './request-view-parts';
 
@@ -77,6 +79,8 @@ function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
 
 function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardProps & { c: Extract<ReplyCard, { kind: 'reply' | 'compact' }>; owner: Task | undefined; leave: CardLeave; primary: boolean }) {
   const [writing, setWriting] = useState(false);
+  // His Branch out on this card: the same field, its words a new sub-thread from this reply (request-view-tree.tsx).
+  const [branching, setBranching] = useState(false);
   const [sent, setSent] = useState(false);
   const [held, setHeld] = useState<number | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -95,7 +99,7 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const [more, setMore] = usePageViewOf(REQUEST_VIEW_PAGE, 'earlier', `${acts.node}|${e.key}|${cardKey(c)}`, false, isFlag);
   const word = stay.word(e.key, namesOf(c));
   // A Reply sent keeps its field drawn (greyed with the card) till the stay ends: nothing below moves.
-  useEffect(() => { if (!stay.until && sent) { setWriting(false); setSent(false); setHeld(null); } }, [stay.until, sent]);
+  useEffect(() => { if (!stay.until && sent) { setWriting(false); setBranching(false); setSent(false); setHeld(null); } }, [stay.until, sent]);
   // A numbered request names its replies; one before numbers names what the server's card holds (ackPatchOf).
   const reads = e.r.no !== undefined ? namesOf(c) : [...new Set([...namesOf(c), ...readByAck(e.r, c)])];
   const newest = c.kind === 'compact' ? c.replies[c.replies.length - 1]! : c.reply;
@@ -106,6 +110,8 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const label = c.kind === 'compact' ? `${c.name} · ${newest.name}, newest of ${c.replies.length} · ${KIND_LABEL[newest.kind]}` : `${c.name} · ${KIND_LABEL[newest.kind]}`;
   const folded = c.kind === 'compact' ? c.replies : c.earlier;
   const undo = word === ACK_WORD ? acts.undoOf(e, reads) : undefined;
+  // Branch out from this reply: a numbered request of this node, an open thread, sub-threads on.
+  const canBranch = !!acts.tree && acts.canSend && e.r.no !== undefined && !e.r.node && !e.t.closed;
   return (
     <li className={`ask-card org-request-card org-request-frame${c.unread && !word ? ' is-unread' : ''}`} data-testid="org-request-card" data-key={cardKey(c)} {...cardData(c, word, stay.until)}>
       <Answer text={newest.text} at={newest.at} by={label} known={!c.unread || !!word} now={now} testId="org-request-reply" source={sourceOf(newest)} />
@@ -123,18 +129,20 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
         <Stayed word={word} {...(undo ? { undo } : {})} />
         {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
-        {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing} onClick={() => setWriting((v) => !v)}>Reply</button>}
+        {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={writing && !branching} onClick={() => { setBranching(false); setWriting((v) => !(v && !branching)); }}>Reply</button>}
+        {canBranch && <button type="button" className="btn btn-link org-request-link" data-testid="org-request-branch-reply" aria-expanded={writing && branching} title={`Ask in a new sub-thread from ${c.name}`} onClick={() => { setBranching(true); setWriting((v) => !(v && branching)); }}>Branch out</button>}
       </div>
+      {writing && branching && <p className="org-request-note" data-testid="org-request-branch-note">A new sub-thread from {c.name}: your words start it, and {c.name} stays here.</p>}
       {writing && (
         // Its height when he sent is kept while the card stays (an emptied composer is shorter): nothing below moves.
         <div className="org-request-field" data-stay-live="" ref={fieldRef} style={held ? { minHeight: held } : undefined}>
-          <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}`, name: c.name }}
+          <FollowUp key={branching ? 'branch' : 'reply'} threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: `${e.key}|${cardKey(c)}${branching ? '|branch' : ''}`, name: branching ? `new sub-thread from ${c.name}` : c.name }}
             onSend={async (text, images) => {
               // Held from the press at its height as last drawn (the composer empties itself before this
               // runs), so it is never drawn shorter; let go if the send did not go.
               const h = drawnH.current ?? fieldRef.current?.getBoundingClientRect().height;
               if (h) setHeld(h);
-              const ok = await pressed(acts.press(e, namesOf(c), REPLIED_WORD), sendTo(acts, leave, e, c, text, images));
+              const ok = await pressed(acts.press(e, namesOf(c), branching ? BRANCHED_WORD : REPLIED_WORD), sendTo(acts, leave, e, c, text, images, false, branching));
               if (ok) setSent(true); else setHeld(null);
               return ok;
             }} />
@@ -184,6 +192,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
         <span className="org-request-who" data-testid="org-request-who">{askedBy(e, name)}{no ? <>{' · '}<RequestLink t={e.t} no={e.r.no!} acts={acts} testId="org-request-no" /></> : ''} · {clock(e.r.at, now)}</span>
         {page && <span data-testid="org-request-status" data-status={e.r.status}><NoticeStatus tone={STATUS_TONE[e.r.status]} whole>{REQUEST_GROUP_LABEL[e.r.status]}</NoticeStatus></span>}
         {!replyable && acts.canSend && !e.t.closed && <button type="button" className="btn btn-link org-request-link" data-testid="org-request-follow" aria-expanded={following} onClick={() => setFollowing((v) => !v)}>Follow up</button>}
+        {acts.tree && branchableRequest(e) && <button type="button" className="btn btn-link org-request-link" data-testid="org-request-branch" title="Move this request, with its follow-ups, into a sub-thread of its own" onClick={() => acts.tree?.branchOut(e)}>Branch out</button>}
       </header>
       {follows && <p className="org-request-note" data-testid="org-request-follows">Follow-up to <RequestLink t={e.t} no={follows} acts={acts} /></p>}
       <HisWords e={e} acts={acts} />
@@ -200,6 +209,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       {!cards.length && holding && <p className="org-request-note" data-testid="org-request-holding">{name} said: {holding.text}</p>}
       {!cards.length && !holding && !read.length && e.r.status === 'working' && <EmptyState size="row" title="No reply yet" testId="org-request-no-reply" />}
       {page && e.r.status === 'working' && cards.length > 0 && <p className="org-request-note" data-testid="org-request-still">Still working on the rest</p>}
+      {page && acts.tree && <StartedHere branches={startedAt(acts.tree.branches(e.t.id), e)} nav={acts.tree.nav} />}
       {followUps.length > 0 && <p className="org-request-note" data-testid="org-request-followups">Follow-ups: {followUps.map((n, i) => <span key={n}>{i ? ', ' : ''}<RequestLink t={e.t} no={n} acts={acts} /></span>)}</p>}
       {read.length > 0 && (page || !cards.length) && (
         <div className={`org-request-read${readOn ? ' is-open' : ''}`} data-testid="org-request-read">
@@ -230,13 +240,17 @@ const STATUS_TONE: Record<RequestEntry['r']['status'], NoticeTone> = { needs: 'e
  * A thread's header over its requests of one group: its number and title (opens the thread page), how
  * many more of its requests stand elsewhere (quiet words, never a second link), Reopen on a closed one.
  */
-export function ThreadHeader({ t, elsewhere, onOpen, state }: { t: OrgThread; elsewhere: number; onOpen: () => void; state: OrgThreadsState }) {
+export function ThreadHeader({ t, elsewhere, onOpen, state, tree }: { t: OrgThread; elsewhere: number; onOpen: () => void; state: OrgThreadsState; tree?: RequestActs['tree'] }) {
   const tno = (t as OrgThread & { tno?: number }).tno;
   return (
-    <header className="org-request-thread-head">
-      <button type="button" className="btn btn-link org-request-thread-title" data-testid="org-request-thread-open" onClick={onOpen}>{tno ? `T${tno} ` : ''}{t.title}</button>
-      {elsewhere > 0 && <span className="org-request-note" data-testid="org-request-elsewhere">{elsewhere} more {elsewhere === 1 ? 'request' : 'requests'} in this thread</span>}
-      {t.closed && <button type="button" className="btn btn-sm org-request-reopen" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>}
-    </header>
+    <>
+      <header className="org-request-thread-head">
+        <button type="button" className="btn btn-link org-request-thread-title" data-testid="org-request-thread-open" onClick={onOpen}>{tno ? `T${tno} ` : ''}{t.title}</button>
+        {elsewhere > 0 && <span className="org-request-note" data-testid="org-request-elsewhere">{elsewhere} more {elsewhere === 1 ? 'request' : 'requests'} in this thread</span>}
+        {t.closed && <button type="button" className="btn btn-sm org-request-reopen" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>}
+      </header>
+      {/* A sub-thread says its parent under its title (request-view-tree.tsx). */}
+      {tree && <RequestParentLine line={tree.parents.get(t.id)} from={startedFrom(t)} nav={tree.nav} />}
+    </>
   );
 }
