@@ -232,6 +232,8 @@ const SELF_GATED: Record<string, Role> = {
   'components/org/OrgRouterSettings.tsx|MicInput data-testid="org-router-link-filter"': FILTER,
   'components/org/OrgRouterSetup.tsx|MicInput data-testid="router-setup-vp-filter"': FILTER,
   'components/org/RouterFolderPicker.tsx|MicInput data-testid=`${testId}-filter`': FILTER,
+  // An agent's Threads view search: the words narrow the view to its hits as they come; no Enter, nothing sends them.
+  'components/org/ThreadsViewSearch.tsx|MicInput aria-label="Search threads"': FILTER,
   'components/routines/RoutineTaskField.tsx|MicInput id=id': FILTER,
   'components/sessions/EditableSessionTitle.tsx|MicInput className="session-panel-title-input"': LEAVE,
   'components/sessions/SessionSearchPanel.tsx|MicInput aria-label="Search sessions"': FILTER,
