@@ -35,9 +35,10 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOT_DIR}/${name}.png`, fullPage: false })
 }
 
+/** A task off the pinned set: a new task is born pinned (newTaskPinDefault), and both tests need it unpinned. */
 async function createTask(request: APIRequestContext, title: string): Promise<string> {
   const res = await request.post('/api/tasks', {
-    data: { title, source: 'local', project: 'Action Card Spec' },
+    data: { title, source: 'local', project: 'Action Card Spec', pinned: false },
   })
   expect(res.status()).toBe(201)
   const body = await res.json() as { task: { id: string } }
