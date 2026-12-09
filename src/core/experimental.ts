@@ -834,12 +834,19 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
-    id: 'phone_plugin_apps',
-    name: 'Plugin apps on the phone',
-    summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',
-    description: 'The Walnut app on a paired phone gets an Apps row in its Settings. It lists every app a plugin added to this Walnut, and a tap opens that app on the phone, signed in as the phone, doing what it does in the console: the same plugin, the same data. Back returns to the list and Done closes it. A plugin added or turned off on the computer shows up or leaves the list by itself. Off: the phone has no Apps row; plugin apps open only in the console.',
+    id: 'threads_search',
+    name: 'Search finds threads',
+    description: 'Every request in your threads (your words, the replies under it, the thread title, the agent that keeps it, its status and times) goes into Walnut\'s own search index on this machine. Search finds it by its words the moment it is filed and by meaning once it is indexed for meaning, closed and done threads too, marked as such. The search screen gains a Threads group whose rows open the thread. Off: no thread is indexed, searched or shown, and the thread documents already indexed are removed.',
+    summary: 'Search finds your threads by words at once and by meaning once indexed; a Threads group opens them.',
     default: false,
   },
+  {
+  id: 'phone_plugin_apps',
+  name: 'Plugin apps on the phone',
+  summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',
+  description: 'The Walnut app on a paired phone gets an Apps row in its Settings. It lists every app a plugin added to this Walnut, and a tap opens that app on the phone, signed in as the phone, doing what it does in the console: the same plugin, the same data. Back returns to the list and Done closes it. A plugin added or turned off on the computer shows up or leaves the list by itself. Off: the phone has no Apps row; plugin apps open only in the console.',
+  default: false,
+},
   {
     id: 'pin_family_moves',
     name: 'Subtasks move with their parent\'s pin',

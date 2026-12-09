@@ -51,6 +51,7 @@ import { semanticLaneDecision, type SemanticLaneDecision } from './semantic-defa
 import { ensureComponent, resolveComponent } from '../components/index.js';
 import { iterateAllDocs, readSessionBody, refixPersonWords, taskDocForIndex } from './build.js';
 import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log.js';
+import { startThreadIndexing } from './thread-index.js';
 
 /**
  * Per-kind scoring weight and passage layout.
@@ -88,6 +89,8 @@ export const SEARCH_V2_KIND_WEIGHTS = {
   session: { weight: 0.9, passages: { overflow: 'tail' as const } },
   note: { weight: 1.0 },
   skill: { weight: 1.0 },
+  // A request of a thread (experiment threads_search, thread-docs.ts): his words and the replies.
+  thread: { weight: 0.9 },
 } as const;
 
 export function isSearchV2Enabled(): boolean {
@@ -336,6 +339,8 @@ export function resetSearchV2IndexForTests(): void {
 export interface SearchV2Hit extends ScoredHit {
   /** Raw doc text (title+summary+note) for snippet extraction by the caller. */
   text: string;
+  /** The doc's meta (a thread hit reads its status and times from it, thread-docs.ts threadHitOf). */
+  meta?: string;
 }
 
 /** Hybrid lane for walnut callers: keyword lanes + deadline-bounded semantic
@@ -354,7 +359,7 @@ export async function searchV2Lane(
   return hits.map((hit) => {
     const doc = index.getDoc(hit.kind, hit.ref);
     const text = doc ? [doc.title, doc.summary, doc.note].filter(Boolean).join('\n') : hit.title;
-    return { ...hit, text };
+    return { ...hit, text, ...(doc?.meta ? { meta: doc.meta } : {}) };
   });
 }
 
@@ -862,6 +867,12 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
     interest: ['session:started', 'session:content-updated', 'session:deleted', 'session:result', 'session:error'],
   });
 
+  // Threads (experiment threads_search): a node's sync after each write of its threads.
+  const threads = startThreadIndexing(index, (doc) => upsertDoc(index, doc), bus);
+  const sweepThreads = (force: boolean) => threads.sweep(force).then((c) => {
+    if (c.written || c.removed) log.memory.info('search-v2 thread sweep', { ...c, force });
+  });
+
   // Backfill when empty (first run / version-gate wipe); otherwise just sweep
   // files. Delayed off the startup critical path.
   let sweepTimer: ReturnType<typeof setInterval> | null = null;
@@ -1070,6 +1081,9 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
             log.memory.info('search-v2 file sweep', swept);
           }
         }
+        // An index written before threads were searched (or while the switch was off) takes them
+        // now; with the switch off, any it holds go.
+        await sweepThreads(true);
       } catch (err) {
         backfillState.error = err instanceof Error ? err.message : String(err);
         log.memory.warn('search-v2 backfill/sweep failed', {
@@ -1079,7 +1093,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
         backfillState.running = false;
       }
       sweepTimer = setInterval(() => {
-        void sweepSearchV2Files().catch((err) => {
+        void sweepSearchV2Files().then(() => sweepThreads(false)).catch((err) => {
           log.memory.warn('search-v2 file sweep failed', {
             error: err instanceof Error ? err.message : String(err),
           });
@@ -1102,7 +1116,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
       clearTaskSearchRequeue(requeue);
       bus.unsubscribe('search-v2-task-sync');
       bus.unsubscribe('search-v2-session-sync');
-      await Promise.all([taskQueue.stop(), sessionQueue.stop()]);
+      await Promise.all([taskQueue.stop(), sessionQueue.stop(), threads.stop()]);
       // Hand the floor to the next process, so a deploy does not cost a full
       // walk. After the queues: their last syncs are in the record too.
       if (handle === index && handleEmbeds) {

@@ -4,15 +4,13 @@
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
-import { search, type SearchResult } from '../../core/search.js'
+import { search, SEARCH_TYPES, type SearchResult, type SearchType } from '../../core/search.js'
 import { prewarmAgentSearchChild } from '../../core/task-search-agent.js'
 import { listTasksByIds } from '../../core/task-manager.js'
 import { sessionRefTag, taskRefTag } from '../../utils/entity-refs.js'
 
 const SLIM_SUMMARY_CHARS = 120
 
-const SEARCH_TYPES = ['task', 'memory', 'session'] as const
-type SearchType = (typeof SEARCH_TYPES)[number]
 
 /**
  * Slim result row for agent/CLI callers (?slim=1): one short line per hit
@@ -38,6 +36,8 @@ interface SlimSearchResult {
   /** True when this row was injected as a child of a matching parent task,
    * not a direct hit — carried through so agents don't cite it as a match. */
   isAutoExpanded?: boolean
+  /** A thread row: the request it found (its node is `id`). */
+  thread?: SearchResult['thread']
 }
 
 function oneLineSummary(snippet: string): string {
@@ -78,6 +78,7 @@ async function toSlimResults(results: SearchResult[]): Promise<SlimSearchResult[
       summary: oneLineSummary(r.snippet),
     }
     if (r.isAutoExpanded) base.isAutoExpanded = true
+    if (r.type === 'thread' && r.thread) base.thread = r.thread
     const task = r.type !== 'memory' && r.taskId ? tasksById.get(r.taskId) : undefined
     if (task) {
       base.phase = task.phase

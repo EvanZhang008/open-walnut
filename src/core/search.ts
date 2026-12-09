@@ -14,9 +14,14 @@ import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
+import { threadHitOf, type ThreadHit } from './search/thread-docs.js';
+
+/** What a search can return. `thread` only while the experiment threads_search is on, and only when asked by type. */
+export const SEARCH_TYPES = ['task', 'memory', 'session', 'thread'] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
 
 export interface SearchResult {
-  type: 'task' | 'memory' | 'session';
+  type: SearchType;
   title: string;
   snippet: string;
   path?: string;
@@ -31,11 +36,14 @@ export interface SearchResult {
    *  (reference, coveredTermHits, score) — publishing the middle key is what
    *  makes that order explainable instead of looking arbitrary. */
   coveredTermHits?: number;
+  /** A thread row (type `thread`): the request it found and how to open it; `taskId` is the node
+   *  whose Threads hold it (search/thread-docs.ts). */
+  thread?: ThreadHit;
 }
 
 export interface SearchOptions {
   limit?: number;
-  types?: ('task' | 'memory' | 'session')[];
+  types?: SearchType[];
   /** How long the semantic lane may wait for the query embedding (library
    *  default 150ms, sized for the home list's typing loop). A caller with a
    *  seconds-long budget of its own (the AI search) passes more, since that
@@ -867,7 +875,7 @@ function publishHybridSegments(seg: QuerySegments): void {
  * field overwritten by later topics); the transcript is the ground truth, so
  * the default must include it.
  */
-export const DEFAULT_SEARCH_TYPES: ReadonlyArray<'task' | 'memory' | 'session'> = ['task', 'memory', 'session'];
+export const DEFAULT_SEARCH_TYPES: ReadonlyArray<SearchType> = ['task', 'memory', 'session'];
 
 /** How long a touch of his lifts a task among equally covering matches (search merge). */
 /** His words per task (user-asks), kept until a message is filed anywhere (taskSearchGeneration)
@@ -1324,6 +1332,35 @@ async function searchInner(
     }
   }
 
+  // Thread search (experiment threads_search): one row per request of a thread. Only when asked by
+  // type (DEFAULT_SEARCH_TYPES leaves it out) and only while the switch is on: off, no thread row
+  // even from an index an earlier run left them in.
+  if (types.includes('thread') && searchEnabled) {
+    try {
+      const { threadsSearchOn } = await import('./search/threads-search-switch.js');
+      if (await threadsSearchOn()) {
+        for (const hit of await hybridLane(['thread'])) {
+          const thread = threadHitOf(hit.ref, hit.meta);
+          if (!thread) continue;
+          results.push({
+            type: 'thread',
+            title: hit.title,
+            snippet: extractSnippet(hit.text, normalizedQuery),
+            taskId: thread.node,
+            thread,
+            score: hit.score,
+            matchField: 'thread',
+            coveredTermHits: v2CoveredHits(hit.components.coverage),
+          });
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      log.agent.warn('hybrid thread search failed — no thread results', { query: normalizedQuery, error: msg });
+      laneFailure ??= err;
+    }
+  }
+
   // A total index outage must not look like an authoritative empty result. The
   // browser preserves its immediate local matches when this request fails.
   if (results.length === 0 && laneFailure) throw laneFailure;
@@ -1428,7 +1465,8 @@ async function searchInner(
   // score-ordered. floor = limit/(3×types), i.e. 2 rows/type at the default
   // limit 20 with 3 lanes — enough to surface the lane without distorting the
   // overall order. References are exempt (they outrank everything by design).
-  const perTypeFloor = Math.max(1, Math.floor(limit / (3 * types.length)));
+  // Counted over the three original lanes, so asking for threads too leaves the others' floor as it was.
+  const perTypeFloor = Math.max(1, Math.floor(limit / (3 * Math.max(1, types.filter((t) => t !== 'thread').length))));
   // A plugin's own task (Task.plugin_only), and its sessions, are in no general search:
   // its plugin's view is where it lives. Dropped before the page is cut so it still fills.
   // Read only when a row names a task (the title lane has usually loaded them already).

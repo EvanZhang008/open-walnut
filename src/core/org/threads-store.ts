@@ -32,6 +32,7 @@ import {
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type RequestActs } from './thread-requests-write.js';
+import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { threadsBelowNow } from './thread-below-switch.js';
@@ -361,6 +362,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       forgetKeptJson(file);
     }
   }
+  noteThreadsWritten(taskId);
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.

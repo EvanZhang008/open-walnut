@@ -1,0 +1,79 @@
+/**
+ * Guard: every way of writing a node's threads reaches the search index (experiment threads_search).
+ * The index listens to org/threads-written.ts, which the one threads write (threads-store.ts
+ * mutateThreads) tells once its write is stored. So the guard reads the source: the database write
+ * and the JSON write have no door outside the funnel (the funnel guard says the same for the
+ * requests layer), the funnel tells the listeners after both, every other write of the threads
+ * database (a sweep's drop) runs beside a funnel write of the same node, and the search wiring
+ * listens. A new door that wrote threads another way would leave the index stale: this fails first.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8')
+function sources(dir: string): string[] {
+  const out: string[] = []
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) out.push(...sources(p))
+    else if (p.endsWith('.ts')) out.push(p)
+  }
+  return out
+}
+const STORE = path.join('src', 'core', 'org', 'threads-store.ts')
+const SYNC = path.join('src', 'core', 'org', 'threads-sync.ts')
+/** threads-sync.ts's exported database functions that only read. Every other `db*` export is a write. */
+const DB_READS = ['dbReadThreads', 'dbThreadNodes']
+const dbWrites = (sync: string): string[] =>
+  [...sync.matchAll(/export (?:async )?function (db\w+)\(/g)].map((m) => m[1]).filter((n) => !DB_READS.includes(n))
+
+describe('every threads write reaches the search index', () => {
+  it('the funnel tells the listeners after its database or JSON write, before any refusal is thrown', () => {
+    const store = read(STORE)
+    const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function rememberRefusedJoin('))
+    const written = fn.indexOf('noteThreadsWritten(taskId)')
+    expect(written).toBeGreaterThan(0)
+    expect(written).toBeGreaterThan(fn.indexOf('dbMutateThreads(taskId, step,'))
+    expect(written).toBeGreaterThan(fn.indexOf('updateJsonFile<unknown>(file, null'))
+    expect(written).toBeLessThan(fn.indexOf('if (later.refused) throw'))
+  })
+
+  it('no file but the store calls a write of the threads database, and the store writes JSON once', () => {
+    const sync = read(SYNC)
+    const writes = dbWrites(sync)
+    expect(writes).toContain('dbMutateThreads')
+    expect(writes).toContain('dbDropExpired')
+    for (const name of writes) {
+      const callers = sources('src').filter((p) => p !== SYNC && new RegExp(`\\b${name}\\(`).test(read(p)))
+      expect(callers, name).toEqual([STORE])
+    }
+    expect(read(STORE).match(/\bupdateJsonFile</g)?.length).toBe(1)
+  })
+
+  it('a database write outside the funnel runs beside a funnel write of the same node', () => {
+    const store = read(STORE)
+    const sync = read(SYNC)
+    const writes = dbWrites(sync).filter((n) => n !== 'dbMutateThreads')
+    expect(writes.length).toBeGreaterThan(0)
+    for (const name of writes) {
+      for (const at of [...store.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map((m) => m.index!)) {
+        const fnStart = store.lastIndexOf('\nexport async function ', at)
+        const fnEnd = store.indexOf('\nexport ', at)
+        expect(store.slice(fnStart, fnEnd), name).toMatch(/\bmutateThreads\(taskId,/)
+      }
+    }
+  })
+
+  it('the search wiring listens to every write and sweeps at start', () => {
+    const wiring = read('src/core/search/wiring.ts')
+    expect(wiring).toMatch(/startThreadIndexing\(index, \(doc\) => upsertDoc\(index, doc\), bus\)/)
+    expect(wiring).toMatch(/await sweepThreads\(true\)/)
+    expect(wiring).toMatch(/threads\.stop\(\)/)
+    const indexing = read('src/core/search/thread-index.ts')
+    expect(indexing).toMatch(/onThreadsWritten\(\(node\) => queue\.enqueue\(node, 'sync'\)\)/)
+    // The full build carries threads too, so a rebuild keeps them.
+    expect(read('src/core/search/build.ts')).toMatch(/iterateThreadDocs\(\)/)
+  })
+})

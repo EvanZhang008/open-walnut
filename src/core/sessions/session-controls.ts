@@ -1560,13 +1560,13 @@ export async function handleSessionControlRelay(
         // accept inputs the direct route would refuse.
         const q = typeof p.q === 'string' ? p.q.trim() : '';
         if (!q) throw new Error('q (non-empty string) is required');
-        const VALID = ['task', 'memory', 'session'];
-        let types: Array<'task' | 'memory' | 'session'> | undefined;
+        const VALID = ['task', 'memory', 'session', 'thread'];
+        let types: Array<'task' | 'memory' | 'session' | 'thread'> | undefined;
         if (Array.isArray(p.types) && p.types.length > 0) {
           const requested = p.types.map(String);
           const invalid = requested.filter((t) => !VALID.includes(t));
           if (invalid.length > 0) throw new Error(`invalid types: ${invalid.join(', ')}`);
-          types = [...new Set(requested)] as Array<'task' | 'memory' | 'session'>;
+          types = [...new Set(requested)] as Array<'task' | 'memory' | 'session' | 'thread'>;
         }
         const limit = p.limit !== undefined
           ? Math.max(1, Math.min(100, Number(p.limit) || 20)) : undefined;

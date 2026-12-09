@@ -28,7 +28,7 @@ export const SEARCH_SEMANTIC_WAIT_MS = 2500
 
 // ── Reads (ported from the original MCP tools) ──────────────────────────────
 
-const SEARCH_TYPES = ['task', 'memory', 'session'] as const
+const SEARCH_TYPES = ['task', 'memory', 'session', 'thread'] as const
 
 defineOp({
   name: 'search',
@@ -43,7 +43,7 @@ defineOp({
   input: {
     q: z.string().min(1).describe('Search query'),
     types: z.union([z.string(), z.array(z.enum(SEARCH_TYPES)).min(1).max(SEARCH_TYPES.length)]).optional()
-      .describe('Which of task, memory, session: a list, or a comma-separated string (default: all three)'),
+      .describe('Which of task, memory, session, thread: a list, or a comma-separated string (default: task, memory and session; thread rows, one per request of a thread, only when asked)'),
     limit: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
   },
   // 2026-11-21: 6.3% of 631 calls failed on their arguments, most of them `query` for `q`.
@@ -80,7 +80,7 @@ const short = (v: unknown): unknown => typeof v === 'string' ? clipText(v, SEARC
 export function searchRows(result: unknown): unknown {
   const b = result as { results?: unknown } | null
   if (!b || typeof b !== 'object' || !Array.isArray(b.results)) return result
-  const keep = ['type', 'title', 'taskId', 'sessionId', 'parentTaskId', 'path', 'phase']
+  const keep = ['type', 'title', 'taskId', 'sessionId', 'parentTaskId', 'path', 'phase', 'thread']
   const lines = ['snippet', 'deliverable', 'first_request', 'latest']
   return {
     ...(b as Record<string, unknown>),

@@ -227,6 +227,14 @@ export async function* iterateAllDocs(options: {
     }
     onProgress(count, count, kind);
   }
+
+  // Threads, one doc per request, only while threads_search is on (search/thread-index.ts).
+  const { threadsSearchOn } = await import('./threads-search-switch.js');
+  if (await threadsSearchOn()) {
+    let count = 0;
+    for await (const doc of (await import('./thread-index.js')).iterateThreadDocs()) { count++; yield doc; }
+    onProgress(count, count, 'thread');
+  }
 }
 
 export async function buildFullSearchIndex(options: BuildOptions): Promise<BuildResult> {

@@ -329,6 +329,28 @@ bug among them, all three decisions opened beside an answered thread.
   keeps off his message is not logged; the first post of a joined open is not kept (only its
   summary).
 
+## Threads in search (`threads_search`, 2026-12-09)
+
+- **What is indexed**: one document of kind `thread` per request (`src/core/search/thread-docs.ts`,
+  read through `requestsOf`, so a thread written before numbers is found too): the thread's title in
+  the title column, his words in the summary, every reply under it (and the thread's summary, under
+  the request it serves) in the note, and in meta the agent's name, `Request #n`, the status and
+  Closed. A merged or moved thread's pointer has none. Key `<node>/<thread>/<first message id>`
+  (`opener`, `thread` for the other two shapes). No second index and no second ranking: the same
+  hybrid index as tasks; keyword at once, meaning once the vector backfill reaches it.
+- **When**: the one threads write tells `src/core/org/threads-written.ts` after it stored
+  (`mutateThreads`; guard `tests/core/search/thread-index-guard.test.ts`); the node is re-synced
+  (`src/core/search/thread-index.ts`): its documents upserted, every other key of the node removed,
+  so a merge, a move, a split, a delete and a numbering all land with no case of their own. A sweep
+  of every node runs at start, when the switch flips, and with the 10-minute file sweep; a full
+  rebuild carries threads too.
+- **Search**: result type `thread` with `thread: { node, threadId, req, messageId, status, closed, done, at }`
+  and `taskId` the node. `GET /api/search`, `GET /api/v1/search` and the `search` op accept it; their
+  default stays task, memory and session. The phone search layer asks for it while the switch is on
+  and opens the node's Threads at the thread (not at the request yet).
+- **Off**: no thread is indexed or found; the sweep removes the documents already written. An older
+  release never asks the index for kind `thread`, so documents left in it are never shown there.
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,

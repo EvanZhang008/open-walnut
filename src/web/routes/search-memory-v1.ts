@@ -74,7 +74,7 @@ async function primaryAway(): Promise<boolean> {
 
 // ─── Global search ───────────────────────────────────────────────────────────
 
-// GET /api/v1/search?q=&types=task,memory,session&limit=20
+// GET /api/v1/search?q=&types=task,memory,session,thread&limit=20
 // B-class on replica since 2026-08-22: the search index never
 // initializes on the cloud box, but the primary is usually REACHABLE over the
 // bridge, so the query is relayed (`server.search`). Since 2026-10 a primary
@@ -91,7 +91,8 @@ searchMemoryV1Router.get('/search', async (req: Request, res: Response, next: Ne
     // a guessed singular param must not silently fall back to default lanes.
     const rawTypes = req.query.types ?? req.query.type
     const typesParam = typeof rawTypes === 'string' ? rawTypes : undefined
-    const VALID_TYPES = ['task', 'memory', 'session'] as const
+    // Additive: `thread` (experiment threads_search) only when asked; the default stays the three.
+    const VALID_TYPES = ['task', 'memory', 'session', 'thread'] as const
     let types: Array<(typeof VALID_TYPES)[number]> | undefined
     if (typesParam) {
       const requested = typesParam.split(',')
