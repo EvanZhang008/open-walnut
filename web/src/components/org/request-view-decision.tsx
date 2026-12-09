@@ -57,7 +57,8 @@ export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: 
         onClose={fold.fold} closeLabel={FOLD_LABEL} closeTestId="org-request-decision-close"
         question={<Answer text={r.text} at={r.at} by={`${c.name} · ${c.open ? OPEN_DECISION : 'Decision'}`} known={!c.open || !!word} now={now} testId="org-request-reply" source={sourceOf(r)} />}
         detail={question ? <AgentText text={question} compact inline className="org-request-question" testId="org-request-question" {...sourceOf(r)} /> : undefined}
-        status={c.open || word ? <ChoiceStatus c={choice} /> : undefined}
+        // Greyed, its receipt says what he did: "Your reply is sent." under it would only push what is below down.
+        status={c.open && !word ? <ChoiceStatus c={choice} /> : undefined}
         answer={<>
           {(c.open || word) && options.length > 0 && (
             <AskOptions testId="org-request-options" options={options.map((o) => ({ value: o.label, label: o.label }))} {...(recommended ? { recommended } : {})} disabled={!answerable} {...(word && chosen ? { chosen } : {})}

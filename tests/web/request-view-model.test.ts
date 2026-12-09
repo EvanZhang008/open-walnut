@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, entriesOf, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
+import { heardOn } from '../../web/src/components/org/thread-drawn-now';
 import type { OrgThread } from '../../web/src/api/org-threads';
 import type { ThreadReply } from '../../src/core/org/thread-requests';
 
@@ -56,6 +57,22 @@ describe('requests in their status groups', () => {
     const now = thread('th-water', [...first, msg('tm-2', 1, 'Should valve 3 get a filter?', { req: 62, round: 'B', replies: [] })], { tno: 13 })
     expect(requestGroups([now], NOW).fyi[0]!.elsewhere, 'drawn as the server has it: one more request').toBe(1)
     expect(requestGroups([now], NOW, placed).fyi[0]!.elsewhere, 'held: as drawn at his press').toBe(0)
+  });
+
+  it('his words drawn before the server files them (heardOn) make no request on a numbered thread, so nothing appears and leaves again', () => {
+    const t = thread('th-roses', [
+      msg('tm-1', 300, 'Which roses survive clay soil?', { req: 57, round: 'A', replies: [reply('A1', 200, 'answer', 'Morden Blush.')] }),
+      msg('tm-2', 50, 'How much compost for the whole bed?', { req: 58, round: 'B', replies: [reply('B1', 40, 'ask', 'Order 180 litres or 240?', { from: 'ask', options: ['180 litres', '240 litres'] })] }),
+    ], { state: 'needs', tno: 12 });
+    const before = entriesOf(t).map((e) => e.key);
+    for (const words of ['180 litres', 'Do the climbers need the same compost?']) {
+      const drawn = heardOn(t, undefined, words, at(0));
+      expect(drawn.messages.length, 'heardOn draws his words on the thread').toBe(3);
+      expect(entriesOf(drawn).map((e) => e.key), `"${words}" before the server answers`).toEqual(before);
+    }
+    // A thread written before numbers keeps the old reading: his words are their own exchange at once.
+    const old = thread('th-old', [msg('tm-1', 300, 'Water the tulips?', { answer: { text: 'Done.', at: at(200) } } as Partial<Msg>)]);
+    expect(entriesOf(heardOn(old, undefined, 'And the lilies?', at(0))).length).toBe(entriesOf(old).length + 1);
   });
 
   it('keeps a request in the group the stay placed it in, whatever its status now', () => {

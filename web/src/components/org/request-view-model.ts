@@ -22,6 +22,7 @@ import { wordsMark, type ReadableVersion } from '../../../../src/core/org/thread
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersPatch } from './thread-card-ack';
 import { replyAcks } from './thread-card-actions';
+import { isLocalWords } from './thread-drawn-now';
 import type { CardEntry } from '../../../../src/core/org/thread-card-entries';
 import { FOR_INFO_LABEL, THREAD_GROUP_LABELS } from '@open-walnut/thread-groups';
 
@@ -104,9 +105,22 @@ export function pageThread(threads: readonly OrgThread[], id: string): OrgThread
   return t && liveHere(t) ? t : undefined;
 }
 
+/**
+ * The thread as its requests are read: on a numbered thread, his words drawn before the server files
+ * them (thread-drawn-now.ts heardOn) are left out. They carry no number yet, so the old reading would
+ * make them, with his earlier words, a request of their own that leaves again when the server answers
+ * (2026-12-09: his choice "180 litres" drew a request for a moment and moved what is below it); the
+ * card he pressed says what he did meanwhile, and the server's answer brings the filed request.
+ */
+function asFiled(t: OrgThread): OrgThread {
+  const r = t as unknown as RequestThread;
+  const numbered = r.opener?.req !== undefined || r.messages.some((m) => m.req !== undefined);
+  return numbered && t.messages.some(isLocalWords) ? { ...t, messages: t.messages.filter((m) => !isLocalWords(m)) } : t;
+}
+
 /** The requests of a thread as the screen keys them. Pure. */
 export function entriesOf(t: OrgThread): RequestEntry[] {
-  return requestsOf(t as unknown as RequestThread).map((r, i) => ({ t, r, i, key: entryKey(t, r, i) }));
+  return requestsOf(asFiled(t) as unknown as RequestThread).map((r, i) => ({ t, r, i, key: entryKey(t, r, i) }));
 }
 
 /** The newest time anything happened on a request: its words or its newest reply. */

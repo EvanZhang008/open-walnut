@@ -13,6 +13,10 @@ import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 /** The box of the card his words were typed in (threads_box_input): its ack id, and what its Acknowledge reads (none: it draws none). */
 export interface HeardBox { re: string; seen: AckSeen | null }
 
+/** The id of his words drawn before the server files them (heardOn): never a message of the server's. */
+const LOCAL_WORDS = 'local-';
+export const isLocalWords = (m: { id: string }): boolean => m.id.startsWith(LOCAL_WORDS);
+
 /**
  * A thread he just wrote on, as the server files it: working (the node's move), its held ask
  * answered, his words on it until the next read brings the filed message. Typed in one box (`box`):
@@ -24,7 +28,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   if (t.closed) return saved ? withRecord(t, saved) : t;
   const { heldAsk: _h, ...rest } = t;
   // His words from one box read nothing else on the card (reads-nothing.ts typedOnItsCard).
-  const local = { id: `local-${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
+  const local = { id: `${LOCAL_WORDS}${at}`, at, text: words ?? '', via: 'follow-up' as const, ...(box ? { re: box.re, readsNothing: true as const } : {}) };
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : words?.trim() ? { ...rest, messages: [...rest.messages, local] } : rest;
