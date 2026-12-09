@@ -6,6 +6,8 @@
  * failed call a session's agent read, on every host (session-hook.ts, store.ts tool_errors), so
  * a refusal the server never saw (Walnut unreachable, a tool gone after a disconnect, Claude Code
  * refusing the input) is counted too. Ids, names and codes only, never what the call said.
+ * The gateway keeps every call it refused for its arguments by its caller too (gateway-record.ts),
+ * which the hook misses in a loop or a script: the bad-arguments alarm's calls are all here.
  */
 import { RANGE_HOURS, type ReportRange } from './report.js'
 import { oldestToolError, readToolErrors, type ToolErrorRow } from './store.js'

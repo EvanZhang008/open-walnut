@@ -178,6 +178,8 @@ export function recordToolError(row: Omit<ToolErrorRow, 'at'> & { at?: number },
   // each failure has its own id, counted once (lib/no-answer-report.ts).
   if (via === 'client' && clientId && sameClientIdTold(row.sid, clientId)) return false
   if (NO_ANSWER_CODES.has(row.code) && sameNoAnswerSeen({ ...row, at }, via)) return false
+  if (via === 'gateway' && !noteGatewayRow({ ...row, at })) return false
+  if (via === 'hook' && gatewayToldIt({ ...row, at })) return false
   // Kept before the recorder starts too (2026-11-24 audit: a server's first seconds after a restart
   // are when the calls that failed during it are told, and they were dropped here). A process that
   // never starts it (a replica, a CLI) keeps at most one flush's rows and writes none.
@@ -186,8 +188,53 @@ export function recordToolError(row: Omit<ToolErrorRow, 'at'> & { at?: number },
   return true
 }
 
-/** Who said a call failed: the session hook reading its result, or the client that made it (a no-answer report). */
-export type ToolErrorVia = 'hook' | 'client'
+/**
+ * Who said a call failed: the session hook reading its result, the client that made it (a no-answer
+ * report), or the server's gateway that refused it (a call refused for its arguments: gateway-record.ts).
+ */
+export type ToolErrorVia = 'hook' | 'client' | 'gateway'
+
+/**
+ * The codes of a call refused for its arguments, as each source names it: the gateway and an MCP
+ * result say `bad_args` (normalize.ts toolErrorCode), the CLI's failure JSON `invalid_arguments`.
+ * The gateway tells every such call, the hook only the one its agent read: told once.
+ */
+export const BAD_ARGS_CODE = 'bad_args'
+const BAD_ARGS_CODES: ReadonlySet<string> = new Set([BAD_ARGS_CODE, 'invalid_arguments', 'invalid_args'])
+
+/** The session a call is kept under when no session made it (a bare `walnut`, a script). */
+export const NO_SESSION_SID = 'no-session'
+
+/**
+ * Calls the gateway refused for their arguments, kept so the session hook reading the same refusal
+ * afterwards is told once: matched by session, op, client and code (the bad-arguments codes as one)
+ * within NO_ANSWER_MATCH_MS, each once, so two real refusals stay two. A call no session made has
+ * no hook to match. At most GATEWAY_ROWS_PER_FLUSH rows a minute come from the gateway, so a script's
+ * flood leaves the rest of the minute's room (MAX_EVENTS_PER_FLUSH) to other failures; past it the
+ * calls are still counted (the op's badArgs), not listed one by one.
+ */
+const GATEWAY_ROWS_PER_FLUSH = 100
+let gatewayRows = 0
+let gatewayTold: Array<{ key: string; at: number; matched: boolean }> = []
+const gatewayKey = (r: ToolErrorRow): string => `${r.sid}\t${r.op}\t${r.client}\t${BAD_ARGS_CODES.has(r.code) ? BAD_ARGS_CODE : r.code}`
+
+function noteGatewayRow(row: ToolErrorRow): boolean {
+  if (gatewayRows >= GATEWAY_ROWS_PER_FLUSH) return false
+  gatewayRows++
+  if (row.sid === NO_SESSION_SID) return true
+  gatewayTold = gatewayTold.filter((e) => row.at - e.at <= NO_ANSWER_MATCH_MS).slice(-1_000)
+  gatewayTold.push({ key: gatewayKey(row), at: row.at, matched: false })
+  return true
+}
+
+function gatewayToldIt(row: ToolErrorRow): boolean {
+  if (!gatewayTold.length) return false
+  const key = gatewayKey(row)
+  const e = gatewayTold.find((x) => !x.matched && x.key === key && Math.abs(row.at - x.at) <= NO_ANSWER_MATCH_MS)
+  if (!e) return false
+  e.matched = true
+  return true
+}
 
 /**
  * A no-answer failure the other source already told (the hook read it live and the client reports it
@@ -424,6 +471,7 @@ export function flushUsage(now = Date.now()): void {
   events = []
   const errs = toolErrors
   toolErrors = []
+  gatewayRows = 0
   const pageRows = takePageUses()
   if (rowSink) {
     rowSink(rows)
@@ -501,6 +549,8 @@ export function _resetUsageRecorderForTesting(on = true, started = 0, sink: type
   _resetPageUsesForTesting()
   events = []
   toolErrors = []
+  gatewayRows = 0
+  gatewayTold = []
   noAnswerSeen = []
   clientIdsTold = new Map()
   clientIdsToWrite = []

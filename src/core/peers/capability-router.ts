@@ -191,6 +191,11 @@ async function handleHistoryFetch(payload: Record<string, unknown>, host: string
 // the `walnut tools` CLI use, against this hub's own local API. Remote policy
 // is per-op (`tags.remote`): destructive ops refuse the gateway transport.
 
+/** How the router finds a calling session's task (its deps' own, else the session tracker). */
+function taskOfCallerIn(deps: CapabilityRouterDeps): (sid: string) => Promise<string | undefined> {
+  return deps.taskOfCaller ?? (async (sid: string) => (await (await import('../session-tracker.js')).getSessionByClaudeId(sid))?.taskId ?? undefined)
+}
+
 /**
  * The catalog. Every row carries a one-line parameter SIGNATURE so the remote
  * `walnut tools list` shows arguments instead of bare names (agents guessed
@@ -208,7 +213,7 @@ async function handleToolsList(payload: Record<string, unknown>, host: string, c
     // Only a session's own client says it: a caller with no session (a bare `walnut`) counts nothing.
     if (!callerSid || isExternalCallerSid(callerSid)) return { ok: true, result: { recorded: false } };
     const { recordNoAnswers, recordShortToolList } = await import('../usage-watch/gateway-record.js');
-    const taskOf = deps.taskOfCaller ?? (async (sid: string) => (await (await import('../session-tracker.js')).getSessionByClaudeId(sid))?.taskId ?? undefined);
+    const taskOf = taskOfCallerIn(deps);
     const short = await recordShortToolList(callerSid, host, payload.report, taskOf);
     const noAnswer = await recordNoAnswers(callerSid, host, payload.report, taskOf);
     return { ok: true, result: { recorded: short || noAnswer > 0, ...(noAnswer ? { no_answer: noAnswer } : {}) } };
@@ -541,7 +546,10 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
   // A test run's calls stay out of it.
   if (!testRun) {
     const { recordGatewayCall } = await import('../usage-watch/gateway-record.js');
-    recordGatewayCall(name, payload.client, r, Date.now() - startedAt, !forAgent || askedWhole, uncapped);
+    recordGatewayCall(name, payload.client, r, Date.now() - startedAt, !forAgent || askedWhole, uncapped, {
+      ...(callerSid && !isExternalCallerSid(callerSid) ? { sid: callerSid } : {}), host,
+      taskOf: taskOfCallerIn(deps),
+    });
   }
   // The server's own call to its API went out and got no answer: the caller hears the answer
   // was lost (hub_timeout), so its client names the call id and the read, never a bare error.

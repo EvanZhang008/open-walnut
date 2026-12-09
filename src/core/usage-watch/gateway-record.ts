@@ -9,10 +9,20 @@
 import { log } from '../../logging/index.js'
 import { PROGRAM_CLIENT, answerSize, isToolClient } from '../../lib/tool-answer-size.js'
 import { failureClass } from './normalize.js'
-import { recordOpCall, recordToolError } from './record.js'
+import { BAD_ARGS_CODE, NO_SESSION_SID, recordOpCall, recordToolError } from './record.js'
 import { SHORT_LIST_OP } from './counters.js'
 
-export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; unreachable?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false): void {
+/**
+ * Who made a gateway call: its session (none for a bare `walnut`), the host it came from and how to
+ * find its task. A call refused for its arguments is kept by them too (usage_watch errors), so a
+ * bad-arguments alarm says who called (2026-12-08: a subagent's shell loop of 16 refused skill_read
+ * calls rang the alarm, and errors by session or code found none: the session hook never read them).
+ */
+export interface GatewayCaller { sid?: string; host: string; taskOf?: (sid: string) => Promise<string | undefined> }
+
+export { NO_SESSION_SID } from './record.js'
+
+export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean; result?: unknown; message?: string; invalidArgs?: boolean; unreachable?: boolean; lost?: boolean; fault?: boolean; status?: number; code?: string }, ms: number, whole = false, uncapped = false, who?: GatewayCaller): void {
   try {
     const c = isToolClient(client) ? client : 'unknown'
     if (r.ok) {
@@ -25,6 +35,18 @@ export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean;
     const f = failureClass(r)
     const size = (r.message?.length ?? 0) + (r.result === undefined ? 0 : (JSON.stringify(r.result)?.length ?? 0))
     recordOpCall({ op, client: c, cls: f.cls, code: f.code, size, overLimit: false, ms })
+    if (f.cls === 'bad_args' && who) void keepBadArgs(op, c, f.code === 'invalid_args' ? BAD_ARGS_CODE : f.code, who)
+  } catch { /* recording never fails a call */ }
+}
+
+async function keepBadArgs(op: string, client: string, code: string, who: GatewayCaller): Promise<void> {
+  try {
+    const at = Date.now()
+    const sid = who.sid || NO_SESSION_SID
+    const taskId = who.sid && who.taskOf ? await who.taskOf(who.sid).catch(() => undefined) : undefined
+    // The Mac's own daemon relays as `__local__`; the session hook names that host `local`.
+    const host = !who.host || who.host === '__local__' ? 'local' : who.host
+    recordToolError({ at, sid, ...(taskId ? { taskId } : {}), host, op, client, code }, 'gateway')
   } catch { /* recording never fails a call */ }
 }
 
