@@ -29,6 +29,8 @@ function write(before: ThreadsFile, change: (f: ThreadsFile) => ThreadsFile, mar
 const put = (f: ThreadsFile, t: OrgThread): ThreadsFile => ({ ...f, threads: f.threads.some((x) => x.id === t.id) ? f.threads.map((x) => (x.id === t.id ? t : x)) : [...f.threads, t] })
 const get = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
 const names = (rs: ReadonlyArray<{ name: string }>) => rs.map((r) => r.name)
+/** The node's answer moves its thread to answered, as the store's write does (a result read on a thread still working is In progress). */
+const answeredOn = (t: OrgThread): OrgThread => ({ ...t, state: 'answered' })
 const withAnswer = (t: OrgThread, ids: string[], text: string, min: number, extra: Partial<NonNullable<ThreadMessage['answer']>> = {}): OrgThread =>
   ({ ...t, messages: t.messages.map((m) => (ids.includes(m.id) ? { ...m, answer: { text, at: at(min), ...extra } } : m)) })
 
@@ -164,7 +166,7 @@ describe('acts: the one way a reply is read', () => {
   const M = { req: 2, thread: 2 }
   const answered = () => {
     let f = write(file([]), (x) => put(x, thread('th-ffffff000001', 1, [msg('tm-g00001', 1, 'Can I move the peony?')]))).file
-    f = write(f, (x) => put(x, withAnswer(get(x, 'th-ffffff000001'), ['tm-g00001'], 'Yes, in autumn.', 5)), M, 5).file
+    f = write(f, (x) => put(x, answeredOn(withAnswer(get(x, 'th-ffffff000001'), ['tm-g00001'], 'Yes, in autumn.', 5))), M, 5).file
     return f
   }
 
@@ -236,7 +238,7 @@ describe('his reaction and a shared reply', () => {
   const M = { req: 2, thread: 2 }
   const answered = () => {
     let f = write(file([]), (x) => put(x, thread('th-gggggg000001', 1, [msg('tm-i00001', 1, 'Is it time to plant garlic?')]))).file
-    return write(f, (x) => put(x, withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001'], 'Yes, plant before the ground freezes.', 5)), M, 5).file
+    return write(f, (x) => put(x, answeredOn(withAnswer(get(x, 'th-gggggg000001'), ['tm-i00001'], 'Yes, plant before the ground freezes.', 5))), M, 5).file
   }
 
   it('"ok, thanks" opens no round: it reads the reply it reacts to', () => {
@@ -366,7 +368,7 @@ describe('review round 2: identity by a mark, moves by any door', () => {
   it('a longer summary over a reply he acted on is a new reply, never swallowed (N2)', () => {
     const first = 'Pruned the pear in late winter, only the crossing branches were taken.'
     let f = write(file([]), (x) => put(x, thread(T, 1, [msg('tm-k00001', 1, 'How did the pruning go?')]))).file
-    f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00001'], first, 5)), M, 5).file
+    f = write(f, (x) => put(x, answeredOn(withAnswer(get(x, T), ['tm-k00001'], first, 5))), M, 5).file
     f = ack(f, 'tm-k00001', 10, 6)
     expect(requestsOf(get(f, T))[0]!.status).toBe('done')
     f = write(f, (x) => put(x, { ...get(x, T), state: 'answered', reply: `${first} The apple has canker; I removed two limbs and burned them.`, replyAt: at(30) } as OrgThread), M, 30).file
@@ -481,7 +483,8 @@ describe('review round 3: the last fixes', () => {
     const acted = { at: at(4), how: 'ack' as const }
     const fill = Array.from({ length: 39 }, (_, i): ThreadReply => ({ name: `A${i + 2}`, at: at(5 + i), filedAt: at(5 + i), kind: 'update', text: `Status ${i}: still checking row ${i}.`, from: 'summary', acted }))
     f = put(f, { ...get(f, T), messages: get(f, T).messages.map((m) => ({ ...m, replies: [{ ...(m as { replies: ThreadReply[] }).replies[0]!, acted }, ...fill] })) })
-    expect(requestsOf(get(f, T))[0]!.status).toBe('done')
+    // Its replies read Done by the one rule (the thread here still says working, so the screen draws it In progress).
+    expect(requestStatus(requestsOf(get(f, T))[0]!.replies, { state: 'answered' })).toBe('done')
     f = write(f, (x) => put(x, { ...get(x, T), reply: 'Row 40 checked too.', replyAt: at(60) } as OrgThread), M, 60).file
     const q = requestsOf(get(f, T))[0]!
     expect(q.replies).toHaveLength(40)

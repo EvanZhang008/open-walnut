@@ -22,6 +22,7 @@ import type { ReadableVersion } from './thread-readable.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { REPLY_NAME } from './box-ref.js';
+import { isKnown, placedSinceAck } from './thread-known.js';
 
 /** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
 export const REPLY_KINDS = ['working', 'update', 'answer', 'ask'] as const;
@@ -139,6 +140,8 @@ export type RequestThread = ViewThread<ReqMessage> & RequestThreadFields & {
   closed?: { by: string; how?: string; at?: string };
   movedTo?: unknown;
   mergedInto?: unknown;
+  /** Its decision is asked in a task (thread-task-ask.ts): he answers it there. */
+  askedIn?: { answered?: boolean };
 };
 
 export interface ThreadRequestView {
@@ -349,11 +352,47 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
       (sharedIn.get(other) ?? sharedIn.set(other, []).get(other)!).push(r);
     }
   }
-  for (const v of out) {
+  out.forEach((v, i) => {
     const extra = sharedIn.get(v);
-    v.status = requestStatus(extra ? [...v.replies, ...extra].sort((a, b) => a.at.localeCompare(b.at)) : v.replies, t);
-  }
+    const replies = extra ? [...v.replies, ...extra].sort((a, b) => a.at.localeCompare(b.at)) : v.replies;
+    v.status = requestStatus(replies, t);
+    // The newest request is the one the thread's state speaks for (openThreadStatus).
+    if (i === out.length - 1) v.status = openThreadStatus(v.status, replies, t);
+  });
   return out;
+}
+
+/**
+ * The status of an open thread's NEWEST request, by where the thread stands (the QA walk of
+ * 2026-12-09 on a copy of real data): the request the thread's state speaks for. Older requests keep
+ * their own status. The table, one row per old group, is in docs/reference/threads.md ("The old
+ * groups on the new screen"); tests/core/org/thread-request-old-groups.test.ts enumerates every old
+ * group, reason and thread state from the source. In short, a result he read is Done only while
+ * nobody else still has the thread:
+ * - waits on someone else (`pending`: handed to a team or something outside, a quiet thread, or
+ *   placed in Waiting or Working after his Acknowledge): In progress, never Done; an update or first
+ *   post there is no news for him (the old list's rule), so only an unread result keeps it For your
+ *   information. His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
+ * - the node says it works on it (`new`, `working`): In progress;
+ * - the node says it waits on him (`needs` with no decision stored: a question in its words): Needs you,
+ *   For your information while words there are unread;
+ * - its decision is asked in a task (`askedIn`, not answered yet): In progress, the task has it;
+ * - the result is in (`answered`) and he read it: Done.
+ * A decision that stands is Needs you whatever the state (requestStatus). Pure.
+ */
+export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply[], t: RequestThread): RequestStatus {
+  if (t.closed || s === 'needs') return s;
+  // The node says it waits on him: Needs you, or For your information while his words there are unread.
+  if (t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) return s === 'fyi' ? s : 'needs';
+  if (s === 'working') return s;
+  if (t.askedIn && !t.askedIn.answered) return s === 'done' ? 'working' : s;
+  if (t.state === 'new' || t.state === 'working') return s === 'done' ? 'working' : s;
+  if (t.state !== 'pending') return s;
+  if (isKnown(t as RequestThread & { state: string })) {
+    const to = placedSinceAck(t)?.to;
+    if (s === 'done' && to !== 'waiting' && to !== 'working') return s;
+  }
+  return s === 'fyi' && replies.some((r) => !r.acted && r.kind === 'answer') ? s : 'working';
 }
 
 /** The requests of a thread with no numbers yet, from its exchanges: each exchange one request, its answer its reply. */

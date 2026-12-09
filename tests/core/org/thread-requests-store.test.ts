@@ -68,7 +68,10 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(requestsOf(t).map((r) => [r.no, r.status, r.replies.map((x) => x.name)])).toEqual([[1, 'fyi', ['A1']]])
     await store.patchThread(NODE, t.id, { ack_answer: q1.message.id, ack_answer_at: t.messages[0]!.answer!.at }, 'human')
     t = await read(q1.thread.id)
-    expect(requestsOf(t)[0]!.status).toBe('done')
+    // Read, but the thread still says new (no turn end placed it): its newest request reads In progress
+    // (thread-requests.ts openThreadStatus); once his next request comes it is Done.
+    expect(t.state).toBe('new')
+    expect(requestsOf(t)[0]!.status).toBe('working')
     expect(requestsOf(t)[0]!.replies[0]!.acted?.how).toBe('ack')
     await store.fileThreadMessage(NODE, { text: 'And where do I store the tubers?', via: 'chat', at: ago(1), threadId: t.id })
     t = await read(q1.thread.id)
