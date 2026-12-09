@@ -255,4 +255,30 @@ final class OrgThreadsStoreRulesTests: XCTestCase {
         XCTAssertTrue(OrgThreadsStore.readError(hasThreads: false, fromCache: false, cause: empty).hasPrefix("Walnut couldn't reach your Mac"))
         XCTAssertEqual(OrgThreadsStore.readError(hasThreads: true, fromCache: false, cause: .unauthorized), "Couldn't refresh the threads.")
     }
+
+    // MARK: - Read ahead
+
+    /// A task's chat with Threads on reads them before the sheet opens (`warm`): one read, never a
+    /// second while one answered or is on its way, so opening the sheet finds them there.
+    func testWarmReadsOnceAndTheSheetOpensOnWhatItRead() async throws {
+        let node = "task-warm-\(UUID().uuidString)"
+        var reads = 0
+        let listed = try thread("th-0000a1")
+        let gate = AsyncStream<Void>.makeStream()
+        let store = OrgThreadsStore(taskId: node, cache: nil, read: {
+            reads += 1
+            for await _ in gate.stream { break }
+            return OrgThreadsRead(threads: [listed], shownCount: 1)
+        })
+        XCTAssertNil(store.threads)
+        let first = Task { await store.warm() }
+        while !store.loading { await Task.yield() }
+        await store.warm()
+        XCTAssertEqual(reads, 1, "a second warm read while the first was on its way")
+        gate.continuation.yield()
+        await first.value
+        XCTAssertEqual(store.threads?.map(\.id), ["th-0000a1"])
+        await store.warm()
+        XCTAssertEqual(reads, 1, "a warm read again after one answered")
+    }
 }

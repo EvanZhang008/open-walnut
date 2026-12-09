@@ -260,6 +260,16 @@ final class OrgThreadsStore {
         take(entry)
     }
 
+    /// Read ahead, before anyone opens the list (a task's chat with Threads on): the phone's copy
+    /// first, then one read unless one already answered or is on its way, so the Threads sheet opens
+    /// on what is there instead of "Loading threads…" (2026-12-09, the user: opening Threads from a
+    /// chat waited a long time on a read that could have started when the chat opened).
+    func warm() async {
+        await hydrate()
+        guard lastRead == nil, !loading else { return }
+        await load()
+    }
+
     /// The native refresh task can be cancelled once the pull ends. Keep its bounded read and
     /// reconnect attempts alive; a newer load still supersedes them through the generation fence.
     /// The asks the cards show are read beside it, in a task of their own for the same reason:

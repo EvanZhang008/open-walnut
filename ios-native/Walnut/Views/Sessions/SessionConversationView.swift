@@ -248,6 +248,11 @@ struct SessionConversationView: View {
     /// not type-check it in time.
     private func threadsHooks<V: View>(_ content: V) -> some View {
         content
+            // A task with Threads on reads them as its chat opens, so the sheet opens on them.
+            .task(id: threadsKept ? session.taskId : nil) {
+                guard threadsKept, let taskId = session.taskId else { return }
+                await OrgThreadsStore.forNode(taskId).warm()
+            }
             .sheet(isPresented: $showThreads) {
                 if let taskId = session.taskId {
                     TaskThreadsSheet(taskId: taskId, name: (linkedTask ?? fetchedTask)?.title ?? session.taskTitle ?? "Task",

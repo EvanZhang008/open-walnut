@@ -452,14 +452,18 @@ extension WalnutAPI {
     /// under a header counting four (2026-11-06). Answers come cut (`answer_max`); the closed list
     /// is the newest `closedLimit`. An older server ignores `closed`, `limit` and `answer_max`, and
     /// its whole list is filtered here.
+    /// The two reads go out together (2026-12-09: one after the other, a phone far from the Mac
+    /// waited for both round trips before the list showed); a closed read nobody needs (the open
+    /// read counts none) is dropped.
     func orgThreads(taskId: String, closedLimit: Int = 30) async throws -> OrgThreadsRead {
         let base = "/tasks/\(escape(taskId))/threads"
+        let closedPath = "\(base)?closed=1&limit=\(closedLimit)&answer_max=\(Self.closedThreadAnswerMax)"
+        async let closedRead: OrgThreadsReply? = try? await get(closedPath)
         let open: OrgThreadsReply = try await get("\(base)?open=1&answer_max=\(Self.threadAnswerMax)")
         let openOnes = open.threads.filter { $0.closed == nil }
         guard (open.closed_count ?? 1) > 0 else { return OrgThreadsRead(threads: openOnes, shownCount: open.shown_count, closedCount: open.closed_count) }
         // The closed list is a fold below: when it cannot be read, the open ones still show.
-        guard let closed: OrgThreadsReply = try? await get(
-            "\(base)?closed=1&limit=\(closedLimit)&answer_max=\(Self.closedThreadAnswerMax)") else {
+        guard let closed = await closedRead else {
             return OrgThreadsRead(threads: openOnes, shownCount: open.shown_count, closedCount: open.closed_count)
         }
         return OrgThreadsRead(threads: openOnes + closed.threads.filter { $0.closed != nil }.prefix(closedLimit),
