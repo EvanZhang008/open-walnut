@@ -18,7 +18,7 @@ import { AtWorkProvider, useWorkingTasksOf } from './at-work-hooks';
 import { useAckStay } from './useAckStay';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import type { OrgThreadsState } from './useOrgThreads';
-import { snoozedNow } from './request-view-model';
+import { oldCardThreads } from './request-view-model';
 
 /** What one old card is drawn with: the node's threads, their shared answers, the stay's state, the clock. */
 export interface OldCardContext { all: readonly OrgThread[]; shared: ReadonlySet<string>; state: OrgThreadsState; now: number }
@@ -26,16 +26,6 @@ export type OldCard = (t: OrgThread, ctx: OldCardContext) => ReactNode;
 
 /** The section's head: what its cards are. */
 export const OLD_CARDS_LABEL = 'From tasks below and approvals';
-
-/**
- * The threads drawn with their old card: open, not snoozed, popped up from a task below or waited on
- * by an approval; the ones waiting on him first, then the newest. Pure.
- */
-export function oldCardThreads(all: readonly OrgThread[], waiting: ReadonlyMap<string, number>, now: number): OrgThread[] {
-  return all
-    .filter((t) => !t.closed && !t.mergedInto && !t.movedTo && !snoozedNow(t, now) && (!!t.owner || waiting.has(t.id)))
-    .sort((a, b) => Number(b.state === 'needs') - Number(a.state === 'needs') || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
-}
 
 /** The node's threads drawn with their old card, and how many approvals wait on each, read again when the threads or the approvals change. */
 export function useOldCardThreads(all: readonly OrgThread[] | null, tasks: readonly Task[], now: number): { threads: OrgThread[]; waiting: ReadonlyMap<string, number> } {

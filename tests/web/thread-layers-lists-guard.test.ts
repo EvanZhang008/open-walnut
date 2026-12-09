@@ -33,6 +33,7 @@ const LISTS: Record<string, string> = {
   'web/src/components/org/TopThread.tsx': 'the top of a chat draws one card at a time, stepping through them',
   'web/src/components/org/ThreadAskCard.tsx': 'a task\'s held ask drawn as its one card outside its Threads',
   'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: messages not filed yet',
+  'web/src/components/org/request-view-old-cards.tsx': 'the new Threads screen\'s section of old cards above its groups: each thread its own card, drawn in no group too',
 }
 /** Files that build a thread's card (by ThreadItem or the list's `card`). */
 const BUILDERS = ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx']

@@ -51,7 +51,7 @@ const squash = (s: string) => s.replace(/\s+/g, '')
 
 /** What draws thread cards: the card kinds and the list's parts. */
 const CARDS = ['ThreadItem', 'PoppedThreadCard']
-const PARTS = ['OrgThreadsByState', 'OrgThreadsFlat', 'OrgThreadsWatching', 'ThreadTriageGroup']
+const PARTS = ['OrgThreadsByState', 'OrgThreadsFlat', 'OrgThreadsWatching', 'ThreadTriageGroup', 'RequestOldCards']
 const LIST = `${ORG}/OrgThreads.tsx`
 
 /** Each place of the list and the one file that draws it there. */
@@ -67,6 +67,7 @@ const LIST_PARTS: Record<string, string> = {
   [`${ORG}/OrgThreadsFlat.tsx`]: 'the flat list, drawn only when the place does not group',
   [`${ORG}/OrgThreadsWatching.tsx`]: 'Watching, a group of the list',
   [`${ORG}/ThreadTriageGroup.tsx`]: 'Pending triage, a group of the list',
+  [`${ORG}/request-view-old-cards.tsx`]: 'the new Threads screen\'s old cards (a thread from a task below, or one an approval waits on), a section of the list',
 }
 
 /** Surfaces that draw one thread card, never a list of a node's threads: why. */

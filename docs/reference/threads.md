@@ -386,8 +386,10 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   each press, holds every request in the group it was drawn in. When it ends the list is drawn as the
   server has it. Nothing animates away. A refused write takes its grey off. His Snooze (the thread's
   snooze, written as on the old card) greys its card "Snoozed" with Undo (Unsnooze) and the thread
-  keeps its place in every group it stands in while the stay runs (`drawnHere` with `placed`); when it
-  ends the thread moves to Snoozed.
+  keeps its place in every group it stands in while the stay runs (`drawnHere` with `placed`), counted
+  in none (`groupCounts` skips a snoozed row; his Undo counts it again); when it ends the thread moves
+  to Snoozed. A Change answer greys its card "Changed to <the new answer>" at once, no earlier choice
+  marked under it; "Acknowledge n replies" keeps its receipt with a clickable Undo.
 - **Acknowledge by name**: a card's Acknowledge sends `ack_replies: [{req, node?, name}]` (PATCH of a
   thread, additive; `thread_update` takes it too, a session's on his word only), and the requests layer
   marks exactly those replies acted (`thread-requests-write.ts actOnNamed`; never a decision). It is one
@@ -418,13 +420,34 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
     the list takes the ask (`useFocusedThread`), the page's head is brought into view and the page is
     marked a moment (`data-focused`).
   - Walked in `tests/e2e/browser/thread-request-view-entries.spec.ts`, with the switch off too.
+- **Old cards inside the new view** (`request-view-old-cards.tsx`, round 4): a thread whose old card has
+  actions the new cards lack is drawn with that same card (`OrgThreads.tsx ThreadItem`) in a section
+  above the groups, "From tasks below and approvals", and in no group: a thread popped up from a task
+  below (`owner`: its card answers the task, `PoppedThreadCard`) and a thread an approval waits on
+  (`useWaitingApprovals`: its card holds the approval's keys). Its controls write as on the old screen,
+  under that screen's own stay (`useAckStay`).
+- **Follow up on a request** sends that request's box naming the reply name `A0`, which no reply holds
+  (`request-view-parts.tsx FOLLOW_ONLY`): the box is kept whatever `threads_box_input` says (a named
+  box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that
+  says "Follow-up to #n" and no reply or decision of #n is read or answered, on both layers.
+- **Words typed in a box are no choice in words** (round 4, D1): kept or refused (filed late, box input
+  off, a box the thread no longer holds), the old layer reads them as a question on that box and keeps
+  the decision waiting, so the requests layer does too (`askNamedBy` skips `inBox`); only the
+  decision's own field (`boxAsk`, `reReplies` naming it) answers it, and that answer reads the old
+  entries its box names as every box does (D2). A decision he kept open is taken back only by an
+  answer the node wrote in that write, never one stored before and filed by a write of his (D3).
 - **Not done (slice B and later)**: what the approved design has that slice A does not:
   - the sub-thread tree and the "Parent:" line;
   - the search box;
   - cross-agent number prefixes: a request another node numbered shows a bare "#3" (`requestNo`
     ignores `r.node`), the design names the agent before it;
   - Branch out, and Mark unread after the stay;
-  - threads of tasks below, and Pending triage as its own group;
+  - the chat locate opening the reply card itself (it opens the thread's page), "in chat" on reply
+    cards, and the request index with readable titles (round 3 UI review, item 5);
+  - the card frame from the shared card variables (it still uses the old Threads card styles) and a
+    height cap on a long expanded original (round 3 UI review, item 8; its placeholder part is done);
+  - threads of tasks below as request cards (they show their old card above the groups), and Pending
+    triage as its own group;
   - the Group by Status / Thread toggle;
   - the #n index with readable titles, the "in chat" link on each reply and "# in chat" (only "Show
     in chat" on his words is built);

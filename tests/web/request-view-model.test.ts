@@ -6,10 +6,11 @@
  * readable version shown only for the words it was made from. Invented garden data.
  */
 import { describe, expect, it } from 'vitest';
-import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, oldCardThreads, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
 import { heardOn } from '../../web/src/components/org/thread-drawn-now';
 import type { OrgThread } from '../../web/src/api/org-threads';
+
 import type { ThreadReply } from '../../src/core/org/thread-requests';
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
@@ -305,6 +306,19 @@ describe('review round 1 of slice A: what stays put and what one rule counts', (
     expect(snoozedThreads([snoozedNowT], NOW, placed)).toEqual([]);
     expect(requestGroups([snoozedNowT], NOW).working).toEqual([]);
     expect(snoozedThreads([snoozedNowT], NOW).map((t) => t.id), 'after the stay: in Snoozed').toEqual(['th-tulips']);
+    // Held in place, it is counted in no group (round 4); unsnoozed (his Undo), it counts again.
+    expect(groupCounts(requestGroups([snoozedNowT], NOW, placed)).working, 'held: counted nowhere').toBe(0);
+    expect(groupCounts(requestGroups([drawn], NOW, placed)).working, 'his Undo: counted again').toBe(1);
+  });
+
+  it('draws with their old card the threads whose card has keys the new cards lack: one from a task below, one an approval waits on; open ones only, waiting on him first (round 4)', () => {
+    const base = [msg('tm-1', 30, 'Trim the box hedge?', { req: 1, round: 'A', replies: [] })];
+    const below = thread('th-below', base, { owner: { task_id: 'task-hedge', title: 'Hedge' }, state: 'needs' });
+    const approval = thread('th-approval', base);
+    const plain = thread('th-plain', base);
+    const closed = thread('th-closed', base, { owner: { task_id: 'task-hedge', title: 'Hedge' }, closed: { at: at(1), by: 'human' } } as Partial<OrgThread>);
+    const waiting = new Map([['th-approval', 1]]);
+    expect(oldCardThreads([plain, approval, closed, below], waiting, NOW).map((t) => t.id)).toEqual(['th-below', 'th-approval']);
   });
 
   it('lists his snoozed threads apart, soonest back first', () => {

@@ -26,6 +26,7 @@ import { replyAcks } from './thread-card-actions';
 import { isLocalWords } from './thread-drawn-now';
 import type { CardEntry } from '../../../../src/core/org/thread-card-entries';
 import { FOR_INFO_LABEL, THREAD_GROUP_LABELS } from '@open-walnut/thread-groups';
+import { changedForHimAt } from '@open-walnut/thread-view';
 
 /** Where the screen keeps its views (view-memory.ts): the thread page open, Done and Snoozed unfolded, each fold. */
 export const REQUEST_VIEW_PAGE = 'threads-requests';
@@ -102,6 +103,16 @@ const heldHere = (t: Pick<OrgThread, 'id'>, placed?: ReadonlyMap<string, Request
  */
 function drawnHere(t: OrgThread, now: number, placed?: ReadonlyMap<string, RequestStatus>): boolean {
   return liveHere(t) && (!snoozedNow(t, now) || heldHere(t, placed));
+}
+
+/**
+ * The threads drawn with their old card: open, not snoozed, popped up from a task below or waited on
+ * by an approval; the ones waiting on him first, then the newest. Pure.
+ */
+export function oldCardThreads(all: readonly OrgThread[], waiting: ReadonlyMap<string, number>, now: number): OrgThread[] {
+  return all
+    .filter((t) => !t.closed && !t.mergedInto && !t.movedTo && !snoozedNow(t, now) && (!!t.owner || waiting.has(t.id)))
+    .sort((a, b) => Number(b.state === 'needs') - Number(a.state === 'needs') || changedForHimAt(b).localeCompare(changedForHimAt(a)) || a.id.localeCompare(b.id));
 }
 
 /** His snoozed threads, the soonest back first (the Snoozed list at the bottom); one the stay still holds in its group is not here yet. Pure. */
