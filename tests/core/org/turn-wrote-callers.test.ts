@@ -4,7 +4,9 @@
  * (`writtenByTurn(<turn>, () => patchThread(...))`, src/core/org/turn-wrote.ts), so a session's turn
  * that writes through it links its reply, or is listed below with why it links nothing. Enumerated
  * from the source: a new writer, a new caller, or one more unwrapped call in a listed file fails here.
- * A wrap elsewhere in the same handler does not count: only the call's own line does.
+ * A wrap elsewhere in the same handler does not count: only the call's own line does, or a thunk on
+ * its own line (`const write = () => patchThread(...)`, the shape tests/web/org-thread-text-source.test.ts
+ * reads) that the file passes to writtenByTurn by name (`writtenByTurn(<turn>, write)`).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -114,6 +116,8 @@ function unwrappedCalls(files: ReadonlyArray<{ rel: string; text: string }>, nam
       if (!line.includes('(') || /^\s*(\*|\/\/|import\b)/.test(line)) continue
       for (const r of res) {
         if (!line.includes(r.head) || !r.call.test(line) || r.def.test(line) || r.wrap.test(line)) continue
+        const thunk = new RegExp(`^\\s*const (\\w+) = \\(\\) => (?:[\\w.]+\\.)?${r.w}\\(`).exec(line)?.[1]
+        if (thunk && new RegExp(`writtenByTurn\\([^\\n]*,\\s*${thunk}\\)`).test(text)) continue
         out.set(`${rel} ${r.w}`, (out.get(`${rel} ${r.w}`) ?? 0) + 1)
       }
     }
@@ -152,9 +156,13 @@ describe('every caller of a thread writer is seen by the link', () => {
       '  const a = await writtenByTurn(turn, () => patchThread(id, t, p, by))',
       '  const b = await patchThread(id, t, p, by)',
       '  await store.openNodeThread(id, input, by)',
+      '  const write = () => patchThread(id, t, p, by)',
+      '  const lost = () => splitThread(id, t, m, by)',
+      '  await writtenByTurn(turn, write)',
       '})',
     ].join('\n')
     const got = unwrappedCalls([{ rel: 'src/web/routes/new-door.ts', text: handler }], names)
-    expect([...got]).toEqual([['src/web/routes/new-door.ts patchThread', 1], ['src/web/routes/new-door.ts openNodeThread', 1]])
+    // A thunk passed to writtenByTurn by name is wrapped; one never passed to it is not.
+    expect([...got]).toEqual([['src/web/routes/new-door.ts patchThread', 1], ['src/web/routes/new-door.ts openNodeThread', 1], ['src/web/routes/new-door.ts splitThread', 1]])
   })
 })

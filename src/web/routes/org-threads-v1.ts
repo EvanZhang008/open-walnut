@@ -721,7 +721,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) } })
     return
   }
-  const thread = await writtenByTurn(opTurn(source, 'thread_create'), () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under }))
+  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under })
+  const thread = await writtenByTurn(opTurn(source, 'thread_create'), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
@@ -862,7 +863,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     throw new ThreadError('bad_input', 409, `Thread ${id} lives on ${there.node}'s Threads: it hangs under a thread there, never under one of this node's.`)
   }
   if (there) {
-    thread = await writtenByTurn(opTurn(source, 'thread_update'), () => patchThread(there.node, id, patch, by, source, { author: true, told }))
+    const write = () => patchThread(there.node, id, patch, by, source, { author: true, told })
+    thread = await writtenByTurn(opTurn(source, 'thread_update'), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
@@ -872,7 +874,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-    thread = await writtenByTurn(opTurn(source, 'thread_update'), () => patchThread(task.id, id, patch, by, source, { author: true, told }))
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told })
+    thread = await writtenByTurn(opTurn(source, 'thread_update'), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
   let mergedOn: { task: string; title: string } | undefined
