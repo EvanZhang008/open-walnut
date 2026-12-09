@@ -12,8 +12,10 @@
  * host (the same test that gives a card its `host:<alias>` cause): a slow file
  * read, a missing file or a parse error is not proof the host is down.
  *
- * Leaf module, no imports: the reader throws it and the control relay checks it.
+ * Leaf module (its one import has none): the reader throws it and the control relay checks it.
  */
+import { linkFailureKind } from '../../providers/link-failure.js'
+
 export class RemoteReadError extends Error {
   constructor(
     message: string,
@@ -36,6 +38,18 @@ export class RemoteReadError extends Error {
  */
 export function saysHostAway(err: unknown): boolean {
   return (err as { unreachable?: unknown } | null)?.unreachable === true
+}
+
+/**
+ * The one test for "this failure is its host being away now", by the error's kind: a link failure
+ * (providers/link-failure.ts; a request that never left, HostRequestNotSent, is tagged `no-link`)
+ * or an error that says so (saysHostAway). Every catch that tells a host's outage from the work's
+ * own failure before it answers asks this, so a new kind joins them all at once (2026-12-09: a read
+ * whose request never reached clouddev answered the history route's 502, 26 in two minutes).
+ * A HostReconnectingError (remote-read-bound.ts, which imports this module) is checked by its callers.
+ */
+export function isHostAwayError(err: unknown): boolean {
+  return linkFailureKind(err) !== null || saysHostAway(err)
 }
 
 /**

@@ -199,7 +199,8 @@ describe('the server takes only this agent\'s view', () => {
       [{ status: 'none', reason: 'no-worker' }, 'none:no-worker'],
       [new Error('connection closed before clouddev answered'), 'connection closed before clouddev answered'],
     ] as const) {
-      expect(await fetchSubagentView(RECORD, AGENT, deps(answering(answer as never)))).toEqual({ kind: 'failed', reason });
+      // A thrown ask keeps its error (`cause`): a link failure there is the host away, for the caller to say so.
+      expect(await fetchSubagentView(RECORD, AGENT, deps(answering(answer as never)))).toEqual({ kind: 'failed', reason, ...(answer instanceof Error ? { cause: answer } : {}) });
     }
     expect(await fetchSubagentView(RECORD, AGENT, deps(answering({ status: 'none', reason: 'not-found' })))).toEqual({ kind: 'unavailable', reason: 'not-found' });
   });
@@ -218,10 +219,10 @@ describe('the server takes only this agent\'s view', () => {
 describe('getSubagentHistoryPayload', () => {
   afterEach(() => { vi.doUnmock('../../src/core/subagent-ready-view.js'); vi.doUnmock('../../src/core/session-tracker.js'); vi.doUnmock('../../src/core/session-history.js'); vi.resetModules(); });
 
-  async function load(outcome: unknown) {
+  async function load(outcome: unknown, record: Record<string, unknown> = RECORD) {
     vi.resetModules();
     const readWhole = vi.fn(async () => [{ role: 'assistant', text: 'whole file', timestamp: '' }]);
-    vi.doMock('../../src/core/session-tracker.js', async (orig) => ({ ...(await orig<object>()), getSessionByClaudeId: async () => RECORD }));
+    vi.doMock('../../src/core/session-tracker.js', async (orig) => ({ ...(await orig<object>()), getSessionByClaudeId: async () => record }));
     vi.doMock('../../src/core/subagent-ready-view.js', async (orig) => ({ ...(await orig<object>()), fetchSubagentView: async () => outcome }));
     vi.doMock('../../src/core/session-history.js', async (orig) => ({ ...(await orig<object>()), readSingleSubagentHistory: readWhole, rewriteHistoryRemoteImages: async (m: unknown) => m }));
     const { getSubagentHistoryPayload } = await import('../../src/core/sessions/session-extras.js');
@@ -245,6 +246,21 @@ describe('getSubagentHistoryPayload', () => {
     const { getSubagentHistoryPayload, readWhole } = await load({ kind: 'failed', reason: 'pending:too-large' });
     await expect(getSubagentHistoryPayload(SID, AGENT, false)).rejects.toMatchObject({ statusCode: 502 });
     expect(readWhole).not.toHaveBeenCalled();
+  });
+
+  it('a view whose ask met the host away (a link failure, or a request that never left) answers "Reconnecting", never the 502', async () => {
+    const { markLinkFailure } = await import('../../src/providers/link-failure.js');
+    const { HostRequestNotSent } = await import('../../src/core/session-channel/leader-links.js');
+    for (const cause of [markLinkFailure(new Error('connection closed before the host answered'), 'lost'), new HostRequestNotSent('clouddev', new Error('no answer from the follower within 10s'))]) {
+      const { getSubagentHistoryPayload, readWhole } = await load({ kind: 'failed', reason: cause.message, cause });
+      const err = await getSubagentHistoryPayload(SID, AGENT, false).catch((e) => e);
+      // By name: each load() resets the module registry, so the class is that load's own.
+      expect(err).toMatchObject({ name: 'HostReconnectingError', statusCode: 503, extra: { code: 'host_reconnecting' } });
+      expect(readWhole).not.toHaveBeenCalled();
+    }
+    // A session of this machine has no host to be away: its failed view stays the read's own 502.
+    const local = await load({ kind: 'failed', reason: 'lost', cause: markLinkFailure(new Error('connection closed'), 'lost') }, { claudeSessionId: SID, cwd: CWD });
+    await expect(local.getSubagentHistoryPayload(SID, AGENT, false)).rejects.toMatchObject({ statusCode: 502 });
   });
 
   it('a host without the view keeps the old read', async () => {

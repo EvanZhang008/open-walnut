@@ -51,7 +51,7 @@ import { hostDisplayNameFor } from './host-display-name.js'
 import { ReadProgress, currentReadProgress, runWithReadAsk, runWithReadProgress } from './read-progress.js'
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
-import { saysHostAway } from './remote-read-error.js'
+import { isHostAwayError, saysHostAway } from './remote-read-error.js'
 
 /** How long a request waits on a dial it started itself. */
 export const HOST_READ_DIAL_CAP_MS = 5_000
@@ -244,6 +244,23 @@ async function defaultReason(host: string): Promise<string | undefined> {
 /** A remote host alias (not the local machine). */
 export function isRemoteHost(host: string | null | undefined): host is string {
   return typeof host === 'string' && host !== '' && host !== '__local__'
+}
+
+/**
+ * A route's failed host read as the degraded answer, by the error's kind alone: a
+ * HostReconnectingError as it is, a link failure or an error that says its host is away
+ * (saysHostAway) as "Reconnecting to <host>"; null for the read's own failure. A route's catch
+ * asks this rather than `instanceof HostReconnectingError`, so a host-away error that reached
+ * it without the bound's conversion (a step outside boundHostRead) still answers degraded,
+ * never the route's 5xx (2026-12-09: 26 history reads of clouddev's sessions answered 502).
+ * Guard: tests/web/routes/history-host-away-never-5xx.test.ts.
+ */
+export async function hostAwayAnswer(err: unknown, host: string | null | undefined): Promise<HostReconnectingError | null> {
+  if (err instanceof HostReconnectingError) return err
+  // The request's own refusal (an unknown session, a bad path) stays its own, as in degraded().
+  if (err instanceof SessionControlError && err.statusCode < 500) return null
+  if (!isRemoteHost(host) || isSelfHost(host) || !isHostAwayError(err)) return null
+  return new HostReconnectingError(host, await hostDisplayNameFor(host))
 }
 
 /**

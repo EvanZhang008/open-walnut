@@ -103,6 +103,41 @@ describe('a host link failure through the app error handler', () => {
     expect(cards.map((c) => c.message)).toContain('GET /api/plain → 500')
   })
 
+  it('a request that never left, and an error that says its host is away, are answered as the host away, never a 500', async () => {
+    // 2026-12-09: such errors from clouddev's reads reached a 5xx that read as Walnut's own failure.
+    const { HostRequestNotSent } = await import('../../src/core/session-channel/leader-links.js')
+    // HistoryReadFailedError's shape (session-history.ts, not loaded here): an Error with `unreachable`.
+    const readFailed = (message: string, unreachable: boolean) => Object.assign(new Error(message), { name: 'HistoryReadFailedError', unreachable })
+    const { RemoteReadError } = await import('../../src/core/hosts/remote-read-error.js')
+    // `sent`: whether the request may have left. A request that never left is `no-link` wherever it
+    // is made (leader-links.ts tags it); an `unreachable` error does not prove that, so a write
+    // that met one answers "may have gone through" (504), never "nothing happened".
+    const away: Array<{ err: Error; mayHaveGone: boolean }> = [
+      { err: new HostRequestNotSent('clouddev', new Error('no answer from the follower within 10s')), mayHaveGone: false },
+      { err: readFailed('the host clouddev did not answer the read', true), mayHaveGone: true },
+      { err: new RemoteReadError('Remote read failed (Dev box): connection closed', 'clouddev', 'connection closed', true), mayHaveGone: true },
+    ]
+    for (const { err, mayHaveGone } of away) {
+      const server = express()
+      server.use(requestLogger)
+      server.get('/api/sessions/:id/thing', (_req, _res, next) => { next(err) })
+      server.post('/api/v1/sessions/:id/thing', (_req, _res, next) => { next(err) })
+      server.use(errorHandler)
+      const web = await request(server).get('/api/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+      expect(web.status, err.name).toBe(503)
+      expect(web.body.code).toBe('host_reconnecting')
+      const write = await request(server).post('/api/v1/sessions/196f0068-85a7-4f59-ad82-873caaae8a3b/thing')
+      expect(write.status, err.name).toBe(mayHaveGone ? 504 : 503)
+      expect(write.body.error.code).toBe(mayHaveGone ? 'host_no_answer' : 'host_reconnecting')
+      expect(handsToAppErrorHandler(err)).toBe(true)
+    }
+    // The same classes failing for themselves stay the route's own error.
+    expect(linkFailureAnswer(readFailed('the reader threw', false))).toBeNull()
+    expect(linkFailureAnswer(new RemoteReadError('Remote read failed (Dev box): ENOENT', 'clouddev', 'ENOENT', false))).toBeNull()
+    await settle()
+    expect(cards).toEqual([])
+  })
+
   it('an untagged error is not a link failure', () => {
     expect(linkFailureAnswer(new Error('daemon command timeout: x'))).toBeNull()
     expect(handsToAppErrorHandler(new Error('connection closed'))).toBe(false)

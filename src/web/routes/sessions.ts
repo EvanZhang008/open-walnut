@@ -916,7 +916,7 @@ import {
 } from '../../core/sessions/session-lifecycle.js'
 import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
-import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
+import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
@@ -1792,7 +1792,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
           return
         }
-        if (err instanceof HostReconnectingError) { sendControlError(res, err); return }
+        // The host away (whatever the error's class): the designed "Reconnecting" answer, never a 502.
+        const away = await hostAwayAnswer(err, record.host)
+        if (away) { sendControlError(res, away); return }
         const msg = err instanceof Error ? err.message : String(err)
         log.web.warn('session history older page failed', { sessionId, host: record.host, before: beforeRaw, error: msg })
         res.status(502).json({ error: condenseStaleReason(msg) })
@@ -1886,12 +1888,15 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     } catch (err) {
       // Surface remote read errors (SSH auth, daemon connection, etc.) to the frontend
       const raw = err instanceof Error ? err.message : String(err)
+      // The host away, whatever the error's class (a reader's `unreachable` error, a request that
+      // never left): answered as "Reconnecting to <host>" below, never a 502 (2026-12-09).
+      const away = await hostAwayAnswer(err, record?.host)
       // A session kept in remote storage that could not come back: say where it is, not an errno.
       const msg = fromRemote && fromRemote.remote && !(err instanceof HostStillLoadingError)
         ? 'This conversation is kept in remote storage and could not be brought back now (the storage or its credentials did not answer). Nothing was lost; try again.'
-        : raw
+        : away?.message ?? raw
       // A host that is away answers degraded below: expected while it is away (info).
-      log.web[hostReadFailureLevel(err)]('session history read failed', { sessionId, host: record?.host, error: raw })
+      log.web[hostReadFailureLevel(away ?? err)]('session history read failed', { sessionId, host: record?.host, error: raw })
       // Still arriving, on a link that answers: the client keeps what it shows
       // and asks again at once, joining the read (boundSharedHostRead).
       const loading = err instanceof HostStillLoadingError ? { loading: { from: err.from } } : {}
@@ -1932,7 +1937,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         }
         // Nothing cached and the host is still connecting: an empty stale
         // answer, so the client shows "Reconnecting" and retries on its own.
-        if (err instanceof HostReconnectingError) {
+        if (away) {
           res.json({ messages: [], total: 0, stale: true, staleReason: msg, ...loading })
           return
         }
@@ -1948,7 +1953,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // read was cut on purpose, not failed. Six such 503s on 2026-12-03 and 12-04, each right
       // after clouddev's link came back (a daemon swap, a dead link closed, a network change).
       const loadingTaken = !loading.loading || req.query.loadingDeltaOk === '1'
-      if (req.query.since !== undefined && req.query.staleOk === '1' && err instanceof HostReconnectingError && loadingTaken) {
+      if (req.query.since !== undefined && req.query.staleOk === '1' && away && loadingTaken) {
         res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(msg), ...loading })
         return
       }
@@ -1959,7 +1964,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // loading (not that the link is down) and joins the full read. A host not
       // reachable now is the degraded 503 every other read answers; 502 stays for
       // a read that failed.
-      if (err instanceof HostReconnectingError) {
+      if (away) {
         markHandledFailure(res).status(503).json({ error: msg, code: HOST_RECONNECTING, ...loading })
         return
       }
@@ -2031,6 +2036,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     let forkedFromSessionId: string | undefined
     let forkBoundaryIndex: number | undefined
     let forkLoadFailed = false
+    // The ancestors' read failed because their host is away: a delta says so in the designed shape.
+    let forkLoadAway: HostReconnectingError | null = null
     if (record?.forkedFromSessionId) {
       forkedFromSessionId = record.forkedFromSessionId
       if (!historyWindowed) {
@@ -2058,7 +2065,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             return
           }
           forkLoadFailed = true
-          log.web.warn('failed to load fork source history', {
+          forkLoadAway = await hostAwayAnswer(err, record.host)
+          log.web[hostReadFailureLevel(forkLoadAway ?? err)]('failed to load fork source history', {
             sessionId, forkedFrom: record.forkedFromSessionId,
             error: err instanceof Error ? err.message : String(err),
           })
@@ -2149,6 +2157,17 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // full rebuild only when the payload is complete; otherwise 503 so the
       // client keeps its current view and retries next turn.
       if (forkLoadFailed) {
+        // The ancestors' host away: the main read's answers (a stale delta for a client that takes one,
+        // else the designed 503, `loading` while it still sends), never an uncoded 503.
+        if (forkLoadAway) {
+          const loading = forkLoadAway instanceof HostStillLoadingError ? { loading: { from: forkLoadAway.from } } : {}
+          if (req.query.staleOk === '1' && (!loading.loading || req.query.loadingDeltaOk === '1')) {
+            res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(forkLoadAway.message), ...loading })
+            return
+          }
+          markHandledFailure(res).status(503).json({ error: forkLoadAway.message, code: HOST_RECONNECTING, ...loading })
+          return
+        }
         res.status(503).json({ error: 'fork ancestor history unavailable (transient) — retry' })
         return
       }
@@ -2301,7 +2320,8 @@ sessionsRouter.get('/:sessionId/find', async (req: Request, res: Response, next:
         getSession: getSessionByClaudeId,
       }))
     } catch (err) {
-      if (err instanceof HostReconnectingError) { sendControlError(res, err); return }
+      const away = await hostAwayAnswer(err, record.host)
+      if (away) { sendControlError(res, away); return }
       const msg = err instanceof Error ? err.message : String(err)
       log.web.warn('session find: history read failed', { sessionId, host: record.host, error: msg })
       // The find bar says so and offers a retry: not an endpoint incident.
@@ -2325,8 +2345,9 @@ sessionsRouter.get('/:sessionId/subagent/:agentId/history', async (req: Request,
     const isWorkflow = req.query.workflow === '1' || req.query.workflow === 'true'
     res.json(await getSubagentHistoryPayload(String(req.params.sessionId), String(req.params.agentId), isWorkflow))
   } catch (err) {
+    // Its code kept: a host away is the designed 503 host_reconnecting, never an uncoded 503.
     if (err instanceof SessionControlError) {
-      res.status(err.statusCode).json({ error: err.message })
+      sendControlError(res, err)
       return
     }
     next(err)

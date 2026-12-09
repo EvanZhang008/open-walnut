@@ -42,7 +42,7 @@ import {
 } from './file-content-validator.js'
 import { log } from '../../logging/index.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, forgetSharedHostRead, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
-import { linkFailureKind } from '../../providers/link-failure.js'
+import { hostAwayKind } from '../middleware/link-failure-answer.js'
 import { hostDisplayNameFor, inHostTerms } from '../../core/hosts/host-display-name.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { hostTermsAtExit } from '../middleware/host-terms-at-exit.js'
@@ -827,7 +827,8 @@ export interface RemoteSaveFailure {
 export async function remoteSaveFailure(err: unknown, host: string | null | undefined): Promise<RemoteSaveFailure | null> {
   if (!isRemoteHost(host)) return null
   const name = await hostDisplayNameFor(host)
-  const link = linkFailureKind(err)
+  // A link failure, or an untagged error that says its host is away (a request that never left): hostAwayKind.
+  const link = hostAwayKind(err)
   if (link === 'no-link') return { status: 503, code: HOST_RECONNECTING, message: `Nothing was saved. Can't reach ${name} right now.` }
   if (link) {
     return {

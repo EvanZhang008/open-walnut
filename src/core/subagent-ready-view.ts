@@ -50,8 +50,9 @@ export type SubagentViewOutcome =
   /** The host cannot build it (an older daemon) or found no file there: the caller's old read. */
   | { kind: 'unavailable'; reason: string }
   /** The host has the view but could not answer it (a row too large, its worker failed, the link
-   *  dropped). Never followed by the whole-file read: that is the read which cannot finish. */
-  | { kind: 'failed'; reason: string };
+   *  dropped). Never followed by the whole-file read: that is the read which cannot finish.
+   *  `cause`: the error the ask threw (a link failure keeps its kind for the caller's answer). */
+  | { kind: 'failed'; reason: string; cause?: Error };
 
 export interface SubagentViewDeps {
   connectionFor(hostKey: string): ReadyViewConnection | null;
@@ -66,7 +67,7 @@ async function defaultDeps(): Promise<SubagentViewDeps> {
   return { connectionFor: (hostKey) => getConnectedDaemonConnection(hostKey), rewriteImages: rewriteHistoryRemoteImages };
 }
 
-async function askOnce(conn: ReadyViewConnection, record: Pick<SessionRecord, 'claudeSessionId' | 'cwd'>, agentId: string): Promise<Record<string, unknown> | string> {
+async function askOnce(conn: ReadyViewConnection, record: Pick<SessionRecord, 'claudeSessionId' | 'cwd'>, agentId: string): Promise<Record<string, unknown> | string | Error> {
   try {
     const res = await conn.send('history.readyView', {
       sid: record.claudeSessionId,
@@ -81,7 +82,9 @@ async function askOnce(conn: ReadyViewConnection, record: Pick<SessionRecord, 'c
     if (!res.ok) return typeof res.error === 'string' ? res.error : 'error';
     return res;
   } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+    // The error itself: a link that failed under the ask is the host away, which the caller answers
+    // as "Reconnecting", never as this read's own 502.
+    return err instanceof Error ? err : new Error(String(err));
   }
 }
 
@@ -100,7 +103,8 @@ export async function fetchSubagentView(
   const conn = d.connectionFor(hostKey);
   if (!conn || !conn.hasCapability(SUBAGENT_READY_CAPABILITY)) return { kind: 'unavailable', reason: 'no-capability' };
   let res = await askOnce(conn, record, agentId);
-  if (typeof res !== 'string' && res.status === 'pending' && res.reason === 'building') res = await askOnce(conn, record, agentId);
+  if (typeof res !== 'string' && !(res instanceof Error) && res.status === 'pending' && res.reason === 'building') res = await askOnce(conn, record, agentId);
+  if (res instanceof Error) return { kind: 'failed', reason: res.message, cause: res };
   if (typeof res === 'string') return { kind: 'failed', reason: res };
   if (res.status === 'pending' && (res.reason === 'building' || res.reason === 'locating')) return { kind: 'pending' };
   // No file where the host looks: the old read searches the other layouts (nothing big to move).

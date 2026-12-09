@@ -27,6 +27,7 @@ import { DEFAULT_ENGINE, engineCaps, isAcpEngine } from '../agents/engine-regist
 import { unavailableHistoryReason } from './history-unavailable.js';
 import { judgeOf } from './judge-of.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
+import { isHostAwayError } from '../hosts/remote-read-error.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -1763,6 +1764,8 @@ export async function getSessionChanges(
       ) as unknown as Record<string, unknown>;
     }
   } catch (err) {
+    // A remote host away is its own error: the read bound and the error handler answer it as the host away (503), never this 502.
+    if (record.host && isHostAwayError(err)) throw err;
     // Remote read errors (SSH/daemon) + git failures surface as 502 like the web route.
     const msg = err instanceof Error ? err.message : String(err);
     log.session.warn('session changes read failed', { sessionId, host: record.host, base, scope, error: msg });
@@ -1819,6 +1822,8 @@ export async function getSessionFileChange(
         ...compare, ...(typeof gitCompare!.repoRoot === 'string' && gitCompare!.repoRoot ? { repoRoot: gitCompare!.repoRoot } : {}),
       });
     } catch (err) {
+      // A remote host away is its own error: the read bound and the error handler answer it as the host away (503), never this 502.
+      if (record.host && isHostAwayError(err)) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       log.session.warn('session git file change read failed', { sessionId, host: record.host, filePath, base: gitBase, error: msg });
       throw new SessionControlError(msg, 502);
@@ -1847,6 +1852,8 @@ export async function getSessionFileChange(
   try {
     result = await computeSessionChanges(sessionId, record.cwd, record.host, record.outputFile);
   } catch (err) {
+    // A remote host away is its own error: the read bound and the error handler answer it as the host away (503), never this 502.
+    if (record.host && isHostAwayError(err)) throw err;
     const msg = err instanceof Error ? err.message : String(err);
     log.session.warn('session file change read failed', { sessionId, host: record.host, filePath, error: msg });
     throw new SessionControlError(msg, 502);
@@ -1876,6 +1883,8 @@ export async function getSessionGitRefs(sessionId: string): Promise<Record<strin
     const refs = await listSessionGitRefs(sessionId, record.cwd, record.host, record.outputFile);
     return refs ? { sessionId, ...refs } : { sessionId, repoRoot: null, current: '', head: '', defaultRef: '', refs: [], commits: [] };
   } catch (err) {
+    // A remote host away is its own error: the read bound and the error handler answer it as the host away (503), never this 502.
+    if (record.host && isHostAwayError(err)) throw err;
     const msg = err instanceof Error ? err.message : String(err);
     log.session.warn('session git refs read failed', { sessionId, host: record.host, error: msg });
     throw new SessionControlError(msg, 502);

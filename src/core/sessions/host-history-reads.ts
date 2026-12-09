@@ -57,6 +57,8 @@ import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-
 import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
+import { isHostAwayError } from '../hosts/remote-read-error.js'
+import { requestNotSent } from '../session-channel/leader-links.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
@@ -302,7 +304,11 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     if (readHere(err)) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
     void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
-    return unavailable(host, key, member, `the host ${host} did not answer the read of ${sid}: ${msg}`, linkFailureKind(err) !== null)
+    // The host away (a link failure; a request that never left is one) is not this read failing for
+    // itself (2026-12-09: every history read of clouddev's sessions answered 502 while its stream
+    // opens timed out). A read never sent says so, so the log points at the link, not the host.
+    const why = requestNotSent(err) ? `the read of ${sid} could not be sent to the host ${host}: ${msg}` : `the host ${host} did not answer the read of ${sid}: ${msg}`
+    return unavailable(host, key, member, why, isHostAwayError(err))
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt

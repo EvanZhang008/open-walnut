@@ -9,6 +9,7 @@ import { NEEDS_LEADER_HEADERS, isNeedsLeaderError, needsLeaderBody, shouldLogNee
 import { isTaskSyncError } from '../../core/task-sync-error.js'
 import { markHandledFailure } from './handled-failure.js'
 import { sendLinkFailure } from './link-failure-answer.js'
+import { HOST_RECONNECTING, HostReconnectingError } from '../../core/hosts/remote-read-bound.js'
 import { sendCodedRefusal } from './coded-refusal-answer.js'
 import { idRefErrorStatus } from '../../lib/id-ref.js'
 
@@ -35,6 +36,14 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
   // A host that did not answer, or whose link dropped mid-command: 503 or 504, a
   // warn line and no card, whichever route sent the command (link-failure-answer.ts).
   if (sendLinkFailure(req, res, err)) return
+  // A request bound's own degraded answer (remote-read-bound.ts: "Reconnecting to <host>") that a
+  // route passed on: the same designed 503, in its words, never a 500 that reads as the route's own
+  // failure (2026-12-09). The v1 routes answer it in their frozen shape before it gets here.
+  if (err instanceof HostReconnectingError && !req.originalUrl.startsWith('/api/v1/')) {
+    if (res.headersSent) { res.end(); return }
+    markHandledFailure(res).status(503).json({ error: err.message, code: HOST_RECONNECTING })
+    return
+  }
   // A refusal with its own status and code (a plugin's content rule, a state that refuses the
   // write): answered by them in the route's own error shape, whichever router it came through.
   if (sendCodedRefusal(req, res, err)) return

@@ -394,6 +394,22 @@ describe('a read the leader gave up on (S2)', () => {
     expect(here).not.toHaveBeenCalled()
     expect(lineParsesOf(SID)).toBe(0)
   })
+
+  it('a read whose request never reached the host is the host away (unreachable), a read that failed for itself is not', async () => {
+    // 2026-12-09: clouddev's stream opens timed out ("no answer from the follower within 10s"), the
+    // failed read was not marked unreachable, and each page read of its history answered 502.
+    const { HostRequestNotSent } = await import('../../../src/core/session-channel/leader-links.js')
+    const here = vi.fn(async () => [] as never)
+    setHostHistoryCaller((async () => { throw new HostRequestNotSent(HOST, new Error('no answer from the follower within 10s')) }) as never)
+    const notSent = await viaJudgingHost(SID, HOST, 'readSessionHistory', [{ skipSubagents: true }], here).catch((e) => e)
+    expect(notSent).toBeInstanceOf(HistoryReadFailedError)
+    expect(notSent.unreachable).toBe(true)
+    setHostHistoryCaller((async () => { throw new Error('the reader threw on the host') }) as never)
+    const own = await viaJudgingHost(SID, HOST, 'readSessionHistory', [{ skipSubagents: true }], here).catch((e) => e)
+    expect(own).toBeInstanceOf(HistoryReadFailedError)
+    expect(own.unreachable).toBe(false)
+    expect(here).not.toHaveBeenCalled()
+  })
 })
 
 describe('a host that answered reads is never parsed here while its service is down (S3)', () => {

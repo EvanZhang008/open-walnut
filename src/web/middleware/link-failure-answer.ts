@@ -25,7 +25,8 @@
  */
 
 import type { Request, Response } from 'express'
-import { linkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureKind, type LinkFailureKind } from '../../providers/link-failure.js'
+import { saysHostAway } from '../../core/hosts/remote-read-error.js'
 import { linkFailureAnswerOf, type LinkFailureAnswer } from '../../core/hosts/link-answer.js'
 import { isNeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { codedRefusalOf } from '../../lib/coded-refusal.js'
@@ -35,9 +36,19 @@ import { noteRouteAway } from './away-repeat.js'
 
 export type { LinkFailureAnswer }
 
+/**
+ * The link failure `err` is: its tag, or `lost` for an untagged error that says its host is away
+ * (saysHostAway: a reader's `unreachable` error). Such an error does not prove its request never
+ * left, so a write answers "may have gone through" (504), a read the 503 every host outage is.
+ * 2026-12-09: such errors reached a 5xx that read as Walnut's own failure.
+ */
+export function hostAwayKind(err: unknown): LinkFailureKind | null {
+  return linkFailureKind(err) ?? (saysHostAway(err) ? 'lost' : null)
+}
+
 /** The answer for a host link failure, or null when `err` is the work's own error. */
 export function linkFailureAnswer(err: unknown, method = 'GET'): LinkFailureAnswer | null {
-  const kind = linkFailureKind(err)
+  const kind = hostAwayKind(err)
   return kind ? linkFailureAnswerOf(kind, method) : null
 }
 
@@ -47,7 +58,7 @@ export function linkFailureAnswer(err: unknown, method = 'GET'): LinkFailureAnsw
  * (coded-refusal-answer.ts), which is never the funnel's 500.
  */
 export function handsToAppErrorHandler(err: unknown): boolean {
-  return isNeedsLeaderError(err) || linkFailureKind(err) !== null || codedRefusalOf(err) !== null
+  return isNeedsLeaderError(err) || hostAwayKind(err) !== null || codedRefusalOf(err) !== null
 }
 
 /** Answer a host link failure (true), or leave `err` to the caller (false). */

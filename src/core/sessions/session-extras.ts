@@ -29,6 +29,7 @@ import { listLocalDirs, listRemoteDirs } from './dir-listing.js';
 import { classifyHostConnectError, describeConnectPhase, describeListingError } from './host-connect-hint.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { withoutAssistantRawText } from '../../lib/raw-reply.js';
+import { isHostAwayError } from '../hosts/remote-read-error.js';
 
 // ── Provider controls ────────────────────────────────────────────────────────
 
@@ -428,6 +429,9 @@ export async function getSubagentHistoryPayload(
       }
       if (outcome.kind === 'pending') return { messages: [], pending: true as const };
       if (outcome.kind === 'failed') {
+        // The link failed under the ask, or it never left: the host away, which the bound around
+        // this read answers as "Reconnecting to <host>" (503 host_reconnecting), never a 502.
+        if (outcome.cause && record.host && isHostAwayError(outcome.cause)) throw outcome.cause;
         log.session.warn('subagent view failed on its host', { sessionId, agentId, host: record.host, reason: outcome.reason });
         throw new SessionControlError(`The agent's transcript could not be read on its host (${outcome.reason})`, 502);
       }

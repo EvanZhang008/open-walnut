@@ -14,6 +14,7 @@
  */
 import type { Duplex } from 'node:stream'
 import { HOST_CHANNEL_PATH } from './host-api.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 
 export const SESSION_LINK_KINDS = ['leader-dialed', 'host-dialed'] as const
 export type SessionLinkKind = typeof SESSION_LINK_KINDS[number]
@@ -35,12 +36,18 @@ export interface ChannelSocket {
 
 export interface HostCallAnswer { ok: boolean; value?: unknown; error?: string; why?: string; [k: string]: unknown }
 
-/** A request that never left this server (no stream to the host): the host cannot have taken it. */
+/**
+ * A request that never left this server (no stream to the host): the host cannot have taken it.
+ * Always a `no-link` link failure (providers/link-failure.ts), wherever it is made, so a reader, the
+ * request bound and the app's error handler answer it as the host away, never as a route's own 5xx
+ * (2026-12-09: made untagged here, a history read of clouddev whose stream open timed out answered 502).
+ */
 export class HostRequestNotSent extends Error {
   readonly notSent = true
   constructor(hostKey: string, cause: unknown) {
     super(`the request did not reach the host ${hostKey}: ${cause instanceof Error ? cause.message : String(cause)}`)
     this.name = 'HostRequestNotSent'
+    markLinkFailure(this, 'no-link')
   }
 }
 
