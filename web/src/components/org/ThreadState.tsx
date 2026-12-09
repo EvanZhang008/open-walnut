@@ -3,15 +3,24 @@
  * draws its state through this one piece: the node's own card (OrgThreads ThreadCard) and a thread
  * of a task below (PoppedThreadCard), so the two never read differently (2026-11-21, a review on his
  * data: a card of a task below sat in Working with a grey dot and no word, beside a green "Working").
+ *
+ * A card greyed by his choice on its decision (ack-stay.ts stayChose) is drawn as at his press, so its
+ * group still reads as asking him: its word says what the stay says instead ("Chose ...", "Replied"),
+ * never "Needs you" for a decision he answered (choseWordOf, the one reading of it).
  */
+import { useContext } from 'react';
 import type { ThreadBadge } from './thread-badge';
+import { choseWordOf } from './ack-stay';
+import { AckStayContext } from './useAckStay';
 
-export function ThreadState({ badge }: { badge: ThreadBadge }) {
+export function ThreadState({ badge, threadId }: { badge: ThreadBadge; threadId?: string }) {
+  const stays = useContext(AckStayContext);
+  const chose = threadId === undefined ? undefined : choseWordOf(stays, threadId);
   const known = badge.group === 'known';
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
       <i className={known ? 'is-known' : undefined} style={known ? undefined : { background: badge.dot }} />
-      {badge.label}
+      {chose ?? badge.label}
     </span>
   );
 }

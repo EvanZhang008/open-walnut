@@ -272,6 +272,8 @@ test('his choice on a card of a task below greys it whole in place, and nothing 
   const { card } = await chooseAndHold(page, request, B_ONE, { kind: 'option', label: 'Runner beans' }, ids.below, 'below-1')
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Runner beans'))
+  // Drawn as at his press, its state word says what the stay says, never that it needs him.
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('Runner beans'))
 })
 
 test('his answer typed in the decision field of a card of a task below greys it whole in place, saying Replied', async ({ page, request }) => {
@@ -313,4 +315,6 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   const whole = (await card.getAttribute('data-ack-stay')) !== null
   expect(whole || (await greyed.count()) > 0, 'the other box greyed, or the card whole').toBe(true)
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
+  // Greyed whole by his choice, its state word says what the stay says.
+  if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(choseWord('The far bed'))
 })

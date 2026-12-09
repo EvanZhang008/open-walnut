@@ -171,7 +171,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
         {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close' } : {})}
         title={(<>
-          <ThreadState badge={badge} />
+          <ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
               the state line, where a node's own card says it is this task's (org-threads.css). */}
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>

@@ -164,4 +164,15 @@ describe('the list after his choice', () => {
     expect(out!.greyed.stays.get(t.id)).toEqual(was)
   })
 
+  it('Small 2: the state word of a card greyed by his choice says what the stay says, never "Needs you"', async () => {
+    const t = decision('th-basil0000113')
+    const m = stayChose(NO_STAYS, t, T0, WORD, false)
+    const host = document.createElement('div')
+    const r = createRoot(host)
+    const badge = { group: 'needs', label: 'Needs you', dot: 'green' } as const
+    await act(async () => { r.render(createElement(AckStayContext.Provider, { value: m }, createElement(ThreadState, { badge, threadId: t.id }), createElement(ThreadState, { badge, threadId: 'th-other000001' }))) })
+    const words = Array.from(host.querySelectorAll('[data-testid="org-thread-state"]')).map((e) => e.textContent)
+    await act(async () => { r.unmount() })
+    expect(words).toEqual([WORD, 'Needs you'])
+  })
 })

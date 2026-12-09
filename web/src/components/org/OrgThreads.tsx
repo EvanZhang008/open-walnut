@@ -367,7 +367,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       )}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <button type="button" className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head" onClick={onHead}>
-        <ThreadState badge={badge} />
+        <ThreadState badge={badge} threadId={t.id} />
         <span className="org-thread-meta">
           {/* Its own group's copy says it is also in Watching; the Watching copy needs no word for it. */}
           {watched && !copy && (<>
