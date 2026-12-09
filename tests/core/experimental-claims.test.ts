@@ -14,6 +14,7 @@ import request from 'supertest';
 import { CONFIG_FILE, WALNUT_HOME } from '../../src/constants.js';
 import { EXPERIMENTAL_FEATURES, keepsOwnSwitch } from '../../src/core/experimental.js';
 import { admitFlagClaim, claimedButOff, namedExperiments } from '../../src/core/experimental-claims.js';
+import { withTestRun } from '../../src/core/test-run.js';
 import { taskV1Router } from '../../src/web/routes/task-v1.js';
 import { errorHandler } from '../../src/web/middleware/error-handler.js';
 import { addTask, getTask } from '../../src/core/task-manager.js';
@@ -22,20 +23,33 @@ import { performSessionSend, SendError } from '../../src/core/sessions/session-s
 
 const plain = EXPERIMENTAL_FEATURES.filter((f) => !f.default && !keepsOwnSwitch(f.id));
 const own = EXPERIMENTAL_FEATURES.find((f) => keepsOwnSwitch(f.id));
-const off = plain[0].id;
+const off = plain.find((f) => f.id.includes('_'))!.id;
 
 describe('what a result names', () => {
-  it('finds a registered id as a whole word only', () => {
-    expect(namedExperiments(`the ${off} row is live`)).toEqual([off]);
-    expect(namedExperiments(`${off}_more and x${off} are other words`)).toEqual([]);
+  const underscored = EXPERIMENTAL_FEATURES.find((f) => f.id.includes('_'))!.id;
+  const plainId = EXPERIMENTAL_FEATURES.find((f) => !f.id.includes('_'));
+  it('finds an id with an underscore as a whole word only', () => {
+    expect(namedExperiments(`the ${underscored} row is live`)).toEqual([underscored]);
+    expect(namedExperiments(`flag ${underscored}.`)).toEqual([underscored]);
+    expect(namedExperiments(`config.experimental.${underscored}`)).toEqual([underscored]);
+    expect(namedExperiments(`${underscored}_more and x${underscored} are other words`)).toEqual([]);
     expect(namedExperiments('no flag here')).toEqual([]);
+  });
+  it('an id that is no part of a path: a path or file name that holds it is not a claim', () => {
+    expect(namedExperiments(`src/web/routes/${underscored}/x.ts and ${underscored}-v1.ts and ${underscored}.test.ts`)).toEqual([]);
+  });
+  it('an id that is an ordinary word counts only in backticks', () => {
+    if (!plainId) return;
+    expect(namedExperiments(`fixed the ${plainId.id} list`)).toEqual([]);
+    expect(namedExperiments(`\`${plainId.id}\` is live`)).toEqual([plainId.id]);
   });
 });
 
 describe('claimedButOff', () => {
-  it('flags an off experiment the result names, and one the evidence names', () => {
+  it('flags an off experiment the result names, never one only the evidence names', () => {
     expect(claimedButOff({ result: `${off} is live` }, undefined)).toEqual([off]);
-    expect(claimedButOff({ result: 'shipped', evidence: [`screen of ${off}`] }, {})).toEqual([off]);
+    // Evidence is paths and links: an id in it is no claim.
+    expect(claimedButOff({ result: 'shipped', evidence: [`screen of ${off}`] }, {})).toEqual([]);
   });
   it('lets it through when the switch is on, when every experiment is on, or when not_done says it is off', () => {
     expect(claimedButOff({ result: `${off} is live` }, { [off]: true })).toEqual([]);
@@ -55,7 +69,7 @@ describe('claimedButOff', () => {
   });
   it('covers every registered experiment, so a new one is judged too', () => {
     for (const f of EXPERIMENTAL_FEATURES) {
-      const flagged = claimedButOff({ result: `${f.id} is live` }, { [f.id]: false });
+      const flagged = claimedButOff({ result: `\`${f.id}\` is live` }, { [f.id]: false });
       expect(flagged, f.id).toEqual([f.id]);
     }
   });
@@ -75,6 +89,20 @@ describe('admitFlagClaim reads the live config', () => {
     expect((await admitFlagClaim(fields, { bySession: false })).ok).toBe(true);
     await writeFlags({ [off]: true });
     expect((await admitFlagClaim(fields, { bySession: true })).ok).toBe(true);
+  });
+});
+
+describe('where the check does not run', () => {
+  beforeEach(async () => { _resetWriteLockForTest(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); await fs.mkdir(WALNUT_HOME, { recursive: true }); });
+  afterEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
+  it('a test run is never judged, a real request is', async () => {
+    const fields = { result: `${off} is live` };
+    expect((await withTestRun('label', () => admitFlagClaim(fields, { bySession: true }))).ok).toBe(true);
+    expect((await admitFlagClaim(fields, { bySession: true })).ok).toBe(false);
+  });
+  it('no result, no judgment, even from a session', async () => {
+    expect((await admitFlagClaim({ evidence: [off] }, { bySession: true })).ok).toBe(true);
+    expect((await admitFlagClaim(null, { bySession: true })).ok).toBe(true);
   });
 });
 
@@ -105,7 +133,10 @@ describe('the two chokepoints', () => {
     expect(err.code).toBe('flag_off');
     expect(err.statusCode).toBe(409);
     // Said in not_done, or sent by the person: it gets past this check (and fails later on the unknown request).
-    for (const e of [await send('sess-worker', [`${off} is off`]).catch((x) => x), await send(undefined).catch((x) => x)]) expect(e.code).not.toBe('flag_off');
+    for (const e of [await send('sess-worker', [`${off} is off`]).catch((x) => x), await send(undefined).catch((x) => x)]) {
+      expect(e).toBeInstanceOf(SendError);
+      expect(e.code).toBe('unknown_request');
+    }
   });
 
   it('the person closing it from the web is never judged', async () => {
