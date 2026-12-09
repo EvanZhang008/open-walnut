@@ -84,6 +84,13 @@ describe('the plugin sync gate on an ephemeral server', () => {
     expect(registry.get('ms-todo')?.hasSync).toBe(false);
   });
 
+  // 2026-12-09 deep test (tests/core/ephemeral-plugin-sync-isolation.test.ts): the gate read only argv,
+  // so a server the boot took for ephemeral with no flag in argv let the copy's plugins sync.
+  it('turns it off on an ephemeral server whose argv names no flag', async () => {
+    await loadPlugins(registry);
+    expect(registry.get('own-sync')?.hasSync).toBe(false);
+  });
+
   it('turns it off on a data-copy home served with no flag at all', async () => {
     await fsp.writeFile(path.join(WALNUT_HOME, DATA_COPY_MARKER), '{}');
     await loadPlugins(registry);

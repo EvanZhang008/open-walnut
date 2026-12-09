@@ -33,8 +33,8 @@ import { parseManifestRequires } from './plugins/plugin-requires.js';
 import { parseManifestHubPorts } from './hosts/hub-port-manifest.js';
 import { bunGlobal } from '../lib/runtime.js';
 import { readPluginWebModule, retainPluginWebModule, type PluginWebModule } from './plugins/plugin-web-module.js';
-import { WALNUT_HOME, PLUGIN_STORES_DIR } from '../constants.js';
-import { accountIsolationReason, remoteSyncIsolationReason } from './remote-sync-isolation.js';
+import { WALNUT_HOME, IS_EPHEMERAL, PLUGIN_STORES_DIR } from '../constants.js';
+import { OWN_ACCOUNTS_FLAG, accountIsolationReason, remoteSyncIsolationReason } from './remote-sync-isolation.js';
 import { markPluginCallbacks, markPluginFn, notePluginCodeDir } from './plugins/copy-network-guard.js';
 import { accountDoorsClosedWhy, replicaSendPathInstalled } from './leader/switch/doors.js';
 import { getVersion, isVersionKnown } from './version.js';
@@ -2088,7 +2088,9 @@ async function loadPlugin(
   // its plugins under any server, ephemeral or not.
   // A bundled plugin SHIPS in the build too, so it is gated like a builtin: a test server
   // that copied a config with `plugins.<id>.enabled: true` must not sync to a real account.
-  const pluginsDirIsACopy = accountIsolationReason() !== null;
+  // Either sign of a copy gates: the boot's own word (IS_EPHEMERAL, read once from argv) unless the
+  // home is its own, or anything accountIsolationReason reads (the data-copy marker first).
+  const pluginsDirIsACopy = accountIsolationReason() !== null || (IS_EPHEMERAL && !process.argv.includes(OWN_ACCOUNTS_FLAG));
   const isolationReason = builder.collected.sync && !isLocal && (isBuiltin || bundled || pluginsDirIsACopy)
     ? remoteSyncIsolationReason()
     : null;
