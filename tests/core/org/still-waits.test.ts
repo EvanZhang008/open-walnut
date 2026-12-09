@@ -1,0 +1,245 @@
+/**
+ * "Still waiting" says one checked fact (2026-12-08, the user, paraphrased, of one card: a box said
+ * "Still working" though the work had come back, and a line at the card's top said his answer was still
+ * awaited though the node had answered in that thread minutes before). The fact is the time of the
+ * node's last RESULT (thread-answer-facts.ts lastResultAt): his message, or the holding words under it,
+ * still waits only while nothing the node said as a result is newer than it (stillWaits), a hand-off by
+ * its own settle. Read the same by the box foot (boxFootOf), the card's top line (overdueLine through
+ * toldOverdue), the node's reminder (thread-recheck.ts) and the answer view's `interim` mark. The
+ * record's schedule (threadOverdue: what lists a card, so its group) is unchanged. The shape of the
+ * reported card, in invented garden words, and the opposite of each rule. Which readers ask which
+ * reading is guarded from the source: still-waits-readers-guard.test.ts.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cardView, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
+import { heldStillWaits, lastResultAt, stillWaits, waitsForAnswer } from '../../../src/core/org/thread-answer-facts'
+import { setReadsNothingRead } from '../../../src/core/org/reads-nothing'
+import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck'
+import type { OrgThread } from '../../../src/core/org/threads-model'
+import { threadRead } from '../../../src/ops/org-answer-shapes'
+import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../../src/core/org/thread-card-words'
+import { boxFootOf, boxesOfCard, type CardBox } from '../../../web/src/components/org/thread-card-boxes-model'
+
+type M = ViewMessage
+type T = ViewThread<M> & { id: string; title: string; state: string; updatedAt: string }
+const NONE: ReadonlySet<string> = new Set()
+const DAY = '2026-12-07'
+const TODAY = '2026-12-08'
+const at = (day: string, hm: string) => `${day}T${hm}:00.000Z`
+const NOW = Date.parse(at(TODAY, '12:00'))
+const LATER = NOW + 60 * 60_000
+const RQ = 'rq-aaaaaa000001'
+const NAME = 'the garden node'
+
+const LONG = 'The north bed gets the tomatoes and the beans; the soil there tested at pH 6.5 and drains well after rain. Stakes and twine are ordered and the compost is being checked.'
+const RESULT = 'The farm shop has peat-free compost in 50 litre bags; two are set aside for Friday and the stakes come with them.'
+
+/** A holding part written at `when`: `interim` is what marks it holding. */
+const hold = (when: string, extra: object = {}) => ({ text: LONG, at: when, part: true, interim: true as const, ...extra })
+const ask = (id: string, when: string, text = 'where do the tomatoes go?', extra: Partial<M> = {}): M => ({ id, at: when, text, via: 'chat', readsNothing: true, ...extra })
+const card = (messages: M[], state = 'answered', extra: Partial<T> = {}): T => ({ id: 'th-bed1', title: 'Planting the north bed', state, updatedAt: at(TODAY, '11:50'), messages, ...extra } as T)
+const boxesOf = (t: T) => boxesOfCard(t, cardView(t, NONE, { reply: true }), NONE, false, NOW)
+const clock = (when: string) => `at ${when.slice(11, 16)}`
+const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, live: false, state: t.state }, clock)
+const WAIT_WORDS = new RegExp(`${STILL_WORKING}|${STILL_WAITING}|${NO_ANSWER_YET}`)
+
+beforeEach(() => { setReadsNothingRead(() => true); setHoldingAckRead(() => at(DAY, '00:00')) })
+afterEach(() => { setReadsNothingRead(() => false); setHoldingAckRead(() => undefined) })
+
+/**
+ * The reported card: two short messages the day before with no answer at all; two messages share one
+ * holding part; 41 s later another is handed on, and the hand-off settled today when the work came
+ * back; the result is filed under a later message, minutes before now.
+ */
+function reported(extra: Partial<T> = {}): T {
+  return card([
+    ask('tm-short01', at(DAY, '09:00'), 'and the roses?'),
+    ask('tm-short02', at(DAY, '09:01'), 'and the herbs?'),
+    { ...ask('tm-bed0001', at(DAY, '10:00'), 'where do the tomatoes go?'), answer: hold(at(DAY, '10:01')) },
+    { ...ask('tm-bed0002', at(DAY, '10:00'), 'and the beans?'), answer: hold(at(DAY, '10:01')) },
+    { ...ask('tm-pump001', at(DAY, '10:01'), 'is the pond pump worn?'), answer: hold(at(DAY, '10:02'), { text: 'The pump question went to the pump task.', handedTo: ['task-pump'], handedAsks: [RQ], handedSettledAt: at(TODAY, '08:00') }) },
+    { ...ask('tm-later001', at(TODAY, '08:20'), 'what about the compost?'), answer: { text: RESULT, at: at(TODAY, '11:50'), part: true, resultOfAsks: [RQ] } },
+  ], 'answered', extra)
+}
+/** One message on holding words with nothing after them. */
+const heldAlone = (state = 'answered', day = DAY) => card([{ ...ask('tm-a1', at(day, '10:00')), answer: hold(at(day, '10:01')) }], state)
+
+describe('lastResultAt: the time of the node\'s last result', () => {
+  it('is the newest answer that is not holding words, and none when there is none', () => {
+    expect(lastResultAt(reported())).toBe(at(TODAY, '11:50'))
+    expect(lastResultAt(heldAlone())).toBe('')
+    expect(lastResultAt(card([ask('tm-a1', at(DAY, '10:00'))]))).toBe('')
+  })
+
+  it('a hand-off row is no result, even one with its own words', () => {
+    expect(lastResultAt(card([{ ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01'), { handedTo: ['task-pump'] }) }]))).toBe('')
+  })
+
+  it('the summary counts when it is the node\'s own reply (the reply is the card), never a status line\'s words', () => {
+    const own = card([ask('tm-a1', at(DAY, '10:00'))], 'answered', { reply: RESULT, replyIs: 'reply', replyAt: at(TODAY, '11:00') } as Partial<T>)
+    expect(lastResultAt(own)).toBe(at(TODAY, '11:00'))
+    expect(lastResultAt({ ...own, lineReplyAt: at(TODAY, '11:00') } as T)).toBe('')
+    expect(lastResultAt({ ...own, replyIs: undefined } as T)).toBe('')
+  })
+
+  it('a summary written with a holding part is that part\'s twin, no result', () => {
+    const t = card([{ ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01')) }], 'working', { reply: LONG, replyIs: 'reply', replyAt: at(DAY, '10:01') } as Partial<T>)
+    expect(lastResultAt(t)).toBe('')
+  })
+})
+
+describe('stillWaits: a message waits until the node spoke a result after it', () => {
+  it('the reported card: nothing of his waits, though the store still holds the old holding words', () => {
+    const t = reported()
+    for (const m of t.messages) expect(stillWaits(t, m), m.id).toBe(false)
+    // The store's own reading (writers, settle, what is unread) is unchanged: the first part is never replaced there.
+    expect(waitsForAnswer(t, t.messages[2]!)).toBe(true)
+    expect(heldStillWaits(t, t.messages[2]!)).toBe(false)
+  })
+
+  it('the opposite: his newest message has no answer yet, the older ones stay answered', () => {
+    const t = reported()
+    t.messages.push(ask('tm-newest1', at(TODAY, '11:55'), 'and the gate?'))
+    expect(stillWaits(t, t.messages[6]!)).toBe(true)
+    expect(stillWaits(t, t.messages[0]!)).toBe(false)
+  })
+
+  it('the opposite: holding words with nothing after them still wait', () => {
+    const t = heldAlone()
+    expect(heldStillWaits(t, t.messages[0]!)).toBe(true)
+  })
+
+  it('the opposite: a result older than the holding words does not end them', () => {
+    const t = card([
+      { ...ask('tm-a1', at(DAY, '09:00')), answer: { text: RESULT, at: at(DAY, '09:05'), part: true } },
+      { ...ask('tm-a2', at(DAY, '10:00')), answer: hold(at(DAY, '10:01')) },
+    ])
+    expect(heldStillWaits(t, t.messages[1]!)).toBe(true)
+  })
+
+  it('the opposite: a hand-off not settled still waits by its own fact, whatever the node said since', () => {
+    const t = card([
+      { ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01'), { handedTo: ['task-pump'], handedAsks: [RQ] }) },
+      { ...ask('tm-a2', at(DAY, '10:05'), 'and the roses?'), answer: { text: RESULT, at: at(TODAY, '11:00'), part: true } },
+    ])
+    expect(stillWaits(t, t.messages[0]!)).toBe(true)
+    // Settled, and the result of its request in: it no longer waits.
+    const settled = card([
+      { ...t.messages[0]!, answer: { ...t.messages[0]!.answer!, handedSettledAt: at(TODAY, '10:00') } },
+      { ...t.messages[1]!, answer: { ...t.messages[1]!.answer!, resultOfAsks: [RQ] } },
+    ])
+    expect(stillWaits(settled, settled.messages[0]!)).toBe(false)
+  })
+
+  it('a message that reached the thread after the result (a merge) still waits', () => {
+    const t = card([
+      ask('tm-a1', at(DAY, '09:00'), 'and the roses?', { arrivedAt: at(TODAY, '11:55') } as Partial<M>),
+      { ...ask('tm-a2', at(DAY, '10:00')), answer: { text: RESULT, at: at(TODAY, '11:50'), part: true } },
+    ])
+    expect(stillWaits(t, t.messages[0]!)).toBe(true)
+  })
+})
+
+describe('the box foot says it waits only while the message still waits', () => {
+  const boxes = (t: T) => [...boxesOf(t).open, ...boxesOf(t).earlier]
+
+  it('the reported card: no box says "Still working", "Still waiting" or "No answer yet"; a holding box shows its time alone', () => {
+    const t = reported()
+    for (const b of boxes(t)) expect(foot(b, t) ?? '', b.key).not.toMatch(WAIT_WORDS)
+    const held = boxes(t).find((b) => b.kind === 'holding' && b.key === 'tm-bed0001')
+    expect(held).toBeDefined()
+    expect(held!.waits).toBe(false)
+    expect(foot(held!, t)).toBe('at 10:01')
+  })
+
+  it('the opposite: holding words with nothing after them say "Still working" (or "Still waiting" on a pending card) with their time', () => {
+    const working = heldAlone('working', TODAY)
+    expect(foot(boxes(working).find((b) => b.kind === 'holding')!, working)).toBe(`${STILL_WORKING} · at 10:01`)
+    const pending = heldAlone('pending', TODAY)
+    expect(foot(boxes(pending).find((b) => b.kind === 'holding')!, pending)).toBe(`${STILL_WAITING} · at 10:01`)
+  })
+
+  it('the opposite: his newest message with no answer says "No answer yet" with when he asked', () => {
+    const t = card([ask('tm-a1', at(TODAY, '11:00'))], 'working')
+    expect(foot(boxesOf(t).open.find((b) => b.kind === 'waiting')!, t)).toBe(`${NO_ANSWER_YET} · at 11:00`)
+  })
+
+  it('a box of his with no answer that no longer waits shows its time alone', () => {
+    expect(boxFootOf({ kind: 'waiting', at: at(DAY, '11:00'), asked: at(DAY, '11:00'), waits: false }, { earlier: false, live: false, state: 'working' }, clock)).toBe('at 11:00')
+  })
+
+  it('the label and the fact never disagree: whatever says it waits, still waits; an answer box carries no mark', () => {
+    for (const t of [reported(), heldAlone('pending', TODAY), card([ask('tm-a1', at(TODAY, '11:00'))], 'working')]) {
+      for (const b of boxes(t)) {
+        if (b.kind === 'answer') expect(b.waits, b.key).toBeUndefined()
+        if (!WAIT_WORDS.test(foot(b, t) ?? '')) continue
+        const ex = b.exchange!
+        expect(ex.answer ? stillWaits(t, ex) : ex.messages.some((m) => stillWaits(t, m)), b.key).toBe(true)
+      }
+    }
+  })
+
+  it('words of the node he has not read keep their Acknowledge whether the box still waits or not', () => {
+    const waiting = heldAlone('working', TODAY)
+    expect(boxesOf(waiting).open.find((b) => b.kind === 'holding')!.ack).not.toBeNull()
+    const ended = card([
+      { ...ask('tm-a1', at(TODAY, '11:00')), answer: hold(at(TODAY, '11:01')) },
+      { ...ask('tm-a2', at(TODAY, '11:02'), 'and the gate?'), answer: { text: RESULT, at: at(TODAY, '11:05'), part: true } },
+    ], 'working')
+    const e = boxesOf(ended).open.find((b) => b.kind === 'holding')!
+    expect(foot(e, ended)).toBe('at 11:01')
+    expect(e.ack).not.toBeNull()
+  })
+})
+
+describe('the card\'s top line reads the same fact', () => {
+  it('the reported card carries no line that says an answer is awaited, in any state', () => {
+    expect(overdueLine(reported(), NAME, LATER)).toBeNull()
+    for (const state of ['answered', 'working', 'pending']) {
+      const t = reported({ state })
+      expect(toldOverdue(t, LATER)?.holding ?? false, state).toBe(false)
+      expect(toldOverdue(t, LATER)?.unanswered ?? false, state).toBe(false)
+      expect(overdueLine(t, NAME, LATER) ?? '', state).not.toMatch(/still waits|No reply/)
+    }
+  })
+
+  it('the opposite: holding words with nothing after them keep their line, and say the answer is awaited', () => {
+    expect(toldOverdue(heldAlone(), LATER)).toMatchObject({ why: 'reply', holding: true })
+    expect(overdueLine(heldAlone(), NAME, LATER)).toContain('still waits')
+  })
+
+  it('the opposite: his newest message with no answer is unanswered, and the line says no reply', () => {
+    const t = card([{ ...ask('tm-a1', at(DAY, '10:00')), answer: { text: RESULT, at: at(DAY, '10:01'), part: true } }, ask('tm-a2', at(TODAY, '11:00'))], 'working')
+    expect(toldOverdue(t, LATER)).toMatchObject({ why: 'reply', unanswered: true })
+    expect(overdueLine(t, NAME, LATER)).toContain('No reply')
+  })
+
+  it('the opposite: a hand-off not settled keeps the reply clock by its own fact', () => {
+    const t = card([
+      { ...ask('tm-a1', at(DAY, '10:00')), answer: hold(at(DAY, '10:01'), { handedTo: ['task-pump'], handedAsks: [RQ] }) },
+      { ...ask('tm-a2', at(DAY, '10:05')), answer: { text: RESULT, at: at(TODAY, '11:00'), part: true } },
+    ], 'answered')
+    expect(toldOverdue(t, LATER, undefined, () => undefined)?.holding).toBe(true)
+  })
+
+  it('the record\'s schedule is unchanged: threadOverdue still owes the held words, so nothing that lists a card moves', () => {
+    for (const state of ['answered', 'working']) expect(threadOverdue(reported({ state }), LATER)?.holding, state).toBe(true)
+  })
+})
+
+describe('the node\'s reminder and the answer view tell the same fact', () => {
+  const asOrg = (t: T) => t as unknown as OrgThread
+
+  it('the reported card, answered, is not due a reminder; holding words with nothing after them are, by their words', () => {
+    expect(threadsDueRecheck([asOrg(reported())], LATER)).toEqual([])
+    const due = threadsDueRecheck([asOrg(heldAlone())], LATER)
+    expect(due).toHaveLength(1)
+    expect(threadRecheckBody(due, LATER)).toContain('his question "where do the tomatoes go?" has only your holding words')
+  })
+
+  it('the answer view marks holding words interim only while they still wait', () => {
+    const shown = (t: T) => (threadRead(t as never).messages_shown as Array<{ id: string; answer?: { interim?: true } }>)
+    expect(shown(reported()).filter((m) => m.answer?.interim).map((m) => m.id)).toEqual([])
+    expect(shown(heldAlone()).find((m) => m.id === 'tm-a1')!.answer!.interim).toBe(true)
+  })
+})

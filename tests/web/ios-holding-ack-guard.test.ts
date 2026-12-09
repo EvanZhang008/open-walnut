@@ -18,6 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BARE_HOLD_MAX, HELD_READ_BY_HIM_FROM } from '../../src/core/org/thread-answer-facts.js'
+import { NO_ANSWER_YET, STILL_WAITING, STILL_WORKING } from '../../src/core/org/thread-card-words.js'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
@@ -57,8 +58,9 @@ describe('the phone reads threads_holding_ack as the server does', () => {
   })
 
   it('the foot says what the web\'s boxFootOf says', () => {
-    for (const words of ['Still waiting', 'Still working', 'No answer yet']) {
-      expect(WEB_BOXES, `web boxFootOf "${words}"`).toContain(words)
+    // The web writes them once (thread-card-words.ts) and its foot names each constant.
+    for (const [name, words] of Object.entries({ STILL_WAITING, STILL_WORKING, NO_ANSWER_YET })) {
+      expect(WEB_BOXES, `web boxFootOf ${name}`).toMatch(new RegExp(`\\b${name}\\b`))
       expect(BOXES, `phone foot "${words}"`).toContain(`"${words}"`)
     }
   })

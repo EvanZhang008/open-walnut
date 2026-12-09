@@ -173,8 +173,8 @@ const IMPORTS = /^(?:import|export)\s[^;]*?\bfrom\s*'[^']*';?/gms
 const code = (f: string) => blankComments(fs.readFileSync(path.join(ROOT, f), 'utf8')).replace(IMPORTS, (s) => s.replace(/[^\n]/g, ' '))
 /** Reading the holding mark itself: calling isInterim, passing it by reference, or reading the field. */
 const MARK = /\bisInterim\b|\banswer\??\.interim\b/
-/** The one rule of "this message still waits", asked in the same function (an exchange's `known` asks holdReplaced). */
-const RULE = /\b(?:waitsForAnswer|heldOpen|holdReplaced|handedResultIn|mayFillHeld|resultOfHandOff)\b|\.known\b/
+/** The one rule of "this message still waits", asked in the same function (an exchange's `known` asks holdReplaced; what he is told, stillWaits, asks waitsForAnswer). */
+const RULE = /\b(?:waitsForAnswer|heldOpen|holdReplaced|handedResultIn|mayFillHeld|resultOfHandOff|stillWaits|heldStillWaits)\b|\.known\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
 

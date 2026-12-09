@@ -10,8 +10,14 @@
  *  - holdReplaced / handedResultIn: held words a later result there replaced (the same request, or the
  *    result of the reply requests their hand-off made: resultOfHandOff, ThreadAnswer.resultOfAsks, or
  *    any result written once every one of them was settled, ThreadAnswer.handedSettledAt).
- *  - waitsForAnswer: no answer, or a held one: what every "is his word still owed" reader asks, per
- *    message (tests/core/org/handed-result-guard.test.ts finds every reader from the source).
+ *  - waitsForAnswer: no answer, or a held one, as the STORE holds it: what the writers and every reader
+ *    that moves a card or marks words read (settle, done kind, merge, the listing, the known mark) ask,
+ *    per message (tests/core/org/handed-result-guard.test.ts finds every reader from the source).
+ *  - lastResultAt / stillWaits / heldStillWaits: what he (and the node, reminded) is TOLD still waits:
+ *    the same, and no longer once the node spoke a result after it (2026-12-08, the user, paraphrased:
+ *    a box said "Still working" and the card's top line said an answer was awaited although the work had
+ *    come back). The ONE reading for every line, box and reminder that says a message still waits
+ *    (tests/core/org/still-waits-readers-guard.test.ts lists each reader of either reading).
  *  - mayFillHeld: the one rule for what may take a holding answer's place, read from the thread itself
  *    (review round 3, M1 and S1): never while a newer message of his there still waits for its own
  *    answer, except one held by the very same words (one part held them together, so one result fills
@@ -31,6 +37,8 @@
  *  - heldForHisAct: holding words with real words, read only by his own act on their box.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { HOST_MS } from './thread-reply-view.js';
+import { reachedAt } from './thread-reply-standing.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
@@ -45,7 +53,7 @@ export function isInterim(x: WithAnswer): boolean {
 /** An answer as the held rule reads it: `handedAsks`, `handedSettledAt`, `resultOfAsks` as ThreadAnswer keeps them. */
 interface HoldAnswer { interim?: boolean; part?: boolean; at?: string; text?: string; handedTo?: readonly string[]; handedAsks?: readonly string[]; handedAsksFound?: true; handedSettledAt?: string; resultOfAsks?: readonly string[] }
 /** A thread as the held rule reads it: its state, its summary, its messages and the mark of a state its node's line moved. */
-interface HoldThread { state?: string; lineState?: string; reply?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; readAt?: string; answer?: HoldAnswer }> }
+interface HoldThread { state?: string; lineState?: string; reply?: string; replyIs?: string; replyAt?: string; lineReplyAt?: string; wordsOver?: ThreadWordsOver; messages?: ReadonlyArray<{ at?: string; arrivedAt?: string; readAt?: string; answer?: HoldAnswer }> }
 
 /**
  * His messages sent this close together are one request typed in several messages (2026-12-04, the
@@ -176,12 +184,56 @@ export function hasOwnAnswer(m: { answer?: { interim?: boolean; handedTo?: reado
 }
 
 /**
- * His message still waits for its answer: none under it, or only holding words (heldOpen). The one
- * reading of "it has its answer" for every reader that decides whether something of his is still
- * owed (review round 2, M3). Pure.
+ * His message still waits for its answer as the store holds it: none under it, or only holding words
+ * (heldOpen). The reading for the writers and for every reader that moves a card or marks words read
+ * (settle, done kind, merge, the listing): what the node is still owed in the record (review round 2,
+ * M3). What a line, a box or a reminder TELLS is stillWaits, which also reads the node's later
+ * results; the two differ only on a message the node has since answered elsewhere on the thread. Pure.
  */
 export function waitsForAnswer(t: HoldThread, m: WithAnswer): boolean {
   return !m.answer || heldOpen(t, m);
+}
+
+/**
+ * When the node last spoke a RESULT on `t`, '' for none: the newest of its answers that is neither
+ * holding words nor a hand-off row, and the time of its summary when that summary is the node's own
+ * reply, the card itself (`replyIs`; ownResult: never a status line's routine words), unless holding
+ * words were filed with it (within HOST_MS: the holding part's own twin, no result). The ONE time
+ * every "still waits" line asks (stillWaits). Pure.
+ */
+export function lastResultAt(t: HoldThread): string {
+  let last = '';
+  const heldAt: number[] = [];
+  for (const m of t.messages ?? []) {
+    const a = m.answer;
+    if (!a?.at) continue;
+    if (a.interim === true || a.handedTo !== undefined) heldAt.push(Date.parse(a.at));
+    else if (a.at > last) last = a.at;
+  }
+  const own = t.replyIs === 'reply' ? ownResult(t)?.at : undefined;
+  const twin = (at: string) => heldAt.some((h) => Math.abs(h - Date.parse(at)) <= HOST_MS);
+  if (own && own > last && !twin(own)) last = own;
+  return last;
+}
+
+/**
+ * His message `m` still waits for its answer, as he is told: it waits as the store holds it
+ * (waitsForAnswer) and the node has spoken no result on the thread since (lastResultAt): with no
+ * answer under it, since it reached the thread (reachedAt); on holding words, since those words. A
+ * hand-off row (`handedTo`) waits by its own fact only, its tasks' settle and the result of its
+ * requests (holdReplaced), whatever the node said since. Pure.
+ */
+export function stillWaits(t: HoldThread, m: { at?: string; arrivedAt?: string; answer?: HoldAnswer }): boolean {
+  if (!waitsForAnswer(t, m)) return false;
+  const a = m.answer;
+  if (a?.handedTo !== undefined) return true;
+  const since = a ? a.at : m.at ? reachedAt({ at: m.at, arrivedAt: m.arrivedAt }) : undefined;
+  return !since || !(lastResultAt(t) > since);
+}
+
+/** `m` holds only holding words and still waits for its answer, as he is told (stillWaits). Pure. */
+export function heldStillWaits(t: HoldThread, m: { at?: string; arrivedAt?: string; answer?: HoldAnswer }): boolean {
+  return isInterim(m) && stillWaits(t, m);
 }
 
 /** One part held both: the same holding words, written at the same time (one turn's line). Pure. */

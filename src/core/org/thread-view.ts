@@ -22,12 +22,13 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
+import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, stillWaits, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+import { NO_ANSWER_YET } from './thread-card-words.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, heldStillWaits, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, lastResultAt, readableWords, setHoldingAckRead, stillWaits, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
@@ -408,6 +409,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const beforeAck = !!answer && !!t.ackedAt && t.ackedAt >= answer.at;
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
     // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force): history, nothing for him to read or acknowledge.
+    // The record's reading, never stillWaits: this marks words read, and the fact must change nothing unread.
     const replaced = !!answer && replyCardRead() && holdReplaced(t, first);
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
     // Every later one is read by exactly the rules above, as an answer is.
@@ -499,7 +501,9 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
   // With the reply option a holding part is no reply yet, whatever the thread's state: his message
-  // still waits (heldOpen), on a card the node calls answered or done too (review round 3, M3).
+  // still waits (heldOpen), on a card the node calls answered or done too (review round 3, M3). The
+  // record's reading, never stillWaits: which boxes the card draws and what reads as unread follow it;
+  // only a box's time line tells the later result (thread-card-boxes-model.ts boxFootOf).
   const holds = (x: ThreadExchange<M>) => !!opts.reply && heldOpen(t, x);
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if ((x.answer && !holds(x)) || x.opener) lastSaid = i; });
@@ -539,7 +543,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     else if (t.ask?.trim()) summary = { text: t.ask.trim(), by: 'walnut', from: 'ask' };
     // Nothing from the node yet: say so, never echo his own words back (2026-11-01, the user: "you
     // definitely haven't answered ... you don't need to put it in this thread").
-    else summary = { text: 'No answer yet', by: 'walnut', from: 'none' };
+    else summary = { text: NO_ANSWER_YET, by: 'walnut', from: 'none' };
   }
   if (!opts.reply) return { summary, unread, waiting };
   const unreadNow = summaryUnread(t);
@@ -903,7 +907,9 @@ export interface ThreadOverdue {
  * Answered waits on his reaction,
  * pending is the node's call and a snoozed thread is put aside: none is ever overdue, unless a question
  * of his there holds only holding words (threads_reply_is_card, heldOpen: owed whatever the state,
- * review round 3, M3). Null when not due yet.
+ * review round 3, M3). Null when not due yet. This is the record's schedule (what lists a card for him,
+ * overdueShown, and the status line's picks): what is TOLD, the card's top line and the node's
+ * reminder, is toldOverdue.
  * `work` (the tasks as they stand, thread-at-work.ts handedWorkOf): a question handed on to a task
  * (ThreadAnswer.handedTo) keeps no clock while one of those tasks works, and its clock runs from
  * when the last of them changed once none does (review round 1, S5); with every question waiting
@@ -912,24 +918,41 @@ export interface ThreadOverdue {
  * message's clock.
  */
 export function threadOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string, work: HandedWorkOf | undefined = handedWorkNow()): ThreadOverdue | null {
+  return overdueBy(t, now, deadline, work, false);
+}
+
+/**
+ * threadOverdue as he and the node are told it: a message counts as waiting only while it still waits
+ * by the one fact (thread-answer-facts.ts stillWaits), so a card whose node has spoken a result after
+ * every message of his carries no "still waits" line, and is due only by its state (2026-12-08). Read
+ * by the card's top line (overdueLine) and the node's reminder (thread-recheck.ts). Pure.
+ */
+export function toldOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string, work: HandedWorkOf | undefined = handedWorkNow()): ThreadOverdue | null {
+  return overdueBy(t, now, deadline, work, true);
+}
+
+/** threadOverdue by one reading of "his message still waits": the record's (waitsForAnswer), or with `told` the one fact (stillWaits). */
+function overdueBy(t: ViewThread & { state: string }, now: number, deadline: string | undefined, work: HandedWorkOf | undefined, told: boolean): ThreadOverdue | null {
+  const waits = (m: ViewMessage) => (told ? stillWaits(t, m) : waitsForAnswer(t, m));
+  const held = (m: ViewMessage) => isInterim(m) && waits(m);
   // The task's own ask on it keeps the ask's own clock (needs-recheck.ts), never a second one.
   if (t.closed || snoozedNow(t, now) || t.heldAsk) return null;
   // His message joined only for its timing keeps the card's state, so its clock is the reply one (review 2026-11-23).
   const tail = t.messages[t.messages.length - 1];
   const joinedWaits = !!tail && uncheckedJoin(tail, now) && !tail.answer && (t.state === 'answered' || t.state === 'pending');
   // threads_reply_is_card: a question of his on holding words is owed whatever the card's state (heldOpen), so it keeps the reply clock.
-  const heldWaits = t.state !== 'needs' && t.messages.some((m) => heldOpen(t, m));
+  const heldWaits = t.state !== 'needs' && t.messages.some(held);
   // threads_box_input: a question he typed in one box waits on the node while the card stays answered for another box (reads-nothing.ts boxAskWaits).
   const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits || boxAskWaits(t) ? 'reply' : t.state === 'needs' ? 'needs' : null;
   // A thread waiting on him for a decision letter: the letter's own 4-hour check asks its task (sessions/letter-recheck.ts).
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
   // A question handed on waits on the task while it works: no clock (handedClock null), so a thread whose every waiting question does is not due.
   const clockOf = (m: ViewMessage) => handedClock(m, work);
-  const waiting = t.messages.filter((m) => !m.answer || heldOpen(t, m));
+  const waiting = t.messages.filter(waits);
   if (why === 'reply' && heldWaits && waiting.every((m) => !!m.answer && clockOf(m) === null)) return null;
   // The node owes a held question from the time he asked it (the oldest held), whatever came since;
   // one handed on, from when its tasks last changed.
-  const heldSince = heldWaits ? t.messages.filter((m) => heldOpen(t, m)).map(clockOf).filter((x): x is string => x !== null).sort()[0] : undefined;
+  const heldSince = heldWaits ? t.messages.filter(held).map(clockOf).filter((x): x is string => x !== null).sort()[0] : undefined;
   let last = heldSince ?? t.opener?.at ?? '';
   if (!heldSince) {
     for (const m of t.messages) {
@@ -954,7 +977,7 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const due = Math.max(at, Number.isFinite(checked) ? checked : at) + (why === 'reply' ? REPLY_DUE_MS : NEEDS_QUIET_MS);
   if (!Number.isFinite(at) || now < due) return null;
   const standing = replyStanding(t);
-  const holding = !standing.unanswered && t.messages.some((m) => heldOpen(t, m));
+  const holding = !standing.unanswered && t.messages.some(held);
   return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered: standing.unanswered, ...(standing.unanswered ? { hisAt: standing.hisAt } : {}), ...(holding ? { holding: true as const } : {}) };
 }
 
@@ -974,7 +997,8 @@ function handedClock(m: ViewMessage, work: HandedWorkOf | undefined): string | n
 /**
  * A new or working thread the node let sit past the reminder shows when there is something for him
  * on it: his message with no reply (the card says so), or an answer he has not seen. One whose
- * answers he already knew stays the node's to tidy.
+ * answers he already knew stays the node's to tidy. The record's schedule (threadOverdue), never the
+ * told one: whether a card is listed moves it between groups, which the fact must not do.
  */
 function overdueShown<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string>, now: number): boolean {
   const o = threadOverdue(t, now);
@@ -989,7 +1013,8 @@ export function hasUnseenAnswer<M extends ViewMessage>(t: ViewThread<M>, shared:
 
 /** The plain line his card carries for an overdue thread once it is his to see; null otherwise. */
 export function overdueLine(t: ViewThread & { state: string }, name: string, now: number = Date.now(), fmt: (iso: string) => string = (iso) => iso, deadline?: string, work?: HandedWorkOf): string | null {
-  const o = threadOverdue(t, now, deadline, work);
+  // What he is told: a message counts only while it still waits by the one fact (toldOverdue).
+  const o = toldOverdue(t, now, deadline, work);
   if (!o || now < Date.parse(o.showAt)) return null;
   const woke = t.recheck && t.recheck.since === o.since && !t.recheck.pending ? ` \u00b7 Walnut reminded ${name} ${fmt(t.recheck.at)}` : '';
   const head = o.deadline ? `A linked task is due ${fmt(o.deadline)}` : o.why === 'needs' ? `Nothing new from ${name} on this` : o.holding ? `Your question still waits for ${name}'s answer` : `${o.unanswered ? 'No reply' : 'Nothing new'} from ${name}`;

@@ -11,7 +11,7 @@
  */
 import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { messagesAwaitingReply } from '../core/org/thread-reply-standing.js'
-import { heldOpen } from '../core/org/thread-answer-facts.js'
+import { heldStillWaits } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
@@ -185,15 +185,16 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
  * message instead of being copied again. One that only held the work (a holding part,
- * threads_reply_is_card) says so (`interim`) while the thread still owes it (heldOpen): his message
- * still waits for its answer; `handed_to`: the tasks a reply that handed it on gave it to.
+ * threads_reply_is_card) says so (`interim`) while his message still waits for its answer by the one
+ * fact (heldStillWaits: no result of the node's on the thread `t`, the whole thread, since);
+ * `handed_to`: the tasks a reply that handed it on gave it to.
  */
-function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: { state?: string }): Obj {
+function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: ThreadLike): Obj {
   const earlier = m.answer && dedupe ? all.slice(0, i).find((x) => x.answer && x.answer.text === m.answer!.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
   const answer = m.answer
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
+      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldStillWaits(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
     : undefined
   return {
     id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),

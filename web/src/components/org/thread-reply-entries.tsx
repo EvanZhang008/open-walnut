@@ -14,7 +14,8 @@
  *                       "<node> asks" over the question of a decision waiting on him)
  *   a holding row       his message whose answer is only holding words (a part from a line still at
  *                       work: thread-view.ts isInterim): his words, the holding words in the box,
- *                       "Still waiting for its answer · working on it"; no Acknowledge of its own
+ *                       "Still waiting for its answer · working on it" while it still waits
+ *                       (stillWaits: no result of the node's since, else its time alone); no Acknowledge of its own
  *                       and not counted in "Acknowledge all · N". A reply that handed his request
  *                       on (handedTo, core/org/thread-handed-on.ts) shows who has it in place of
  *                       that line, never both: "Waiting for the result from" and the chips of the
@@ -44,6 +45,7 @@
 import type { LiHTMLAttributes, ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
+import { stillWaits } from '@open-walnut/thread-view';
 import { ackAnswersPatch, ackSeenOfEntry, entryAckDrawn, holdAckDrawn } from './thread-card-ack';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -59,6 +61,7 @@ import { useLiveWords } from './card-stream';
 import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './useAckStay';
 import { CardWriteFailure } from './thread-write-failure';
 import { useOpenerFrom } from './thread-opener-from';
+import { STILL_WAITING } from '../../../../src/core/org/thread-card-words';
 import '@/styles/thread-reply-entries.css';
 
 /**
@@ -160,9 +163,10 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                {/* One footer line for every held row: who has it (handed on) or that it still waits, "working on
-                    it" only on a card at work (a waiting card's word says who has it: U1), then the time. */}
-                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span>{t.state === 'working' ? ' · working on it' : ''}</>} · {when(h.answer!.at, now)}</span>
+                {/* One footer line for every held row: who has it (handed on) or that it still waits (stillWaits),
+                    "working on it" only on a card at work (a waiting card's word says who has it: U1), then the
+                    time; a row the node's later result answered shows its time alone. */}
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <><HandedTo ids={handed} tasks={tasks} /> · </> : stillWaits(t, h) ? <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">{STILL_WAITING} for its answer</span>{t.state === 'working' ? ' · working on it' : ''} · </> : null}{when(h.answer!.at, now)}</span>
               </div>
               {holdAck && ackId && (
                 <div className="org-thread-entry-ackline">
