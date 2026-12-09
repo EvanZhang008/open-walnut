@@ -443,8 +443,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     if (node.failures.delete(threadId)) notifyLeft();
     try {
       const made = await splitOrgThread(taskId, threadId, messageId, opts.request ? { request: true } : {});
-      opts.made?.(made);
-      void load('split');
+      // Read first, then told: the page it opens is drawn with the thread in it (no list in between).
+      if (opts.made) { await load('split'); opts.made(made); } else void load('split');
       return true;
     } catch (err) {
       log.warn('org-threads', 'thread split failed', { taskId, threadId, messageId, error: err instanceof Error ? err.message : String(err) });

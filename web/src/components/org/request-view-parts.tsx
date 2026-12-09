@@ -17,6 +17,7 @@ import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { BRANCH_OUT } from '../../../../src/core/org/box-ref';
 import type { ParentLine } from '@open-walnut/thread-groups';
 import type { TreeNav } from './request-view-tree';
+import { shownName } from './request-view-tree-model';
 
 /**
  * What a card's controls need: the node's thread store and its send, each written through the one way
@@ -43,9 +44,14 @@ export interface RequestActs {
   open: (threadId: string, no?: number) => void;
   /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (useAckStay.tsx focusOnwardFrom). */
   focusOn: (key: string, name: string) => void;
+  /** A "started from" link asked to see reply `name` of request `no` (its folds open, it takes the focus); `at` tells one ask from the next. */
+  reveal: Reveal | null;
   /** Sub-threads (threads_layers on: request-view-tree.tsx); null with that switch off: no parent line, no Branch out. */
   tree: RequestTreeActs | null;
 }
+
+/** A reply a link asked to see: thread, request number, reply name. */
+export interface Reveal { threadId: string; no: number; name: string; at: number }
 
 /** What the cards read and do of sub-threads (request-view-tree-model.ts). */
 export interface RequestTreeActs {
@@ -54,8 +60,12 @@ export interface RequestTreeActs {
   /** The threads under `threadId` here, oldest first. */
   branches: (threadId: string) => OrgThread[];
   nav: TreeNav;
-  /** His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose page opens. */
-  branchOut: (e: RequestEntry) => void;
+  /** The thread is a sub-thread here: it offers no Branch out (one level is stored). */
+  isBranch: (threadId: string) => boolean;
+  /** His Branch out of request `e`: the request, its follow-ups with it, becomes a sub-thread, whose page opens; false when refused. */
+  branchOut: (e: RequestEntry) => Promise<boolean>;
+  /** What the node holds now, for a Branch out from one card to find what it made (request-view-tree-model.ts branchResult). */
+  threads: () => readonly OrgThread[];
 }
 
 export interface CardProps { e: RequestEntry; now: number; stay: RequestStay; acts: RequestActs }
@@ -130,7 +140,8 @@ export function sendTo(acts: RequestActs, leave: CardLeave, e: RequestEntry, c: 
   const re = c || (follow && e.r.no !== undefined) ? replyRe(e) : null;
   const go = acts.onFollowUp;
   // His Branch out from card `c`: its Reply's box, naming BRANCH_OUT too, so the server makes his words a sub-thread (core/org/thread-branch-out.ts).
-  const replies = c ? (e.r.no !== undefined ? [...(branch ? [BRANCH_OUT] : []), ...namesOf(c)] : []) : re ? [FOLLOW_ONLY] : [];
+  // The reply the card shows comes first: the sub-thread records it as where it started (thread-branch-out.ts branchFromOf).
+  const replies = c ? (e.r.no !== undefined ? (branch ? [BRANCH_OUT, shownName(c), ...namesOf(c).filter((n) => n !== shownName(c))] : namesOf(c)) : []) : re ? [FOLLOW_ONLY] : [];
   const send = () => (!go ? Promise.resolve(false) : re ? go(e.t.id, text, images, { re, ...(replies.length ? { replies: [...replies] } : {}) }) : go(e.t.id, text, images));
   if (!c || !re) return leave.words(c ? 'reply' : 'follow-up', text, send);
   const seen = c.kind === 'decision' || e.r.no !== undefined ? null : ackSeenOf(e, c, acts.entries(e.t));

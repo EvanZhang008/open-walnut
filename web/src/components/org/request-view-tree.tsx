@@ -3,8 +3,9 @@
  * model is request-view-tree-model.ts):
  *
  *   Parent line   under a sub-thread's title, in the list and on its page: "Parent: <title>", the
- *                 title a link that opens the parent's page (a named parent, which has no page, opens
- *                 the tree), and "started from #57 · A1" when he branched it out from one reply.
+ *                 title a link that opens the parent's page (a named parent's page lists its
+ *                 sub-threads), and "started from #57 · A1" when he branched it out from one reply,
+ *                 a link that opens that reply (unfolded, focused) wherever its request is now.
  *   Sub-threads   on a parent's page: each branch, a link to its page, with its requests' counts; under
  *                 the request a branch started from, "Sub-thread started here".
  *   Tree          one click from the list (List / Tree): every top-level thread with its branches, each
@@ -12,29 +13,39 @@
  *
  * Branch out itself is on the request's head and on a reply card (request-view-cards.tsx).
  */
+import { Fragment } from 'react';
 import type { BranchFrom, ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { EmptyState } from '@/components/common/EmptyState';
+import { ICON_ARROW_LEFT } from '@/components/common/Icons';
 import { entriesOf } from './request-view-model';
 import { pageCounts } from './request-view-watching';
-import { startedFrom, threadLabel, type TreeNode } from './request-view-tree-model';
+import { startedFrom, threadLabel, type MovedOut, type TreeNode } from './request-view-tree-model';
 
-/** What a parent line or a row opens: a thread's page (at a request), or the tree. */
-export interface TreeNav { open: (threadId: string, no?: number) => void; tree: () => void }
+/** What a parent line or a row opens: a thread's page (at a request, at one of its replies), a named parent's page, or the tree. */
+export interface TreeNav { open: (threadId: string, no?: number, name?: string) => void; tree: () => void }
 
-/** "Parent: <title>" (a link) and, for one branched out from a reply, where it started. */
+/** A count line ("1 in progress · 2 for your information"): it wraps between its counts, never inside one. */
+export function Counts({ text, testId }: { text: string; testId?: string }) {
+  const parts = text.split(' \u00b7 ');
+  return (
+    <span className="org-request-note org-request-counts" {...(testId ? { 'data-testid': testId } : {})}>
+      {parts.map((p, i) => <Fragment key={i}>{i ? ' ' : ''}<span className="org-request-counts-part">{i ? '\u00b7 ' : ''}{p}</span></Fragment>)}
+    </span>
+  );
+}
+
+/** "Parent: <title>" (a link to the parent's page) and, for one branched out from a reply, where it started (a link to that reply). */
 export function RequestParentLine({ line, from, nav }: { line: ParentLine | undefined; from: BranchFrom | null; nav: TreeNav }) {
   if (!line) return null;
-  // A parent that is a thread here opens its page; a named parent has none, so its name opens the tree.
-  const go = line.named ? nav.tree : () => nav.open(line.id);
   return (
     <p className="org-request-note org-request-parent" data-testid="org-request-parent" data-parent-id={line.id}>
       Parent:{' '}
-      <button type="button" className="btn btn-link org-request-link" data-testid="org-request-parent-link" title={line.named ? 'Show the tree' : 'Open the parent thread'} onClick={go}>{line.title}</button>
+      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-request-parent-link" title="Open the parent thread" onClick={() => nav.open(line.id)}>{line.title}</button>
       {from && !line.named && (
         <>
-          {' · started from '}
-          <button type="button" className="btn btn-link org-request-no" data-testid="org-request-started-from" data-no={from.req} onClick={() => nav.open(line.id, from.req)}>#{from.req}{from.name ? ` · ${from.name}` : ''}</button>
+          {' \u00b7 started from '}
+          <button type="button" className="btn btn-link btn-link-inline" data-testid="org-request-started-from" data-no={from.req} data-name={from.name ?? ''} onClick={() => nav.open(line.id, from.req, from.name)}>#{from.req}{from.name ? ` \u00b7 ${from.name}` : ''}</button>
         </>
       )}
     </p>
@@ -45,8 +56,8 @@ export function RequestParentLine({ line, from, nav }: { line: ParentLine | unde
 function BranchLink({ t, nav }: { t: OrgThread; nav: TreeNav }) {
   return (
     <li className="org-request-subthread" data-testid="org-request-subthread" data-thread-id={t.id}>
-      <button type="button" className="btn btn-link org-request-link" data-testid="org-request-subthread-open" onClick={() => nav.open(t.id)}>{threadLabel(t)}</button>
-      <span className="org-request-note"> {'·'} {pageCounts(entriesOf(t))}</span>
+      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-request-subthread-open" onClick={() => nav.open(t.id)}>{threadLabel(t)}</button>
+      {' '}<Counts text={pageCounts(entriesOf(t))} />
     </li>
   );
 }
@@ -69,21 +80,46 @@ export function StartedHere({ branches, nav }: { branches: readonly OrgThread[];
     <p className="org-request-note" data-testid="org-request-started-here">
       Sub-thread started here:{' '}
       {branches.map((t, i) => (
-        <span key={t.id}>{i ? ', ' : ''}<button type="button" className="btn btn-link org-request-link" data-testid="org-request-started-here-link" data-thread-id={t.id} onClick={() => nav.open(t.id)}>{threadLabel(t)}</button>{startedFrom(t)?.name ? ` (from ${startedFrom(t)!.name})` : ''}</span>
+        <span key={t.id}>{i ? ', ' : ''}<button type="button" className="btn btn-link btn-link-inline" data-testid="org-request-started-here-link" data-thread-id={t.id} onClick={() => nav.open(t.id)}>{threadLabel(t)}</button>{startedFrom(t)?.name ? ` (from ${startedFrom(t)!.name})` : ''}</span>
       ))}
     </p>
   );
 }
 
-/** The whole tree: each top-level thread and its branches, each row its counts, a click opens it. */
+/** Where a request stood before his Branch out moved it: one line, a link to the sub-thread it is in now. */
+export function MovedOutLine({ m, nav }: { m: MovedOut; nav: TreeNav }) {
+  return (
+    <p className="org-request-note org-request-moved" data-testid="org-request-moved-out" data-no={m.no} data-thread-id={m.to.id}>
+      #{m.no} branched out into{' '}
+      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-request-moved-out-link" onClick={() => nav.open(m.to.id, m.no)}>{threadLabel(m.to)}</button>
+    </p>
+  );
+}
+
+/** A named parent's page (a name a session gave sibling threads, no thread of its own): its sub-threads. */
+export function NamedParentPage({ n, nav, onBack }: { n: TreeNode; nav: TreeNav; onBack: () => void }) {
+  const branches = n.branches.map((b) => b.t!).filter(Boolean);
+  return (
+    <>
+      <header className="org-request-page-head" data-thread-id={n.id}>
+        <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={onBack}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
+        <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{n.title}</h3>
+        <p className="org-request-note" data-testid="org-request-named-parent">A name for the threads under it: it holds no requests of its own.</p>
+      </header>
+      {branches.length ? <SubThreads branches={branches} nav={nav} /> : <EmptyState size="row" title="No sub-threads here now" />}
+    </>
+  );
+}
+
+/** The whole tree: each top-level thread and its branches, each a whole row (its title and counts) that opens it. */
 export function RequestTree({ tree, nav }: { tree: readonly TreeNode[]; nav: TreeNav }) {
   if (!tree.length) return <EmptyState size="section" title="No open threads" testId="org-request-tree-empty" />;
   const row = (n: TreeNode, depth: number) => (
     <li key={n.id} className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={n.id} data-depth={depth}>
-      {n.t
-        ? <button type="button" className="btn btn-link org-request-thread-title" data-testid="org-request-tree-open" onClick={() => nav.open(n.id)}>{threadLabel(n.t)}</button>
-        : <span className="org-request-tree-name" data-testid="org-request-tree-name">{n.title}</span>}
-      {n.t && <span className="org-request-note" data-testid="org-request-tree-counts">{pageCounts(entriesOf(n.t))}</span>}
+      <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" onClick={() => nav.open(n.id)}>
+        <span className={n.t ? 'org-request-tree-title' : 'org-request-tree-name'} data-testid={n.t ? undefined : 'org-request-tree-name'}>{n.t ? threadLabel(n.t) : n.title}</span>
+        {n.t ? <Counts text={pageCounts(entriesOf(n.t))} testId="org-request-tree-counts" /> : <Counts text={`${n.branches.length} sub-thread${n.branches.length === 1 ? '' : 's'}`} />}
+      </button>
       {n.branches.length > 0 && <ul className="org-request-tree-branches">{n.branches.map((b) => row(b, depth + 1))}</ul>}
     </li>
   );

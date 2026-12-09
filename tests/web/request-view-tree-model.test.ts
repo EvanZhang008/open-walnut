@@ -6,7 +6,8 @@
  * later request only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { branchableRequest, branchesOf, parentsHere, startedAt, startedFrom, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { branchableRequest, branchesOf, branchResult, movedOutOf, namedParent, parentsHere, requestHome, shownName, startedAt, startedFrom, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { BRANCH_OUT } from '../../src/core/org/box-ref'
 import { entriesOf } from '../../web/src/components/org/request-view-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -76,8 +77,79 @@ describe('Branch out on a request', () => {
       ],
     } as unknown as OrgThread
     const [first, second] = entriesOf(t)
-    expect(branchableRequest(first!)).toBe(false)
-    expect(branchableRequest(second!)).toBe(true)
-    expect(branchableRequest(entriesOf({ ...t, closed: { by: 'human', at: at(1) } } as OrgThread)[1]!)).toBe(false)
+    expect(branchableRequest(first!, false)).toBe(false)
+    expect(branchableRequest(second!, false)).toBe(true)
+    expect(branchableRequest(entriesOf({ ...t, closed: { by: 'human', at: at(1) } } as OrgThread)[1]!, false)).toBe(false)
+  })
+
+  it('is not offered in a sub-thread: one level is stored, so it would hang on the root', () => {
+    const t = {
+      ...thread('th-bbbbbb000002', 'Compost'),
+      messages: [
+        { id: 'tm-bbbb0011', at: at(90), text: 'How much compost?', via: 'chat', req: 21, round: 'A', replies: [] },
+        { id: 'tm-bbbb0012', at: at(60), text: 'Which supplier?', via: 'chat', req: 22, round: 'B', replies: [] },
+      ],
+    } as unknown as OrgThread
+    expect(branchableRequest(entriesOf(t)[1]!, true)).toBe(false)
+  })
+
+  it('is not offered where the server refuses it: a follow-up that goes with it holds a decision still waiting on him', () => {
+    const t = {
+      ...thread('th-bbbbbb000003', 'Compost'),
+      messages: [
+        { id: 'tm-bbbb0021', at: at(90), text: 'How much compost?', via: 'chat', req: 31, round: 'A', replies: [] },
+        { id: 'tm-bbbb0022', at: at(60), text: 'Which supplier?', via: 'chat', req: 32, round: 'B', replies: [{ name: 'B1', at: at(59), filedAt: at(59), kind: 'answer', text: 'Two near you.', from: 'answer' }] },
+        { id: 'tm-bbbb0023', at: at(50), text: 'Which is cheaper?', via: 'chat', req: 33, round: 'C', re: 'tm-bbbb0022', replies: [{ name: 'C1', at: at(49), filedAt: at(49), kind: 'ask', text: 'Pick one: Acme or Birch?', from: 'answer' }] },
+      ],
+    } as unknown as OrgThread
+    const second = entriesOf(t).find((e) => e.r.no === 32)!
+    expect(second.r.status, 'the request itself waits on nothing').not.toBe('needs')
+    expect(branchableRequest(second, false)).toBe(false)
+  })
+})
+
+describe('a Branch out from one reply card', () => {
+  const plan = thread('th-cccccc000001', 'Seed order')
+  const reply = (name: string) => ({ name, at: at(5), filedAt: at(5), kind: 'answer', text: name, from: 'answer' })
+
+  it('starts from the reply the card shows: a fold\'s newest, a corrected reply\'s newest', () => {
+    expect(shownName({ kind: 'compact', name: 'A(1,2,3)', replies: [reply('A1'), reply('A2'), reply('A3')] } as never)).toBe('A3')
+    expect(shownName({ kind: 'reply', name: 'A2', reply: reply('A2'), earlier: [reply('A1')] } as never)).toBe('A2')
+  })
+
+  it('came to the sub-thread made from that reply, else to his words kept here as a reply, else to nothing yet', () => {
+    const e = { t: plan, r: { ...entriesOf(plan)[0]!.r, no: 7 } }
+    const before = new Set([plan.id])
+    const seen = new Set(plan.messages.map((m) => m.id))
+    expect(branchResult([plan], e, 'A1', before, seen)).toBeNull()
+    const made = thread('th-cccccc000002', 'Seed trays', under(plan.id, { req: 7, name: 'A1' }))
+    expect(branchResult([plan, made], e, 'A1', before, seen)).toEqual({ made })
+    expect(branchResult([plan, made], e, 'A2', before, seen), 'from another reply: not this one').toBeNull()
+    const stayed = { ...plan, messages: [...plan.messages, { id: 'tm-cccc000199', at: at(1), text: 'Seed trays?', via: 'chat', re: plan.messages[0]!.id, reReplies: [BRANCH_OUT, 'A1'] }] } as unknown as OrgThread
+    expect(branchResult([stayed], { ...e, t: stayed }, 'A1', before, seen)).toEqual({ replyOnly: true })
+  })
+})
+
+describe('where a link to a request goes', () => {
+  it('to the thread the request is in now, when it moved', () => {
+    const a = thread('th-dddddd000001', 'Pond')
+    const moved = { ...thread('th-dddddd000002', 'Pond pump', under('th-dddddd000001')), messages: [{ id: 'tm-dddd000201', at: at(3), text: 'Which pump?', via: 'chat', req: 77, round: 'B', replies: [] }] } as unknown as OrgThread
+    expect(requestHome([a, moved], a.id, 77)).toBe(moved.id)
+    expect(requestHome([a, moved], a.id, 999), 'found nowhere: the thread named').toBe(a.id)
+    const no = entriesOf(a)[0]!.r.no!
+    expect(requestHome([a, moved], a.id, no)).toBe(a.id)
+  })
+
+  it('a request moved out by a Branch out leaves its number and sub-thread on the parent; one started from a reply does not', () => {
+    const pump = { ...thread('th-dddddd000003', 'Pond pump', under('th-dddddd000001')), messages: [{ id: 'tm-dddd000301', at: at(3), text: 'Which pump?', via: 'chat', req: 78, round: 'B', replies: [] }] } as unknown as OrgThread
+    const fish = thread('th-dddddd000004', 'Fish', under('th-dddddd000001', { req: 1, name: 'A1' }))
+    expect(movedOutOf([pump, fish]).map((m) => [m.no, m.to.id])).toEqual([[78, pump.id]])
+  })
+
+  it('a named parent has a page of its own: found in the tree by its id', () => {
+    const hedge = thread('th-dddddd000005', 'Hedge', { branchOf: { id: 'tp-abcdef654321', name: 'Boundary', by: 'agent', at: at(5), via: 'said' } })
+    const tree = threadTree([hedge], true)
+    expect(namedParent(tree, 'tp-abcdef654321')?.branches.map((b) => b.id)).toEqual([hedge.id])
+    expect(namedParent(tree, hedge.id)).toBeUndefined()
   })
 })

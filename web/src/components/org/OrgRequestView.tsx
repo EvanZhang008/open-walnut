@@ -13,7 +13,7 @@
  * away. With threads_layers on a sub-thread says its parent, a parent lists its sub-threads, and the
  * list's bar switches to the Tree (request-view-tree.tsx); room is left beside it for the search box.
  */
-import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
@@ -33,9 +33,10 @@ import { focusOnwardFrom } from './useAckStay';
 import { useRequestStay, type FiledRecord, type RequestStay } from './useRequestStay';
 import { entriesOf, groupCounts, oldCardsAfter, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
 import { DisclosureButton, SegmentedControl } from '@/components/controls';
-import { RequestParentLine, RequestTree, SubThreads } from './request-view-tree';
-import { branchesOf, parentsHere, startedFrom, threadTree } from './request-view-tree-model';
-import type { RequestTreeActs } from './request-view-parts';
+import { Counts, MovedOutLine, NamedParentPage, RequestParentLine, RequestTree, SubThreads } from './request-view-tree';
+import { movedOutOf, namedParent, startedFrom, threadTree, type MovedOut } from './request-view-tree-model';
+import { treeActs } from './request-view-tree-acts';
+import type { Reveal } from './request-view-parts';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
 import { useFocusedThread } from './thread-focus';
@@ -88,28 +89,14 @@ function entriesMemo(shared: ReturnType<typeof sharedAnswers>, replyCard: boolea
 interface ActsInput {
   state: OrgThreadsState; onFollowUp: OnFollowUp; entriesFor: RequestActs['entries']; node: string; owner: Task | undefined;
   stay: RequestStay; groups: RequestGroups; now: number; go: (id: string, no?: number) => void; rootRef: RefObject<HTMLDivElement | null>;
-  tree: RequestActs['tree'];
+  tree: RequestActs['tree']; reveal: Reveal | null;
 }
 
-/**
- * Sub-threads' reads and Branch out (threads_layers on; request-view-tree-model.ts), or null. His Branch
- * out of a request is the split door's `request` (core/org/thread-branch-out.ts): the sub-thread's page opens.
- */
-function treeActs(all: readonly OrgThread[], walnutOn: boolean, state: OrgThreadsState, go: (id: string, no?: number) => void, showTree: () => void): RequestTreeActs {
-  const parents = parentsHere(all, walnutOn);
-  const under = new Map<string, OrgThread[]>();
-  return {
-    parents,
-    branches: (id) => under.get(id) ?? under.set(id, branchesOf(all, id, walnutOn)).get(id)!,
-    nav: { open: go, tree: showTree },
-    branchOut: (e) => { const head = e.r.messageIds[0]; if (head) void state.split(e.t.id, head, { request: true, made: (t) => go(t.id) }); },
-  };
-}
 
 /** The page's controls (built at module level, so they keep no render alive: useLeanCallback.ts). */
-function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree }: ActsInput): RequestActs {
+function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree, reveal }: ActsInput): RequestActs {
   return {
-    tree,
+    tree, reveal,
     state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
     press: (e, names, word) => stay.press(groups, e.key, names, word, now),
     undoOf: (e, names) => undoOfPress(state, e, names, stay),
@@ -122,6 +109,13 @@ function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups,
       if (card) focusOnwardFrom(card, card, ONWARD);
     },
   };
+}
+
+/** The requests moved out that stood before request `e` (after `prev`), by number; `e` null: those after the last. Pure. */
+function movedBefore(moved: readonly MovedOut[], e: RequestEntry | null, prev: RequestEntry | undefined): MovedOut[] {
+  const lo = prev?.r.no ?? -Infinity;
+  const hi = e ? e.r.no ?? -Infinity : Infinity;
+  return moved.filter((m) => m.no > lo && m.no < hi);
 }
 
 export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending, watching, oldCards }: OrgRequestViewProps) {
@@ -154,8 +148,11 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // The request he named by its number (a "#57" link): the page opens at it instead of at its title.
   const aim = useRef<number | null>(null);
   const openRef = useRef<string | undefined>(undefined);
-  const go = useLeanCallback((id: string, no?: number) => {
+  // A reply a "started from" link names: its folds open (useRevealed) and it takes the focus once drawn.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const go = useLeanCallback((id: string, no?: number, name?: string) => {
     aim.current = no ?? null;
+    setReveal(id && no !== undefined && name ? { threadId: id, no, name, at: Date.now() } : null);
     // A link to a request of the page he is on: brought into view there, nothing else changes.
     if (id && id === openRef.current) { showOnPage(rootRef.current, aim.current); aim.current = null; return; }
     moved.current = true;
@@ -166,27 +163,65 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   const walnutOn = useExperimental('threads_layers_auto');
   const [view, setView] = usePageViewOf(PAGE, 'view', node, 'list', isView);
   const showTree = useLeanCallback(() => { setThreadId(''); setView('tree'); }, [setThreadId, setView]);
-  const tree = useMemo(() => (layersOn && all ? treeActs(all, walnutOn, state, go, showTree) : null), [layersOn, all, walnutOn, state, go, showTree]);
+  const tree = useMemo(() => (layersOn && all ? treeActs({ all, walnutOn, state, go, showTree }) : null), [layersOn, all, walnutOn, state, go, showTree]);
   // Each control writes through the one way a card's control writes (useLeaveCard.ts, request-view-cards.tsx); the page greys it.
-  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go, tree]);
+  const acts = useMemo(() => requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups, now, go, rootRef, tree, reveal }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now, go, tree, reveal]);
+  // One list for the tree and the parent lines: every thread of the node, old-card ones too.
+  const treeRows = useMemo(() => (tree && all ? threadTree(all, walnutOn) : []), [tree, all, walnutOn]);
 
   const open = threadId && all ? pageThread(all, threadId) : undefined;
+  // A named parent (no thread of its own) has a page too: its sub-threads.
+  const named = !open && threadId && tree ? namedParent(treeRows, threadId) : undefined;
+  const pageId = open?.id ?? named?.id;
   useEffect(() => {
     const root = rootRef.current;
+    // A page he asked for that is not drawn yet (not loaded): wait for it, nothing focused meanwhile.
+    if (!pageId && threadId && moved.current) return;
     const his = moved.current;
     moved.current = false;
-    openRef.current = open?.id;
-    if (open) { if (his) showOnPage(root, aim.current); aim.current = null; back.current = open.id; return; }
+    openRef.current = pageId;
+    if (pageId) { if (his) showOnPage(root, aim.current); aim.current = null; back.current = pageId; return; }
     const was = back.current;
     back.current = null;
-    if (was && his) root?.querySelector<HTMLElement>(`[data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open]`)?.focus({ preventScroll: true });
-  }, [open?.id]);
+    // Back on the list or the tree: the row of the thread he left takes the focus.
+    if (was && his) root?.querySelector<HTMLElement>(`:is([data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open], [data-testid=org-request-tree-row][data-thread-id="${CSS.escape(was)}"] > [data-testid=org-request-tree-open])`)?.focus({ preventScroll: true });
+  }, [pageId]);
+  // The reply a link asked for, once its folds opened: brought into view and focused.
+  useEffect(() => {
+    if (!reveal || reveal.threadId !== pageId) return;
+    // Its folds open over a few renders (the read replies, then the fold inside): a few frames at most.
+    let id = 0;
+    let tries = 12;
+    const look = () => {
+      const el = rootRef.current?.querySelector<HTMLElement>(`[data-testid=org-request][data-no="${reveal.no}"] [data-name="${CSS.escape(reveal.name)}"]`);
+      if (!el) { if (--tries > 0) id = requestAnimationFrame(look); return; }
+      if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+      el.scrollIntoView({ block: 'center' });
+      el.focus({ preventScroll: true });
+      el.setAttribute('data-revealed', 'true');
+    };
+    id = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(id);
+  }, [reveal, pageId]);
+  // The sub-threads a page lists, held as drawn while a press stays (a new one would push his card down).
+  const heldBranches = useRef<{ id: string; list: OrgThread[] } | null>(null);
   // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
   // its head brought into view (the head carries its id) and the page marked a moment.
   const focused = useFocusedThread(owner?.id, all, rootRef, (t) => go(t.id));
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
+  if (named && tree) {
+    return (
+      <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="parent" data-thread-id={named.id}>
+        <NamedParentPage n={named} nav={tree.nav} onBack={() => go('')} />
+      </div>
+    );
+  }
   if (open) {
     const entries = entriesOf(open);
+    const fresh = tree ? tree.branches(open.id) : [];
+    const branches = stay.until && heldBranches.current?.id === open.id ? heldBranches.current.list : fresh;
+    heldBranches.current = { id: open.id, list: branches };
+    const movedOut = movedOutOf(fresh);
     const tno = (open as typeof open & { tno?: number }).tno;
     const isSnoozed = !!open.snoozed && !open.closed && Date.parse(open.snoozed.until) > now;
     return (
@@ -195,8 +230,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}><span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_LEFT}</span> All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           {tree && <RequestParentLine line={tree.parents.get(open.id)} from={startedFrom(open)} nav={tree.nav} />}
-          <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
-          {tree && <SubThreads branches={tree.branches(open.id)} nav={tree.nav} />}
+          <p className="org-request-page-counts" data-testid="org-request-page-counts"><Counts text={pageCounts(entries)} /></p>
+          {tree && <SubThreads branches={branches} nav={tree.nav} />}
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}
           <div className="org-request-page-tools">
             {open.closed
@@ -205,7 +240,14 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           </div>
           <ThreadWriteFailure t={open} state={state} />
         </header>
-        {entries.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} page />)}
+        {entries.map((e, i) => (
+          <Fragment key={e.key}>
+            {/* Where a request stood before his Branch out moved it: a line to the sub-thread it is in. */}
+            {tree && movedBefore(movedOut, e, entries[i - 1]).map((m) => <MovedOutLine key={m.to.id} m={m} nav={tree.nav} />)}
+            <RequestBlock e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} page />
+          </Fragment>
+        ))}
+        {tree && movedBefore(movedOut, null, entries[entries.length - 1]).map((m) => <MovedOutLine key={m.to.id} m={m} nav={tree.nav} />)}
         {!entries.length && <EmptyState size="row" title="Nothing in this thread yet" />}
       </div>
     );
@@ -222,7 +264,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="tree">
         {bar}
-        <RequestTree tree={threadTree(listed, walnutOn)} nav={tree.nav} />
+        <RequestTree tree={treeRows} nav={tree.nav} />
       </div>
     );
   }

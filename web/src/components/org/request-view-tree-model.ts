@@ -4,13 +4,16 @@
  * 2026-12-08: "a sub-thread shows Parent: <title>, which opens the parent; one click shows the whole
  * tree"). Stored on each branch as `branchOf` (src/core/org/thread-layers.ts), one level only (its
  * rule 1: a branch of a branch hangs on the root), so the tree is the top-level threads, each with its
- * branches under it. Read through the same `parentLines` as the old cards' "Parent:" line
+ * branches under it, and a sub-thread offers no Branch out (it would hang on the root, not under it). Read through the same `parentLines` as the old cards' "Parent:" line
  * (thread-layers-view.ts), so both screens name the same parent. Pure.
  */
 import { parentLines, type BranchFrom, type ParentLine } from '@open-walnut/thread-groups';
 import { changedForHimAt } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
-import { entriesOf, liveHere, threadNo, type RequestEntry } from './request-view-model';
+import { entriesOf, liveHere, threadNo, type ReplyCard, type RequestEntry } from './request-view-model';
+import { branchSetOf } from '../../../../src/core/org/thread-branch-set';
+import { BRANCH_OUT } from '../../../../src/core/org/box-ref';
+import type { RequestThread } from '../../../../src/core/org/thread-requests';
 
 /** One row of the tree: a thread, or a named parent (a name a session gave sibling threads, no thread of its own). */
 export interface TreeNode {
@@ -81,12 +84,65 @@ export function startedAt(branches: readonly OrgThread[], e: Pick<RequestEntry, 
 export const threadLabel = (t: Pick<OrgThread, 'title'> & OrgThread): string => `${threadNo(t) ? `${threadNo(t)} ` : ''}${t.title}`;
 
 /**
- * Where his Branch out on request `e` goes: a later request of an open thread, numbered by this node, no
- * decision of it waiting on him; never the thread's first request (it is the thread itself) nor a
- * request of a thread before numbers. Pure.
+ * Where his Branch out on request `e` goes: a later request of an open top-level thread, numbered by
+ * this node; never the thread's first request (it is the thread itself), a request of a thread before
+ * numbers, one whose moving set holds a decision waiting on him (the server's own rule,
+ * core/org/thread-branch-set.ts, so the key never meets a refusal), nor a request of a sub-thread
+ * (`isBranch`: one level is stored, so it would hang on the root). Pure.
  */
-export function branchableRequest(e: Pick<RequestEntry, 't' | 'r' | 'key'>): boolean {
-  // A decision waiting on him lives on the thread's record: the server keeps such a request where it is.
-  if (e.t.closed || e.r.no === undefined || e.r.node || !e.r.messageIds.length || e.r.status === 'needs') return false;
-  return entriesOf(e.t)[0]?.key !== e.key;
+export function branchableRequest(e: Pick<RequestEntry, 't' | 'r' | 'key'>, isBranch: boolean): boolean {
+  if (isBranch || e.t.closed || e.r.no === undefined || e.r.node || !e.r.messageIds.length) return false;
+  const set = branchSetOf(e.t as unknown as RequestThread, e.r.messageIds[0]!);
+  return set.ids.length > 0 && !set.first && !set.asking;
 }
+
+/** The reply a card shows (a fold shows its newest; a corrected reply its newest): the one his Branch out starts from. */
+export const shownName = (c: ReplyCard): string => (c.kind === 'compact' ? c.replies[c.replies.length - 1]!.name : c.reply.name);
+
+/** What his Branch out from one card came to: the sub-thread made, his words kept as a reply here, or not known yet. */
+export type BranchResult = { made: OrgThread } | { replyOnly: true } | null;
+
+/**
+ * His Branch out from reply `name` of request `e`, sent when the node's threads were `before` (their
+ * ids) and the thread's messages were `seen`: the new sub-thread it made, starting there; else his
+ * words filed here as a Reply that stayed (the second write was refused); else not yet. Pure.
+ */
+export function branchResult(all: readonly OrgThread[], e: Pick<RequestEntry, 't' | 'r'>, name: string, before: ReadonlySet<string>, seen: ReadonlySet<string>): BranchResult {
+  const made = all.find((t) => !before.has(t.id) && t.branchOf?.id === e.t.id && t.branchOf.from?.req === e.r.no && t.branchOf.from?.name === name);
+  if (made) return { made };
+  const here = all.find((t) => t.id === e.t.id);
+  const stayed = here?.messages.some((m) => !seen.has(m.id) && ((m as { reReplies?: string[] }).reReplies ?? []).includes(BRANCH_OUT));
+  return stayed ? { replyOnly: true } : null;
+}
+
+/**
+ * Where request `no` of this node lives now: `threadId` when it holds it, else the live thread it moved
+ * to (a later Branch out, a merge), so a "started from #57" link follows it. Pure.
+ */
+export function requestHome(all: readonly OrgThread[], threadId: string, no: number): string {
+  const holds = (t: OrgThread) => entriesOf(t).some((x) => x.r.no === no && !x.r.node);
+  const named = all.find((t) => t.id === threadId);
+  if (named && liveHere(named) && holds(named)) return threadId;
+  return liveOf(all).find(holds)?.id ?? threadId;
+}
+
+/** A request moved out of this thread into a sub-thread (a request's Branch out): its number and where it went. */
+export interface MovedOut { no: number; to: OrgThread }
+
+/**
+ * The requests that left thread `id` by a request's Branch out (sub-threads under it made by a split,
+ * not started from one reply): each its number (the sub-thread's first request) and the sub-thread, by
+ * number, so the page leaves a line where each was. Pure.
+ */
+export function movedOutOf(branches: readonly OrgThread[]): MovedOut[] {
+  const out: MovedOut[] = [];
+  for (const b of branches) {
+    if (b.branchOf?.via !== 'split' || b.branchOf.from) continue;
+    const no = entriesOf(b)[0]?.r.no;
+    if (no !== undefined) out.push({ no, to: b });
+  }
+  return out.sort((a, b) => a.no - b.no);
+}
+
+/** A named parent of the tree (no thread of its own), by its id: its page lists its sub-threads. Pure. */
+export const namedParent = (tree: readonly TreeNode[], id: string): TreeNode | undefined => tree.find((n) => !n.t && n.id === id);

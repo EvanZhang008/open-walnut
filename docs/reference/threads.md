@@ -488,37 +488,53 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
 - **Sub-threads** (slice B, with `threads_layers` on; `request-view-tree.tsx`, model
   `request-view-tree-model.ts`, storage `src/core/org/thread-branch-out.ts`): a thread under a parent
   says "Parent: <title>" under its title, in the list and on its page, read by the old cards' rule
-  (`parentLines`); the title opens the parent's page (a named parent, `tp-...`, has no page: it opens
-  the Tree). One level only, as stored (`thread-layers.ts` rule 1). A parent's page lists its
-  "Sub-threads", each a link with its requests' counts. The list's bar switches List / Tree (kept per
-  node, `usePageViewOf`; the search box goes beside it): the Tree is every top-level thread that is open
-  or has branches, and every named parent, each with its branches under it, each row its counts and a
-  link to its page (a closed thread on its own is left out). **Branch out**, two ways, both through
-  writes a session has too:
+  (`parentLines`); the title opens the parent's page (a named parent, `tp-...`, gets a page of its
+  own listing its sub-threads). One level only, as stored (`thread-layers.ts` rule 1): a sub-thread
+  offers no Branch out, and the server refuses one there (409, `NESTED_STAYS`), so nothing is silently
+  re-hung on the root. A parent's page lists its "Sub-threads", each a link with its requests' counts
+  (held as drawn while a press stays, so a new one never pushes his card down). The list's bar switches
+  List / Tree (kept per node, `usePageViewOf`; the search box goes beside it): the Tree is every
+  top-level thread that is open or has branches, and every named parent, each with its branches under
+  it, read from the same list as the Parent line; each row is one whole-row key (its title and counts,
+  44 px on a phone's width) opening its page, and Back gives the focus to that row. **Branch out**, two
+  ways, both through writes a session has too:
   - on a request that is not its thread's first (the first is the thread): the split door with
     `request: true` (`POST .../split`, op `thread_split` `request`) moves the request, his reactions to it
     and the requests that follow it up into one new thread under this one (`via` split), numbers and
-    reply names kept, the source kept open; the first request is refused 409 `first_request`. The new
-    sub-thread's page opens.
+    reply names kept, the source kept open (the web also sends `keep_open: true`, for an older leader that
+    does not know `request`); refused 409: the first request (`first_request`), one whose moving set holds
+    a decision waiting on him, a sub-thread's request. The key offers only what the server takes (one
+    rule, `thread-branch-set.ts`), says what it moves before it moves it, and is busy while it does. The
+    new sub-thread's page opens once the node's threads hold it, and the parent's page keeps a line where
+    the request was ("#92 branched out into T12", a link).
   - on a reply card: "Branch out" opens the card's field ("A new sub-thread from A1"); his words go as a
     Reply on the card whose box also names `BRANCH_OUT` (`Z0`, `box-ref.ts`, a reply name no reply
-    holds, so every hop carries it as a Reply's box). The filing reads that reply as a Reply does
-    (the card greys "Branched out"), then a second write moves the new request into a sub-thread under
-    the thread with where it started (`branchOf.from`: `{ req, name }`, additive; an older build drops
-    it). The capture plans both writes, so the node is told the sub-thread as his words' thread, under
-    the id the store gives it. With `threads_layers` off, or a server that does not know `Z0`, his words
-    stay a Reply in the thread. The sub-thread's Parent line adds "started from #57 · A1" (opens the
-    parent at #57) and the parent's #57 says "Sub-thread started here". A session branches out from a
-    point with thread_create `branch_of`.
+    holds, so every hop carries it as a Reply's box) with the reply the card shows first (a fold's
+    newest). The filing reads that reply as a Reply does, then a second write moves the new request into
+    a sub-thread under the thread with where it started (`branchOf.from`: `{ req, name }`, the shown
+    reply; additive, an older build drops it); the screen hears of it once both writes are done. The card
+    greys "Branching out" and its field gives its place to what it came to: "Branched out into T13"
+    (a link) once the sub-thread is here, or "Sent as a reply here: no sub-thread was made" when the
+    second write was refused. The capture plans both writes, so the node is told the sub-thread as his
+    words' thread, under the id the store gives it, which question his words follow, and no thread to
+    merge it into (that would undo his Branch out). With `threads_layers` off, or a server that does not know `Z0`, his words
+    stay a Reply in the thread. The sub-thread's Parent line adds "started from #57 · A1": it opens the
+    thread #57 is in now (it may have moved since), unfolds what holds A1 (the read replies, a fold, an
+    Earlier) and focuses it; the parent's #57 says "Sub-thread started here". A session branches out from
+    a point with thread_create `branch_of`.
+  - His lines in a row on the same card (the same box and replies, no answer between) are one request,
+    as his lines in a row always are; a line typed in another card's box starts a request of its own.
+  - A request's readable version follows the request when it moves before the version is made (a
+    Branch out, a split, a merge: `requestWords` finds it by number on the node's live threads).
 - **Not done (later slices)**: what the approved design has that slices A and B do not:
   - the search box;
   - cross-agent number prefixes: a request another node numbered shows a bare "#3" (`requestNo`
     ignores `r.node`), the design names the agent before it (Branch out is not offered on such a request);
   - Mark unread after the stay; an Undo of a Branch out (merge the sub-thread back: thread_update
-    `merge_into`), and a mark on the parent's page where a request was branched out (the design's
-    "#58 was branched out into T15": its sub-thread is listed under Sub-threads only);
-  - sub-threads of sub-threads: the store keeps one level, so a branch out of a sub-thread hangs under
-    its root;
+    `merge_into`);
+  - nested sub-threads (a sub-thread of a sub-thread, the design's tree draws grandchildren): the store
+    keeps one level (`thread-layers.ts` rule 1), so neither the screen nor the server branches out of a
+    sub-thread yet; it needs a storage level first;
   - the chat locate opening the reply card itself (it opens the thread's page), "in chat" on reply
     cards, and the request index with readable titles (round 3 UI review, item 5);
   - the card frame from the shared card variables (it still uses the old Threads card styles) and a

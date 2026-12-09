@@ -1,0 +1,38 @@
+/**
+ * The sub-thread controls the new Threads screen hands its cards (threads_layers on;
+ * request-view-tree-model.ts): each thread's parent and branches, where a link goes (a reply a
+ * "started from" link names is followed to the thread its request is in now), and the request's
+ * Branch out (the split door's `request`, core/org/thread-branch-out.ts), whose sub-thread page
+ * opens once the node's threads hold it. Built at module level: it keeps no render alive.
+ */
+import type { OrgThread } from '@/api/org-threads';
+import type { OrgThreadsState } from './useOrgThreads';
+import type { RequestTreeActs } from './request-view-parts';
+import { branchesOf, parentsHere, requestHome } from './request-view-tree-model';
+
+export interface TreeActsInput {
+  all: readonly OrgThread[];
+  walnutOn: boolean;
+  state: OrgThreadsState;
+  /** Open a thread's page (at a request; at one of its replies, unfolded and focused). */
+  go: (id: string, no?: number, name?: string) => void;
+  showTree: () => void;
+}
+
+export function treeActs({ all, walnutOn, state, go, showTree }: TreeActsInput): RequestTreeActs {
+  const parents = parentsHere(all, walnutOn);
+  const under = new Map<string, OrgThread[]>();
+  return {
+    parents,
+    branches: (id) => under.get(id) ?? under.set(id, branchesOf(all, id, walnutOn)).get(id)!,
+    isBranch: (id) => parents.has(id),
+    threads: () => all,
+    // A request named by number may have moved since (a later Branch out, a merge): its page is where it is now.
+    nav: { open: (id, no, name) => go(no === undefined ? id : requestHome(all, id, no), no, name), tree: showTree },
+    branchOut: async (e) => {
+      const head = e.r.messageIds[0];
+      if (!head) return false;
+      return state.split(e.t.id, head, { request: true, made: (t) => go(t.id) });
+    },
+  };
+}

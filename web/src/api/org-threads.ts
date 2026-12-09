@@ -222,8 +222,12 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
 }
 
-/** One message out into a thread of its own; `request`: its whole request with its follow-ups, a sub-thread under this one (Branch out). */
+/**
+ * One message out into a thread of its own; `request`: its whole request with its follow-ups, a
+ * sub-thread under this one (Branch out). A Branch out also says `keep_open`: a server that does not
+ * know `request` splits only the message and still leaves the thread it came from open.
+ */
 export async function splitOrgThread(taskId: string, threadId: string, messageId: string, opts: { request?: boolean } = {}): Promise<OrgThread> {
-  const res = await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, ...(opts.request ? { request: true } : {}) });
+  const res = await apiPost<{ thread: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}/split`, { message: messageId, ...(opts.request ? { request: true, keep_open: true } : {}) });
   return res.thread;
 }
