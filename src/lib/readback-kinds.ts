@@ -219,11 +219,12 @@ export const UNREAD_MARK = alt([
  * names a thing one read checks (a commit, an approval, a flag, a build) has to have read it: "the
  * task says it is fixed and live, I did not check" is no check when the commit is in the sentence
  * (2026-12-05: a VP relayed "fixed and live" and "both approvals revoked" with their ids).
- * shuo de, shuo yi, bao gao shuo, hui bao, zhuan shu, lai bao, bao lai
+ * shuo de, shuo yi, bao gao shuo, hui bao, zhuan shu, lai bao, bao lai, shuo fa, ta de jie lun, suo shuo
  */
 export const RELAY_CLAIM = alt([
-  'says', 'said', 'reports', 'reported', 'according to', 'told me', 'tells me',
+  'says', 'said', 'reports', 'reported', 'according to', 'told me', 'tells me', 'claims',
   '\u8bf4\u7684', '\u8bf4\u5df2', '\u62a5\u544a\u8bf4', '\u56de\u62a5', '\u8f6c\u8ff0', '\u6765\u62a5', '\u62a5\u6765',
+  '\u8bf4\u6cd5', '\u5b83\u7684\u7ed3\u8bba', '\u4ed6\u7684\u7ed3\u8bba', '\u5979\u7684\u7ed3\u8bba', '\u6240\u8bf4',
 ])
 
 /**
@@ -237,6 +238,36 @@ export const DONE_ANY_EXTRA = alt(['fixed', 'revoked', '\u4fee\u597d', '\u5df2\u
  * commit this morning may name it tonight; one that never read it may not pass it on.
  */
 export const KNOWN_READ_HOURS = 24
+
+/**
+ * Saying it did not check what it passes on: honest only with why it cannot be checked now (the user's
+ * rule: say only what was checked at the source; "not checked" only when it cannot be checked now).
+ * 2026-12-09: 7 of 8 relays to the user one night said so, most were one command from their source, two
+ * were wrong. Not a write it did not read back (the write's own hold asks it to say so), nor a
+ * confirmation someone owes (que ren).
+ * not verified, unverified, not checked, did not check; wei/mei/mei you/hai mei + he shi, he dui,
+ * yan zheng, cha zheng, cha guo
+ */
+export const NOT_CHECKED = alt([
+  'not verified', 'unverified', 'not checked', 'did not check', 'didn(.|\u2019)t check', 'have not checked', 'haven(.|\u2019)t checked', 'not double-checked',
+  `(\u672a|\u6ca1|\u6ca1\u6709|\u8fd8\u6ca1)${alt(['\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1', '\u67e5\u8bc1', '\u67e5\u8fc7'])}`,
+])
+
+/**
+ * Why a thing cannot be checked now, next to NOT_CHECKED: because, cannot, unable, no access, offline,
+ * not reachable, no permission; yin wei, you yu, cha bu liao, cha bu dao, wu fa, mei fa, mei (you) quan
+ * xian, li xian, bu zai xian, da bu kai, du bu dao, na bu dao, lian bu shang, kan bu dao; until, la bu dao,
+ * yao deng, deng dao, zhi hou cai, shang xian hou (it can only be read later)
+ */
+export const CANT_CHECK = alt([
+  'because', 'cannot', 'can(.|\u2019)t', 'unable', 'no access', 'offline', 'not reachable', 'unreachable', 'no permission', 'until',
+  '\u56e0\u4e3a', '\u7531\u4e8e', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u65e0\u6cd5', '\u6ca1\u6cd5', '\u6ca1(\u6709)?\u6743\u9650',
+  '\u79bb\u7ebf', '\u4e0d\u5728\u7ebf', '\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230',
+  '\u62c9\u4e0d\u5230', '\u8981\u7b49', '\u7b49\u5230', '\u4e4b\u540e\u624d', '\u4e0a\u7ebf\u540e',
+])
+
+/** The end of a sentence (a full stop, ! or ?, a JSON newline): a relay and its reason are read in the sentence of the mark. */
+export const SENTENCE_END = alt(['\u3002', '\uff01', '\uff1f', '[.!?]( |$)', '\\\\n'])
 
 /** A word that makes snake_case names in a text flag names (an experimental feature's id): flag, switch, experiment; kai guan, shi yan. */
 export const FLAG_CONTEXT = alt(['flag', 'switch', 'experiment', '\u5f00\u5173', '\u5b9e\u9a8c'])

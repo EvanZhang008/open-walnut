@@ -187,7 +187,7 @@ describe('readback check: the 2026-12-03 upload that printed success', () => {
 
 describe('readback check: what a claim is', () => {
   it('a text that says it is not read back, or not done, is left alone', () => {
-    for (const text of [ZH_UNREAD, 'Uploaded, not read back yet.', 'The push is unverified.', 'It is not yet pushed.', 'Nothing was published.']) {
+    for (const text of [ZH_UNREAD, 'Uploaded, not read back yet.', 'The push is unverified.', 'The push is unverified: the remote is offline.', 'It is not yet pushed.', 'Nothing was published.']) {
       const s = session()
       s.bash('git push origin x')
       expect(s.stop(text), text).toBeNull()
@@ -563,6 +563,40 @@ describe('readback check: a thing one read checks, passed on or told as done (20
 
 // "The CEO said [1d5de8164e is live]" in CJK corner quotes (CEO shuo), as \u escapes.
 const ZH_QUOTED = 'CEO \u8bf4\u300c1d5de8164e is live\u300d\u3002'
+
+// "The main CI task says (ren wu shuo de): main still has red tests from c1cd699d; I did not check (wo mei he dui)", and the same with "because
+// the Mac is offline (yin wei Mac li xian)", as \u escapes.
+const ZH_UNCHECKED = 'main CI \u4efb\u52a1\u8bf4\u7684\uff1a\u4e3b\u5e72\u4e0a\u8fd8\u6709\u51e0\u6761\u7ea2\u7684\u6d4b\u8bd5\u662f c1cd699d \u7684\uff0c\u6211\u6ca1\u6838\u5bf9\u3002'
+// "Other notes (qi ta shuo ming): not verified" and "My conclusion (wo de jie lun): it is in 1d5de8164e": no relay.
+const ZH_OTHER_NOTES = '\u5176\u4ed6\u8bf4\u660e\uff1a\u672a\u9a8c\u8bc1\u3002'
+const ZH_MY_CONCLUSION = '\u6211\u7684\u7ed3\u8bba\uff1a\u95ee\u9898\u51fa\u5728 1d5de8164e\u3002'
+const ZH_UNCHECKED_WHY = 'main CI \u4efb\u52a1\u8bf4\u7684\uff1a\u4e3b\u5e72\u4e0a\u8fd8\u6709\u7ea2\u7684\u6d4b\u8bd5\uff0c\u6211\u6ca1\u6838\u5bf9\uff1a\u56e0\u4e3a Mac \u79bb\u7ebf\u3002'
+
+describe('readback check: "I did not check" passes a relay only with why it cannot be checked now (2026-12-09)', () => {
+  it('holds a relay marked unchecked that says no reason, once a turn, at the reply and at a report op', () => {
+    for (const text of [ZH_UNCHECKED, 'The CI task says main has red tests from c1cd699d; I did not check.', 'The lead says to run it on the Mac (unverified).', 'The lead says the deploy failed because the disk is full; not verified.', 'The task says main is red; I didn\u2019t check.']) {
+      const s = session()
+      s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      expect(s.stop(text)?.reason, text).toContain('says it did not check what it passes on')
+      expect(s.stop(text, { active: true }), text).toBeNull()
+      const t = session()
+      t.ask('is main green?')
+      expect(t.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecisionReason, text).toContain('why it cannot be checked now')
+    }
+  })
+
+  it('passes it with a reason it cannot be checked now, or when every checkable thing in it was read', () => {
+    for (const text of [ZH_UNCHECKED_WHY, 'The CI task says main is red; I did not check, because the CI page needs his sign-in.', 'Not verified: the host is unreachable.', 'Shipped the fix and read it back. Not verified yet: the phone app.', 'The reviewer says the diff is fine. Not verified: the Mac app.', 'The task says main is red; I did not check: I can\u2019t reach the host.', ZH_OTHER_NOTES, ZH_MY_CONCLUSION]) {
+      const s = session()
+      s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      expect(s.stop(text), text).toBeNull()
+    }
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    s.post('Bash', { command: 'git log -1 --format=%H' }, { stdout: '1d5de8164e2f7c1a9b0d3e4f5a6b7c8d9e0f1a2b' })
+    expect(s.stop('The task says the fix is live at 1d5de8164e; I did not check.')).toBeNull()
+  })
+})
 
 describe('readback check: what this session read or quotes is no unread claim (2026-12-08)', () => {
   it("a value a Walnut op returned for the session's own call is read; another task's words are not", () => {
