@@ -184,7 +184,7 @@ export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTur
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { readCardTags }, { cardsNow }, { turnReplyTexts }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js')]);
+    const [store, { readCardTags }, { turnLinesNow }, { turnReplyTexts }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js')]);
     const file = await store.readThreads(input.taskId);
     // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
     if (!oneMatterNow()) {
@@ -192,10 +192,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       if (left.length) await writeMarks(input.taskId, left, new Map());
       return;
     }
-    // Every message of the turn, oldest first: the reply a Stop check held, then its answer.
-    const cards = turnReplyTexts(input, true).flatMap((text) => readCardTags(text, { under: underNow() }).cards);
-    // A line that keeps one apart names its thread as it is now (a merged id names the thread it is under).
-    const now = cardsNow(file, cards);
+    // Every message of the turn, oldest first: the reply a Stop check held, then its answer. Each message's
+    // lines name their threads as they are now (a merged id names the thread it is under), message by
+    // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
+    const now = turnLinesNow(file, turnReplyTexts(input, true).map((text) => readCardTags(text, { under: underNow() }))).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The session's own joins and branches are logged by the store's write that makes them (threads-store.ts mergeThread, patchThread).
     const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)));
