@@ -32,16 +32,6 @@ function Svg({ size = 20, className, children, fill = 'none' }: PhoneIconProps &
   );
 }
 
-export function KebabVerticalIcon(p: PhoneIconProps) {
-  return (
-    <Svg {...p} fill="currentColor">
-      <circle cx="12" cy="5" r="1.6" stroke="none" />
-      <circle cx="12" cy="12" r="1.6" stroke="none" />
-      <circle cx="12" cy="19" r="1.6" stroke="none" />
-    </Svg>
-  );
-}
-
 export function BellOutlineIcon(p: PhoneIconProps) {
   return (
     <Svg {...p}>

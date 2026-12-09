@@ -890,7 +890,7 @@
     "components/tasks/PrPill.tsx": 3,
     "components/tasks/ProjectCodeSource.tsx": 4,
     "components/tasks/ProjectDetailPane.tsx": 2,
-    "components/tasks/ProjectHeaderMenus.tsx": 9,
+    "components/tasks/ProjectHeaderMenus.tsx": 8,
     "components/tasks/ProjectLaunchDefaults.tsx": 1,
     "components/tasks/ProjectTrackingView.tsx": 1,
     "components/tasks/QuickSortView.tsx": 1,

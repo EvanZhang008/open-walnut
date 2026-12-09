@@ -24,7 +24,7 @@
  * — but a task or a separator works fine in Inbox, so its "+" still appears.
  */
 
-import { KebabIcon } from './KebabIcon';
+import { ICON_MORE } from '@/components/common/Icons';
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -286,7 +286,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
     <span className={wrapClassName ?? 'todo-group-action-wrap'} data-menu-open={(open || busy) || undefined}>
       <button
         ref={btnRef}
-        className={btnClassName ?? 'todo-group-action-btn todo-group-action-btn-dots'}
+        className={btnClassName ?? 'btn btn-icon btn-sm'}
         onClick={(e) => { e.stopPropagation(); setCursorAnchor(null); setOpen(!open); }}
         onPointerDown={(e) => e.stopPropagation()}
         title="Project actions"
@@ -295,7 +295,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
         aria-busy={busy || undefined}
         disabled={busy}
       >
-        {busy ? '…' : <KebabIcon />}
+        {busy ? '…' : ICON_MORE}
       </button>
       {open && createPortal(
         <div

@@ -1,5 +1,5 @@
 /**
- * Every task kebab button draws its dots with <KebabIcon />, never the ⋮ character.
+ * Every task kebab button draws its dots with the family's ICON_MORE, never the ⋮ character.
  * The character's ink comes from the system's font, so it sat on the header's center
  * line on the Mac and 2px high on Linux (2026-11-03, session-header-alignment on CI).
  * Found from the source: any element with the task-kebab-btn class, in any component,
@@ -42,26 +42,17 @@ describe('task kebab buttons', () => {
     ]));
   });
 
-  it('draws the dots with KebabIcon, not a font glyph', () => {
+  it('draws the dots with ICON_MORE, not a font glyph', () => {
     for (const { file, jsx } of found) {
-      expect(jsx, `${file}: a task-kebab-btn draws <KebabIcon />`).toContain('<KebabIcon');
+      expect(jsx, `${file}: a task-kebab-btn draws {ICON_MORE}`).toContain('{ICON_MORE}');
       expect(jsx, `${file}: a task-kebab-btn types a glyph (font-dependent ink)`).not.toMatch(/[⋮⋯…•·]/);
     }
-  });
-
-  it('sizes the dots with one rule of their own', () => {
-    // The first name tried, task-kebab-icon, was the menu rows' 16px icon box, which drew
-    // the dots half as large again. The dots' class is theirs alone.
-    const css = fs.readdirSync(path.join(ROOT, 'styles')).filter((f) => f.endsWith('.css'))
-      .map((f) => fs.readFileSync(path.join(ROOT, 'styles', f), 'utf8')).join('\n');
-    expect(css.match(/\.task-kebab-dots\b/g)?.length).toBe(1);
-    const tsx = tsxFiles(ROOT).filter((f) => fs.readFileSync(f, 'utf8').includes('task-kebab-dots'));
-    expect(tsx.map((f) => path.basename(f))).toEqual(['KebabIcon.tsx']);
   });
 });
 
 /**
- * A key's three dots have one drawing per direction: `ICON_MORE` lying, `KebabIcon` upright. The app drew
+ * A key's three dots have one drawing, `ICON_MORE`, and they lie (the user's pick, 2026-12-09: the app drew
+ * upright dots on task rows, cards and project heads and lying ones elsewhere). Before that the app drew
  * the lying dots five ways (r 1.2 to 1.7 on four different boxes: 2 to 3 px dots at the same 14 px), so the
  * same key read heavier on the Apps page and in Settings than in a session. Found from the source: any svg,
  * `Svg` wrapper or fragment handed to an icon frame (and any .svg file) whose shapes are exactly three circles
@@ -110,17 +101,14 @@ describe('three dots in a line', () => {
     expect(threeDotDrawings('<svg><path d="M2 2h12" /><circle cx="3" cy="8" r="1" /><circle cx="8" cy="8" r="1" /><circle cx="13" cy="8" r="1" /></svg>')).toEqual([]);
   });
 
-  it('are drawn once per direction', () => {
+  it('are drawn once, lying', () => {
     const found = DRAWING_ROOTS.flatMap((root) => sourceFiles(path.join(REPO, root)))
       .flatMap((file) => threeDotDrawings(fs.readFileSync(file, 'utf8')).map((way) => `${path.relative(REPO, file).split(path.sep).join('/')}: ${way}`))
       .sort();
     expect(found).toEqual([
       'web/src/components/common/Icons.tsx: lying',
-      // The phone web's message menu: joins one of the two when the direction of its dots is settled.
-      'web/src/components/common/PhoneIcons.tsx: upright',
       // The compare trunk's "commits left out" node: a mark in a diagram, not a key.
       'web/src/components/sessions/SessionDiffView.tsx: upright',
-      'web/src/components/tasks/KebabIcon.tsx: upright',
     ]);
   });
 });

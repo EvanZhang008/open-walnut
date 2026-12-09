@@ -1,4 +1,4 @@
-import { ICON_FILE } from '@/components/common/Icons';
+import { ICON_FILE, ICON_MORE } from '@/components/common/Icons';
 import { Fragment, useState, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, memo, type ReactNode } from 'react';
 import { holdImageBoxesIn } from '@/utils/image-size-hold';
 import type { SessionHistoryMessage, SessionHistoryTool } from '@/types/session';
@@ -82,7 +82,6 @@ import { toolCallsLabel } from './tool-call-grouping';
 import { splitSearchAnswerMessage } from '@open-walnut/search-transcript';
 import { log } from '@/utils/log';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
-import { KebabVerticalIcon } from '@/components/common/PhoneIcons';
 import { computeLineDiff, editDiffIsLarge, toolCardKind, toolDescription, toolInputSummary } from '@open-walnut/tool-header-text';
 import { DisclosureButton, DisclosureChevron } from '@/components/controls';
 import { EngineSignInErrorLine, parseNotSignedIn } from './EngineSignInNote';
@@ -1816,7 +1815,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
             title={timestamp ? fullTime(timestamp) : undefined}
             onClick={(e) => { e.stopPropagation(); rowMenu.open(e, undefined); }}
           >
-            <KebabVerticalIcon size={16} />
+            {ICON_MORE}
           </button>
         )) : (
           <MessageMetaRow

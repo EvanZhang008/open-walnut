@@ -50,7 +50,7 @@
  * three periods or three bullets that are an element's only words, and three middle dots that are a
  * whole string. That is the More key typed (2026-12-09: the session header's,
  * the composer's, the mail head's and the navigation rows' More keys typed three middle dots, each with
- * a letter spacing of its own); it draws `ICON_MORE`, or `KebabIcon` where the dots stand upright.
+ * a letter spacing of its own); it draws `ICON_MORE`.
  * What it cannot see: a symbol in the middle of a sentence, one built from parts at run time, and a
  * string the server's code builds (src/). One of those is known and still typed: the host-ready
  * sentence, "✓ <host> is ready" (src/core/hosts/host-problem.ts), read as text by its own tests.
@@ -284,7 +284,7 @@ describe('an icon is drawn, never a typed symbol', () => {
     expect(findTypedSymbols("<span>a \u00b7 b</span><span>Loading...</span><span>\u2026</span><span>{name + '...'}</span><button>{ICON_MORE}</button>")).toEqual([])
     // A key's name, a drawn icon.
     expect(findTypedSymbols("<kbd>⌘</kbd><kbd>{'\\u2191'}</kbd><kbd>⌘↵</kbd>")).toEqual([])
-    expect(findTypedSymbols('<span className="fav wn-text-icon">{ICON_STAR_FILLED}</span><button className="btn btn-icon"><KebabIcon /></button>')).toEqual([])
+    expect(findTypedSymbols('<span className="fav wn-text-icon">{ICON_STAR_FILLED}</span><button className="btn btn-icon">{ICON_MORE}</button>')).toEqual([])
   })
 
   it('the scan catches a symbol held in data, beside words and typed by a stylesheet', () => {

@@ -28,7 +28,7 @@ import { useTaskUndo } from '@/undo/TaskUndoContext';
 import { AgentMemoryPanel } from '@/components/org/AgentMemoryPanel';
 import { MenuHeading } from '@/components/common/MenuHeading';
 import { TaskMenuRows } from '@/components/tasks/TaskMenuRows';
-import { KebabIcon } from '@/components/tasks/KebabIcon';
+import { ICON_MORE } from '@/components/common/Icons';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
 
 /** The task's detail, loaded when it opens: it brings the notes editor, and every composer has these actions. */
@@ -428,7 +428,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
         aria-expanded={kebabOpen}
         style={{ opacity: 1 }}
       >
-        <KebabIcon />
+        {ICON_MORE}
       </button>
       )}
       {/* Portalled to <body> deliberately. `position: fixed` escapes CLIPPING

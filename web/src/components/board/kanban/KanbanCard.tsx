@@ -12,7 +12,7 @@
  */
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { ICON_CHAT, ICON_CHECK, ICON_NEW_TAB } from '@/components/common/Icons';
+import { ICON_CHAT, ICON_CHECK, ICON_NEW_TAB, ICON_MORE } from '@/components/common/Icons';
 import { TagChip } from '@/components/tasks/TagChip';
 import { AgentText } from '@/components/common/AgentText';
 import { useTagDisplay } from '@/stores/tag-display-store';
@@ -27,7 +27,6 @@ import { OneCardFrame } from '@/components/actions/AskCard';
 import { KanbanCardEditor } from './KanbanCardEditor';
 import { KanbanCardComposer } from './KanbanCardComposer';
 import { KanbanCardStart } from './KanbanCardStart';
-import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 export interface KanbanCardCtx {
   api: KanbanWriteApi;
@@ -414,7 +413,7 @@ function KanbanCardInner({ vm, laneName, tabStop, handled, moved, flash, overlay
             )}
             <button type="button" ref={moreRef} className="btn btn-icon btn-sm kanban-icon-btn" data-testid="kanban-card-more" aria-label="More"
               aria-haspopup="menu" aria-expanded={!!menu} title="More"
-              onClick={(e) => { e.stopPropagation(); setMenu((m) => (m ? null : { kind: 'button', from: 'kebab' })); }}><KebabIcon /></button>
+              onClick={(e) => { e.stopPropagation(); setMenu((m) => (m ? null : { kind: 'button', from: 'kebab' })); }}>{ICON_MORE}</button>
           </span>
         )}
       </div>

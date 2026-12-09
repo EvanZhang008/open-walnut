@@ -1,9 +1,8 @@
-import { ICON_LOCK } from '@/components/common/Icons';
+import { ICON_LOCK, ICON_MORE } from '@/components/common/Icons';
 import { useRef, useState } from 'react';
 import type { AgentDefinition } from '@/api/agents';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/header-fit.css';
-import { KebabIcon } from '@/components/tasks/KebabIcon';
 
 interface AgentCardProps {
   agent: AgentDefinition;
@@ -65,7 +64,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
               aria-label="Actions"
               aria-haspopup="menu"
               aria-expanded={menuOpen || confirmAction !== null}
-            ><KebabIcon /></button>
+            >{ICON_MORE}</button>
             {menuOpen && !confirmAction && (
               <div className="agent-menu wn-overlay wn-menu" role="menu">
                 <button className="agent-menu-item" role="menuitem" onClick={() => { onEdit(agent); setMenuOpen(false); }}>

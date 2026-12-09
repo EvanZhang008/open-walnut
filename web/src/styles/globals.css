@@ -11688,13 +11688,6 @@ body.walnut-dragging {
   transition: opacity 0.15s, color 0.15s, background 0.15s;
 }
 
-/* The project's three dots: an icon 3 px wide and 12 px tall where a typed character stood. The key centres it
-   and keeps the character's width and its line (line-height 1, at each place's own text size: 13 px in a
-   project's header, 12 px in a pinned tier), so no row changes height with the icon in it. The plus key beside
-   it wears the shared class alone and is as it was. */
-.todo-group-action-btn-dots { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; }
-.todo-group-action-btn-dots::before { content: ''; height: 1em; }
-
 .todo-group-project-header:hover .todo-group-action-btn,
 .todo-group-action-wrap[data-menu-open] .todo-group-action-btn {
   opacity: 1;
@@ -12362,15 +12355,6 @@ body.walnut-dragging {
 .task-kebab-btn {
   opacity: 0;
   transition: opacity 0.15s, background 0.15s, color 0.15s;
-}
-/* The dots are drawn (KebabIcon.tsx), so no font moves their ink: the button's flex
-   box centers them on the row's line in every engine. An even height (12px in the 24px
-   .btn-icon.btn-sm) starts on a whole pixel, so nothing rounds it off the line. */
-.task-kebab-dots {
-  display: block;
-  flex: none;
-  width: 3px;
-  height: 12px;
 }
 
 /* Show kebab on row hover or when menu is open */

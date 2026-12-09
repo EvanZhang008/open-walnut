@@ -24,7 +24,7 @@ import { SnoozeUntilEvent, WAIT_UNTIL_ICON } from './TaskStatusControl';
 import { TaskMenuRows } from './TaskMenuRows';
 import { AgentMemoryPanel } from '@/components/org/AgentMemoryPanel';
 import type { DraftTaskField } from '@/components/sessions/draft-column';
-import { KebabIcon } from './KebabIcon';
+import { ICON_MORE } from '@/components/common/Icons';
 import { projectDisplayName, projectGroupKey } from '@/utils/project-display';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
 import { PinShortcutChoices, PinTierButton, type PinChoice } from './PinShortcutChoices';
@@ -662,7 +662,7 @@ export function TaskKebabMenu({ task, isFocused, isDetailOpen, isPinned, pinnedT
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <KebabIcon />
+        {ICON_MORE}
       </button>
       {/* Portalled to <body>: `position: fixed` escapes clipping ancestors but
           NOT stacking contexts, so a z-indexed ancestor (a panel header, a
