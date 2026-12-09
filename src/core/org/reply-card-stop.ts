@@ -283,8 +283,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       noteStopWrite(sid, turn, needsKey(c), true);
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
-        // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts).
-        if (!(await writtenByTurn({ sid }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd)))).yielded) asked.push(needsKey(c));
+        // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts), at the check's own time.
+        if (!(await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd)))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);

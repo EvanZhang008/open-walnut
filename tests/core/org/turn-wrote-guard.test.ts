@@ -70,7 +70,8 @@ describe('every way a turn writes a thread is seen by the link', () => {
     const stop = read('src/core/org/reply-card-stop.ts')
     const stopWrites = [...stop.matchAll(/await (applyNeedsCard|applyCloseCard|store\.patchThread|patchThread|applyThreadLines)\(/g)].map((m) => m[1])
     // The check's decision line links (it puts a decision up); its close is quiet (a closed thread is out of his sight).
-    expect(stop).toContain('writtenByTurn({ sid }, () => applyNeedsCard(')
+    // Stamped with the check's own time (nowMs), never when the write happens to land.
+    expect(stop).toContain('writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(')
     expect(stopWrites).toEqual(['applyCloseCard'])
     expect(TURN_WRITE_DOORS['reply card lines']).toMatch(/^links/)
     expect(TURN_WRITE_DOORS['reply card lines at stop']).toMatch(/^links/)
