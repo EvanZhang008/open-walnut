@@ -242,6 +242,48 @@ and his words on them reach it in batches.
   the rule (the count at most 12).
 - **Off**: the leader gets one line per answered thread on its next message, as before.
 
+## A readable version of his request (`threads_request_readable`, 2026-12-08)
+
+The user types fast, by voice, and in English while his reply language is another one. A request of
+his that is long (160 characters or more), or in another script than his reply language (20
+characters or more), gets a title and a summary of one to three sentences in his reply language,
+in his own voice, kept on the request's head as `readable` (`{title, summary, lang, at, of}`). His
+words stay as typed: every agent reads them as typed, and nothing but a screen reads `readable`
+(the new Threads screen shows it; nothing on screen changes yet).
+
+- **When.** The one write funnel (`threads-store.ts mutateThreads`) hands his new words with their
+  request number (`thread-below-heard.ts hisNewWords`) to `thread-readable-write.ts noteNewWords`
+  after the write; it waits 20 seconds for his next line on the same request (lines in a row are
+  one request), then makes it once. A reply to an agent's card, an agent's words, a move, an act
+  ("ok, thanks", a choice) and words filed over an hour after he wrote them start nothing. A
+  request that holds an agent's post (lines in a row with no reply between join one request,
+  whoever wrote them) gets none: an agent's words are never rewritten in his voice. Needs
+  `threads_requests` (the request numbers).
+- **Faithful or nothing.** The rewrite keeps every negation, number, condition and strength of a
+  wish and adds nothing (design review, note 27). Two guards, each storing nothing when it fails:
+  the digit groups of his words and of the version are the same, none lost and none added
+  (`numbersKept`; a number written as a word is left to the check), and a second read of the small
+  model must answer exactly FAITHFUL (`checkPassed`; unsure counts as CHANGED). Stored only while the
+  request's words are still the ones it was made from (`of`, `wordsMark`); a remake that stores
+  nothing takes the earlier version off, so no version stands for words it never read.
+- **Codes and passwords.** The model reads his words with every credential masked
+  (`credential-text.ts withoutCredentials`), and the title and summary it writes are masked again
+  before the store; words that are only a credential get none
+  (`tests/core/credential-text-writers-ratchet.test.ts`).
+- **Cost.** Two small-model calls per request (usage source `thread-readable`), at most 200 a day,
+  counted when asked (a refusal spends its calls too). A trial on 30 invented samples (2026-12-09,
+  Haiku 5.5): about 670 tokens in and
+  660 out per request, well under a tenth of a cent; his data copy of 12-08 had at most 105
+  qualifying requests a day. The trial stored 24; the check refused 4 (one had made "don't reset
+  it" weaker, one left English words in), the number guard 1 ("2" written as a word), the model
+  skipped 1. Of the 24 stored, none changed a negation, number, condition or wish; one took a
+  garden "bed" for a bed to sleep in. Every refusal is logged with its reason (ids only).
+- **For the screen.** A screen shows `readable` only while its `of` is the mark of the request's
+  words as they are (`wordsMark` of `requestWords`): between his new line and the remake, and after
+  a restart dropped the wait, the stored one is for his earlier words. Show it beside his words,
+  never the title alone (a title keeps fewer of his conditions than the summary).
+- **Not done.** A restart drops what waited (his next line on it starts it again).
+
 ## Experiments that change Threads
 
 `task_threads`, `threads_sqlite`, `threads_pop_up`, `action_needed_everywhere`, `top_thread`,

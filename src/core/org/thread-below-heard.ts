@@ -8,9 +8,13 @@
  * carries. Pure.
  */
 import type { ThreadsFile } from './threads-model.js';
-import { isPointerThread } from './thread-requests.js';
+import { isPointerThread, type RequestFields } from './thread-requests.js';
 
-export interface HeardWords { messageId: string; at: string; threadId: string; threadTitle: string; words: string }
+export interface HeardWords {
+  messageId: string; at: string; threadId: string; threadTitle: string; words: string;
+  /** The request the words joined (threads_requests), for its readable version (thread-readable-write.ts). */
+  req?: number; reqNode?: string;
+}
 
 /** The vias of his own new words (a split or an import only carries words he wrote before). */
 const NEW_WORDS = new Set(['chat', 'follow-up', 'letter']);
@@ -24,7 +28,8 @@ export function hisNewWords(cur: ThreadsFile, next: ThreadsFile, posted = false)
     if (isPointerThread(t)) continue;
     for (const m of t.messages) {
       if (had.has(m.id) || !(NEW_WORDS.has(m.via) || (posted && m.via === 'import')) || (m.delivery?.by && m.delivery.by !== 'human') || m.mergedFrom || !m.text?.trim()) continue;
-      out.push({ messageId: m.id, at: m.at, threadId: t.id, threadTitle: t.title, words: m.text });
+      const f = m as RequestFields;
+      out.push({ messageId: m.id, at: m.at, threadId: t.id, threadTitle: t.title, words: m.text, ...(f.req !== undefined ? { req: f.req, ...(f.reqNode ? { reqNode: f.reqNode } : {}) } : {}) });
     }
   }
   return out;

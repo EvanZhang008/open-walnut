@@ -18,6 +18,7 @@
  *
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
+import type { ReadableVersion } from './thread-readable.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 
@@ -84,6 +85,12 @@ export interface RequestFields {
    * (review round 2: identity by a mark, never by words).
    */
   answerFiled?: string;
+  /**
+   * On a request's head only (threads_request_readable, thread-readable.ts): a readable title and
+   * summary of his words, for display; nothing else reads it. Shown only while `of` is the mark of the
+   * request's words as they are (wordsMark).
+   */
+  readable?: ReadableVersion;
 }
 
 /**
@@ -202,12 +209,13 @@ const validNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
  * no malformed field ever stops a write (review 2026-12-08, finding 7). In place on a fresh copy. Pure.
  */
 export function normalizeRequestFields<T extends RequestFields>(x: T): T {
-  if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined && x.answerFiled === undefined) return x;
+  if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined && x.answerFiled === undefined && x.readable === undefined) return x;
   const drop: Array<keyof RequestFields> = [];
   if (x.req !== undefined && !validNo(x.req)) drop.push('req');
   if (x.reqNode !== undefined && !(isStr(x.reqNode) && x.reqNode.length > 0 && x.reqNode.length <= 128)) drop.push('reqNode');
   if (x.round !== undefined && !(isStr(x.round) && /^[A-Z]{1,4}$/.test(x.round))) drop.push('round');
   if (x.answerFiled !== undefined && !(isStr(x.answerFiled) && x.answerFiled.length <= 64)) drop.push('answerFiled');
+  if (x.readable !== undefined && !(x.readable && typeof x.readable === 'object' && (['title', 'summary', 'lang', 'at', 'of'] as const).every((k) => isStr(x.readable![k])))) drop.push('readable');
   if (x.reactsTo !== undefined && !(x.reactsTo && typeof x.reactsTo === 'object' && validNo(x.reactsTo.req) && (x.reactsTo.reqNode === undefined || isStr(x.reactsTo.reqNode)))) drop.push('reactsTo');
   const replies = x.replies === undefined ? undefined : validReplies(x.replies);
   const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length);

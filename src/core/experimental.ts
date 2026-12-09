@@ -805,6 +805,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_request_readable',
+    name: 'A readable version of your long or other-language requests',
+    description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet: the new Threads screen shows it. Off: none is made; what was made is kept and ignored.',
+    summary: 'A short title and summary of your long or other-language requests, in your reply language.',
+    default: false,
+  },
+  {
     id: 'phone_plugin_apps',
     name: 'Plugin apps on the phone',
     summary: 'The phone\'s Settings gets an Apps row that opens the apps your plugins add.',

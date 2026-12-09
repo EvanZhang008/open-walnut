@@ -37,6 +37,7 @@ export type UsageSource =
   | 'same-ask-meaning' // whether a new ask of the user is a decision his team already asks him, in other words (core/same-ask-meaning.ts)
   | 'thread-answered-check' // whether a node's reply answers a question of his whose thread reads working (core/org/thread-answered-check.ts)
   | 'thread-seen-check' // whether his words since an answer are about it, when a node says he reacted to it (core/org/thread-seen-check.ts)
+  | 'thread-readable' // a readable title and summary of a long or other-language request of his (core/org/thread-readable-write.ts, experiment threads_request_readable)
   | 'thread-audit' // the thread check: which open cards are one subject (core/org/thread-audit.ts, experiment threads_audit)
   | 'thread-done-check' // whether an answered or done card line holds something for him (core/org/done-has-result.ts, experiment threads_done_has_result)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)

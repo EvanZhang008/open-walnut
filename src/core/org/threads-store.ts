@@ -35,6 +35,8 @@ import { withRequests, type RequestActs } from './thread-requests-write.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { threadsBelowNow } from './thread-below-switch.js';
+import { threadsReadableNow } from './thread-readable-switch.js';
+import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
 import { hisNewWords, type HeardWords } from './thread-below-heard.js';
 import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, cardSeenOf, ownBoxPress, owedCardAck, type AckPlan, type AckSeen } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
@@ -275,7 +277,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const titleLang = await letterLang();
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
   // threads_below: his new words this write files, told to the leaders above once it is written.
-  const hear = threadsBelowNow() && opts.heard !== false && !opts.move;
+  // threads_request_readable: the requests they joined get their readable version once he stops typing.
+  const below = threadsBelowNow();
+  const readable = requests && threadsReadableNow();
+  const hear = (below || readable) && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const step = (read: ThreadsFile): ThreadsFile => {
     const final = stepRequests(read);
@@ -338,11 +343,17 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       })
       .catch(() => {});
   }
-  if (heard.length) {
+  if (heard.length && below) {
     const words = heard;
     // Never fails or slows the write: held for each leader above, batched (thread-below-notice.ts).
     void import('./thread-below-notice.js').then((m) => m.tellBelow(taskId, words))
       .catch((err) => log.task.warn('threads below: the leaders above were not told his words', { taskId, error: err instanceof Error ? err.message : String(err) }));
+  }
+  if (heard.length && readable) {
+    const reqs = heard.filter((w) => w.req !== undefined);
+    // Never fails or slows the write: each request waits for his next line, then is made (thread-readable-write.ts).
+    if (reqs.length) void import('./thread-readable-write.js').then((m) => { for (const w of reqs) m.noteNewWords(taskId, w.threadId, w.req!, w.reqNode, w); })
+      .catch((err) => log.task.warn('readable version: not started', { taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   if (later.due) reportJoinsDue(taskId, later.due);
   for (const f of folds.ended) {
@@ -503,6 +514,29 @@ export async function markFullTold(taskId: string, threadId: string, mark: NonNu
   if (isFollower()) return;
   // Under the lock, merged with what the card holds: a telling that lands late never lowers the count.
   await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mergeFullTold(t.fullTold, mark) } : t)) }, out: undefined }));
+}
+
+/**
+ * A request's readable version (threads_request_readable, thread-readable-write.ts), kept on its head
+ * only while the request's words are still the ones it was made from (`version.of`): his line that came
+ * meanwhile makes it again. `null` takes off a version made from words the request no longer holds
+ * (a remake that stored nothing). Quiet: no screen reads it yet. True when written.
+ */
+export async function setRequestReadable(taskId: string, threadId: string, req: number, reqNode: string | undefined, version: ReadableVersion | null): Promise<boolean> {
+  if (isFollower()) return false;
+  return mutateThreads(taskId, (cur) => {
+    const words = requestWords(cur, threadId, req, reqNode);
+    const mark = words ? wordsMark(words.text) : null;
+    const head = words?.messages.find((m) => m.id === words.head) as (ThreadMessage & { readable?: ReadableVersion }) | undefined;
+    if (!words || !head || (version ? mark !== version.of : !head.readable || head.readable.of === mark)) return { file: cur, out: false };
+    const put = (m: ThreadMessage): ThreadMessage => {
+      if (m.id !== words.head) return m;
+      if (version) return { ...m, readable: version } as ThreadMessage;
+      const { readable: _gone, ...rest } = m as ThreadMessage & { readable?: ReadableVersion };
+      return rest as ThreadMessage;
+    };
+    return { file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, messages: t.messages.map(put) } : t)) }, out: true };
+  }, { heard: false });
 }
 
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */
