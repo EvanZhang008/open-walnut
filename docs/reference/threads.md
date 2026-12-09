@@ -680,14 +680,23 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
   them from the routes, the thread ops and the card-line writes): `thread_update` (its own thread or
   a task's below), `thread_create`, `thread_split`, the card lines of the turn's last words at its
   end (`at` is the turn's end, so an end heard late still lands on its own reply) and the decision
-  line the check before the end puts up. Quiet, with why: `thread_file`, his follow-up, `thread_move`,
+  line the check before the end puts up, and a `human_inbox_send` update filed as a thread. Quiet, with why: `thread_file`, his follow-up, `thread_move`,
   `thread_parent`. A status answer's lines are not a turn's chat reply and link nothing.
-- **Where a mark lands**: at read, on the last row with words of the turn holding its time (turns as
-  `turnStartsOf` splits them: a row sent in, or a turn the CLI began on a hidden line). It holds after
-  a reload and a restart; nothing is kept in memory. A served row gets `wrote: ReplyThread[]` (the
-  threads besides its own `thread`), on the web's history and `/api/v1/sessions/:id/history`
-  (additive); the phone's transcript read gains nothing. Linked, never filed: no answer is filed, no
-  read mark, state, summary or order moves.
+- **Where a mark lands**: at read, on the reply (the last word row, an answer with words) of the
+  turn it belongs to, turns split by the history's one turn rule (`turnStartsOf`, `spanEndsInAnswer`:
+  a message delivered while a turn worked, or a Stop hook's sent-back note, stays inside it). The turn
+  is found by the mark's `row` (card lines name the turn's last streamed message), else by its `op`'s
+  own tool call row near it (a `walnut tools call` Bash row or the MCP tool) when all such rows are in
+  one turn, else by time: the turn whose rows span it, else the one turn within 5 s of it (two within
+  it: none; a wrong line is worse than none). A turn whose opening is not among the rows read is never
+  found by time. It holds after a reload and a restart; nothing is kept in memory. A served row gets
+  `wrote: ReplyThread[]` (the threads besides its own `thread`) where the read opts in (`turnThreads`:
+  the web's history and `/api/v1/sessions/:id/history`, additive); the phone's transcript read does
+  none of it. It is its own step in the read's time left: running out drops `wrote`, never `thread`.
+  Linked, never filed: no answer is filed, no read mark, state, summary or order moves.
+- **Every caller of a store writer** runs inside `writtenByTurn` on its own line or is listed with why
+  it links nothing (`tests/core/org/turn-wrote-callers.test.ts`); a decision letter's or Board choice's
+  held thread is listed as not linked yet.
 - **Not covered**: a lead's write on a thread of a task below that was never on the lead's own
   Threads (no record there to follow): its mark is on that task's thread, which the lead's chat read
   does not open.
