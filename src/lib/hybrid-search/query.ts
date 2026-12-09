@@ -98,8 +98,11 @@ export const RECENCY_HALF_LIFE_DAYS = 180;
  *  AFTER the lane query (see the JOIN note below), so fetch extra headroom. */
 const KIND_FILTER_OVERFETCH = 4;
 /** A scope (KeywordSearchOptions.refPrefixes) of at most this many docs is matched inside each lane
- *  (`rowid IN (...)`), so a doc of the scope that ranks below the global over-fetch is still found.
- *  A larger scope keeps the global fetch and filters after, as `kinds` does. */
+ *  (`+rowid IN (...)`), so a doc of the scope that ranks below the global over-fetch is still found.
+ *  A larger scope keeps the global fetch and filters after, as `kinds` does. Measured on a 12k corpus
+ *  (bench of 2026-12-09, a 300-doc scope): 24 to 78ms a search, at or under the unscoped search's
+ *  56 to 96ms on the same run. The bare `rowid IN (...)` took 369 to 1,855ms there: FTS5 takes it as
+ *  one seek per id; the unary `+` makes it a plain test on each row the match yields. */
 export const SCOPED_LANE_MAX_IDS = 500;
 
 /**
@@ -1023,6 +1026,7 @@ export function searchKeyword(
   if (options.refPrefixes && allowedIds?.size === 0) return [];
   // A small scope is matched inside each lane: its docs that rank below the global over-fetch are
   // still candidates (the bm25 of a row is the same, the corpus statistics are the whole table's).
+  // `+rowid`, never a bare `rowid IN`: see SCOPED_LANE_MAX_IDS for the measured cost of each.
   // Only with refPrefixes: a search without a scope runs the lane statement below as it always did.
   const scopedIds = options.refPrefixes && allowedIds && allowedIds.size <= SCOPED_LANE_MAX_IDS ? [...allowedIds] : null;
 
@@ -1034,7 +1038,7 @@ export function searchKeyword(
   const laneStmt = scopedIds
     ? db.prepare(
       `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
-       FROM doc_fts WHERE doc_fts MATCH ? AND rowid IN (${scopedIds.map(() => '?').join(',')}) ORDER BY s LIMIT ?`,
+       FROM doc_fts WHERE doc_fts MATCH ? AND +rowid IN (${scopedIds.map(() => '?').join(',')}) ORDER BY s LIMIT ?`,
     )
     : db.prepare(
       `SELECT rowid, bm25(doc_fts, ${BM25_WEIGHTS}) AS s
