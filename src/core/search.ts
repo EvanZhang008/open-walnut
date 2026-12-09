@@ -15,6 +15,7 @@ import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
 import { threadHitOf, type ThreadHit } from './search/thread-docs.js';
+import { onThreadIndexWritten } from './search/thread-index-written.js';
 
 import type { SearchType } from './search-types.js';
 export { SEARCH_TYPES, type SearchType } from './search-types.js';
@@ -643,6 +644,8 @@ export interface TtlLru<V> {
   get(key: string): V | undefined;
   set(key: string, value: V): void;
   clear(): void;
+  /** Drop every entry whose key `drop` names. */
+  deleteWhere(drop: (key: string) => boolean): void;
   readonly size: number;
 }
 
@@ -677,6 +680,9 @@ export function createTtlLru<V>(
       while (entries.size > options.cap) evictOldest();
     },
     clear() { entries.clear(); },
+    deleteWhere(drop) {
+      for (const key of [...entries.keys()]) if (drop(key)) entries.delete(key);
+    },
     get size() { return entries.size; },
   };
 }
@@ -690,6 +696,23 @@ const resultCache = createTtlLru<SearchResult[]>({
 export function clearSearchResultCache(): void {
   resultCache.clear();
 }
+
+/** Whether a cache key's type set holds `thread` (searchResultCacheKey's middle field). */
+export function cacheKeyHasThreads(key: string): boolean {
+  return (key.split('\u0000')[1] ?? '').split(',').includes('thread');
+}
+
+/**
+ * Thread writes reach the thread index with no bus event of their own: the index's sync tells
+ * (search/thread-index-written.ts) once its documents are written, and only the answers that hold
+ * thread rows go; a search of tasks alone keeps its memo. The count stops a search that was running
+ * across the write from storing what it read before it.
+ */
+let threadIndexWrites = 0;
+onThreadIndexWritten(() => {
+  threadIndexWrites++;
+  resultCache.deleteWhere(cacheKeyHasThreads);
+});
 
 /**
  * Writes that change what a search would return. Without invalidation the memo's
@@ -804,7 +827,9 @@ export async function search(
       count('search.result_cache', 1, { result: 'miss' });
     }
     const run: SearchRun = { semanticIncomplete: false };
+    const threadWritesBefore = threadIndexWrites;
     const results = await searchInner(query, options, run);
+    const threadsMoved = types.includes('thread') && threadIndexWrites !== threadWritesBefore;
     // Store the copy, hand out the fresh array (nothing else references it yet).
     // Never an answer a lane gave without its semantic half (a timeout, or a
     // cold model still loading): its embedding is still being computed and
@@ -817,7 +842,7 @@ export async function search(
     // Nor an answer whose caller asked for no semantic wait (`semanticWaitMs=0`):
     // that caller chose keyword order, and the next one, under the same key, did not.
     const askedNoWait = options.semanticDeadlineMs !== undefined && options.semanticDeadlineMs <= 0;
-    if (memoable && !run.semanticIncomplete && !askedNoWait) {
+    if (memoable && !run.semanticIncomplete && !askedNoWait && !threadsMoved) {
       bindResultCacheInvalidation();
       resultCache.set(key, results.map((row) => ({ ...row })));
     }

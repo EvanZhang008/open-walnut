@@ -25,6 +25,7 @@ import { log } from '../../logging/index.js';
 import { createIncrementalQueue } from './incremental-queue.js';
 import { THREAD_DOC_KIND, threadNodePrefix, threadToDocs } from './thread-docs.js';
 import { threadsSearchOn } from './threads-search-switch.js';
+import { noteThreadIndexWritten } from './thread-index-written.js';
 import { getThreadSearchIndex, onThreadIndexEmptied, removeThreadSearchIndex, threadSearchIndexOpen } from './thread-search-index.js';
 
 export type DocWriter = (doc: Doc) => void;
@@ -127,6 +128,8 @@ export async function syncThreadNodes(
     }
   };
   for (const node of nodes) await onNodeTurn(node, () => syncNode(node));
+  // After the writes, so a search that runs next reads them: the memo drops its thread answers.
+  if (counts.written > 0 || counts.removed > 0) noteThreadIndexWritten();
   return counts;
 }
 

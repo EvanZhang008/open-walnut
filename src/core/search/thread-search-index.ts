@@ -24,6 +24,7 @@ import { log } from '../../logging/index.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 import { THREAD_DOC_KIND } from './thread-docs.js';
+import { noteThreadIndexWritten } from './thread-index-written.js';
 
 /** The kinds this index holds: threads alone, weighed as they were in the shared index. */
 const THREAD_INDEX_KINDS = { [THREAD_DOC_KIND]: { weight: 0.9 } } as const;
@@ -74,7 +75,10 @@ function open(): SearchIndex {
   });
   lender = shared;
   handlePath = dbPath;
-  if (!opened.hasDocs()) for (const listener of reopenListeners) listener();
+  if (!opened.hasDocs()) {
+    for (const listener of reopenListeners) listener();
+    noteThreadIndexWritten();
+  }
   return opened;
 }
 
@@ -111,6 +115,7 @@ export async function removeThreadSearchIndex(home = WALNUT_HOME): Promise<boole
   for (const p of [file, `${file}-wal`, `${file}-shm`]) {
     try { await fsp.rm(p); removed = true; } catch { /* not there */ }
   }
+  noteThreadIndexWritten();
   return removed;
 }
 
