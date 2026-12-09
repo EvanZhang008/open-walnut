@@ -337,7 +337,7 @@ test('his Acknowledge of another box after his choice greys that box with its Un
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Squash beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(node)
   await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true })
-  const long = 'The fence bed gets sun from nine until three, and the soil there drains well after rain. '.repeat(16).trim()
+  const long = 'The fence bed gets sun from nine until three, and the soil there drains well after rain. '.repeat(7).trim()
   const card = {
     ...asks(B_FRESH, `Squash place ${STAMP}`, 'Squash in the fence bed, or by the shed?', ['The fence bed', 'By the shed']),
     messages: [{ id: mid(B_FRESH, 1), at: at(1), text: 'How much sun does the fence bed get?', via: 'chat', readsNothing: true, answer: { text: long, at: new Date().toISOString(), part: true } }],
