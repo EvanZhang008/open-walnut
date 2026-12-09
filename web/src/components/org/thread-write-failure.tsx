@@ -61,7 +61,7 @@ export function failureWords(err: unknown): string {
 export function failureOfPatch(patch: OrgThreadPatch, why: string, box?: string): WriteFailure {
   const how: WriteHow = patch.unack ? 'undo'
     : patch.close === 'dropped' ? 'drop'
-    : patch.close || patch.ack_answers || patch.ack_answer ? 'ack'
+    : patch.close || patch.ack_answers || patch.ack_answer || patch.ack_replies ? 'ack'
     : patch.snooze !== undefined ? 'snooze'
     : patch.watch !== undefined || patch.watch_at !== undefined ? 'watch'
     : patch.reopen ? 'reopen'

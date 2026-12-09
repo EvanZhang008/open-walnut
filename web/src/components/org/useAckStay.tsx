@@ -251,17 +251,29 @@ const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'rep
 function focusOnward(threadId: string, rows: string): void {
   if (typeof document === 'undefined') return;
   const pressed = document.activeElement?.closest<HTMLElement>(rows);
-  if (!pressed) return;
-  const card = pressed.closest<HTMLElement>(CARD_ROWS);
-  if (!card || card.dataset.threadId !== threadId) return;
+  const card = pressed?.closest<HTMLElement>(CARD_ROWS);
+  if (!pressed || !card || card.dataset.threadId !== threadId) return;
+  focusOnwardFrom(pressed, card, { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' });
+}
+
+/** Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card is entered by. */
+export interface FocusOnward { keys: string; list: string; cards: string; head: string }
+
+/**
+ * The focus's way on from `pressed` (a box or a whole card he greyed, inside `card`), the one rule of
+ * every screen that greys what he pressed (the new Threads screen too, request-view-cards.tsx): the
+ * next live key in the same card, else the head of the next card he can act on, else the last before.
+ * Never to a greyed key (a second Enter would act on what he did not see), never a scroll.
+ */
+export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: FocusOnward): void {
   if (pressed !== card) {
-    const keys = Array.from(card.querySelectorAll<HTMLElement>(BOX_KEYS)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]'));
+    const keys = Array.from(card.querySelectorAll<HTMLElement>(o.keys)).filter((k) => !pressed.contains(k) && !k.closest('[data-ack-stay-box]'));
     const key = keys.find((k) => pressed.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys.at(-1);
     if (key) { key.focus({ preventScroll: true }); return; }
   }
-  const live = Array.from(card.closest('[data-testid=org-threads]')?.querySelectorAll<HTMLElement>(CARD_ROWS) ?? []).filter((c) => c !== card && !c.hasAttribute('data-ack-stay'));
+  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !c.hasAttribute('data-ack-stay'));
   const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
-  next?.querySelector<HTMLElement>('[data-testid=org-thread-head]')?.focus({ preventScroll: true });
+  next?.querySelector<HTMLElement>(o.head)?.focus({ preventScroll: true });
 }
 
 /** A box's own Follow up field (thread-card-answer.tsx FollowUp with a box). */
@@ -367,6 +379,8 @@ const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
 
 /** What he could act on in a card: none of it works while the card is greyed. */
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
+/** What still works on a greyed card: the stay's own label (its Undo), and a key marked live (a greyed reply card's Reply, request-view-cards.tsx). */
+const STAY_LIVE = '.thread-ack-stay-label, [data-stay-live]';
 
 /**
  * Its controls out of the keyboard's way and closed to a click while `card` is greyed (a click a
@@ -375,14 +389,14 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [contentedi
 function quietControls(card: HTMLElement): () => void {
   const was = new Map<HTMLElement, { tab: string | null; off: string | null }>();
   for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
-    if (el.closest('.thread-ack-stay-label')) continue;
+    if (el.closest(STAY_LIVE)) continue;
     was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
     el.setAttribute('tabindex', '-1');
     el.setAttribute('aria-disabled', 'true');
   }
   const refuse = (e: Event) => {
     // The stay's own label (its Undo) is the one thing in it that works.
-    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS) || e.target.closest('.thread-ack-stay-label')) return;
+    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS) || e.target.closest(STAY_LIVE)) return;
     e.preventDefault();
     e.stopPropagation();
   };
