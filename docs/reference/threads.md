@@ -200,9 +200,25 @@ yet. "Every experiment on" turns it on.
   the reading of his words as a choice share): until he answers it, the thread closes, the node asks
   another decision (another `askId`), or the node's own write moves the thread to a state other than
   needs (it takes it back). His words on another request that move the thread out of needs leave it
-  standing (`keptOpen` on its reply, taken off by that write of the node). Words that are, whole, a
-  choice's label of a decision that stands are his choice before any reading as a plain reaction (a
-  click on "Yes" or "OK"); a decision that no longer stands keeps no label alive. A write that only
+  standing (`keptOpen` on its reply, taken off by that write of the node, or by a result the node files
+  while the thread waits on nothing, its answer pipeline alone with no state write after it). Words
+  that are, whole, a choice's label of a decision that stands are his choice before any reading as a
+  plain reaction (a click on "Yes" or "OK"); a decision that no longer stands keeps no label alive.
+  Words typed in a box (`re`) pick only the decision of that box's request, or the thread's own
+  decision while no other request holds one: "Yes" typed in #1's box never answers #2's [Yes, No]
+  (round 3, N1). His words sent to a decision's own box (`re` with `reReplies` naming the decision
+  reply: the decision card's field and its Change answer on the new screen) are his answer to it,
+  an option's label or his own words, the first or a change: the message `reactsTo` the request and
+  the decision's `acted` is `{at: <his message's time>, how: 'choice'}`; a change moves `acted.at` to
+  the newer message, and the earlier answer stays in the thread with its `reactsTo` (the screen shows
+  it under Earlier). The old layer reads these words as a box reply (they read nothing of the old
+  card); the thread's own decision, once a request holds it answered, picks no later words either.
+  An Acknowledge, his or a session's, marks the request layer by one rule: the boxes it names
+  (`ack_answers`) mark their requests whether or not `ack_replies` rides with them; a session's marks
+  no holding words he must read himself, and its close marks nothing as read by him (round 3, N6).
+  The Undo of an Acknowledge by reply name puts each pressed reply back by name, so a reply the node
+  filed under the same request since stays and both layers are as before the press (round 3, N4). The
+  frozen `/api/v1/sessions/:id/messages` takes the optional `threadReplies` too (additive). A write that only
   moves things (a move between nodes, a merge, a split; the store passes `move`) files no reply and
   marks nothing; an answer no reply holds yet (written while the switch was off, or by an older
   release) is filed at the next write that is no move. An answer slot made a reply carries
