@@ -49,6 +49,7 @@ import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-a
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
 import { RouteShownContext } from './contexts/RouteShownContext';
+import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
 ensureCoreAppsRegistered();
@@ -197,7 +198,9 @@ export function App() {
       <DialogResizeEdges />
       <div className={isHome ? 'main-page-wrapper' : 'main-page-wrapper main-page-wrapper-hidden'}>
         <RouteShownContext.Provider value={isHome}>
-          <StableMainPage visible={isHome} navigateRef={navigateRef} />
+          <HeldRouteLocation>
+            <StableMainPage visible={isHome} navigateRef={navigateRef} />
+          </HeldRouteLocation>
         </RouteShownContext.Provider>
       </div>
       <Routes>

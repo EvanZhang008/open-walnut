@@ -48,7 +48,9 @@ export function useSheetPlace(host: string, item: string): string {
   const inPluginBox = useContext(PluginBoxContext);
   const routeShown = useContext(RouteShownContext);
   const { pathname } = useLocation();
-  return sheetPlace(host, item, keepsAcrossRoutes(true, routeShown !== null, inPluginBox), pathname);
+  // Under the hidden home page the pathname is held (HeldRouteLocation): away is a place of its own,
+  // so a sheet that does not keep across routes lets go of full screen there, as on a page move.
+  return sheetPlace(host, item, keepsAcrossRoutes(true, routeShown !== null, inPluginBox), routeShown === false ? '<away>' : pathname);
 }
 
 /**
@@ -178,9 +180,11 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   // change (`/?s1=…`, the session columns' own deep-link state) is NOT a
   // navigation away and must not collapse a panel the user just expanded. A
   // sheet with a place has the page in it: there the move is a move to another place.
+  // Under the hidden home page the pathname is held (HeldRouteLocation), so leaving
+  // Home is read from `shown`.
   useEffect(() => {
     if (!keepAcrossRoutes && place === null) leave();
-  }, [pathname, keepAcrossRoutes, place, leave]);
+  }, [pathname, shown, keepAcrossRoutes, place, leave]);
 
   // ESC key handler + ref-counted body scroll lock (shares count with
   // useModalOverlay), and the column-open yield below. All subscribed only WHILE

@@ -26,6 +26,8 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { draftComposer, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { keepTaskFramesTo } from './task-list-stub'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes, type TaskTime } from './cpu-reference'
+import { AI_SESSION, NO_THREAD_SESSION } from './threads-fixture'
+import { WHALE_SESSION, WHALE_TASK, WHALE_TURNS } from './whale-history-fixture'
 
 test.use({ viewport: { width: 1440, height: 900 } })
 // One at a time, in one worker: the sends below go to the chat the draw guard holds open, and a send in another
@@ -36,7 +38,7 @@ test.setTimeout(240_000)
 /** The Mac app's list on 2026-11-16: 965 tasks, 84% of them completed. */
 const TASKS = 965
 const CHAT = 'pw-threads-dense-session'
-const BUDGET = { keyP95: 50, cmdN: 150, sendP95: 200, chatOpen: 1000 }
+const BUDGET = { keyP95: 50, cmdN: 150, sendP95: 200, chatOpen: 1000, pageSwitch: 1000, columnSwitch: 150, bigChatOpen: 1000 }
 
 function denseTasks(n: number): Array<Record<string, unknown>> {
   const at = new Date().toISOString()
@@ -92,7 +94,7 @@ async function instrument(page: Page): Promise<void> {
   })
 }
 
-async function openHome(page: Page, tasks: Array<Record<string, unknown>>): Promise<void> {
+async function openHome(page: Page, tasks: Array<Record<string, unknown>>, columns: readonly string[] = [CHAT]): Promise<void> {
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
@@ -108,7 +110,7 @@ async function openHome(page: Page, tasks: Array<Record<string, unknown>>): Prom
     await route.fulfill({ json: { ...real, tasks: list } })
   })
   await keepTaskFramesTo(page, ours)
-  await seedColumns(page, [CHAT])
+  await seedColumns(page, columns)
   await loadHome(page)
   await expect(page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
@@ -375,4 +377,107 @@ test('typing, Cmd+N, a send and a chat opening stay within budget while agents w
   expect(p95(seen.send), `Enter to the message on screen, ms: ${JSON.stringify(seen.send)}`).toBeLessThan(budget(BUDGET.sendP95))
   expect(Math.max(...seen.cmdN), `Cmd+N to the draft's composer on screen, ms: ${JSON.stringify(seen.cmdN)}`).toBeLessThan(budget(BUDGET.cmdN))
   expect(seen.chatOpen[0]!, 'a chat opened to its first message, ms').toBeLessThan(budget(BUDGET.chatOpen))
+})
+
+/** A small org beside the dense list: Main, whose chat is a long one, and three VPs. */
+function orgOf(): Array<Record<string, unknown>> {
+  const at = new Date().toISOString()
+  const base = (id: string, title: string, project: string) => ({
+    id, title, project, phase: 'IN_PROGRESS', status: 'in_progress', priority: 'none', source: 'local',
+    created_at: at, updated_at: at, description: '', summary: '', note: '', subtasks: [], tags: [], session_ids: [] as string[],
+  })
+  return [
+    { ...base('budget-org-main', 'Main', 'Inbox'), org_role: 'main', session_id: NO_THREAD_SESSION, session_ids: [NO_THREAD_SESSION] },
+    ...['Project 1', 'Project 2', 'Project 3'].map((p) => ({ ...base(`budget-org-vp-${p}`, `${p} VP`, p), org_role: 'lead' })),
+  ]
+}
+
+const HOME_SHOWN = '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel .markdown-body'
+const ORG_CHAT = '[data-testid="org-chat"] .markdown-body'
+
+/** Press `key` and time it to the frame after the caret is in `sel`. */
+async function caretTimed(page: Page, sel: string, key: string): Promise<number> {
+  await page.evaluate((s) => {
+    const w = window as unknown as { __caret?: Promise<number> }
+    w.__caret = new Promise<number>((resolve) => {
+      const until = Date.now() + 15_000
+      const look = () => {
+        if (Date.now() > until) { resolve(-1); return }
+        if (document.activeElement?.closest(s)) { requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(Date.now()); c.port2.postMessage(0) }); return }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+  }, sel)
+  const t0 = Date.now()
+  await page.keyboard.press(key)
+  const done = await page.evaluate(() => (window as unknown as { __caret: Promise<number> }).__caret)
+  expect(done, `the caret reached ${sel}`).toBeGreaterThan(0)
+  return done - t0
+}
+
+test('Home to Org and back, a move between open columns and a big chat opening stay within budget', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'timed on Chromium')
+  // The user, 2026-12-09: "click new page take long time like from home to org itake liek 5s".
+  // These are ceilings at the user's threshold, not the guard of one fix: on 2026-12-09, before and
+  // after HeldRouteLocation, the switch's longest task here was about 180 to 190 ms CPU (660 to 820
+  // ms at 4x throttle), inside the budget, most of it the Org page mounting its node's chat. What
+  // that change removed (hidden Home drawing its rows on every move) is guarded by draws in
+  // org-home-redraw-budget.spec.ts.
+  await openHome(page, [...denseTasks(TASKS), ...orgOf()], [CHAT, AI_SESSION])
+  await expect(page.locator(REAL_PANEL)).toHaveCount(2, { timeout: 30_000 })
+  const home = page.locator('.sidebar-home-group a[href="/"]')
+  // The first visit loads the Org page's code and picks Main, as a returning user's Org opens on it.
+  await page.getByTestId('sidebar-org').click()
+  await page.getByRole('option', { name: 'CEO' }).click()
+  await expect(page.locator(ORG_CHAT).first()).toBeVisible({ timeout: 30_000 })
+  await home.click()
+  await expect(page.locator(HOME_SHOWN).first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(1_500)
+
+  const seen: Record<string, number[]> = { toOrg: [], toHome: [], column: [] }
+  const cpu: Record<string, TaskTime[]> = {}
+  const traced = async <T>(step: string, act: () => Promise<T>): Promise<T> => {
+    const stop = await traceTaskTimes(page)
+    try { return await act() } finally { cpu[step] = await stop() }
+  }
+  for (let i = 0; i < 3; i++) {
+    seen.toOrg.push(await traced(`toOrg${i}`, () => timed(page, ORG_CHAT, undefined, () => page.getByTestId('sidebar-org').click())))
+    await page.waitForTimeout(700)
+    seen.toHome.push(await traced(`toHome${i}`, () => timed(page, HOME_SHOWN, undefined, () => home.click())))
+    await page.waitForTimeout(700)
+  }
+
+  // mod+1 / mod+2 (Alt off a Mac) between the two open columns, the caret in the composer.
+  const composerOf = (n: number) => `.main-page-session-column[data-column-id="${n === 1 ? CHAT : AI_SESSION}"] .chat-input-textarea`
+  await page.locator(`${REAL_PANEL} textarea.chat-input-textarea`).first().click()
+  for (let i = 0; i < 4; i++) {
+    const n = i % 2 === 0 ? 2 : 1
+    seen.column.push(await traced(`column${i}`, () => caretTimed(page, composerOf(n), `Alt+${n}`)))
+    await page.waitForTimeout(400)
+  }
+
+  // A chat of the user's size (WHALE_TURNS turns, heavy tool output) opened from its task row, to
+  // its first message on screen.
+  await page.locator('.todo-search-input').fill(WHALE_SESSION)
+  const row = page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"]`)
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  seen.bigChatOpen = [await traced('bigChatOpen', () => timed(page, `.session-panel[data-session-id="${WHALE_SESSION}"] .session-history .markdown-body`, undefined, () => row.locator('.todo-item-title').click()))]
+
+  const reference = await referenceDrawMs(page, await chromiumCpuClock(page))
+  const budget = (ms: number) => longTaskBudget(ms, reference)
+  const spare = machineQuiet()
+  const worst = (prefix: string) => Math.max(0, ...Object.entries(cpu).filter(([k]) => k.startsWith(prefix)).flatMap(([, t]) => t.map((x) => x.cpu)))
+  const facts = JSON.stringify({ seen, reference, spare, turns: WHALE_TURNS, cpu })
+  test.info().annotations.push({ type: 'timings', description: facts })
+  console.log('SWITCH-BUDGET ' + facts)
+  expect(worst('toOrg'), `longest task of Home to Org, CPU ms (budget ${budget(BUDGET.pageSwitch)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.pageSwitch))
+  expect(worst('toHome'), `longest task of Org to Home, CPU ms (budget ${budget(BUDGET.pageSwitch)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.pageSwitch))
+  expect(worst('column'), `longest task of a move between columns, CPU ms (budget ${budget(BUDGET.columnSwitch)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.columnSwitch))
+  expect(worst('bigChatOpen'), `longest task of a big chat opening, CPU ms (budget ${budget(BUDGET.bigChatOpen)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.bigChatOpen))
+  if (!spare) return
+  expect(Math.max(...seen.toOrg), `Home to Org, click to its chat on screen, ms: ${facts}`).toBeLessThan(budget(BUDGET.pageSwitch))
+  expect(Math.max(...seen.toHome), `Org to Home, click to its chat on screen, ms: ${facts}`).toBeLessThan(budget(BUDGET.pageSwitch))
+  expect(Math.max(...seen.column), `mod+N to the caret in that column, ms: ${facts}`).toBeLessThan(budget(BUDGET.columnSwitch))
+  expect(seen.bigChatOpen[0]!, `a big chat opened to its first message, ms: ${facts}`).toBeLessThan(budget(BUDGET.bigChatOpen))
 })

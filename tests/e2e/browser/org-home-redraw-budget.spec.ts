@@ -29,10 +29,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { REAL_PANEL, seedColumns } from './draft-helpers'
+import { answerPanelCount, REAL_PANEL, seedColumns } from './draft-helpers'
 import { answerTaskList } from './task-list-stub'
 import { traceTaskTimes } from './cpu-reference'
-import { AI_SESSION, DENSE_SESSION, NO_THREAD_SESSION } from './threads-fixture'
+import { AI_SESSION, COMMENTS_SESSION, DENSE_SESSION, NO_THREAD_SESSION, REWRITTEN_SESSION } from './threads-fixture'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.describe.configure({ mode: 'default' })
@@ -354,4 +354,100 @@ test('on Home a minute draws no page, list or row; a status write, a poll, a foc
   // row (before: Home's whole task list, every minute).
   expect(minute.seen ?? 0, JSON.stringify(minute)).toBeGreaterThan(0)
   expect(pageLevel(minute.draws), JSON.stringify(minute)).toEqual({})
+})
+
+/** A watch for a selector to paint: the frame after it shows (rAF, then a task). */
+async function instrumentSwitch(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    const afterFrame = () => new Promise<number>((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => r(performance.now()); c.port2.postMessage(0) }))
+    w.__watch = (sel: string) => {
+      const t0 = performance.now()
+      w.__watched = new Promise<number>((resolve) => {
+        const look = () => {
+          if (performance.now() - t0 > 30_000) { resolve(-1); return }
+          const el = document.querySelector(sel) as HTMLElement | null
+          if (el && el.getClientRects().length > 0) { void afterFrame().then((t) => resolve(t - t0)); return }
+          requestAnimationFrame(look)
+        }
+        look()
+      })
+    }
+  })
+}
+
+const HOME_CHAT = '.main-page-wrapper:not(.main-page-wrapper-hidden) .main-page-session-column .session-panel .markdown-body'
+const ORG_CHAT = '[data-testid="org-chat"] .markdown-body'
+
+interface Switch { ms: number; draws: Record<string, number> }
+
+/** One move: click to the frame that shows `sel`, and every draw it set off (until they stop). */
+async function switchTimed(page: Page, sel: string, click: () => Promise<void>): Promise<Switch> {
+  await draws(page)
+  await page.evaluate((s) => (window as unknown as { __watch: (s: string) => void }).__watch(s), sel)
+  await click()
+  const ms = await page.evaluate(() => (window as unknown as { __watched: Promise<number> }).__watched)
+  expect(ms, `${sel} painted`).toBeGreaterThan(0)
+  await settle(page)
+  return { ms: Math.round(ms), draws: await draws(page) }
+}
+
+test.describe('four chats open on Home', () => {
+  test.use({ viewport: { width: 2400, height: 1100 } })
+
+  test('Home to /org and back draws no row of the hidden Home', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'counted on Chromium')
+    // 2026-12-09, the user: "from home to org itake liek 5s, tying is also slow". Home stays
+    // mounted behind /org, and every useNavigate()/useLocation() under it (the task list, each
+    // chat panel, every message row) drew again for each move of the URL (HeldRouteLocation.tsx).
+    const tasks = orgTasks()
+    // Four long chats open on Home, as the user keeps them.
+    await seedColumns(page, [NO_THREAD_SESSION, AI_SESSION, COMMENTS_SESSION, REWRITTEN_SESSION])
+    await answerPanelCount(page, '4')
+    await serveProductionBundle(page)
+    await isolateUiPrefs(page)
+    await instrument(page)
+    await instrumentSwitch(page)
+    await answerTaskList(page, () => tasks)
+    await page.goto('/')
+    await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
+    for (const p of ['Atlas', 'Beacon', 'Cedar']) await page.locator('.todo-panel').getByText(p, { exact: true }).first().click()
+    await expect(page.locator(REAL_PANEL)).toHaveCount(4, { timeout: 30_000 })
+    for (const panel of await page.locator(REAL_PANEL).all()) await expect(panel.locator('.markdown-body').first()).toBeVisible({ timeout: 30_000 })
+    const rows = await page.locator('.todo-panel-item').count()
+    const home = page.locator('.sidebar-home-group a[href="/"]')
+    // The first visit loads the Org page's code and picks Main, as a returning user's Org opens on it.
+    await page.getByTestId('sidebar-org').click()
+    await page.getByRole('option', { name: 'CEO' }).click()
+    await expect(page.locator(ORG_CHAT).first()).toBeVisible({ timeout: 30_000 })
+    await home.click()
+    await expect(page.locator(HOME_CHAT).first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(3_000)
+
+    const toOrg: Switch[] = []
+    const toHome: Switch[] = []
+    for (let i = 0; i < 2; i++) {
+      toOrg.push(await switchTimed(page, ORG_CHAT, () => page.getByTestId('sidebar-org').click()))
+      toHome.push(await switchTimed(page, HOME_CHAT, () => home.click()))
+    }
+    console.log('SWITCH ' + JSON.stringify({ rows, toOrg, toHome }))
+
+    // The controls: the page did draw (its own rows, the chat it opens), and the list shows rows.
+    expect(rows, 'Home shows task rows').toBeGreaterThan(20)
+    for (const s of toOrg) expect(s.draws.OrgPage ?? 0, JSON.stringify(s.draws)).toBeGreaterThan(0)
+    for (const s of toOrg) expect(s.draws.SessionChatHistory ?? 0, `the node's chat drew: ${JSON.stringify(s.draws)}`).toBeGreaterThan(0)
+    // Leaving Home draws its page (its own flag) and at most its list's head, never a row (before:
+    // every row shown, 54 here, and the list three times).
+    for (const s of toOrg) {
+      expect(s.draws.TaskRowBody ?? 0, JSON.stringify(s.draws)).toBe(0)
+      expect(s.draws.TodoPanel ?? 0, JSON.stringify(s.draws)).toBeLessThanOrEqual(1)
+    }
+    // Coming back draws no row and not the list (before: every row and the list once). Home's chat
+    // panels still draw on show (they read RouteShownContext to start reading again), and so do
+    // their message rows: not from the location, and not guarded here.
+    for (const s of toHome) {
+      expect(s.draws.TaskRowBody ?? 0, JSON.stringify(s.draws)).toBe(0)
+      expect(s.draws.TodoPanel ?? 0, JSON.stringify(s.draws)).toBe(0)
+    }
+  })
 })
