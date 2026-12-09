@@ -54,7 +54,8 @@ export interface UseTaskSearchReturn {
 // involved. This debounce gates only the SERVER (semantic) lane, which refines
 // the quick results when the user pauses — firing it faster than a typing
 // pause just wastes requests and churns the list mid-word.
-const DEBOUNCE_MS = 500;
+/** The pause before the server request: Home and an agent's Threads view (org/useThreadsViewSearch.ts). */
+export const SEARCH_DEBOUNCE_MS = 500;
 
 export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchReturn {
   const [query, setQueryState] = useState('');
@@ -207,7 +208,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
         }
         if (abortRef.current === controller) abortRef.current = null;
       }
-    }, DEBOUNCE_MS);
+    }, SEARCH_DEBOUNCE_MS);
   }, [fetchThreads, stopThreads]);
 
   // Cleanup on unmount

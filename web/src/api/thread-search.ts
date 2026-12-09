@@ -1,7 +1,7 @@
 /**
  * The thread search request (experiment threads_search), one for every screen that shows thread
- * hits: Home's Threads filter (useTaskSearch) and the phone search's Threads group
- * (PhoneSearchLayer). Always a request of its own, never a type added to the task and session
+ * hits: Home's Threads filter (useTaskSearch), the phone search's Threads group (PhoneSearchLayer)
+ * and an agent's own Threads view (org/useThreadsViewSearch.ts). Always a request of its own, never a type added to the task and session
  * request: thread rows then never take the places of task or session rows on that page, a companion
  * forwards only this request to the Mac, and an older Mac that refuses the type fails only this one.
  *
@@ -21,9 +21,12 @@ const THREAD_SEARCH_TIMEOUT_MS = 30_000;
 /** Request rows of a full screen; the request asks for one more, so a full answer says more exist. */
 const REQUEST_ROWS = THREAD_ROWS_SHOWN * REQUEST_ROWS_PER_THREAD;
 
-/** The query string of the thread request: thread rows alone. */
-export function threadSearchParams(q: string): Record<string, string> {
-  return { q: q.trim(), types: 'thread', limit: String(REQUEST_ROWS + 1) };
+/**
+ * The query string of the thread request: thread rows alone. `within`: one Threads view's scope (its
+ * node, and `<node>/<thread>` for each thread of a task below it lists), applied on the server.
+ */
+export function threadSearchParams(q: string, within?: readonly string[]): Record<string, string> {
+  return { q: q.trim(), types: 'thread', limit: String(REQUEST_ROWS + 1), ...(within ? { within: within.join(',') } : {}) };
 }
 
 /** The threads a screen shows, and whether the server found more than it shows. */
@@ -34,8 +37,8 @@ export interface ThreadSearchAnswer {
 }
 
 /** One row per thread, at most THREAD_ROWS_SHOWN; rejects when the request fails (the caller says so in place). */
-export async function searchThreadRows(q: string, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<ThreadSearchAnswer> {
-  const res = await apiGet<{ results?: ServerThreadRow[] }>('/api/search', threadSearchParams(q), {
+export async function searchThreadRows(q: string, opts: { signal?: AbortSignal; timeoutMs?: number; within?: readonly string[] } = {}): Promise<ThreadSearchAnswer> {
+  const res = await apiGet<{ results?: ServerThreadRow[] }>('/api/search', threadSearchParams(q, opts.within), {
     signal: opts.signal, timeoutMs: opts.timeoutMs ?? THREAD_SEARCH_TIMEOUT_MS,
   });
   const server = res.results ?? [];

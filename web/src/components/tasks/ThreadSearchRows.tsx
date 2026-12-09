@@ -4,7 +4,8 @@
  * `#n · <agent> · Closed` (or Done), then the words that matched. A click opens the thread
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
  * thread scrolled to and marked. That opener takes a thread, not a request, so the click lands on
- * the thread, not on the request inside it.
+ * the thread, not on the request inside it. An agent's own Threads view draws the same rows
+ * (org/ThreadsViewSearch.tsx), opening a hit of its own in place.
  */
 import { useMemo } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -49,7 +50,7 @@ export function ThreadSearchMore({ shown }: { shown: number }) {
   return <div className="thread-search-more" data-testid="thread-search-more">{`Showing the first ${shown} threads. Add words to narrow the search.`}</div>;
 }
 
-export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry }: {
+export function ThreadSearchRows({ rows, more = false, query, failed = false, onRetry, onOpen, onClearSearch }: {
   rows: readonly ThreadHitRow[] | null;
   /** More threads match than `rows` holds: a last line says the list shows the first ones. */
   more?: boolean;
@@ -57,23 +58,31 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
   /** The thread request failed: said here with a Retry, never left on "Searching threads". */
   failed?: boolean;
   onRetry?: () => void;
+  /** A row's click; left out, the thread opens where it is kept (open-thread.ts), as on Home. */
+  onOpen?: (row: ThreadHitRow) => void;
+  /** An agent's own Threads view (ThreadsViewSearch.tsx): no Threads filter to turn off, and its
+   *  empty answer offers Clear search instead. */
+  onClearSearch?: () => void;
 }) {
   const openThread = useOpenThread();
   const agentName = useThreadAgentNames(rows);
+  const inView = !!onClearSearch;
 
   if (failed && rows === null) {
-    return <ThreadSearchFailed canTurnOff onRetry={onRetry} />;
+    return <ThreadSearchFailed canTurnOff={!inView} onRetry={onRetry} />;
   }
   if (rows === null) return <LoadingState testId="thread-search-pending" title="Searching threads…" />;
   if (rows.length === 0) {
-    return <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} hint="Try other words, or turn Threads off to see tasks." />;
+    return inView
+      ? <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} action={{ label: 'Clear search', onClick: onClearSearch, testId: 'thread-search-clear' }} />
+      : <EmptyState testId="thread-search-empty" title={<>No threads match &lsquo;{query.trim()}&rsquo;</>} hint="Try other words, or turn Threads off to see tasks." />;
   }
   return (
     <div className="todo-search-results" data-testid="thread-search-results">
       {rows.map((r) => {
         const { where, state } = threadMetaParts(r, agentName.get(r.node));
         const snippet = plainSnippet(r.snippet);
-        const open = () => openThread(r.node, r.threadId);
+        const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId));
         return (
           <div
             key={`${r.node}/${r.threadId}`}

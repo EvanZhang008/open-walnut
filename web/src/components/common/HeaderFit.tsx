@@ -19,7 +19,7 @@
  * tests/web/header-fit-ratchet.test.ts fails on a new header row that does not;
  * tests/e2e/browser/header-fit-sweep.spec.ts sweeps the widths on the page.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type Ref } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { attachFold } from '@/hooks/useToolbarFit';
 import { ContextMenu } from './ContextMenu';
@@ -105,6 +105,8 @@ type FitButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> 
   keep?: boolean;
   /** Always just its icon; its name shows on hover (`title`) and to a screen reader. */
   iconOnly?: boolean;
+  /** The button itself (a key that takes focus back when what it opened closes). */
+  ref?: Ref<HTMLButtonElement>;
 };
 
 /** A header's button, the family's quiet tool (`.btn.btn-sm.btn-ghost`, styles/buttons.css): icon, then its

@@ -59,6 +59,14 @@ describe('the thread search request', () => {
     expect(all.more).toBe(false)
   })
 
+  it('an agent\'s Threads view sends its scope as within; without one the query string is as before', async () => {
+    expect(threadSearchParams('strawberry')).not.toHaveProperty('within')
+    expect(threadSearchParams('strawberry', ['node-garden', 'node-bed/th-1']).within).toBe('node-garden,node-bed/th-1')
+    mocks.apiGet.mockResolvedValue({ results: [] })
+    await searchThreadRows('strawberry', { within: ['node-garden'] })
+    expect(mocks.apiGet).toHaveBeenCalledWith('/api/search', expect.objectContaining({ types: 'thread', within: 'node-garden' }), expect.anything())
+  })
+
   it('says a capped count as "20+", a whole one as it is', () => {
     expect(foundThreadsLabel(20, true)).toBe('20+')
     expect(foundThreadsLabel(7, false)).toBe('7')
