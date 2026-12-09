@@ -872,8 +872,8 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   });
 
   // Threads (experiment threads_search): a node's sync after each write of its threads, into the
-  // thread index (thread-search-index.ts), never this one; the sweep clears any this one holds.
-  const threads = startThreadIndexing(index, bus);
+  // thread index (thread-search-index.ts), never this one; their vectors at the end of each pass below.
+  const threads = startThreadIndexing(bus);
   const sweepThreads = (force: boolean) => threads.sweep(force).then((c) => {
     if (c.written || c.removed) log.memory.info('search-v2 thread sweep', { ...c, force });
   });
@@ -1025,6 +1025,14 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
             vecTotal = 0;
             vecCursor = null; // next pass starts fresh (floor decided by the planner)
             vecPhase = 'light';
+            // Threads (an index of their own, borrowing this model) take the end of the pass, at
+            // this walk's pacing, so the passage worker is released once for both.
+            try {
+              const t = await threads.backfill(vecBatchPauseMs);
+              if (t.embedded) log.memory.info('search-v2 thread vector backfill', { ...t });
+            } catch (err) {
+              log.memory.warn('search-v2 thread vector backfill failed', { error: err instanceof Error ? err.message : String(err) });
+            }
             // The next pass is FILE_SWEEP_INTERVAL_MS away: give the passage
             // worker's model copy back now rather than after its 5 min idle
             // timer (passes run every ~10 min, so it used to stay half the time).

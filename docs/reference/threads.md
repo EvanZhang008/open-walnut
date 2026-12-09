@@ -343,14 +343,17 @@ bug among them, all three decisions opened beside an answered thread.
   task, memory and session search (measured on a copy of real data, 2026-12-09), and a search that
   does not ask for `thread` now reads exactly what it read before (proof:
   `tests/core/search/thread-index-isolation.test.ts`). The same library and ranking; keyword at once,
-  meaning once its own vector backfill reaches it, with the shared index's model (a borrowed
-  embedder: no second model, one query embedding for both, the rescore read in the shared index's
-  query worker; no recall lane of its own). Derived from the thread files and machine-local (`cache/`:
-  never synced, never backed up); a sweep removes any thread document the shared index holds.
+  meaning once its vectors are in, with the shared index's model (a borrowed embedder: no second
+  model, one query embedding for both, the rescore read in the shared index's query worker; no
+  recall lane of its own). The vectors come from the shared index's vector walk: at the end of each
+  pass, paced by its own pause (memory pressure, free memory, CPU), and the passage worker is
+  released once for both; a thread write never starts an embed. Derived from the thread files and
+  machine-local (`cache/`: never synced, never backed up).
 - **When**: the one threads write tells `src/core/org/threads-written.ts` after it stored
   (`mutateThreads`; guard `tests/core/search/thread-index-guard.test.ts`); the node is re-synced
   (`src/core/search/thread-index.ts`): its documents upserted, every other key of the node removed,
-  so a merge, a move, a split, a delete and a numbering all land with no case of their own. A sweep
+  so a merge, a move, a split, a delete and a numbering all land with no case of their own; the sync
+  yields to the event loop every 50 documents. A sweep
   of every node runs at start, when the switch flips, and with the 10-minute file sweep; a fresh or
   version-wiped thread index is written whole by the next sweep.
 - **Search**: result type `thread` with `thread: { node, threadId, req, messageId, status, closed, done, at }`

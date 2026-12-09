@@ -69,17 +69,33 @@ describe('every threads write reaches the search index', () => {
 
   it('the search wiring listens to every write and sweeps at start, into the thread index alone', () => {
     const wiring = read('src/core/search/wiring.ts')
-    expect(wiring).toMatch(/startThreadIndexing\(index, bus\)/)
+    expect(wiring).toMatch(/startThreadIndexing\(bus\)/)
     expect(wiring).toMatch(/await sweepThreads\(true\)/)
     expect(wiring).toMatch(/threads\.stop\(\)/)
     const indexing = read('src/core/search/thread-index.ts')
     expect(indexing).toMatch(/onThreadsWritten\(\(node\) => queue\.enqueue\(node, 'sync'\)\)/)
-    // Every write of a thread document goes to the thread index, and every sweep clears the shared one.
-    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+const c = await syncThreadNodes\(index,/)
-    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+const c = await sweepThreadDocs\(index,/)
-    expect(indexing).toMatch(/await purgeSharedThreadDocs\(shared\)/)
+    // Every write of a thread document goes to the thread index.
+    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+await syncThreadNodes\(index,/)
+    expect(indexing).toMatch(/const index = getThreadSearchIndex\(\);\n\s+return await sweepThreadDocs\(index,/)
     // The full build of the shared index carries no thread.
     expect(read('src/core/search/build.ts')).not.toMatch(/thread/i)
+  })
+
+  it('thread vectors are embedded by the shared walk at the end of its pass, at its pacing, before the model is released', () => {
+    const indexing = read('src/core/search/thread-index.ts')
+    const live = indexing.slice(indexing.indexOf('export function startThreadIndexing('))
+    // No write, sync or sweep starts an embed of its own: only the walk's call does.
+    expect(live.match(/backfillThreadVectors\(/g)?.length).toBe(1)
+    expect(live.slice(live.indexOf('dispatch:'), live.indexOf('onError:'))).not.toMatch(/backfill/i)
+    expect(live.slice(live.indexOf('const sweep = '), live.indexOf('const backfill = '))).not.toMatch(/backfill/i)
+    // The walk's drained branch hands its own pause to the thread backfill, then releases the passage worker.
+    const wiring = read('src/core/search/wiring.ts')
+    const drained = wiring.slice(wiring.indexOf('vectorPass.passDrained();'))
+    const call = drained.indexOf('await threads.backfill(vecBatchPauseMs)')
+    expect(call).toBeGreaterThan(0)
+    expect(drained.indexOf('index.releasePassageWorker()')).toBeGreaterThan(call)
+    // Nothing paces the thread batches with a fixed number of its own.
+    expect(indexing).not.toMatch(/THREAD_VEC_PAUSE_MS/)
   })
 
   it('no source but the thread indexing writes a thread document, and none names the shared index for one', () => {

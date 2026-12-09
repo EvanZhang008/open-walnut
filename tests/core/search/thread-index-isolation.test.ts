@@ -121,13 +121,4 @@ describe('thread documents and the shared index', () => {
     expect(getSearchV2Index().docCounts().byKind[THREAD_DOC_KIND]).toBeUndefined()
     expect(await reading()).toBe(before)
   }, 60_000)
-
-  it('a shared index that holds thread documents has them removed by the sweep', async () => {
-    const shared = getSearchV2Index()
-    shared.upsert({ kind: THREAD_DOC_KIND, ref: 'stray-node/th-stray0000001/opener', title: 'Stray thread', summary: 'Left by an older build', updatedAt: FUTURE })
-    expect(shared.docCounts().byKind[THREAD_DOC_KIND]).toBe(1)
-    const { purgeSharedThreadDocs } = await import('../../../src/core/search/thread-index.js')
-    expect(await purgeSharedThreadDocs(shared)).toBe(1)
-    expect(shared.docCounts().byKind[THREAD_DOC_KIND]).toBeUndefined()
-  })
 })
