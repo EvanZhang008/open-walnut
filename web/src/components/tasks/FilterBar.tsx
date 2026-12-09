@@ -286,7 +286,7 @@ export function FilterBar({ controller: c }: FilterBarProps) {
           </button>
         )}
         {threads && (
-          <button type="button" className="fb-toggle" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
+          <button type="button" className="btn btn-round" tabIndex={0} aria-pressed={threads.on} data-testid="fb-threads-toggle" onClick={threads.toggle}>
             <span>{threads.count === null ? 'Threads' : `Threads (${threads.count})`}</span>
           </button>
         )}

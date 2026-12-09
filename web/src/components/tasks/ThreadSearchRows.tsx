@@ -25,9 +25,19 @@ export function useThreadAgentNames(rows: readonly Pick<ThreadHitRow, 'node'>[] 
   }, [rows, tasks]);
 }
 
-/** The thread request failed, said in place with a Retry: Home's Threads filter and the phone's Threads group. */
-export function ThreadSearchFailed({ hint, onRetry }: { hint: string; onRetry?: () => void }) {
-  return <UnavailableState testId="thread-search-failed" title="Thread search did not answer" hint={hint} onRetry={onRetry} />;
+/**
+ * The thread request failed, said in place with a Retry: Home's Threads filter and the phone's
+ * Threads group. Only Home has a Threads filter to turn off, so only its hint offers that.
+ */
+export function ThreadSearchFailed({ canTurnOff = false, onRetry }: { canTurnOff?: boolean; onRetry?: () => void }) {
+  return (
+    <UnavailableState
+      testId="thread-search-failed"
+      title="Thread search did not answer"
+      hint={canTurnOff ? 'Try again, or turn Threads off to see tasks.' : 'Try again.'}
+      onRetry={onRetry}
+    />
+  );
 }
 
 export function ThreadSearchRows({ rows, query, failed = false, onRetry }: {
@@ -41,7 +51,7 @@ export function ThreadSearchRows({ rows, query, failed = false, onRetry }: {
   const agentName = useThreadAgentNames(rows);
 
   if (failed && rows === null) {
-    return <ThreadSearchFailed hint="Try again, or turn Threads off to see tasks." onRetry={onRetry} />;
+    return <ThreadSearchFailed canTurnOff onRetry={onRetry} />;
   }
   if (rows === null) return <LoadingState testId="thread-search-pending" title="Searching threads…" />;
   if (rows.length === 0) {

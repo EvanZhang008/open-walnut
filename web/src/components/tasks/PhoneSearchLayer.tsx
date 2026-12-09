@@ -256,7 +256,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
         )}
         {phase === 'done' && threadsPhase === 'failed' && (
           <SearchGroup label="Threads">
-            <ThreadSearchFailed hint="Try again." onRetry={retryThreads} />
+            <ThreadSearchFailed onRetry={retryThreads} />
           </SearchGroup>
         )}
         {phase === 'done' && groups.threads.length > 0 && (
