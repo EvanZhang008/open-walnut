@@ -157,9 +157,20 @@ export const readSignature = (t: Pick<OrgThread, 'updatedAt' | 'state' | 'messag
  */
 export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; replies?: readonly string[]; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean }
 
-/** The line placing `id` apart, the newest of the turn's lines for it that gives a reason: a later plain line never takes back a reason the turn gave. Pure. */
-const apartIn = (lines: readonly CardTag[], id: string): string | null => {
-  for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.thread === id) { const why = apartOf(lines[i]); if (why) return why; }
+/**
+ * The line placing `id` apart, the newest of the turn's lines for it that gives a reason: a later
+ * plain line never takes back a reason the turn gave. A newer line that joins it or puts it under
+ * another (one the store refused, since it is still marked) ends the walk: an older reason never
+ * wins over the session's newer word. Pure.
+ */
+export const apartIn = (lines: readonly CardTag[], id: string): string | null => {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const c = lines[i]!;
+    if (c.thread !== id) continue;
+    if (c.merge || c.under) return null;
+    const why = apartOf(c);
+    if (why) return why;
+  }
   return null;
 };
 

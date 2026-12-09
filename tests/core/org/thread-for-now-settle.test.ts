@@ -21,7 +21,8 @@ import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../
 import { readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { settleForNow, unreadByTurn } from '../../../src/core/org/thread-for-now.js'
+import { apartIn, settleForNow, unreadByTurn } from '../../../src/core/org/thread-for-now.js'
+import type { CardTag } from '../../../src/lib/card-tag.js'
 import { log } from '../../../src/logging/index.js'
 
 const SID = 'sess-garden-settle'
@@ -69,6 +70,25 @@ describe('the placement is read from every message of the turn', () => {
     expect(t.forNow).toBeUndefined()
     expect(t.apart?.reason).toBe('the soil of the tomato beds, not the hedge')
     expect(rows(taskId)).toEqual([expect.objectContaining({ provisional: fresh, by: 'session', how: 'apart' })])
+  })
+
+  it('an older apart reason never wins over a newer merge line for it that the store refused', async () => {
+    const { taskId, hedge, fresh } = await node()
+    const merge = `<walnut-card thread="${fresh}" merge="${hedge}"/>`
+    await settleForNow({ taskId, sessionId: SID, reply: merge, replies: [apartLine(fresh), merge], stopRan: true, after: at(30), turn, judge: false })
+    const t = await threadOf(taskId, fresh)
+    expect(t.apart).toBeUndefined()
+    expect(rows(taskId).map((r) => r.how)).toEqual(['interrupted'])
+  })
+
+  it('the walk back stops at the newest line that joins or puts it under another', () => {
+    const id = 'th-tomato'
+    const why = { thread: id, apart: 'the soil of the tomato beds, not the hedge' } as CardTag
+    expect(apartIn([why], id)).toBe(why.apart)
+    expect(apartIn([why, { thread: id, merge: 'th-hedge' } as CardTag], id)).toBeNull()
+    expect(apartIn([why, { thread: id, under: 'th-hedge' } as CardTag], id)).toBeNull()
+    expect(apartIn([{ thread: id, merge: 'th-hedge' } as CardTag, why], id)).toBe(why.apart)
+    expect(apartIn([why, { thread: 'th-other', merge: 'th-hedge' } as CardTag], id)).toBe(why.apart)
   })
 })
 
