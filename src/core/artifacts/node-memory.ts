@@ -158,9 +158,14 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
  * behind (it moved project) is not its memory. Reading only `nodes/` in the one tree saw none: a new rule never redid
  * a memory, and every start's sweep forgot their kept originals (2026-12-07, a case number kept masked).
  */
-export async function nodeMemoryIds(): Promise<string[]> {
+export async function nodeMemoryIds(opts: { strict?: boolean } = {}): Promise<string[]> {
   const root = artifactsDir();
-  const ls = (dir: string): Promise<string[]> => fsp.readdir(dir).catch(() => [] as string[]);
+  // `strict`: only a folder that is not there lists as empty; any other failure throws, so a caller that
+  // would act on "no memories" (replicaRows) does not take a failed listing for it.
+  const ls = (dir: string): Promise<string[]> => fsp.readdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (opts.strict && err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err;
+    return [] as string[];
+  });
   if (!artifactsByProject()) return (await ls(path.join(root, 'nodes'))).filter((id) => TASK_ID_RE.test(id));
   const dirs = [path.join(root, 'memory'), ...(await ls(path.join(root, TREE_PROJECTS_DIR))).map((p) => path.join(root, TREE_PROJECTS_DIR, p, 'memory'))];
   const ids = new Set<string>();
@@ -221,24 +226,40 @@ export async function readNodeMemory(taskId: string): Promise<AgentMemory | unde
  * so an unchanged round hashes nothing new.
  */
 const projected = new WeakMap<object, { mtimeMs: number; size: number; row: object }>();
+/** A file that is not there (as opposed to one that could not be read now). */
+const gone = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.code === 'ENOENT' || (err as NodeJS.ErrnoException)?.code === 'ENOTDIR';
 export async function replicaRows<T extends { id: string }>(tasks: readonly T[]): Promise<readonly T[]> {
-  const nodes = path.join(artifactsDir(), 'nodes');
-  const ids = new Set((await fsp.readdir(nodes).catch(() => [] as string[])).filter((n) => TASK_ID_RE.test(n)));
+  /** The row this task was last sent as: what a read that fails for a moment keeps, never "no memory". */
+  const last = (t: T): T => (projected.get(t)?.row as T | undefined) ?? t;
+  // Both layouts (nodeMemoryIds): the folder by task id alone is empty in the one tree by project, and every
+  // follower then read each MEMORY.md as empty while the leader was away (2026-12-09).
+  let ids: Set<string>;
+  try {
+    ids = new Set(await nodeMemoryIds({ strict: true }));
+  } catch {
+    // The folders could not be listed now (too many open files, a disk error): each row as it was last sent.
+    return tasks.map(last);
+  }
   if (!ids.size) return tasks;
   const out: T[] = [];
   for (const t of tasks) {
     if (!ids.has(t.id)) { out.push(t); continue; }
-    // mtime and size: a copy that keeps the mtime (cp -p, rsync) still changes the size most times,
-    // and a kept row object now lives across whole-store writes (task-manager.ts keptRowsOf).
-    const { mtimeMs, size } = await fsp.stat(memoryCopyOf(t.id)).then((st) => ({ mtimeMs: st.mtimeMs, size: st.size }), () => ({ mtimeMs: 0, size: 0 }));
-    if (!mtimeMs) { out.push(t); continue; }
-    const hit = projected.get(t);
-    if (hit && hit.mtimeMs === mtimeMs && hit.size === size) { out.push(hit.row as T); continue; }
-    const read = await readMemoryFileAt(memoryCopyOf(t.id)).catch(() => ({ format: 'none' as const }));
-    const memory = read.format === 'none' ? undefined : publicOf(read.memory);
-    const row = memory ? { ...t, agent_memory: memory } : t;
-    projected.set(t, { mtimeMs, size, row });
-    out.push(row);
+    try {
+      // mtime and size: a copy that keeps the mtime (cp -p, rsync) still changes the size most times,
+      // and a kept row object now lives across whole-store writes (task-manager.ts keptRowsOf).
+      const { mtimeMs, size } = await fsp.stat(memoryCopyOf(t.id));
+      const hit = projected.get(t);
+      if (hit && hit.mtimeMs === mtimeMs && hit.size === size) { out.push(hit.row as T); continue; }
+      const read = await readMemoryFileAt(memoryCopyOf(t.id));
+      const memory = read.format === 'none' ? undefined : publicOf(read.memory);
+      const row = memory ? { ...t, agent_memory: memory } : t;
+      projected.set(t, { mtimeMs, size, row });
+      out.push(row);
+    } catch (err) {
+      // Not there: no memory. Not readable now: the row as it was last sent, and nothing remembered, so the
+      // next round reads again (it was kept as "no memory" until the file changed).
+      out.push(gone(err) ? t : last(t));
+    }
   }
   return out;
 }

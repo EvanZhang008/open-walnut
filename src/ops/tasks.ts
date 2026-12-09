@@ -1146,19 +1146,26 @@ defineOp({
     if (!id) throw badInput('No task of your own: pass task.')
     const [body, folder] = await Promise.all([
       call('GET', `/tasks/${encodeURIComponent(id)}/agent-memory`) as Promise<
-        { title?: string; memory?: AgentMemory | null; chars?: number; soft_limit?: number; limit?: number }>,
-      (call('GET', `/tasks/${encodeURIComponent(id)}/memory-files`) as Promise<{ files?: unknown[] }>).catch(() => ({ files: [] })),
+        { title?: string; memory?: AgentMemory | null; chars?: number; soft_limit?: number; limit?: number; from_copy?: boolean }>,
+      (call('GET', `/tasks/${encodeURIComponent(id)}/memory-files`) as Promise<{ files?: unknown[]; not_held?: boolean }>).catch(() => ({ files: [] as unknown[], not_held: undefined })),
     ])
-    Object.assign(body, { files: folder.files ?? [] })
+    Object.assign(body, { files: folder.files ?? [], ...(folder.not_held ? { files_not_held: true } : {}) })
+    // Answered by a machine that holds a copy of the task, not the memory's own file (a host or the companion
+    // while the Walnut server is away): what it lacks is not known to be empty.
+    const copyNote = body.from_copy ? ` Read from this machine's copy of the task${folder.not_held ? '; the notes of its memory folder are not held here (files is empty for that reason)' : ''}.` : ''
     const chars = body.chars ?? 0
     // Someone other than the task's own session wrote it last: say who, so its lines are not read as the owner's.
     const writer = agentMemoryWriterNote(body.memory)
     const read = withOutcome(
       body,
-      body.memory ? `MEMORY.md of "${body.title}": ${chars} of ${body.soft_limit} characters, written ${body.memory.at}.${writer ? ` ${writer}` : ''}` : `MEMORY.md of "${body.title}" is empty.`,
-      chars > (body.soft_limit ?? Infinity)
-        ? 'It is over its size: rewrite it shorter with agent_memory_write (mode replace), keeping everything still valid; build the replace from a whole read (every page, or "_full": true).'
-        : 'No further action is required.',
+      body.memory ? `MEMORY.md of "${body.title}": ${chars} of ${body.soft_limit} characters, written ${body.memory.at}.${writer ? ` ${writer}` : ''}${copyNote}`
+        : body.from_copy ? `This machine's copy of "${body.title}" holds no MEMORY.md. That does not say it is empty: the copy can lack a memory the Walnut server holds.`
+          : `MEMORY.md of "${body.title}" is empty.`,
+      !body.memory && body.from_copy
+        ? 'Read it again when the Walnut server answers (walnut_status says when), and never rewrite it from this answer; an append is safe.'
+        : chars > (body.soft_limit ?? Infinity)
+          ? 'It is over its size: rewrite it shorter with agent_memory_write (mode replace), keeping everything still valid; build the replace from a whole read (every page, or "_full": true).'
+          : 'No further action is required.',
     )
     return askedPart(args) ? agentMemoryPage(read, args, caller?.answer) : read
   },

@@ -25,7 +25,7 @@
  * the write would announce the completion again).
  */
 import { Router, type Request, type Response } from 'express'
-import { role } from '../../core/server-role.js'
+import { isFollower, role } from '../../core/server-role.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryWriterAfter, agentMemoryWriterName,
   nextAgentMemory, type AgentMemory, type AgentMemoryWriterStamp,
@@ -63,6 +63,9 @@ agentMemoryV1Router.get('/tasks/:id/agent-memory', route(async (req, res) => {
   res.json({
     task_id: task.id, title: task.title, memory,
     chars: memory?.text.length ?? 0, soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS,
+    // A follower answers from its copy of the task, which can lack a memory the leader holds
+    // (2026-12-09: a copy with none answered "is empty" for a memory of 12,000 characters).
+    ...(isFollower() ? { from_copy: true } : {}),
   })
 }))
 
@@ -127,7 +130,8 @@ async function folderTask(raw: string): Promise<{ id: string | null; title: stri
 
 agentMemoryV1Router.get('/tasks/:id/memory-files', route(async (req, res) => {
   const { id, title } = await folderTask(param(req.params.id))
-  res.json({ task_id: id ?? SHARED_FOLDER, title, files: await listMemoryFiles(id) })
+  // A follower holds no memory folder: it says so, so an empty list is not read as "no notes".
+  res.json({ task_id: id ?? SHARED_FOLDER, title, files: await listMemoryFiles(id), ...(isFollower() ? { not_held: true } : {}) })
 }))
 
 /** The host the task's session runs on: the caller's own session when it is the task's, else its newest one. */
