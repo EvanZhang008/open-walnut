@@ -253,26 +253,34 @@ interface VecMatrix {
 let matrix: VecMatrix | null = null;
 
 /**
- * The worker's one READONLY connection to the index, kept open across jobs:
+ * The worker's READONLY connections, one per index file, kept open across jobs:
  * WAL supports readers in other processes, and this worker must never be able
- * to write or lock the host's handle. Reopened when the file at dbPath is no
- * longer the one it opened (a rebuilt or replaced index), and after any error.
+ * to write or lock the host's handle. config.dbPath is its own index; a rescore
+ * job may name another (an index borrowing this embedder, borrowed-embedder.ts).
+ * Reopened when the file at a path is no longer the one it opened (a rebuilt or
+ * replaced index), and after any error.
  */
-let indexConn: { db: SqliteDb; dev: number; ino: number } | null = null;
+const indexConns = new Map<string, { db: SqliteDb; dev: number; ino: number }>();
 
-function indexDb(): SqliteDb | null {
-  if (!config.dbPath) return null;
-  const st = fs.statSync(config.dbPath);
-  if (indexConn && (indexConn.dev !== st.dev || indexConn.ino !== st.ino)) dropIndexDb();
-  if (!indexConn) {
-    indexConn = { db: new Database(config.dbPath, { readonly: true, fileMustExist: true }), dev: st.dev, ino: st.ino };
+function indexDb(dbPath = config.dbPath): SqliteDb | null {
+  if (!dbPath) return null;
+  const st = fs.statSync(dbPath);
+  let conn = indexConns.get(dbPath);
+  if (conn && (conn.dev !== st.dev || conn.ino !== st.ino)) {
+    dropIndexDb(dbPath);
+    conn = undefined;
   }
-  return indexConn.db;
+  if (!conn) {
+    conn = { db: new Database(dbPath, { readonly: true, fileMustExist: true }), dev: st.dev, ino: st.ino };
+    indexConns.set(dbPath, conn);
+  }
+  return conn.db;
 }
 
-function dropIndexDb(): void {
-  try { indexConn?.db.close(); } catch { /* reopened on the next job either way */ }
-  indexConn = null;
+function dropIndexDb(dbPath = config.dbPath): void {
+  if (!dbPath) return;
+  try { indexConns.get(dbPath)?.db.close(); } catch { /* reopened on the next job either way */ }
+  indexConns.delete(dbPath);
 }
 
 function loadMatrix(): VecMatrix | null {
@@ -301,18 +309,18 @@ function loadMatrix(): VecMatrix | null {
   }
 }
 
-interface RescoreJob { id: number; rescore: { vec: ArrayBuffer; ids: number[] } }
+interface RescoreJob { id: number; rescore: { vec: ArrayBuffer; ids: number[]; dbPath?: string } }
 
 /** The rescore job's reply (protocol above). Synchronous: no model, no await. */
 function rescore(job: RescoreJob): object {
   if (stopping) return { id: job.id, error: 'embed worker stopping' };
   try {
-    const db = indexDb();
+    const db = indexDb(job.rescore.dbPath);
     if (!db) return { id: job.id, error: 'no index db for the rescore' };
     const best = readMaxCosines(db, new Int8Array(job.rescore.vec), job.rescore.ids);
     return { id: job.id, rescore: { ids: [...best.keys()], cos: [...best.values()] } };
   } catch (err) {
-    dropIndexDb();
+    dropIndexDb(job.rescore.dbPath);
     return { id: job.id, error: err instanceof Error ? err.message : String(err) };
   }
 }

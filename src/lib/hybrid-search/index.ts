@@ -59,6 +59,7 @@ import {
 } from './query.js';
 import { createEmbedder, embedFailureKind, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
+import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
 import {
   passagesForDoc,
   DEFAULT_PASSAGE_POLICY,
@@ -155,6 +156,11 @@ export interface SearchIndexOptions {
   kinds?: Record<string, KindConfig>;
   /** Omit for a pure keyword engine (also the degraded/replica mode). */
   embedder?: EmbedderConfig;
+  /** Embed with this other index's embedder instead of starting one (borrowed-embedder.ts):
+   *  one model in memory for both, the same vector space, the lender's workers and lifecycle.
+   *  No recall lane here; the rescore reads this file in the lender's query worker. Ignored
+   *  with `embedder`; keyword only when the lender has no embedder. */
+  borrowEmbedder?: SearchIndex;
   /** Tokens with document frequency above this fraction of the corpus are
    *  excluded from the OR recall lane (kept in the AND lane). Default 0.15. */
   dfThreshold?: number;
@@ -422,10 +428,13 @@ const hostMetaKey = (key: string): string => `host:${key}`;
 
 export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   const log = options.logger ?? noopLog;
+  const loan = !options.embedder && options.borrowEmbedder ? embedderLoanOf(options.borrowEmbedder) : undefined;
+  /** The model this index's vectors are in (its own embedder's, or the lender's). */
+  const model = options.embedder ?? loan;
   const { db, needsRebuild, needsReindex, vectorsWiped } = openSearchDb({
     dbPath: options.dbPath,
     tokenizerVersion: TOKENIZER_VERSION,
-    embedModel: options.embedder?.modelId,
+    embedModel: model?.modelId,
     lateIndexReport: (built, error) => {
       if (error) log('warn', 'hybrid-search: an index built after the open stopped; the next open tries again', { dbPath: options.dbPath, built, error });
       else log('info', 'hybrid-search: indexes built after the open', { dbPath: options.dbPath, built });
@@ -458,7 +467,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   // text it did not change (vector-reuse.ts), from the same passage function
   // the backfill embeds with.
   const writer: Writer = createWriter(db, {
-    ...(options.embedder ? { passagesOf } : {}),
+    ...(model ? { passagesOf } : {}),
     ...(options.onDocChange ? { onChange: options.onDocChange } : {}),
   });
   const replicaWriter = createReplicaWriter(db, options.onDocChange);
@@ -477,7 +486,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       // possible for a real file (a :memory: db is invisible across threads).
       dbPath: options.dbPath !== ':memory:' ? options.dbPath : undefined,
     }, log, { queryIdleMs: options.embedder.queryIdleMs })
-    : null;
+    : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined) : null;
   let closed = false;
   /** stopEmbedder() was called (the host is shutting down): the workers are
    *  gone for good, which is no doc's fault. */
@@ -595,7 +604,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   let slowSuppressed = 0;
   let slowSuppressedMaxMs = 0;
 
-  return {
+  const index: SearchIndex = {
     upsert: (doc) => writer.upsert(doc),
     remove: (kind, ref) => writer.remove(kind, ref),
     search: (query, searchOptions = {}) => {
@@ -894,7 +903,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
         if (budgetMs !== undefined && judged > 0 && Date.now() - startedAt >= budgetMs) return 'budget';
         return null;
       };
-      const zero = () => new Int8Array(options.embedder!.dims);
+      const zero = () => new Int8Array(model!.dims);
       const quarantine = (doc: (typeof docs)[number], error: string) => {
         // Zero vector = done, no boost. The next process retries it once, and
         // a content change clears it (upsert drops it with the old vectors).
@@ -1061,4 +1070,6 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     needsRebuild,
     vectorsWiped,
   };
+  if (options.embedder && embedder) registerEmbedderLoan(index, { embedder, modelId: options.embedder.modelId, dims: options.embedder.dims });
+  return index;
 }

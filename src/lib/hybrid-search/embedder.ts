@@ -100,8 +100,9 @@ export interface Embedder {
    *  Null when the worker is unavailable, suspended or disposed, it failed, or
    *  `budgetMs` ran out; the caller then keeps keyword order, never reading the
    *  vectors itself. Present only when the index is a file the worker can open
-   *  (config.dbPath). */
-  rescore?(vec: Int8Array, ids: number[], budgetMs: number): Promise<Map<number, number> | null>;
+   *  (config.dbPath). `dbPath` reads another index file instead (a borrower's,
+   *  borrowed-embedder.ts): ids are that file's doc ids. */
+  rescore?(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null>;
   /** How the rescores of this process ended (present with rescore). */
   rescoreStats?(): Readonly<RescoreStats>;
   /** Give the model memory back (machine memory pressure): stop both workers
@@ -583,12 +584,12 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   }
 
   /** Embedder.rescore: one job on the query lane, given up at budgetMs. */
-  async function rescore(vec: Int8Array, ids: number[], budgetMs: number): Promise<Map<number, number> | null> {
+  async function rescore(vec: Int8Array, ids: number[], budgetMs: number, dbPath?: string): Promise<Map<number, number> | null> {
     if (disposed) return rescoreMiss('disposed');
     if (suspended) return rescoreMiss('suspended');
     if (ids.length === 0) return new Map();
     // A copy: the vector may be a view into a larger buffer (a cached reply).
-    const job = queryLane.submit({ rescore: { vec: vec.slice().buffer, ids } });
+    const job = queryLane.submit({ rescore: { vec: vec.slice().buffer, ids, ...(dbPath ? { dbPath } : {}) } });
     if (!job) return rescoreMiss('unavailable');
     job.promise.catch(() => {}); // settled after the budget ran out ≠ unhandled
     let timer: ReturnType<typeof setTimeout> | undefined;
