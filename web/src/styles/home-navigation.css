@@ -31,15 +31,12 @@
 .sidebar-open-apps { margin: 6px 0 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .sidebar-open-app { position: relative; }
 .sidebar-open-app .sidebar-link { padding-right: 34px; }
+/* The family's 24 px icon key, centred where the 22 px key was; shown on the row's hover. */
 .sidebar-open-app-close {
-  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
-  width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); cursor: pointer;
+  position: absolute; top: 50%; right: 5px; transform: translateY(-50%);
   opacity: 0;
 }
-.sidebar-open-app-close svg { width: 14px; height: 14px; }
 .sidebar-open-app:hover .sidebar-open-app-close, .sidebar-open-app-close:focus-visible { opacity: 1; }
-.sidebar-open-app-close:hover { color: var(--fg); background: var(--bg-tertiary); }
 @media (hover: none) { .sidebar-open-app-close { opacity: 1; } }
 .sidebar.collapsed .sidebar-open-apps { padding-top: 4px; }
 .sidebar.collapsed .sidebar-open-app .sidebar-link { padding-right: 0; }

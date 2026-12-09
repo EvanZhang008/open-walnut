@@ -41,11 +41,7 @@ import {
 import { Tab, TabList } from '@/components/controls';
 import '@/styles/header-fit.css';
 import '@/styles/session-browser-card.css';
-
-/** The × of the popover's title row, the servers popover's own (SessionServerList.tsx). */
-const CLOSE_GLYPH = (
-  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2 8 8M8 2 2 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-);
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 interface CardPrefs {
   /** The picture drawn large. */
@@ -252,7 +248,7 @@ export function SessionBrowserCard({ taskId, view, onClose }: {
         <span className="session-browser-dot session-browser-dot--off" aria-hidden />
         <span className="session-browser-ended-text">Browser: {endedLine(ended.why)} <span className="session-browser-muted">{agoLine(ended.at, Date.now())}</span></span>
         <button type="button" className="btn btn-icon btn-sm session-browser-btn--icon" aria-label="Dismiss" title="Dismiss"
-          onClick={() => { setPrefs((p) => ({ ...p, dismissed: ended.at })); if (!state.replay) onClose(); }}>{CLOSE_GLYPH}</button>
+          onClick={() => { setPrefs((p) => ({ ...p, dismissed: ended.at })); if (!state.replay) onClose(); }}>{ICON_CLOSE}</button>
       </div>
     ) : null;
     // No tab left: the recorded steps, played back.
@@ -306,7 +302,7 @@ export function SessionBrowserCard({ taskId, view, onClose }: {
         <span className={`session-browser-dot${live ? '' : ' session-browser-dot--idle'}`} aria-hidden />
         <div className="session-browser-title wn-title" data-fit-title="" data-testid="session-browser-title">{title || 'Untitled page'}</div>
         <button type="button" className="btn btn-icon btn-sm session-browser-btn--icon" aria-label="Close the Browser view" title="Close"
-          onClick={onClose} data-testid="session-browser-hide">{CLOSE_GLYPH}</button>
+          onClick={onClose} data-testid="session-browser-hide">{ICON_CLOSE}</button>
       </header>
       <div className="session-browser-names">
         <div className="session-browser-url" data-testid="session-browser-url">{url}</div>

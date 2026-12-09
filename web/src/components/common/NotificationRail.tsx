@@ -15,6 +15,7 @@
 import type { NotificationSection } from '@/contexts/notifications';
 import { QuietToggle } from './QuietToggle';
 import { badge, type BadgeTone } from './badge';
+import { ICON_CLOSE } from './Icons';
 import '@/components/actions/ask-card.css';
 import '@/styles/header-fit.css';
 import '@/styles/pick-and-nav.css';
@@ -59,11 +60,8 @@ export function NotificationPanelHeader({ section, category, canClear, onClear, 
           </button>
         )}
         <QuietToggle />
-        <button type="button" className="btn notification-panel-close" onClick={onClose} aria-label="Close" title="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+        <button type="button" className="btn btn-icon notification-panel-close" onClick={onClose} aria-label="Close" title="Close">
+          {ICON_CLOSE}
         </button>
       </div>
     </div>

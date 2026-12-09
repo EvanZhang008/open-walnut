@@ -143,7 +143,7 @@
 }
 .tree-path-caret[aria-expanded="true"] { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 :is(.tree-path-seg-main, .tree-path-caret):hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-:is(.tree-path-seg-main, .tree-path-caret, .thread-half-close, .thread-half-split):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(.tree-path-seg-main, .tree-path-caret):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tree-path-hint {
   display: inline-flex;
   align-items: center;
@@ -251,19 +251,7 @@
   .thread-half-status .thread-status-word-text { display: none; }
 }
 .thread-half-gap { flex: 1 1 auto; min-width: 4px; }
-.thread-half-close, .thread-half-split {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  cursor: pointer;
-}
-.thread-half-close:hover, .thread-half-split:hover { background: var(--bg-hover); color: var(--fg); }
+.thread-half-close, .thread-half-split { flex: none; }
 .thread-stack-header[data-half] { box-shadow: inset 0 -1px 0 var(--border), inset 0 -2px 0 color-mix(in srgb, var(--accent) 35%, transparent); }
 
 /* Words for a screen reader only (the L / R badges' names). */

@@ -7,7 +7,7 @@
  * DndContext and merging them risks its tuned drag setup).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE } from '@/components/common/Icons';
 import { DndContext } from '@dnd-kit/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTasksContext } from '@/contexts/TasksContext';
@@ -207,7 +207,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
             </svg>
           </Link>
           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} title="Close calendar panel" aria-label="Close calendar panel">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6L6 18" /><path d="M6 6l12 12" /></svg>
+            {ICON_CLOSE}
           </button>
         </div>
       </div>

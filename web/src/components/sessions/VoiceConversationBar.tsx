@@ -6,6 +6,7 @@
 
 import type { VoiceConversation } from '../../hooks/useVoiceConversation';
 import type { VoicePhase } from '../../voice/conversation-machine';
+import { ICON_CLOSE } from '@/components/common/Icons';
 import '@/styles/voice-conversation.css';
 
 const STATUS: Record<VoicePhase, { title: string; hint: string; button: string }> = {
@@ -99,9 +100,7 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
         <OrbIcon phase={phase} />
       </button>
       <button type="button" className="btn btn-icon" onClick={voice.stop} data-testid="voice-close" title="Back to the keyboard" aria-label="Back to the keyboard">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+        {ICON_CLOSE}
       </button>
     </span>
   );

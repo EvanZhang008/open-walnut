@@ -21,6 +21,7 @@ import { isPopoutPath, openTaskInApp } from '@/popout/openPopout';
 import { log } from '@/utils/log';
 import { useExperimental } from '@/hooks/useExperimental';
 import { DRAWING_ASSISTANT_AGENT, drawingAssistantContext, drawingAssistantKey, drawingTaskTitle } from './drawing-assistant-context';
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 /** A message the editor hands the assistant (Make a diagram, Text to diagram); `id` grows per ask,
  *  `path` is the drawing it is for (the editor moves it with a rename and drops it for another). */
@@ -135,7 +136,7 @@ export function DrawingAssistant({ path, title, request, onRequestDone, onClose,
             title="Open this drawing's task and its whole session">Open task</button>
         )}
         <button type="button" className="btn btn-icon" aria-label="Close assistant" title="Close assistant" onClick={onClose}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          {ICON_CLOSE}
         </button>
       </div>
       <div className="drawing-assistant-chat">

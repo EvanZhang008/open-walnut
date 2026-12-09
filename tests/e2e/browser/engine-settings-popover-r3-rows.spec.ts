@@ -32,7 +32,8 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await restoreSeed(request) })
 
 const opacity = (loc: Locator) => loc.evaluate((el) => Number(getComputedStyle(el).opacity))
-const activeClass = (page: Page) => page.evaluate(() => document.activeElement?.className ?? '')
+// The focused element's own classes: the button family's (btn, btn-icon, btn-sm) say how a key is drawn, not which key it is.
+const activeClass = (page: Page) => page.evaluate(() => (document.activeElement?.className ?? '').split(/\s+/).filter((c) => !/^btn(-|$)/.test(c)).join(' '))
 /** The control is wholly inside the rows area's visible box. */
 async function expectInsideRowsArea(dialog: Locator, control: Locator, label: string) {
   const area = await rect(rowsArea(dialog))

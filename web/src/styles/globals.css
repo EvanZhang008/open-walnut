@@ -894,20 +894,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   color: var(--fg);
 }
 
-.setup-banner-dismiss {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xl);
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-}
-
-.setup-banner-dismiss:hover {
-  color: var(--fg);
-}
-
 .setup-banner-steps {
   display: flex;
   flex-direction: column;
@@ -3866,11 +3852,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   min-height: 0;
   padding: 20px 28px;
 }
-/* The pane brings its own header/close, so the sticky category row reads as the title. */
-.task-detail-modal .todo-detail-close {
-  font-size: var(--font-size-2xl);
-  opacity: 0.7;
-}
 
 .team-card-placeholder {
   padding: 24px;
@@ -6683,19 +6664,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 /* The bubble's `svg` rule above is its warning mark's: the dismiss key's drawn cross keeps the key's colour. */
 .mic-error-bubble .mic-error-dismiss svg { color: inherit; }
-.mic-error-dismiss {
-  flex-shrink: 0;
-  padding: 0 2px;
-  font-size: var(--font-size-xs);
-  line-height: 1;
-  color: var(--fg-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-.mic-error-dismiss:hover {
-  color: var(--fg);
-}
+/* The bubble's close is the notice close (NoticeClose, 24 px) on a line of 11 px text: the negative
+   margins keep the bubble as tall as its words. */
+.mic-error-dismiss { flex-shrink: 0; margin: -6px -4px -6px 0; }
 
 /* Not configured: a key that takes a click (it routes to the one-button setup) looks like one, at its
    rest colour, never faded; its tip says "Set up dictation". Faded, the live mic read fainter than
@@ -7623,27 +7594,11 @@ img[data-lightbox-src],
   width: 100%; /* force own row in flex-wrap container */
 }
 
+/* The line's close is the notice close (NoticeClose, 24 px): the negative block margin keeps the
+   line as tall as the 20 px key it had. */
 .chat-queue-dismiss {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--fg-muted);
-  background: none;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
+  margin: -2px 0 -2px auto;
   flex-shrink: 0;
-  transition: background 0.15s, color 0.15s;
-}
-
-.chat-queue-dismiss:hover {
-  color: var(--fg);
-  background: var(--border);
 }
 
 .chat-queue-clear {
@@ -10479,24 +10434,10 @@ body.walnut-dragging {
   margin-bottom: 8px;
 }
 
-.todo-detail-close {
-  margin-left: auto;
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  font-size: 16px;
-  cursor: pointer;
-  padding: 2px 6px;
-  line-height: 1;
-  border-radius: var(--radius-full);
-  opacity: 0.6;
-  transition: opacity 0.15s, background 0.15s;
-}
-
-.todo-detail-close:hover {
-  opacity: 1;
-  background: var(--hover-bg, rgba(0,0,0,0.04));
-}
+/* The family's 24 px icon key (buttons.css). In the project pane's 20 px header row (the old
+   key's height) a 2 px negative block margin keeps the row as tall as it was. */
+.todo-detail-close { margin-left: auto; }
+.todo-detail-header > .todo-detail-close { margin-block: -2px; }
 
 .todo-detail-project {
   font-size: var(--font-size-xs);
@@ -13957,6 +13898,7 @@ html .task-kebab-section-label.wn-menu-heading {
     width: 44px;
     height: 44px;
   }
+  .main-page.has-mobile-session .pending-session-panel .session-panel-close { margin-block: 0; }
 
   .session-panel-header {
     padding: 10px 12px;
@@ -15165,19 +15107,9 @@ html .sps-section-label.wn-menu-heading {
   margin-bottom: 10px;
 }
 
-.model-picker-close {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xl);
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-}
-
-.model-picker-close:hover {
-  color: var(--fg);
-}
+/* The family's 24 px icon key, alone in the row the old 17 px glyph held: the negative block
+   margin (on the 2 px grid) keeps the row at 16 px, so nothing under it moves down. */
+.model-picker-close { margin-block: -4px; }
 
 .model-picker-refresh {
   background: none;
@@ -17805,6 +17737,10 @@ a.tag-chip:hover .tag-chip-value,
 /* Its header is on the header rule (header-fit.css), which makes the header a flex row: its one
    row (title, state, close) still takes the whole width. */
 .pending-session-panel > .session-panel-header > .session-panel-header-top { flex: 1 1 auto; min-width: 0; }
+/* Its close is the session header's 28 px window key (SessionPanel's), so the key keeps its size when
+   the panel becomes a session. Its one row is a line of text (18 px): a negative block margin keeps
+   the row as tall as the text. */
+.pending-session-panel [data-fit-actions] > .session-panel-close { margin-block: -6px; }
 
 .pending-session-body {
   flex: 1;
@@ -19823,9 +19759,9 @@ a.file-link:hover {
 .fv-search-input[data-empty="true"] {
   border-color: color-mix(in srgb, var(--error) 30%, var(--border));
 }
-.fv-search-case,
-.fv-search-nav,
-.fv-search-close {
+/* The case key shows words (Aa), so it keeps a box of its own, in the colours of the icon keys
+   beside it. */
+.fv-search-case {
   padding: 2px 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-full);
@@ -19835,11 +19771,8 @@ a.file-link:hover {
   cursor: pointer;
   line-height: 1.4;
 }
-/* The arrows can be off (no match), so they rest at the quiet key's colour and off reads off; the case
-   key and the close are never off and keep the quieter grey. */
-.fv-search-case, .fv-search-close { color: var(--fg-muted); }
-.fv-search-case:hover, .fv-search-nav:hover:not(:disabled), .fv-search-close:hover {
-  background: var(--bg-hover);
+.fv-search-case:hover {
+  background: var(--btn-fill);
   color: var(--fg);
 }
 .fv-search-case.active {
@@ -19847,10 +19780,10 @@ a.file-link:hover {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.fv-search-nav:disabled { color: var(--btn-off-text); cursor: default; }
-/* Their outline icons (FileSearchBar BarIcon): centred, the box the text glyphs had. */
+/* The arrows and the close are the family's 24 px icon keys (buttons.css); the row is as tall as
+   Aa (about 23 px), so a 1 px negative block margin keeps it from growing. */
 .fv-search-nav,
-.fv-search-close { display: inline-flex; align-items: center; justify-content: center; padding: 3px 5px; }
+.fv-search-close { margin-block: -1px; }
 .fv-search-count {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
@@ -19914,18 +19847,13 @@ a.file-link:hover {
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
 }
+/* The family's 24 px icon key in a 20 px row (the old key's height): a 2 px negative block margin
+   keeps the header as tall as it was. */
 .ref-panel-close {
   flex: none;
   margin-left: auto;
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
+  margin-block: -2px;
 }
-.ref-panel-close:hover { background: var(--bg-hover); color: var(--fg); }
 .ref-panel-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -22865,16 +22793,8 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-style: italic;
   border-top: 1px dashed var(--border);
 }
-.session-diff-tree-ghost-close {
-  margin-left: auto;
-  border: none;
-  background: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: var(--font-size-md);
-  padding: 0 2px;
-}
-.session-diff-tree-ghost-close:hover { color: var(--fg); }
+/* The family's 24 px icon key on a line of 12 px text: negative block margins keep the row's height. */
+.session-diff-tree-ghost-close { margin: -4px -4px -4px auto; }
 
 /* Landing flash for an in-diff reference jump. */
 @keyframes session-diff-jump-flash-kf {
@@ -23143,25 +23063,14 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
 }
 
-/* These five keys typed the heavy cross of a symbol font (0.70em of ink, where the system font's is 0.47em):
-   their drawn cross keeps that size, so a panel's close key stays as large as it was. The larger cross stands
+/* This key typed the heavy cross of a symbol font (0.70em of ink, where the system font's is 0.47em):
+   its drawn cross keeps that size, so the key stays as large as it was. The larger cross stands
    on the baseline 0.15em lower, so its centre stays where the smaller one's is (0.30em up, the middle of the
    key's line): left on the baseline it sat 2 px above the middle of its key. */
-.routine-modal-close .wn-cross, .fh-close .wn-cross, .ref-panel-close .wn-cross, .mic-error-dismiss .wn-cross, .session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; vertical-align: -0.15em; }
-.routine-modal-close {
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: 14px;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: var(--radius-full);
-}
-
-.routine-modal-close:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--fg) 12%, transparent);
-}
-.routine-modal-close:disabled { color: var(--btn-off-text); cursor: default; }
+.session-diff-pending-remove .wn-cross { width: 0.9em; height: 0.9em; vertical-align: -0.15em; }
+/* The dialog's 28 px close (btn btn-icon wn-dialog-close) beside a 15 px heading in a row that was 26 px:
+   a 1 px negative block margin keeps the head as tall as it was. */
+.routine-modal-close { margin-block: -1px; }
 
 /* Instructions textarea with the model picker footer inside the box */
 .routine-instructions-box {

@@ -102,7 +102,7 @@ export function DraftTaskMatches({ matches, shiftEnters, onOpen, onHide }: {
       <div className="draft-v6-matches-head" data-fit-header="">
         <span className="draft-v6-matches-title" data-fit-title="">Tasks like this</span>
         {shiftEnters && <span className="wn-key-hint draft-v6-matches-hint"><kbd className="wn-key">⇧Enter</kbd> opens the first</span>}
-        <button type="button" className="btn btn-link btn-sm draft-v6-matches-x" aria-label="Hide tasks like this" title="Hide until the first line changes"
+        <button type="button" className="btn btn-icon btn-sm draft-v6-matches-x" aria-label="Hide tasks like this" title="Hide until the first line changes"
           onMouseDown={(e) => e.preventDefault()} onClick={onHide}>{ICONS.ICON_CLOSE}</button>
       </div>
       <div className="draft-v6-matches-list" role="listbox" aria-label="Tasks like this: open one">

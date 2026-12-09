@@ -167,7 +167,7 @@ test.describe('composer "+" -> Engine settings popover', () => {
     await page.keyboard.press('Escape')
     await expect(dialog.locator('.engine-settings-about-body')).toHaveCount(0)
     await expect(dialog).toBeVisible()
-    expect(await dialog.evaluate(() => document.activeElement?.className)).toBe('engine-settings-about')
+    expect(await dialog.evaluate(() => document.activeElement?.classList.contains('engine-settings-about'))).toBe(true)
     await about.click()
     await dialog.locator('button.engine-settings-about-close').click()
     await expect(dialog.locator('.engine-settings-about-body')).toHaveCount(0)

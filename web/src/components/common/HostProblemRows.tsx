@@ -33,7 +33,6 @@ import type { BannerRow } from '@/utils/attention-banner-model';
 import { useRowExpanded } from '@/utils/host-row-expanded';
 import { HostFixButton } from './HostFixButton';
 import { SetupProgress } from './SetupProgress';
-import { ICON_CROSS } from '@/components/common/Icons';
 
 export interface HostRowProps {
   row: BannerRow;
@@ -243,7 +242,7 @@ function RowFrame({ row, lockRef, minHeight, maxHeight, leaving, body, onDismiss
       {/* data-label: the host's name alone (N3-3, N3-10). */}
       <div className="hpb-body" data-label={label}>{body}</div>
       {onDismiss && (
-        <button type="button" tabIndex={0} className="setup-banner-dismiss hpb-x" aria-label={dismissLabel} title={dismissLabel} onClick={onDismiss}>{ICON_CROSS}</button>
+        <NoticeClose onClose={onDismiss} label={dismissLabel} title={dismissLabel} className="setup-banner-dismiss hpb-x" />
       )}
     </li>
   );

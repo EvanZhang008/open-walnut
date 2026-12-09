@@ -81,6 +81,18 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-link` | an action inside text or at a row's end | `--accent-text`, no box, underline on hover |
 | `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left |
 
+**The close key** of a panel, drawer, popover, reader or pane is the icon key, `btn btn-icon btn-sm`
+drawing `ICON_CLOSE` (28 px, no `btn-sm`, where the icon keys beside it in the same head are 28 px). A
+dialog's is the same key marked `wn-dialog-close`; a card's or notice's is `NoticeClose`. The key's own
+class only places it (a margin, a position, a negative block margin where its row is a line of text)
+and names it for tests: it never gives the key a size, a fill, a colour or a cross of its own. On a
+phone the key keeps its size and takes the family's 44 px target: an overlay portalled to the body
+joins the phone layer (`is-phone-layer`) for it. Other keys: a chip's, pill's or row's remove draws
+`ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
+close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
+stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it
+and lists every exception with why.
+
 **The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
 every key, the family's and any other, and it is never translucent: its words (and icon) at full
 strength in `--btn-off-text` (#5E5E62, dark #AEAEB2); a key with a fill (plain, main, red confirm, a

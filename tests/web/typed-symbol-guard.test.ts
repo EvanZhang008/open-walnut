@@ -338,7 +338,7 @@ describe('an icon is drawn, never a typed symbol', () => {
         else hits.push(`${rel(f)}:${h.line}: ${h.mark}`)
       }
     }
-    expect(crosses, 'the scan sees the drawn crosses it guards').toBeGreaterThan(40)
+    expect(crosses, 'the scan sees the drawn crosses it guards').toBeGreaterThan(25)
     expect(hosts, 'the scan sees the hosts whose typed symbol became an icon').toBeGreaterThan(50)
     expect(hits, 'draw the icon: one of components/common/Icons.tsx (ICON_CROSS for a close or remove key, ICON_CLOSE in a family key), its host with `wn-text-icon`, beside words in a `wn-text-icon` span of its own; a direction beside words is the chevron in `wn-dir-mark`; a stylesheet mark is a mask (globals.css --wn-draw-*); kit.CROSS, kit.CHEVRON, kit.CHECK or kit.ARROW_DOWN in the Board frame. A symbol that is words joins ALLOWED with its reason (a key hint is a pair, a key then its words, in a KEY_HINT_FILES screen)').toEqual([])
     const off = Object.entries(ALLOWED).filter(([k, [n]]) => (seen.get(k) ?? 0) !== n).map(([k, [n]]) => `${k}: allowed ${n}, found ${seen.get(k) ?? 0}`)

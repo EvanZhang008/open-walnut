@@ -12,7 +12,7 @@ import { useMemo, useState, type RefObject } from 'react';
 import type { Topic } from '@/api/topics';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AgentText } from '@/components/common/AgentText';
-import { ICON_CLOSE, ICON_PLUS, ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_PLUS } from '@/components/common/Icons';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import type { PickedMember } from './topic-dialogs';
 import { MemberPicker } from './MemberPicker';
@@ -86,7 +86,7 @@ export function TopicSidePanel({ topic, actions, sheet }: {
       {sheet && (
         <div className="topic-sheet-head">
           <span className="topic-side-head">Members and mail</span>
-          <button ref={sheet.closeRef} type="button" className="topic-chip-x topic-sheet-close" data-testid="topic-sheet-close" aria-label="Close the members panel" title="Close (Esc)" onClick={sheet.onClose}>{ICON_CROSS}</button>
+          <button ref={sheet.closeRef} type="button" className="btn btn-icon btn-sm topic-sheet-close" data-testid="topic-sheet-close" aria-label="Close the members panel" title="Close (Esc)" onClick={sheet.onClose}>{ICON_CLOSE}</button>
         </div>
       )}
       <HostThread topic={topic} />

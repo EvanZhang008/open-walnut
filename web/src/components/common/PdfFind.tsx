@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { TextContent } from 'pdfjs-dist/types/src/display/api';
 import { log } from '@/utils/log';
-import { ICON_CROSS, ICON_ARROW_DOWN, ICON_ARROW_UP } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_ARROW_DOWN, ICON_ARROW_UP } from '@/components/common/Icons';
 
 export function PdfFind({ pdf, root }: { pdf?: PDFDocumentProxy; root: React.RefObject<HTMLDivElement | null> }) {
   const [open, setOpen] = useState(false);
@@ -99,9 +99,9 @@ export function PdfFind({ pdf, root }: { pdf?: PDFDocumentProxy; root: React.Ref
           if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); }
         }} />
       <span role="status">{searching ? 'Searching…' : error ? 'Search failed. Try again.' : matches.length ? `${index + 1} / ${matches.length} pages` : query ? 'No matches' : ''}</span>{/* empty-state-ok: the find bar's match count */}
-      <button type="button" className="btn btn-ghost btn-sm wn-text-icon" aria-label="Previous matching page" disabled={!matches.length} onClick={() => next(-1)}>{ICON_ARROW_UP}</button>
-      <button type="button" className="btn btn-ghost btn-sm wn-text-icon" aria-label="Next matching page" disabled={!matches.length} onClick={() => next(1)}>{ICON_ARROW_DOWN}</button>
-      <button type="button" className="btn btn-ghost btn-sm" aria-label="Close PDF search" onClick={() => setOpen(false)}>{ICON_CROSS}</button>
+      <button type="button" className="btn btn-icon btn-sm" aria-label="Previous matching page" disabled={!matches.length} onClick={() => next(-1)}>{ICON_ARROW_UP}</button>
+      <button type="button" className="btn btn-icon btn-sm" aria-label="Next matching page" disabled={!matches.length} onClick={() => next(1)}>{ICON_ARROW_DOWN}</button>
+      <button type="button" className="btn btn-icon btn-sm" aria-label="Close PDF search" onClick={() => setOpen(false)}>{ICON_CLOSE}</button>
     </div>}
   </>;
 }

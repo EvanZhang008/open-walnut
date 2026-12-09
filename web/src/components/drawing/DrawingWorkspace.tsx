@@ -52,6 +52,7 @@ import { useFullscreenArea } from '@/components/layout/fullscreen-area';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import './drawing-workspace.css';
 import { downloadBlob } from '@/utils/download-blob';
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 export interface DrawingWorkspaceState {
   path: string;
@@ -124,7 +125,6 @@ const ICON = {
   fold: 'M15 6l-6 6 6 6',
   enter: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   exit: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
-  close: 'M6 6l12 12M18 6 6 18',
   plus: 'M12 5v14M5 12h14',
   attach: 'M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
   pencil: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
@@ -778,7 +778,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
             aria-label={fullScreen ? 'Exit full screen' : 'Full screen'} title={`${fullScreen ? 'Exit full screen' : 'Full screen'} (${/Mac/.test(globalThis.navigator?.platform ?? '') ? '\u2318\u21e7F' : 'Ctrl+Shift+F'})`}
             // The keys go back to the editor (its tool shortcuts), not to this button.
             onClick={() => { setFullScreen((v) => !v); requestAnimationFrame(() => canvas.current?.focus()); }}><Icon d={fullScreen ? ICON.exit : ICON.enter} /></button>
-          {onClose && <button type="button" className="btn btn-icon drawing-workspace-close" onClick={close} aria-label="Close drawing" title="Close"><Icon d={ICON.close} /></button>}
+          {onClose && <button type="button" className="btn btn-icon drawing-workspace-close" onClick={close} aria-label="Close drawing" title="Close">{ICON_CLOSE}</button>}
           </div>
         </header>
         {conflict && (
@@ -858,7 +858,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
                 ? <><span>Making a diagram…</span><button type="button" className="drawing-quiet-button" onClick={cancelDiagram}>Cancel</button></>
                 : <><span>{diagram.message}</span>
                     <button type="button" className="drawing-quiet-button" onClick={diagram.retry}>Try again</button>
-                    <button type="button" className="btn btn-icon" aria-label="Dismiss" onClick={() => setDiagram(null)}><Icon d={ICON.close} /></button></>}
+                    <button type="button" className="btn btn-icon" aria-label="Dismiss" onClick={() => setDiagram(null)}>{ICON_CLOSE}</button></>}
             </div>
           )}
           {/* Last, so a plugin's overlay can make room for the notes above (CSS `~`); the editor's

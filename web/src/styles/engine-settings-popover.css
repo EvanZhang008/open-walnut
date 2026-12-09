@@ -85,47 +85,21 @@
   text-overflow: ellipsis;
 }
 
+/* The family's 24 px icon key (buttons.css), centred where the 26 px key was. */
 .engine-settings-popover-close {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
+  top: 11px;
+  right: 11px;
 }
-
-.engine-settings-popover-close:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* "About these settings" is an (i) glyph in the header corner next to Close
 , after the switch in DOM order, and opens an OVERLAY over the rows
    instead of growing the flow. */
 .engine-settings-about {
   position: absolute;
-  top: 10px;
-  right: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  cursor: pointer;
+  top: 11px;
+  right: 41px;
 }
-
-.engine-settings-about:hover,
-.engine-settings-about[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
 
 /* top = the header's height (12 + 18.2 title + 2 + 17.4 subtitle + 8). */
 .engine-settings-about-panel {
@@ -142,13 +116,6 @@
   background: var(--bg-elevated);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
 }
-
-.engine-settings-about:disabled {
-  color: var(--btn-off-text);
-  cursor: default;
-}
-
-.engine-settings-about:disabled:hover { background: transparent; color: var(--btn-off-text); }
 
 .engine-settings-about-scope,
 .engine-settings-about-body {

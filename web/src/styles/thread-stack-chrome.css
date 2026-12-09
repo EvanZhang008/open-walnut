@@ -61,11 +61,6 @@
   color: var(--fg-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums;
 }
 .thread-drawer-summary-seg { white-space: nowrap; }
-.thread-drawer-close {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: var(--radius-full);
-  background: transparent; color: var(--fg-secondary); cursor: pointer;
-}
-.thread-drawer-close:hover { background: var(--bg-hover); color: var(--fg); }
 .thread-drawer-older, .thread-drawer-hidden {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 12px 4px; color: var(--fg-muted);
   font-size: var(--font-size-sm);
@@ -73,8 +68,6 @@
 .thread-drawer-search { margin: 4px 10px 6px; }
 .thread-drawer-chips { margin: 0 10px 6px; }
 .thread-drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 8px; }
-.thread-drawer-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.thread-drawer-close:focus:not(:focus-visible) { outline: none; }
 
 /* ── Tree rows (spec 6.4): 44px two-line, 30px single-line, 16px indent per
    depth with one 1px guide per level. ── */

@@ -30,10 +30,11 @@ export const AboutButton = forwardRef<HTMLButtonElement, AboutButtonProps>(funct
     <button
       ref={ref}
       type="button"
-      className="engine-settings-about"
+      className="btn btn-icon btn-sm engine-settings-about"
       aria-label="About these settings"
       title="About these settings"
       aria-expanded={expanded}
+      data-on={expanded ? 'true' : undefined}
       aria-controls={controlsId}
       disabled={disabled}
       onClick={onToggle}

@@ -44,24 +44,6 @@
 .trigger-picker-back,
 .trigger-picker-close {
   flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.trigger-picker-back > svg { width: 14px; height: 14px; }
-
-.trigger-picker-back:hover,
-.trigger-picker-close:hover {
-  background: var(--bg-hover);
-  color: var(--fg);
 }
 
 .trigger-picker-body {

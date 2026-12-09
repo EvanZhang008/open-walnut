@@ -6,7 +6,7 @@ import { cronPromptPreview, formatCronClock, formatCronDistance } from '@/utils/
 import { useMinuteNow } from '@/utils/minute-clock';
 import { DisclosureButton, ToggleSwitch } from '@/components/controls';
 import '@/styles/session-supervision.css';
-import { ICON_CROSS } from '@/components/common/Icons';
+import { ICON_CLOSE } from '@/components/common/Icons';
 
 const RECOVERY_STATE: Record<string, string> = {
   watching: 'Watching',
@@ -111,7 +111,7 @@ export function CronJobsCard({ sid, snapshot, open, onClose, archived }: {
     <section className="session-cron-detail" aria-label="Cron jobs" data-job-count={jobs?.length ?? 'unknown'}>
       <div className="session-cron-detail-heading">
         <strong role="status">{jobs === undefined ? 'Cron job' : `Cron job${jobs.length === 1 ? '' : 's'} · ${jobs.length}`}</strong>
-        <button type="button" className="session-cron-detail-close" onClick={onClose} aria-label="Hide cron job details" title="Hide">{ICON_CROSS}</button>
+        <button type="button" className="btn btn-icon btn-sm session-cron-detail-close" onClick={onClose} aria-label="Hide cron job details" title="Hide">{ICON_CLOSE}</button>
       </div>
       {/* The list scrolls on its own so a full card never pushes the chat or the
           composer out of the panel; heading and recovery row stay put. */}

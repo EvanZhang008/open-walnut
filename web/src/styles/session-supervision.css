@@ -71,17 +71,8 @@
   gap: 8px;
 }
 .session-cron-detail-heading strong { color: var(--fg); font-weight: 500; }
-.session-cron-detail-close {
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--fg-muted);
-  border: 0;
-  background: transparent;
-  padding: 0 2px;
-  cursor: pointer;
-}
-.session-cron-detail-close:hover { color: var(--fg); }
+/* The family's 24 px icon key on a line of 11 px text: negative margins keep the heading's height. */
+.session-cron-detail-close { margin: -4px -4px -4px 0; }
 
 .session-cron-detail-body {
   flex: 1 1 auto;

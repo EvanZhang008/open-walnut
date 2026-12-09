@@ -358,7 +358,8 @@ html .draft-v6-field > .draft-v6-field-open:focus-visible { outline: none; }
 .draft-v6-matches-title { flex: none; font-weight: 600; color: var(--fg-secondary); }
 /* The hint gives way first in a narrow column: the title and the x stay whole. */
 .draft-v6-matches-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
-.draft-v6-matches-x { flex: none; margin-left: auto; }
+/* The family's 24 px icon key on an 18 px line of text: negative margins keep the head's height. */
+.draft-v6-matches-x { flex: none; margin: -4px -4px -4px auto; }
 @container draft-v6 (max-width: 420px) { .draft-v6-matches-hint { display: none; } }
 .draft-v6-matches-list { display: flex; flex-direction: column; max-height: min(132px, 40cqh); overflow-y: auto; }
 .draft-v6-match { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; text-align: left; flex: none; }

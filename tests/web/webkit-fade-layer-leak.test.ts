@@ -70,7 +70,6 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/globals.css .task-group-chip-grip transition", 'leaf'],
   ["styles/globals.css .task-unread-dot transition", 'leaf'],
   ["styles/globals.css .todo-detail-splitter::after, .todo-pinned-splitter::after transition", 'leaf'],
-  ["styles/globals.css .todo-detail-close transition", 'leaf'],
   ["styles/globals.css .todo-panel-toggle-completed transition", 'leaf'],
   ["styles/globals.css .todo-group-fav-btn transition", 'leaf'],
   ["styles/globals.css .todo-group-action-btn transition", 'leaf'],

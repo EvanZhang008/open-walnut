@@ -12,9 +12,11 @@
 import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { fullTime, timeAgo } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
+import { ICON_CLOSE } from '@/components/common/Icons';
 import '@/styles/header-fit.css';
 import '@/styles/session-recap.css';
 
@@ -33,6 +35,8 @@ export function LatestUpdatePopover(props: {
 }) {
   const { overview, recap, at, anchorRef, composerRef, onClose, sessionId } = props;
   const rootRef = useRef<HTMLDivElement>(null);
+  // On a phone the popover is a phone layer: its close hangs on body, outside the shell's 44 px rule.
+  const phone = usePhoneLayout();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const close = useCallback((reason: LatestUpdateCloseReason) => onCloseRef.current(reason), []);
@@ -64,7 +68,7 @@ export function LatestUpdatePopover(props: {
   return createPortal(
     <div
       ref={rootRef}
-      className="latest-update-popover wn-overlay"
+      className={`latest-update-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-label="Latest update"
       tabIndex={-1}
@@ -82,13 +86,11 @@ export function LatestUpdatePopover(props: {
         {ago && <span className="latest-update-ago" data-fit-sub="" title={fullTime(at)}>{ago}</span>}
         <button
           type="button"
-          className="latest-update-close"
+          className="btn btn-icon btn-sm latest-update-close"
           aria-label="Close"
           onClick={() => { const a = anchorRef.current; close('close'); a?.focus({ preventScroll: true }); }}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
+          {ICON_CLOSE}
         </button>
       </header>
       <div className="latest-update-body">

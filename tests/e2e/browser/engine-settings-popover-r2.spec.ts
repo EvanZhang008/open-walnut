@@ -129,10 +129,10 @@ test.describe('engine settings popover: review round two', () => {
     expect(await activeDescription(page)).toBe('input')
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Shift+Tab')
-    expect(await page.evaluate(() => document.activeElement?.className)).toBe('engine-settings-popover-close')
+    expect(await page.evaluate(() => document.activeElement?.classList.contains('engine-settings-popover-close'))).toBe(true)
     await page.keyboard.press('Shift+Tab')
     expect(await activeDescription(page)).toBe('button')
-    expect(await page.evaluate(() => document.activeElement?.className)).toBe('engine-settings-about')
+    expect(await page.evaluate(() => document.activeElement?.classList.contains('engine-settings-about'))).toBe(true)
     // The panel opens with the scope line first, then the group help, then the engine's note.
     await page.keyboard.press('Enter')
     const panel = dialog.locator('.engine-settings-about-panel')

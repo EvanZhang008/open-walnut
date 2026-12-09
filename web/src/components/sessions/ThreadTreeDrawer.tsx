@@ -21,7 +21,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreadDrawerFilter, ThreadTreeDrawerProps } from '@/components/sessions/thread-ui-contract';
 import { THREAD_OVERLAY_SELECTOR } from '@/components/sessions/ThreadConfirm';
-import { ThreadCloseIcon, ThreadSearchIcon } from '@/components/sessions/ThreadIcons';
+import { ThreadSearchIcon } from '@/components/sessions/ThreadIcons';
+import { ICON_CLOSE } from '@/components/common/Icons';
 import { ThreadTreeRows, type ThreadTreeRowsHandle } from '@/components/sessions/ThreadTreeRows';
 import { useDrawerPeekClose } from '@/hooks/useDrawerPeekClose';
 import {
@@ -295,8 +296,8 @@ export function ThreadTreeDrawer(p: ThreadTreeDrawerProps) {
               <Fragment key={seg}>{i > 0 && ' · '}<span className="thread-drawer-summary-seg" data-choice-exempt="a piece of the summary text, not a segmented control">{seg}</span></Fragment>
             ))}
           </span>
-          <button type="button" className="thread-drawer-close" title="Close (Esc)" aria-label="Close (Esc)" onClick={() => close()}>
-            <ThreadCloseIcon size={12} />
+          <button type="button" className="btn btn-icon btn-sm thread-drawer-close" title="Close (Esc)" aria-label="Close (Esc)" onClick={() => close()}>
+            {ICON_CLOSE}
           </button>
         </div>
         {/* Removed questions come back through the drawer (the root More menu

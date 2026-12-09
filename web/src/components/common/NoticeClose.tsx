@@ -11,11 +11,13 @@ import type { MouseEvent } from 'react';
 import { ICON_CLOSE } from './Icons';
 import '@/styles/notice-close.css';
 
-export function NoticeClose({ onClose, label = 'Dismiss', testId, className, disabled = false }: {
+export function NoticeClose({ onClose, label = 'Dismiss', title, testId, className, disabled = false }: {
   onClose: () => void;
   /** What it says to a screen reader (no hover title: a row's words keep the only tooltip): what closing does when that is not plain
    *  ("Hide this banner", "Hide: the request stays in the notification center"). */
   label?: string;
+  /** A hover title, only where several closes stand in one list and each says which row it takes (a host row's "Dismiss Net box"). */
+  title?: string;
   testId?: string;
   className?: string;
   /** While the notice's own work runs (a switch, an install): it stays in the Tab order and says it
@@ -29,6 +31,7 @@ export function NoticeClose({ onClose, label = 'Dismiss', testId, className, dis
       tabIndex={0}
       className={`btn btn-ghost btn-icon btn-sm wn-notice-close${className ? ` ${className}` : ''}`}
       aria-label={label}
+      title={title}
       data-testid={testId}
       aria-disabled={disabled || undefined}
       onClick={(e: MouseEvent) => { e.stopPropagation(); if (!disabled) onClose(); }}

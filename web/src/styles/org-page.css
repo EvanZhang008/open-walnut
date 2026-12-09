@@ -398,7 +398,6 @@
   /* Laid over the node there, so no divider to drag. */
   .org-side-handle { display: none; }
 }
-.org-side-lock.is-locked { color: var(--accent); }
 .org-page.is-phone .org-side { width: 100%; border-left: none; }
 .org-side-home {
   display: inline-flex;
@@ -428,16 +427,11 @@
    outrank the header rule's one-line title and centring). */
 .org-side-card-head[data-fit-header] { align-items: flex-start; }
 .org-side-card-head[data-fit-header] .org-side-card-title { white-space: normal; overflow: visible; }
-.org-side-close {
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: var(--font-size-2xl);
-  line-height: 1;
-  padding: 0 2px;
-  cursor: pointer;
-}
-.org-side-close:hover { color: var(--fg); }
+/* Lock and Close are the family's 24 px icon keys (buttons.css; Lock's locked look is the family's
+   on look, from aria-pressed). Beside a one-line title a 2 px negative block margin keeps the head
+   as tall as it was with its 20 px keys. */
+.org-side-lock,
+.org-side-close { margin-block: -2px; }
 .org-side-card-body { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; font-size: var(--font-size-md); }
 .org-side-card-body p { margin: 0; }
 .org-side-card-desc { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }

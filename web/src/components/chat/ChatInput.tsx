@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, useLayoutEffect } from 'react';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import { ICON_AT, ICON_BOOKMARK, ICON_CHAT, ICON_HISTORY, ICON_NOTE, ICON_READ_SPLIT, ICON_SEND, ICON_SKILL, ICON_SLIDERS, ICON_LIGHTNING, ICON_CROSS, ICON_STOP_FULL } from '@/components/common/Icons';
 import { returnInsertsNewline } from './touch-return';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -2278,12 +2279,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
           {onClearQueue && (
             <button className="chat-queue-clear" onClick={onClearQueue} type="button">Clear all</button>
           )}
-          <button
-            className="chat-queue-dismiss"
-            onClick={(e) => { e.stopPropagation(); setQueueDismissed(true); }}
-            type="button"
-            aria-label="Dismiss queue indicator"
-          >{ICON_CROSS}</button>
+          <NoticeClose onClose={() => setQueueDismissed(true)} label="Dismiss queue indicator" className="chat-queue-dismiss" />
         </div>
       )}
       {/* Composer card (D6): ONE bordered card holding everything —

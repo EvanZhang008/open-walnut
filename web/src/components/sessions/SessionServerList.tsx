@@ -10,6 +10,7 @@
  * button that opened it, so a double click cannot confirm.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ICON_CLOSE } from '@/components/common/Icons';
 import { createPortal } from 'react-dom';
 import type { SessionServer } from '@/api/session-servers';
 import { serverKey } from '@/hooks/useSessionServers';
@@ -344,7 +345,7 @@ export function SessionServerList({
         {onClose && (
           <button type="button" className="btn btn-icon btn-sm session-servers-list-close"
             onClick={onClose} aria-label="Close the server list" title="Close">
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2 8 8M8 2 2 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+            {ICON_CLOSE}
           </button>
         )}
       </div>

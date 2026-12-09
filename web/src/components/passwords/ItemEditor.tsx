@@ -10,7 +10,8 @@ import { StrengthMeter } from './LockScreens'
 import { GeneratorPanel } from './GeneratorPanel'
 import { AGENT_ACCESS_TEXT, SiteTile } from './ItemView'
 import { typeLabel } from './passwords-model'
-import { DiceIcon, EyeIcon, EyeOffIcon, PlusIcon, CloseIcon } from './pw-icons'
+import { DiceIcon, EyeIcon, EyeOffIcon, PlusIcon } from './pw-icons'
+import { ICON_CLOSE } from '@/components/common/Icons'
 import { Checkbox, Radio } from '@/components/controls'
 import { PasswordsPopover } from './PasswordsPopover'
 
@@ -175,7 +176,7 @@ export function ItemEditor({ type, item, onSaved, onCancel }: {
             <div key={i} className="pw-input-group">
               <input data-no-draft="secret" className="pw-input" spellCheck={false} placeholder="example.com" aria-label={`Website ${i + 1}`} value={u}
                 onChange={(e) => set('urls', f.urls.map((x, j) => (j === i ? e.target.value : x)))} />
-              {f.urls.length > 1 && <button type="button" className="btn btn-icon" aria-label="Remove website" onClick={() => set('urls', f.urls.filter((_, j) => j !== i))}><CloseIcon /></button>}
+              {f.urls.length > 1 && <button type="button" className="btn btn-icon" aria-label="Remove website" onClick={() => set('urls', f.urls.filter((_, j) => j !== i))}>{ICON_CLOSE}</button>}
             </div>
           ))}
           <button type="button" className="btn btn-link pw-link-btn" onClick={() => set('urls', [...f.urls, ''])}><PlusIcon size={14} /> Add website</button>
@@ -189,7 +190,7 @@ export function ItemEditor({ type, item, onSaved, onCancel }: {
             <input data-no-draft="secret" className="pw-input pw-field-name" placeholder="Name" aria-label={`Field ${i + 1} name`} value={x.name} onChange={(e) => set('fields', f.fields.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
             <input data-no-draft="secret" className="pw-input" type={x.hidden ? 'password' : 'text'} placeholder="Value" aria-label={`Field ${i + 1} value`} value={x.value} onChange={(e) => set('fields', f.fields.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} />
             <Checkbox title="Hide the value" checked={!!x.hidden} onChange={(on) => set('fields', f.fields.map((y, j) => (j === i ? { ...y, hidden: on } : y)))} label="Hidden" />
-            <button type="button" className="btn btn-icon" aria-label="Remove field" onClick={() => set('fields', f.fields.filter((_, j) => j !== i))}><CloseIcon /></button>
+            <button type="button" className="btn btn-icon" aria-label="Remove field" onClick={() => set('fields', f.fields.filter((_, j) => j !== i))}>{ICON_CLOSE}</button>
           </div>
         ))}
         <button type="button" className="btn btn-link pw-link-btn" onClick={() => set('fields', [...f.fields, { name: '', value: '' }])}><PlusIcon size={14} /> Add field</button>

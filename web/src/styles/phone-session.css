@@ -437,11 +437,6 @@
   html[data-wn-keyboard='open'] .app-shell-navigation .session-panel.is-phone-layer .task-board-dock {
     padding-bottom: 8px;
   }
-
-  .app-shell-navigation .session-panel.is-phone-layer .task-board-dock-close {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 
 /* Files: the tree or one file, never both (C78). */
@@ -476,11 +471,14 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   html body .command-palette-item,
   html body .mention-row,
-  html body .provider-rail-item,
-  html body .model-picker-close {
+  html body .provider-rail-item {
     min-height: 44px;
     box-sizing: border-box;
   }
+  /* The picker's close in place: its dialog hangs on body, outside the phone scopes that give an
+     icon key its 44 px target. The key stays 24 px; its row and its target are 44 px, as they were. */
+  html body .btn-icon.model-picker-close { position: relative; margin-block: 10px; }
+  html body .model-picker-close::after { content: ''; position: absolute; inset: -10px; }
 
 }
 

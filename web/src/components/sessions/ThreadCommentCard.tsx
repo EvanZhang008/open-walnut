@@ -26,7 +26,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { CardGrown } from '@/utils/thread-card';
 import type { ThreadViewStatus } from '@/utils/thread-meta';
-import { ICON_COLLAPSE, ICON_EXPAND, ICON_SEND } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_COLLAPSE, ICON_EXPAND, ICON_SEND } from '@/components/common/Icons';
 import { fitRows } from '@/components/common/fit-rows';
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useImageAttachments, type ImageAttachments } from '@/components/common/image-attachments';
@@ -37,7 +37,6 @@ import { useHidesHighlights } from '@/hooks/useHidesHighlights';
 import { claimFailedDraft, draftOriginOf, draftSaveMark, onDraftSettled, type DraftOrigin } from '@/utils/drafts';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { ThreadStatusWord } from './ThreadStatusWord';
-import { ThreadCloseIcon } from './ThreadIcons';
 import { afterOwnTransitions } from '@/utils/after-transitions';
 import '@/styles/header-fit.css';
 import '@/styles/thread-card.css';
@@ -457,9 +456,8 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
           {canFill ? (
             <button
               type="button"
-              className="thread-card-expand"
+              className="btn btn-icon btn-sm thread-card-expand"
               aria-label={full ? 'Exit question full screen' : 'Question full screen'}
-              aria-pressed={full}
               title={full ? 'Exit full screen (Esc)' : 'Full screen'}
               onClick={toggleFull}
             >
@@ -468,17 +466,16 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
           ) : canGrow && (
             <button
               type="button"
-              className="thread-card-expand"
+              className="btn btn-icon btn-sm thread-card-expand"
               aria-label={grown ? 'Shrink back' : 'Expand'}
-              aria-pressed={!!grown}
               title={grown ? 'Back to its size (Esc)' : 'Expand'}
               onClick={toggleExpanded}
             >
               {grown ? ICON_COLLAPSE : ICON_EXPAND}
             </button>
           )}
-          <button type="button" className="thread-card-close" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
-            <ThreadCloseIcon size={12} />
+          <button type="button" className="btn btn-icon btn-sm thread-card-close" aria-label="Close" title="Close (Esc)" onClick={p.onClose}>
+            {ICON_CLOSE}
           </button>
         </span>
       </div>

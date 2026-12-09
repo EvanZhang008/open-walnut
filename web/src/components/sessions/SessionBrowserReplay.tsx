@@ -28,7 +28,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { apiGet } from '@/api/client';
 import { BrowserRevealButton } from './BrowserRevealButton';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
-import { ICON_COLLAPSE, ICON_EXPAND, ICON_EYE } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_COLLAPSE, ICON_EXPAND, ICON_EYE } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { lineStart, pointInTime } from '@/utils/time';
 import {
@@ -36,9 +36,6 @@ import {
   type ReplayStep, type ReplayStepIcon,
 } from './browser-view-model';
 
-const CLOSE_GLYPH = (
-  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2 8 8M8 2 2 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
-);
 /** Pictures kept in memory at most (each is a JPEG data URL of 50 to 300 KB). */
 const CACHE_MAX = 80;
 /** Thumbnails kept at most (each about 10 KB). */
@@ -324,7 +321,7 @@ export function SessionBrowserReplay({ taskId, large, onLarge, onBack, onClose, 
         <FitButton icon={large ? ICON_COLLAPSE : ICON_EXPAND} label={large ? 'Smaller' : 'Larger'} onClick={onLarge} aria-pressed={large} data-testid="session-browser-replay-size" />
         <HeaderFitMore testId="session-browser-replay-more" />
         <button type="button" className="btn btn-icon btn-sm session-browser-btn--icon" aria-label="Close the Browser view" title="Close"
-          onClick={onClose} data-testid="session-browser-replay-hide">{CLOSE_GLYPH}</button>
+          onClick={onClose} data-testid="session-browser-replay-hide">{ICON_CLOSE}</button>
       </header>
       <div className="session-browser-replay-body">
         <div className="session-browser-replay-main">

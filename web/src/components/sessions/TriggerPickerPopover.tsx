@@ -18,6 +18,7 @@ import {
   type CreatedTemplateTrigger, type TriggerTemplate, type TriggerTemplateOption, type TriggerTemplateParam,
 } from '@/api/trigger-templates';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { onRoutinesChanged } from '@/stores/routines-store';
 import { log } from '@/utils/log';
@@ -28,7 +29,7 @@ import '@/styles/header-fit.css';
 import '@/styles/trigger-picker.css';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { SegmentedControl } from '@/components/controls';
-import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_CLOSE } from '@/components/common/Icons';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 
 export type TriggerPickerCloseReason = 'escape' | 'close' | 'outside' | 'prefill' | 'anchor-lost';
@@ -49,6 +50,8 @@ type Loaded = { state: 'loading' } | { state: 'error'; message: string } | { sta
 export function TriggerPickerPopover(props: TriggerPickerPopoverProps) {
   const { sessionId, taskId, acp, anchorRef, composerRef, onClose, onPrefill } = props;
   const rootRef = useRef<HTMLDivElement>(null);
+  // On a phone the picker is a phone layer: its keys hang on body, outside the shell's 44 px rule.
+  const phone = usePhoneLayout();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const close = useCallback((reason: TriggerPickerCloseReason) => onCloseRef.current(reason), []);
@@ -106,7 +109,7 @@ export function TriggerPickerPopover(props: TriggerPickerPopoverProps) {
   return createPortal(
     <div
       ref={rootRef}
-      className="trigger-picker wn-overlay"
+      className={`trigger-picker wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       aria-label="Add a trigger"
       tabIndex={-1}
@@ -122,15 +125,13 @@ export function TriggerPickerPopover(props: TriggerPickerPopoverProps) {
     >
       <header className="trigger-picker-header" data-fit-header="">
         {picked ? (
-          <button type="button" className="trigger-picker-back" aria-label="Back to all triggers" onClick={() => setPicked(null)}>
+          <button type="button" className="btn btn-icon btn-sm trigger-picker-back" aria-label="Back to all triggers" onClick={() => setPicked(null)}>
             {ICON_CHEVRON_LEFT}
           </button>
         ) : null}
         <h2 className="trigger-picker-title wn-title" data-fit-title="">{picked ? `${picked.pluginName}: ${picked.title}` : 'Add a trigger'}</h2>
-        <button type="button" className="trigger-picker-close" aria-label="Close" onClick={() => { const a = anchorRef.current; close('close'); a?.focus({ preventScroll: true }); }}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
+        <button type="button" className="btn btn-icon btn-sm trigger-picker-close" aria-label="Close" onClick={() => { const a = anchorRef.current; close('close'); a?.focus({ preventScroll: true }); }}>
+          {ICON_CLOSE}
         </button>
       </header>
       <div className="trigger-picker-body">

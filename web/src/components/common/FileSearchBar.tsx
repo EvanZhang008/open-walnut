@@ -5,6 +5,7 @@
  * HTML iframe, read-only <pre>) and feeds {count, index} back down.
  */
 import { useEffect, useRef } from 'react';
+import { ICON_CLOSE } from './Icons';
 
 interface FileSearchBarProps {
   query: string;
@@ -98,9 +99,9 @@ export function FileSearchBar({
           ? (index ? `${index}/${count}${capped ? '+' : ''}` : `${count}${capped ? '+' : ''} ${count === 1 && !capped ? 'match' : 'matches'}`)
           : searching ? 'Searching\u2026' : incomplete ? 'None on screen' : 'No results') : ''}{/* empty-state-ok: the find bar's match count */}
       </span>
-      <button type="button" className="fv-search-nav" onClick={() => onNav(-1)} disabled={!count} title="Previous match (⇧Enter)" aria-label="Previous match"><BarIcon d="M4 10l4-4 4 4" /></button>
-      <button type="button" className="fv-search-nav" onClick={() => onNav(1)} disabled={!count} title="Next match (Enter)" aria-label="Next match"><BarIcon d="M4 6l4 4 4-4" /></button>
-      <button type="button" className="fv-search-close" onClick={onClose} title="Close (Esc)" aria-label="Close search"><BarIcon d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></button>
+      <button type="button" className="btn btn-icon btn-sm fv-search-nav" onClick={() => onNav(-1)} disabled={!count} title="Previous match (⇧Enter)" aria-label="Previous match"><BarIcon d="M4 10l4-4 4 4" /></button>
+      <button type="button" className="btn btn-icon btn-sm fv-search-nav" onClick={() => onNav(1)} disabled={!count} title="Next match (Enter)" aria-label="Next match"><BarIcon d="M4 6l4 4 4-4" /></button>
+      <button type="button" className="btn btn-icon btn-sm fv-search-close" onClick={onClose} title="Close (Esc)" aria-label="Close search">{ICON_CLOSE}</button>
     </div>
   );
 }

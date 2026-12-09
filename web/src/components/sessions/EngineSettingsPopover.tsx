@@ -35,6 +35,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { LOCAL_HOST, type EngineSettingsWriteScope } from '@/api/engine-settings';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { findItem, sessionsGroup } from '@/hooks/engine-settings-model';
 import {
   aboutScopeLine, dialogAriaLabel, hostLabel, scopeUnavailableReason, shortenCwd, splitCwdShort,
@@ -48,6 +49,7 @@ import {
   EngineSettingsScopeNotes,
 } from './EngineSettingsPopoverBody';
 import { AboutButton, ScopeLockIcon } from './EngineSettingsPopoverChrome';
+import { ICON_CLOSE } from '@/components/common/Icons';
 import { SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { useScopedEngineSettings } from './engine-settings-scope-memory';
 import '@/styles/engine-settings.css';
@@ -80,6 +82,8 @@ const DRAFT_GUARD_MS = 3000;
 
 export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
   useServerPlatform();
+  // On a phone the popover is a phone layer: its keys hang on body, outside the shell's 44 px rule.
+  const phone = usePhoneLayout();
   const { sessionId, engine, displayName, host, cwd, anchorRef, composerRef, open, onClose, onOpenPath } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -367,7 +371,7 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
   return createPortal(
     <div
       ref={rootRef}
-      className="engine-settings-popover wn-overlay"
+      className={`engine-settings-popover wn-overlay${phone ? ' is-phone-layer' : ''}`}
       role="dialog"
       tabIndex={-1}
       data-testid="engine-settings-popover"
@@ -482,10 +486,8 @@ export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
         disabled={!view}
         onToggle={() => setAboutOpen((v) => !v)}
       />
-      <button type="button" className="engine-settings-popover-close" aria-label="Close" onClick={() => returnFocusAndClose('close')}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </svg>
+      <button type="button" className="btn btn-icon btn-sm engine-settings-popover-close" aria-label="Close" onClick={() => returnFocusAndClose('close')}>
+        {ICON_CLOSE}
       </button>
     </div>,
     document.body,

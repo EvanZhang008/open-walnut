@@ -25,8 +25,8 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as Reac
 import { useSubtitleIndent } from '@/hooks/useSubtitleIndent';
 import type { ThreadStackHeaderProps } from '@/components/sessions/thread-ui-contract';
 import { ThreadConfirm } from '@/components/sessions/ThreadConfirm';
-import { ThreadArchiveIcon, ThreadCloseIcon, ThreadReopenIcon } from '@/components/sessions/ThreadIcons';
-import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
+import { ThreadArchiveIcon, ThreadReopenIcon } from '@/components/sessions/ThreadIcons';
+import { ICON_CHEVRON_LEFT, ICON_CLOSE } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { ThreadInlineRename } from '@/components/sessions/ThreadInlineRename';
 import { ThreadPathMenu, pathItems } from '@/components/sessions/ThreadStackCrumbs';
@@ -250,13 +250,13 @@ export function ThreadStackHeader(p: ThreadStackHeaderProps) {
         {action}
         {menuButton}
         {half?.onSplit && (
-          <button type="button" className="thread-half-split" title="Split: the question it was asked from beside it"
+          <button type="button" className="btn btn-icon thread-half-split" title="Split: the question it was asked from beside it"
             aria-label="Split" onClick={half.onSplit}>
             <SplitIcon />
           </button>
         )}
         {half?.onShowSibling && (
-          <button type="button" className="thread-half-split" title="Show the sibling question above"
+          <button type="button" className="btn btn-icon thread-half-split" title="Show the sibling question above"
             aria-label="Show the sibling question" onClick={half.onShowSibling}>
             <SiblingIcon />
           </button>
@@ -349,14 +349,14 @@ function HalfRow({ half, label, title, question, status, rename, children }: {
         </button>
       )}
       {half.onShowSibling && (
-        <button type="button" className="thread-half-split" title="Show the sibling question above"
+        <button type="button" className="btn btn-icon thread-half-split" title="Show the sibling question above"
           aria-label="Show the sibling question" onClick={half.onShowSibling}>
           <SiblingIcon />
         </button>
       )}
       {half.onClose && (
-        <button type="button" className="thread-half-close" title={half.side === 'M' ? 'Close this page and the one left of it' : 'Close this page'} aria-label={`Close the ${SIDE_NAME[half.side].toLowerCase()}`} onClick={half.onClose}>
-          <ThreadCloseIcon size={12} />
+        <button type="button" className="btn btn-icon thread-half-close" title={half.side === 'M' ? 'Close this page and the one left of it' : 'Close this page'} aria-label={`Close the ${SIDE_NAME[half.side].toLowerCase()}`} onClick={half.onClose}>
+          {ICON_CLOSE}
         </button>
       )}
     </div>

@@ -36,20 +36,7 @@
   color: var(--fg-muted);
   font-size: var(--font-size-sm);
 }
-.latest-update-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-left: auto;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.latest-update-close:hover { background: var(--bg-hover); color: var(--fg); }
+.latest-update-close { margin-left: auto; }
 .latest-update-body {
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -46,7 +46,7 @@ import '@/styles/attention-banner.css';
 import '@/styles/phone-pages.css';
 import '@/styles/pick-and-nav.css';
 import { PhoneNotificationBell } from './PhoneNotificationBell';
-import { ICON_SNOOZE } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_SNOOZE } from '@/components/common/Icons';
 
 // Twins of MainPage's keys: localStorage, so the toggles read the same state the
 // page restores after a relaunch (sessionStorage dies with the Mac app's web view).
@@ -448,13 +448,13 @@ export function Sidebar({
                 {appLink(app)}
                 <button
                   type="button"
-                  className="sidebar-open-app-close"
+                  className="btn btn-icon btn-sm sidebar-open-app-close"
                   onClick={() => closeOpenApp(app)}
                   aria-label={`Close ${app.title}`}
                   title={`Close ${app.title}`}
                   data-testid={`sidebar-open-app-close-${app.key}`}
                 >
-                  <CloseIcon />
+                  {ICON_CLOSE}
                 </button>
               </div>
             ))}
@@ -559,14 +559,6 @@ function HamburgerIcon() {
   );
 }
 
-
-function CloseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M7 7l10 10M17 7L7 17" />
-    </svg>
-  );
-}
 
 function RecordingIcon({ recording, loading }: { recording: boolean; loading?: boolean }) {
   const fill = loading ? 'var(--fg-muted)' : recording ? 'var(--error)' : 'none';

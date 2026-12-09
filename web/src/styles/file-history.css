@@ -51,21 +51,11 @@
   color: var(--fg-muted);
 }
 
+/* The family's 24 px icon key on a line of 11 px text: the negative block margin (on the 2 px grid)
+   leaves the header as tall as its text, half a pixel under the old 17 px key. */
 .fh-close {
   flex: 0 0 auto;
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: none;
-  padding: 2px 6px;
-  font-size: var(--font-size-xs);
-  line-height: 1;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.fh-close:hover {
-  background: var(--bg-tertiary);
-  color: var(--fg);
+  margin-block: -4px;
 }
 
 /* ── States ─────────────────────────────────────────────────────────────── */

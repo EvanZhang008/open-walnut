@@ -176,7 +176,7 @@ test('webkit: one Tab stop for the switch, About last with Close; the dark surfa
   await expect(def).toHaveAttribute('aria-checked', 'true')
   await def.focus()
   await page.keyboard.press('Shift+Tab')
-  expect(await page.evaluate(() => document.activeElement?.className)).toBe('engine-settings-popover-close')
+  expect(await page.evaluate(() => document.activeElement?.classList.contains('engine-settings-popover-close'))).toBe(true)
   // WebKit's Tab skips buttons unless the system preference is on, so the About position is checked in the DOM:
   // after the footer, right before Close, never between the switch and the filter.
   const aboutPlace = await dialog.evaluate((el) => {

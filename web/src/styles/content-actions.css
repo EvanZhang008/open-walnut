@@ -36,15 +36,9 @@
   justify-content: space-between;
   font-weight: 600;
 }
-.ceo-composer-close {
-  border: none;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: var(--font-size-xl);
-  line-height: 1;
-  cursor: pointer;
-}
-.ceo-composer-close:disabled { color: var(--btn-off-text); cursor: default; }
+/* The family's 24 px icon key on the head's line of 13 px text: the negative block margin keeps
+   the head's height. */
+.ceo-composer-close { margin-block: -4px; }
 /* The words are the AnswerBox (styles/answer-box.css); a few lines tall before it grows. */
 .ceo-composer-answer .answer-box-input { min-height: 54px; }
 .ceo-composer-attached {

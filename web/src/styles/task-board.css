@@ -151,20 +151,10 @@
   color: var(--error);
 }
 
+/* The family's 24 px icon key: a 1 px negative block margin keeps the head at 22 px, where the old
+   key's 22.4 px line held it. On a phone the family gives it a 44 px target (buttons.css). */
 .task-board-dock-close {
   margin-left: auto;
+  margin-block: -1px;
   flex-shrink: 0;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: 16px;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.task-board-dock-close:hover {
-  background: var(--bg-tertiary);
-  color: var(--fg);
 }

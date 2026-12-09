@@ -156,7 +156,7 @@ describe('dense rows (N1)', () => {
     return host.querySelector('li.hpb-row')!
   }
   // A key's words; the dismiss key has none: it draws the one cross (an icon), read here as 'x'.
-  const texts = (li: Element) => Array.from(li.querySelectorAll('button')).map((b) => (b.querySelector('svg.wn-cross') ? 'x' : (b.textContent ?? '').trim()))
+  const texts = (li: Element) => Array.from(li.querySelectorAll('button')).map((b) => (b.classList.contains('wn-notice-close') ? 'x' : (b.textContent ?? '').trim()))
 
   it('a dense row starts closed: its headline, its primary action, Show details, the x; no hint', async () => {
     const li = await mount({ dense: true, defaultExpanded: false })
@@ -212,7 +212,7 @@ describe('rows name their host first (N10, N15)', () => {
     expect(order[0]).toBe('hpb-message:Claude Code ')
     expect(order[1]).toMatch(/^btn:Check again/)
     expect(order.findIndex((o) => o.startsWith('hpb-rest'))).toBeGreaterThan(1)
-    expect(order[order.length - 1]).toMatch(/^setup-banner-dismiss/)
+    expect(Array.from(li.querySelectorAll('.hpb-headline, button, .hpb-rest')).pop()!.classList.contains('setup-banner-dismiss')).toBe(true)
   })
 })
 

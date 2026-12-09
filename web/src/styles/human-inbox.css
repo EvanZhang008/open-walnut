@@ -194,17 +194,9 @@
   gap: 6px;
 }
 
-.hib-reader-close {
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: var(--font-size-2xl);
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-}
-
-.hib-reader-close:hover { color: var(--fg); }
+/* The family's 28 px icon key, as tall as Pin, Archive and More beside it; alone (no letter shown
+   yet) a negative block margin keeps the head at the subject's height, as the 20 px glyph did. */
+.hib-reader-close { margin-block: -4px; }
 
 .hib-reader-meta {
   padding: 8px 18px;

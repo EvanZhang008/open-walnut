@@ -49,7 +49,7 @@ import {
   wordAtPoint, claimSearchOwner, onSearchOwnerLost, SYMBOL_RE,
 } from '@/utils/dom-text-search';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CROSS, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
+import { ICON_REFRESH, ICON_WARNING, ICON_PANEL_LEFT, ICON_PANEL_LEFT_FILLED, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_CROSS, ICON_ARROW_DOWN, ICON_ARROW_LEFT, ICON_ARROW_UP, ICON_ARROW_UP_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { log } from '@/utils/log';
 import { pointerOwnedElsewhere } from '@/utils/find-scope';
 import { SessionCommitButton } from '@/components/sessions/SessionCommitDialog';
@@ -3184,11 +3184,12 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
                     <span className="session-diff-tree-ghost-name wn-title">{basename(ghost.file)}</span>
                     <span className="badge session-diff-tree-ghost-tag">context</span>
                     <button
-                      className="session-diff-tree-ghost-close"
+                      type="button"
+                      className="btn btn-icon btn-sm session-diff-tree-ghost-close"
                       onClick={closeGhost}
                       title="Close context file"
                       aria-label="Close context file"
-                    >{ICON_CROSS}</button>
+                    >{ICON_CLOSE}</button>
                   </div>
                 )}
               </div>

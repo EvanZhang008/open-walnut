@@ -16,16 +16,9 @@
 .setup-banner { position: relative; }
 .setup-banner-x { position: absolute; top: 8px; right: 8px; }
 
-/* A host row's x: a 20px box with its title; rows tall enough that two x boxes are 24px apart. */
-.hpb-x.setup-banner-dismiss {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  font-size: 16px;
-  line-height: 20px;
-  text-align: center;
-}
+/* A host row's close is the notice close (NoticeClose, 24 px): the negative block margin keeps a row
+   as tall as with the 20 px box it had; rows are tall enough that two of them are 24 px apart. */
+.hpb-x.setup-banner-dismiss { flex: none; margin-block: -2px; }
 
 /* Dismiss all: a text button after 'and N more', last in the Tab order. */
 .hpb-foot {

@@ -29,4 +29,3 @@ export const RobotIcon = ({ size = 16 }: P) => svg(size, <><rect x="4" y="8" wid
 export const RestoreIcon = ({ size = 16 }: P) => svg(size, <><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></>)
 export const EditIcon = ({ size = 16 }: P) => svg(size, <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>)
 export const CheckIcon = ({ size = 16 }: P) => svg(size, <><path d="m5 12 5 5 9-10" /></>)
-export const CloseIcon = ({ size = 16 }: P) => svg(size, <><path d="M6 6l12 12M18 6 6 18" /></>)
