@@ -52,8 +52,11 @@ export function replyCardRead(): boolean {
   return inForce();
 }
 
-/** Where a message says he typed it in one box of its card (threads-model.ts ThreadMessage.inBox, re). */
-export interface InBox { re?: string; inBox?: boolean }
+/**
+ * Where a message says it is his act on one box of its card: typed in one (threads-model.ts
+ * ThreadMessage.inBox, re), or his choice on the decision (ThreadMessage.chose).
+ */
+export interface InBox { re?: string; inBox?: boolean; chose?: boolean }
 
 /**
  * He typed `m` in one box of its card (threads_box_input): it names the box (`re`), or it was typed
@@ -64,11 +67,28 @@ export function typedInBox(m: InBox): boolean {
 }
 
 /**
+ * The marks a message of his carries when it is his act on one box of its card, each read when it
+ * was filed, through that box's own Acknowledge rule (thread-answer-ack.ts ackAnswersOn): `re` and
+ * `inBox`, a Follow up typed in one box (thread-box-follow-up.ts); `chose`, his choice or typed answer
+ * on the decision, which reads the decision's own box (choice-reads.ts, threads_choice_reads_box).
+ * The guard walks an act for each (tests/core/org/one-box-acts-guard.test.ts).
+ */
+export const ONE_BOX_MARKS = ['re', 'inBox', 'chose'] as const satisfies ReadonlyArray<keyof InBox>;
+
+/**
+ * The ONE rule "an act of his on one box reads that box only": `m` is such an act (ONE_BOX_MARKS), so it
+ * is no receipt for anything else, on its thread or another, switch or not. Pure.
+ */
+export function readsOneBox(m: InBox): boolean {
+  return typedInBox(m) || m.chose === true;
+}
+
+/**
  * `m` was filed as reading nothing before it, and the switch that wrote the mark is in force now: no
- * receipt on the node's other threads. Typed in one box: never one, switch or not.
+ * receipt on the node's other threads. An act on one box (readsOneBox): never one, switch or not.
  */
 export function readsNothing(m: { readsNothing?: boolean } & InBox): boolean {
-  return typedInBox(m) || (m.readsNothing === true && inForce());
+  return readsOneBox(m) || (m.readsNothing === true && inForce());
 }
 
 /** What a message says of where he typed it. */
@@ -99,10 +119,10 @@ export function sentLive(m: { notLive?: boolean }): boolean {
 
 /**
  * `m` reads nothing before it on its own thread: filed so (readsNothing), and not a Follow up he typed
- * on that thread's card (typedOnItsCard) and sent live (sentLive). Typed in one box: nothing, ever.
+ * on that thread's card (typedOnItsCard) and sent live (sentLive). An act on one box (readsOneBox): nothing, ever.
  */
 export function readsNothingOnItsThread(m: { readsNothing?: boolean; notLive?: boolean } & TypedWhere): boolean {
-  return typedInBox(m) || (readsNothing(m) && !(typedOnItsCard(m) && sentLive(m)));
+  return readsOneBox(m) || (readsNothing(m) && !(typedOnItsCard(m) && sentLive(m)));
 }
 
 /** A message as boxAskWaits reads it. */

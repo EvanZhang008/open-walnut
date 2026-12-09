@@ -55,6 +55,7 @@ import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popu
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
+import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock, type DoorRead } from './card-whole.js';
 import type { AskReadMark } from './ask-read-mark.js';
@@ -596,7 +597,8 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // threads_each_question and threads_reply_is_card as they are set now: the filing rules below read
   // them (thread-question.ts; threads-model.ts readsNothingNow, which needs threads_reply_tag and
   // threads_one_matter too, as the status sync last set them).
-  await Promise.all([eachQuestionOn(), readReplyIsCardOwn()]);
+  // threads_choice_reads_box too: his choice on a decision reads its box alone (threads-model.ts fileMessage `chose`).
+  await Promise.all([eachQuestionOn(), readReplyIsCardOwn(), choiceReadsOn()]);
   // A Follow up on a thread that moved on (a card opened before the move): his words go to the
   // thread where it lives now, never a new thread here (thread-follow.ts). Judged under the lock,
   // on the file as it is then, so a move that lands while this write waits is seen.

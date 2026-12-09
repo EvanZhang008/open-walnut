@@ -67,6 +67,8 @@ import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/waln
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
+import { choiceReadOn, decisionBoxSeen } from './choice-reads.js';
+import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -222,6 +224,15 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * `notLive` and `readsNothing`, so the release before reads it as no receipt too; never taken off.
    */
   inBox?: true;
+  /**
+   * His choice on the decision waiting on him (an option clicked, words typed in the decision's own
+   * field: a Follow up filed on a thread in needs), filed with threads_choice_reads_box on: it answered
+   * the decision and read the decision's own box alone (choice-reads.ts), and reads nothing else, on
+   * its thread or another (reads-nothing.ts readsOneBox), switch or not. Set beside `notLive` and
+   * `readsNothing`, so the release before reads it as no receipt too. Never taken off; a choice filed
+   * without it keeps reading what it read.
+   */
+  chose?: true;
 }
 
 /**
@@ -1383,6 +1394,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const boxSeen = !box || !live ? null
     : input.reReplies?.length ? replyBoxSeen(named!, box, input.reReplies, sharedAnswers(file.threads))
     : input.reAt !== undefined ? { id: box, at: input.reAt } : null;
+  // His answer to the decision waiting on him, from its card (threads_choice_reads_box): it reads the
+  // decision's own box alone, and only when sent live; never a box message, a chat message, a reopen.
+  const chose = choiceReadsNow() && input.via === 'follow-up' && !inBox && !!named && named === target && isOpen(named) && !reopened && named.state === 'needs';
+  if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
@@ -1425,7 +1440,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const rest = keepsDecision && target.options ? { ...unasked, options: target.options } : unasked;
     // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
     // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
-    const reacted = readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
+    // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, nothing.
+    const choiceSeen = chose && !input.notLive && !input.filedLate ? decisionBoxSeen(target, sharedAnswers(file.threads)) : null;
+    const reacted = chose ? choiceReadOn(rest, choiceSeen, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
     const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left

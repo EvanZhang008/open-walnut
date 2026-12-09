@@ -115,6 +115,8 @@ export interface ViewMessage {
   re?: string;
   /** Typed in one box, the box kept or not (threads-model.ts ThreadMessage.inBox). */
   inBox?: boolean;
+  /** His choice on the decision, filed reading its box alone (threads-model.ts ThreadMessage.chose; reads-nothing.ts readsOneBox). */
+  chose?: boolean;
 }
 
 /** What the view reads of a thread. */

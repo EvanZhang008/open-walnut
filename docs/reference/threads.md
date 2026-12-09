@@ -2155,6 +2155,25 @@ Acknowledge), `tests/core/org/holding-ack-switch.test.ts` (the boot read),
 `tests/web/results-ack-guard.test.ts` (the one rule, above), `tests/e2e/thread-holding-ack.test.ts` (a real server: the shapes, a short holding line, the overdue card, the recorded moment), `tests/e2e/browser/thread-holding-ack.spec.ts` (the Org page and
 the Threads pane beside a chat, production's switches).
 
+### threads_choice_reads_box: his choice reads the decision's box only
+
+2026-12-09, the user's standing rule, paraphrased: every box is read by his own Acknowledge of it;
+acknowledging one box never acknowledges the others. His choice on a decision (an option click, or
+words typed in the decision's own field) was a message of his that read everything before it on its
+thread (`readsWhatCameBefore`), so a card holding an opening post, answers and an update he had not
+read had no box left once the greyed stay ended. With the switch on (`choice-reads-switch.ts`):
+
+| Part | What happens | Where |
+|---|---|---|
+| The one rule | An act of his on one box reads that box only (`reads-nothing.ts` `readsOneBox`, marks `ONE_BOX_MARKS`): a Follow up typed in a box (`re`, `inBox`) is its first member, his choice (`chose`) the second. Such a message is no receipt on its thread or another, switch or not | `src/core/org/reads-nothing.ts` |
+| The filing | A Follow up named on a thread in needs (not typed in a box, not a reopen) is stamped `chose`, with `notLive` and `readsNothing` beside it so the release before reads it as no receipt too. It answers the decision as before (options off, the node's turn, the request's choice) and, when sent live, reads the decision's own box through that box's Acknowledge rule; not live, nothing. A choice filed without the stamp keeps reading what it read | `threads-model.ts` `fileMessage`, `src/core/org/choice-reads.ts` |
+| Which box | The one pick the card draws by (`decisionEntryOf`, `decisionWordsOf`, `askedAfterSummary`, shared with the web's `cardBoxesOf`): an exchange whose answer is the description, a first post that is it, or the node's own news; a decision asked after its summary is a box of its own and reads nothing | `src/core/org/choice-reads.ts`, `web/src/components/org/thread-card-boxes-model.ts` |
+| After it | Every other box keeps its Acknowledge after the stay; his press on one is a normal recorded press with the server's Undo | `thread-answer-ack.ts`, `thread-ack-undo.ts` |
+
+Tests: `tests/core/org/thread-choice-reads.test.ts`, `tests/core/org/one-box-acts-guard.test.ts`
+(every act on one box, enumerated from the source, leaves the other boxes unread),
+`tests/e2e/thread-choice-reads-route.test.ts`, `tests/e2e/browser/thread-choice-stays.spec.ts`.
+
 ### threads_seen_check
 
 A node's claim that he reacted to an answer is read against his words (2026-11-26, a trial with a

@@ -35,6 +35,7 @@ import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } fro
 import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
+import { askedAfterSummary, decisionEntryOf, decisionWordsOf } from '../../../../src/core/org/choice-reads';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -185,12 +186,14 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   const drawn = new Set<string>();
   let decision: CardBox<M> | null = null;
   const skip = x.decision ? x.decisionText?.text.trim() : undefined;
+  // The entry the decision box is drawn from: the one pick the server's read of his choice makes (core/org/choice-reads.ts).
+  const pick = x.decision ? decisionEntryOf(x.entries, skip) : null;
   for (const e of x.entries) {
     if (e.kind === 'exchange' && e.exchange) {
       const ex = e.exchange;
       drawn.add(keyOf(ex));
       // The node's reply that asks his decision: that box is the decision, answered by its choices.
-      const asks = x.decision && (!!e.described || (!!skip && flat(e.text) === flat(skip)));
+      const asks = e === pick;
       const box: CardBox<M> = {
         key: e.key, ackId: e.ackId ?? e.key, kind: asks ? 'decision' : 'answer', messages: ex.messages, text: e.text, at: e.at,
         asked: ex.messages[0]?.at ?? e.at, entry: e, exchange: ex,
@@ -203,12 +206,12 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     if (e.kind === 'opener') {
       drawn.add('opener');
       // On a card waiting on his decision, a first post that is its question (the description, `described`) is the decision box.
-      if (x.decision && !decision && e.described) { decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: e.text, at: e.at, ack: null, entry: e }; continue; }
+      if (e === pick) { decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: e.text, at: e.at, ack: null, entry: e }; continue; }
       open.push({ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: e.text, at: e.at, entry: e, ...(e.exchange ? { exchange: e.exchange } : {}), ack: x.closed ? null : { id: 'opener', at: e.at } });
       continue;
     }
     // The node's own news, no question of his: an update with its own Acknowledge; on a decision card, the question.
-    if (x.decision && !decision) {
+    if (e === pick) {
       decision = { key: 'decision', ackId: 'description', kind: 'decision', messages: [], text: e.text, at: e.at, ack: null, entry: e };
       continue;
     }
@@ -478,15 +481,8 @@ export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], s
   return { box: null, own: alone ? { key: his.id, messages: [his] } : { key: 'live', messages: [] } };
 }
 
-/**
- * The thread asked his decision after its summary was written (`needsAt` after `replyAt`): the
- * summary is the update it was while the card was in To review, never the decision's words. Pure.
- */
-export function askedAfterSummary(t: { needsAt?: string; replyAt?: string }): boolean {
-  const asked = t.needsAt ? Date.parse(t.needsAt) : NaN;
-  const wrote = t.replyAt ? Date.parse(t.replyAt) : NaN;
-  return Number.isFinite(asked) && Number.isFinite(wrote) && wrote < asked;
-}
+/** The thread asked his decision after its summary was written: one rule with the server's read of a choice (core/org/choice-reads.ts). */
+export { askedAfterSummary };
 
 /**
  * A card that holds its task's ask, as the thread is stored (core/org/thread-report-ask.ts
@@ -529,7 +525,7 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   const stored = splitEarlier(descriptionOf(t)?.trim() ?? '').head;
   const at = summaryAt(t);
   // On a decision card its question: the stored description, else the card's own words.
-  const desc = stored ? { text: stored, ...(at ? { at } : {}) } : card.summary.whole ? { text: card.summary.text, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
+  const desc = decisionWordsOf(t, card);
   // The answer the description is, by the one rule (summaryHost): then it is that answer's box, never an update of its own.
   const host = stored ? summaryHost(t, exchanges, new Set(), true) : undefined;
   const readUpdate = stored && at && !host && !summaryUnread(t) ? { text: stored, at } : null;

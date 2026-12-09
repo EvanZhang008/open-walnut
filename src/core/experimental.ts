@@ -806,6 +806,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_choice_reads_box',
+    name: 'Your choice on a decision reads only the decision',
+    summary: 'A choice or a typed answer on a decision reads the decision box alone; every other box keeps its Acknowledge.',
+    description: 'On a card waiting on your decision, an option you click or an answer you type in the decision\'s own field answers the decision and reads only the box the decision is drawn from. Every other box you have not acknowledged (the first post, answers to earlier questions, an update) stays unread, keeps its own Acknowledge after the greyed stay, and keeps the card with what you still have to read. Choices made before the switch went on keep what they read. Off: your choice reads everything that came before it on the card, as before.',
+    default: false,
+  },
+  {
     id: 'threads_requests',
     name: 'Threads keep numbered requests and replies',
     description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Threads written before are numbered at their next change. Nothing on screen changes yet: this is the storage the new Threads screen reads. Off: nothing new is written; what was written is kept and ignored.',
