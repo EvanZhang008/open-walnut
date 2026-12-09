@@ -273,10 +273,12 @@ function healthSource(kinds: ReadonlySet<string>) {
 
 export async function calendarSegments(range: TimelineRange): Promise<TimelineSourceResult> {
   const { executeOp, getOp } = await import('../../../ops/index.js')
+  const { refusalWords } = await import('../../../ops/own-refusal.js')
   if (!getOp('calendar_query')) return { segments: [], coverage: { available: false, note: 'the calendar plugin is not installed or turned off' } }
   const { LOCAL_ORIGIN } = await import('../../../lib/caller-origin.js')
   const out = await executeOp('calendar_query', { from: range.from, to: range.to }, { origin: LOCAL_ORIGIN })
-  if (!out.ok) return { segments: [], coverage: { available: false, note: `the calendar did not answer: ${out.message.slice(0, 160)}` } }
+  // The calendar's own words for the person's timeline, without the opening an agent reads a code by.
+  if (!out.ok) return { segments: [], coverage: { available: false, note: `the calendar did not answer: ${refusalWords(out.message, out.code).slice(0, 160)}` } }
   // Walnut's own read for the person's timeline: the data inside the frame an agent would get. An agent
   // reads these titles framed again in time_timeline's answer (ops/time-outside.ts).
   let body = outsideDataOf(out.result) as Record<string, unknown> | string
