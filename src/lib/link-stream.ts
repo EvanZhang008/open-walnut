@@ -11,13 +11,15 @@
  * `http.request({createConnection})`.
  *
  * Flow control is end to end: a side keeps at most WINDOW bytes the other has
- * not acked, and acks only what its reader took. So nothing piles up in the
- * daemon or in either server, whatever the speed of the slowest hop.
+ * not acked on each stream, and LINK_WINDOW on all streams of the link together,
+ * within a single large write too, and acks only what its reader took. So nothing
+ * piles up in the daemon or in either server, whatever the speed of the slowest hop.
  */
 
 import net from 'node:net'
 import { Duplex } from 'node:stream'
 import type { UploadPacer } from './upload-pacer.js'
+import { LinkWindow } from './link-window.js'
 
 export type StreamPeer = 'primary' | 'companion' | 'follower'
 
@@ -46,7 +48,10 @@ export interface StreamEndpointOptions {
    * waits for the accept or the close until then, and a rejection refuses with its words.
    */
   accept?: (info: IncomingStreamInfo) => StreamPlug | Promise<StreamPlug>
+  /** Bytes one stream may have in flight (sent, not acked). */
   window?: number
+  /** Bytes all streams of this link together may have in flight (DEFAULT_LINK_WINDOW). */
+  linkWindow?: number
   openTimeoutMs?: number
   /**
    * How long ago anything last arrived on this link (ms), or null when nothing has. An open that
@@ -137,6 +142,16 @@ export function heardNote(heardAgoMs: number | null): string {
 
 const CHUNK = 48 * 1024
 const DEFAULT_WINDOW = 256 * 1024
+/**
+ * At most this many bytes of all streams of one link are in flight (sent, not acked), plus one
+ * piece per stream (link-window.ts), so a small answer waits behind about that much on a slow
+ * hop, never behind every large answer at once. 2026-12-09: after
+ * the Mac woke, twenty-odd history reads of about 900 KB each (1.2 MB as base64 frames) went out
+ * whole into a link that carried 1.1 MB/s, the link's round trip read 5.3 s, every read gave up
+ * at 10 s and a send into a live session on that host waited 45 s for its answer. A link of
+ * 10 MB/s at 50 ms carries 512 KB per round trip, so this does not slow a fast link.
+ */
+const DEFAULT_LINK_WINDOW = 1024 * 1024
 const DEFAULT_OPEN_TIMEOUT_MS = 10_000
 /** A data frame's bytes on the wire: the base64 of the piece and its JSON around it. */
 const frameBytes = (n: number) => Math.ceil(n / 3) * 4 + 48
@@ -144,7 +159,10 @@ const frameBytes = (n: number) => Math.ceil(n / 3) * 4 + 48
 class LinkStream extends Duplex {
   unacked = 0
   heldAck = 0
-  waiting: ((err?: Error | null) => void) | null = null
+  /** A write waiting for room on this stream or the link (link-window.ts). */
+  waiting: (() => void) | null = null
+  /** The error the stream was destroyed with: a write still waiting fails with it. */
+  private closedWith: Error | null = null
   localEnded = false
   remoteEnded = false
   remoteClosed = false
@@ -155,43 +173,63 @@ class LinkStream extends Duplex {
     super({ allowHalfOpen: true })
   }
 
+  /**
+   * A write goes out a piece at a time, each only while this stream and the whole link have
+   * room (link-window.ts): a large write waits for acks between its pieces, so an HTTP answer
+   * of a megabyte never puts all of it on the link at once ahead of everything sent after it.
+   */
   override _write(chunk: Buffer, _enc: BufferEncoding, cb: (err?: Error | null) => void): void {
     const pace = this.ep.paceFor(this.purpose)
-    if (pace) { void this.writePaced(chunk, pace, cb); return }
+    let off = 0
     try {
-      for (let off = 0; off < chunk.length; off += CHUNK) this.sendPiece(chunk.subarray(off, off + CHUNK))
+      // The common case (a small write with room) goes out at once, with no await.
+      while (!pace && off < chunk.length && this.ep.room.mayAdd(this)) {
+        this.sendPiece(chunk.subarray(off, off + CHUNK))
+        off += CHUNK
+      }
     } catch (err) {
       cb(err as Error)
       return
     }
-    this.afterWrite(cb)
+    if (off >= chunk.length) { cb(); return }
+    void this.writeRest(chunk, off, pace, cb)
   }
 
-  private async writePaced(chunk: Buffer, pace: UploadPacer, cb: (err?: Error | null) => void): Promise<void> {
+  private async writeRest(chunk: Buffer, from: number, pace: UploadPacer | null, cb: (err?: Error | null) => void): Promise<void> {
     try {
-      for (let off = 0; off < chunk.length; off += CHUNK) {
+      for (let off = from; off < chunk.length; off += CHUNK) {
         const piece = chunk.subarray(off, off + CHUNK)
-        await pace.take(frameBytes(piece.length))
-        if (this.destroyed) { cb(new Error('stream closed')); return }
+        await this.room()
+        // The pacer's wait may outlast the room: ask again after it.
+        if (pace) { await pace.take(frameBytes(piece.length)); await this.room() }
+        if (this.destroyed) { cb(this.closedWith ?? new Error('stream closed')); return }
         this.sendPiece(piece)
       }
     } catch (err) {
       cb(err as Error)
       return
     }
-    this.afterWrite(cb)
+    cb()
+  }
+
+  /** Until this stream may send its next piece (link-window.ts), or it is destroyed. */
+  private async room(): Promise<void> {
+    while (!this.destroyed && !this.ep.room.mayAdd(this)) await new Promise<void>((resolve) => { this.waiting = resolve })
   }
 
   private sendPiece(piece: Buffer): void {
     const d = piece.toString('base64')
     this.ep.send({ cmd: 'stream.data', sid: this.sid, d })
     this.ep.noteSent(this.purpose, d.length + 48)
-    this.unacked += piece.length
+    this.ep.room.added(this, piece.length)
   }
 
-  private afterWrite(cb: (err?: Error | null) => void): void {
-    if (this.unacked <= this.ep.window) cb()
-    else this.waiting = cb
+  /** Room again on this stream or the link: a write waiting for it goes on. */
+  wake(): void {
+    const w = this.waiting
+    if (!w) return
+    this.waiting = null
+    w()
   }
 
   override _final(cb: (err?: Error | null) => void): void {
@@ -213,10 +251,11 @@ class LinkStream extends Duplex {
     if (!this.remoteClosed && !(this.localEnded && this.remoteEnded)) {
       try { this.ep.send({ cmd: 'stream.close', sid: this.sid, ...(err ? { error: err.message.slice(0, 200) } : {}) }) } catch { /* gone */ }
     }
+    this.closedWith = err
+    // Its bytes in flight are never acked now (forget gives their room back), and a write
+    // waiting for room sees the stream destroyed and fails.
     this.ep.forget(this.sid)
-    const w = this.waiting
-    this.waiting = null
-    if (w) w(err ?? new Error('stream closed'))
+    this.wake()
     cb(err)
   }
 
@@ -232,12 +271,7 @@ class LinkStream extends Duplex {
 
   onAck(n: unknown): void {
     if (typeof n !== 'number' || !(n > 0)) return
-    this.unacked = Math.max(0, this.unacked - n)
-    if (this.waiting && this.unacked <= this.ep.window) {
-      const w = this.waiting
-      this.waiting = null
-      w()
-    }
+    this.ep.room.acked(this, n)
   }
 
   /** A terminal's size ('pty-stream-v1'); dropped once the stream is gone. */
@@ -272,7 +306,8 @@ class LinkStream extends Duplex {
 }
 
 class Endpoint implements StreamEndpoint {
-  readonly window: number
+  /** What each stream and the whole link have in flight (link-window.ts). */
+  readonly room: LinkWindow
   private readonly openTimeoutMs: number
   private readonly streams = new Map<string, LinkStream>()
   private readonly opening = new Map<string, { resolve: (s: LinkStream) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; stream: LinkStream }>()
@@ -281,8 +316,13 @@ class Endpoint implements StreamEndpoint {
   private epoch = 0
 
   constructor(private readonly opts: StreamEndpointOptions) {
-    this.window = opts.window ?? DEFAULT_WINDOW
+    this.room = new LinkWindow(opts.window ?? DEFAULT_WINDOW, opts.linkWindow ?? DEFAULT_LINK_WINDOW, CHUNK)
     this.openTimeoutMs = opts.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS
+  }
+
+  /** Bytes in flight on this link, all streams (tests and diagnostics). */
+  inFlight(): number {
+    return this.room.inFlight()
   }
 
   send(frame: Record<string, unknown>): void {
@@ -295,8 +335,11 @@ class Endpoint implements StreamEndpoint {
     this.opts.sent?.(purpose, bytes)
   }
 
+  /** The stream is done with this link: its id is free, and its bytes in flight give their room back. */
   forget(sid: string): void {
+    const stream = this.streams.get(sid)
     this.streams.delete(sid)
+    if (stream) this.room.gone(stream)
   }
 
   size(): number {
@@ -442,6 +485,7 @@ class Endpoint implements StreamEndpoint {
       stream.cut(new Error(reason))
     }
     this.streams.clear()
+    this.room.reset()
   }
 }
 

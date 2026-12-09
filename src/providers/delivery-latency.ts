@@ -17,6 +17,8 @@
  *    Walnut saw it, and time no server ran at all (a restart, a deploy that
  *    stopped it in a dark wake and started the next one at the lid's opening:
  *    2026-11-21, 1,633 s "slow to wake" of which about 1,600 s were that).
+ *  - Time the machine spent in a dark wake (darkWakesOf): a closed laptop woken for a few
+ *    seconds between two sleeps, throttled, with nobody at it (2026-12-09: 19.8 s).
  *  - Time the session's host link was down (host-link-ledger.ts): the rows wait
  *    for the host, which the host link's own alarm and banner report.
  *  - Time the row was held where no delivery could take it (its `heldSpans`,
@@ -42,12 +44,48 @@ export interface Interval { start: number; end: number }
 /** The parts of a wait that are not the delivery path's, each clipped to `[from, to]`. */
 export interface OutOfPathWaits {
   slept: (from: number, to: number) => Interval[]
+  /** The machine was in a dark wake (darkWakesOf `slept`). */
+  darkWake?: (from: number, to: number) => Interval[]
   /** No server of this Walnut ran (sleep-ledger.ts serverDownIntervals). */
   serverDown?: (from: number, to: number) => Interval[]
   linkDown?: (from: number, to: number) => Interval[]
 }
 
-export const REAL_WAITS: OutOfPathWaits = { slept: sleepIntervals, serverDown: serverDownIntervals }
+/**
+ * The longest awake span between two sleeps that reads as a dark wake: macOS wakes a closed,
+ * sleeping laptop for a few seconds (Power Nap, a network or timer maintenance wake, on battery
+ * at reduced CPU) and puts it back to sleep. Nobody is at the machine and every process runs
+ * throttled. 2026-12-09, the send.delivery alarm at 19.8 s: a row made in a 2 s dark wake waited
+ * through a 9 s and a 7 s one (pmset: "DarkWake from Deep Idle ... 2 secs", "9 secs", "7 secs")
+ * while the server's catch-up after each sleep held its loop 4 to 5 s. The maintenance window
+ * macOS grants is at most 180 s; a minute holds every dark wake in that log, and a person who
+ * opens the lid stays longer, which ends the span with no sleep after it.
+ */
+export const DARK_WAKE_MAX_MS = 60_000
+
+/**
+ * The dark wakes in `[from, to]`: each awake span of at most DARK_WAKE_MAX_MS with a sleep on
+ * both sides, read from the sleep intervals around the window. The span after the last sleep is
+ * never one yet: whether it ends in sleep is not known.
+ */
+export function darkWakesOf(slept: (from: number, to: number) => Interval[]): (from: number, to: number) => Interval[] {
+  return (from, to) => {
+    if (!(to > from)) return []
+    const around = slept(from - DARK_WAKE_MAX_MS, to + DARK_WAKE_MAX_MS)
+      .filter((i) => i.end > i.start).sort((a, b) => a.start - b.start)
+    const out: Interval[] = []
+    // The latest sleep end so far: an interval inside an earlier one never opens a gap.
+    let awakeFrom = around.length ? around[0].end : 0
+    for (let k = 1; k < around.length; k++) {
+      const end = around[k].start
+      if (end > awakeFrom && end - awakeFrom <= DARK_WAKE_MAX_MS) out.push(...clip([{ start: awakeFrom, end }], from, to))
+      awakeFrom = Math.max(awakeFrom, around[k].end)
+    }
+    return out
+  }
+}
+
+export const REAL_WAITS: OutOfPathWaits = { slept: sleepIntervals, darkWake: darkWakesOf(sleepIntervals), serverDown: serverDownIntervals }
 
 export interface DeliveryLatency {
   /** The longest wait among the rows that was the delivery path's, absent when no row's wait is known. */
@@ -58,9 +96,11 @@ export interface DeliveryLatency {
   wallMs?: number
   /** The sleep left out of it. */
   sleptMs?: number
-  /** The time no server ran left out of it (none of it asleep). */
+  /** The dark wakes left out of it (none of it asleep). */
+  darkWakeMs?: number
+  /** The time no server ran left out of it (none of it asleep or in a dark wake). */
   serverDownMs?: number
-  /** The host link's downtime left out of it (none of it asleep). */
+  /** The host link's downtime left out of it (none of it asleep or in a dark wake). */
   linkDownMs?: number
   /** The row's time held out of delivery left out of it (none of it asleep or link down). */
   heldMs?: number
@@ -68,11 +108,12 @@ export interface DeliveryLatency {
   writtenEarlier?: true
 }
 
-/** Milliseconds of `[from, to]` that were not the delivery path's (sleep, no server, a down link, counted once). */
+/** Milliseconds of `[from, to]` that were not the delivery path's (sleep, a dark wake, no server, a down link, counted once). */
 export function outOfPathBetween(waits: OutOfPathWaits, from: number, to: number): number {
   if (!(to > from)) return 0
   return Math.min(to - from, unionMs([
     ...waits.slept(from, to),
+    ...(waits.darkWake ? waits.darkWake(from, to) : []),
     ...(waits.serverDown ? waits.serverDown(from, to) : []),
     ...(waits.linkDown ? waits.linkDown(from, to) : []),
   ]))
@@ -123,14 +164,19 @@ export function deliveryLatency(
     // The host's clock wrote `writtenAt`: a little skew must not read as a negative wait.
     const wall = Math.max(0, end - enq)
     const to = Math.max(enq, end)
-    const sleep = wall > 0 ? waits.slept(enq, to) : []
+    const asleep = wall > 0 ? waits.slept(enq, to) : []
+    const dark = wall > 0 && waits.darkWake ? waits.darkWake(enq, to) : []
+    // A dark wake is counted with the sleep around it, and named apart (darkWakeMs).
+    const sleep = [...asleep, ...dark]
     const noServer = wall > 0 && waits.serverDown ? waits.serverDown(enq, to) : []
     const down = wall > 0 && waits.linkDown ? waits.linkDown(enq, to) : []
     const held = wall > 0 ? clip(r.heldSpans, enq, to) : []
     // Sleep, no server, a down link and a hold overlap (a Mac asleep drops its links, a
     // restart drops them all, a move waits for its host): the union is left out once,
     // each part named for the time the ones before it did not cover.
+    const sleptOnly = Math.min(wall, unionMs(asleep))
     const slept = Math.min(wall, unionMs(sleep))
+    const darkWake = slept - sleptOnly
     const sleptOrNoServer = Math.min(wall, unionMs([...sleep, ...noServer]))
     const sleptOrDown = Math.min(wall, unionMs([...sleep, ...noServer, ...down]))
     const out = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...held]))
@@ -143,7 +189,8 @@ export function deliveryLatency(
         deliveryMs: ms,
         messageId: r.id,
         ...(out > 0 ? { wallMs: wall } : {}),
-        ...(slept > 0 ? { sleptMs: Math.round(slept) } : {}),
+        ...(sleptOnly > 0 ? { sleptMs: Math.round(sleptOnly) } : {}),
+        ...(darkWake > 0 ? { darkWakeMs: Math.round(darkWake) } : {}),
         ...(serverDown > 0 ? { serverDownMs: Math.round(serverDown) } : {}),
         ...(linkDown > 0 ? { linkDownMs: Math.round(linkDown) } : {}),
         ...(heldOut > 0 ? { heldMs: Math.round(heldOut) } : {}),
@@ -174,7 +221,7 @@ export function resumeMachineShare(input: {
   spawnedAtMs: number
   /** When the oldest row of the batch was enqueued (ms): a spawn before it is another wait's. */
   enqueuedAtMs: number
-  /** Sleep and link downtime between the spawn and now (outOfPathBetween). */
+  /** Sleep, dark wakes and link downtime between the spawn and now (outOfPathBetween). */
   outOfPathSinceSpawnMs: number
   now: number
   /** The delivery's own wait (deliveryLatency). */

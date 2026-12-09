@@ -36,6 +36,8 @@ const RECOVERY = { file: 'src/providers/claude-code-session.ts', before: /const 
 const SURVIVES_RESTART: Record<string, { ledger: string; loader: string; site: typeof SERVER }> = {
   // The server's own, after the instance lock: a CLI running sessions must not write it.
   slept: { ledger: 'src/lib/sleep-ledger.ts', loader: 'loadSleepLedger', site: SERVER },
+  // Read from the sleep intervals (delivery-latency.ts darkWakesOf): kept with them.
+  darkWake: { ledger: 'src/lib/sleep-ledger.ts', loader: 'loadSleepLedger', site: SERVER },
   serverDown: { ledger: 'src/lib/sleep-ledger.ts', loader: 'loadSleepLedger', site: SERVER },
   linkDown: { ledger: 'src/providers/host-link-ledger.ts', loader: 'loadHostLinkLedger', site: RECOVERY },
 }

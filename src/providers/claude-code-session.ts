@@ -16864,6 +16864,7 @@ export class SessionRunner {
       messageId: lat.messageId ?? msgs[0]?.id,
       ...(lat.wallMs !== undefined ? { wallMs: lat.wallMs } : {}),
       ...(lat.sleptMs !== undefined ? { sleptMs: lat.sleptMs } : {}),
+      ...(lat.darkWakeMs !== undefined ? { darkWakeMs: lat.darkWakeMs } : {}),
       ...(lat.serverDownMs !== undefined ? { serverDownMs: lat.serverDownMs } : {}),
       ...(lat.linkDownMs !== undefined ? { linkDownMs: lat.linkDownMs } : {}),
       ...(lat.heldMs !== undefined ? { heldMs: lat.heldMs } : {}),
