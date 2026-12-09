@@ -65,7 +65,7 @@ const LONG = 'Last year six of the roses I planted died, four of them from root 
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
-test.use({ viewport: { width: V.width, height: V.height }, ...(VIDEO ? { video: { mode: 'on', size: { width: V.width, height: V.height } } } : {}) })
+test.use({ viewport: { width: V.width, height: V.height }, ...(VIDEO ? { video: 'on' } : {}) })
 
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 const reply = (name: string, minAgo: number, kind: string, text: string, more: Record<string, unknown> = {}) => ({ name, at: at(minAgo), filedAt: at(minAgo), kind, text, from: 'answer', ...more })
