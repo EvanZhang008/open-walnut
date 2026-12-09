@@ -111,7 +111,7 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 /**
  * His Acknowledge of `row` (as the list drew it): it greys whole, as drawn now, and the timer starts
  * again at `now`. A card held by his choice (`said`) stays drawn as at his choice, saying what he
- * chose: his Acknowledge of its last other box greys it whole, nothing else (2026-12-09 review M1:
+ * chose: the card's own Acknowledge greys it whole, nothing else (2026-12-09 review M1:
  * the stay was dropped, his filed words read as news, and the card moved). Pure.
  */
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
@@ -224,7 +224,9 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
   const s = m.stays.get(id);
   if (!s?.pending) return m;
   const rest = unpend(s);
-  if (!read) return { ...m, stays: new Map(m.stays).set(id, rest) };
+  // On a card held by his choice that box stays greyed on its own, the card as at his choice: its
+  // Undo then takes back that box only, never the choice (2026-12-09, the Undo meets the choice stay).
+  if (!read || rest.said) return { ...m, stays: new Map(m.stays).set(id, rest) };
   return stayAcked({ ...m, stays: new Map(m.stays).set(id, rest) }, s.pending.row, now);
 }
 
@@ -238,7 +240,8 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
 export function boxPressMoved(m: AckStays, row: OrgThread, owed: boolean, now: number): AckStays {
   const s = m.stays.get(row.id);
   if (!s || s.whole) return m;
-  if (owed) return s.kept ? m : { ...m, stays: new Map(m.stays).set(row.id, { ...s, kept: true }) };
+  // Held by his choice, the box he read stays greyed on its own, as on its last box (boxPressAnswered).
+  if (owed || s.said) return s.kept ? m : { ...m, stays: new Map(m.stays).set(row.id, { ...s, kept: true }) };
   return stayAcked(m, row, now);
 }
 

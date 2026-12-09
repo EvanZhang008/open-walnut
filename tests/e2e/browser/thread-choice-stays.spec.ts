@@ -16,6 +16,10 @@
  * typed answer, with the server's write landed, the card's top and height are read on every frame for
  * two seconds and once more after the page's next read of the list: nothing leaves the card, nothing
  * new is drawn on it, and only its decision box greys while another box still has its Acknowledge.
+ *
+ * Where his choice meets the Undo of one Acknowledge (ack-stay.ts boxPressAnswered, undoOf): his
+ * Acknowledge of another box after his choice greys that box with its Undo, and the Undo puts that box
+ * back with its Acknowledge, the decision still saying what he chose, the card's top and height held.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -26,7 +30,7 @@ import { STAMP } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, boxOf, cardSel, endTimer, preparePage, press, resting, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
-import { CHOSE_WORD, REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
+import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, UNDO_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Herb garden ${STAMP}`
@@ -35,7 +39,7 @@ const STILLS = process.env.CHOICE_STILLS ?? 'test-results/choice-stays'
 /** The page's switches the walk reads, each one production has on (at most eight). */
 const PAGE_FLAGS = ['threads_ack_stays', 'threads_card_boxes', 'threads_one_card', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_leave_at_once', 'threads_close_motion']
 /** What the server's reads of these cards need. */
-const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter', 'threads_pop_up']
+const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_ack_stays']
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''
@@ -53,6 +57,8 @@ const B_ASKED = 'b4'
 /** The lead's own card with another answer still unread on it. */
 const OWN_TWO = 'e1'
 const TYPED = 'Sow them under the cloche'
+/** A card of another task below, an answer filed just before his choice: too long to have been read by it. */
+const B_FRESH = 'f1'
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
@@ -322,4 +328,47 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('The far bed'))
   // Greyed whole by his choice, its state word says what the stay says.
   if (whole) await expect(card.getByTestId('org-thread-state').first()).toHaveText(CHOSE_WORD)
+})
+
+test('his Acknowledge of another box after his choice greys that box with its Undo, and the Undo puts back only that box', async ({ page, request }) => {
+  // A task below of its own, its card written before its first read: the other box's answer filed now,
+  // so long that his choice a few seconds on cannot have read it (thread-view.ts readAfter): it stays
+  // unread on the server, and his press on it is a recorded press (thread-ack-undo.ts).
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Squash beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  made.push(node)
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true })
+  const long = 'The fence bed gets sun from nine until three, and the soil there drains well after rain. '.repeat(16).trim()
+  const card = {
+    ...asks(B_FRESH, `Squash place ${STAMP}`, 'Squash in the fence bed, or by the shed?', ['The fence bed', 'By the shed']),
+    messages: [{ id: mid(B_FRESH, 1), at: at(1), text: 'How much sun does the fence bed get?', via: 'chat', readsNothing: true, answer: { text: long, at: new Date().toISOString(), part: true } }],
+  }
+  fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: [card] }))
+  const id = tid(B_FRESH)
+  const { card: drawn, decision } = await chooseAndHold(page, request, B_FRESH, { kind: 'option', label: 'The fence bed' }, node)
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  // What this walk stands on: his choice left that answer unread on the server.
+  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
+  expect(stored?.messages.find((m) => m.id === mid(B_FRESH, 1))?.readAt, 'the other answer unread after his choice').toBeUndefined()
+  const other = boxOf(drawn, mid(B_FRESH, 1))
+  const ack = other.getByTestId('org-thread-entry-ack')
+  await expect(ack).toBeVisible()
+  const held = (await boxOfCard(drawn))!
+  expect(await press(page, ack, id), 'the server took his Acknowledge').toBe(200)
+  const greyed = drawn.locator(`[data-testid="org-thread-entry"][data-ack-id="${mid(B_FRESH, 1)}"][data-ack-stay-box]`)
+  await expect(greyed.getByTestId('thread-ack-stay-label')).toHaveText(ACK_WORD)
+  const undo = greyed.getByTestId('thread-ack-stay-undo')
+  await expect(undo).toHaveText(UNDO_WORD)
+  await expect(drawn, 'never the card whole: its Undo would read as the choice\'s').not.toHaveAttribute('data-ack-stay', '')
+  await expect(decision.getByTestId('thread-ack-stay-undo'), 'no Undo on his choice').toHaveCount(0)
+  heldPlace('two seconds after the server read the other box', held, await framesOfCard(page, cardSel(id)), 0)
+  await still(page, 'fresh-1-box-greyed-with-undo')
+  expect(await press(page, undo, id), 'the server took his Undo').toBe(200)
+  await expect(boxOf(drawn, mid(B_FRESH, 1)).getByTestId('org-thread-entry-ack'), 'that box unread again, its Acknowledge back').toBeVisible()
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  await expect(decision.getByTestId('thread-ack-stay-label'), 'the decision still says what he chose').toHaveText(choseWord('The fence bed'))
+  heldPlace('two seconds after his Undo', held, await framesOfCard(page, cardSel(id)), 0)
+  await expect(drawn.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
+  await still(page, 'fresh-2-after-undo')
+  const after = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
+  expect(after?.messages.find((m) => m.id === mid(B_FRESH, 1))?.readAt, 'unread on the server again').toBeUndefined()
 })

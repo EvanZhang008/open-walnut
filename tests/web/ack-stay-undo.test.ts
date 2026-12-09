@@ -2,10 +2,11 @@
  * The Undo on a card or box greyed by his Acknowledge (web/src/components/org/ack-stay.ts pressFiled,
  * undoOf, undoStay; useAckStay.tsx filedPress): it names the press the server filed, and taking it
  * back makes live exactly what that press greyed. His choice, his words from a box and a press still
- * out get none. Invented garden data.
+ * out get none. On a card held by his choice, his Acknowledge of another box keeps its own Undo, which
+ * takes back that box only. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, cardGreyed, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, boxGreyed, boxPressMoved, cardGreyed, choseWordOf, pressFiled, pressGone, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, boxPressAnswered, undoOf, undoStay } from '../../web/src/components/org/ack-stay'
 import { filedPress } from '../../web/src/components/org/useAckStay'
 import { undoGone } from '../../web/src/components/org/thread-write-failure'
 import { ApiError } from '../../web/src/api/api-error'
@@ -115,4 +116,34 @@ describe('refused as too late', () => {
     expect(undoGone(new ApiError(409, 'changed', { error: 'Changed.', code: 'thread_changed' }))).toBe(false)
     expect(undoGone(new Error('offline'))).toBe(false)
   })
+})
+
+describe('on a card held by his choice', () => {
+  const WORD = 'Chose Yes'
+  /** His choice with box B still waiting (only the decision box greys), then his Acknowledge of B, the server's read filed. */
+  function choseThenAck(how: 'last' | 'moved') {
+    let m = stayChose(NO_STAYS, CARD, T0, WORD, true)
+    m = how === 'last'
+      ? boxPressAnswered(stayLastBox(m, CARD, B, T0 + 1000), ID, true, T0 + 1500)
+      : boxPressMoved(stayBoxes(m, CARD, [B], T0 + 1000), CARD, false, T0 + 1500)
+    return pressFiled(m, ID, { at: iso(1), boxes: [B] })
+  }
+
+  for (const how of ['last', 'moved'] as const) {
+    it(`his Acknowledge of another box (${how}) greys that box with its Undo, and the Undo takes back that box only`, () => {
+      const m = choseThenAck(how)
+      expect(cardGreyed(m, ID), 'never the card whole: its Undo would read as the choice\'s').toBe(false)
+      expect(boxGreyed(m, ID, B)).toBe(true)
+      expect(undoOf(m, ID), 'no Undo on the card').toBeUndefined()
+      expect(undoOf(m, ID, DECISION_BOX), 'no Undo of the choice').toBeUndefined()
+      expect(undoOf(m, ID, B)).toEqual({ at: iso(1), boxes: [B] })
+      const back = undoStay(m, ID, undoOf(m, ID, B)!)
+      expect(boxGreyed(back, ID, B), 'that box live again').toBe(false)
+      expect(boxGreyed(back, ID, DECISION_BOX), 'the decision still greyed').toBe(true)
+      expect(choseWordOf(back, ID, DECISION_BOX), 'and still says what he chose').toBe(WORD)
+      expect(back.stays.get(ID)?.row, 'the card drawn as at his choice').toBe(CARD)
+      expect(back.stays.get(ID)?.kept, 'in its place').toBe(true)
+      expect(back.deadline, 'the choice\'s time stays').toBe(T0 + ACK_STAY_MS)
+    })
+  }
 })

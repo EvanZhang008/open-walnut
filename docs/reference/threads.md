@@ -408,6 +408,8 @@ of it hears that he took it back. No caller is refused for being a session: the 
 (only his Acknowledge is recorded), so a session acting for him, the node's own included, takes back
 his act exactly as his click would, named in the log by `by`; no write of a node can be undone this way.
 The grey ends once the server answered. His choice on a decision and his words from a box get no Undo.
+On a card held by his choice, his Acknowledge of another box greys that box alone, even its last one,
+never the card whole: its Undo takes back that box only, and the decision still says what he chose.
 A box of a card he acknowledges while the card stays for him (two unread answers, one pressed; the
 card without boxes: an entry or a holding row) stays the same way: the card is drawn live, with what
 he read since his first press on it undone, so that box stays greyed in it ("Acknowledged" in its

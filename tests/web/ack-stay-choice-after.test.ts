@@ -61,8 +61,10 @@ describe('the stay model after his choice', () => {
     const live = filedRead(t, NOW)
     m = settleStays(m, [live], listed(live))
     expect(m.stays.has(t.id), 'the stay goes on').toBe(true)
-    expect(cardGreyed(m, t.id)).toBe(true)
-    expect(choseWordOf(m, t.id), 'the decision keeps its word').toBe(WORD)
+    // That box greys on its own (its Undo takes back that box only), never the card whole.
+    expect(cardGreyed(m, t.id)).toBe(false)
+    expect(boxGreyed(m, t.id, boxOf(t).id)).toBe(true)
+    expect(choseWordOf(m, t.id, DECISION_BOX), 'the decision keeps its word').toBe(WORD)
     expect(drawStays([live], m)![0], 'drawn as at his choice').toEqual(t)
   })
 
