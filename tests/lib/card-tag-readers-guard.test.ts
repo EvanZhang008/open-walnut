@@ -498,7 +498,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
-    ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],
+    ['src/core/org/thread-for-now.ts', 'readCardTags', 'text', 'each whole message of the turn, the reply last (a placing line in any of them)'],
     ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],

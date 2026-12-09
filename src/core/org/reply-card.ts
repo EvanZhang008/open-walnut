@@ -456,8 +456,8 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   // One row per turn end no result announced that is read with its words (a follow-up turn, a snapshot's settle).
   if (input.settledBy && !input.settledOnly) log.task.info('reply card lines: a turn end with no result read with its words', { taskId: task.id, sessionId, settledBy: input.settledBy, chars: input.reply?.length ?? 0 });
   const endedAt = input.endedAt ?? new Date().toISOString();
-  // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, a cut-off or failed one too with no judge (thread-for-now.ts).
-  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record), judge: !input.settledOnly };
+  // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, from every message of the turn, a cut-off or failed one too with no judge (thread-for-now.ts).
+  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record), judge: !input.settledOnly };
   const settle = async () => { forNow.turn = await fencedTurn(forNow.turn, task.id, input.trace); await import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {}); };
   let noted!: (turn: ReplyTurn | undefined) => void;
   const ended = new Promise<ReplyTurn | undefined>((r) => { noted = r; });
@@ -481,8 +481,10 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), questionWentOn });
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));
-      // A follow-up end while work is still held open reads its lines only (the turn's own end settles), as does an outrun one (the newer end did).
-      if (asks && !input.withheld && !outrun) await settle();
+      // Settled at every end but an outrun one (the newer end did): a withheld end too (a helper still runs), whose
+      // reply placed his thread or whose mark would outlive it, since a session with helpers may end every turn so
+      // (2026-12-09). Every way an end skips this: tests/core/org/for-now-settle-guard.test.ts.
+      if (asks && !outrun) await settle();
       // threads_hand_quoted: a thread this turn listed a task on by his quoted words goes on, or stays, once its lines are written.
       if (!input.withheld && !outrun) await import('./thread-hand-quote-settle.js').then((m) => m.settleQuotedAtTurnEnd(task, sessionId), () => 0);
     }

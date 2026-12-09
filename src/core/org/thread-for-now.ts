@@ -6,8 +6,10 @@
  *
  *   A. Filing marks the new thread `forNow` (threads-model.ts hisMessageThread; an optional field an
  *      older version reads and keeps). The mark lives for the turn that made it only: every turn end
- *      clears it (an interrupted or failed one too, with no judge), and so does a message of his he
- *      files into that thread by name (he chose it: that places it).
+ *      that read his message clears it (a cut-off one too, with no judge; one that ends while a
+ *      helper still runs too: 2026-12-09, production, a session with background helpers ended every
+ *      turn so, its apart lines were never stored and the same thread was held turn after turn), and
+ *      so does a message of his he files into that thread by name (he chose it: that places it).
  *   B. At the Stop check, an unplaced thread of this turn on a node with other threads it could
  *      belong to (joinCandidates) must be placed one of two ways: the join (its merge line), or its
  *      own line saying why it is another subject (apart="<why>", 10+ characters, not the form's own
@@ -147,21 +149,42 @@ async function judgeJoin(taskId: string, t: OrgThread, candidates: readonly OrgT
 /** What the judge read of a thread: a verdict is written only while the thread still reads so. Pure. */
 export const readSignature = (t: Pick<OrgThread, 'updatedAt' | 'state' | 'messages'>): string => `${t.updatedAt}|${t.state}|${t.messages.map((m) => m.id).join(',')}`;
 
-export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean }
+/**
+ * `reply`, `replies`: the turn's words, its messages oldest first and the reply last (a Stop check's
+ * hold is answered in a message after the one it held: 2026-12-09, production). `turn`: the turn the
+ * end read (fenced: his lines still queued named), so a thread of his it never read is left for the
+ * turn that does.
+ */
+export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; replies?: readonly string[]; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean }
+
+/** The line placing `id` apart, the newest of the turn's lines for it that gives a reason: a later plain line never takes back a reason the turn gave. Pure. */
+const apartIn = (lines: readonly CardTag[], id: string): string | null => {
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.thread === id) { const why = apartOf(lines[i]); if (why) return why; }
+  return null;
+};
+
+/** No message of his there was read by the turn that ended: each one is still in the session's queue, or came after the end. The next turn's to place. Pure. */
+export function unreadByTurn(t: Pick<OrgThread, 'messages'>, turn: Pick<ReplyTurn, 'sid' | 'upTo' | 'queued' | 'queuedAll'>): boolean {
+  const his = t.messages.filter((m) => m.sid === turn.sid);
+  return his.length > 0 && his.every((m) => !!turn.queuedAll || m.at > turn.upTo || !!turn.queued?.includes(m.id));
+}
 
 /**
- * At every turn end, after the reply's lines are written (reply-card.ts turnEndedWith, its error and
- * interrupted paths too, `judge` false there): each unplaced thread of this session is settled, and
- * each decision is one log row `one matter: placed` (the thread, who placed it, how, the thread
- * kept). The session joined it (its merge line), or kept it apart saying why (`apart`, with the
- * threads it was kept from): placed. A mark from an earlier turn, or of a turn that was cut off,
- * goes with no judge. Any other with threads it could belong to keeps its mark while the thread
- * check's judge reads it, outside every lock and within a deadline (joinJudged). Never throws; with
- * the switch off, only the marks left from when it was on go.
+ * At every turn end, after the reply's lines are written (reply-card.ts turnEndedWith: a follow-up
+ * or withheld end while a helper still runs too, and a cut-off or failed one with `judge` false;
+ * tests/core/org/for-now-settle-guard.test.ts lists every way an end skips it): each unplaced
+ * thread of this session is settled, and each decision is one log row `one matter: placed` (the
+ * thread, who placed it, how, the thread kept). The session joined it (its merge line), or kept it
+ * apart saying why (`apart`, with the threads it was kept from), in any message of the turn: placed.
+ * A mark from an earlier turn, or of a turn that was cut off, goes with no judge. One whose messages
+ * this end never read (still queued, or filed after it) keeps its mark for the turn that reads them.
+ * Any other with threads it could belong to keeps its mark while the thread check's judge reads it,
+ * outside every lock and within a deadline (joinJudged). Never throws; with the switch off, only the
+ * marks left from when it was on go.
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { readCardTags }, { cardsNow }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js')]);
+    const [store, { readCardTags }, { cardsNow }, { turnReplyTexts }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js'), import('../../lib/card-turn.js')]);
     const file = await store.readThreads(input.taskId);
     // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
     if (!oneMatterNow()) {
@@ -169,7 +192,8 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       if (left.length) await writeMarks(input.taskId, left, new Map());
       return;
     }
-    const cards = readCardTags(input.reply, { under: underNow() }).cards;
+    // Every message of the turn, oldest first: the reply a Stop check held, then its answer.
+    const cards = turnReplyTexts(input, true).flatMap((text) => readCardTags(text, { under: underNow() }).cards);
     // A line that keeps one apart names its thread as it is now (a merged id names the thread it is under).
     const now = cardsNow(file, cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
@@ -182,9 +206,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const judged: Judged[] = [];
     for (const t of marked) {
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
-      const why = apartOf(now.find((c) => c.thread === t.id));
+      const why = apartIn(now, t.id);
       const placedHere = !t.closed && !t.movedTo && !t.mergedInto;
       if (!markedInTurn(t, input.after) || !placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
+      else if (unreadByTurn(t, input.turn)) row(t.id, { by: 'none', how: 'unread', kept: t.id });
       else if (why) {
         clear.push(t.id);
         apart.set(t.id, { reason: why.slice(0, 300), at, by: `task:${input.taskId}`, from: candidates.map((c) => c.id) });
@@ -285,7 +310,9 @@ async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise
         log.task.info('one matter: placed', { ...base, verdict: v.kind, how: 'own', kept: t.id });
       }
     } catch (err) {
-      log.task.warn('one matter: a thread Walnut opened for his message was not judged', { ...base, error: err instanceof Error ? err.message : String(err) });
+      // Its mark never outlives this end: left on, every later Stop check would read it as that turn's.
+      const cleared = await writeMarks(input.taskId, [t.id], new Map()).then(() => true, () => false);
+      log.task.warn('one matter: a thread Walnut opened for his message was not judged', { ...base, cleared, error: err instanceof Error ? err.message : String(err) });
     }
   }
 }

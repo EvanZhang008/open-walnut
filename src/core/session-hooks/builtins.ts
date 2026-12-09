@@ -1353,8 +1353,9 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
       return;
     }
     // A follow-up end while the runner still holds work open (a helper, a detached command, a team):
-    // its card lines are read, and nothing else runs (no turn-end record, status question, report,
-    // settle or notice): the turn's own end, with all of them, comes when that work is over (review round 1, S1).
+    // its card lines are read, and the threads his messages opened are placed (org/thread-for-now.ts), and
+    // nothing else runs (no turn-end record, status question, report, closing settle or notice): the turn's
+    // own end, with all of them, comes when that work is over (review round 1, S1).
     if (p.withheld) {
       const { turnEndedWith } = await import('../org/reply-card.js');
       await turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(p.replyIds ? { replyIds: p.replyIds } : {}), ...(p.turnGen !== undefined ? { turnGen: p.turnGen } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.session ? { record: p.session } : {}), trace: p.traceId });
