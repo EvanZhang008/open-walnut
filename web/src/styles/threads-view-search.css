@@ -20,28 +20,27 @@
 }
 /* The field takes its whole line: the words he types are never squeezed by a count or a key. */
 .threads-search-field { flex: none; width: 100%; min-width: 0; }
-/* The hits' head line: what was found, a scope cut said plainly, Results, All agents at its end.
-   Its height is set when the field opens: the count's place is kept (as wide as "20+ threads"),
-   so the note beside it wraps the same whether or not words are typed. */
+/* The hits' head line: what was found, then Results and All agents at its end; one line, set when
+   the field opens, so nothing above the list moves while he types. A scope cut is said on a line of
+   its own under it, full width (its words never rewrap when Results comes or goes). Its words start
+   where the hits' words do: 12 + 8 px in from the edge, as the layer's 12 and a hit's 8. */
 .threads-search-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  /* Its words start where the hits' words do: 12 + 8 px in from the edge, as the layer's 12 and a hit's 8. */
   padding-left: 8px;
 }
 .threads-search-count {
-  flex: none;
-  min-width: 11ch;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--font-size-xs);
   color: var(--fg-secondary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .threads-search-note {
-  flex: 1 1 auto;
-  min-width: 0;
+  padding: 0 0 4px 8px;
   font-size: var(--font-size-xs);
   line-height: 16px;
   color: var(--fg-muted);
@@ -65,9 +64,11 @@
   background: var(--bg);
 }
 /* Its rows line up with the field above them: the row's highlight starts at the field's edge and its
-   words just inside it (Home's own row keeps its 22 px gutter for the task list's dots). */
+   words just inside it (on Home the row keeps the task list's 22 px padding, its dots' column), and
+   the last line under a full list starts with them. */
 .threads-search-layer .todo-panel-item { padding-left: 8px; }
 .threads-search-layer .todo-row-pill { left: 0; }
+.threads-search-layer .thread-search-more { padding-left: 8px; }
 /* Home's row look, without the task list's drag gesture: a finger on a hit scrolls the hits (as Home's
    own list does, home-navigation.css). */
 .threads-search-layer .todo-panel-item { touch-action: pan-y; }
@@ -80,6 +81,8 @@
   .org-rail:has(> .threads-search-row) > .org-top { display: none; }
   .threads-search-row { padding: 6px 16px 4px; }
   .threads-search-layer { padding-inline: 16px; }
+  /* A finger's target: the keys' 44 px touch area (buttons.css) stays inside the line, off the field's mic. */
+  .threads-search-head { min-height: 44px; }
 }
 
 /* Threads only (ThreadsOnlyView): the page is the Threads view under the see-through session header.

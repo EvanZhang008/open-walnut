@@ -42,7 +42,7 @@ export function threadsViewScopeOf(node: string, threads: readonly Pick<OrgThrea
  */
 export function threadsScopeNote(allAgents: boolean, cut: boolean): string {
   if (allAgents || !cut) return '';
-  return "Only this agent's own threads: its tasks below have too many to search here. All agents finds theirs.";
+  return "Only this agent's own threads are searched. Turn on All agents to include the tasks below it.";
 }
 
 /**

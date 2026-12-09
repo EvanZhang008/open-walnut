@@ -62,7 +62,7 @@ describe('threads view search model', () => {
     expect(threadsViewScopeOf('node-garden', many.slice(1)).cut).toBe(false)
     // A node with no thread below sends itself alone, and that is no cut.
     expect(threadsViewScopeOf('node-garden', [own('th-mine')])).toEqual({ scope: ['node-garden'], cut: false })
-    expect(threadsScopeNote(false, true)).toMatch(/^Only this agent's own threads: .*All agents/)
+    expect(threadsScopeNote(false, true)).toBe("Only this agent's own threads are searched. Turn on All agents to include the tasks below it.")
     expect(threadsScopeNote(true, true)).toBe('')
     expect(threadsScopeNote(false, false)).toBe('')
   })

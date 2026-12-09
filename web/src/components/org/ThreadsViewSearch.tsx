@@ -43,8 +43,7 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
     if (search.query) search.setQuery('');
     else search.close();
   };
-  // No count for no hits: the empty state under the field already says so. The count's place is
-  // kept from the opening (as wide as "20+ threads"), so the note beside it never rewraps as he types.
+  // No count for no hits: the empty state under the field already says so.
   const count = search.query.trim() && search.answer?.rows.length ? foundThreadsWords(search.answer.rows.length, search.answer.more) : '';
   return (
     <div className="threads-search-row" data-testid="threads-search-row">
@@ -67,9 +66,6 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
       />
       <div className="threads-search-head" data-testid="threads-search-head">
         <span className="threads-search-count" data-testid="threads-search-count" aria-live="polite">{count}</span>
-        {search.scopeNote
-          ? <span className="threads-search-note" data-testid="threads-search-note">{search.scopeNote}</span>
-          : <span className="threads-search-note" aria-hidden="true" />}
         {search.fromHit && (
           <button type="button" className="btn btn-ghost btn-sm threads-search-back" data-testid="threads-search-back" onClick={search.backToHits}>
             {ICON_CHEVRON_LEFT}<span>Results</span>
@@ -81,6 +77,7 @@ export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
           <span>All agents</span>
         </button>
       </div>
+      {search.scopeNote && <div className="threads-search-note" data-testid="threads-search-note">{search.scopeNote}</div>}
     </div>
   );
 }
