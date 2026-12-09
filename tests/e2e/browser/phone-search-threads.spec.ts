@@ -79,7 +79,8 @@ test('with threads_search on, thread rows sit under Threads, one per thread, and
   await expect(group.getByRole('heading', { name: 'Threads' })).toBeVisible({ timeout: 10_000 })
   await expect(group.locator('.phone-search-row')).toHaveCount(2)
   await expect(group.locator('.phone-search-row-title')).toHaveText(['Strawberry bed', 'Strawberry netting'])
-  await expect(group.locator('.phone-search-row').nth(1).locator('.phone-search-row-meta')).toHaveText('Closed')
+  // `<agent> · Closed`: the agent is the node task's live name in the fixture (no request number here).
+  await expect(group.locator('.phone-search-row').nth(1).locator('.phone-search-row-meta')).toHaveText(/(^|\u00b7 )Closed$/)
   // Threads in a request of their own; the task and session request is what it is with the switch off.
   expect(typesAsked).toContain('thread')
   expect(typesAsked.filter((t) => t !== 'thread').every((t) => t === 'task,session')).toBe(true)
