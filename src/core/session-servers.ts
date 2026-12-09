@@ -27,6 +27,13 @@ export const SERVERS_FRESH_WAIT_MS = 1_200
 /** The oldest good answer a poll may be given while a fresh read runs on. */
 export const SERVERS_STALE_MAX_MS = 60_000
 /**
+ * The longest any poll waits, with or without a good answer to stand in. A host whose link holds
+ * every reply (2026-12-09: clouddev's link stalled; each poll waited out the 15 s list timeout,
+ * and one waited 75 s for the link itself) gets a `pending` answer: the read goes on, shared,
+ * and answers the next poll. A panel polls every 4 to 20 s, so nothing is lost by not waiting.
+ */
+export const SERVERS_POLL_WAIT_MS = 3_000
+/**
  * A poll that waited this long is logged (warn) with its host and what held the read. A read
  * this slow that no poll waited on (the last good answer stood in) is logged at info: on a Mac
  * whose endpoint security agents hold every process start for 1 to 2 s in bursts (2026-12-02:
@@ -65,6 +72,8 @@ export interface SessionServersResult {
   why?: string
   /** The last good answer, given because a fresh read is still on its way (it lands for the next poll). */
   stale?: boolean
+  /** No answer yet: the host has not replied within the poll's wait, the read goes on. A surface keeps what it shows. */
+  pending?: boolean
 }
 
 export class SessionServerStopError extends Error {
@@ -84,6 +93,8 @@ export interface SessionServersDeps {
   serverPid?: number
   /** How long a poll waits for a fresh read before it takes the last good answer (tests shorten it). */
   freshWaitMs?: number
+  /** The longest a poll waits before it answers `pending` (tests shorten it). */
+  pollWaitMs?: number
   /** A poll that waited this long is logged at warn (tests shorten it). */
   slowListMs?: number
 }
@@ -212,7 +223,8 @@ function startRead(session: SessionRecord, key: string, deps: SessionServersDeps
 /**
  * The session's servers. A poll that finds a good answer under SERVERS_STALE_MAX_MS old waits at
  * most SERVERS_FRESH_WAIT_MS for the fresh read, then takes that answer (`stale`); the read goes
- * on and answers the next poll. Without one it waits for the read (LIST_TIMEOUT_MS at most).
+ * on and answers the next poll. Without one it waits for the read, never past
+ * SERVERS_POLL_WAIT_MS: then it answers `pending` and the read answers a later poll.
  */
 export async function listSessionServers(session: SessionRecord, deps: SessionServersDeps = {}): Promise<SessionServersResult> {
   const t0 = Date.now()
@@ -221,7 +233,7 @@ export async function listSessionServers(session: SessionRecord, deps: SessionSe
   // Only a poll that waited is "list slow": the user's panel waited with it.
   if (waitedMs >= (deps.slowListMs ?? SLOW_LIST_MS)) {
     log.session.warn('session servers list slow', {
-      sessionId: session.claudeSessionId, host: hostOf(session), waitedMs, state: res.state, stale: res.stale === true, ...read?.slow,
+      sessionId: session.claudeSessionId, host: hostOf(session), waitedMs, state: res.state, stale: res.stale === true, pending: res.pending === true, ...read?.slow,
     })
   }
   return res
@@ -232,21 +244,39 @@ async function pollSessionServers(session: SessionRecord, deps: SessionServersDe
   const hit = reads.get(key)
   const read = hit && hit.epoch === epochOf(key) ? hit : startRead(session, key, deps)
   const prev = good.get(key)
-  let answer: SessionServersResult
-  if (!prev || Date.now() - prev.at >= SERVERS_STALE_MAX_MS) answer = await read.result
-  else {
+  const began = Date.now()
+  const pollWait = deps.pollWaitMs ?? SERVERS_POLL_WAIT_MS
+  // The read, or 'late' once `ms` has passed: a poll never waits on the host for longer.
+  const within = async (ms: number): Promise<SessionServersResult | 'late'> => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), deps.freshWaitMs ?? SERVERS_FRESH_WAIT_MS) })
+    const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), Math.max(0, ms)) })
     try {
-      const first = await Promise.race([read.result, late])
-      // A read that failed (the host timed out, the link dropped mid-read) is no better than the
-      // last good answer; an offline or too-old daemon is said as it is.
-      const still = good.get(key)
-      if (first !== 'late' && first.state !== 'error') answer = first
-      else if (still && read.epoch === epochOf(key)) return { res: aged(still.res, still.at) }
-      else answer = first === 'late' ? await read.result : first
+      return await Promise.race([read.result, late])
     } finally {
       clearTimeout(timer)
+    }
+  }
+  const pending = (): { res: SessionServersResult } => ({
+    res: { state: 'error', host: hostOf(session), servers: [], error: 'the host has not answered yet; still asking', pending: true },
+  })
+  let answer: SessionServersResult
+  if (!prev || Date.now() - prev.at >= SERVERS_STALE_MAX_MS) {
+    const first = await within(pollWait)
+    if (first === 'late') return pending()
+    answer = first
+  } else {
+    const first = await within(Math.min(deps.freshWaitMs ?? SERVERS_FRESH_WAIT_MS, pollWait))
+    // A read that failed (the host timed out, the link dropped mid-read) is no better than the
+    // last good answer; an offline or too-old daemon is said as it is.
+    const still = good.get(key)
+    if (first !== 'late' && first.state !== 'error') answer = first
+    else if (still && read.epoch === epochOf(key)) return { res: aged(still.res, still.at) }
+    else if (first !== 'late') answer = first
+    else {
+      // A Stop voided the good answer while this poll waited: wait out the rest of the poll's time.
+      const rest = await within(pollWait - (Date.now() - began))
+      if (rest === 'late') return pending()
+      answer = rest
     }
   }
   // A Stop landed while this poll waited: what it read may list the stopped server; read again.

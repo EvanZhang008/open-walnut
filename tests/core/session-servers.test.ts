@@ -176,6 +176,43 @@ describe('listSessionServers', () => {
     expect((await listSessionServers(session(), { connection: async () => null, freshWaitMs: 10 })).state).toBe('offline')
   })
 
+  // 2026-12-09: clouddev's link stalled. With no good answer at hand every poll waited out the
+  // 15 s list timeout, and one waited 75 s for the link itself. Whatever holds the read (the
+  // link, the daemon's reply, the scan), no poll waits past the poll wait.
+  for (const [name, stuck] of [
+    ['the reply never comes', (hold: Promise<void>) => ({ connection: async () => fakeConn(async () => { await hold; return { servers: [raw({})] } }).conn })],
+    ['the link itself never comes up', (hold: Promise<void>) => ({ connection: async () => { await hold; return fakeConn(() => ({ servers: [raw({})] })).conn } })],
+  ] as const) {
+    it(`a poll never waits past the poll wait when ${name}: it answers pending, and the read answers a later poll`, async () => {
+      let release!: () => void
+      const hold = new Promise<void>((r) => { release = r })
+      const deps = { ...stuck(hold), freshWaitMs: 10, pollWaitMs: 30 }
+      const [a, b] = await Promise.all([listSessionServers(session({ host: 'devbox' }), deps), listSessionServers(session({ host: 'devbox' }), deps)])
+      expect(a).toMatchObject({ state: 'error', pending: true, host: 'devbox', servers: [] })
+      expect(b.pending).toBe(true)
+      release()
+      await vi.waitFor(async () => expect((await listSessionServers(session({ host: 'devbox' }), deps)).state).toBe('ok'))
+    })
+  }
+
+  it('a poll after a Stop never waits past the poll wait for the read made after it', async () => {
+    let hold: Promise<void> | null = null
+    const { conn } = fakeConn(async (cmd) => {
+      if (cmd === 'ports.stop') return { stopped: true, scope: 'group', signal: 'SIGTERM' }
+      if (hold) await hold
+      return { servers: [] }
+    })
+    const deps = { connection: async () => conn, freshWaitMs: 10, pollWaitMs: 30 }
+    await listSessionServers(session(), deps)
+    await stopSessionServer(session(), { pid: 300, port: 5173 }, deps)
+    let release!: () => void
+    hold = new Promise<void>((r) => { release = r })
+    expect((await listSessionServers(session(), deps)).pending).toBe(true)
+    release()
+    // The read lands before the next test: it would leave a good answer behind.
+    await vi.waitFor(async () => expect((await listSessionServers(session(), deps)).pending).toBeUndefined())
+  })
+
   it('a Stop voids the good answer: the next poll waits for a read made after it', async () => {
     let release!: () => void
     let hold: Promise<void> | null = null

@@ -38,6 +38,8 @@ export interface SessionServersResult {
   why?: string;
   /** The server's last good answer, given while a fresh read is still on its way. Absent from an older server. */
   stale?: boolean;
+  /** No answer yet: the host has not replied within the server's wait and the read goes on. Keep what is shown. */
+  pending?: boolean;
 }
 
 /** A list answer this fresh serves every caller (the panel, the menu's count, the Open row). */
@@ -76,7 +78,7 @@ export function fetchSessionServers(sessionId: string, signal?: AbortSignal): Pr
         timeoutMs: 20_000, priority: 'low', quietStatuses: [404],
       }).then(stampStarts),
     };
-    made.result.then((res) => { made.at = Date.now(); lastKnown.set(sessionId, res); }, () => { if (shared.get(sessionId) === made) shared.delete(sessionId); });
+    made.result.then((res) => { made.at = Date.now(); if (!res.pending) lastKnown.set(sessionId, res); }, () => { if (shared.get(sessionId) === made) shared.delete(sessionId); });
     shared.set(sessionId, made);
     entry = made;
   }

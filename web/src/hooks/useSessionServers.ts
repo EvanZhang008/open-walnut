@@ -90,6 +90,8 @@ export function useSessionServers(sessionId: string | null | undefined, opts: { 
       fetchSessionServers(sessionId, controller.signal)
         .then((res) => {
           if (!current()) return;
+          // The host has not answered yet (its read goes on, server side): keep what is shown.
+          if (res.pending) return;
           const listed = new Set(res.servers.map(serverKey));
           const now = Date.now();
           for (const [k, until] of [...gone.current]) if (!listed.has(k) || now > until) gone.current.delete(k);

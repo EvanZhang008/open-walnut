@@ -454,4 +454,16 @@ test('on a phone the shown page keeps its whole port in the strip, beside All se
   })
   expect(fit, JSON.stringify(fit)).toMatchObject({ inChip: true, inRow: true })
   await expect(strip.getByTestId('session-servers-show-all')).toHaveAttribute('title', /servers? this session started on a-remote-build-host/)
+  // The host stops answering in time (2026-12-09: clouddev's link stalled): the server says
+  // `pending` and the page keeps what it shows, through more than one poll.
+  let pendings = 0
+  await page.unroute(/\/api\/sessions\/pw-servers-session\/servers(\?|$)/)
+  await page.route(/\/api\/sessions\/pw-servers-session\/servers(\?|$)/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    pendings++
+    await route.fulfill({ json: { state: 'error', host: 'a-remote-build-host', servers: [], error: 'the host has not answered yet; still asking', pending: true } })
+  })
+  await expect.poll(() => pendings, { timeout: 60_000 }).toBeGreaterThanOrEqual(2)
+  await expect(shown).toBeVisible()
+  await expect(strip.getByTestId('session-server-stop')).toBeVisible()
 })
