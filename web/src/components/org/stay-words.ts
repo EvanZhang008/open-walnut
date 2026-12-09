@@ -14,3 +14,17 @@ export const MOVED_WORD = 'Moved to';
 export const MERGED_WORD = 'Merged into';
 /** The node closed the thread. */
 export const CLOSED_WORD = 'Closed';
+/** A choice he clicked on a decision, or words he typed in its field: "Chose <the option's label>", else "Replied". */
+export const CHOSE_WORD = 'Chose';
+/** His words typed in a decision's own field. */
+export const REPLIED_WORD = 'Replied';
+
+/** The longest option label a stay says whole; a longer one is cut. */
+export const CHOSE_LABEL_MAX = 40;
+
+/** What a card greyed by his choice says: "Chose <label>", the label cut at CHOSE_LABEL_MAX with an ellipsis. Pure. */
+export function choseWord(label: string): string {
+  const t = label.trim().replace(/\s+/g, ' ');
+  if (!t) return CHOSE_WORD;
+  return `${CHOSE_WORD} ${t.length <= CHOSE_LABEL_MAX ? t : `${t.slice(0, CHOSE_LABEL_MAX - 1).trimEnd()}\u2026`}`;
+}
