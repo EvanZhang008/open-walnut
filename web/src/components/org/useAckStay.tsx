@@ -271,7 +271,7 @@ export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: Focu
     const key = keys.find((k) => pressed.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) ?? keys.at(-1);
     if (key) { key.focus({ preventScroll: true }); return; }
   }
-  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !c.hasAttribute('data-ack-stay'));
+  const live = Array.from(card.closest(o.list)?.querySelectorAll<HTMLElement>(o.cards) ?? []).filter((c) => c !== card && !card.contains(c) && !c.hasAttribute('data-ack-stay'));
   const next = live.find((c) => card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ?? live.at(-1);
   next?.querySelector<HTMLElement>(o.head)?.focus({ preventScroll: true });
 }

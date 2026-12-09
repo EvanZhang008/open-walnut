@@ -94,15 +94,19 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   }), [onFollowUp, state, stay, groups, entriesFor, node, owner, now]);
 
   const open = threadId && all ? pageThread(all, threadId) : undefined;
-  // The page's title takes the focus when it opens, and Back gives it to that thread's title in the list.
+  // The page's title takes the focus when he opens it, and Back gives it to that thread's title in the list
+  // (never on a load that only restores the page he had open).
   const back = useRef<string | null>(null);
+  const moved = useRef(false);
+  const go = (id: string) => { moved.current = true; setThreadId(id); };
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
-    if (open) { root.querySelector<HTMLElement>('[data-testid=org-request-page-title]')?.focus({ preventScroll: true }); back.current = open.id; return; }
+    const his = moved.current;
+    moved.current = false;
+    if (open) { if (his) root?.querySelector<HTMLElement>('[data-testid=org-request-page-title]')?.focus({ preventScroll: true }); back.current = open.id; return; }
     const was = back.current;
     back.current = null;
-    if (was) root.querySelector<HTMLElement>(`[data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open]`)?.focus({ preventScroll: true });
+    if (was && his) root?.querySelector<HTMLElement>(`[data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open]`)?.focus({ preventScroll: true });
   }, [open?.id]);
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
   if (open) {
@@ -112,7 +116,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id}>
         <header className="org-request-page-head">
-          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => setThreadId('')}>{'←'} All threads</button>
+          <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}>{'←'} All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
           {isSnoozed && open.snoozed && <SnoozedUntil until={open.snoozed.until} now={now} />}
@@ -141,7 +145,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
               ? <DisclosureButton expanded={doneUnfolded} data-testid="org-request-done-toggle" trailing={<span className="org-request-count">{countWords(counts[g])}</span>} onClick={() => setDoneUnfolded((v) => !v)}>{REQUEST_GROUP_LABEL[g]}</DisclosureButton>
               : <>{g === 'needs' && counts.needs > 0 && <span className="org-request-dot" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>}{REQUEST_GROUP_LABEL[g]} <span className="org-request-count" data-testid="org-request-count">{countWords(counts[g])}</span></>}
           </h4>
-          {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={setThreadId} />}
+          {(g !== 'done' || doneUnfolded) && <GroupThreads groups={groups} g={g} name={name} now={now} stay={stay} acts={acts} owner={owner} onOpen={go} />}
         </section>
       ))}
       {snoozed.length > 0 && (
@@ -153,7 +157,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
             <ul className="org-request-threads">
               {snoozed.map((t) => (
                 <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
-                  <ThreadHeader t={t} elsewhere={0} onOpen={() => setThreadId(t.id)} state={state} />
+                  <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
                   <SnoozedUntil until={t.snoozed!.until} now={now} />
                   <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
                 </li>
