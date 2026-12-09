@@ -356,7 +356,11 @@ export function followersOf(el: HTMLElement, scope: Element, near: Near, before 
     const cs = getComputedStyle(s);
     // A box drawn as its children (the chat's stack around its timeline): they are what moves.
     if (cs.display === 'contents') { for (const c of before ? Array.from(s.children).reverse() : Array.from(s.children)) add(c); return; }
-    if (cs.display === 'none' || cs.position === 'fixed' || cs.position === 'sticky') return;
+    // A sticky row is in the flow: it moves with the rows beside it, and its glide starts where it is
+    // drawn (stuck at an edge that holds it, it does not move and has none). Left out, it jumped to its
+    // place while the rows above it still glided up over it (2026-12-09: a boxed card's actions row,
+    // sticky while it holds "Acknowledge n replies", under the box below the one he acknowledged, 14 px).
+    if (cs.display === 'none' || cs.position === 'fixed') return;
     // Placed apart from the flow, it stays where it is, unless it is a box that scrolls by itself: its
     // content moves when the room it pads its top by goes (the chat's timeline under a floating top).
     const apart = cs.position === 'absolute';

@@ -13,8 +13,8 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeFrames, closePlan } from '../../web/src/components/org/close-motion'
-import { cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
-import { dom, flush, glides, installPage, list, page, type Played } from './leave-motion-dom'
+import { COVER, FLIP_AT, cardWithAnswers, endAll, hidden, leaving, listInRoot, membersOf, nothingLeft, rowOf, toCover } from './leave-motion-own-rows-kit'
+import { dom, flush, frames, glides, installPage, list, page, runTimers, type Played } from './leave-motion-dom'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
@@ -156,6 +156,48 @@ describe('a row that waited unseen is one of the rows that glide', () => {
       run.stop()
     })
   }
+})
+
+// 2026-12-09, nightly browser specs: a boxed card's actions row is sticky while it holds "Acknowledge n
+// replies" (org-threads.css); left out of the rows that glide, it jumped to its place as his box left
+// the flow, and the box below that one glided up over it (its Acknowledge over Snooze, 14 px).
+describe('every row in the flow below the copy glides with it, whatever its position', () => {
+  // Every value of CSS position: in the flow (it moves as the copy leaves it) or not.
+  const IN_FLOW: Record<string, boolean> = { static: true, relative: true, sticky: true, absolute: false, fixed: false }
+
+  for (const [position, moves] of Object.entries(IN_FLOW)) {
+    it(`a row of position ${position} ${moves ? 'is' : 'is not'} one the close moves`, () => {
+      const ul = list(3, `pos-${position}-`)
+      const row = ul.children[1] as HTMLElement
+      row.style.position = position
+      expect(parts.followersOf(ul.children[0] as HTMLElement, document.body as unknown as HTMLElement, parts.nearView()).includes(row)).toBe(moves)
+    })
+  }
+
+  it('a sticky row after his card glides as the card after it does: the same offset and time', async () => {
+    const ul = list(4, 'stick-')
+    const sticky = ul.children[2] as HTMLElement
+    const after = ul.children[3] as HTMLElement
+    sticky.style.position = 'sticky'
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnLeave('stick-1', true)
+    ul.children[1]!.remove()
+    await flush()
+    const copy = leaving(ul)!
+    // Its flip clock, then its cover: it leaves the flow at one of them (early with no row of his waiting).
+    await runTimers((ms) => ms === FLIP_AT)
+    await frames()
+    await runTimers((ms) => ms === COVER)
+    await frames()
+    expect(copy.style.position, 'the copy left the flow').toBe('absolute')
+    const glideOf = (el: HTMLElement) => glides().find((a) => a.el === el)
+    expect(glideOf(after), 'the last card glides').toBeTruthy()
+    expect(glideOf(sticky)?.frames[0], 'the sticky row glides from where it stood, with the card after it').toEqual(glideOf(after)!.frames[0])
+    expect(glideOf(sticky)!.duration).toBe(glideOf(after)!.duration)
+    await endAll()
+    nothingLeft()
+    run.stop()
+  })
 })
 
 describe('a row kept as it stood fades with the copy and goes as the copy leaves the flow', () => {
