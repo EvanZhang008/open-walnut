@@ -128,7 +128,8 @@ import { ThreadDupRecord } from './ThreadDupRecord';
 import { ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
-import { ThreadReplyLive, fromLabel } from './thread-reply-entries';
+import { ThreadReplyLive } from './thread-reply-entries';
+import { useOpenerFrom } from './thread-opener-from';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
@@ -354,7 +355,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const count = drawn ? exchanges.reduce((n, x) => n + (x.opener ? 1 : x.messages.length), 0) : onCard.length + (t.opener ? 1 : 0);
   // With entries drawn, the answers he acknowledged one by one are in Earlier: its line says so (U6), so a gap in the numbers reads.
   const acked = drawn ? exchanges.filter((x) => !x.opener && x.messages.some((m) => m.readAt)).length : 0;
-  const from = fromLabel;
+  // A thread a task opened names that task, never its id (thread-opener-from.ts).
+  const from = useOpenerFrom(t.opener);
   // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
   // Opened from a chat's thread link (focused), a folded card opens so its focus mark shows.
   // With threads_fold_by_state a card starts folded by its word, its line saying when a reply waits unread.
@@ -452,7 +454,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {unread.map((x) => (
             <li key={x.messages[0]?.id ?? 'opener'} className="org-thread-exchange" data-testid="org-thread-exchange" data-n={x.n} data-known="false">
               {x.opener && t.opener
-                ? <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this \u00b7 ${from(x.opener)}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
+                ? <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this \u00b7 ${from ?? ''}`} known={false} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />
                 : <Answer text={x.answer!.text} about={x.answer!.about} at={x.answer!.at} by={name} known={false} now={now} re={quoteOf(x, t)} source={threadAnswerSource(x.answer!)} />}
             </li>
           ))}

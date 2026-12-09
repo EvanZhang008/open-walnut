@@ -44,7 +44,8 @@ import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyDescription } from './thread-reply-card';
 import { Words, clock } from './thread-card-text';
-import { fromLabel, sourceOf } from './thread-reply-entries';
+import { sourceOf } from './thread-reply-entries';
+import { useOpenerFrom } from './thread-opener-from';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu } from './thread-card-box-menu';
@@ -113,11 +114,11 @@ function sourceOfBox(b: Box, t: OrgThread) {
 }
 
 /** The quiet head of a box of the node's own words. */
-function labelOf(b: Box, t: OrgThread, name: string): string | null {
+function labelOf(b: Box, t: OrgThread, name: string, from: string | null): string | null {
   // A summary a newer one replaced (thread-card-boxes-model.ts historyOf); its time line says when it was.
   if (b.history) return `${name}'s earlier update`;
   if (b.kind === 'update') return `${name}'s update`;
-  if (b.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
+  if (b.kind === 'opener' && from) return `${name} opened this · ${from}`;
   return null;
 }
 
@@ -169,7 +170,7 @@ function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name
 
 function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, live, follow }: BoxProps) {
   const ref = useRef<HTMLLIElement>(null);
-  const label = labelOf(b, t, name);
+  const label = labelOf(b, t, name, useOpenerFrom(t.opener));
   const ack = !earlier ? b.ack : null;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
   const stay = useBoxStay(t.id, ack?.id, ack?.at);

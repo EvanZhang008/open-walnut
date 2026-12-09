@@ -58,10 +58,9 @@ import { answeredByLive } from './card-stream-model';
 import { useLiveWords } from './card-stream';
 import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './useAckStay';
 import { CardWriteFailure } from './thread-write-failure';
+import { useOpenerFrom } from './thread-opener-from';
 import '@/styles/thread-reply-entries.css';
 
-/** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
-const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
 /**
  * What he saw of an entry, for ack_answers: his message it answers (or the node entry's kind) and the
  * time the card drew, so an answer filed in its place since is refused, never read unseen
@@ -69,8 +68,6 @@ const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', lette
  */
 // An entry as an Acknowledge sends it: one helper for the card and each entry (thread-card-ack.ts).
 export { ackSeenOfEntry };
-
-export const fromLabel = (o: { from: string; ref?: string }): string => `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${o.ref ? `: ${o.ref}` : ''}`;
 
 /** One message of his as the conversation numbers it: its number, the Follow up mark, his words, Split out. */
 export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: number; t: OrgThread; state: OrgThreadsState }) {
@@ -95,8 +92,8 @@ export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: n
 const when = clock;
 
 /** A node entry's quiet head: its first post, the question of a decision waiting on him, or an update. */
-function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, decision: boolean): string {
-  if (e.kind === 'opener' && t.opener) return `${name} opened this · ${fromLabel(t.opener)}`;
+function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, decision: boolean, from: string | null): string {
+  if (e.kind === 'opener' && from) return `${name} opened this · ${from}`;
   return decision ? `${name} asks` : `${name}'s update`;
 }
 
@@ -131,6 +128,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   /** The tasks loaded here, for the chips of who has a question handed on. */
   tasks?: readonly Task[];
 }) {
+  const from = useOpenerFrom(t.opener);
   const newestOnly = !!compact && entries.length > 1;
   const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
   const others = entries.length - 1;
@@ -182,7 +180,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
-              : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision)}</div>}
+              : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision, from)}</div>}
             <ThreadReplyDescription text={e.text} source={sourceOf(e, t)} />
             <div className="org-thread-entry-meta">
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}>{when(e.at, now)}</span>}

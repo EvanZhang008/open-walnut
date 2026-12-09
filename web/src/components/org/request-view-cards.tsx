@@ -20,7 +20,7 @@ import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { Answer, Words, clock } from './thread-card-text';
 import { FollowUp } from './thread-card-answer';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
-import { fromLabel } from './thread-reply-entries';
+import { useOpenerFrom } from './thread-opener-from';
 import { showInChat } from './thread-chat-jump';
 import { CHAT_ROW_GONE_TEXT } from './thread-card-boxes';
 import { useLeaveCard, type CardLeave } from './useLeaveCard';
@@ -45,9 +45,11 @@ function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
   const toast = useThreadToast();
   const ref = useRef<HTMLDivElement>(null);
   const msgs = requestMessages(e);
+  // A thread a task opened names that task, never its id (thread-opener-from.ts).
+  const from = useOpenerFrom(e.t.opener);
   if (!msgs.length) {
     // A request the node, a cron job or a trigger opened: its first post is its first card.
-    return <p className="org-request-from" data-testid="org-request-from">{e.t.opener ? fromLabel(e.t.opener) : 'Opened by the agent'}</p>;
+    return <p className="org-request-from" data-testid="org-request-from">{from ?? 'Opened by the agent'}</p>;
   }
   const words = <div className="org-request-words-whole" data-testid="org-request-his-words">{msgs.map((m) => <Words key={m.id} m={m} t={e.t} />)}</div>;
   // The chat row of his words (thread-chat-jump.ts), the way a box's bubble jumps; said where he clicked when no chat on screen holds it.

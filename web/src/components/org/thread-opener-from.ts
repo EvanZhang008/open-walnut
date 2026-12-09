@@ -1,0 +1,54 @@
+/**
+ * Where a thread the node opened came from, in the words of its first post's line
+ * (core/org/threads-model.ts ThreadOpener: `from` and `ref`): "Mail: <subject>", "A letter: lt-...".
+ *
+ * A thread a task opened names that task by its NAME, whatever its phase, never by its id (QA recheck
+ * 2026-12-09: "A task: " and the full id of a task that existed, parked in WAITING). The name comes
+ * from the one id-to-name store (stores/entity-label-store.ts): the task list first, which holds every
+ * open task in any phase and the recently completed, else one batched read of the server, which knows
+ * every task kept. Only a task nobody can read (removed, or not on this machine) reads "a task below",
+ * the words a popped card says for it (thread-origin.ts ownerName).
+ */
+import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
+import { resolveTaskToken } from '@/stores/entity-label-store';
+import { isTaskLookupToken } from '@/utils/task-id-shape';
+
+/** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
+const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
+
+/** What a line says for a task that cannot be read: never its id. */
+export const TASK_NOT_FOUND = 'From a task below';
+
+export interface OpenerLike { from: string; ref?: string }
+
+/** The opener's task id, when it names one (`from: 'task'` with an id-shaped ref); null otherwise. */
+export function openerTaskId(o: OpenerLike): string | null {
+  const ref = o.ref?.trim();
+  return o.from === 'task' && ref && isTaskLookupToken(ref) ? ref : null;
+}
+
+/**
+ * The opener's words. A task's: "From <its name>" when `taskName` is known, else "From a task below"
+ * (an id is never shown); every other source: its label, then what it points at. Pure.
+ */
+export function openerFrom(o: OpenerLike, taskName?: string | null): string {
+  if (openerTaskId(o)) { const name = taskName?.trim(); return name ? `From ${name}` : TASK_NOT_FOUND; }
+  const ref = o.ref?.trim();
+  return `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${ref ? `: ${ref}` : ''}`;
+}
+
+/**
+ * The opener's words for a component, its task named once the store knows it: the hook subscribes to
+ * the store, so a name the server answers later draws in place. Render path: the read records the id
+ * and queues its lookup, never notifies (entity-label-store.ts contract).
+ */
+export function useOpenerFrom(o: OpenerLike | undefined | null): string | null {
+  useEntityLabelsVersion();
+  return o ? openerFromStore(o) : null;
+}
+
+/** The opener's words with its task's name as the store knows it now (the list, else the server's answer). Render path. */
+export function openerFromStore(o: OpenerLike): string {
+  const id = openerTaskId(o);
+  return openerFrom(o, id ? resolveTaskToken(id)?.label.title : null);
+}

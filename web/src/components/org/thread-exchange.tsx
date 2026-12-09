@@ -11,7 +11,8 @@ import { answerIsDescription } from '../../../../src/core/org/thread-reply-view'
 import type { OrgThreadsState } from './useOrgThreads';
 import { Answer, hisWords } from './thread-card-text';
 import { AnswerIsDescription } from './thread-reply-card';
-import { ThreadMessageRow, fromLabel } from './thread-reply-entries';
+import { ThreadMessageRow } from './thread-reply-entries';
+import { useOpenerFrom } from './thread-opener-from';
 import { threadAnswerSource, threadOpenerSource } from './thread-text-source';
 
 /** The folded line of a card's news: "1 new answer", "2 new answers", "1 new post", "3 new". */
@@ -36,8 +37,8 @@ function oneLine(text: string, max: number): string {
 
 export function Exchange({ x, t, name, state, now, shared, description }: { x: ThreadExchange<OrgThreadMessage>; t: OrgThread; name: string; state: OrgThreadsState; now: number; shared: boolean; description?: string | null }) {
   const closed = !!t.closed;
+  const from = useOpenerFrom(x.opener ?? null);
   if (x.opener && t.opener) {
-    const from = fromLabel(x.opener);
     return (
       <li className="org-thread-exchange is-opener" data-testid="org-thread-exchange" data-n={0} data-known={x.known ? 'true' : 'false'}>
         <Answer text={x.opener.text} at={x.opener.at} by={`${name} opened this · ${from}`} known={x.known} now={now} testId="org-thread-opener" source={threadOpenerSource(t.opener)} />

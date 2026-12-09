@@ -463,7 +463,12 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never
   its id (`thread-origin.ts`, for the old screen's cards too: the card's reply boxes, its box hint and
-  the origin filter, which folds every such task into one "A task below" choice). A decision card of the new screen
+  the origin filter, which folds every such task into one "A task below" choice). A thread a task
+  OPENED (its first post `from: 'task'`, `ref` the task's id) says "From <that task's name>" on both
+  screens, whatever the task's phase: the name comes from the one id-to-name store
+  (`entity-label-store.ts`: the task list, else one batched server read), and a task nobody can read
+  says "From a task below", never its id (`thread-opener-from.ts`; the line printed the raw id before:
+  QA recheck 2026-12-09, a task parked in WAITING). A decision card of the new screen
   shows only for the node's OWN thread in Needs you with its choices stored; a leader's questions
   mostly come from tasks below and stay old cards here.
 - **Undo at once**: a press that can be taken back (Acknowledge, Snooze) shows its Undo with the
