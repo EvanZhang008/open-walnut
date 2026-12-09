@@ -253,14 +253,16 @@ function undoOfPress(state: OrgThreadsState, e: RequestEntry, names: readonly st
   if (!rec) return undefined;
   // Pressed before the server answered his press: written on that answer, once (a press that did not go
   // takes its own grey off); the grey comes off when the Undo went, as any Undo's, a refusal said on the card.
+  // A refused Undo can be given again, from this record or the filed one that replaced it on the card.
   if ('waiting' in rec) return () => {
     if (UNDONE.has(rec)) return;
     UNDONE.add(rec);
-    void rec.waiting.then((filed) => {
-      if (!filed || UNDONE.has(filed)) return false;
+    void rec.waiting.then(async (filed) => {
+      if (!filed || UNDONE.has(filed)) return;
       UNDONE.add(filed);
-      return takeBack(state, e, filed);
-    }).then((ok) => { if (ok) stay.release(e.key, names); });
+      if (await takeBack(state, e, filed)) stay.release(e.key, names);
+      else { UNDONE.delete(filed); UNDONE.delete(rec); }
+    });
   };
   return () => {
     if (UNDONE.has(rec)) return;

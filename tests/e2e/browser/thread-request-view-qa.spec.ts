@@ -6,6 +6,7 @@
  *   T22 Council bins  a quiet thread handed on, its first post unread: In progress, not For your information
  *   T23 Bed layout    the lead's own decision with two choices: a decision card in Needs you
  *   T24 Hose reel     an update unread: For your information, its Acknowledge's Undo there at once
+ *                     (and given again after the server refused it)
  *
  * and two threads of tasks below drawn with their old card (one of a task the server cannot read):
  * at 800 and 390 px the section's head keeps its count whole, the card says "From <task>" with the
@@ -191,6 +192,39 @@ test('on: a refused Acknowledge takes its grey and its early Undo off', async ({
   await expect(card.getByTestId('thread-ack-stay-undo')).toHaveCount(0)
   await expect(card.getByTestId('org-request-ack')).toBeVisible()
   expect(await actedOf(request, HOSE, 94)).toEqual([['A1', null]])
+})
+
+test('on: an early Undo the server refuses can be given again, and then takes the Acknowledge back', async ({ page, request }) => {
+  await preparePage(page, WIDE, [...PAGE_FLAGS, 'threads_request_view'], ['threads_box_input'])
+  // His press is answered 1.5 s late; the first Undo is refused, the second goes through.
+  let undos = 0
+  await page.route(`**/api/v1/tasks/*/threads/${HOSE}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    const body = route.request().postData() ?? ''
+    if (body.includes('ack_replies')) {
+      await new Promise((r) => setTimeout(r, 1500))
+      return route.continue()
+    }
+    if (body.includes('unack') && undos++ === 0) return route.fulfill({ status: 500, json: { error: 'internal', message: 'The garden shed is locked' } })
+    return route.continue()
+  })
+  const view = await openLeadThreads(page)
+  const card = rowIn(view, 'fyi', HOSE).locator('[data-testid="org-request-card"][data-name="A1"]')
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await card.getByTestId('org-request-ack').click()
+  const undo = card.getByTestId('thread-ack-stay-undo')
+  await expect(undo).toBeVisible({ timeout: 400 })
+  await undo.click()
+  // The answer came, the Undo was refused: the card stays greyed with its Undo, the server holds A1 read.
+  await expect.poll(() => undos, { timeout: 15_000 }).toBe(1)
+  await expect.poll(() => actedOf(request, HOSE, 94), { timeout: 15_000 }).not.toEqual([['A1', null]])
+  await expect(card).toHaveAttribute('data-ack-stay-box', '')
+  await expect(undo).toBeVisible()
+  await undo.click()
+  await expect.poll(() => actedOf(request, HOSE, 94), { timeout: 30_000 }).toEqual([['A1', null]])
+  expect(undos).toBe(2)
+  await expect(card).not.toHaveAttribute('data-ack-stay-box', '', { timeout: 15_000 })
+  await expect(card.getByTestId('org-request-ack')).toBeVisible()
 })
 
 for (const width of [800, 390]) {
