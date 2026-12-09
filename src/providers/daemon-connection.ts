@@ -69,7 +69,8 @@ import { diagnoseDaemonStartLog } from './daemon-start-diagnose.js'
 import { bootLines } from './daemon-update-shell.js'
 import { parseProbing, probingCheckScript } from './daemon-update-probation.js'
 import { updateRemoteDaemonService, type ServiceDaemonSource } from './daemon-service-update.js'
-import { platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, servesThisWalnut, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
+import { fileBuildFromHello, platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, servesThisWalnut, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
+import { fileBuildDiffers, fileBuildDue, fileBuildGapOf, fileBuildSentTo, leaderFileBuild, noteFileBuildSent, peekLeaderFileBuild, runningKeyOf, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildFacts, type FileBuildGap } from './one-service-file-build.js'
 import { hostServiceOfferWanted, serviceLauncherWanted } from './service-launcher-flag.js'
 import { readBackUpdate, sshUpdateHost, unreadUpdates, type ReadBack, type UnreadUpdate } from './daemon-update-readback.js'
 import { reviveServes, reviveServiceOn } from './local-daemon-service.js'
@@ -992,6 +993,8 @@ export class DaemonConnection {
   private _serviceRoles: ServiceRole[] = []
   /** What the hello says runs there (one-service-mode.ts): the daemon, or a host's one Walnut service and whose. */
   private _servesAs: { serves: ServesAs; serviceHome: string | null } = { serves: 'daemon', serviceHome: null }
+  /** The build of the walnut file a host's one Walnut service runs (hello `fileBuild`, one-service-file-build.ts); null otherwise. */
+  private _helloFileBuild: string | null = null
   /** The service set the hello names (service-set.ts; '' none: the default set, or an older host). */
   private _helloServiceSet = ''
   /** SSH: the set whose runtime dir `_remoteDir` is ('' the default's dirs): its service config is probed and updated. */
@@ -1696,6 +1699,8 @@ export class DaemonConnection {
         asked: (ask) => this.recordModeAsked(ask),
         unfit: (expected, why) => { void this.markServeUnfit(expected, why) },
       },
+      // So does the walnut file of a one-service host (one-service-file-build.ts): the same rule as the SSH path.
+      fileBuild: (requested) => this.fileBuildNow(requested),
       // Service sets (service-set-move-link.ts): the same link object the SSH path uses.
       sets: {
         ask: async () => (await this.serviceSetLink?.setAsk()) ?? null,
@@ -1720,8 +1725,13 @@ export class DaemonConnection {
     this._requested ??= new RequestedUpdate({
       host: this.hostKey,
       connected: () => this._connected,
-      running: () => this._daemonVersion,
-      expected: () => this.getExpectedDaemonVersion(),
+      // With a file build that differs, in the update's own terms (one-service-file-build.ts updateKeyOf): asked, run and
+      // answered as that build, never "this build" for the daemon version alone.
+      running: () => runningKeyOf(this._daemonVersion, this.fileBuildGap),
+      expected: () => {
+        const expected = this.getExpectedDaemonVersion()
+        return expected && this._daemonVersion === expected ? updateKeyOf(expected, this.fileBuildGap) : expected
+      },
       // The ask stays with its build (UpdateGapHold.ask): a safety hold that puts it off now does not hand it to the gap after.
       ask: (expected, s, g) => this._gap.ask(expected, s, g),
       run: (expected, g) => this.recheckPostponedUpgrade({ expected, gate: g }),
@@ -1762,7 +1772,7 @@ export class DaemonConnection {
   get daemonUpdateView(): DaemonUpdateView | null {
     const f = this._updateFailure
     const own = !f ? null
-      : this._connected ? (this._daemonVersion !== f.expected ? { state: 'failed' as const, at: f.at, message: f.message } : null)
+      : this._connected ? (updateStillDue(f.expected, this._daemonVersion, this.fileBuildGap) ? { state: 'failed' as const, at: f.at, message: f.message } : null)
         : f.down ? { state: 'down' as const, at: f.at, message: f.message } : null
     return this._netUpdaterInstance?.view ?? own
   }
@@ -1770,7 +1780,28 @@ export class DaemonConnection {
   /** What this host's daemon update waits for now, on either path; none on a link down or a host that runs that build. */
   get daemonUpdateWait(): DaemonUpdateWait | null {
     const w = this._netUpdaterInstance ? this._netUpdaterInstance.wait : this._updateWait
-    return w && this._connected && this._daemonVersion !== w.expected ? w : null
+    return w && this._connected && updateStillDue(w.expected, this._daemonVersion, this.fileBuildGap) ? w : null
+  }
+
+  /**
+   * The host's one Walnut service runs another walnut file than this leader's (one-service-file-build.ts),
+   * as the last hello said; null when it is not such a host or that is not known. Fields only.
+   */
+  get fileBuildGap(): FileBuildGap | null {
+    const f = this.fileBuildFacts(peekLeaderFileBuild())
+    return f ? fileBuildDiffers(f) : null
+  }
+
+  /** The file build an update is due for on the daemon version the host runs (the one rule of both paths). */
+  private async fileBuildNow(requested: boolean): Promise<FileBuildDue> {
+    const f = this._helloFileBuild ? this.fileBuildFacts(await leaderFileBuild()) : null
+    return f ? fileBuildDue({ ...f, hostKey: this.hostKey, sent: fileBuildSentTo(this.hostKey), requested }) : { due: false }
+  }
+
+  /** The hello's facts for the file build rule; none for the cloud box (its daemon comes from the companion) or a hello that names no file build. */
+  private fileBuildFacts(leader: string | null): FileBuildFacts | null {
+    if (this.isCloudTunnel || !this._helloFileBuild) return null
+    return { serves: this.servesAs, home: WALNUT_HOME, host: this._helloFileBuild, leader }
   }
 
   /** No SSH to this host at all: the cloud box, or a machine on the host network. */
@@ -5155,7 +5186,22 @@ export class DaemonConnection {
   async checkServiceMode(): Promise<void> {
     if (this._destroyed || this.isReadOnlyRemote || IS_EPHEMERAL || !this._connected || this.hostKey === '__local__') return
     const want = await this.serviceModeWant()
-    if (!serviceModeDue(want, this._servesAs.serves)) return
+    if (!serviceModeDue(want, this._servesAs.serves)) {
+      // The current daemon version, and a one-service host that runs another walnut file: a new build too (one-service-file-build.ts).
+      const expected = this.getExpectedDaemonVersion()
+      const file = expected && this._daemonVersion === expected ? await this.fileBuildNow(false) : { due: false as const }
+      const gap = fileBuildGapOf(file)
+      if (!file.due) {
+        // Not sent again by itself: said as a wait, never read as current.
+        if (gap && file.why && expected) this._updateWait = noteUpdateWait(this.hostKey, 'contested', file.why, updateKeyOf(expected, gap))
+        return
+      }
+      log.session.info('DaemonConnection: the host\'s Walnut service runs another walnut file; it goes with a daemon update', {
+        host: this.hostKey, running: file.host, build: file.leader,
+      })
+      void this.recheckPostponedUpgrade()
+      return
+    }
     log.session.info('DaemonConnection: the host is to run as another mode; it goes with a daemon update', {
       host: this.hostKey, serves: this._servesAs.serves, want: want.want,
     })
@@ -6094,12 +6140,20 @@ export class DaemonConnection {
       const markAt = head.indexOf(SERVES_MARK)
       remoteVersion = (markAt === -1 ? head : head.slice(0, markAt)).trim()
       const runningServes = markAt === -1 ? null : parseServes(head.slice(markAt + SERVES_MARK.length))
+      // A one-service host on this daemon version may run another walnut file (one-service-file-build.ts):
+      // that is another build, whose records go by its own key; asked as that key (RequestedUpdate) or as the version.
+      const fileGap = remoteVersion && remoteVersion === expected ? (await leaderFileBuild(), this.fileBuildGap) : null
+      const key = updateKeyOf(expected, fileGap)
+      const isAsked = asked !== undefined && (asked === expected || asked === key)
+      const file = fileGap ? await this.fileBuildNow(isAsked) : { due: false as const }
+      // Another build runs there than this server would put there: another daemon version, or another walnut file due.
+      const drift = remoteVersion !== expected || file.due
       // The asked build runs there: its ask is done (UpdateGapHold.runs), and so are its forced swaps.
-      this._gap.runs(remoteVersion, expected)
+      this._gap.runs(remoteVersion, key)
 
       // The new build runs: a later build's busy asks start from the first again, and a record
       // an update left on the host when its answer came late is read and removed.
-      if (remoteVersion === expected) {
+      if (remoteVersion === expected && !fileGap) {
         this.clearUpgradeRecheck(); endBusyRefusals(this.hostKey)
         endUpdateWait(this.hostKey)
         if (this._unreadUpdate !== null) void this.readBackUnreadUpdate()
@@ -6108,48 +6162,52 @@ export class DaemonConnection {
       // No answer about the service: no update now (that needs a stop or a
       // service call), no "run walnut daemon install" either. Ask again later.
       if (takeover.undetermined) {
-        if (remoteVersion !== expected) {
-          this.postponeUpgrade(`could not check the OS-service state (${takeover.undetermined})`, expected, remoteVersion)
+        if (drift) {
+          this.postponeUpgrade(`could not check the OS-service state (${takeover.undetermined})`, key, remoteVersion)
         }
         return false
       }
       // Anything from here on is a decision; only an open ACP turn or a held
       // gate asks again, each on its own clock.
       this.clearUpgradeRecheck()
+      // Another walnut file this leader's update already brought there and the host still runs another: not
+      // sent again by itself (one-service-file-build.ts), said as a wait, never read as current. A switch
+      // of the mode due still goes below.
+      if (!file.due && file.why) this._updateWait = noteUpdateWait(this.hostKey, 'contested', file.why, key)
 
       // Another Walnut uses this daemon and this build brings nothing it lacks: keep it,
       // or each server would put its own build back on every connect (daemon-shared.ts).
-      const isAsked = asked !== undefined && asked === expected
       if (remoteVersion && remoteVersion !== expected && !isAsked && await this.keepSharedDaemon(runningServes, remoteVersion, expected)) return false
       // The bound on the whole update (daemon-update-behind.ts): behind this long, every hold below gives way.
-      this.noteOverdue(expected, remoteVersion, daemonUpdateOverdue(this.hostKey, remoteVersion, !!remoteVersion && remoteVersion !== expected))
+      this.noteOverdue(key, remoteVersion, daemonUpdateOverdue(this.hostKey, remoteVersion, !!remoteVersion && drift))
       // Asked with over_busy (host_daemon_update): this build goes over the host's work, as an overdue one does.
-      this._overBusyAsked = remoteVersion !== expected && this._gap.overBusy(expected)
+      this._overBusyAsked = drift && this._gap.overBusy(key)
       if (this._overBusyAsked) log.session.info('DaemonConnection: daemon update asked over busy; it goes over the work in progress there', { host: this.hostKey, expected, remoteVersion: remoteVersion || '(missing)' })
       // One replacement per host per gap: the update is decided again when it ends,
       // with the build of then (daemon-update-gap.ts). A host with no daemon is a start.
       // An asked build goes past it on every decision until it runs there (UpdateGapHold.ask).
       // A host in another mode than this Walnut asks (a rollback put the old build back as a plain
       // daemon) is switched back past the gap (daemon-update-gap.ts): read on a live link only.
-      const modeDueNow = takeover.managed && remoteVersion && remoteVersion !== expected ? (await this.serviceModeNow()).due : false
-      const gap = remoteVersion && remoteVersion !== expected
-        ? this._gap.decide(expected, { host: this.hostKey, ageMs: daemonAgeMs, gapMs: daemonUpdateMinGapMs(), overdue: this._overdueMs > 0, running: remoteVersion, asked: isAsked, modeDue: modeDueNow })
+      // Another walnut file is another build: the gap holds it (keyed by its own build).
+      const modeDueNow = takeover.managed && remoteVersion && drift ? (await this.serviceModeNow()).due : false
+      const gap = remoteVersion && drift
+        ? this._gap.decide(key, { host: this.hostKey, ageMs: daemonAgeMs, gapMs: daemonUpdateMinGapMs(), overdue: this._overdueMs > 0, running: remoteVersion, asked: isAsked, modeDue: modeDueNow })
         : (this._gap.release(), null)
       if (gap) {
-        this.postponeUpgrade(gap.why, expected, remoteVersion, { delayMs: Math.min(gap.waitMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS), until: gap.until })
+        this.postponeUpgrade(gap.why, key, remoteVersion, { delayMs: Math.min(gap.waitMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS), until: gap.until })
         return false
       }
 
       if (takeover.managed) {
         // A switch of the host's mode rides the update (one-service-mode.ts): read on a live link only, whose hello is current.
         const modeDue = (await this.serviceModeNow()).due
-        if (remoteVersion !== expected || modeDue) {
-          if (await this.holdUpgrade(gate, expected, remoteVersion)) return false
-          if (await this.execRunsOpen(expected, remoteVersion)) return false
+        if (drift || modeDue) {
+          if (await this.holdUpgrade(gate, key, remoteVersion)) return false
+          if (await this.execRunsOpen(key, remoteVersion)) return false
           // Before the claim: a wait that tries nothing holds no other name of the daemon.
-          if (!isAsked && this.busyClockHolds(expected, remoteVersion)) return false
-          if (await this.claimOrHold(expected, remoteVersion, held)) return false
-          const updated = await this.updateManagedDaemon(takeover, expected, gate, remoteVersion, isAsked)
+          if (!isAsked && this.busyClockHolds(key, remoteVersion)) return false
+          if (await this.claimOrHold(key, remoteVersion, held)) return false
+          const updated = await this.updateManagedDaemon(takeover, expected, gate, remoteVersion, isAsked, file.due ? file : null)
           // Nothing changed on the host and this name asks again. Refused BY the host ('held': busy, deferred,
           // another runner there): the other names keep off, within their turn, rather than paying an upload for
           // the same refusal. Failed on this name's own way there ('own-path': its SSH login or upload, its file,
@@ -6690,7 +6748,9 @@ export class DaemonConnection {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       log.session.warn('DaemonConnection: postponed daemon update check failed', { host: this.hostKey, error: msg })
-      const expected = this.getExpectedDaemonVersion()
+      // Its wait goes by the update's key (a walnut file due too: one-service-file-build.ts).
+      const version = this.getExpectedDaemonVersion()
+      const expected = version && this._daemonVersion === version ? updateKeyOf(version, this.fileBuildGap) : version
       // A managed update that failed is asked again once its cooldown ends; anything else (a stop
       // the daemon refused, an ssh error) sooner, with a backoff.
       if (expected && live() && err instanceof DaemonServiceNotReadyError) {
@@ -6898,9 +6958,13 @@ export class DaemonConnection {
    */
   private async updateManagedDaemon(
     takeover: ServiceTakeover, expected: string, gate?: () => UpgradeHold, remoteVersion = '', isAsked = false,
+    /** A one-service host's walnut file due on this daemon version (one-service-file-build.ts): the leader's file goes. */
+    file: FileBuildGap | null = null,
   ): Promise<boolean | NothingChanged> {
     // An ephemeral server never updates a box's service daemon, a lifted host's included.
     if (this.isReadOnlyRemote || IS_EPHEMERAL) return false
+    // What this update's records go by (its waits, cooldown, failures, day off): the daemon version, and the file build where one is due.
+    const key = updateKeyOf(expected, file)
     // Service sets (the experiment host_service_sets): the daemon this link reaches is another Walnut's
     // while this one has its own set there ('shared': its sessions move, the shared one is left as it is),
     // or the set is not known yet (the link's first look finds it). Neither is updated from here.
@@ -6909,7 +6973,7 @@ export class DaemonConnection {
       void this.serviceSetLink!.check()
       this._updateWait = noteUpdateWait(this.hostKey, 'service-set', sets.standing === 'shared'
         ? 'the Walnut server there is another Walnut\'s, and this Walnut moves to its own service there'
-        : 'which service on that machine is this Walnut\'s is not known yet', expected)
+        : 'which service on that machine is this Walnut\'s is not known yet', key)
       return false
     }
     const set = this._remoteSet
@@ -6917,28 +6981,28 @@ export class DaemonConnection {
     const { linux: [user, system, cron], darwin: [agent] } = setServiceConfigPaths(set)
     const present = (file: string) => takeover.present.includes(file)
     if (present(system) || present(agent) || (present(user) && present(cron))) {
-      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'its Walnut server runs under a system service, a LaunchAgent or both a user unit and a boot script, which Walnut does not update; the running one keeps serving', expected)
+      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'its Walnut server runs under a system service, a LaunchAgent or both a user unit and a boot script, which Walnut does not update; the running one keeps serving', key)
       return false
     }
     if (takeover.unknown.length) {
       // Own path: this link's reads of the config failed; another name of the daemon looks for itself.
-      this.postponeUpgrade('the service config could not be read; the running Walnut server keeps serving', expected, remoteVersion,
+      this.postponeUpgrade('the service config could not be read; the running Walnut server keeps serving', key, remoteVersion,
         { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
       return 'own-path'
     }
     const scope = managedUpdateScope(takeover.present, set)
     if (!scope) {
-      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'no user-level service Walnut can update is known there; the running Walnut server keeps serving', expected)
+      this._updateWait = noteUpdateWait(this.hostKey, 'unmanaged', 'no user-level service Walnut can update is known there; the running Walnut server keeps serving', key)
       return false
     }
     // An earlier update whose answer did not come in time left its record on the host: judged
     // first, so a build it says did not stay serving is held the day before it is tried again.
     if ((await this.readBackUnreadUpdate()) === 'running') {
       noteUpdateRunnerAtWork(this.hostKey)
-      this.postponeUpgrade('the previous Walnut update is still running on the host', expected, remoteVersion, { steady: true })
+      this.postponeUpgrade('the previous Walnut update is still running on the host', key, remoteVersion, { steady: true })
       return 'held'
     }
-    const sinceTry = this._lastUpgradeAttempt?.expected === expected && !isAsked ? Date.now() - this._lastUpgradeAttempt.at : Infinity
+    const sinceTry = this._lastUpgradeAttempt?.expected === key && !isAsked ? Date.now() - this._lastUpgradeAttempt.at : Infinity
     if (sinceTry < DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS) {
       // A try of this build that did not finish (its daemon never answered as the new build) is
       // asked again when its cooldown ends, not left until the link next drops.
@@ -6946,21 +7010,21 @@ export class DaemonConnection {
       // the host's recent event, not only this name's state. Still 'own-path': the daemon that swap restarted
       // holds every name for the update gap (daemon-update-gap.ts), longer than this cooldown, and an
       // overdue name passes a 'held' claim anyway; a swap still running there is the record's check above.
-      this.postponeUpgrade(`an update to this build was tried ${Math.round(sinceTry / 60_000)} min ago; asked again when its cooldown ends`, expected, remoteVersion,
+      this.postponeUpgrade(`an update to this build was tried ${Math.round(sinceTry / 60_000)} min ago; asked again when its cooldown ends`, key, remoteVersion,
         { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS - sinceTry + 5_000 })
       return 'own-path'
     }
     // A build that answered ok and then did not stay serving there: a day, not the 10 min cooldown
     // (2026-11-04 review: each try stopped the daemon and put the previous one back).
     const failedHere = await this.realDirFailure()
-    if (failedHere && buildBackedOff(failedHere, expected) && !isAsked) {
-      this.postponeUpgrade(`this build did not stay serving on the host, so the running Walnut server keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, expected, remoteVersion,
+    if (failedHere && buildBackedOff(failedHere, key) && !isAsked) {
+      this.postponeUpgrade(`this build did not stay serving on the host, so the running Walnut server keeps serving; asked again when its day off ends (${failedHere.reason.slice(0, 200)})`, key, remoteVersion,
         { delayMs: backoffLeftMs(failedHere) })
       return 'held'
     }
     if (!(await this.hasDaemonBinary())) {
       // Own path: the file this server would send is missing here, not refused there.
-      this.postponeUpgrade('the Walnut build for the host is not available; the running Walnut server keeps serving', expected, remoteVersion,
+      this.postponeUpgrade('the Walnut build for the host is not available; the running Walnut server keeps serving', key, remoteVersion,
         { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
       return 'own-path'
     }
@@ -6970,26 +7034,28 @@ export class DaemonConnection {
     // inside it ended the watch, and the build before it crash looped with no way back).
     const probing = parseProbing(await this.sshExec(probingCheckScript(scope, set), 15_000).catch(() => ''))
     if (probing !== null) {
-      this.postponeUpgrade('the last Walnut update\'s probation still watches the new build on the host', expected, remoteVersion,
+      this.postponeUpgrade('the last Walnut update\'s probation still watches the new build on the host', key, remoteVersion,
         probing > 0 ? { delayMs: probing * 1000 + 5_000 } : { steady: true })
       return 'held'
     }
     // Own path: the file could not be made here or put there over this link (2026-11-24: newdev's SSH
     // login refused at every try held clouddev, the same daemon over the host network, for hours).
     const stageFailed = (error: unknown): 'own-path' => {
-      const attempt = this._stageFail?.expected === expected ? this._stageFail.attempt : 0
-      this._stageFail = { expected, attempt: attempt + 1 }
+      const attempt = this._stageFail?.expected === key ? this._stageFail.attempt : 0
+      this._stageFail = { expected: key, attempt: attempt + 1 }
       const said = (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 200)
-      this.postponeUpgrade(`the new build could not be put on the host, so the running one keeps serving (${said})`, expected, remoteVersion, { attempt })
+      this.postponeUpgrade(`the new build could not be put on the host, so the running one keeps serving (${said})`, key, remoteVersion, { attempt })
       return 'own-path'
     }
     // The mode's words (one-service-mode.ts): the service needs the walnut file in the slot, not the daemon-only binary.
+    // A walnut file due goes as the walnut file too, unless the host is switched back to the daemon.
     let serve = (await this.serviceModeNow()).serve
     let source: ServiceDaemonSource
     try {
-      source = await this.serviceDaemonSource(serve?.on === true)
+      source = await this.serviceDaemonSource(serve?.on === true || (!!file && serve?.on !== false))
     } catch (error) {
-      // A compiled build has the walnut file only: then the build itself cannot go, as before.
+      // A compiled build has the walnut file only: then the build itself cannot go, as before. A walnut
+      // file due alone has nothing else to send: asked again on the stage clock, the mode left as it is.
       if (serve?.on !== true || !(error instanceof WalnutFileUnavailableError) || !(await this.getLocalBinaryPath())) return stageFailed(error)
       // No walnut file of this build for the host: no offer with this build (Walnut Health says why), the build goes as before.
       void this.markServeUnfit(expected, error.message.slice(0, 300))
@@ -7003,7 +7069,7 @@ export class DaemonConnection {
     // The update's record, on disk from its launch: a server restarted during the update (a deploy)
     // reads it back before any new attempt (2026-11-04 review 4: it was kept only once a 15 min wait
     // gave up, so the next server stopped the healthy daemon once more for a build that had failed).
-    const key = `ssh:${this.hostKey}`
+    const unreadKey = `ssh:${this.hostKey}`
     const ran: { launched: UnreadUpdate | null } = { launched: null }
     try {
       const done = await updateRemoteDaemonService(source, expected, {
@@ -7013,26 +7079,26 @@ export class DaemonConnection {
           onLaunched: (directory) => {
             ran.launched = { at: Date.now(), directory, expected }
             this._updateWaiting = true
-            void unreadUpdates.write(key, ran.launched)
+            void unreadUpdates.write(unreadKey, ran.launched)
           },
         },
       }, scope, {
         // Overdue (daemon-update-behind.ts): the CLI goes over the daemon's own work, in at most a minute.
         overBusy: this.forceable(),
         // A build that failed holds its day before the staging dir (its record) is removed.
-        onBuildFailed: (error) => this.recordRealDirFail({ expected, at: Date.now(), reason: error.message.slice(0, 300) }),
+        onBuildFailed: (error) => this.recordRealDirFail({ expected: key, at: Date.now(), reason: error.message.slice(0, 300) }),
         ...(serve ? { serve } : {}),
         // Service sets: the line names this Walnut, the tail watches the set's service, and the set the host names is kept;
         // with the set still unknown after the look, today's line, as the tail watches the default (setWordsDue, H2).
         ...(this.serviceSetLink && !(await this.serviceSetLink.wordsDue(set)) ? {} : await this.serviceSetUpdateWords(set)),
         // The upload may have taken minutes: work that started meanwhile holds the swap.
         onStaged: async () => {
-          if (await this.holdUpgrade(gate, expected, remoteVersion)) return false
-          if (await this.execRunsOpen(expected, remoteVersion)) return false
+          if (await this.holdUpgrade(gate, key, remoteVersion)) return false
+          if (await this.execRunsOpen(key, remoteVersion)) return false
           this._stageFail = null
-          this._lastUpgradeAttempt = { expected, at: Date.now() }
+          this._lastUpgradeAttempt = { expected: key, at: Date.now() }
           swapping = true
-          counted = this.countForcedTry(expected)
+          counted = this.countForcedTry(key)
           this.beginHandover()
           // The service starts the new daemon: a reconnect attaches to it once it answers.
           if (this._swapInFlight) this._swapAttachable = true
@@ -7041,16 +7107,16 @@ export class DaemonConnection {
       })
       if (done === 'held') return 'held'
       // Answered: the record was read here, and its dir removed.
-      if (ran.launched) void unreadUpdates.write(key, null)
+      if (ran.launched) void unreadUpdates.write(unreadKey, null)
     } catch (error) {
       this._updateWaiting = false
       const said = error instanceof Error ? error.message : String(error)
       // The build's day off is on disk before the record goes: a server killed in between (a
       // deploy) keeps one of them, never neither (2026-11-04 review 5).
-      if ((error as { buildFailed?: unknown }).buildFailed === true) void this.recordRealDirFail({ expected, at: Date.now(), reason: said.slice(0, 300) })
+      if ((error as { buildFailed?: unknown }).buildFailed === true) void this.recordRealDirFail({ expected: key, at: Date.now(), reason: said.slice(0, 300) })
       // Answered all the same (a failure it read): nothing is left to read back.
       const unanswered = (error as { keepStaging?: unknown })?.keepStaging === true
-      if (ran.launched && !unanswered) void unreadUpdates.write(key, null)
+      if (ran.launched && !unanswered) void unreadUpdates.write(unreadKey, null)
       // By name: the class lives in daemon-service-update.ts, which tests replace with a double.
       if (error instanceof Error && error.name === 'DaemonUpdateStageError') return stageFailed(error)
       // Connected again during the swap (the old build back, or a verdict that came too late): done.
@@ -7060,8 +7126,8 @@ export class DaemonConnection {
       if (error instanceof Error && error.name === 'NetUpdateHeldError') {
         if ((error as { runnerAtWork?: unknown }).runnerAtWork === true) noteUpdateRunnerAtWork(this.hostKey)
         this._lastUpgradeAttempt = null
-        if (counted) this.uncountForcedTry(expected)
-        this.postponeUpgrade(said, expected, remoteVersion, { steady: true })
+        if (counted) this.uncountForcedTry(key)
+        this.postponeUpgrade(said, key, remoteVersion, { steady: true })
         return 'held'
       }
       // Deferred on the host (launchd starting no jobs, a dark wake): nothing changed there,
@@ -7069,8 +7135,8 @@ export class DaemonConnection {
       const deferredAt = said.indexOf('update deferred: ')
       if (deferredAt >= 0) {
         this._lastUpgradeAttempt = null
-        if (counted) this.uncountForcedTry(expected)
-        this.postponeUpgrade(said.slice(deferredAt, deferredAt + 400), expected, remoteVersion, { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
+        if (counted) this.uncountForcedTry(key)
+        this.postponeUpgrade(said.slice(deferredAt, deferredAt + 400), key, remoteVersion, { delayMs: DaemonConnection.UPGRADE_RETRY_COOLDOWN_MS })
         return 'held'
       }
       // The daemon refused before it changed anything (a host_exec run or a relay of its own
@@ -7081,7 +7147,7 @@ export class DaemonConnection {
         // Asked again on the busy clock (daemon-busy-retry.ts): on disk, so a deploy does not start it
         // over, and longer the longer the daemon stays busy. Overdue (the over-busy update refused, its
         // restart not confirmed), within a few minutes.
-        this.postponeUpgrade(daemonBusyWhy(error, { host: this.hostKey, forced: this.forceable() }), expected, remoteVersion,
+        this.postponeUpgrade(daemonBusyWhy(error, { host: this.hostKey, forced: this.forceable() }), key, remoteVersion,
           { delayMs: noteBusyRefusal(this.hostKey, remoteVersion, { overdue: this.forceable(), behindMs: this._behindMs }) })
         return 'held'
       }
@@ -7092,22 +7158,24 @@ export class DaemonConnection {
         // Dated at its launch: the runner's time runs from there (readBackUpdate).
         const kept = ran.launched
         this._unreadUpdate = kept?.directory === left.directory ? kept : { at: Date.now(), directory: left.directory, expected }
-        void unreadUpdates.write(key, this._unreadUpdate)
+        void unreadUpdates.write(unreadKey, this._unreadUpdate)
       }
       // A double without the hook never asked: the attempt still counts against the cooldown.
-      if (!swapping) this._lastUpgradeAttempt = { expected, at: Date.now() }
+      if (!swapping) this._lastUpgradeAttempt = { expected: key, at: Date.now() }
       // Shown on the host's status, as the host network's failures are.
-      this._updateFailure = { at: Date.now(), expected, message: said.slice(0, 600), down: (error as { tailOutcome?: unknown }).tailOutcome === 'down' }
+      this._updateFailure = { at: Date.now(), expected: key, message: said.slice(0, 600), down: (error as { tailOutcome?: unknown }).tailOutcome === 'down' }
       // A switch whose update failed after its swap began is not asked again with this build either
       // (each try restarts the host's service); one held, deferred or refused as busy above is (M1).
       if (asked && swapping) this.recordModeAsked({ expected, want: asked, failed: said.split('\n')[0].slice(0, 300) })
       throw new DaemonServiceNotReadyError(this.hostKey, `managed update did not complete: ${String(error)}`, takeover)
     }
     this._updateWaiting = false
-    if (!swapping) this._lastUpgradeAttempt = { expected, at: Date.now() }
+    if (!swapping) this._lastUpgradeAttempt = { expected: key, at: Date.now() }
     this._updateFailure = null
     // The switch went with an update that ran: not asked again with this build, whatever the host chose (M1).
     if (asked && swapping) this.recordModeAsked({ expected, want: asked })
+    // So did this leader's walnut file: a host still on another one after it is not sent it again by itself.
+    if (file && swapping) noteFileBuildSent(this.hostKey, file.leader)
     return true
   }
 
@@ -7330,14 +7398,21 @@ export class DaemonConnection {
       this._daemonHostname = typeof res.hostname === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(res.hostname) ? res.hostname : null
       this._daemonDir = typeof res.dir === 'string' && res.dir.startsWith('/') && res.dir.length <= 1024 ? res.dir : null
       this._daemonVersion = typeof res.version === 'string' && res.version.length <= 64 ? res.version : null
+      this._servesAs = servesFromHello(res)
+      // A one-service host's walnut file, server code included (one-service-file-build.ts): this leader's build is read once with it.
+      this._helloFileBuild = fileBuildFromHello(res)
+      if (this._helloFileBuild) await leaderFileBuild()
+      const expectedNow = this.getExpectedDaemonVersion()
+      const fileGap = expectedNow && this._daemonVersion === expectedNow ? this.fileBuildGap : null
       // Every hello says which build runs there: the update wait and the behind clock end here, on any path
       // (a reconnect after a swap makes no update decision of its own: daemon-update-wait.ts noteRunningBuild).
-      noteRunningBuild(this.hostKey, this._daemonVersion, this.getExpectedDaemonVersion())
+      // A one-service host on this daemon version with another walnut file runs another build.
+      noteRunningBuild(this.hostKey, runningKeyOf(this._daemonVersion, fileGap), expectedNow && updateKeyOf(expectedNow, fileGap))
       // A daemon answers: a failed update's "no daemon runs there" is over (2026-11-04 review: it
       // read 'down' again at the next ordinary disconnect, days after a revive), and the build it
       // wanted serving ends the failure.
       const failed = this._updateFailure
-      if (failed) this._updateFailure = this._daemonVersion === failed.expected ? null : { ...failed, down: false }
+      if (failed) this._updateFailure = updateStillDue(failed.expected, this._daemonVersion, fileGap) ? { ...failed, down: false } : null
       const served = res.served as { twin?: unknown; walnuts?: unknown; pty?: unknown } | undefined
       this._daemonServes = served && typeof served === 'object'
         ? parseServes({ version: this._daemonVersion ?? '', twin: served.twin, capabilities: caps, walnuts: served.walnuts, pty: served.pty })
@@ -7350,7 +7425,6 @@ export class DaemonConnection {
       this._platform = platformOf(res.platform) ?? this._platform
       this._serviceRoles = serviceRolesFrom(res.serviceRoles)
       if (this._launcher?.rollback) void noteLauncherRollback(this.hostKey, this._launcher)
-      this._servesAs = servesFromHello(res)
       this._helloServiceSet = helloServiceSet(res)
       // Said again by this connection's leader.configure.
       this._homeHere = null

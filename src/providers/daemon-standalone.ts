@@ -2114,6 +2114,8 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
       serves: RUNS_AS,
       // Whose follower the service is: only that Walnut's leader switches it back (one-service-mode.ts).
       ...(RUNS_AS === 'walnut-serve' && options.selfHome ? { serviceHome: options.selfHome } : {}),
+      // The build of the walnut file the service runs, server code included: its leader updates it on that too (one-service-file-build.ts).
+      ...(RUNS_AS === 'walnut-serve' && options.fileBuild ? { fileBuild: options.fileBuild } : {}),
       ...(SERVICE_MODE ? { serviceExecutable: process.execPath } : {}),
       // A host's own service set beside another Walnut's (service-set.ts): its leader reads the set's files, never the default's.
       ...(SET_ID ? { serviceSet: SET_ID } : {}),

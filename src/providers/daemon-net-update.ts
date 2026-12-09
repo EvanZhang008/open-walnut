@@ -60,6 +60,7 @@ import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpda
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
 import { endUpdateWait, noteUpdateWait, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
+import { fileBuildGapOf, noteFileBuildSent, updateKeyBuild, updateKeyOf, updateStillDue, type FileBuildDue, type FileBuildGap } from './one-service-file-build.js'
 
 export { localDaemonBinary, netDaemonSource, type NetSourceDeps, type NetUpdateSource } from './daemon-net-update-source.js'
 
@@ -84,6 +85,8 @@ export interface NetUpdateLink extends NetUpdateConn {
   readonly daemonStartedAt?: number | null
   /** hello `dir`, where the daemon keeps its acp-busy.json; absent on an older link. */
   readonly daemonDir?: string | null
+  /** The host's one Walnut service runs another file build than this leader's, as last read (one-service-file-build.ts). */
+  readonly fileBuildGap?: FileBuildGap | null
   hasCapability(cap: string): boolean
 }
 
@@ -134,6 +137,11 @@ export interface NetUpdaterDeps {
   source?: (t: HostFileTarget, expected: string, say: (message: string) => void, opts: { walnutFile: boolean }) => Promise<NetUpdateSource | { missing: string }>
   /** The host's mode (one-service-mode.ts), as DaemonConnection decides it for every link; absent: the host keeps its mode. */
   mode?: NetServiceModeDeps
+  /**
+   * Whether the host's one Walnut service is to get this leader's walnut file on the daemon version it
+   * runs (one-service-file-build.ts fileBuildDue), the same rule the SSH path reads; absent: never.
+   */
+  fileBuild?: (requested: boolean) => Promise<FileBuildDue>
   update?: typeof updateRemoteDaemonService
   /**
    * Service sets (service-set-move-link.ts; the experiment host_service_sets): the Walnut the lines
@@ -214,6 +222,8 @@ export class NetDaemonUpdater {
   private readTimer: ReturnType<typeof setTimeout> | null = null
   /** What the update waits for now, and since when (daemon-update-wait.ts). */
   private waiting: DaemonUpdateWait | null = null
+  /** The key of the update the last check decided (one-service-file-build.ts updateKeyOf): its wait and gap clock go by it. */
+  private key: string | null = null
   state: NetUpdateState
 
   constructor(private readonly d: NetUpdaterDeps) {
@@ -226,7 +236,7 @@ export class NetDaemonUpdater {
 
   /** What its update waits for now (none once the host runs that build); fields only, as `view`. */
   get wait(): DaemonUpdateWait | null {
-    return this.waiting && this.d.conn.daemonVersion !== this.waiting.expected ? this.waiting : null
+    return this.waiting && updateStillDue(this.waiting.expected, this.d.conn.daemonVersion, this.d.conn.fileBuildGap ?? null) ? this.waiting : null
   }
 
   /** The link came up: decide once it settled (a new link's first seconds carry its copies). */
@@ -277,13 +287,15 @@ export class NetDaemonUpdater {
     const now = this.d.now ?? Date.now
     const until = now() + waitMs
     const expected = this.d.expectedVersion()
+    // The ask goes by the update's key: with a file build due, that build too (one-service-file-build.ts).
+    const key = expected && this.d.conn.connected ? (await this.fileBuildNow(true)).key ?? expected : expected
     if (this.inFlight) {
       // An update under way: the asker's words count for the tries after it (an over_busy one included).
       // The try under way keeps the decision it made, so over_busy counts from the next one (and says so).
       if (this.state.phase !== 'checking') {
-        if (!expected) return this.state
+        if (!key) return this.state
         gate?.()
-        this.gap.ask(expected, said, gate)
+        this.gap.ask(key, said, gate)
         return said.overBusy ? { ...this.state, message: `${this.state.message}; ${OVER_BUSY_NEXT_TRY}` } : this.state
       }
       // An automatic check still deciding: wait for it, then ask past what held it.
@@ -293,13 +305,13 @@ export class NetDaemonUpdater {
     }
     gate?.()
     // The ask stays with its build: a hold that puts it off now does not hand it to the gap after.
-    if (expected) this.gap.ask(expected, said, gate)
+    if (key) this.gap.ask(key, said, gate)
     // What held the last try (a busy daemon, say), while this one is still checking: the asker reads it in this answer.
     const before = this.wait
     const run = this.check('request', gate)
     const started = new Promise<void>((r) => { this.waiters.push(r) })
     await this.within(Promise.race([run, started]), Math.max(0, until - now()))
-    return this.state.phase === 'checking' && before && before.expected === expected
+    return this.state.phase === 'checking' && before && before.expected === key
       ? { ...this.state, message: `${this.state.message}; the last try: ${before.why}` } : this.state
   }
 
@@ -369,7 +381,7 @@ export class NetDaemonUpdater {
     if (phase !== 'checking' && extra.skip !== 'recent') this.gap.release()
     const kind = waitKindOf(phase, extra.skip)
     if (kind !== 'keep') {
-      const expected = this.state.expected
+      const expected = this.waitKey()
       this.waiting = kind && expected ? noteUpdateWait(c.host, kind, message, expected, this.state.at, extra.until) : null
       if (!kind && (phase === 'updated' || extra.skip === 'current')) endUpdateWait(c.host)
     }
@@ -385,10 +397,26 @@ export class NetDaemonUpdater {
     return run
   }
 
-  private async facts(trigger: 'auto' | 'request', modeDue: boolean, overdue: boolean): Promise<NetUpdateFacts> {
+  /** The file build due on the daemon version the host runs (fileBuildDue), and the key the update's records go by. */
+  private async fileBuildNow(requested: boolean): Promise<{ due: FileBuildDue; key: string | null }> {
+    const expected = this.d.expectedVersion()
+    const c = this.d.conn
+    const due: FileBuildDue = expected && c.daemonVersion === expected && this.d.fileBuild
+      ? await this.d.fileBuild(requested).catch((): FileBuildDue => ({ due: false })) : { due: false }
+    return { due, key: expected ? updateKeyOf(expected, fileBuildGapOf(due)) : null }
+  }
+
+  /** The key the update's wait and gap clock go by: the last check's, while it is of this build. */
+  private waitKey(): string | null {
+    const expected = this.d.expectedVersion()
+    return expected && this.key && updateKeyBuild(this.key) === expected ? this.key : expected
+  }
+
+  private async facts(trigger: 'auto' | 'request', modeDue: boolean, overdue: boolean, file: { due: FileBuildDue; key: string | null }): Promise<NetUpdateFacts> {
     const c = this.d.conn
     const env = this.d.env ?? process.env
     const expected = this.d.expectedVersion()
+    const key = file.key ?? expected
     return {
       kind: this.d.kind(), host: c.host, testServer: this.d.testServer(),
       follower: await (this.d.follower ? Promise.resolve(this.d.follower()) : defaultFollower()), expected: this.d.expectedVersion(),
@@ -398,11 +426,13 @@ export class NetDaemonUpdater {
       requested: trigger === 'request', modeDue, lastAttempt: this.lastAttempt, now: (this.d.now ?? Date.now)(), cooldownMs: this.d.cooldownMs,
       shared: await sharedWhy(c, this.d.expectedVersion(), (this.d.now ?? Date.now)()),
       contested: !!this.installed && this.installed === this.d.expectedVersion() && c.daemonVersion !== this.installed,
-      failedTries: this.failed && this.failed.expected === this.d.expectedVersion() ? this.failed.count : 0,
+      failedTries: this.failed && this.failed.expected === key ? this.failed.count : 0,
       daemonAgeMs: c.daemonStartedAt ? (this.d.now ?? Date.now)() - c.daemonStartedAt : null,
       minGapMs: this.d.minGapMs ?? daemonUpdateMinGapMs(env),
-      gapHeldForMs: expected ? this.gap.heldForMs(expected, (this.d.now ?? Date.now)()) : 0,
-      overdue, capNeeded: this.gap.needs(c.daemonVersion), gapAsked: !!expected && this.gap.asked(expected),
+      gapHeldForMs: key ? this.gap.heldForMs(key, (this.d.now ?? Date.now)()) : 0,
+      overdue, capNeeded: this.gap.needs(c.daemonVersion), gapAsked: !!key && this.gap.asked(key),
+      fileBuild: file.due.due ? file.due.leader : null,
+      fileBuildHeld: !file.due.due && file.due.why ? file.due.why : null,
     }
   }
 
@@ -428,12 +458,15 @@ export class NetDaemonUpdater {
     // skips (a cooldown, the gap) still counts as seen: behind this long, the gap, the writes in
     // flight and the host_exec runs no longer hold it, and the daemon goes over its own work.
     const expectedNow = this.d.expectedVersion()
+    // A one-service host on this daemon version may run another walnut file: a new build too (one-service-file-build.ts).
+    const file = c.connected ? await this.fileBuildNow(trigger === 'request') : { due: { due: false } as FileBuildDue, key: expectedNow }
+    this.key = file.key
     // The asked build runs there: its ask is done (UpdateGapHold.runs), and so are its forced swaps.
-    if (expectedNow && c.daemonVersion) this.gap.runs(c.daemonVersion, expectedNow)
-    const behind = daemonUpdateOverdue(c.host, c.daemonVersion ?? '', !!expectedNow && !!c.daemonVersion && c.daemonVersion !== expectedNow, (this.d.now ?? Date.now)())
-    const facts = await this.facts(trigger, mode.due, behind.overdue)
+    if (expectedNow && c.daemonVersion) this.gap.runs(c.daemonVersion, file.key ?? expectedNow)
+    const behind = daemonUpdateOverdue(c.host, c.daemonVersion ?? '', !!expectedNow && !!c.daemonVersion && (c.daemonVersion !== expectedNow || file.due.due), (this.d.now ?? Date.now)())
+    const facts = await this.facts(trigger, mode.due, behind.overdue, file)
     if (this.notServing === undefined) this.notServing = await readBuildBackoff(`net:${c.host}`)
-    if (trigger === 'auto' && facts.expected && buildBackedOff(this.notServing, facts.expected, (this.d.now ?? Date.now)())) {
+    if (trigger === 'auto' && file.key && buildBackedOff(this.notServing, file.key, (this.d.now ?? Date.now)())) {
       this.retryAt = Math.max(this.retryAt, this.notServing!.at + BUILD_BACKOFF_MS)
       if (!this.stopped) this.later(0)
       return this.set('failed', `this build did not stay serving on the host, so it is tried again in a day or with a newer build: ${this.notServing!.reason}`)
@@ -461,6 +494,8 @@ export class NetDaemonUpdater {
     const peer = await daemonUpdateHeldBy(c.host, () => this.sameDaemonNames(), Date.now(), { overdue: behind.overdue })
     if (peer) return this.postpone(peerUpdatingWhy(peer))
     const expected = facts.expected!
+    // What this update's records go by (its file build too, when one is due).
+    const key = file.key ?? expected
     if (behind.overdue && this.overdueNoted !== expected) {
       this.overdueNoted = expected
       log.session.warn('DaemonConnection: host network daemon update overdue; it goes ahead over the work that held it', {
@@ -469,7 +504,7 @@ export class NetDaemonUpdater {
     }
     // Overdue, or asked with over_busy (host_daemon_update): the CLI goes over the daemon's own work, in at most a minute (daemon-over-busy.ts).
     // An over_busy ask stops forcing after MAX_FORCED_TRIES such swaps of its build (UpdateGapHold.overBusy).
-    const goesOver = behind.overdue || this.gap.overBusy(expected)
+    const goesOver = behind.overdue || this.gap.overBusy(key)
     if (goesOver && !behind.overdue) log.session.info('DaemonConnection: host network daemon update asked over busy; it goes over the work in progress there', { host: c.host, running: c.daemonVersion, expected })
     // The last try was refused as busy (daemon-busy-retry.ts): none before its wait ends, a new server's
     // first included. Someone's own request (host_daemon_update) asks now.
@@ -500,7 +535,7 @@ export class NetDaemonUpdater {
         const no = !c.connected ? 'the link dropped' : refused() ?? await holds()
         if (no === null && goesOver && !release) release = this.d.fence?.()
         // A swap over the host's work, counted for the over_busy ask's bound (the SSH path counts the same).
-        if (no === null && goesOver && !forced) { forced = true; this.gap.forcedTry(expected) }
+        if (no === null && goesOver && !forced) { forced = true; this.gap.forcedTry(key) }
         return no
       },
       cancelled: () => this.stopped,
@@ -516,7 +551,7 @@ export class NetDaemonUpdater {
     facts.target = await (this.d.target ?? probeTarget)((command, ms) => io.run(command, ms)).catch(() => null)
     const say = (message: string) => log.session.info('DaemonConnection: getting the walnut file for a host network daemon', { host: c.host, message })
     const lookup = (t: HostFileTarget, walnutFile: boolean) => (this.d.source ?? netDaemonSource)(t, expected, say, { walnutFile })
-    // `--serve` needs the walnut file (it holds the server), as the SSH path's slot does.
+    // `--serve` needs the walnut file (it holds the server), as the SSH path's slot does; so does a file build due.
     let serve = mode.serve
     // Only a system the one table lets take it (one-service-targets.ts: a Mac with macos_one_service on).
     // The table's no is the mode decision's own reason (wantedNow): nothing is marked unfit for it.
@@ -524,7 +559,7 @@ export class NetDaemonUpdater {
       serve = undefined
       facts.modeDue = false
     }
-    facts.source = facts.target ? await lookup(facts.target, serve?.on === true) : { missing: 'unknown system' }
+    facts.source = facts.target ? await lookup(facts.target, serve?.on === true || (file.due.due && serve?.on !== false)) : { missing: 'unknown system' }
     if (serve?.on && facts.target && 'missing' in facts.source) {
       // No walnut file of this build for the host: no offer with this build (Walnut Health says why), the build goes as before.
       this.d.mode?.unfit(expected, facts.source.missing.slice(0, 300))
@@ -534,7 +569,7 @@ export class NetDaemonUpdater {
     }
     const decision = decideNetUpdate(facts)
     // A lookup that found nothing waits a cooldown too: it may have been a download.
-    this.lastAttempt = { expected, at: (this.d.now ?? Date.now)() }
+    this.lastAttempt = { expected: key, at: (this.d.now ?? Date.now)() }
     if (decision.go !== true) return this.skipped(decision as Extract<NetUpdateDecision, { go: false }>, trigger)
     const src = decision.source
     // The status and the lookups took time: the asker's grant is read again before the upload.
@@ -554,13 +589,13 @@ export class NetDaemonUpdater {
     try {
       log.session.info('DaemonConnection: updating a host network machine\'s daemon over its link', {
         host: c.host, from, expected, scope: scope.scope, target: decision.target, source: 'file' in src ? 'daemon binary' : `walnut file ${src.id}`, trigger,
-        ...(asked ? { mode: asked } : {}),
+        ...(asked ? { mode: asked } : {}), ...(file.due.due ? { fileBuild: { running: file.due.host, to: file.due.leader } } : {}),
       })
       this.set('running', `uploading ${expected} and updating its ${scope.scope} service`)
       await (this.d.update ?? updateRemoteDaemonService)('file' in src ? { binary: src.file, base: facts.serviceExecutable } : { binary: null, gz: src.gz, base: facts.serviceExecutable }, expected, io, scope.scope, {
         overBusy: goesOver,
         // The build's hold before its record (the staging dir) is removed on the host.
-        onBuildFailed: (error) => this.buildDidNotStay(expected, error.message.slice(0, 300)),
+        onBuildFailed: (error) => this.buildDidNotStay(key, error.message.slice(0, 300)),
         ...(serve ? { serve } : {}),
         ...(lineAsk ? { walnut: lineAsk, ...(set ? { set } : {}), onServiceSet: (named: string | null) => this.d.sets!.named(named) } : {}),
       })
@@ -571,7 +606,7 @@ export class NetDaemonUpdater {
       if (err instanceof NetUpdateHeldError) {
         if (err.runnerAtWork) noteUpdateRunnerAtWork(c.host)
         claimKept = 'held'
-        if (forced) this.gap.forcedTryUndone(expected)
+        if (forced) this.gap.forcedTryUndone(key)
         this.lastAttempt = null
         this.launched.answered()
         this.launched.outcome(expected, null)
@@ -582,7 +617,7 @@ export class NetDaemonUpdater {
       // across restarts, written before the record goes (a server killed in between keeps one of
       // them). 2026-11-04 review: 10, 20, 40 min ... each try stopped the healthy daemon again.
       const buildFailed = (err as { buildFailed?: unknown }).buildFailed === true
-      if (buildFailed) void this.buildDidNotStay(expected, msg.slice(0, 300))
+      if (buildFailed) void this.buildDidNotStay(key, msg.slice(0, 300))
       // Unanswered: the record stays on the host, read when it is back; any other end is read already.
       if (!(err instanceof NetUpdateUnansweredError)) this.launched.answered()
       // The answer never came: the update may still run there, so the other names wait it out too.
@@ -601,7 +636,7 @@ export class NetDaemonUpdater {
       // 2026-11-04: deferred on the host (launchd starting no jobs in a dark wake), so nothing changed there: no failure, asked again after the cooldown.
       if (deferredAt >= 0) {
         claimKept = 'held'
-        if (forced) this.gap.forcedTryUndone(expected)
+        if (forced) this.gap.forcedTryUndone(key)
         this.launched.outcome(expected, null)
         return this.postpone(msg.slice(deferredAt), this.d.cooldownMs)
       }
@@ -650,7 +685,7 @@ export class NetDaemonUpdater {
       }
       // A switch whose update failed past its staging is not asked again with this build (each try restarts the host's service).
       if (asked && !staging) this.d.mode?.asked({ expected, want: asked, failed: msg.split('\n')[0].slice(0, 300) })
-      this.failed = { expected, count: this.failed?.expected === expected ? this.failed.count + 1 : 1 }
+      this.failed = { expected: key, count: this.failed?.expected === key ? this.failed.count + 1 : 1 }
       const count = this.failed.count
       this.launched.outcome(expected, msg)
       const retryInMs = buildFailed ? BUILD_BACKOFF_MS : Math.min(this.d.cooldownMs * 2 ** (count - 1), MAX_BACKOFF_MS)
@@ -668,6 +703,8 @@ export class NetDaemonUpdater {
     this.installed = expected
     // The switch went with an update that ran: not asked again with this build, whatever the host chose.
     if (asked) this.d.mode?.asked({ expected, want: asked })
+    // So did this leader's walnut file: a host still on another one after it is not sent it again by itself.
+    if (file.due.due) noteFileBuildSent(c.host, file.due.leader)
     this.launched.answered()
     this.launched.outcome(expected, null)
     log.session.info('DaemonConnection: host network machine\'s daemon updated', { host: c.host, from, expected })
@@ -686,7 +723,7 @@ export class NetDaemonUpdater {
     // A skip that ends by itself (the gap after a daemon started, the cooldown, a lookup that may
     // pass) is decided again when it ends, not at the next reconnect, which a steady link never makes.
     if (d.retryInMs && !this.stopped) {
-      const expected = this.d.expectedVersion()
+      const expected = this.waitKey()
       if (d.skip === 'recent' && expected && d.until) this.gap.held(expected, d.until, (this.d.now ?? Date.now)())
       // A gap is decided again at least every DAEMON_UPDATE_GAP_RECHECK_MS, so the 3 h bound's clock stays seen.
       this.later(d.skip === 'recent' ? Math.min(d.retryInMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS) : d.retryInMs + 5_000)

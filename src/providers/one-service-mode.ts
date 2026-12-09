@@ -19,6 +19,7 @@
  * before is switched back.
  */
 import { servePlatformWhy } from './one-service-targets.js'
+import { validBuildId } from '../core/companion-build/wire.js'
 
 export type ServesAs = 'daemon' | 'walnut-serve'
 
@@ -153,6 +154,16 @@ export function servesFromHello(hello: object): { serves: ServesAs; serviceHome:
   const home = res.serviceHome
   const serviceHome = serves === 'walnut-serve' && typeof home === 'string' && home.startsWith('/') && home.length <= 1024 && !/[\u0000-\u001f]/.test(home) ? home : null
   return { serves, serviceHome }
+}
+
+/**
+ * The hello's `fileBuild`: the build id (`<version>-<commit>`, wire.ts buildIdOf) of the walnut file
+ * a host's one Walnut service runs, server code included, which the daemon version alone does not
+ * name (one-service-file-build.ts). Only from a service; an older one, or a daemon, says nothing (null).
+ */
+export function fileBuildFromHello(hello: object): string | null {
+  const res = hello as { serves?: unknown; fileBuild?: unknown }
+  return res.serves === 'walnut-serve' && validBuildId(res.fileBuild) ? res.fileBuild : null
 }
 
 /** What a connection holds for the decision, and how it reads the rest (daemon-connection.ts serviceModeWant). */

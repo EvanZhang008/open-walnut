@@ -20,6 +20,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
 import { MACOS_OFF_WHY } from '../../src/providers/one-service-targets.js'
 import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
+import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, fileBuildDue, fileBuildSentTo, updateKeyOf, type FileBuildDue } from '../../src/providers/one-service-file-build.js'
+import { MAX_AUTO_FAILURES } from '../../src/providers/daemon-update-gap.js'
 
 const OLD = 'walnut-daemon-0ld000000000'
 const NEW = 'walnut-daemon-new000000000'
@@ -299,5 +301,90 @@ describe('DaemonConnection: a host network machine with a mode due', () => {
       st._connected = false
       c.disconnect()
     }
+  })
+
+  // 2026-12-09: a server-only commit kept the daemon version; the service kept its old server.
+  it('its one Walnut service on this daemon version with another walnut file: the walnut file goes over the link, once', async () => {
+    experiments(true)
+    _setLeaderFileBuildForTest(FB_LEADER)
+    _resetFileBuildSentForTest()
+    const { c, st, u, lines, source, sshOnly } = netHost({ serves: 'walnut-serve', serviceHome: WALNUT_HOME })
+    st._helloFileBuild = FB_OTHER
+    try {
+      await c.checkServiceMode()
+      await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain(' --serve ')
+      expect(source.mock.calls[0]![3]).toEqual({ walnutFile: true })
+      for (const spy of sshOnly) expect(spy, spy.getMockName()).not.toHaveBeenCalled()
+      // Back on another walnut file after it: not sent again by itself, and never read as current.
+      u.schedule(0)
+      await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'contested' }))
+      expect(lines).toHaveLength(1)
+      expect(c.daemonUpdateWait).toMatchObject({ kind: 'contested', expected: updateKeyOf(NEW, { leader: FB_LEADER }) })
+    } finally {
+      st._connected = false
+      c.disconnect()
+      _setLeaderFileBuildForTest(undefined)
+      _resetFileBuildSentForTest()
+    }
+  })
+})
+
+const FB_LEADER = '0.9.4-1a2b3c4d'
+const FB_OTHER = '0.9.4-9f8e7d6c'
+
+describe('NetDaemonUpdater with a one-service host\'s walnut file due', () => {
+  beforeEach(() => _resetFileBuildSentForTest())
+  afterEach(() => _resetFileBuildSentForTest())
+  /** The rule as DaemonConnection.fileBuildNow reads it for the host, the host's file build as `running` says. */
+  const fileBuild = (running: () => string) => async (requested: boolean): Promise<FileBuildDue> => fileBuildDue({
+    serves: { serves: 'walnut-serve', serviceHome: WALNUT_HOME }, home: WALNUT_HOME, host: running(), leader: FB_LEADER,
+    hostKey: 'olddev', sent: fileBuildSentTo('olddev'), requested,
+  })
+  const gap = { host: FB_OTHER, leader: FB_LEADER }
+
+  it('on the current daemon version, sends the walnut file; still on another after it, not again by itself; a request does', async () => {
+    let running = FB_OTHER
+    const { u, update, source } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => running) }, link({ fileBuildGap: gap }))
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
+    expect(source.mock.calls[0]![3]).toEqual({ walnutFile: true })
+    const [src, version, , , opts] = update.mock.calls[0] as unknown as [unknown, string, unknown, string, { serve?: unknown }]
+    expect(src).toEqual({ binary: null, gz: GZ.gz, base: EXE })
+    expect(version).toBe(NEW)
+    expect(opts.serve).toEqual(ON)
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'contested' }))
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(u.wait).toMatchObject({ kind: 'contested', expected: updateKeyOf(NEW, { leader: FB_LEADER }) })
+    await u.request(2_000)
+    await vi.waitFor(() => expect(u.state.phase).toBe('updated'))
+    expect(update).toHaveBeenCalledTimes(2)
+    // The host runs this leader's file: current.
+    running = FB_LEADER
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'current' }))
+    expect(update).toHaveBeenCalledTimes(2)
+    u.stop()
+  })
+
+  it('a young service waits for the gap with it, as with any new build', async () => {
+    const { u, update } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => FB_OTHER), minGapMs: 7_200_000 },
+      link({ fileBuildGap: gap, daemonStartedAt: Date.now() - 60_000 }))
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'recent' }))
+    expect(update).not.toHaveBeenCalled()
+    expect(u.wait).toMatchObject({ kind: 'recent', expected: updateKeyOf(NEW, { leader: FB_LEADER }) })
+    u.stop()
+  })
+
+  it('failures of it count against the same cap as a daemon build\'s, then it waits for a request', async () => {
+    const failing = vi.fn(async () => { throw new Error('the new service did not answer') })
+    const { u } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => FB_OTHER), update: failing as never, cooldownMs: 5 }, link({ fileBuildGap: gap }))
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state).toMatchObject({ phase: 'skipped', skip: 'gave-up' }), { timeout: 5_000 })
+    expect(failing).toHaveBeenCalledTimes(MAX_AUTO_FAILURES)
+    u.stop()
   })
 })

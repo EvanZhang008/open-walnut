@@ -52,6 +52,11 @@ export interface DaemonRuntimeOptions {
    */
   selfHome?: string
   /**
+   * A host's one Walnut service: the build id of the walnut file this process runs (wire.ts buildIdOf),
+   * server code included, which its hello says as `fileBuild` (one-service-file-build.ts). Absent: none.
+   */
+  fileBuild?: string
+  /**
    * A leading service (src/binary/service-entry.ts runLeaderService): the Walnut this machine leads.
    * Its host-server supervisor never starts or adopts a follower of that Walnut here.
    */

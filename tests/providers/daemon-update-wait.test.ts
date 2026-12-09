@@ -86,7 +86,8 @@ describe('the sentence a waiting update says', () => {
   it('class guard: every kind the SSH path notes has its own sentence', () => {
     const src = fs.readFileSync(path.join(SRC, 'daemon-connection.ts'), 'utf8')
     const kinds = [...src.matchAll(/noteUpdateWait\(this\.hostKey, '([a-z0-9_-]+)'/g)].map((m) => m[1]!)
-    expect([...new Set(kinds)].sort()).toEqual(['postponed', 'service-set', 'shared', 'unmanaged'])
+    // 'contested': a one-service host's walnut file not sent again by itself (one-service-file-build.ts).
+    expect([...new Set(kinds)].sort()).toEqual(['contested', 'postponed', 'service-set', 'shared', 'unmanaged'])
     for (const k of kinds) expect(k === 'postponed' || SKIP_WAIT_LEADS[k as NetUpdateSkip]).toBeTruthy()
   })
 
@@ -270,7 +271,8 @@ describe('since when: one clock per host and build, kept on disk', () => {
   it('class guard: every place that reads the build from a daemon hello notes it (noteRunningBuild)', () => {
     const src = fs.readFileSync(path.join(SRC, 'daemon-connection.ts'), 'utf8')
     const reads = src.match(/this\._daemonVersion = typeof res\.version/g) ?? []
-    const notes = src.match(/noteRunningBuild\(this\.hostKey, this\._daemonVersion,/g) ?? []
+    // The build in the update's own terms: with a one-service host's walnut file that differs, that too (runningKeyOf).
+    const notes = src.match(/noteRunningBuild\(this\.hostKey, (?:runningKeyOf\()?this\._daemonVersion\b/g) ?? []
     expect(reads.length).toBeGreaterThan(0)
     expect(notes.length).toBe(reads.length)
   })

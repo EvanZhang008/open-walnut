@@ -12,6 +12,7 @@ import type { HostServerPhase } from '../host-server/manager.js'
 import { capabilityWords, hostCapabilities, type HostCapabilities } from './capabilities.js'
 import { bootStartWords } from '../../providers/remote-boot-start.js'
 import { daemonUpdateWaitSentence, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
+import { isFileBuildKey, updateKeyBuild } from '../../providers/one-service-file-build.js'
 import { hostFlapOf } from './host-problem.js'
 import { CLOUD_BOX_HOST_SERVER_NOTE } from './cloud-box-host.js'
 
@@ -259,7 +260,8 @@ export interface FleetDaemonUpdate { waits: string; since: number; until: number
 /** The daemon row's update to come: the expected build, and the wait while one holds it (fields only, never a host call). */
 export function fleetDaemonUpdate(label: string, version: string | null, expected: string | null | undefined, wait: DaemonUpdateWait | null | undefined, now: number = Date.now()): { expected?: string; update?: FleetDaemonUpdate } {
   if (!expected) return {}
-  const w = wait && wait.expected === expected && version !== expected ? wait : null
+  // A wait of this daemon build; on it, a one-service host waits for this leader's walnut file (one-service-file-build.ts).
+  const w = wait && updateKeyBuild(wait.expected) === expected && (version !== expected || isFileBuildKey(wait.expected)) ? wait : null
   return { expected, ...(w ? { update: { waits: daemonUpdateWaitSentence(label, w, now), since: w.since, until: w.until ?? null } } : {}) }
 }
 

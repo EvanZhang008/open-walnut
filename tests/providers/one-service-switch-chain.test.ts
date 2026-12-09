@@ -57,6 +57,7 @@ import { resetInProcessDaemonWantedForTests } from '../../src/providers/in-proce
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
 import { EXPECTED, MANAGED, TARGET, priv, state, stub } from '../helpers/daemon-connection-update-stubs.js'
+import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest } from '../../src/providers/one-service-file-build.js'
 
 const roots: string[] = []
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }) })
@@ -337,4 +338,32 @@ describe('the default offer: which hosts are asked to switch', () => {
     expect(lines[0]).toContain(' --launcher --serve ')
   })
 
+})
+
+// 2026-12-09: a server-only commit kept the daemon version, so a one-service host kept its old server.
+describe('a one-service host on this daemon version with another walnut file', () => {
+  const LEADER = '0.9.4-1a2b3c4d'
+  beforeEach(() => { _setLeaderFileBuildForTest(LEADER); _resetFileBuildSentForTest() })
+  afterEach(() => { _setLeaderFileBuildForTest(undefined); _resetFileBuildSentForTest() })
+
+  it('gets this leader\'s walnut file with --serve, once; the same file build gets nothing', async () => {
+    experiments(true)
+    const c = leaderOf({ serves: 'walnut-serve', serviceHome: WALNUT_HOME }, 'file-box')
+    Object.assign(state(c), { _helloFileBuild: '0.9.4-9f8e7d6c', _daemonVersion: EXPECTED })
+    const source = priv(c).serviceDaemonSource as unknown as ReturnType<typeof vi.fn>
+    await priv(c).recheckPostponedUpgrade()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(' --serve ')
+    expect(source).toHaveBeenCalledWith(true)
+    // Back on another walnut file after it (the swap is played, the hello the same): no second line.
+    state(c)._connected = true
+    await priv(c).recheckPostponedUpgrade()
+    expect(lines).toHaveLength(1)
+    expect(c.daemonUpdateWait).toMatchObject({ kind: 'contested' })
+
+    const same = leaderOf({ serves: 'walnut-serve', serviceHome: WALNUT_HOME }, 'file-box-same')
+    Object.assign(state(same), { _helloFileBuild: LEADER, _daemonVersion: EXPECTED })
+    await priv(same).recheckPostponedUpgrade()
+    expect(lines).toHaveLength(1)
+  })
 })

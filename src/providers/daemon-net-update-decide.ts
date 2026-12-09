@@ -7,6 +7,7 @@ import { thisMachine } from '../core/own-machine.js'
 import type { NetUpdateSource } from './daemon-net-update-source.js'
 import type { DaemonLinkKind } from './daemon-update-paths.js'
 import { daemonUpdateGapHold, MAX_AUTO_FAILURES } from './daemon-update-gap.js'
+import { updateKeyOf } from './one-service-file-build.js'
 
 export type NetUpdateSkip =
   | 'not-net' | 'local' | 'test-server' | 'follower' | 'no-build-version' | 'current' | 'unmanaged'
@@ -46,7 +47,7 @@ export interface NetUpdateFacts {
   contested?: boolean
   /** Why the running daemon is kept: another Walnut uses it and this build brings nothing it lacks (daemon-shared.ts). */
   shared?: string | null
-  /** Automatic tries of `expected` that failed. */
+  /** Automatic tries of this update (its key, updateKeyOf) that failed. */
   failedTries?: number
   now: number
   cooldownMs: number
@@ -63,6 +64,14 @@ export interface NetUpdateFacts {
   gapAsked?: boolean
   /** A switch of the host's mode alone is due (one-service-mode.ts serviceModeDue): an update on the current build. */
   modeDue?: boolean
+  /**
+   * The host's one Walnut service runs this daemon version from another walnut file than this leader's
+   * (one-service-file-build.ts fileBuildDue): the leader build the update brings. A new build, unlike
+   * a switch of the mode: the gap holds it. Its records go by its own key (updateKeyOf).
+   */
+  fileBuild?: string | null
+  /** The host runs another file build that is not sent again by itself (fileBuildDue's `why`): never "current". */
+  fileBuildHeld?: string | null
   /** Looked up only when everything above allows an update: undefined = not yet. */
   target?: HostFileTarget | null
   source?: NetUpdateSource | { missing: string }
@@ -82,7 +91,11 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
   if (f.testServer) return no('test-server', 'a test server never changes a host\'s Walnut server')
   if (f.follower) return no('follower', 'only the leader updates a host\'s Walnut server: two servers of different builds would undo each other')
   if (!f.expected) return no('no-build-version', 'this server runs from source and names no Walnut build')
-  if (f.running === f.expected && !f.modeDue) return no('current', `its Walnut server is this build (${f.expected})`)
+  // The key of this update (one-service-file-build.ts): the daemon version, and the file build where one is due.
+  const key = updateKeyOf(f.expected, f.fileBuild ? { leader: f.fileBuild } : null)
+  if (f.running === f.expected && !f.modeDue && !f.fileBuild) {
+    return f.fileBuildHeld ? no('contested', f.fileBuildHeld) : no('current', `its Walnut server is this build (${f.expected})`)
+  }
   if (f.startup !== 'service' || !f.serviceExecutable || !f.has('service-update-v1')) {
     return no('unmanaged', 'its Walnut server is not a service Walnut can update (no service-update-v1 service)')
   }
@@ -106,13 +119,14 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
   if (!f.requested && (f.failedTries ?? 0) >= MAX_AUTO_FAILURES) {
     return no('gave-up', `${f.failedTries} automatic updates to ${f.expected} failed; it is tried again on request (host_daemon_update ${f.host}) or with the next build`)
   }
-  if (!f.requested && f.lastAttempt?.expected === f.expected && f.now - f.lastAttempt.at < f.cooldownMs) {
+  if (!f.requested && f.lastAttempt?.expected === key && f.now - f.lastAttempt.at < f.cooldownMs) {
     return no('cooldown', `an update to ${f.expected} was tried ${Math.round((f.now - f.lastAttempt.at) / 1000)} s ago`,
       f.cooldownMs - (f.now - f.lastAttempt.at))
   }
   // The gap is between builds (as on the SSH path): a switch of the mode does not wait for it, with
-  // another build too (a rollback put the old one back in the old mode: daemon-update-gap.ts).
-  const gap = f.requested || f.running === f.expected ? null : daemonUpdateGapHold({
+  // another build too (a rollback put the old one back in the old mode: daemon-update-gap.ts). Another
+  // file build is another build: it waits for it.
+  const gap = f.requested || (f.running === f.expected && !f.fileBuild) ? null : daemonUpdateGapHold({
     host: f.host, ageMs: f.daemonAgeMs, gapMs: f.minGapMs ?? 0, heldForMs: f.gapHeldForMs ?? 0, overdue: f.overdue, needs: f.capNeeded, asked: f.gapAsked, modeDue: f.modeDue, now: f.now,
   })
   if (gap) return { go: false, skip: 'recent', why: gap.why, retryInMs: gap.waitMs, until: gap.until }

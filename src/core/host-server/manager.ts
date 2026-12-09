@@ -61,7 +61,7 @@ import { getExposeProvider } from '../expose/registry.js'
 import type { ExposeProviderDefinition } from '../expose/types.js'
 import { parseHostTarget, targetProbeScript, type HostTarget } from './host-target.js'
 import { NoHostFile } from './host-file.js'
-import { validBuildId } from '../companion-build/wire.js'
+import { reportNamesBuild, validBuildId } from '../companion-build/wire.js'
 import {
   checkHostRoot, fileInstallScript, freePortsScript, HOST_ROOT, installCannotRun, launchScript, legacyDataOwnerScript, parseFreePorts, parseInstallState, pruneScript, stateScript,
   walnutDirs, walnutDirsOf, walnutDirsScript,
@@ -75,7 +75,7 @@ import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-co
 import { pluginsKeepingTasks } from '../plugins/plugin-task-visibility.js'
 import { servesThisWalnut, type FollowerFact } from '../../providers/one-service-mode.js'
 import { copylessGate, copylessUnfit, copylessWanted, noteCopyless, programIsCopyless, withCopies } from './copyless.js'
-import { reportNamesBuild, switchHold, switchLookUnsure, switchRuns, switchWordsFor, type SwitchProgramLook } from './switch-held.js'
+import { switchHold, switchLookUnsure, switchRuns, switchWordsFor, type SwitchProgramLook } from './switch-held.js'
 
 export type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps,

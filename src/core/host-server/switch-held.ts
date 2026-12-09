@@ -109,15 +109,6 @@ export function switchRuns(look: SwitchProgramLook, unsureSince: number | null, 
   return look.reports || look.held || (switchLookUnsure(look) && (unsureSince === null || now - unsureSince < SWITCH_MISS_MS))
 }
 
-/**
- * Whether a report's `<version>-<commit>` names build `id` (buildIdOf: sanitized the same way, and a dirty checkout's
- * `-d<6 hex>` after it, which no report carries).
- */
-export function reportNamesBuild(reported: string, id: string): boolean {
-  const named = reported.replace(/[^A-Za-z0-9._-]/g, '_')
-  return id === named || id.replace(/-d[0-9a-f]{6}$/, '') === named
-}
-
 /** Why a switch's program is not held: it does not run there, or the manager would send it otherwise. */
 export type SwitchHold = UpdateHold | { hold: false; why: 'not-running' | 'sent-differently' }
 

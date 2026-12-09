@@ -48,6 +48,15 @@ export function buildIdOf(info: { version: string; commit: string | null; dirty:
   return `${info.version}-${info.commit ?? 'src'}${dirtyMark}`.replace(/[^A-Za-z0-9._-]/g, '_')
 }
 
+/**
+ * Whether a report's `<version>-<commit>` names build `id` (buildIdOf: sanitized the same way, and a dirty checkout's
+ * `-d<6 hex>` after it, which no report carries).
+ */
+export function reportNamesBuild(reported: string, id: string): boolean {
+  const named = reported.replace(/[^A-Za-z0-9._-]/g, '_')
+  return id === named || id.replace(/-d[0-9a-f]{6}$/, '') === named
+}
+
 export type InstallStepState = 'running' | 'ready' | 'failed' | 'absent'
 export type ActivateStepState = 'smoking' | 'restarting' | 'failed'
 

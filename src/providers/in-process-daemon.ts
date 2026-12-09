@@ -156,7 +156,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
     entry.runtime = await createDaemonRuntime({
       env: opts.env,
       mode: service ? 'service' : 'start',
-      ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts } : {}),
+      ...(service ? { pidFile: true, serves: 'walnut-serve' as const, selfHome: service.home, launcherFacts, ...await ownFileBuild() } : {}),
       ...(service?.leads ? { leadsWalnut: service.leads } : {}),
       listen: false,
       // Its lock banner names this server's data dir: a second server's refusal says which one runs (AnotherServiceError).
@@ -191,6 +191,17 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
     return { kind: 'started', dir: opts.dir }
   })().finally(() => { starting = null; startingDir = null })
   return starting
+}
+
+/**
+ * The build of the walnut file this service process runs (wire.ts buildIdOf), for its hello's
+ * `fileBuild`: its leader compares it with its own (one-service-file-build.ts). None for a run that
+ * names no commit (from source).
+ */
+async function ownFileBuild(): Promise<{ fileBuild?: string }> {
+  const [{ getBuildInfo }, { buildIdOf }] = await Promise.all([import('../lib/build-info.js'), import('../core/companion-build/wire.js')])
+  const info = getBuildInfo()
+  return info.commit ? { fileBuild: buildIdOf(info) } : {}
 }
 
 /** The running in-process runtime's connect, or null when none runs. */
