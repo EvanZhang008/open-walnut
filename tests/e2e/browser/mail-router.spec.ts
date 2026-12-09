@@ -21,6 +21,60 @@ async function capture(page: import('@playwright/test').Page, options: { path: s
   await test.info().attach(options.path.split('/').at(-1)!, { body, contentType: 'image/png' });
 }
 
+/**
+ * The words of a line that read under 4.5:1 against what is painted behind them (WCAG, small text:
+ * the route line is 12px). Colours are read as painted pixels, so a color-mix or a tinted row counts
+ * as what the eye gets. Decoration (aria-hidden) is not words.
+ */
+async function wordsUnderContrast(line: import('@playwright/test').Locator): Promise<string[]> {
+  return line.evaluate((root) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const rgba = (color: string): [number, number, number, number] => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const over = (top: [number, number, number, number], under: [number, number, number]): [number, number, number] =>
+      [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])) as [number, number, number];
+    const luminance = (color: [number, number, number]) => {
+      const [r, g, b] = color.map((channel) => {
+        const share = channel / 255;
+        return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const behind = (element: Element): [number, number, number] => {
+      const chain: Element[] = [];
+      for (let one: Element | null = element; one; one = one.parentElement) chain.unshift(one);
+      // Under everything is the page's own ground (the --bg of the theme in force).
+      const ground = rgba(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || 'white');
+      let painted: [number, number, number] = [ground[0], ground[1], ground[2]];
+      for (const one of chain) painted = over(rgba(getComputedStyle(one).backgroundColor), painted);
+      return painted;
+    };
+    const low: string[] = [];
+    for (const element of [root, ...root.querySelectorAll('*')]) {
+      if (element.closest('[aria-hidden="true"]')) continue;
+      const words = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? '').join('').trim();
+      if (!words) continue;
+      const style = getComputedStyle(element);
+      let alpha = 1;
+      for (let one: Element | null = element; one; one = one.parentElement) alpha *= Number(getComputedStyle(one).opacity);
+      const text = rgba(style.color);
+      const background = behind(element);
+      const shown = over([text[0], text[1], text[2], text[3] * alpha], background);
+      const [light, dark] = [luminance(shown), luminance(background)].sort((a, b) => b - a);
+      const ratio = (light + 0.05) / (dark + 0.05);
+      if (ratio < 4.5) low.push(`${JSON.stringify(words)} ${ratio.toFixed(2)}:1 (${style.color} at ${style.fontSize})`);
+    }
+    return low;
+  });
+}
+
 async function enterMail(page: import('@playwright/test').Page) {
   await showAllMail(page);
   const root = `http://127.0.0.1:${fixture.port}/`;
@@ -106,6 +160,15 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     if (quiet) await expect(route).toHaveCount(0);
     else await expect(route).toHaveAttribute('data-route-status', expected);
     const words = quiet ? '' : (await route.textContent())!.replace(/\s+/g, ' ').trim();
+    // 12px words: the state's tone is its text twin, never its fill (red 3.55:1, orange 2.2:1 until 2026-12-09).
+    if (!quiet) expect(await wordsUnderContrast(route)).toEqual([]);
+    if (status === 'unknown') {
+      // The check sees a fill used as words (what this line did before): it is not passing by seeing nothing.
+      const lead = route.locator('.mail-route-lead');
+      await lead.evaluate((element) => { (element as HTMLElement).style.color = 'var(--warning)'; });
+      expect(await wordsUnderContrast(route)).toHaveLength(1);
+      await lead.evaluate((element) => { (element as HTMLElement).style.color = ''; });
+    }
     const detail = route.locator('.mail-route-detail');
     if (await detail.count()) {
       await expect(detail).toBeVisible();
@@ -119,6 +182,8 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     await expect(by).toContainText(`${status === 'legacy' ? 'Recorded by' : 'Reviewed by'} ${status === 'legacy' ? 'the Personal router' : 'Personal mail router'}`);
     expect((await by.boundingBox())!.y).toBeLessThan((await page.getByTestId('mail-reader-route').boundingBox())!.y);
     await expect(page.getByTestId('mail-reader-route')).toHaveAttribute('data-route-area', 'personal');
+    expect(await wordsUnderContrast(page.getByTestId('mail-reader-route'))).toEqual([]);
+    expect(await wordsUnderContrast(by)).toEqual([]);
     if (status === 'failed') await expect(page.getByTestId('mail-reader-route')).toContainText('Receiver was not ready');
     if (status === 'not_routed') await expect(page.getByTestId('mail-reader-route')).toContainText('Newsletter');
     await capture(page, { path: `/tmp/router-mail/${status}.png` });
@@ -141,6 +206,22 @@ for (const status of ['task', 'vp', 'legacy', 'not_routed', 'failed', 'unknown',
     expect(errors).toEqual([]);
   });
 }
+
+test('every route line on the list reads 4.5:1 in the dark theme too', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await enterMail(page);
+  await page.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); });
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toLowerCase())).toBe('#000000');
+  const lines = page.getByTestId('mail-row-route');
+  await expect(lines.first()).toBeVisible();
+  const seen = new Set<string>();
+  for (const line of await lines.all()) {
+    seen.add((await line.getAttribute('data-route-status'))!);
+    expect(await wordsUnderContrast(line)).toEqual([]);
+  }
+  // The states with a tone of their own are all on this screen, so none is checked by omission.
+  for (const status of ['failed', 'unknown', 'routing', 'routed']) expect([...seen]).toContain(status);
+});
 
 test('a mail with no receipt carries no line on its row, the reader says it was not routed and why, and scrolling and reload keep rows usable', async ({ page }) => {
   await enterMail(page);
