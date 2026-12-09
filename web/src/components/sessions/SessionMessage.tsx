@@ -71,6 +71,7 @@ import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
+import { wroteLinesBeside } from './reply-wrote-lines';
 import { answerTasks, type ReplyThread } from '@open-walnut/reply-thread';
 import { shortenFileAboutLine } from '@/utils/thread-tree';
 import { InjectedBannerRow } from './InjectedBannerRow';
@@ -1456,7 +1457,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const lineOn = useReplyThreadLineOn() && !!replyHost;
   const lineThread = lineOn ? (role === 'assistant' ? message.thread ?? replyThread : role === 'user' ? message.thread : undefined) : undefined;
   // The threads the answer's turn wrote besides that one (src/core/org/turn-wrote.ts): one line each.
-  const wroteLines = lineOn && role === 'assistant' ? message.wrote : undefined;
+  const wroteLines = lineOn && role === 'assistant' ? wroteLinesBeside(message.wrote, lineThread) : undefined;
   const lined = !!lineThread || !!wroteLines?.length;
   const lineTasks = useMemo(
     () => (lined && role === 'assistant' ? answerTasks(rowAbout(message.about, rawText), replyHost?.chat) : undefined),
