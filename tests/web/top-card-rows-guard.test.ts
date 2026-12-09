@@ -29,7 +29,7 @@ const never = (why: string): Kind => ({ never: why })
 
 /** Every row of the card (ThreadCard), by its name (card-rows-scan.ts). */
 const CARD: Record<string, Kind> = {
-  'org-thread-watch-grip': never('a Watching copy\'s grip: the top draws no copy'),
+  WatchGrip: never('a Watching copy\'s grip: the top draws no copy'),
   'org-thread-close': never('the card\'s fold: the top draws it unfoldable (foldable false), and it sits out of the flow'),
   'org-thread-head': as('plain'),
   ThreadIdMark: as('ids'),

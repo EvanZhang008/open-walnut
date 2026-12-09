@@ -380,6 +380,18 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   told `he_has_it`, the rest marked, as `ack_answers` does); naming nothing it may read is refused. A request not numbered yet names the entry the old card holds for it
   (`ack_answers`), else shows no Acknowledge. Each control writes through `useLeaveCard.ts`, the one way
   a card's control writes; a refused write is said under its thread's header.
+- **Where it shows**: the switch replaces the cards in all three places that draw a node's Threads
+  through `OrgThreads`: the Org page's side panel, a task's Threads panel beside its chat, and Threads
+  only. Each keeps what the cards had there:
+  - **Watching** first on the list: the same `OrgThreadsWatching` and `watchingOf` as the cards,
+    drawn by `OrgThreads` (the list's part, as before): oldest watch first, a drag by the shared grip
+    (`watch-grip.tsx`) writes the new order as each thread's `watch_at`, its fold kept. A row
+    (`request-view-watching.tsx`) is the thread's header (its title opens the page) and its requests'
+    counts; each watched thread also stands in its own groups, without the eye the cards wear there.
+  - **The chat's thread line** (`reply-thread-line.tsx`, `askThreadFocus`) opens that thread's page:
+    the list takes the ask (`useFocusedThread`), the page's head is brought into view and the page is
+    marked a moment (`data-focused`).
+  - Walked in `tests/e2e/browser/thread-request-view-entries.spec.ts`, with the switch off too.
 - **Not done (slice B and later)**: what the approved design has that slice A does not:
   - the sub-thread tree and the "Parent:" line;
   - the search box;

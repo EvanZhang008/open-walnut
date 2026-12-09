@@ -53,6 +53,7 @@ import { countRender } from '@/utils/render-count';
 import { Children, use, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
+import { WatchGrip } from './watch-grip';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
 import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
@@ -133,6 +134,7 @@ import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
 import { answeredByLive } from './card-stream-model';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
+import { RequestWatchRow } from './request-view-watching';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -360,12 +362,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
     <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
-      {copy && (
-        // A handle, not a button of the family: dnd-kit gives it its role and keyboard focus.
-        <span className="org-thread-grip" data-testid="org-thread-watch-grip" aria-label={`Drag "${t.title}" to reorder Watching`} title="Drag to reorder" {...copy.grip}>
-          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.2" /><circle cx="7" cy="3" r="1.2" /><circle cx="3" cy="7" r="1.2" /><circle cx="7" cy="7" r="1.2" /><circle cx="3" cy="11" r="1.2" /><circle cx="7" cy="11" r="1.2" /></svg>
-        </span>
-      )}
+      {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <button type="button" className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head" onClick={onHead}>
         <ThreadState badge={badge} threadId={t.id} />
@@ -562,7 +559,21 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
  */
 export function OrgThreads(props: Props) {
   const requestView = useExperimental('threads_request_view');
-  return requestView ? <OrgRequestView name={props.name} state={props.state} onFollowUp={props.onFollowUp} {...(props.owner ? { owner: props.owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} {...(props.pending ? { pending: props.pending } : {})} /> : <OrgThreadsCards {...props} />;
+  const { state } = props;
+  // Watching on the new screen: the same group as the cards', each row the thread's header (request-view-watching.tsx).
+  const watching = (onOpen: (id: string) => void) => <RequestWatching state={state} onOpen={onOpen} />;
+  return requestView ? <OrgRequestView name={props.name} state={state} onFollowUp={props.onFollowUp} watching={watching} {...(props.owner ? { owner: props.owner } : {})} {...(props.now !== undefined ? { now: props.now } : {})} {...(props.pending ? { pending: props.pending } : {})} /> : <OrgThreadsCards {...props} />;
+}
+
+/** A drop in Watching writes each moved thread's new `watch_at` (OrgThreadsWatching watchingReorder). */
+const writeWatchOrder = (state: OrgThreadsState) => (writes: { id: string; watch_at: string }[]) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); };
+
+/** Watching on the new Threads screen: his watched threads in Watching's order, a row each whose title opens its page. */
+function RequestWatching({ state, onOpen }: { state: OrgThreadsState; onOpen: (id: string) => void }) {
+  const all = state.threads;
+  // A thread of a task below is watched in that task's own Threads, never from here (as on the cards).
+  const watching = useMemo(() => watchingOf((all ?? []).filter((t) => !t.owner)), [all]);
+  return <OrgThreadsWatching threads={watching} card={(t, copy) => <RequestWatchRow key={t.id} t={t} copy={copy} state={state} onOpen={onOpen} />} onReorder={writeWatchOrder(state)} />;
 }
 
 function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: nowGiven, place, pending, foldMemory }: Props) {
@@ -689,7 +700,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
   const watchingList = all !== null && (
-    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={(writes) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); }} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />
+    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />
   );
   // Pending triage: after the cards for him (Needs you, then the results) and before In progress, in
   // both layouts (2026-12-03, the user: "should be after the need before inprogress"); with every

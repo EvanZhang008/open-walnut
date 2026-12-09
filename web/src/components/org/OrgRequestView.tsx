@@ -30,6 +30,8 @@ import { useRequestStay } from './useRequestStay';
 import { entriesOf, groupCounts, pageThread, pressBoxes, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
 import { DisclosureButton } from '@/components/controls';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
+import { pageCounts } from './request-view-watching';
+import { useFocusedThread } from './thread-focus';
 import '@/styles/notice-card.css';
 import '@/styles/org-requests.css';
 
@@ -53,9 +55,11 @@ export interface OrgRequestViewProps {
   now?: number;
   /** Threads only: his messages not filed yet, drawn first (ThreadsOnlyView's own rows). */
   pending?: ReactNode;
+  /** Watching, drawn by the list (OrgThreads, as the cards' Watching): `onOpen` opens a thread's page. */
+  watching?: (onOpen: (id: string) => void) => ReactNode;
 }
 
-export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending }: OrgRequestViewProps) {
+export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, pending, watching }: OrgRequestViewProps) {
   const all = state.threads;
   const ownNow = useMinuteNow(nowGiven === undefined && !!all?.length);
   const now = nowGiven ?? ownNow;
@@ -108,14 +112,17 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     back.current = null;
     if (was && his) root?.querySelector<HTMLElement>(`[data-testid=org-request-thread][data-thread-id="${CSS.escape(was)}"] [data-testid=org-request-thread-open]`)?.focus({ preventScroll: true });
   }, [open?.id]);
+  // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
+  // its head brought into view (the head carries its id) and the page marked a moment.
+  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => go(t.id));
   if (all === null) return <div className="org-requests" data-testid="org-requests">{state.error ? <p className="org-thread-error">{state.error}</p> : <LoadingState size="section" title="Loading threads…" />}</div>;
   if (open) {
     const entries = entriesOf(open);
     const tno = (open as typeof open & { tno?: number }).tno;
     const isSnoozed = !!open.snoozed && !open.closed && Date.parse(open.snoozed.until) > now;
     return (
-      <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id}>
-        <header className="org-request-page-head">
+      <div ref={rootRef} className="org-requests is-page" data-testid="org-requests" data-view="thread" data-thread-id={open.id} data-focused={focused === open.id ? 'true' : undefined}>
+        <header className="org-request-page-head" data-thread-id={open.id}>
           <button type="button" className="btn btn-link org-request-link" data-testid="org-request-back" onClick={() => go('')}>{'←'} All threads</button>
           <h3 className="org-request-page-title" data-testid="org-request-page-title" tabIndex={-1}>{tno ? `T${tno} ` : ''}{open.title}</h3>
           <p className="org-request-page-counts" data-testid="org-request-page-counts">{pageCounts(entries)}</p>
@@ -136,6 +143,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   return (
     <div ref={rootRef} className="org-requests" data-testid="org-requests" data-view="list" {...(stay.until ? { 'data-stay-until': String(stay.until) } : {})}>
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
+      {/* Watching first, as on the cards; each watched thread stands in its own groups below too. */}
+      {watching?.(go)}
       {pending && <section className="org-request-group is-pending" data-testid="org-request-pending"><ul className="org-request-threads">{pending}</ul></section>}
       {empty && <p className="org-request-note" data-testid="org-requests-empty">No requests yet. What you ask {name} shows here.</p>}
       {REQUEST_GROUPS.map((g) => groups[g].length > 0 && (
@@ -199,13 +208,3 @@ function GroupThreads({ groups, g, name, now, stay, acts, owner, onOpen }: { gro
 }
 
 const countWords = (n: number) => `${n} ${n === 1 ? 'request' : 'requests'}`;
-
-/** "1 needs you · 2 for your information": the thread's own figure is only its requests' counts. */
-function pageCounts(entries: readonly RequestEntry[]): string {
-  const parts: string[] = [];
-  for (const g of REQUEST_GROUPS) {
-    const n = entries.filter((e) => e.r.status === g).length;
-    if (n) parts.push(`${n} ${REQUEST_GROUP_LABEL[g].toLowerCase()}`);
-  }
-  return parts.join(' · ') || 'No requests';
-}

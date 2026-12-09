@@ -42,7 +42,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ThreadReplyLive: card('the words the session is writing for the thread (threads_card_stream): drawn and taken away by the stream and the stored card\'s write, never by his acknowledge; inside the card, it waits as the card\'s rows do'),
     'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
-    'org-thread-watch-grip': card('a Watching copy\'s grip'),
+    WatchGrip: card('a Watching copy\'s grip'),
     'org-thread-close': card('the card\'s x that folds it'),
     'org-thread-back-from-known': card('in the head: news since he acknowledged'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
