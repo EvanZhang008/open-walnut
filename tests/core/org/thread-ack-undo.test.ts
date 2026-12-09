@@ -54,6 +54,8 @@ async function seed(threads: object[]): Promise<void> {
   fs.writeFileSync(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
 }
 const read = async (): Promise<OrgThread> => (await store.readThreads(NODE)).threads.find((t) => t.id === ID)!
+/** The same read under the name the cases use after a reload (a reader is served each record's time and boxes). */
+const readFull = read
 const boxes = (t: OrgThread) => (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => e.ackId ?? e.kind)
 const pressAt = (t: OrgThread) => t.ackUndo!.at(-1)!.at
 /** The thread as a person reads it: everything but the records of his presses. */
@@ -112,6 +114,65 @@ describe('his Undo of one box', () => {
     const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: M1, at: at(11) }], ack_skip_stale: true }, 'human')
     await expect(store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: [M2] } }, 'human')).rejects.toThrow(GONE)
     expect(boxes(await read())).toEqual([M2])
+  })
+})
+
+describe('his Undo of a node entry (the opening post, the update) on a card that already holds a read mark', () => {
+  /** A card the node opened, with its opening post and an update, both waiting to be read. */
+  const opened = (extra: object = {}) => ({
+    id: ID, title: 'Compost bay', titled: true, createdAt: at(0), updatedAt: at(6), state: 'answered', by: NODE_BY,
+    opener: { text: 'The compost bay needs turning before the frost.', at: at(0), from: 'node', by: NODE_BY },
+    reply: 'Turned on Tuesday; the lid is back on.', replyAt: at(6),
+    // A question of his that reads nothing before it, still unread: no press here is the card's last.
+    messages: [{ id: M1, at: at(1), text: 'Is the fork in the shed?', via: 'chat', readsNothing: true, answer: { text: 'On its hook.', at: at(2), part: true } }], ...extra,
+  })
+
+  // 2026-12-09, measured on real cards: the update had been read days before; his Acknowledge of the
+  // opening post then its Undo left the post read (the box vanished). A read rebuilds the marks in one
+  // key order (normalizeThread), the press had written them in another, and the Undo compared the two
+  // as text, so it took the mark for someone else's write and kept it.
+  it('the opening post is unread again, the earlier mark stays, and a reload keeps both', async () => {
+    await seed([opened({ entriesRead: { description: at(6) } })])
+    const before = await read()
+    expect(boxes(before)).toEqual(['opener', M1])
+    const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'opener', at: at(0) }], ack_skip_stale: true }, 'human')
+    expect(pressed.entriesRead).toEqual({ opener: at(0), description: at(6) })
+    closeThreadsDb()
+    const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(await readFull()), boxes: ['opener'] } }, 'human')
+    expect(back.entriesRead).toEqual({ description: at(6) })
+    expect(boxes(back)).toEqual(['opener', M1])
+    expect(face(back)).toEqual(face(before))
+    closeThreadsDb()
+    expect((await read()).entriesRead).toEqual({ description: at(6) })
+  })
+
+  it('the update is unread again when the opening post was read first', async () => {
+    await seed([opened({ entriesRead: { opener: at(0) } })])
+    const before = await read()
+    expect(boxes(before)).toEqual([M1, 'description'])
+    const pressed = await store.patchThread(NODE, ID, { ack_answers: [{ id: 'description', at: at(6) }], ack_skip_stale: true }, 'human')
+    closeThreadsDb()
+    const back = await store.patchThread(NODE, ID, { unack: { at: pressAt(pressed), boxes: ['description'] } }, 'human')
+    expect(back.entriesRead).toEqual({ opener: at(0) })
+    expect(face(back)).toEqual(face(before))
+  })
+
+  // The class: a field a press left is still "as the press left it" however a reader ordered its keys.
+  it('every field of a press goes back whatever order a reader wrote its keys in', () => {
+    const flip = (v: unknown): unknown => Array.isArray(v) ? v.map(flip)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as object).reverse().map(([k, x]) => [k, flip(x)])) : v
+    const before = normalizeThreads({ version: 1, taskId: NODE, threads: [opened({
+      entriesRead: { description: at(6) }, watched: { at: at(2), by: 'human' }, snoozed: { until: at(600), at: at(3) },
+    })] }, NODE).threads[0]!
+    const after = { ...before, entriesRead: { ...before.entriesRead, opener: at(0) }, watched: { by: 'human', at: at(20) }, closed: { by: 'human', at: at(20), how: 'acked' } } as unknown as OrgThread
+    const rec = recordPress(before, after, at(20), ['opener'])
+    const { ackUndo, ...faceOf } = rec
+    const reread = { ...(flip(faceOf) as object), ackUndo } as unknown as OrgThread
+    const r = undoPress(reread, { at: at(20), boxes: ['opener'] }, Date.parse(at(21)))
+    expect(r.undone).toBe(true)
+    expect(r.thread.entriesRead).toEqual(before.entriesRead)
+    expect(r.thread.watched).toEqual(before.watched)
+    expect(r.thread.closed).toBeUndefined()
   })
 })
 

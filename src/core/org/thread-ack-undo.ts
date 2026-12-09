@@ -66,7 +66,20 @@ const SKIP = new Set(['id', 'messages', 'ackUndo']);
 const HANGS_ON_ACK = ['ackDone', 'ackPlaced'] as const;
 
 const has = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
-const json = (v: unknown): string => (v === undefined ? '\u0000' : JSON.stringify(v));
+/**
+ * `v` with every object's keys in one order. A read rebuilds some fields with its own key order
+ * (normalizeThread writes `entriesRead` as opener, description; a press spreads the new mark after the
+ * old ones), so a field compared as text read as written by someone else and its Undo kept it
+ * (2026-12-09: the opening post of a card whose update he had read earlier stayed read after Undo).
+ */
+function keyed(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(keyed);
+  if (!v || typeof v !== 'object') return v;
+  const o = v as Record<string, unknown>;
+  return Object.fromEntries(Object.keys(o).sort().map((k) => [k, keyed(o[k])]));
+}
+/** A value as text, the same for the same value whatever order its keys were written in. */
+const json = (v: unknown): string => (v === undefined ? '\u0000' : JSON.stringify(keyed(v)));
 /** A close compared without the mark that the node was told of it. */
 const comparable = (k: string, v: unknown): unknown => {
   if (k !== 'closed' || !v || typeof v !== 'object') return v;
