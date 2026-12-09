@@ -27,6 +27,7 @@ import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setHeldReadRecorded, setHoldingAckRead } from '../../../src/core/org/thread-answer-facts.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import type { AckSkipped } from '../../../src/core/org/threads-store.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 let NODE = 'node-ack-replies'
 let n = 0
@@ -119,6 +120,20 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     // His own press reads them.
     await store.patchThread(NODE, t.id, { ack_replies: [{ req: 1, name: 'A1' }] }, 'human')
     expect(requestsOf(await read(t.id))[0]!.replies[0]!.acted?.how).toBe('ack')
+  })
+
+  it.each([
+    ['its ack_answers alone', (t: OrgThread) => ({ ack_answers: [{ id: t.messages[0]!.id, at: t.messages[0]!.answer!.at }] })],
+    ['ack_replies', () => ({ ack_replies: [{ req: 1, name: 'A1' }] })],
+  ])('a session\'s Acknowledge (%s) marks both layers by one rule (round 3, N6)', async (_way, patch) => {
+    const t = await twoAnswered()
+    // He wrote to the node since (on another thread): a session may acknowledge on his word.
+    await store.fileThreadMessage(NODE, { text: 'Ok, I will move the bin on Saturday.', via: 'chat', at: ago(10) })
+    await store.patchThread(NODE, t.id, patch(t) as never, 'agent')
+    const now = await read(t.id)
+    expect(now.messages[0]!.readAt, 'the old read mark').toBeTruthy()
+    expect(now.messages[1]!.readAt).toBeUndefined()
+    expect(requestsOf(now).map((r) => [r.no, r.replies[0]!.acted?.how ?? null])).toEqual([[1, 'ack'], [2, null]])
   })
 
   it('his stale or wrong name is told, never a silent 200; none matched is refused; a double click is quiet', async () => {

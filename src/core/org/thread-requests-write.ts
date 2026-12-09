@@ -39,7 +39,11 @@ export interface NamedReply { req: number; node?: string; name: string }
  * the replies he acknowledged by name on the new Threads screen, each marked alone, whatever the old
  * read marks say (his later message reads an answer there; a request keeps its own status).
  */
-export interface RequestActs { thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all'; replies?: readonly NamedReply[] }
+export interface RequestActs {
+  thread: string; seen: ReadonlyArray<{ id: string; at?: string }> | 'all'; replies?: readonly NamedReply[];
+  /** A session's press on his word: it marks no holding words he must read himself (heldReply), as the old rules let it read none. */
+  agent?: true;
+}
 
 export interface WithRequestsOpts {
   /** The node whose file this is. */
@@ -145,7 +149,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const e = live.find((x) => x.t.id === o.acts!.thread);
       const before = curThreads.get(o.acts.thread);
       if (e && acting(e) && o.acts.replies?.length) actOnNamed(e, o.acts.replies, o.at);
-      if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed ? 'close' : 'ack');
+      if (e && acting(e) && before && pressWritten(before, e.t)) actOn(e, o.acts.seen, o.at, e.t.closed && !o.acts.agent ? 'close' : 'ack', o.acts.agent ? (r) => !heldReply(r) : undefined);
     }
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
@@ -489,12 +493,12 @@ function pressWritten(before: OrgThread, after: OrgThread): boolean {
  * request), `opener` (the first post's request), `description` (the summary's replies); only replies
  * said by the time he saw (`at`).
  */
-function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct): void {
-  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how); return; }
+function actOn(e: Edit, seen: RequestActs['seen'], at: string, how: ReplyAct, only?: (r: ThreadReply) => boolean): void {
+  if (seen === 'all') { for (const key of e.keys()) stampRequest(e, key, undefined, at, how, only); return; }
   for (const s of seen) {
     const upTo = s.at || undefined;
-    if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary'); continue; }
-    for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how);
+    if (s.id === 'description') { for (const key of e.keys()) stampRequest(e, key, upTo, at, how, (r) => r.from === 'summary' && (!only || only(r))); continue; }
+    for (const key of exchangeKeys(e, s.id)) stampRequest(e, key, upTo, at, how, only);
   }
 }
 

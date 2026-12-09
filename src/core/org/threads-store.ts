@@ -997,7 +997,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...(by === 'human' || named ? pressActs(id, rest, named?.replies, namedSeen) : {}), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
+  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -1101,19 +1101,23 @@ async function undoAckPress(taskId: string, id: string, patch: ThreadPatch, by: 
 }
 
 /**
- * His press on a card as threads_requests keeps it (thread-requests-write.ts): the answers he
- * acknowledged, or the whole card he acknowledged or closed. The write marks them only where it
- * changed what a press changes.
+ * A press on a card as threads_requests keeps it (thread-requests-write.ts): the answers acknowledged,
+ * or the whole card he acknowledged or closed. The write marks them only where it changed what a
+ * press changes. One rule for his press and a session's (round 3, N6): the boxes an Acknowledge names
+ * (`ack_answers`, `ack_answer`) mark their requests whether or not `ack_replies` rides with them; a
+ * session's marks no holding words he must read himself (`agent`), and its close reads nothing of his.
  */
-function pressActs(id: string, rest: ThreadPatch, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
-  // Replies he acknowledged by name on the new Threads screen: those alone, beside anything else the
+function pressActs(id: string, rest: ThreadPatch, by: ThreadWriter, replies?: ThreadPatch['ack_replies'], namedSeen?: AckSeen[] | null): WriteOpts {
+  const human = by === 'human';
+  const agent = human ? {} : { agent: true as const };
+  // Replies acknowledged by name on the new Threads screen: those alone, beside anything else the
   // patch named itself (`namedSeen`: never the old entries of the named replies, which would read more of their requests);
   // his Acknowledge that was the card's last read, its close: every request on it.
-  if (replies?.length) return { acts: { thread: id, seen: rest.close === 'acked' ? 'all' : namedSeen ?? [], replies } };
+  if (replies?.length) return { acts: { thread: id, seen: rest.close === 'acked' && human ? 'all' : namedSeen ?? [], replies, ...agent } };
   const seen = ackSeenOf(rest);
-  if (seen?.length) return { acts: { thread: id, seen } };
+  if (seen?.length) return { acts: { thread: id, seen, ...agent } };
   // A drop is no read of what it held; his Acknowledge of the card is.
-  if (rest.close === 'acked') return { acts: { thread: id, seen: 'all' } };
+  if (rest.close === 'acked' && human) return { acts: { thread: id, seen: 'all' } };
   return {};
 }
 
