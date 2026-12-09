@@ -174,12 +174,15 @@ export const HOST_HISTORY_ANSWERED: readonly string[] = Object.keys(READS)
 interface Encoded { key: string; version: string; chars: number; head: HistoryWireHead; rows?: SessionHistoryMessage[]; bounds?: number[]; json?: string; rowHashes?: Uint32Array; rowChars?: Uint32Array }
 const versions = new WeakMap<object, Omit<Encoded, 'rows' | 'head' | 'json'> & { page: number }>()
 /**
- * What the memo holds beside the rows arrays it is keyed by (12 bytes a row, a few hundred KB for the
- * largest caches): counted as each entry is made and given back when its rows array is collected.
+ * What the memo holds beside the rows arrays it is keyed by: 12 bytes a row (two hash words and its
+ * length) and 8 a page bound, counted as each entry is made and given back when its rows array is
+ * collected. Its budget follows the rows it can be held for: the parsed rows this host keeps (the
+ * parse cache's 64 M chars and the parsed windows' 96 MB, about 1.5 KB a row, so near 110,000 rows),
+ * 1.3 MB at most.
  */
 let memoBytes = 0
 const memoGone = new FinalizationRegistry<number>((bytes) => { memoBytes -= bytes })
-registerMemoryHolder({ name: 'host-history.version-memo', budgetBytes: 8 * 1024 * 1024, read: () => ({ entries: 0, chars: memoBytes }) })
+registerMemoryHolder({ name: 'host-history.version-memo', budgetBytes: 2 * 1024 * 1024, read: () => ({ entries: 0, chars: memoBytes }) })
 
 async function encode(value: unknown): Promise<Encoded> {
   const { historyRowsMeta } = await sh()

@@ -283,9 +283,10 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
     await append(turn(250, 4_000))
     await whole()
     expect(reads()[1]!.kind).toBe('delta')
-    // What a poll moves, at this link's speed: well inside the route's 2 s budget (the usage watch's p95).
+    // What a poll moves: a hundredth of the first read's bytes at most, so on the link that took
+    // the first read seconds it costs a round trip (the route's budget is 2 s, the usage watch's p95).
     expect(reads()[1]!.chars).toBeLessThan(20_000)
-    expect(reads()[1]!.chars / linkCharsPerMs + roundTripMs).toBeLessThan(100)
+    expect(reads()[1]!.chars).toBeLessThan(reads()[0]!.chars / 100)
   }, 60_000)
 
   it('a read past HOST_READ_SLOW_MS logs its steps: the host\'s read and encoding, the link\'s part, what moved', async () => {
