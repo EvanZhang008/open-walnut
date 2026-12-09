@@ -325,9 +325,10 @@ export function TriageRoutingRules({ off = false, onGroupIds }: { off?: boolean;
             {removing === rule.id ? (
               <>
                 <span className="trr-confirm-q">Remove this rule?</span>
-                <SettingsButton variant="danger-confirm" autoFocus aria-label={`Remove rule: ${rule.matchText}`} data-testid="triage-rule-delete-confirm"
+                {/* Keep holds the focus, as a remove confirm's Cancel does (RemoveConfirmRow): Enter twice removes nothing. */}
+                <SettingsButton variant="ghost" autoFocus onClick={() => setRemoving(null)}>Keep</SettingsButton>
+                <SettingsButton variant="danger-confirm" aria-label={`Remove rule: ${rule.matchText}`} data-testid="triage-rule-delete-confirm"
                   onClick={() => { setRemoving(null); void act(() => deleteTriageRule(rule.id)); }}>Remove</SettingsButton>
-                <SettingsButton variant="ghost" onClick={() => setRemoving(null)}>Keep</SettingsButton>
               </>
             ) : (
               <span className="trr-rule-keys">

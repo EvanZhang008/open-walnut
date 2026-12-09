@@ -93,6 +93,13 @@ close on a stage that is dark in every theme (the image viewer, the camera, the 
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it
 and lists every exception with why.
 
+**Key order.** Where a dismissal stands beside the key that goes ahead, the dismissal comes first and
+the key that goes ahead last in two places: a dialog's foot (Cancel, then Save), and a confirm, a
+question with its two keys, wherever it is drawn and whatever it does (Delete this routine? Cancel,
+then Delete; Keep, then Remove; Keep, then Back to Needs you). A row of actions on a thing that starts
+at the left (a message's Save and Cancel, a failed send's Retry and Dismiss) keeps the action first.
+`tests/web/confirm-key-order-guard.test.ts` holds the first two and lists every exception with why.
+
 **The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
 every key, the family's and any other, and it is never translucent: its words (and icon) at full
 strength in `--btn-off-text` (#5E5E62, dark #AEAEB2); a key with a fill (plain, main, red confirm, a

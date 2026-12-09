@@ -360,8 +360,8 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
               <ul className="quick-sort-card-list">{project.roots.slice(0, 3).map(t => <li key={t.id}>{t.title}</li>)}{project.roots.length > 3 && <li className="more">and {project.roots.length - 3} more</li>}</ul>
               {ask ? <div className="quick-sort-confirm" role="alert">
                 <span>Move {project.tasks.filter(t => homeBoardTier(t, focus.customTiers) !== ask.tier).length} tasks of {project.label} to {label(ask.tier)}?</span>
-                <button type="button" className="btn btn-primary quick-sort-btn" data-sort-confirm="yes" onClick={() => projectTier(project, ask.tier)}>Move</button>
                 <button type="button" className="btn btn-ghost quick-sort-btn" onClick={() => setConfirming(null)}>Cancel</button>
+                <button type="button" className="btn btn-primary quick-sort-btn" data-sort-confirm="yes" onClick={() => projectTier(project, ask.tier)}>Move</button>
               </div> : <div className="quick-sort-actions"><div className="quick-sort-tiers">
                 {tierKeyed(tiers.map(t => t.id).filter(id => (project.tiers[id] ?? 0) < open)).map(({ id, key }) => <button key={id} type="button" className="btn quick-sort-btn" data-sort-tier={id} data-sort-key={key} onClick={() => projectTier(project, id)}>All {label(id)}{key && <small>{key}</small>}</button>)}
                 </div><div className="quick-sort-moves">

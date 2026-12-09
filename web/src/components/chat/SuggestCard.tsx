@@ -202,16 +202,16 @@ export function SuggestCard({ card, onContentClick }: {
                 {action.tool && <pre className="sug-confirm-call">{callPreview(action)}</pre>}
                 <span className="sug-confirm-buttons">
                   <button
-                    className="btn btn-sm btn-danger sug-btn"
-                    onClick={() => void fire(action, true)}
-                  >
-                    Confirm
-                  </button>
-                  <button
                     className="btn btn-sm btn-ghost sug-btn"
                     onClick={() => setState(action.id, { phase: 'idle' })}
                   >
                     Cancel
+                  </button>
+                  <button
+                    className="btn btn-sm btn-danger sug-btn"
+                    onClick={() => void fire(action, true)}
+                  >
+                    Confirm
                   </button>
                 </span>
               </div>

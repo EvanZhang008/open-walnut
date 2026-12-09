@@ -59,13 +59,14 @@ export function WithdrawAnswerButton({ taskId, compact = false, onError }: { tas
   }
   return (
     <span className="answered-for-confirm" onPointerDown={stop}>
-      <button type="button" className={`${cls} btn-primary`} disabled={busy}
-        onClick={(e) => { stop(e); void run(); }} data-testid="answered-for-withdraw-confirm">
-        Back to Needs you
-      </button>
+      {/* Keep first: it stands where Withdraw stood, so a second click of the same spot takes nothing back. */}
       <button type="button" className={`${cls} btn-ghost`} disabled={busy}
         onClick={(e) => { stop(e); setConfirming(false); }} data-testid="answered-for-withdraw-cancel">
         Keep
+      </button>
+      <button type="button" className={`${cls} btn-primary`} disabled={busy}
+        onClick={(e) => { stop(e); void run(); }} data-testid="answered-for-withdraw-confirm">
+        Back to Needs you
       </button>
     </span>
   );

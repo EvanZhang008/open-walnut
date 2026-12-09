@@ -312,6 +312,9 @@ export function PluginCascadeConfirm({
       help={`They come back when ${name} is on again.`}
       control={
         <>
+          <SettingsButton data-testid="plugin-cascade-cancel" onClick={onCancel}>
+            Cancel
+          </SettingsButton>
           <SettingsButton
             variant="danger"
             busy={busy}
@@ -320,9 +323,6 @@ export function PluginCascadeConfirm({
             onClick={onConfirm}
           >
             Turn off all
-          </SettingsButton>
-          <SettingsButton data-testid="plugin-cascade-cancel" onClick={onCancel}>
-            Cancel
           </SettingsButton>
         </>
       }
