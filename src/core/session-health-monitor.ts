@@ -1455,6 +1455,9 @@ export class SessionHealthMonitor {
       if (!mgr) continue
       if (mgr.cliState != null && mgr.cliState !== 'idle') continue
       if (mustStay(session, runner, false)) continue
+      // Its background-task reconcile still runs past its probe ceiling: what it adopts (an attach's
+      // detached commands) is not known yet, and unknown is never none (as the idle timeout reads it).
+      if (this.pendingBgInFlight.has(sid)) continue
       if (this.idleStopDeclined.holds(sid, session.pid, now)) continue
       const base = await this.quietSince(session, mgr, now)
       if (base == null) continue

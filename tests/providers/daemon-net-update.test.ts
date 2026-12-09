@@ -440,6 +440,19 @@ describe('NetDaemonUpdater', () => {
     asked.u.stop()
   })
 
+  it('a build with a capability this server needs is not held by the network wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const conn = link()
+    const { u, update } = updater({}, conn)
+    expect(hostUpdateGap(conn.host).need('snapshot-v1', conn.daemonVersion)).toBe(true)
+    noteHostSignal(Date.now())
+    u.schedule(0)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(u.state.phase).toBe('updated')
+    expect(update).toHaveBeenCalledTimes(1)
+    u.stop()
+  })
+
   it('host_exec runs on the host postpone it before anything is uploaded, also on request; it goes ahead once they end', async () => {
     // 2026-11-03: a deploy updated a Mac's daemon under a five minute iOS test run there through host_exec.
     let runs = [{ jobId: 'hx-ios', running: true }]

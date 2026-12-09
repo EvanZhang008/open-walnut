@@ -10,6 +10,8 @@
  *     would quiet the next test's warn. The count only grows (links compare it), so it stays;
  *   - no update gap state of a host (src/providers/daemon-update-gap.ts hostUpdateGap): a build
  *     one test asked for, or held, would be asked for or held in the next test of the same host.
+ *   - no network-settle hold of a host update and no reading of this machine's own wake time
+ *     (src/providers/daemon-update-settle.ts): a Mac that woke minutes ago would hold every update test.
  * Cleared through the same globalThis keys, so this file imports nothing of the app.
  */
 import { beforeEach } from 'vitest'
@@ -20,4 +22,7 @@ beforeEach(() => {
   g[Symbol.for('open-walnut.hostUpdateGaps')]?.clear()
   const signal = (globalThis as { [k: symbol]: { lastSignalAt: number; thawed: unknown } | undefined })[Symbol.for('open-walnut.hostSignal')]
   if (signal) { signal.lastSignalAt = 0; signal.thawed = null }
+  const settle = Symbol.for('open-walnut.updateSettle')
+  const sg = globalThis as { [k: symbol]: { wake: unknown; readWake: unknown; firstHeld: Map<string, unknown> } | undefined }
+  sg[settle] = { wake: null, readWake: null, firstHeld: new Map() }
 })

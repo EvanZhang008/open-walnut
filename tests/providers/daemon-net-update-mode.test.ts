@@ -19,6 +19,7 @@ import { resetInProcessDaemonWantedForTests } from '../../src/providers/in-proce
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
 import { MACOS_OFF_WHY } from '../../src/providers/one-service-targets.js'
+import { noteHostSignal } from '../../src/providers/daemon-reconnect-cause.js'
 
 const OLD = 'walnut-daemon-0ld000000000'
 const NEW = 'walnut-daemon-new000000000'
@@ -92,6 +93,16 @@ describe('decideNetUpdate with a switch of the mode due', () => {
 })
 
 describe('NetDaemonUpdater carries the mode', () => {
+  // 2026-12-09: the wait for the network after a wake (daemon-update-settle.ts) never holds a due switch.
+  it('a switch of the mode due right after a wake or a network change is not held by the network wait', async () => {
+    const due = mode({ due: true, serve: ON })
+    const a = updater({ mode: due, target: async () => 'darwin-arm64', macos: async () => true })
+    noteHostSignal(Date.now())
+    a.u.schedule(0)
+    await vi.waitFor(() => expect(a.u.state.phase).toBe('updated'))
+    expect(a.update).toHaveBeenCalledTimes(1)
+    a.u.stop()
+  })
   it('a Mac with macos_one_service off: no --serve, and nothing marked unfit (the mode decision gives the reason); with it on, the switch goes', async () => {
     const off = mode({ due: true, serve: ON })
     const a = updater({ mode: off, target: async () => 'darwin-arm64', macos: async () => false })

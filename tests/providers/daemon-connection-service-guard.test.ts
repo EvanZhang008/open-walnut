@@ -1112,6 +1112,8 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
     const seen = stubSsh(c, routes)
     const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     const lost = vi.spyOn(priv(c), 'handleConnectionLost').mockImplementation(() => {})
+    // The mode is read (from disk) only while the window would hold: here no switch is due.
+    const modeRead = vi.spyOn(priv(c), 'serviceModeNow').mockResolvedValue({ due: false })
 
     await priv(c).checkDaemonRunning()
     state(c)._connected = true
@@ -1125,6 +1127,7 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
     const held = postponed(warn).at(-1)
     expect(held?.reason).toBe(NETWORK_SETTLE_WHY)
     expect(held?.retryInMs).toBe(t0 + UPDATE_SETTLE_AFTER_SIGNAL_MS - Date.now() + 5_000)
+    expect(modeRead).toHaveBeenCalled()
     // A second network change inside the window keeps it waiting from that change on.
     await vi.advanceTimersByTimeAsync(5 * 60_000)
     noteHostSignal(Date.now())
@@ -1163,6 +1166,33 @@ describe('DaemonConnection — a service probe with no answer is not a verdict',
       setAcpUpgradeHoldFileForTest(null)
       await fs.rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('a switch of the mode due is not held by the network wait', async () => {
+    vi.useFakeTimers()
+    const c = skewed()
+    const routes: SshRoutes = { probe: probeReply(), status: RUNNING_STATUS, version: 'walnut-daemon-old00000' }
+    stubSsh(c, routes)
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    vi.spyOn(priv(c), 'serviceModeNow').mockResolvedValue({ due: true })
+    state(c)._connected = true
+    state(c)._daemonVersion = 'walnut-daemon-old00000'
+    noteHostSignal(Date.now())
+    expect(await priv(c).networkSettleHolds()).toBe(false)
+    expect(postponed(warn).map((p) => p.reason)).not.toContain(NETWORK_SETTLE_WHY)
+  })
+
+  it('a recheck of a host already on this build is not held by the network wait', async () => {
+    vi.useFakeTimers()
+    const c = skewed()
+    const routes: SshRoutes = { probe: probeReply(), status: RUNNING_STATUS, version: EXPECTED_VERSION }
+    stubSsh(c, routes)
+    const warn = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    state(c)._connected = true
+    state(c)._daemonVersion = EXPECTED_VERSION
+    noteHostSignal(Date.now())
+    await priv(c).recheckPostponedUpgrade()
+    expect(postponed(warn).map((p) => p.reason)).not.toContain(NETWORK_SETTLE_WHY)
   })
 
   it('an update someone asked for does not wait for the network to settle', async () => {

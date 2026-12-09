@@ -36,7 +36,7 @@
  */
 import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { busyRetryLeftMs, busyRetryWhy, noteBusyRefusal } from './daemon-busy-retry.js'
-import { NETWORK_SETTLE_WHY, networkSettleLeftMs } from './daemon-update-settle.js'
+import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { ACP_BUSY_FILE, acpTurnsHold, acpTurnsReason } from './acp-upgrade-hold.js'
 import { daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
 import { DAEMON_UPDATE_GAP_RECHECK_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, hostUpdateGap, type UpdateAsk } from './daemon-update-gap.js'
@@ -476,9 +476,12 @@ export class NetDaemonUpdater {
     const busyLeft = trigger === 'auto' ? busyRetryLeftMs(c.host, c.daemonVersion ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)()) : 0
     if (busyLeft > 0) return this.postpone(busyRetryWhy(busyLeft), busyLeft)
     // Right after a wake or a network change the upload would take the links a person waits on
-    // (daemon-update-settle.ts): an automatic one waits; an overdue one, or one asked for now or earlier, does not.
-    const settleLeft = trigger === 'auto' && !goesOver && !this.gap.asked(expected) ? networkSettleLeftMs((this.d.now ?? Date.now)()) : 0
-    if (settleLeft > 0) return this.postpone(NETWORK_SETTLE_WHY, settleLeft + 5_000)
+    // (daemon-update-settle.ts): an automatic one waits, unless the gap would let it go at once.
+    const settleMs = await networkSettleHoldMs({
+      host: c.host, expected, running: c.daemonVersion, asked: trigger === 'request' || this.gap.asked(expected),
+      overdue: goesOver, needs: !!facts.capNeeded, modeDue: mode.due, now: (this.d.now ?? Date.now)(),
+    })
+    if (settleMs > 0) return this.postpone(NETWORK_SETTLE_WHY, settleMs + 5_000)
     const holds = async (): Promise<string | null> => {
       if (!goesOver) return this.d.hold() ?? await this.hostBusy()
       // Overdue: the writes in flight get a moment to end (as on the SSH path), then go over the rest.

@@ -22,6 +22,8 @@ const exemptions = {
   inTurn: new Set<string>(),
 };
 
+/** Sessions whose background-task reconcile never ends. */
+const reconcileHangs = new Set<string>();
 let shedding = false;
 vi.mock('../../src/core/memory-pressure.js', async (orig) => ({
   ...(await orig<typeof import('../../src/core/memory-pressure.js')>()),
@@ -90,7 +92,8 @@ vi.mock('../../src/providers/claude-code-session.js', () => ({
     isInTurn: (sid: string) => exemptions.inTurn.has(sid),
     getSessionTimestamps: () => undefined,
     markExpectedTeardown: vi.fn(),
-    reconcilePendingBackgroundTasks: async () => undefined,
+    // A host that answers nothing: the reconcile of these sessions never ends.
+    reconcilePendingBackgroundTasks: (sid: string) => (reconcileHangs.has(sid) ? new Promise<void>(() => {}) : Promise.resolve()),
     findSessionByClaudeId: () => undefined,
   },
 }));
@@ -143,6 +146,7 @@ beforeEach(async () => {
   managers.clear();
   tasks.clear();
   for (const s of Object.values(exemptions)) s.clear();
+  reconcileHangs.clear();
   sessionConfig = {};
   shedding = false;
   seeded = [];
@@ -257,6 +261,22 @@ describe('live limit on this machine', () => {
     const wf = await seed('wf', 50 * MIN); exemptions.backgroundActive.add('wf');
     await twoTicks();
     expect([stopped(vp), stopped(wf)]).toEqual([true, false]);
+  });
+
+  // 2026-12-09: the background-task reconcile gives up waiting after the per-session probe ceiling.
+  // One still running has not adopted what the host runs, so the live limit must not stop it.
+  it('never stops a session whose background-task reconcile still runs past its ceiling', async () => {
+    vi.stubEnv('WALNUT_HEALTH_PROBE_TIMEOUT_MS', '50');
+    try {
+      sessionConfig = { local_idle_exit_minutes: 0, local_live_limit: 1 };
+      const reconciling = await seed('lim-reconciling', 50 * MIN);
+      reconcileHangs.add('lim-reconciling');
+      const plain = await seed('lim-plain', 40 * MIN);
+      await twoTicks();
+      expect([stopped(reconciling), stopped(plain)]).toEqual([false, true]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('no limit (0) and under the limit stop nothing; remote sessions do not count', async () => {
