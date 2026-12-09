@@ -28,7 +28,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { cardView, exchangesOf, hasNodeWords, listedForHim, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
+import { cardView, exchangesOf, hasNodeWords, listedForHim, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { READ_REASONS, THREAD_GROUPS, drawnGroups, groupThreads, setDoneKindRead, threadGroupWhy, type ThreadGroup } from '../../src/core/org/thread-groups'
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
@@ -47,8 +47,8 @@ const MOMENT = '2026-12-01T00:00:00.000Z'
 const NOW = Date.parse('2026-12-09T12:00:00.000Z')
 const GATES = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
 
-beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setHoldingAckRead(() => MOMENT) })
-afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setHoldingAckRead(() => undefined); setDoneKindRead(() => ({ counts: false, group: false })) })
+beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setOneMatter(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT) })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setOneMatter(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined); setDoneKindRead(() => ({ counts: false, group: false })) })
 
 /** What each box kind offers while it holds words of the node he has not read. */
 const KIND_CASES: Record<BoxKind, string> = {
@@ -67,6 +67,7 @@ const GROUP_CASES: Record<ThreadGroup, 'ack' | 'answer' | 'none'> = {
 const READ_CASES: Record<keyof typeof READ_REASONS | 'finished_in_done', 'box'> = {
   unread_reply: 'box',
   result_in: 'box',
+  chose_unread: 'box',
   finished_in_done: 'box',
 }
 
@@ -127,6 +128,14 @@ function shapes(): Array<{ name: string; t: T }> {
       ...(desc ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}) } as T
     out.push({ name: `${state}/${ak}/${read ? 'read' : 'unread'}/${via}/${second}/${desc ? 'desc' : '-'}`, t })
   }
+  // His choice on its decision (threads_choice_reads_box) left the node's opening post, and the update, unread.
+  for (const state of ['working', 'pending', 'new']) for (const desc of [false, true]) {
+    const t = { id: 'th-000000a11001', title: 'The north bed', state, createdAt: T0, updatedAt: T2,
+      opener: { text: 'The north bed is dug and ready for planting.', at: T0, from: 'node' },
+      messages: [{ id: 'tm-q1', at: T2, text: 'Plant the tomatoes there', via: 'follow-up', chose: true, notLive: true, readsNothing: true }],
+      ...(desc ? { reply: 'The beds are planned for spring.', replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}) } as T
+    out.push({ name: `${state}/chose/unread/follow-up/none/${desc ? 'desc' : '-'}`, t })
+  }
   return out
 }
 
@@ -139,7 +148,7 @@ describe('every card and box offers what it must (generated threads)', () => {
   const all = shapes()
   it('generates every kind of box', () => {
     const kinds = new Set(all.flatMap(({ t }) => [...boxesOf(t).open, ...(boxesOf(t, t.state === 'needs').decision ? [boxesOf(t, true).decision!] : [])].map((b) => b.kind)))
-    expect([...kinds].sort()).toEqual(['answer', 'decision', 'holding', 'update', 'waiting'].sort())
+    expect([...kinds].sort()).toEqual(['answer', 'decision', 'holding', 'opener', 'update', 'waiting'].sort())
   })
 
   it('a card in the results group offers an Acknowledge; a card in Needs you its decision box', () => {
@@ -287,7 +296,9 @@ describe('every card and box offers what it must (generated threads)', () => {
         const boxes = boxesOfCard(shape as never, card, new Set(), shape.state === 'needs', NOW)
         const popped = { group: b.group, ...(b.stands ? { stands: b.stands } : {}) }
         if (!ackOffer(shape, card, carried ? readByCard(boxes) : boxes, GATES, { popped })) loose.push(`${name}${carries ? ' carries' : ''}: boxed, no Acknowledge`)
-        if (!ackOffer(shape, card, null, GATES, { popped, rows: { ackEach: unreadReplyAbove(shape, NOW), decision: shape.state === 'needs' } })) loose.push(`${name}${carries ? ' carries' : ''}: unboxed, no Acknowledge`)
+        // A box his choice left unread lists its card only with the boxes on (threads_card_boxes): no card without boxes is drawn for it.
+        const boxedOnly = threadGroupWhy(shape, listed, NOW).why === 'chose_unread'
+        if (!boxedOnly && !ackOffer(shape, card, null, GATES, { popped, rows: { ackEach: unreadReplyAbove(shape, NOW), decision: shape.state === 'needs' } })) loose.push(`${name}${carries ? ' carries' : ''}: unboxed, no Acknowledge`)
       }
     }
     expect(reads).toBeGreaterThan(50)
@@ -298,6 +309,9 @@ describe('every card and box offers what it must (generated threads)', () => {
     // The rule above holds on the boxes; a card without boxes is drawn only with threads_card_boxes off,
     // where threads_holding_ack is not in force (both switch readers ask for it).
     for (const f of ['web/src/components/org/holding-ack-switch.ts', 'src/core/org/holding-ack-switch.ts']) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(/threads_card_boxes/)
+    // So is a box his choice left unread (threads_choice_reads_box): both readers of its listing ask for the boxes.
+    expect(fs.readFileSync(path.join(ROOT, 'web/src/components/org/reads-nothing-switch.ts'), 'utf8')).toMatch(/threads_choice_reads_box'\) && experimentalOn\('threads_card_boxes'\)/)
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/choice-reads-switch.ts'), 'utf8')).toMatch(/setChoiceReadsRead\(\(\) => choiceReadsNow\(\) && cardBoxesNow\(\)\)/)
     // Its rows still ask the one rule (thread-card-ack.ts), never a judgement of their own.
     const rows = fs.readFileSync(path.join(ROOT, 'web/src/components/org/thread-reply-entries.tsx'), 'utf8')
     expect(rows).toMatch(/entryAckDrawn\(t, e, \{ ackEach, decision \}\)/)

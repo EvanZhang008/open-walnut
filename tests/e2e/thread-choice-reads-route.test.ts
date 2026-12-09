@@ -29,6 +29,9 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView } from '../../src/core/org/thread-view.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
+import { cardBoxesNow } from '../../src/core/org/holding-ack-switch.js'
+import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
@@ -53,7 +56,14 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   const res = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
-const flags = (choice: boolean) => api('PUT', '/api/config', { experimental: { threads_pop_up: true, threads_one_card: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: choice } })
+const flags = (choice: boolean) => api('PUT', '/api/config', { experimental: { threads_pop_up: true, threads_one_card: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_working_by_task: true, threads_choice_reads_box: choice } })
+/** The card with his question read already and its decision drawn from the update: after his choice only the opening post is left. */
+const openerOnly = (k: string) => {
+  const c = card(k)
+  return { ...c, needsAt: at(4), messages: c.messages.map((m) => ({ ...m, readAt: at(4) })) }
+}
+type Listed = { id: string; state: string; shown?: boolean; counted?: boolean; group?: string; why?: string }
+const listOf = async (task: string) => (await api<{ threads: Listed[]; shown_count: number }>('GET', `/api/v1/tasks/${task}/threads`)).json
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_FOLLOW = '0'
@@ -62,15 +72,15 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   port = (server.address() as { port: number }).port
   expect((await flags(true)).status).toBe(200)
-  await vi.waitFor(() => expect(threadsPopUpNow() && replyIsCardNow()).toBe(true), { timeout: 5000 })
+  await vi.waitFor(() => expect(threadsPopUpNow() && replyIsCardNow() && choiceReadsNow() && cardBoxesNow()).toBe(true), { timeout: 5000 })
   await ensureMainTask()
   const vp = await ensureProjectLead('Garden')
   lead = (await addTask({ title: 'Plan the beds', project: 'Garden', parent_task_id: vp.id })).task.id
   await updateTaskRaw(lead, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-  for (const k of ['a', 'b']) {
+  for (const k of ['a', 'b', 'c']) {
     const id = (await addTask({ title: `Stake the tomatoes ${k}`, project: 'Garden', parent_task_id: lead })).task.id
     await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${id}.json`), JSON.stringify({ version: 1, taskId: id, threads: [card(k)] }))
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${id}.json`), JSON.stringify({ version: 1, taskId: id, threads: [k === 'c' ? openerOnly(k) : card(k)] }))
     below.push(id)
   }
 }, 120_000)
@@ -89,6 +99,20 @@ describe('his option click through the route', () => {
     expect(r.json.thread.state).not.toBe('needs')
     expect(unread(r.json.thread)).toEqual(['opener', c.messages[0]!.id, 'description'])
     expect(unread((await readThreads(below[0]!)).threads[0]!)).toEqual(['opener', c.messages[0]!.id, 'description'])
+  })
+
+  it('switch on: a card whose only box left is the opening post is listed, counted and in the results group until he acknowledges it', async () => {
+    const c = openerOnly('c')
+    const r = await api<{ thread: OrgThread }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Steel spirals', thread: c.id, ask_id: c.askId })
+    expect(r.status).toBe(200)
+    expect(unread(r.json.thread)).toEqual(['opener'])
+    const after = await listOf(below[2]!)
+    expect(after.threads.find((t) => t.id === c.id)).toMatchObject({ state: 'working', shown: true, counted: true, group: 'read' })
+    expect(after.shown_count).toBe(1)
+    await patchThread(below[2]!, c.id, { ack_answers: [{ id: 'opener', at: at(0) }] }, 'human')
+    const read = await listOf(below[2]!)
+    expect(read.threads.find((t) => t.id === c.id)).toMatchObject({ shown: false, counted: false, group: 'working' })
+    expect(read.shown_count).toBe(0)
   })
 
   it('switch off: the same click reads every box before it, as before', async () => {

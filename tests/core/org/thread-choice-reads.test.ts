@@ -21,13 +21,15 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { cardView } from '../../../src/core/org/thread-view.js'
+import { cardView, listedForHim } from '../../../src/core/org/thread-view.js'
+import { threadCounts, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
 import { decisionBoxSeen } from '../../../src/core/org/choice-reads.js'
 import { lastReactionAt, lastUserAt } from '../../../src/core/org/thread-reacted.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
-import { forgetChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 
 const NODE = 'node-choice-reads'
 const T0 = Date.now() - 60 * 60_000
@@ -53,7 +55,8 @@ const decisionCard = (asked: number) => ({
 /** Another thread of the node: a reminder of the node's that waits on his reaction anywhere on it. */
 const other = { id: OTHER, title: 'Hose reel', titled: true, createdAt: at(0), updatedAt: at(2), state: 'answered', messages: [{ id: 'tm-c40009', at: at(1), text: 'Is the reel fixed?', via: 'chat', readsNothing: true, answer: { text: 'Fixed.', at: at(2), part: true } }] }
 
-const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
+// The card's boxes too: a box his choice left unread lists its card only with them (choice-reads-switch.ts).
+const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setHoldingAck(false, on) }
 /** In the config too: the store reads threads_reply_is_card and this switch from it before it files his message. */
 const switches = (choice: boolean) => updateConfig({ experimental: { threads_ack_stays: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_choice_reads_box: choice } })
 async function seed(threads: object[]): Promise<void> {
@@ -163,5 +166,66 @@ describe('with the switch off, and for a choice filed before it went on', () => 
     await switches(true)
     closeThreadsDb()
     expect(boxes(await read())).toEqual([])
+  })
+})
+
+
+/** Where his list draws the thread now, and what it counts (thread-groups.ts, the one rule). */
+const placed = async () => {
+  const file = await store.readThreads(NODE)
+  const t = file.threads.find((x) => x.id === ID)!
+  const listed = listedForHim(file.threads, Date.now()).includes(t)
+  return { listed, ...threadGroupWhy(t, listed, Date.now()), counted: threadCounts(file.threads, Date.now()).shown }
+}
+/** The card with his question read already: after his choice on the update's decision only the node's opening post is left. */
+const openerOnly = () => {
+  const t = decisionCard(4)
+  return { ...t, messages: t.messages.map((m) => ({ ...m, readAt: at(4) })) }
+}
+
+describe('where the card is listed after his choice, with a box it left unread', () => {
+  it('in the results group and counted while the opening post is unread; where its state says once he acknowledges it', async () => {
+    await seed([openerOnly()])
+    expect(await placed()).toMatchObject({ listed: true, group: 'needs', counted: 1 })
+    const r = await choose('Steel spirals')
+    expect(r.thread.state).toBe('working')
+    expect(boxes(r.thread)).toEqual(['opener'])
+    expect(await placed()).toEqual({ listed: true, group: 'read', why: 'chose_unread', stands: 'working', counted: 1 })
+    // A reload keeps it.
+    closeThreadsDb()
+    expect(await placed()).toMatchObject({ listed: true, group: 'read', counted: 1 })
+    await store.patchThread(NODE, ID, { ack_answers: [{ id: 'opener', at: at(0) }] }, 'human')
+    expect(await placed()).toEqual({ listed: false, group: 'working', why: 'own_word', counted: 0 })
+  })
+
+  it('pending and waiting the same: the state only changes the word its card keeps', async () => {
+    await seed([openerOnly()])
+    await choose('Bamboo canes')
+    await store.patchThread(NODE, ID, { state: 'pending' }, `task:${NODE}`)
+    expect(await placed()).toEqual({ listed: true, group: 'read', why: 'chose_unread', stands: 'waiting', counted: 1 })
+  })
+
+  it('"Acknowledge n replies" over the boxes left: listed where its state says', async () => {
+    await seed([decisionCard(6)])
+    await choose('Bamboo canes')
+    expect(await placed()).toMatchObject({ group: 'read', counted: 1 })
+    const t = await read()
+    await store.patchThread(NODE, ID, { ack_answers: [{ id: 'opener', at: at(0) }, { id: M1, at: at(3) }, { id: 'description', at: entryAt(t, 'description') }] }, 'human')
+    expect(await placed()).toMatchObject({ listed: false, group: 'working', counted: 0 })
+  })
+
+  it('a working thread whose opening post he was never shown, with no choice of his, stays out of his sight', async () => {
+    const t = openerOnly()
+    await seed([{ ...t, state: 'working', options: undefined, needsAt: undefined }])
+    expect(await placed()).toEqual({ listed: false, group: 'working', why: 'own_word', counted: 0 })
+  })
+
+  it('with the switch off now, a choice filed while it was on lists nothing (as before)', async () => {
+    await seed([openerOnly()])
+    await choose('Steel spirals')
+    await switches(false)
+    setChoiceReads(false)
+    expect(boxes(await read())).toEqual(['opener'])
+    expect(await placed()).toMatchObject({ listed: false, group: 'working', counted: 0 })
   })
 })

@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { listedForHim, type ViewThread } from '../../../src/core/org/thread-view.js'
+import { listedForHim, setChoiceReadsRead, setReadsNothingRead, type ViewThread } from '../../../src/core/org/thread-view.js'
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, groupThreads, setDoneKindRead, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
 
@@ -49,6 +49,12 @@ const KINDS: Record<string, (t: T) => T> = {
   closed: (t) => ({ ...t, closed: { by: 'human' } }),
   'overdue on the node': (t) => ({ ...t, updatedAt: ago(200), by: 'human', messages: [{ id: `${t.id}-m`, at: ago(200), text: 'Is the order in?' }] }),
   'read already': (t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: ago(0) })) }),
+  // His choice on its decision (threads_choice_reads_box) left the node's opening post unread: on his card then.
+  'chose, a box left unread': (t) => ({
+    ...t, opener: { text: 'The seed trays came cracked.', at: ago(30), from: 'node' },
+    // His earlier words were typed in the chat (they read nothing on the card), so the post is unread.
+    messages: [...t.messages.map((m) => ({ ...m, readsNothing: true })), { id: `${t.id}-c`, at: ago(4), text: 'Order new trays', via: 'follow-up', chose: true, notLive: true, readsNothing: true }],
+  }),
 }
 
 let seq = 0
@@ -116,6 +122,30 @@ describe('every kind of thread is counted by its group', () => {
     } finally {
       setDoneKindRead(() => ({ counts: false, group: false }))
     }
+  })
+
+  it('with threads_choice_reads_box in force: a box his choice left unread lists and counts its card in the results group, whatever its state', () => {
+    setReadsNothingRead(() => true)
+    setChoiceReadsRead(() => true)
+    try {
+      expectOneRule(every().map((x) => x.t), 'the whole mix, choice reads its box')
+      for (const { name, t } of every()) expectOneRule([t], `${name}, choice reads its box`)
+      for (const s of ['new', 'working', 'pending'] as const) {
+        const t = KINDS['chose, a box left unread']!(base(s))
+        expect(listedForHim([t], NOW), s).toEqual([t])
+        expect(threadGroupOf(t, true, NOW), s).toBe('read')
+        expect(threadCounts([t], NOW), s).toMatchObject({ shown: 1, needs: 0, id: t.id })
+        // The same opening post with no choice of his: out of his sight, as before.
+        const quiet = { ...t, messages: t.messages.filter((m) => !m.chose) }
+        expect(listedForHim([quiet], NOW), `${s} without a choice`).toEqual([])
+      }
+    } finally {
+      setReadsNothingRead(() => false)
+      setChoiceReadsRead(() => false)
+    }
+    // The switch off: the same card reads as before.
+    const t = KINDS['chose, a box left unread']!(base('working'))
+    expect(threadCounts([t], NOW)).toEqual({ shown: 0, needs: 0 })
   })
 
   it('every org node kind that keeps Threads is counted by threadCounts; a router keeps none', () => {

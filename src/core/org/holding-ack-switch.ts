@@ -31,6 +31,9 @@ let since: string | undefined;
 /** The recorded moment of HELD_READ_BY_HIM_KEY as last read from the config (undefined: none recorded). */
 let heldRecorded: string | undefined;
 
+/** threads_card_boxes as the status sync last set it (setHoldingAck): a box his choice left unread lists its card only with the boxes (choice-reads-switch.ts). */
+export const cardBoxesNow = (): boolean => boxes.now();
+
 /** In force, as last read: the experiment, the boxes, and the reply as the card. */
 export const holdingAckNow = (): boolean => flag.now() && boxes.now() && replyIsCardNow();
 

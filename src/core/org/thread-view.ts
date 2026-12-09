@@ -23,13 +23,13 @@ import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedN
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
-import { boxAskWaits, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
+import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
+export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -703,6 +703,8 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
   // A reply to his own words he has not read keeps the card in his sight whatever its state, the
   // work going on beside it (threads_reply_is_card, hasUnreadReply).
   if (hasUnreadReply(t, {}, now)) return true;
+  // So does a box his card drew when he chose that he has not read since (threads_choice_reads_box).
+  if (choiceLeftUnread(t, shared)) return true;
   if (t.state === 'pending') return false;
   if (t.state === 'answered') return hasThreadNews(t, shared);
   // New or working: the node's move, out of sight even with its chat answer on it (2026-11-07, the
@@ -730,6 +732,28 @@ export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onC
 export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): ThreadExchange<M>[] {
   if (!replyCardRead() || t.closed) return [];
   return exchangesOf({ ...t, messages: cardMessages(t, now) }).filter((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
+}
+
+/**
+ * His choice on a decision read the decision's own box alone (threads_choice_reads_box, choice-reads.ts),
+ * and a box his card drew for him then is still unread: the card stays in his sight, whatever its
+ * state, until he acknowledges that box (2026-12-09, the user's model, paraphrased: words for him he
+ * has not acknowledged stay for his information until he acts on them). Known from what is stored:
+ * a `chose` message is filed only on a thread in needs, whose card was drawn for him, so every unread
+ * entry of the card written before his newest choice (an answer by when this leader filed it, seenFrom)
+ * was on his card then. An entry written after it is not his choice's to keep (an answer to his choice
+ * is hasUnreadReply's); a thread with no `chose` message, or the switch or the reply as the card off,
+ * reads as before. Pure but for the switches.
+ */
+export function choiceLeftUnread<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, shared: ReadonlySet<string> = NONE): boolean {
+  if (t.closed || !choiceReadsRead() || !replyCardRead()) return false;
+  let chose = '';
+  for (const m of t.messages) if (m.chose && m.at > chose) chose = m.at;
+  if (!chose) return false;
+  return (cardView(t, shared, { reply: true }).entries ?? []).some((e) => {
+    const written = e.exchange?.answer ? seenFrom(e.exchange.answer) : e.at;
+    return !!written && written < chose;
+  });
 }
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */
@@ -1032,10 +1056,11 @@ export function carriedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: 
  * A thread of a task below holds a reply to a Follow up he typed on its card that he has not read
  * (hasUnreadReply `onCard`), and he did not put it aside: listed above it, his to read here, where
  * he wrote (2026-12-03: four follow-ups on cards of tasks below a lead, answered under working lines,
- * and three cards out of his sight). Pure but for the switch.
+ * and three cards out of his sight), or a box his choice on its card left unread (choiceLeftUnread). Pure
+ * but for the switches.
  */
 export function unreadReplyAbove<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now()): boolean {
-  return !snoozedNow(t, now) && hasUnreadReply(t, { onCard: true }, now);
+  return !snoozedNow(t, now) && (hasUnreadReply(t, { onCard: true }, now) || choiceLeftUnread(t));
 }
 
 /** A thread of a task below is listed above it (thread-popup.ts): his, a result for his thread here (carriedAbove), a reply to his Follow up he has not read (unreadReplyAbove), or his reply on it on its way (aboveForHim). */

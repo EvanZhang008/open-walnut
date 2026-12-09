@@ -83,6 +83,23 @@ export function readsOneBox(m: InBox): boolean {
   return typedInBox(m) || m.chose === true;
 }
 
+let choiceInForce: () => boolean = () => false;
+
+/** Where threads_choice_reads_box is read: the server's (choice-reads-switch.ts) and the web's (reads-nothing-switch.ts) each hand theirs in. */
+export function setChoiceReadsRead(fn: () => boolean): void {
+  choiceInForce = fn;
+}
+
+/**
+ * threads_choice_reads_box is in force with the card's boxes (threads_card_boxes), as the side reading it
+ * handed in: what a box his choice left
+ * unread asks before it keeps its card in his sight (thread-view.ts choiceLeftUnread). Off, a `chose`
+ * mark changes nothing of where a card is listed.
+ */
+export function choiceReadsRead(): boolean {
+  return choiceInForce();
+}
+
 /**
  * `m` was filed as reading nothing before it, and the switch that wrote the mark is in force now: no
  * receipt on the node's other threads. An act on one box (readsOneBox): never one, switch or not.

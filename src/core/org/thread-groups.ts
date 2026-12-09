@@ -9,7 +9,7 @@
  * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
-import { changedForHimAt, hasUnreadReply, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, choiceLeftUnread, hasUnreadReply, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { FOR_INFO_LABEL } from './thread-group-label.js';
@@ -121,6 +121,7 @@ export type WorkReason = keyof typeof WORK_REASONS;
 export const READ_REASONS = {
   unread_reply: 'a reply to his own words he has not read: the box of those words has its Acknowledge',
   result_in: 'the node says the result is in and it has news for him (listed): the unread entry\'s box, else the card, has its Acknowledge',
+  chose_unread: 'a box his card drew when he chose that he has not read since (threads_choice_reads_box): that box has its Acknowledge',
 } as const;
 export type ReadReason = keyof typeof READ_REASONS;
 
@@ -152,13 +153,16 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   const by = stateGroupWhy(t, listed, now, working, node);
   // A reply to his own words he has not read is his to read, whatever the state (thread-view.ts
   // hasUnreadReply): in his view (listed) and not put aside (snoozed) nor asked elsewhere, it is
-  // drawn for him and counted, its card still saying where the work stands. Never Needs you.
+  // drawn for him and counted, its card still saying where the work stands. Never Needs you. So is a
+  // box his choice left unread (thread-view.ts choiceLeftUnread): the node works on his choice beside it.
   const asideOrAsked = by.why === 'snoozed' || by.why === 'asked_in_task';
-  if (!listed || asideOrAsked || !(by.group === 'working' || by.group === 'waiting' || by.group === 'known') || !hasUnreadReply(t, {}, now)) return by;
+  if (!listed || asideOrAsked || !(by.group === 'working' || by.group === 'waiting' || by.group === 'known')) return by;
+  const forHim = hasUnreadReply(t, {}, now) ? reads('unread_reply') : choiceLeftUnread(t) ? reads('chose_unread') : null;
+  if (!forHim) return by;
   // His Acknowledge covered what was on the card then: a reply after it is unread, and the card reads
   // its state's word (working, waiting), never Acknowledged (review S1).
   const stands = by.group !== 'known' ? (by.group as StandsGroup) : STANDS_OF_STATE[t.state];
-  return { ...reads('unread_reply'), ...(stands ? { stands } : {}) };
+  return { ...forHim, ...(stands ? { stands } : {}) };
 }
 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */

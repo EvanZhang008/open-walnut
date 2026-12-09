@@ -1715,6 +1715,7 @@ let oneCardSeen: boolean | undefined;
 let briefOffSeen: boolean | undefined;
 let oneIdSeen: boolean | undefined;
 let askThreadsSeen: boolean | undefined;
+let choiceReadsSeen: boolean | undefined;
 
 /**
  * threads_holding_ack as this config read says (org/holding-ack-switch.ts), after the reply-is-card
@@ -1799,6 +1800,12 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/reply-card-switch.js')).setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'));
   // The reply is the card (org/reply-is-card-switch.ts): read by the prompt, the card line reader and the status question.
   (await import('./org/reply-is-card-switch.js')).setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'));
+  // His choice reads the decision's box alone (org/choice-reads-switch.ts): a box it left unread keeps its card listed and counted.
+  const choiceReads = experimentalEnabled(flags, 'threads_choice_reads_box');
+  const choiceReadsMoved = choiceReadsSeen !== undefined && choiceReadsSeen !== choiceReads;
+  choiceReadsSeen = choiceReads;
+  (await import('./org/choice-reads-switch.js')).setChoiceReads(choiceReads);
+  if (choiceReadsMoved) threadsChanged();
   // Each thread's words open with a line naming it, so its card shows them as written (org/card-stream-switch.ts): read by the prompt.
   (await import('./org/card-stream-switch.js')).setCardStream(experimentalEnabled(flags, 'threads_card_stream'));
   // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.

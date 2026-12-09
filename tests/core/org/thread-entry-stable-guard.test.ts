@@ -51,6 +51,9 @@ async function instance(): Promise<Mods> {
   ;(await import('../../../src/core/org/thread-at-work-switch.js')).setAtWorkSwitch(true)
   ;(await import('../../../src/core/org/thread-feed-switch.js')).setFeedStableSwitch(true)
   ;(await import('../../../src/core/org/reads-nothing.js')).setReadsNothingRead(() => true)
+  // His choice's boxes with the card's boxes on (choice-reads-switch.ts registers its reader first).
+  await import('../../../src/core/org/choice-reads-switch.js')
+  ;(await import('../../../src/core/org/reads-nothing.js')).setChoiceReadsRead(() => true)
   // The finished kind follows the close switch on the server (thread-settle.ts).
   ;(await import('../../../src/core/org/thread-settle.js')).setSettle(true)
   return {
@@ -81,6 +84,11 @@ const owner = { owner: { task_id: BELOW, title: 'Below' } }
 // A reply part for him under words he typed, not yet read (thread-answer-facts.ts unreadReplyOf).
 const unreadPart = (via = 'chat') => ({ ...exchange(-5, false), via, answer: { text: 'The north row needs a finer net; ordered one for Thursday.', at: at(-5), part: true } })
 // His reply on its way to the task (thread-view.ts replyOnItsWay): a thread below listed above it.
+// His choice on its decision (threads_choice_reads_box) left the node's opening post unread (thread-view.ts choiceLeftUnread).
+const choseLeft = () => ({
+  opener: { text: 'The net rows are staked.', at: at(-20), from: 'node' },
+  messages: [{ ...exchange(-3 * 24 * 60, true), readAt: at(-2 * 24 * 60) }, { id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-10), text: 'Net the far row first', via: 'follow-up', chose: true, notLive: true, readsNothing: true }],
+})
 const onItsWay = () => ({ id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-4), text: 'Use the finer net.', via: 'follow-up', delivery: { state: 'pending', at: at(-4) } })
 
 type Fixture = () => { t: Record<string, unknown>; working: string[] }
@@ -107,6 +115,7 @@ const FIXTURES: Record<string, Fixture> = {
   'works:node_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [NODE] }),
   'works:own_word': () => ({ t: base('working'), working: [] }),
   'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart()] }), working: [] }),
+  'reads:chose_unread': () => ({ t: base('working', choseLeft()), working: [] }),
 }
 
 /**
@@ -131,6 +140,7 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   'waits:placed_closed': () => ({ t: base('pending', { ...acked('closed'), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:pending': () => ({ t: base('pending', { messages: [exchange(-3 * 24 * 60, true), onItsWay()] }), working: [] }),
   'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart('follow-up')] }), working: [] }),
+  'reads:chose_unread': () => ({ t: base('working', choseLeft()), working: [] }),
 }
 /** Branches no thread of a task below reaches, with why (read from threadGroupWhy's order of tests). */
 const NOT_BELOW: Record<string, string> = {

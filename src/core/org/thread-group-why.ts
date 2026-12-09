@@ -42,6 +42,9 @@ const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
   own_word: 'the node says working',
 };
 
+/** The words of a card drawn for him for a box his choice left unread (thread-groups.ts READ_REASONS chose_unread). */
+export const CHOSE_UNREAD_WORDS = 'unread from before his choice';
+
 /** "2 answers not acknowledged" (where the work stands is the `stands` beside it, never said twice). */
 const unreadWords = (n: number): string => `${n} ${n === 1 ? 'answer' : 'answers'} not acknowledged`;
 
@@ -50,6 +53,8 @@ export function groupWhyWords(g: GroupWhy, unread: number): string {
   if (g.why === 'unread_reply') return unreadWords(Math.max(1, unread));
   // The result in: its group's own words, as before the reason had a name (thread-groups.ts READ_REASONS).
   if (g.why === 'result_in') return GROUP_WORDS.read;
+  // A box his choice left unread (thread-view.ts choiceLeftUnread): no answer of his to count.
+  if (g.why === 'chose_unread') return CHOSE_UNREAD_WORDS;
   return g.why ? REASON_WORDS[g.why] : GROUP_WORDS[g.group];
 }
 
