@@ -2,13 +2,14 @@
  * The plan of one thread card's leave (web/src/components/org/close-motion.ts, experiment
  * threads_close_motion): the card fades out where it stands over 230 ms from the moment it goes (no grey
  * box, no still hold), the cards below gliding up once it is at 0.15 opacity, for a time that grows
- * with the distance so no frame moves a card more than about 20 px; about half a second in all for a
+ * with the distance so no frame moves a card more than about 20 px up to the cap (GLIDE_MAX_PX), and
+ * about 20 px per GLIDE_MAX_PX past it, where the glide plays GLIDE_MAX_MS; about half a second in all for a
  * card of 237 px. Reduce Motion is a short fade and nothing slides; motion off plays nothing. Each
  * constant is pinned once, here.
  */
 import { describe, expect, it } from 'vitest'
 import {
-  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MIN_MS, GLIDE_MS_PER_PX, OUT_MS, REDUCED_FADE_MS, SETTLE_MAX_MS, FLIP_AHEAD_MS,
+  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MAX_PX, GLIDE_MIN_MS, GLIDE_MS_PER_PX, OUT_MS, REDUCED_FADE_MS, SETTLE_MAX_MS, FLIP_AHEAD_MS,
   bezierOf, boxOpacityAt, closeFrames, closePlan, coverMs, cubicBezier, glideMs, peakStepPx,
 } from '../../web/src/components/org/close-motion'
 import * as closeMotion from '../../web/src/components/org/close-motion'
@@ -139,11 +140,21 @@ describe('the glide curve', () => {
     expect(easeOut(0.5)).toBeGreaterThan(0.85)
   })
 
-  it('never moves a card more than about 20 px in one frame, at any distance', () => {
+  it('never moves a card more than about 20 px in one frame, up to the cap', () => {
     for (const d of [24, 60, 120, 237, 400, 800, 900]) {
       expect(peakStepPx(d), `${d} px`).toBeLessThanOrEqual(20.5)
     }
     // The prototype's measure: 19.6 px at its peak for a card of 237 px.
     expect(peakStepPx(237)).toBeGreaterThan(18)
+  })
+
+  it('past the cap, moves a card about 20 px a frame for every GLIDE_MAX_PX of the distance, no more', () => {
+    // The glide plays GLIDE_MAX_MS whatever the distance, so its step grows with it (close-motion.ts header).
+    for (const d of [1_600, 4_000]) {
+      expect(peakStepPx(d), `${d} px`).toBeLessThanOrEqual((20.5 * d) / GLIDE_MAX_PX)
+      expect(peakStepPx(d), `${d} px`).toBeCloseTo((peakStepPx(GLIDE_MAX_PX) * d) / GLIDE_MAX_PX, 6)
+    }
+    expect(peakStepPx(1_600)).toBeLessThan(37)
+    expect(peakStepPx(4_000)).toBeLessThan(92)
   })
 })

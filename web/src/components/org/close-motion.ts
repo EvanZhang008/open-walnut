@@ -11,8 +11,10 @@
  *  - it fades out steadily over OUT_MS from the moment it goes, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
  *    end (motion.css --ease-glide), for a time that grows with the distance (GLIDE_MS_PER_PX, at
- *    least GLIDE_MIN_MS), so no frame moves a card more than about 20 px, and never longer than
- *    GLIDE_MAX_MS (a card taller than GLIDE_MAX_PX glides faster: its copy holds its place above);
+ *    least GLIDE_MIN_MS), so up to GLIDE_MAX_PX no frame moves a card more than about 20 px; past it
+ *    the glide plays GLIDE_MAX_MS and no longer, so a frame moves a card about 20 px for every
+ *    GLIDE_MAX_PX of the distance (about 35 px at 1,600 px, 87 px at 4,000 px: a taller card's
+ *    followers glide faster while its copy holds its place above);
  *  - work of the page's on threads still out when it goes holds the fade at its start, the card whole,
  *    until that work has landed and was painted, at most SETTLE_MAX_MS (threads-work.ts,
  *    leave-motion-settle.ts): a redraw his action brings never lands mid-fade;
