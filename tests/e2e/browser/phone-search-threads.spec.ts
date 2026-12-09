@@ -31,7 +31,9 @@ async function boot(page: Page, threadsSearch: boolean): Promise<{ errors: strin
     if (route.request().method() !== 'GET') return route.continue()
     const res = await route.fetch()
     const json = await res.json()
-    await route.fulfill({ response: res, json: { ...json, experimental: { ...(json.experimental ?? {}), threads_search: threadsSearch } } })
+    // GET /api/config answers { config, ... }; the page reads its switches from config.experimental.
+    const config = json.config ?? {}
+    await route.fulfill({ response: res, json: { ...json, config: { ...config, experimental: { ...(config.experimental ?? {}), threads_search: threadsSearch } } } })
   })
   const typesAsked: string[] = []
   await page.route('**/api/search?**', async (route) => {
