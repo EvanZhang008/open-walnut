@@ -2,11 +2,14 @@
  * Playwright browser tests for the two features shipped together on 2026-08-22:
  * `<suggest>` action cards in the Personal AI chat, and two-clock time tracking.
  *
- * Both are verified as a human uses them — no route mocks, no seeded localStorage,
- * no synthetic DOM events. The only stand-in is the mock Claude CLI a quick question
- * runs on (tests/providers/mock-claude.mjs), which answers a message carrying
+ * Both are verified as a human uses them — no route mocks, no synthetic DOM events.
+ * The only stand-in is the mock Claude CLI a quick question runs on
+ * (tests/providers/mock-claude.mjs), which answers a message carrying
  * `SUGGEST_CARD_FIXTURE <taskId>` with a card offering a real registry op. The
- * click, the invoke route, the op, and the persisted receipt are all real.
+ * click, the invoke route, the op, and the persisted receipt are all real. The one
+ * seeded key is the tracker's own opt-in for an automated browser
+ * (`walnut.time.allowAutomation`, web/src/utils/time-tracking.ts): without it the
+ * tracker deliberately stays off under Playwright.
  *
  * Time tracking is deliberately verified through its NATURAL flush (the tracker's
  * 30s interval) rather than by faking a visibilitychange: a forged tab-hide edge
@@ -152,6 +155,10 @@ test.describe('time tracking', () => {
     const taskId = await createTask(request, title)
     expect(await humanMsFor(request, taskId)).toBe(0)
 
+    // An automated browser is not the human: the tracker installs only on this opt-in.
+    await page.addInitScript(() => {
+      try { localStorage.setItem('walnut.time.allowAutomation', '1') } catch { /* off */ }
+    })
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 

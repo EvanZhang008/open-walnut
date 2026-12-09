@@ -1,8 +1,7 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 212,
+  "count": 211,
   "failures": [
-    "action-cards-and-time.spec.ts :: time tracking › real interaction earns human time banked against the right task and kind",
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "agent-search-open-session.webkit.spec.ts :: at the task panel's narrowest width nothing is clipped, in either AI-lane state",
@@ -216,7 +215,6 @@
     "work-turn-closed-run.spec.ts :: a working turn stays one closed run while calls run, and after it ends"
   ],
   "reasons": {
-    "action-cards-and-time.spec.ts :: time tracking › real interaction earns human time banked against the right task and kind": "Error: the 30s heartbeat flush should have recorded human time for the task",
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back": "Error: expect(locator).toContainText(expected) failed",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)": "Error: the empty card must stay at most two lines",
     "agent-search-open-session.webkit.spec.ts :: at the task panel's narrowest width nothing is clipped, in either AI-lane state": "Test timeout of 180000ms exceeded.",
