@@ -231,3 +231,46 @@ export function putBackEvent(his: boolean): Event {
   return e;
 }
 export const putBackByHim = (e: Event): boolean => !!(e as PutBack).his;
+
+/**
+ * Dispatched (bubbling) from an element a scroll of his own brings into view, right before it scrolls:
+ * a focus asked for by id (a search hit, a thread line, a link, a notification, a card's open), a
+ * group he opened, a card he sent, a conversation opened at his message (scroll-jump.ts jumpTo). `useScrollAnchor` of every box above it
+ * takes the jump as his: the row it held is let go (its old place is never written back, and no glide
+ * is owed for the distance the jump moved), and a box with `reading` holds that element as the row
+ * being read until he moves the pointer, scrolls, presses or types (2026-12-09, measured on the live
+ * build: a search hit's card aligned 35,000 px down was put back where the row under his still
+ * pointer had been, then glided down over 49 s).
+ */
+export const SCROLL_JUMP_EVENT = 'walnut-scroll-jump';
+
+/** Moving the pointer by more than this (px) is his move; a move the engine sends after a scroll or a layout change comes where the pointer already was. */
+const JUMP_MOVE_PX = 2;
+
+/**
+ * Whether one input of his ends the hold of what his jump brought into view (`at`: where the pointer
+ * was as it came, null when unknown): a wheel, a key, a press or a touch always; a pointer move only
+ * once it is somewhere else (one with no place known ends nothing); a release, a cancel or a drag's end
+ * never (they end a press made before). Pure.
+ */
+export function jumpEndsAt(at: { x: number | null; y: number | null }, e: { type: string; x: number | null; y: number | null }): boolean {
+  if (e.type === 'pointerup' || e.type === 'pointercancel' || e.type === 'dragend') return false;
+  if (e.type !== 'pointermove') return true;
+  if (at.x === null || at.y === null || e.x === null || e.y === null) return false;
+  return Math.abs(e.x - at.x) > JUMP_MOVE_PX || Math.abs(e.y - at.y) > JUMP_MOVE_PX;
+}
+
+/** What his jump brought into view, held as the row being read, and where the pointer rests since (null: no move seen yet). */
+export interface JumpHold<T = Element> { el: T; x: number | null; y: number | null }
+
+/**
+ * The jump's hold after one input of his (`e`: its type and the pointer's place, null when it has
+ * none): the first pointer move after the jump says where the pointer rests (an engine sends one
+ * after a scroll or a layout change, where the pointer already was); every input after that ends the
+ * hold or not by jumpEndsAt. Null stays null. Pure.
+ */
+export function stepJump<T>(j: JumpHold<T> | null, e: { type: string; x: number | null; y: number | null }): JumpHold<T> | null {
+  if (!j) return null;
+  if (e.type === 'pointermove' && j.x === null && e.x !== null && e.y !== null) return { ...j, x: e.x, y: e.y };
+  return jumpEndsAt(j, e) ? null : j;
+}

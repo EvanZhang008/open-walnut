@@ -7,6 +7,7 @@
  * after the click still takes it; once a view took it, only a moment more.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { jumpTo } from '@/hooks/scroll-jump';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -109,7 +110,8 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
     card = root.querySelector<HTMLElement>(selector);
     if (!card) return;
     card.style.scrollMarginTop = `${HEAD_GAP}px`;
-    card.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+    // His own act: the list's keeper holds this card from here, never the row under a still pointer.
+    jumpTo(card, { block: 'start', behavior: 'auto' });
   };
   let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(align); });
   const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => align());

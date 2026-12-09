@@ -20,7 +20,7 @@
  * happens when something above really moved.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type AnchorMark, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { coveredTop } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -209,7 +209,8 @@ interface Attached {
  * `still` (a Threads list with threads_feed_stable on): the top of the view is held at the very top
  * too, so what lands above the first row shows only once scrolled to, and leaving never goes back
  * to the very top; with no row being read, the row held is the first whose top is in view, not one
- * cut by the top edge (firstWhole).
+ * cut by the top edge (firstWhole). A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
+ * undone: see `onJump`.
  */
 export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false): void {
   const anchor = useRef<Anchor | null>(null);
@@ -260,6 +261,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // keep found due: started once its row is picked, so every place is read with the rows at rest.
   const glides = useRef<Animation[]>([]);
   const glideDue = useRef(0);
+  // What his own jump brought into view (SCROLL_JUMP_EVENT), held as the row being read until he
+  // moves the pointer, scrolls, presses or types (stepJump).
+  const jumped = useRef<JumpHold | null>(null);
+  // The row being read: what his jump brought into view while it is drawn in the box, else the owner's.
+  const readNow = (box: HTMLElement): Element | null => {
+    const j = jumped.current;
+    if (j && (!j.el.isConnected || !box.contains(j.el) || !hasBox(j.el))) jumped.current = null;
+    return jumped.current?.el ?? readingRef.current?.() ?? null;
+  };
   // At the box or not, read at every pick: leaving lets the room at the top go and may go back to
   // the top, the rows gliding from where they stood (never a jump); the room at the bottom stays
   // while the view still stands in it (trimBelow).
@@ -284,7 +294,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   };
   const pick = (box: HTMLElement) => {
     if (standsDown(box)) return null;
-    const reading = readingRef.current?.() ?? null;
+    const reading = readNow(box);
     if (readingRef.current) presence(box, reading !== null);
     return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current));
   };
@@ -342,10 +352,14 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         const own = held.read && (onRowRef.current?.() ?? true);
         const raw = anchoredScrollTop(mark, top, box.scrollTop, max, held.read ? -Infinity : 0, Infinity);
         const step = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
+        // Where the row stands had nothing but scrolls moved it since the mark (anchorDrift): the glide
+        // owes only what the scroll could not hold, never a scroll of his (2026-12-09: a focus's jump of
+        // 36,570 px read as owed and glided back over 49 s).
+        const due = mark.top - (box.scrollTop - mark.scrollTop);
         room.top.set(box, step.slack);
         room.bottom.set(box, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
-        if (!own && held.read) glideDue.current += place.top - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+        if (!own && held.read) glideDue.current += due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
       } else {
         write(box, anchoredScrollTop(mark, top, box.scrollTop, max));
       }
@@ -359,7 +373,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // repick right after his own row left (2026-11-25: he typed in a card that changed group, the focus
     // followed it into its new group, and holding it there let its move line scroll the list 38px).
     const stand = !!held && !!place && (held.stand || place.el !== held.el);
-    const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);
+    const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? readNow(box) !== null : stand);
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
   }
@@ -430,7 +444,22 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       keep(box, 'repick');
     };
     const onPutBack = (e: Event) => keep(box, 'putback', putBackByHim(e));
+    // His own scroll, asked for by id or done for him (scroll-jump.ts jumpTo), told before it scrolls:
+    // the row held is let go and never put back (no mark, no scroll read last), no glide is owed for
+    // the jump, and leaving after it never goes back to the very top (it was his scroll). A box with
+    // `reading` holds what the jump brought into view as the row being read until he acts (stepJump).
+    const onJump = (e: Event) => {
+      endGlides(glides.current);
+      glideDue.current = 0;
+      anchor.current = null;
+      seen.current = null;
+      const to = e.target instanceof Element && e.target !== box ? e.target : null;
+      jumped.current = readingRef.current && to ? { el: to, x: null, y: null } : null;
+      if (jumped.current || session.current) session.current = { fromTop: false, scrolled: true };
+    };
     const onInput = (e: Event) => {
+      const m = e as MouseEvent;
+      jumped.current = stepJump(jumped.current, { type: e.type, x: typeof m.clientX === 'number' ? m.clientX : null, y: typeof m.clientY === 'number' ? m.clientY : null });
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };
@@ -445,6 +474,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     box.addEventListener(SCROLL_REPICK_EVENT, pickRead);
     // A row taken out and put back in its place (the close motion): what that pulled goes back.
     box.addEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
+    box.addEventListener(SCROLL_JUMP_EVENT, onJump);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => keep(box, 'mark'));
@@ -474,6 +504,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_RELEASED_EVENT, pickAgain);
         box.removeEventListener(SCROLL_REPICK_EVENT, pickRead);
         box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
+        box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
+        jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         ro?.disconnect();
         endGlides(glides.current);

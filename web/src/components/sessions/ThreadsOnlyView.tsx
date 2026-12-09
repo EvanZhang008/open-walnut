@@ -25,6 +25,7 @@ import type { Task } from '@open-walnut/core';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
@@ -113,7 +114,7 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
       // Pending triage stands below the cards for him (OrgThreads): its card is brought into view, so
       // it is where his eye goes, the list moving only as far as it must.
       const card = root.querySelector(`[data-pending-send="${s.id}"]`);
-      card?.scrollIntoView?.({ block: 'nearest' });
+      if (card) jumpTo(card, { block: 'nearest' });
       if (s.from && card) void flyInto(sentBubble(root, s.text, s.from), card);
       // Never filed where this view can see it (another view filed it, the list never came): the card goes.
       window.setTimeout(() => dropOnlySend(s.id), PENDING_MAX_MS);

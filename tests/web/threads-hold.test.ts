@@ -318,7 +318,9 @@ describe('the place of the card he reads, once that card leaves it', () => {
     expect(hook).toContain('const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : [next!, prev!];')
     expect(hook).toContain('if (!mine && anchor.current) anchor.current.stand = false;')
     // 2026-11-25: a commit read a still pointer again, picked the card above his, and the next line pushed his 38px.
-    expect(hook).toContain("const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);")
+    // readNow: the card his own jump brought into view while it holds (scroll-jump-hold.test.ts), else the owner's `reading`.
+    expect(hook).toContain("const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? readNow(box) !== null : stand);")
+    expect(hook).toContain('return jumped.current?.el ?? readingRef.current?.() ?? null;')
     expect(hook).toContain('anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);')
   })
 })

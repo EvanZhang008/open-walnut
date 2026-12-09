@@ -23,6 +23,7 @@
  * something in it is for him.
  */
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { focusUnlessTyping, isTypingField } from '@/utils/focus-unless-typing';
 import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -205,7 +206,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
               // Opened below the fold of the pane, its cards would start off screen and the click look
               // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
               const head = e.currentTarget;
-              if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+              if (!open) requestAnimationFrame(() => jumpTo(head, { block: 'start', behavior: 'smooth' }));
             }}>
               {label}
             </ThreadGroupHead>

@@ -16,6 +16,7 @@
  * not an opened list, so it keeps its own follower and uses scrollToEnd from here.
  */
 import { useLayoutEffect, type RefObject } from 'react';
+import { jumpTo } from '@/hooks/scroll-jump';
 
 /** The nearest box above `el` that scrolls vertically (the rail's or the session pane's body). */
 export function scrollBoxOf(el: HTMLElement | null): HTMLElement | null {
@@ -126,7 +127,8 @@ export function useOpenAtNewest(ref: RefObject<HTMLElement | null>, open: boolea
     const list = ref.current;
     if (!open || !list) return;
     const target = at ? list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(at)}"]`) : null;
-    if (target) { target.scrollIntoView({ block: 'nearest' }); return; }
+    // His ask, up or down: the list's keeper takes it as his (jumpTo).
+    if (target) { jumpTo(target, { block: 'nearest' }); return; }
     return keepAtNewest(list);
   }, [open, ref, at]);
 }
