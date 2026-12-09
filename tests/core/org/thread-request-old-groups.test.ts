@@ -146,6 +146,17 @@ describe('the cases the QA walk found, in garden data', () => {
     expect(newestStatus(numbered(base({ state: 'needs' }), [reply('answer', true)]))).toBe('needs')
   })
 
+  it('a follow-up on a thread whose older request holds the decision keeps its own status: one Needs you', () => {
+    const t = {
+      ...base({ state: 'needs' }), tno: 1,
+      messages: [
+        { id: 'tm-aaaa00000001', at: ago(3e6), text: 'Which bins?', via: 'chat', req: 1, round: 'A', replies: [reply('ask', false, { ask: 'Wood or plastic?', options: ['Wood', 'Plastic'] })] },
+        { id: 'tm-aaaa00000002', at: ago(2e6), text: 'Is larch safe near the pond?', via: 'chat', req: 2, round: 'B' },
+      ],
+    } as unknown as RequestThread
+    expect(requestsOf(t).map((r) => r.status)).toEqual(['needs', 'working'])
+  })
+
   it('a result he read on a thread still answered is Done; an older request keeps its own status', () => {
     expect(newestStatus(numbered(base({}), [reply('answer', true)]))).toBe('done')
     const two = {

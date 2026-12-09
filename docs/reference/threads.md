@@ -428,6 +428,7 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   the old list showed by default is hidden by default. Old group (reason) to new group:
   - Needs you: Needs you (a decision that stands, or the node says it waits on him with no decision
     stored: Needs you even when he read its words), For your information while a reply is unread.
+    When an older request holds the decision, a follow-up after it keeps its own status: one Needs you.
   - Done / For your information (unread reply, result in): For your information while a reply is
     unread; In progress when its only new words are holding words of up to 120 characters (no card
     by the new model) or a summary line the old list read as news; a thread of a task below or one

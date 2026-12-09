@@ -356,8 +356,9 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
     const extra = sharedIn.get(v);
     const replies = extra ? [...v.replies, ...extra].sort((a, b) => a.at.localeCompare(b.at)) : v.replies;
     v.status = requestStatus(replies, t);
-    // The newest request is the one the thread's state speaks for (openThreadStatus).
-    if (i === out.length - 1) v.status = openThreadStatus(v.status, replies, t);
+    // The newest request is the one the thread's state speaks for (openThreadStatus), unless an older one
+    // holds the decision the thread waits on (then that one is its Needs you).
+    if (i === out.length - 1) v.status = openThreadStatus(v.status, replies, t, out.some((x, j) => j < i && x.status === 'needs'));
   });
   return out;
 }
@@ -375,14 +376,17 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
  *   information. His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
  * - the node says it works on it (`new`, `working`): In progress;
  * - the node says it waits on him (`needs` with no decision stored: a question in its words): Needs you,
- *   For your information while words there are unread;
+ *   For your information while words there are unread; when an older request holds the decision, that
+ *   one is the thread's Needs you and this one keeps its own status;
  * - its decision is asked in a task (`askedIn`, not answered yet): In progress, the task has it;
  * - the result is in (`answered`) and he read it: Done.
  * A decision that stands is Needs you whatever the state (requestStatus). Pure.
  */
-export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply[], t: RequestThread): RequestStatus {
+export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply[], t: RequestThread, olderNeeds = false): RequestStatus {
   if (t.closed || s === 'needs') return s;
-  // The node says it waits on him: Needs you, or For your information while his words there are unread.
+  // The node says it waits on him: Needs you, or For your information while his words there are unread
+  // (an older request holding the decision is the thread's Needs you: this one keeps its own status).
+  if (t.state === 'needs' && olderNeeds) return s;
   if (t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) return s === 'fyi' ? s : 'needs';
   if (s === 'working') return s;
   if (t.askedIn && !t.askedIn.answered) return s === 'done' ? 'working' : s;
