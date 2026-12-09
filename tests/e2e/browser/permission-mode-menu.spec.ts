@@ -24,6 +24,12 @@ async function enterHome(page: Page): Promise<Locator> {
   // Enter through a real link, then use the SPA's own controls for every action.
   await page.setContent(` <a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  // The page has loaded, as a person waits for it to: on the dev server the load is held
+  // until the console's modules are in (boot-shell.ts, holdLoadForApp). A click waits only
+  // for the navigation to start, so without this the composer's 20 s below also paid for
+  // the cold module load, which outgrew it (about 2,800 modules on 2026-12-08, 2,400 when
+  // this spec was last green; 20 to 23 s on a busy dev host, every run).
+  await page.waitForLoadState('load');
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${CTRL_SESSION}"]`);
   await expect(panel.locator('.session-panel-input .chat-input-textarea')).toBeVisible({ timeout: 20_000 });
   // The record and its history are in: the controls row has settled.
