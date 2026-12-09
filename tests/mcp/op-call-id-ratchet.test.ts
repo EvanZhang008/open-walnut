@@ -113,6 +113,7 @@ const EXECUTE_OP_CALLERS: Record<string, 'callId' | string> = {
   'src/core/offline-handover.ts': 'callId',
   'src/core/offline-merge/apply-v2.ts': 'callId',
   'src/core/offline-merge/asked-starts.ts': 'callId',
+  'src/core/offline-merge/held-close.ts': 'callId',
   'src/commands/guide.ts': 'reads the manual (skill_read)',
   'src/commands/wait.ts': 'polls request_get / task_get, reads',
   'src/core/tools/read-only.ts': 'runs readonly ops only',

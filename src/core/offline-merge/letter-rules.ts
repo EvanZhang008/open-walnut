@@ -4,7 +4,7 @@
  * kind (human-inbox/walnut-letters/offline-conflict.ts), which builds the body from these.
  */
 
-import type { ConflictEntry } from './conflict-log.js';
+import { HELD_CLOSE_UNCHECKED, type ConflictEntry } from './conflict-log.js';
 import { TEXT_TASK_FIELDS } from './task-fields.js';
 
 /** Largest letter body; the full values stay in the conflict log the letter links to. */
@@ -52,6 +52,21 @@ export function refusedBySession(e: ConflictEntry): boolean {
   return e.kind === 'refused' && writerSessionId(e) !== undefined;
 }
 
+/**
+ * A session's own close its host held, given up because the Mac could not read what the session
+ * shipped while away (held-close-ships.ts ShipsUnknown). Its session alone is told to complete it
+ * again now that the Mac answers; the user can do nothing with it (round 2 review, N1). Every other
+ * given-up record still letters.
+ */
+export function heldCloseUnchecked(e: ConflictEntry): boolean {
+  return e.kind === 'given-up' && e.why === HELD_CLOSE_UNCHECKED && writerSessionId(e) !== undefined;
+}
+
+/** What goes back to the session that made it alone: no letter lists it, and none counts it as settled. */
+export function toItsSessionAlone(e: ConflictEntry): boolean {
+  return refusedBySession(e) || heldCloseUnchecked(e);
+}
+
 /** Task fields that hold words someone wrote: the merged texts, the title, the tags. */
 const WORD_TASK_FIELDS = new Set([...TEXT_TASK_FIELDS, 'title', 'tags']);
 
@@ -61,11 +76,11 @@ const WORD_TASK_FIELDS = new Set([...TEXT_TASK_FIELDS, 'title', 'tags']);
  * log with no letter (2026-10-28: two letters for phase conflicts the merge had already
  * settled). Words one side wrote that were not kept, a move the Mac would not take, and
  * every other kind (a refusal, a drop, a delete that beat an edit, a note, a memory, a
- * chat name) still need the user, except a session's own write the Mac refused, which
- * goes back to that session alone (refusedBySession).
+ * chat name) still need the user, except a session's own write the Mac refused, or its held
+ * close the Mac could not check, which go back to that session alone (toItsSessionAlone).
  */
 export function conflictNeedsUser(e: ConflictEntry): boolean {
-  if (refusedBySession(e)) return false;
+  if (toItsSessionAlone(e)) return false;
   if (e.kind !== 'task-field') return true;
   if (e.why === 'invalid-pair') return true;
   return e.field === undefined || WORD_TASK_FIELDS.has(e.field);

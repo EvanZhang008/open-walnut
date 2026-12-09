@@ -114,10 +114,11 @@ export function keyOfRecord(r: Record<string, unknown>): { kind: OverlayKind; id
   }
   if (kind === 'settle') return typeof r.requestId === 'string' && r.requestId ? { kind: 'requests', id: r.requestId } : null
   if (kind === 'op') {
-    // A v1 gateway write (a session's task_update / task_complete while the Mac was away).
+    // A v1 gateway write (a session's task_update / task_complete while the Mac was away). A close held
+    // whole for the leader (offline-host-core.ts holdOwnClose) changed no row: the task reads open here.
     const op = String(r.op ?? '')
     const id = (r.args as Record<string, unknown> | undefined)?.id
-    if ((op === 'task_update' || op === 'task_complete') && typeof id === 'string' && id) return { kind: 'tasks', id }
+    if ((op === 'task_update' || op === 'task_complete') && r.held !== true && typeof id === 'string' && id) return { kind: 'tasks', id }
     // A Board write held whole for the leader (offline-host-core.ts holdWrite) changed no copy here.
     if (op.startsWith('board_') && r.held !== true) {
       const task = (r.args as Record<string, unknown> | undefined)?.task

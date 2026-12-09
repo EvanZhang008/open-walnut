@@ -122,7 +122,8 @@ export function editDistance(a: string, b: string): number {
  *    `message` is a message id): neither read nor hinted there.
  * Never list a name of another unit.
  */
-const OTHER_NAMES: Record<string, { read: readonly string[]; hint?: readonly string[]; notOn?: readonly string[] }> = {
+// Exported for the samples a guard builds from them (tests/ops/close-call.test.ts): never written to.
+export const OTHER_NAMES: Record<string, { read: readonly string[]; hint?: readonly string[]; notOn?: readonly string[] }> = {
   q: { read: ['query', 'search', 'keyword', 'keywords', 'term', 'terms'], hint: ['filter', 'text'] },
   limit: { read: ['max', 'max_results', 'count', 'top', 'n', 'size', 'page_size'] },
   project: { read: ['project_name', 'projectName'] },
@@ -322,8 +323,8 @@ function spelling(key: string): string {
 }
 
 /** The things an id names that ops are about, and the key names for each (by spelling). */
-type Subject = 'task' | 'thread' | 'letter'
-const SUBJECT_NAMES: Record<Subject, readonly string[]> = {
+export type Subject = 'task' | 'thread' | 'letter'
+export const SUBJECT_NAMES: Record<Subject, readonly string[]> = {
   task: ['task', 'taskid'],
   thread: ['thread', 'threadid'],
   letter: ['letter', 'letterid'],

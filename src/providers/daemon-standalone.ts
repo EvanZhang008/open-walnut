@@ -2765,6 +2765,9 @@ function forwardToBackup(
     // What this host still waits for, so the companion holds its work to it (backup-gateway.ts).
     answerInMs: timeoutMs,
     caller: callerSid ? offlineHost.callerOf(home, callerSid) : undefined,
+    // This daemon holds a session's close of its own task for the Mac: the companion takes none
+    // (backup-gateway.ts ownCloseRefusal). Absent (an older daemon, an older Mac): it takes it as before.
+    ...(offlineHost.holdsOwnCloses(home) ? { holdsOwnCloses: true } : {}),
   })
   return true
 }
@@ -4424,7 +4427,7 @@ function sendGatewayRequest(
   callerSid: string,
   payload: Record<string, unknown>,
   respond: (resp: GatewayResponse) => void,
-  plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number } & RestartHoldPlan = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
+  plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number; ownCloseAsked?: boolean } & RestartHoldPlan = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
 ) {
   // `home`: the Walnut the daemon itself knows the call is for (a trigger check's run), else the caller's.
   const home = plan.home || gatewayOwnerHome(callerSid)
@@ -4461,6 +4464,20 @@ function sendGatewayRequest(
   // A call from outside any session (a person's terminal on this host) is answered away only when
   // it reads: a write this host journals names a session for the Mac to replay, and this has none.
   const external = callerSid === EXTERNAL_CALLER_SID
+  // A session's close of its own task while no leader takes this host's calls: held whole for the
+  // leader BEFORE any door that could take it (this host's own server, the cloud companion, the
+  // daemon's own away answer), so the leader runs it as that session with its own checks when it is
+  // back (offline-host-core.ts holdOwnClose; 2026-12-08: the companion completed one at once, with no
+  // ship or watch to look at). A bulk call's own row is held and the rest goes on as before.
+  if (home && !external && !noOwn && capability === 'tools.call' && !plan.ownCloseAsked && (!target || offlineHost.pendingHandover(home))) {
+    const own = offlineHost.holdOwnClose(home, callerSid, capability, payload)
+    if (own) {
+      logMsg('info', 'gateway: a session\'s close of its own task is held for the leader', { callerSid, op: payload.name, taskId: own.taskId, ok: own.held.ok, rest: !!own.rest })
+      if (!own.rest) return respond(own.held as GatewayResponse)
+      const merged = (r: GatewayResponse) => respond(offlineHost.withHeldClose(own, r as Parameters<typeof offlineHost.withHeldClose>[1]) as GatewayResponse)
+      return sendGatewayRequest(capability, callerSid, own.rest, merged, { ...plan, ownCloseAsked: true })
+    }
+  }
   // No leader to relay to, or one still taking this host's journal: the call is this host's own
   // Walnut server's (follower-gateway-core.ts), a session's and an outside caller's read alike. It
   // comes back to the rules below when it hands it back.

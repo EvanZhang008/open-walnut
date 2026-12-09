@@ -81,6 +81,7 @@ const REVIEWED: Record<string, string> = {
   'activity-detail.ts': 'a failed read answers degraded, no log',
   'approvals/asker-context.ts': 'the read is caught to undefined, no log',
   'observability/stream-convergence.ts': 'a failed read returns quietly (no false alarm)',
+  'offline-merge/held-close-ships.ts': 'no log of its own for a failed read: it throws ShipsUnknown, and the drain logs each wait at info and the give-up once (offline-handover.ts waitApart)',
   'org/reflection/context.ts': 'no log of its own; its caller logs',
   'org/turn-lines-durable.ts': 'the read is caught to null; its warn is for other failures',
   'routines/offline-run.ts': 'no log of its own; the run reports to its caller',

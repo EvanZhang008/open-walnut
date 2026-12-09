@@ -49,7 +49,7 @@ const JOURNAL_KINDS = [
   'row', 'settle', 'delivery', 'op', 'settings', 'resume', 'stop',
   'task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn',
   'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct',
-  'agent-memory', 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'plugin-job-actor', 'task-start', 'start-asked', 'session-send-direct',
+  'agent-memory', 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'plugin-job-actor', 'task-start', 'start-asked', 'session-send-direct',
 ] as const
 
 /** The events of the leader's own sessions there, read by their handlers (the fan-out). */

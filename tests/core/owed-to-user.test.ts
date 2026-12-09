@@ -182,9 +182,9 @@ const SITES: Record<string, { closes: number; gates: number; why?: string }> = {
   'src/core/task-manager.ts': { closes: 3, gates: 0, why: 'the definitions every route above calls; the gate sits in the route, where the caller is known' },
   'src/core/user-status.ts': { closes: 2, gates: 0, why: 'reads a phase, writes none' },
   'src/core/sessions/session-send-core.ts': { closes: 1, gates: 0, why: 'an error detail naming a COMPLETE target, no write' },
-  'src/providers/offline-host-core.ts': { closes: 5, gates: 0, why: 'the offline host reads whether a task is COMPLETE; a queued close replays through apply-v2.ts, which is gated' },
-  'src/replica/write-port.ts': { closes: 1, gates: 0, why: 'queues the close for the leader, which replays it through apply-v2.ts (gated)' },
-  'src/core/offline-merge/task-row-fold.ts': { closes: 1, gates: 0, why: 'shows a queued close on a reader\'s row while it waits in the journal, writes no task; the close itself replays through apply-v2.ts (gated)' },
+  'src/providers/offline-host-core.ts': { closes: 5, gates: 0, why: 'the offline host reads whether a task is COMPLETE. A session\'s close of its own task is held whole (holdOwnClose) and run by the leader as the real op, through the gated route with every own-close check (offline-merge/held-close.ts); a close it queues is of another task, or for a leader that takes no held close, and replays through apply-v2.ts (gated, as replayed)' },
+  'src/replica/write-port.ts': { closes: 1, gates: 0, why: 'queues a person\'s or a host caller\'s close for the leader, which replays it through apply-v2.ts (gated, as replayed); a session\'s own close never reaches it while the leader takes held closes: the gateway holds it first (held-close-ratchet.test.ts)' },
+  'src/core/offline-merge/task-row-fold.ts': { closes: 1, gates: 0, why: 'shows a queued close on a reader\'s row while it waits in the journal, writes no task (a held close is not shown: the task reads open until the leader runs it); the close itself replays through apply-v2.ts (gated)' },
   'src/commands/direct-commands.ts': { closes: 1, gates: 0, why: 'the CLI\'s own `done`, typed by a person at a terminal' },
   'src/web/routes/sessions.ts': { closes: 1, gates: 0, why: 'executing a plan, a person\'s click: the plan task\'s work moves to the task carrying it out' },
   'src/core/sessions/session-rewind.ts': { closes: 1, gates: 0, why: 'a person\'s rewind: the work continues in the rewound task' },
@@ -224,6 +224,41 @@ describe('every session-reachable close asks what the user still has', () => {
       expect(got, f).toEqual({ closes: want.closes, gates: want.gates })
       if (got.gates < got.closes) expect(want.why, `${f}: a close without the gate and no reason`).toBeTruthy()
     }
+  })
+})
+
+/**
+ * The companion's three ways to put a close on the Mac, none gated there (none matches CLOSE_RE: they
+ * write fields, not a phase, so SITES never saw them). 2026-12-08: a session's own close went this way
+ * while the Mac slept and nothing checked it. A session's close of its OWN task arrives at none of
+ * them any more from a host whose daemon holds it: the daemon holds it before any door
+ * (held-close-ratchet.test.ts), and the companion refuses it for such a host before it runs an op.
+ * What still arrives is a person's close, a lead's close of another task (gated on the companion's
+ * own route), or an older daemon's (today's path).
+ */
+const COMPANION_APPLY: ReadonlyArray<{ path: string; file: string; anchor: string }> = [
+  { path: 'a per-field op, live or from its queue', file: 'src/core/offline-merge/companion-op.ts', anchor: 'export async function applyCompanionFields(' },
+  { path: 'the companion journal record, with no actor', file: 'src/core/offline-merge/journal-actor.ts', anchor: "default: return { opStrict: false, checksClose: false, person: false };" },
+  { path: 'a whole-row task op (a close with a result)', file: 'src/core/task-outbox.ts', anchor: 'export async function applyTaskOp(' },
+]
+
+describe('the companion\'s apply paths take no session\'s own close from a host that holds it', () => {
+  const src = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+  it('each path is where it was, and applies with no close gate (the reason the companion must not take an own close)', () => {
+    for (const p of COMPANION_APPLY) {
+      expect(src(p.file), `${p.path}: moved; update this table`).toContain(p.anchor)
+      expect((code(src(p.file)).match(GATE_RE) ?? []).length, `${p.path}: now gated; this table can go`).toBe(0)
+    }
+  })
+
+  it('the companion refuses a session\'s own close before it runs any op, for a daemon that says it holds them', () => {
+    const gw = code(src('src/core/leader/backup-gateway.ts'))
+    const answer = gw.indexOf('async function answer(')
+    const refused = gw.indexOf('if (frame.holdsOwnCloses === true)', answer)
+    expect(refused).toBeGreaterThan(answer)
+    expect(refused).toBeLessThan(gw.indexOf('deps.executeOp(name, args', answer))
+    expect(code(src('src/providers/daemon-standalone.ts'))).toContain('offlineHost.holdsOwnCloses(home) ? { holdsOwnCloses: true } : {}')
   })
 })
 

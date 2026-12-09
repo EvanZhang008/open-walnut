@@ -392,7 +392,7 @@ relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integ
 it in the host's journal as an `op` record under the call's own id (`held-<call id>`; a retry meets the
 first), marked `held`, and the caller hears `held: true` with nothing to redo (`offline-host-core.ts`
 holdWrite and its `HELD_WHEN` table, which says per op when it is held and the drains kind the Mac must
-take). Three kinds of hold:
+take). Three kinds of hold (a session's close of its own task is held its own way, below):
 
 - where nothing took it (the daemon's own away answer ends in `hub_unreachable`, or the companion,
   leading, does not take a call this host's server refused finally for want of a leader): a message
@@ -450,6 +450,70 @@ away row answers `leader` is `held` or says why it cannot be, `cannotHold`; a `h
 lists and held by the real holdWrite however asked; every own-task write of a kept-local task's session
 is held or has `cannotHold`). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts` (a real
 daemon) and `tests/e2e/held-own-replay-e2e.test.ts` (each own-task write replayed by the real server).
+
+**A session's close of its own task while the leader is away is held whole, and the leader runs it
+with every online check** (2026-12-08: a session's `task_complete` with a result reached the companion
+while the Mac slept, ten seconds after its `usage_watch` was held on its host, and the companion
+completed the task at once, on data with no ships or watches; nothing checked it when the Mac came
+back). Which task a call closes is ONE rule for the host, the companion and the Mac
+(`src/ops/close-call.ts`, bundled into the daemon): the call read as the op executor reads it (an op's own
+other names, then a key's spelling or other name: `task_id`, `taskId`, `task`, `ID` and `Phase` close what
+`id` and `phase` close; a key the op does not take refuses the call, so `task_update {status: "done"}` is
+no close), each side resolving the task as the server does (the whole id wins, else a unique start of any
+length). Its samples are generated from the executor's renaming rules (`tests/ops/close-call.test.ts`).
+The gateway asks `offline-host-core.ts` holdOwnClose before any door (this host's own server, the
+companion, the daemon's own away answer) whenever no leader takes the host's calls or one still drains its
+journal. A `task_complete`, a `task_update` to phase COMPLETE, the caller's own rows of
+`task_complete_bulk` or `task_update_bulk` (the first held as its single op, every other one taken out and
+named as not recorded; the rest goes on and the two answers are one) and an `api` call to a close route
+in any letter case (`POST .../tasks/:id/complete`, `/toggle-complete` of a task the host shows open,
+`PATCH .../tasks/:id` to COMPLETE or done) become one `op` record marked `held`, with `closes: <task id>`,
+`since` (when the Mac last confirmed this host's copy, its clock) and every argument the call gave, after
+that session's earlier held calls (Mac drains `held-close`). The task reads open on the host meanwhile.
+The session hears that the task is NOT complete yet, that the leader runs the close once as it with every
+check it makes online and tells it if it refuses, and not to close again or redo the work. A retry of the
+call answers as its first; another close of the task while one is held is not recorded, and its answer
+says so: which fields the held close carries and that this call's were not kept. The daemon's own away
+answer and its hold of a refused call (a kept-local refusal, the companion's unreachable) ask the same
+hold first. The companion refuses an own close (`hub_unreachable`, taking nothing) from a daemon that
+says it holds them (`holdsOwnCloses` on the gateway frame, `backup-gateway.ts` ownCloseRefusal); it
+reaches the companion only when the host did not hold it (its copy lacks the session, or names the task
+otherwise), so its words say only the truth: not completed, nothing saved, complete it again once the
+Walnut server answers (`tests/core/own-close-both-sides.test.ts` runs both sides on the same samples).
+The Mac runs the record in its seq order (`offline-merge/held-close.ts`): a task store that does not
+answer is tried again; a task gone is not applied and its session told; the call's own start of an id
+that names another task (or several) on the Mac is refused and its session told to close again with the
+whole id; a task already complete (a person closed it) runs the close as online, which keeps the
+reviewer's score, writes no report and reopens nothing, and a held toggle of it, which would reopen it,
+is dropped. Otherwise what
+the session shipped while away is recorded first (`held-close-ships.ts` catchUpShips): the leader reads
+the session's transcript through its host's daemon, the whole stretch from `since` (moved to the host's
+clock) to the close's call, back window by window past the read ceiling, and each subagent's own
+transcript (the stream carries a subagent's calls online, and the runner's hook records them); a team
+agent runs as its own session and is not read. A ship is keyed by its tool call id, as the hook keys it;
+a key already recorded for another task stays that task's; a land whose result is cut short counts as
+shipped unless its head says it failed. Not knowing is no pass: a session the Mac has no record of, a
+transcript or a subagent's transcript not found, a stretch not read back to `since`, a read past its
+150 s deadline (one for all its files), or one not ended yet makes the close wait apart (`ShipsUnknown`,
+a `WaitsApart`): the records after it drain on, its own task's too, and once the Mac's drain took it the
+host reads as away no more (`pendingHandover` skips a held close a drain took; still one record there).
+One read per close at a time: a try waits 3 s for it, the next try takes its answer, and a read past its
+deadline stops at its next step (the daemon's reader cannot be cancelled) before a try reads anew. Each
+wait is a line at info. Past the drain's tries the close is not run, the task stays open, and only its
+session is told to complete it again now that the Mac answers: one warn, an entry in the drain's log
+marked `held-close-unchecked`, which no letter lists (`letter-rules.ts heldCloseUnchecked`).
+Then the real op runs as that session under the call's id with no `replayed` mark,
+so `admitSessionClose` checks requests, the real-use watch, own work still running, what the user is owed
+and the note as online. A refusal is the session's, told to it (it wakes); a success ends the task's
+sessions as online; a close given up because an earlier record of its task was given up is told to its
+session too. Not held, as before: a person's close, a lead's close of another task, a trigger's or a
+job's, a call whose arguments ride in a file (refused while away), every close where the Mac's drains
+lack `held-close` (an older Mac: queued or taken as today), and every close from an older daemon (it sends
+no `holdsOwnCloses`, so the companion takes it as today). `replayed` stays for the closes still journaled
+as `task-fields` (another task's, an older pair). Ratchet: `tests/core/held-close-ratchet.test.ts` (every
+close-capable op and close route is held or refused while away, by the one rule, and every door asks the
+hold first). E2E: `tests/providers/daemon-gateway-held-close-twins-e2e.test.ts` (a real daemon) and
+`tests/e2e/held-close-replay-e2e.test.ts` (the real server's replay and gate).
 
 **A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
 reached the companion, the task was made, its start answered "start it with task_start once your Mac

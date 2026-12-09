@@ -472,6 +472,10 @@ export const DAEMON_SOURCE_FILES = [
   // The offline host and the envelope wording it shares with the server: same
   // import-or-inline rule (docs/plan/daemon-first-hosts.md).
   'src/providers/offline-host-core.ts',
+  // Which calls close which task, read as the op executor reads them (offline-host-core.ts holdOwnClose).
+  'src/ops/close-call.ts',
+  'src/ops/arg-hints.ts',
+  'src/ops/arg-renames.ts',
   'src/providers/offline-journal-core.ts',
   // The journal store, offline host, boot migration and sweep wired once for both twins: same rule.
   'src/providers/host-journal-core.ts',

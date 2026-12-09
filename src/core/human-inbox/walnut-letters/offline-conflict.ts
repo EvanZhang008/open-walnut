@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { conflictDir, type ConflictEntry, type ConflictLogFile } from '../../offline-merge/conflict-log.js';
 import {
-  LETTER_BODY_MAX, conflictEntryLink, conflictNeedsUser, memoryDocName, noteLink, refusedBySession, taskLink,
+  LETTER_BODY_MAX, conflictEntryLink, conflictNeedsUser, memoryDocName, noteLink, taskLink, toItsSessionAlone,
 } from '../../offline-merge/letter-rules.js';
 import type { ByLang, LetterLang } from './languages.js';
 import { letterKind } from './kind.js';
@@ -267,8 +267,8 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
   const needed = file.entries.flatMap((e, i) => (conflictNeedsUser(e) ? [i] : []));
   if (needed.length === 0) return null;
   const n = needed.length;
-  // Refusals told to the session that made them are neither the user's nor "settled".
-  const settled = file.entries.filter((e) => !conflictNeedsUser(e) && !refusedBySession(e)).length;
+  // What goes back to the session that made it (a refusal, a held close not checked) is neither the user's nor "settled".
+  const settled = file.entries.filter((e) => !conflictNeedsUser(e) && !toItsSessionAlone(e)).length;
   const who = file.hostKey === 'companion' ? w.companion : w.host(file.hostKey);
   const all = `/api/v1/offline-conflicts/${encodeURIComponent(file.drainId)}`;
   const links: string[] = [];

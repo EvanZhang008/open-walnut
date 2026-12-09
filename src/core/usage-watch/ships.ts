@@ -62,12 +62,16 @@ export function shipOfCommand(command: string): string | null {
 /**
  * Whether a ship command's result shows it failed: a foreground command's non-zero exit, a push
  * the remote refused, a land that refused. A background start or a success line is not a failure.
+ * `whole: false`: the result is only its head (a transcript keeps a long one cut short), so only the
+ * exit code counts: its end, where a refusal says so, is not in hand, and a line in the middle may be
+ * an earlier attempt's (a land whose result cannot be read as failed counts as shipped).
  */
-export function shipFailed(result: string): boolean {
+export function shipFailed(result: string, opts: { whole?: boolean } = {}): boolean {
   const text = String(result ?? '')
   if (/Command running in background with ID/.test(text)) return false
   const head = text.slice(0, 400)
   if (/^\s*(?:<error>)?\s*Exit code [1-9]\d*/.test(head)) return true
+  if (opts.whole === false) return false
   return /\[rejected\]|\berror: failed to push\b|\bland refused\b|\brefused: nothing landed\b/i.test(text.slice(-4_000))
 }
 
@@ -83,6 +87,19 @@ export function recordShip(s: Ship): void {
 
 export function setShipState(taskId: string, key: string, state: Ship['state']): void {
   usageDb(undefined, (d) => { d.prepare('UPDATE ships SET state = ? WHERE task_id = ? AND key = ?').run(state, taskId, key) })
+}
+
+/** A ship still `started` gets its end (`done` or `failed`); one already ended keeps the end it read. */
+export function settleStartedShip(taskId: string, key: string, state: Ship['state']): void {
+  usageDb(undefined, (d) => { d.prepare("UPDATE ships SET state = ? WHERE task_id = ? AND key = ? AND state = 'started'").run(state, taskId, key) })
+}
+
+/** The task a ship's key (its tool call's id) is recorded for, if any. */
+export function shipTaskOf(key: string): string | null {
+  return usageDb<string | null>(null, (d) => {
+    const row = d.prepare('SELECT task_id FROM ships WHERE key = ? LIMIT 1').get(key) as { task_id?: unknown } | undefined
+    return row && typeof row.task_id === 'string' ? row.task_id : null
+  })
 }
 
 /** A task's ships that count (started or done), newest first. */

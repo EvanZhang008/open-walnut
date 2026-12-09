@@ -37,6 +37,7 @@ import { mergeJournalFill, noteJournalFill, readJournalFill, type JournalFill } 
 import { drainRecoveryKey, noteDrainErrorRaised, noteDrainSettled } from './offline-merge/drain-recovery.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
+import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 
 /** What the handover needs from a daemon connection. */
 export interface HandoverConnection {
@@ -535,6 +536,8 @@ function recordCall(host: string, record: OfflineRecord): { callId?: string } {
  * explicit `task` (its `id` is a thread's, or the task a watch watches).
  */
 function opTask(record: Extract<OfflineRecord, { kind: 'op' }>): string | undefined {
+  // A held close (offline-merge/held-close.ts) names the task it completes, whichever op it rides.
+  if (isHeldClose(record)) return heldCloseTask(record) || undefined;
   if (record.op.startsWith('trigger_') || record.op === 'task_send' || record.op === 'session_send' || record.op === 'usage_watch') return undefined;
   if (HELD_OPS.has(record.op)) return typeof record.args?.task === 'string' && record.args.task ? record.args.task : undefined;
   return String(record.args?.id ?? record.args?.task ?? '') || undefined;
@@ -594,9 +597,10 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
    * record's entry carries its bodies in full (the host frees them at the ack); false
    * when they cannot be read from the host. A session a host started alone for a task
    * (`run: 'task'`) that is not taken has its CLI ended once the letter says so (apply-session.ts
-   * endRefusedRun): nothing on this Mac would ever look at it.
+   * endRefusedRun): nothing on this Mac would ever look at it. `why`: the entry's mark (a held close
+   * the Mac could not check, which no letter lists: letter-rules.ts heldCloseUnchecked).
    */
-  const letter = async (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string): Promise<boolean> => {
+  const letter = async (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string, why?: string): Promise<boolean> => {
     let attached: NoteBodies | null = {};
     if (isNoteRecord(record)) {
       bodies ??= noteBodies(batch, record);
@@ -605,7 +609,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
     }
     const ending = NOT_TAKEN.has(kind) ? refusedRunWords(record, host) : '';
     // A chat message's words stay out of the log (words-at-rest.ts): its length is kept.
-    const entry = { kind, seq: record.seq, ...(opId ? { opId } : {}), recordKind: record.kind, ...(taskId ? { taskId } : {}), reason: reason + ending, record: withoutChatWords(record), ...(actor ? { actor } : {}), ...attached };
+    const entry = { kind, seq: record.seq, ...(opId ? { opId } : {}), recordKind: record.kind, ...(taskId ? { taskId } : {}), ...(why ? { why } : {}), reason: reason + ending, record: withoutChatWords(record), ...(actor ? { actor } : {}), ...attached };
     let written: boolean;
     try {
       batch.conflicts.addDurable([entry]);
@@ -626,9 +630,13 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   if (giveUpKeys(record, taskId).some((k) => batch.givenUp.has(k))) {
     const what = (record.kind as string) === 'memory' ? 'memory document' : isNoteRecord(record) || (record.kind as string) === 'note-move' ? 'note'
       : (record.kind as string) === 'conversation-edit' ? 'chat' : 'task';
-    if (!(await letter('given-up', `an earlier change to this ${what} could not be applied, so this later one was not applied either`))) return 'stop';
+    const reason = `an earlier change to this ${what} could not be applied, so this later one was not applied either`;
+    if (!(await letter('given-up', reason))) return 'stop';
     if (key) recordApplied(key, { outcome: 'given-up', detail: 'earlier record of the task given up', source: 'drain' });
     batch.result.failed++;
+    // Its session is told, as for a record given up on its own (applyTaken): a held close given up
+    // with an earlier record left its session believing the close was still held (round 1 review).
+    if (callerSid) batch.unapplied.push({ callerSid, op: opName, taskId: taskId ?? '', reason });
     return 'ack';
   }
   if (actor?.kind === 'device' && !(await devicePaired(String(actor.deviceId ?? '')))) {
@@ -739,7 +747,7 @@ interface TakeState {
   taskId: string | undefined;
   callerSid: string | undefined;
   opName: string;
-  letter: (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string) => Promise<boolean>;
+  letter: (kind: import('./offline-merge/conflict-log.js').ConflictKind, reason: string, why?: string) => Promise<boolean>;
 }
 
 /** A note record's texts for its letter entry: the base it was made on and the save itself. */
@@ -961,7 +969,7 @@ async function applyTaken(
     }
     owned?.finish(null);
     const count = (fail?.count ?? 0) + 1;
-    if (err instanceof WaitsApart) return waitApart(batch, record, { key, retryKey, count, reason });
+    if (err instanceof WaitsApart) return waitApart(batch, record, { key, retryKey, count, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
       failing.set(retryKey, { count, nextAt: Date.now() + wait, reason });
@@ -992,30 +1000,53 @@ async function applyTaken(
 }
 
 /**
- * A best-effort record whose input is not here yet (WaitsApart): left on the host while it waits, so
- * the records behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff and
- * given up quietly past it: acked, no letter, nothing for the person, one row for Walnut Health.
+ * A record whose input is not here yet (WaitsApart): left on the host while it waits, so the records
+ * behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff, each wait a line
+ * at info. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
+ * person, one row for Walnut Health. A session's own record only it can make again (`callerOnly`: a
+ * held close whose ships could not be read, held-close-ships.ts) is given up to that session alone:
+ * its notice says what to do, its entry in the drain's log carries the mark no letter lists
+ * (letter-rules.ts), one warn and no error line (round 2 review, N1: as a plain error it held every
+ * later record of its host for minutes, rang the notification centre on each try, and lettered the
+ * user). The later records of its task are not given up with it: they drained on while it waited.
  */
-function waitApart(
+async function waitApart(
   batch: Batch, record: OfflineRecord,
-  st: { key: import('./offline-merge/ledger.js').LedgerKey | null; retryKey: string; count: number; reason: string },
-): Promise<'ack' | 'leave'> {
+  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; reason: string; callerOnly?: string },
+): Promise<'ack' | 'leave' | 'stop'> {
   const host = batch.conn.hostKey;
   const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
   if (st.count <= retryBackoffMs.length) {
     const wait = retryBackoffMs[st.count - 1];
     failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true });
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
-    log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
-    return Promise.resolve('leave');
+    if (st.callerOnly) log.session.info('offline handover: a session\'s record waits apart; the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempt: st.count, retryInMs: wait, why: st.reason });
+    else log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
+    return 'leave';
+  }
+  const { recordApplied } = await import('./offline-merge/ledger.js');
+  if (st.callerOnly) {
+    // Only a session this server knows can be told (sessions/caller-notice.ts skips any other, and one
+    // reason a close waits apart is exactly that its session is not known here). Not known: the entry
+    // carries no mark, so the user's letter lists it and the give-up is never lost in silence
+    // (round 3 review, R3-1).
+    const tellable = !!st.callerSid && !!(await (await import('./session-tracker.js')).getSessionByClaudeId(st.callerSid).catch(() => null));
+    // On disk first, as every entry; a log that cannot be written keeps the record (letterNotWritten).
+    if (!(await st.letter('given-up', st.reason, tellable ? st.callerOnly : undefined))) return 'stop';
+    failing.delete(st.retryKey);
+    batch.result.failed++;
+    if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
+    log.session.warn(tellable
+      ? 'offline handover: a session\'s record that waited apart was given up; only its session is told'
+      : 'offline handover: a session\'s record that waited apart was given up; its session is not known here, the user\'s letter lists it', { ...ids, callerSid: st.callerSid, taskId: st.taskId, attempts: st.count - 1, why: st.reason });
+    if (st.callerSid) batch.unapplied.push({ callerSid: st.callerSid, op: st.opName, taskId: st.taskId ?? '', reason: st.reason });
+    return 'ack';
   }
   failing.delete(st.retryKey);
   batch.result.skipped++;
-  return import('./offline-merge/ledger.js').then(({ recordApplied }) => {
-    if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
-    log.session.error('offline handover: a best-effort record was given up', { ...ids, attempts: st.count - 1, why: st.reason });
-    return 'ack' as const;
-  });
+  if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
+  log.session.error('offline handover: a best-effort record was given up', { ...ids, attempts: st.count - 1, why: st.reason });
+  return 'ack';
 }
 
 /**
@@ -1167,6 +1198,14 @@ async function applyRecord(
       return;
     }
     case 'op': {
+      // A session's close of its own task its host held whole while this Mac was away: run as that
+      // session with every check of the online close, after this host's records before it, and once
+      // what the session shipped meanwhile is recorded (offline-merge/held-close.ts).
+      if (isHeldClose(record)) {
+        const { hostOrigin } = await import('../lib/caller-origin.js');
+        await replayHeldClose(record, { host, offset, ctx: { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) }, result, unapplied });
+        return;
+      }
       // A Board write made on the host (offline-board-core.ts), or a trigger the
       // host created, paused, resumed or deleted (its checks run there): replayed
       // through the same op, whose own checks decide (an edit whose text moved on is

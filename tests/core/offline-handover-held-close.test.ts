@@ -1,0 +1,256 @@
+/**
+ * The leader's drain of a close its host held while it was away (offline-handover.ts, offline-merge/
+ * held-close.ts replayHeldClose), nothing dropped without a word (round 1 review, finding 4):
+ *
+ *   store      a task store that does not answer is no "task gone": the record is tried again
+ *   closed     a task complete already (a person closed it meanwhile) runs the close as online, where a
+ *              close of a complete task keeps the reviewer's score and reopens nothing; a toggle,
+ *              which would reopen it, is dropped
+ *   names      the call's own start of an id names another task here, or several: refused, the
+ *              session told to close again with the whole id; nothing run
+ *   ships      what the session shipped could not be read (held-close-ships.ts ShipsUnknown): it waits
+ *              apart (the records after it drain on, its own task's too; no error line), and past its
+ *              tries it is not run, the task left open, only its session told what to do (one warn,
+ *              an entry in the drain's log, no letter)
+ *   cascade    a close given up because an earlier record of its task was given up: its session told
+ * The op executor, the task store and the ship read are stubbed; the e2e is tests/e2e/held-close-replay-e2e.test.ts.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-handover-held-close'))
+const executeOp = vi.hoisted(() => vi.fn())
+const tasks = vi.hoisted(() => new Map<string, { id: string; title: string; phase: string }>())
+const storeDown = vi.hoisted(() => ({ on: false }))
+const getTask = vi.hoisted(() => vi.fn(async (ref: string) => {
+  if (storeDown.on) throw new Error('EBUSY: the task store did not answer')
+  const { matchIdRef, missingIdMessage, ambiguousIdMessage } = await import('../../src/lib/id-ref.js')
+  const hits = matchIdRef([...tasks.values()], ref)
+  if (!hits.length) throw new Error(missingIdMessage(ref))
+  if (hits.length > 1) throw new Error(ambiguousIdMessage(ref, hits))
+  return { ...hits[0]! }
+}))
+const deliverToSession = vi.hoisted(() => vi.fn(async () => undefined))
+const sendLetter = vi.hoisted(() => vi.fn(async () => ({ id: 'letter-1' })))
+const catchUpShips = vi.hoisted(() => vi.fn(async () => 0))
+vi.mock('../../src/ops/index.js', () => ({ executeOp }))
+vi.mock('../../src/core/task-manager.js', () => ({ getTask }))
+/** Whether this server holds a record of the calling session (it can be told only then). */
+const sessionKnown = vi.hoisted(() => ({ value: true }))
+vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => (sessionKnown.value ? { claudeSessionId: sid, taskId: 'mtaskaaa-0001' } : null) }))
+vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession }))
+vi.mock('../../src/core/human-inbox/store.js', () => ({ sendLetter }))
+vi.mock('../../src/core/offline-merge/held-close-ships.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/core/offline-merge/held-close-ships.js')>()), catchUpShips,
+}))
+
+import fs from 'node:fs'
+import { runOfflineHandover, _setHandoverBackoffForTesting } from '../../src/core/offline-handover.js'
+import { ShipsUnknown } from '../../src/core/offline-merge/held-close-ships.js'
+import { conflictDir, readConflictLog, type ConflictEntry } from '../../src/core/offline-merge/conflict-log.js'
+import { log } from '../../src/logging/index.js'
+import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
+
+const SID = 'eeeeeeee-6666-4666-8666-666666666666'
+const OWN = 'mtaskaaa-0001'
+const OTHER = 'mtaskbbb-0002'
+
+async function replay(records: OfflineRecord[]) {
+  let drained = false
+  const acks: number[] = []
+  const result = await runOfflineHandover({
+    hostKey: 'devbox',
+    send: async (cmd, params) => {
+      if (cmd === 'offline.ack') { acks.push(Number(params?.upTo)); return { ok: true } }
+      if (cmd !== 'offline.drain') return { ok: true }
+      if (drained) return { ok: true, records: [] }
+      drained = true
+      return { ok: true, records }
+    },
+  })
+  return { result, acks }
+}
+
+/** A drain over a journal v2 link (acks name their seqs): each read hands over what the host still holds. */
+async function replayV2(records: OfflineRecord[]) {
+  const acked: number[] = []
+  let left = records
+  const result = await runOfflineHandover({
+    hostKey: 'devbox',
+    journalV2: true,
+    send: async (cmd, params) => {
+      if (cmd === 'offline.ack') {
+        const seqs = (params?.seqs as number[] | undefined) ?? []
+        acked.push(...seqs)
+        left = left.filter((r) => !seqs.includes(r.seq))
+        return { ok: true }
+      }
+      if (cmd !== 'offline.drain') return { ok: true }
+      return { ok: true, records: left, now: Date.now() }
+    },
+  })
+  return { result, acked, left }
+}
+
+/** The drain's lines at error (the notification centre's), warn and info. */
+function spyLogs() {
+  const spies = { error: vi.spyOn(log.session, 'error'), warn: vi.spyOn(log.session, 'warn'), info: vi.spyOn(log.session, 'info') }
+  const of = (s: (typeof spies)[keyof typeof spies]) => () => s.mock.calls.map(([m]) => String(m)).filter((m) => /offline handover|drain record/.test(m))
+  return { errors: of(spies.error), warns: of(spies.warn), info: of(spies.info), restore: () => { for (const s of Object.values(spies)) s.mockRestore() } }
+}
+
+/** Every entry the drains wrote to their logs, as the log is read back (offline-merge/conflict-log.ts). */
+function loggedEntries(): ConflictEntry[] {
+  const dir = conflictDir()
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.ndjson')).flatMap((f) => readConflictLog(f.slice(0, -'.ndjson'.length))?.entries ?? [])
+}
+
+const AT = Date.parse('2026-12-08T02:22:51.000Z')
+const SINCE = Date.parse('2026-12-08T02:00:00.000Z')
+const heldClose = (seq: number, op: string, args: Record<string, unknown>, callId = `oc-heldclose${seq}_0001`): OfflineRecord => ({
+  seq, at: AT, kind: 'op', op, args, callerSid: SID, callId, opId: `held-${callId.slice(3).split('_').join('-')}`, held: true, closes: OWN, since: SINCE,
+} as OfflineRecord)
+/** A held write of the task (a MEMORY.md append names the task it writes); `name` keeps its op id its own. */
+const heldMemory = (seq: number, name = 'memnote'): OfflineRecord => ({
+  seq, at: AT - 10_000, kind: 'op', op: 'agent_memory_write', args: { task: OWN, mode: 'append', content: 'The docs page is up.' }, callerSid: SID, callId: `oc-${name}_0001`, opId: `held-${name}-0001`, held: true,
+} as OfflineRecord)
+const toldText = () => (deliverToSession.mock.calls as unknown as Array<[unknown, { enqueueText: string }]>).map((c) => c[1].enqueueText).join('\n')
+
+beforeEach(() => {
+  executeOp.mockReset(); getTask.mockClear(); deliverToSession.mockClear(); sendLetter.mockClear(); catchUpShips.mockReset()
+  catchUpShips.mockResolvedValue(0)
+  storeDown.on = false
+  tasks.clear()
+  tasks.set(OWN, { id: OWN, title: 'Leader work', phase: 'IN_PROGRESS' })
+  tasks.set(OTHER, { id: OTHER, title: 'Worker', phase: 'IN_PROGRESS' })
+  _setHandoverBackoffForTesting(null)
+})
+afterEach(() => _setHandoverBackoffForTesting(null))
+
+describe('offline handover: a held close is never dropped without a word', () => {
+  it('a task store that does not answer is tried again, not taken as a task gone: nothing run, acked or told', async () => {
+    storeDown.on = true
+    const { result, acks } = await replay([heldClose(4, 'task_complete', { id: OWN, result: 'Shipped' })])
+    expect(result).toMatchObject({ replayed: 0, skipped: 0, failed: 1 })
+    expect(acks).toEqual([])
+    expect(executeOp).not.toHaveBeenCalled()
+    expect(deliverToSession).not.toHaveBeenCalled()
+    // Once the store answers, the same record runs.
+    storeDown.on = false
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    _setHandoverBackoffForTesting(null)
+    expect((await replay([heldClose(4, 'task_complete', { id: OWN, result: 'Shipped' })])).result).toMatchObject({ replayed: 1, failed: 0 })
+  })
+
+  it('a task already complete runs the close as online (the route keeps its score and reopens nothing); its ships are not read', async () => {
+    tasks.set(OWN, { id: OWN, title: 'Leader work', phase: 'COMPLETE' })
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    const args = { id: OWN, result: 'Shipped the page', score: { function: 8, ux: 7, ui: 9 } }
+    const { result, acks } = await replay([heldClose(6, 'task_complete', args)])
+    expect(result).toMatchObject({ replayed: 1, skipped: 0, failed: 0 })
+    expect(acks).toEqual([6])
+    expect(executeOp.mock.calls.map(([name, a, ctx]) => [name, a, ctx.callerSid, ctx.callId])).toEqual([['task_complete', args, SID, 'oc-heldclose6_0001']])
+    expect(catchUpShips).not.toHaveBeenCalled()
+    expect(deliverToSession).not.toHaveBeenCalled()
+  })
+
+  it('a held toggle of a task already complete would reopen it: dropped, nothing run, nobody told', async () => {
+    tasks.set(OWN, { id: OWN, title: 'Leader work', phase: 'COMPLETE' })
+    const { result, acks } = await replay([heldClose(7, 'api', { method: 'POST', path: `/api/tasks/${OWN}/toggle-complete` })])
+    expect(result).toMatchObject({ replayed: 0, skipped: 1, failed: 0 })
+    expect(acks).toEqual([7])
+    expect(executeOp).not.toHaveBeenCalled()
+    expect(deliverToSession).not.toHaveBeenCalled()
+  })
+
+  it('a start of an id that names another task here, or several, is refused and its session told; nothing is run', async () => {
+    for (const [ref, words] of [['mtask', 'matches 2 tasks'], ['mtaskb', `names task ${OTHER} on the Walnut server, not this session's own task ${OWN}`]] as const) {
+      deliverToSession.mockClear()
+      _setHandoverBackoffForTesting(null)
+      const { result, acks } = await replay([heldClose(8, 'task_complete', { id: ref, result: 'Shipped' }, `oc-heldprefix${ref.length}_0001`)])
+      expect(result, ref).toMatchObject({ replayed: 0, failed: 1 })
+      expect(acks, ref).toEqual([8])
+      expect(executeOp, ref).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(deliverToSession).toHaveBeenCalled(), { timeout: 5_000, interval: 20 })
+      expect(toldText(), ref).toContain(words)
+      expect(toldText(), ref).toContain(`complete task ${OWN} again with its whole id`)
+    }
+    expect(sendLetter).not.toHaveBeenCalled()
+  })
+
+  it('ships that could not be read: the close waits apart, the records after it drain (its own task\'s too), nothing logs an error; past its tries it is not run, the task stays open, ONLY its session is told what to do, one warn, no letter', async () => {
+    catchUpShips.mockRejectedValue(new ShipsUnknown('its transcript was not found'))
+    executeOp.mockResolvedValue({ ok: true, result: {} })
+    // Round 2 review, N1: as a plain error the close stopped the drain on each of its tries, so every
+    // later record of its host waited (and the host read as away) for minutes, each try rang the
+    // notification centre, and the give-up lettered the user about a close only its session can make.
+    _setHandoverBackoffForTesting([60_000])
+    const logs = spyLogs()
+    try {
+      const first = await replayV2([heldClose(9, 'task_complete', { id: OWN, result: 'Shipped' }), heldMemory(10, 'memlater')])
+      expect(first.acked).toEqual([10])
+      expect(first.left.map((r) => r.seq)).toEqual([9])
+      // The later record of the same task is applied; the close is not run, so nothing completes the task.
+      expect(executeOp.mock.calls.map(([name]) => name)).toEqual(['agent_memory_write'])
+      expect(first.result).toMatchObject({ replayed: 1, failed: 0, pending: true })
+      expect(catchUpShips.mock.calls[0]![0]).toMatchObject({ sid: SID, taskId: OWN, untilHostMs: AT, sinceMs: SINCE })
+      expect(logs.errors()).toEqual([])
+      expect(logs.info()).toContain('offline handover: a session\'s record waits apart; the rest drain on')
+      expect(deliverToSession).not.toHaveBeenCalled()
+      // No tries left: given up.
+      _setHandoverBackoffForTesting([])
+      const last = await replayV2(first.left)
+      expect(last.acked).toEqual([9])
+      expect(last.result).toMatchObject({ replayed: 0, failed: 1 })
+      expect(executeOp.mock.calls.map(([name]) => name)).toEqual(['agent_memory_write'])
+      await vi.waitFor(() => expect(deliverToSession).toHaveBeenCalled(), { timeout: 5_000, interval: 20 })
+      expect(toldText()).toContain('These were NOT applied')
+      expect(toldText()).toContain('its close was not run and the task stays open')
+      expect(toldText()).toContain('complete it again now that the Walnut server answers')
+      expect(logs.errors()).toEqual([])
+      expect(logs.warns().filter((m) => /given up/.test(m))).toEqual(['offline handover: a session\'s record that waited apart was given up; only its session is told'])
+      // Kept in the drain's log, never lettered to the user.
+      expect(loggedEntries().filter((e) => e.seq === 9).map((e) => [e.kind, e.why])).toEqual([['given-up', 'held-close-unchecked']])
+      expect(sendLetter).not.toHaveBeenCalled()
+      // Exactly this case: the same session's record given up for any other reason still letters the user.
+      const { conflictNeedsUser } = await import('../../src/core/offline-merge/letter-rules.js')
+      const entry = loggedEntries().find((e) => e.seq === 9)!
+      expect(conflictNeedsUser(entry)).toBe(false)
+      expect(conflictNeedsUser({ ...entry, why: undefined })).toBe(true)
+    } finally { logs.restore() }
+  })
+
+  // Round 3 review, R3-1: the notice skips a session this server has no record of, and the mark kept
+  // the give-up out of every letter: the close was not run and nobody heard of it.
+  it('ships that could not be read for a session this server does not know: past its tries the entry carries no mark, so the user\'s letter lists it', async () => {
+    catchUpShips.mockRejectedValue(new ShipsUnknown('the Walnut server has no record of session'))
+    sessionKnown.value = false
+    _setHandoverBackoffForTesting([])
+    const logs = spyLogs()
+    try {
+      // Its own seq: the drain's log is one file for the whole test file.
+      const last = await replayV2([heldClose(19, 'task_complete', { id: OWN, result: 'Shipped' })])
+      expect(last.acked).toEqual([19])
+      expect(executeOp).not.toHaveBeenCalled()
+      const entry = loggedEntries().find((e) => e.seq === 19)!
+      expect([entry.kind, entry.why]).toEqual(['given-up', undefined])
+      const { conflictNeedsUser } = await import('../../src/core/offline-merge/letter-rules.js')
+      expect(conflictNeedsUser(entry)).toBe(true)
+      expect(logs.errors()).toEqual([])
+      expect(logs.warns().filter((m) => /given up/.test(m))).toEqual(['offline handover: a session\'s record that waited apart was given up; its session is not known here, the user\'s letter lists it'])
+    } finally { logs.restore(); sessionKnown.value = true }
+  })
+
+  it('a held close given up because an earlier record of its task was given up: its session is told, with the reason', async () => {
+    _setHandoverBackoffForTesting([])
+    // The earlier record of the task fails in a way the drain tries again: with no tries left, given up.
+    executeOp.mockResolvedValue({ ok: false, message: 'connect ECONNREFUSED 127.0.0.1:3456', unreachable: true })
+    const { result, acks } = await replay([heldMemory(10), heldClose(11, 'task_complete', { id: OWN, result: 'Shipped' })])
+    expect(result).toMatchObject({ replayed: 0, failed: 2 })
+    expect(acks).toEqual([11])
+    expect(executeOp.mock.calls.map(([name]) => name)).toEqual(['agent_memory_write'])
+    await vi.waitFor(() => expect(toldText()).toContain('task_complete'), { timeout: 5_000, interval: 20 })
+    expect(toldText()).toContain('an earlier change to this task could not be applied, so this later one was not applied either')
+  })
+})

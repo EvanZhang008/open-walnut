@@ -35,6 +35,8 @@ import { agentSurfaceOf, type AnswerSurface } from '../../ops/answer.js'
 import { isCallId, messageIdOfCall } from '../../lib/op-call-id.js'
 import { keptStartAnswer } from './start-kept.js'
 import { relayedCallerUnproven } from '../../lib/caller-unproven.js'
+// Which calls close which task, read as the op executor reads them: one rule with the host and the primary.
+import { closesOfCall } from '../../ops/close-call.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -46,6 +48,12 @@ export interface GatewayRequestFrame {
   caller?: unknown
   /** What the host's daemon still waits for, in ms (absent from an older daemon: its hub timeout). */
   answerInMs?: unknown
+  /**
+   * The host's daemon holds a session's close of its own task for the primary (offline-host-core.ts
+   * holdOwnClose): this box takes none (ownCloseRefusal). Absent (an older daemon, or a primary that
+   * does not take held closes): taken as before.
+   */
+  holdsOwnCloses?: unknown
 }
 
 type Outcome =
@@ -86,6 +94,19 @@ export const LEADER_OPS = [
   'task_create', 'task_update', 'task_complete', 'task_update_bulk', 'task_complete_bulk',
   'note_read', 'note_search', 'memory_read', 'skill_read',
 ] as const
+
+/**
+ * Why this box refuses a session's close of its own task from a host whose daemon holds such closes
+ * (ownCloseRefusal), in words that say only what is true: this box completed nothing and saved
+ * nothing. The daemon offers the refusal to its own hold, which holds the close when it can (then
+ * the session hears the hold's answer); when it cannot, the session reads this (round 1 review: the
+ * words said "held by its host" for a close no journal held, and the session did not retry).
+ */
+export function ownCloseNotTakenWords(op: string, taskId: string): string {
+  return `Not completed: ${op} closes this session's own task ${taskId}, which only the Walnut server closes while it is away, `
+    + 'with every check it makes online. The cloud companion does not take it, and this host did not hold it for the server: '
+    + 'nothing was saved. Complete the task again once the Walnut server answers.'
+}
 
 const DELIVER_TIMEOUT_MS = 15_000
 /** The API code of a start refused while this box leads: it runs no sessions. */
@@ -252,6 +273,39 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
   }
 
+  /**
+   * A session's close of its own task, from a host whose daemon holds such closes for the primary
+   * (frame.holdsOwnCloses): never taken here (2026-12-08: this box completed one at once, on data
+   * with no ship or watch of the task, and nothing checked it when the primary came back). The call
+   * is read as the executor reads it (ops/close-call.ts, the host's rule too), so `task_id`, `taskId`
+   * or `Phase` close here what they close there. The refusal takes nothing (a `hub_unreachable`), so
+   * the daemon offers it to its hold (follower-gateway-core.ts notTaken); it reaches here only when
+   * the daemon did not hold it (its copy lacks the session, or names the task otherwise), and its
+   * words say so (ownCloseNotTakenWords). A bulk call that holds one is refused whole (the daemon
+   * sends one only when it could not hold that row). A close of another task, a lead's of its worker,
+   * is taken as before. Its own task: the one the daemon named for the caller (callerOf), else the
+   * session's in this box's copy; a row names it as the server resolves a task reference.
+   */
+  async function ownCloseRefusal(name: string, args: Record<string, unknown>, frame: GatewayRequestFrame): Promise<Outcome | null> {
+    const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
+    if (!callerSid || isExternalCallerSid(callerSid)) return null
+    const call = closesOfCall(name, args)
+    if (!call) return null
+    const named = asRecord(frame.caller).taskId
+    const own = typeof named === 'string' && named ? named : (await deps.sessions()).find((s) => s.id === callerSid)?.task_id
+    if (!own) return null
+    for (const row of call.rows) {
+      // A whole id wins over a prefix (src/lib/id-ref.ts), as the route that would run it resolves it.
+      if (row.ref !== own) {
+        const found: Awaited<ReturnType<BackupGatewayDeps['findTask']>> = await deps.findTask(row.ref)
+        if (!found || !('id' in found) || found.id !== own) continue
+      }
+      log.leader.info('backup leader: a session\'s close of its own task is not taken; its host did not hold it', { op: name, callerSid, taskId: own })
+      return { ok: false, code: 'hub_unreachable', message: ownCloseNotTakenWords(name, own) }
+    }
+    return null
+  }
+
   async function answer(host: string, raw: GatewayRequestFrame): Promise<Outcome> {
     // An ACP session's worker runtime id names its session record from here on.
     const frame = typeof raw.callerSid === 'string' && raw.callerSid.startsWith('acp-')
@@ -280,6 +334,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
     if (name === 'task_start') return startWhileAway(host, frame, args)
     if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
+    if (frame.holdsOwnCloses === true) {
+      const refused = await ownCloseRefusal(name, args, frame)
+      if (refused) return refused
+    }
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     // The caller's call id (src/lib/op-call-id.ts): a resend runs it once here too.
     const callId = isCallId(payload.callId) ? payload.callId : undefined

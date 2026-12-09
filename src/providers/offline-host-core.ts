@@ -41,6 +41,8 @@ import type { LetterCheck } from '../core/human-inbox/letter-check.js'
 import { createTriggerLabel, type TriggerLabels } from '../core/routines/trigger-label.js'
 import { createTriggerWatches, type TriggerWatches } from '../core/routines/trigger-watches.js'
 import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
+// Which calls close which task, read as the op executor reads them: one rule with the companion and the Mac.
+import { CLOSE_OPS, bulkWithout, closesOfCall, readAsExecutor, type CloseRow } from '../ops/close-call.js'
 
 /**
  * Pending records per Walnut a host keeps for its Mac before it refuses a write: a busy day of
@@ -61,6 +63,7 @@ export const OFFLINE_MAX_RECORDS = 10_000
 export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: string }> = {
   slices: { fold: 'the copy: to\'s when it is newer, under to\'s name' },
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
+  heldClosesTaken: { fold: 'dropped: from\'s records move under new seqs, and to\'s next drain takes its held closes again' },
   journal: { fold: 'the journal store moves from\'s pending records, rows and settled copies into to\'s file (offline-journal-core.ts foldHome)' },
   hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
   fill: { fold: 'how full the journal came: peak is the larger, refusals add up' },
@@ -243,8 +246,12 @@ export type OfflineRecord =
    * `trigger_update` (its args only the fields it changed), whether the trigger ran when it was changed.
    * `held`: a call held whole for the server (holdWrite), never a write this host applied to a copy
    * (a held Board write is no overlay: the host keeps no copy of that Board, or did not take it).
+   * `closes`: on a held close (holdOwnClose), the caller's own task it completes; never an overlay
+   * either: the task reads open everywhere until the server ran the close with its own checks.
+   * `since`: on a held close, when the server last confirmed this host's copy (its own clock): what
+   * the session shipped from then to the call is what the server reads before it runs the close.
    */
-  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true }
+  | { seq: number; at: number; online?: true; kind: 'op'; op: string; args: Record<string, unknown>; callerSid: string; base?: string; trigger?: OfflineTrigger; callId?: string; armed?: boolean; held?: true; closes?: string; since?: number }
   /**
    * A model, effort or permission mode the cloud companion applied to a live
    * session here while it led (leader.settings, leader.control): the server
@@ -831,6 +838,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const writes = new Map<string, number[]>()
   /** Rows the server is taking right now (drained, not yet acked): no notice from here. */
   const handingOver = new Map<string, number>()
+  /**
+   * Held closes (holdOwnClose) the leading Mac's drain took, by home, until acked. The Mac may keep
+   * one waiting apart (offline-handover.ts waitApart: what the session shipped is not read yet) while
+   * the records after it drain on; it then holds this host away no more (pendingHandover; round 2
+   * review, N1: it kept every session here journaling and holding for minutes after the Mac was back).
+   * Still one record here: a close while the Mac is away again finds it (heldCloseOf). In memory:
+   * after a restart it holds the host away again until the next drain takes it.
+   */
+  const heldClosesTaken = new Map<string, Set<number>>()
 
   function fail(code: string, message: string, extra?: { retryAfterMs?: number; detail?: unknown }): GatewayResult {
     return { ok: false, error: { code, message, ...(extra ?? {}) } }
@@ -1069,6 +1085,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!mine || Number(slice.asOf ?? 0) >= Number(mine.asOf ?? 0)) configure({ ...slice, home: to })
     }
     writtenAsOf.delete(from)
+    // The held closes a drain of `from` took move with its records under new seqs: `to`'s next drain takes them again.
+    heldClosesTaken.delete(from)
     const folded = journal.foldHome(from, to)
     // Sessions started here for `from`: acked ones are known only to this overlay until the Mac's next copy lists them.
     const started = hostStarted.get(from)
@@ -1251,15 +1269,24 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return ok({ queued: true, offline: true, kind: 'session', seq: saved.seq, sid: rec.sid, taskId: rec.taskId })
   }
 
+  /** A session's own close held whole for the leader (holdOwnClose): an `op` record marked held that names the task it closes. */
+  function isHeldCloseRecord(r: { kind: string; held?: unknown; closes?: unknown }): boolean {
+    return r.kind === 'op' && r.held === true && typeof r.closes === 'string'
+  }
+
   /**
    * Records made while the server was away that it has not taken yet: while any
    * exist the gateway answers here. A record made while it answered (`online`)
    * holds nothing back: the server drains it before it answers a relayed call.
    */
   function pendingHandover(home: string | undefined): boolean {
+    if (!home) return false
     // Only what the leading Mac can drain counts: a record parked for a newer Mac never
-    // pins the gateway (or the follower) away.
-    return !!home && journal.drainableRecords(home, drainsOf(home)).some((r) => !r.online)
+    // pins the gateway (or the follower) away. Nor does a held close its drain took (heldClosesTaken).
+    // By its seq AND its shape: a journal that starts its numbers again while this process lives
+    // must not have a new record read as a close already taken (round 3 review, R3-2).
+    const taken = heldClosesTaken.get(home)
+    return journal.drainableRecords(home, drainsOf(home)).some((r) => !r.online && !(taken?.has(r.seq) && isHeldCloseRecord(r)))
   }
 
   /**
@@ -1271,6 +1298,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // The server may notice a row it just imported; this host stays quiet on it
     // meanwhile, or the asker could hear twice.
     for (const r of out.records) if (r.kind === 'row') handingOver.set((r as unknown as { row: OfflineRequestRow }).row.id, deps.now())
+    for (const r of out.records) {
+      if (!isHeldCloseRecord(r)) continue
+      const taken = heldClosesTaken.get(home) ?? new Set<number>()
+      taken.add(r.seq)
+      heldClosesTaken.set(home, taken)
+    }
     // How full the journal came while the Mac was away: the Mac tells Walnut Health (offline-handover.ts).
     // Each reply counts since the last one (the Mac adds its rounds up: journal-fill.ts mergeJournalFill).
     const f = fillOf(home)
@@ -1325,6 +1358,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     notesAcked(home, r.acked as unknown as Array<Record<string, unknown>>, typeof leaderNow === 'number' && Number.isFinite(leaderNow) ? leaderNow : deps.now() + (leaderOffsets.get(home) ?? 0))
     const handed = new Set<string>()
     for (const x of r.acked) if (x.kind === 'row') handed.add((x as unknown as { row: OfflineRequestRow }).row.id)
+    for (const x of r.acked) heldClosesTaken.get(home)?.delete(x.seq)
     // A row whose latest state the server took is the server's now; a later
     // record for it (written during the handover) keeps it here one more round.
     const stillOwed = new Set(recordsOf(home).filter((x) => x.kind === 'row').map((x) => (x as { row: OfflineRequestRow }).row.id))
@@ -1367,7 +1401,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (r.tier) { const cur = overlay.get(r.taskId) ?? {}; cur.focus_tier = r.tier; overlay.set(r.taskId, cur) }
         continue
       }
-      if (r.kind !== 'op' || QUEUED_OPS.indexOf(r.op) === -1) continue
+      // A close held whole for the server (holdOwnClose) changed nothing yet: the task reads open.
+      if (r.kind !== 'op' || r.held === true || QUEUED_OPS.indexOf(r.op) === -1) continue
       const id = String(r.args.id ?? '')
       const cur = overlay.get(id) ?? {}
       if (r.op === 'task_complete') cur.phase = 'COMPLETE'
@@ -3113,6 +3148,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string, opts: { when?: HoldWhen } = {}): GatewayResult | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
+      // A close: held only as a session's close of its own task, however the hold is asked; a bulk
+      // call's own row only by the gateway, which sends the rest on (holdOwnClose).
+      if ((CLOSE_OPS as readonly string[]).indexOf(name) !== -1) {
+        const own = holdOwnClose(home, rawCallerSid, capability, payload, opIdWithoutCall)
+        return own && !own.rest ? own.held : null
+      }
       const when = opts.when ?? 'nothing_took'
       const kind = Object.hasOwn(HELD_WHEN, name) ? HELD_WHEN[name]![when] : undefined
       if (capability !== 'tools.call' || !kind || typeof payload.argsFile === 'string') return null
@@ -3159,7 +3200,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`. `note`: words
    * the answer adds of what was left out of the record (a trigger's park).
    */
-  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = ''): GatewayResult {
+  function appendHeld(home: string, callerSid: string, name: string, args: Record<string, unknown>, rawCallId: unknown, opIdWithoutCall?: string, note = '', extra: { closes?: string; since?: number } = {}): GatewayResult {
     // The caller's call id (src/lib/op-call-id.ts) keys the record: a retry of the same call is
     // answered from the first one, never written twice. Without one, each call is its own.
     const callId = typeof rawCallId === 'string' && /^oc-[A-Za-z0-9_-]{8,48}$/.test(rawCallId) ? rawCallId : ''
@@ -3173,14 +3214,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (size > MAX_ARGS_BYTES) return fail('bad_request', `arguments are too large to hold on this host (${size} bytes, limit ${MAX_ARGS_BYTES})`)
     // The caller's own call id rides along, verbatim: the Mac replays under it, so the caller's
     // retry of the same call after the server is back meets the replay instead of running again.
-    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true }, false, {
+    // `closes`: the task a held close completes (holdOwnClose), so a second close of it is found; `since`: see holdOwnClose.
+    const saved = append(home, { kind: 'op', op: name, args, callerSid, ...(callId ? { callId } : {}), held: true, ...(extra.closes ? { closes: extra.closes } : {}), ...(extra.since ? { since: extra.since } : {}) }, false, {
       ...(stable ? { opId: `held-${stable}` } : opIdWithoutCall ? { opId: opIdWithoutCall } : {}), limit: true, admit: () => admitWrite(callerSid) ?? roomFor(home),
     })
     const no = refusal(saved)
     if (no || !saved.ok) return no ?? fail('internal', 'not saved')
     deps.log('info', 'offline host: write held for the server', { home, op: name, callerSid, seq: saved.seq, opId: saved.opId, duplicate: saved.duplicate === true })
     // A duplicate answers the saved record's own message id (a regenerated one would name nothing).
-    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, args }
+    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, args, ...(extra.closes ? { closes: extra.closes } : {}) }
     return ok(heldAnswerOf(home, name, rec, saved.duplicate === true, note))
   }
 
@@ -3192,6 +3234,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // its target's next message there, as online (quiet-notes.ts), and no reply comes.
     const quiet = message && args.in_reply_to === undefined && rules.holdsQuietly(rules.ruleInputOf(args))
     const head = { queued: true, offline: true, held: true, op: name, seq: rec.seq, ...(message ? { messageId: args.messageId } : {}), ...(duplicate ? { duplicate: true } : {}) }
+    // A session's close of its own task (holdOwnClose): not complete until the server ran it with its checks.
+    const closes = (rec as { closes?: unknown }).closes
+    if (typeof closes === 'string' && closes) {
+      return {
+        ...head, closes, completed: false,
+        outcome: `Held on this host: the Walnut server is away, so task ${closes} is NOT complete yet. When it is back it runs this close once (${name}), as this session, with every check it makes online, and tells this session if it refuses. ${offlineNote(home)}`,
+        next: 'Do not complete it again and do not redo the work: nothing else is required.',
+      }
+    }
     // A set-up call: nothing for the caller to remember or redo; the Mac runs it, or tells this session why not.
     if (name === 'usage_watch') {
       return {
@@ -3231,6 +3282,145 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         ? (args.in_reply_to !== undefined ? 'Nothing else is required.' : 'A reply you asked for arrives in your session once it is delivered; do not poll.')
         : 'Nothing else is required.',
     }
+  }
+
+  // ── a session's close of its own task while the server is away: held whole (held-close) ──
+  // 2026-12-08: a session's `task_complete` with a result reached the cloud companion while the Mac
+  // slept and completed the task at once, on data with no ships and no watches, ten seconds after the
+  // session's own `usage_watch` was held here; nothing checked it when the Mac came back. A close of
+  // the caller's OWN task is held whole here instead, in this journal after that session's earlier held
+  // calls, and the Mac runs it once as that session, as the real op with every check it makes online
+  // (offline-merge/held-close.ts; a bulk call's own row is held as its single op). Only for a Mac that
+  // drains `held-close`; with an older one every close goes as before. A close of another task (a
+  // lead's of its worker) and a person's are not held. Which calls close which task is one rule for
+  // this host, the companion and the Mac, read as the op executor reads a call (ops/close-call.ts).
+
+  const plainArgs = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+
+  /** Whether this host holds a session's close of its own task for the Mac of `home` (it drains `held-close`). */
+  function holdsOwnCloses(home: string): boolean {
+    return hasHome(home) && drainsKind(home, 'held-op') && drainsKind(home, 'held-close')
+  }
+
+  /**
+   * Whether `ref` names the caller's own task `own` here, resolved as the server resolves a task
+   * reference (the whole id wins, else the one task whose id starts with it, any length): over this
+   * host's copy, and a start of its own id when the copy names no task by it.
+   */
+  function namesOwnTask(home: string, own: string, ref: string): boolean {
+    if (!ref) return false
+    if (ref === own) return true
+    const hits = matchIdRef(tasksWithOverlay(home), ref, (t) => t.id)
+    return hits.length === 1 ? hits[0]!.id === own : hits.length === 0 && refNamesId(ref, own, false)
+  }
+
+  type OwnClose = { taskId: string; whole: true } | { taskId: string; row: CloseRow; rest: Record<string, unknown> | null; dropped: number }
+
+  /**
+   * What of a call closes the caller's own task (ops/close-call.ts closesOfCall): the whole call
+   * (`whole`), or a bulk call's first own row as its single op, with the rest of the call (null when
+   * nothing else is left; `dropped`: further rows of its own task taken out, not recorded). A toggle
+   * route closes only a task this host shows open (it reopens a complete one). Null: no own close.
+   */
+  function ownCloseOf(home: string, callerSid: string, name: string, args: Record<string, unknown>): OwnClose | null {
+    const own = sessionOf(home, callerSid)?.taskId
+    const call = own ? closesOfCall(name, args) : null
+    if (!own || !call) return null
+    const mine = call.rows.filter((r) => namesOwnTask(home, own, r.ref) && (!r.toggle || (resolveTask(home, own).task?.phase ?? 'COMPLETE') !== 'COMPLETE'))
+    if (!mine.length) return null
+    if (call.whole) return { taskId: own, whole: true }
+    const rest = bulkWithout(name, call.read, new Set(mine.map((r) => r.index!)))
+    return { taskId: own, row: mine[0]!, rest, dropped: mine.length - 1 }
+  }
+
+  /** A close of `taskId` this host already holds (any session of the task): a second one is not recorded. */
+  function heldCloseOf(home: string, taskId: string): (OfflineJournalRecord & { kind: 'op' }) | undefined {
+    return recordsOf(home).find((r) => r.kind === 'op' && r.held === true && (r as { closes?: unknown }).closes === taskId) as (OfflineJournalRecord & { kind: 'op' }) | undefined
+  }
+
+  /** What a close carries beyond closing its task (its result, not_done, a body's fields), by name. */
+  function closeFields(op: string, args: Record<string, unknown>): string[] {
+    const read = readAsExecutor(op, args) ?? args
+    if (op === 'api') return Object.keys(plainArgs(read.body)).filter((k) => k !== 'phase' && k !== 'status')
+    return Object.keys(read).filter((k) => k !== 'id' && k !== 'phase' && read[k] !== undefined)
+  }
+
+  /**
+   * The answer to a close of a task while another close of it is held here (round 1 review: the
+   * second close heard the first's answer and its own fields were dropped with no word): not
+   * recorded, what the held one carries, and that this one's fields are not kept.
+   */
+  function heldAgainAnswer(home: string, first: OfflineJournalRecord & { kind: 'op' }, name: string, args: Record<string, unknown>): Record<string, unknown> {
+    const closes = String((first as { closes?: unknown }).closes ?? '')
+    const carried = closeFields(first.op, first.args)
+    const mine = closeFields(name, args)
+    // The same close: the same op and arguments as the executor reads them, in any key order.
+    const read = (op: string, a: Record<string, unknown>) => { const r = readAsExecutor(op, a) ?? a; return JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]])) }
+    const same = name === first.op && read(name, args) === read(first.op, first.args)
+    const theirs = carried.length ? `it carries ${carried.join(', ')}` : 'it carries nothing beyond the close'
+    const ours = same ? 'This call is the same close, so nothing of it is lost.'
+      : mine.length ? `This call was NOT recorded: its ${mine.join(', ')} ${mine.length === 1 ? 'is' : 'are'} not kept, and the server will not see ${mine.length === 1 ? 'it' : 'them'}.`
+        : 'This call was NOT recorded.'
+    return {
+      queued: true, offline: true, held: true, recorded: false, duplicate: true, op: first.op, seq: first.seq, closes, completed: false,
+      outcome: `A close of task ${closes} is already held on this host for the Walnut server (${first.op}, seq ${String(first.seq)}): ${theirs}. ${ours} The task is NOT complete yet: when the server is back it runs the held close once, as this session, with every check it makes online, and tells this session if it refuses. ${offlineNote(home)}`,
+      next: 'Do not complete it again. What the held close carries is what the server gets; to change that, complete the task again once the Walnut server answers.',
+    }
+  }
+
+  /**
+   * A session's close of its own task while the server is away, held whole for the Mac: the call as
+   * given, under its call id, with `closes` naming the task and `since` the time (the Mac's clock)
+   * the Mac last confirmed this host's copy, from which the Mac reads what the session shipped. The
+   * gateway asks this before anything could take the call (this host's own server, the cloud
+   * companion, this daemon's own away answer: daemon-standalone.ts sendGatewayRequest), and every
+   * hold asked later asks it too (holdWrite). A retry of the call answers as its first; another close
+   * of a task already held is not recorded (heldAgainAnswer). `rest`: what is left of a bulk call once
+   * its own row is held, which goes on as before. Null: not held (no own close, an older Mac, a
+   * session this host does not know, a file's arguments).
+   */
+  function holdOwnClose(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string):
+    { held: GatewayResult; taskId: string; rest?: Record<string, unknown>; dropped?: number } | null {
+    try {
+      const name = typeof payload.name === 'string' ? payload.name : ''
+      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
+      if (!holdsOwnCloses(home)) return null
+      const callerSid = callerSidOf(home, rawCallerSid)
+      if (!callerSid || !sessionOf(home, callerSid)) return null
+      const own = ownCloseOf(home, callerSid, name, plainArgs(payload.args))
+      if (!own) return null
+      const op = 'row' in own ? own.row.op : name
+      const args = 'row' in own ? own.row.args : { ...plainArgs(payload.args) }
+      const first = heldCloseOf(home, own.taskId)
+      const retry = !!first && typeof payload.callId === 'string' && first.callId === payload.callId
+      if (first && !retry) deps.log('info', 'offline host: a close of a task already held is not recorded', { home, taskId: own.taskId, callerSid, seq: first.seq })
+      const since = Number(slices.get(home)?.asOf)
+      const held = first
+        ? ok(retry ? heldAnswerOf(home, String(first.op), first, true) : heldAgainAnswer(home, first, op, args))
+        : appendHeld(home, callerSid, op, args, payload.callId, opIdWithoutCall, '', { closes: own.taskId, ...(Number.isFinite(since) && since > 0 ? { since } : {}) })
+      const rest = 'row' in own && own.rest ? { ...payload, args: own.rest } : undefined
+      const dropped = 'row' in own ? own.dropped : 0
+      return { held, taskId: own.taskId, ...(rest ? { rest } : {}), ...(dropped ? { dropped } : {}) }
+    } catch (err) {
+      deps.log('warn', 'offline host: a close could not be held', { home, error: (err as Error).message })
+      return null
+    }
+  }
+
+  /**
+   * The answer of a bulk call whose own row was held (holdOwnClose `rest`): the rest's own answer,
+   * naming the held row beside it. A rest that failed fails as it did, saying the own row is held.
+   */
+  function withHeldClose(own: { held: GatewayResult; taskId: string; dropped?: number }, rest: GatewayResult): GatewayResult {
+    if (!own.held.ok) return rest.ok ? own.held : rest
+    const more = own.dropped ? ` ${own.dropped} more row${own.dropped === 1 ? '' : 's'} closing your own task ${own.dropped === 1 ? 'was' : 'were'} NOT recorded: one close of a task is held.` : ''
+    const words = `Your own task ${own.taskId} is not in this count: ${String(own.held.result.outcome ?? '')}${more}`
+    if (!rest.ok) {
+      const e = rest.error
+      return fail(e.code, `${e.message} (${words})`, { ...(e.detail !== undefined ? { detail: e.detail } : {}), ...(e.retryAfterMs !== undefined ? { retryAfterMs: e.retryAfterMs } : {}) })
+    }
+    const outcome = typeof rest.result.outcome === 'string' ? rest.result.outcome : ''
+    return ok({ ...rest.result, held: [{ id: own.taskId, seq: own.held.result.seq }], outcome: outcome ? `${outcome} ${words}` : words })
   }
 
   // ── triggers: the checks this host runs (walnut-trigger) ──
@@ -3725,7 +3915,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           const fromCopy = deps.replica ? deps.replica.answer(home, name, args, offlineNote(home)) : null
           if (fromCopy) return fromCopy
           if (deps.boards && deps.boards.BOARD_OPS.indexOf(name) !== -1) return opBoard(home, callerSid, name, args)
-          if (QUEUED_OPS.includes(name)) return whenUnlocked(home, name, () => opQueued(home, callerSid, name, args))
+          // A session's close of its own task is held whole, never queued as a field write (holdOwnClose).
+          if (QUEUED_OPS.includes(name)) {
+            const own = holdOwnClose(home, rawCallerSid, capability, payload)
+            if (own && !own.rest) return own.held
+            return whenUnlocked(home, name, () => opQueued(home, callerSid, name, args))
+          }
           return needsServer(name ? `"${name}"` : 'That call', home)
         }
       }
@@ -4359,7 +4554,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   return {
     /** The slices on disk again (the boot migration copied some here). */
     reloadSlices: load,
-    configure, foldHome, holdsSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite,
+    configure, foldHome, holdsSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */

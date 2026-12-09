@@ -35,6 +35,13 @@ export type ConflictKind =
   | 'memory'          // MEMORY.md or USER.md saved on the companion that conflicted (offline-merge/apply-memory.ts)
   | 'conversation';   // a chat both sides renamed (offline-merge/apply-conversation-edit.ts)
 
+/**
+ * The `why` of a `given-up` entry for a session's held close that the Mac could not check (what the
+ * session shipped while away could not be read: held-close-ships.ts). Its session alone is told to
+ * complete it again; no letter lists it (letter-rules.ts heldCloseUnchecked).
+ */
+export const HELD_CLOSE_UNCHECKED = 'held-close-unchecked';
+
 export interface ConflictEntry {
   kind: ConflictKind;
   seq: number;

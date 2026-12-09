@@ -108,6 +108,8 @@ export function foldTaskRecord(row: Record<string, unknown> | null, id: string, 
   }
   if (rec.kind === 'task-move') return typeof rec.tier === 'string' ? { ...row, focus_tier: rec.tier } : row
   if (rec.kind === 'op') {
+    // A close held whole for the leader (offline-host-core.ts holdOwnClose) is no write yet: the row stays as it is.
+    if ((rec as { held?: unknown }).held === true) return row
     const args = (rec.args ?? {}) as Record<string, unknown>
     if (rec.op === 'task_complete') return withValues(row, { phase: 'COMPLETE' }, new Date(at).toISOString())
     if (rec.op !== 'task_update') return row

@@ -46,6 +46,12 @@ const held = (why: string, by: string): AwayOpDecision => ({ answer: 'held', why
 const OWN_HELD = 'its route has no away row for any task (needs_leader): held whole by the daemon and run by the leader once it is back, as the session that made it; its reads still need the leader'
 /** What a `host` row adds when its kept-local refusal is held (HELD_WHEN `kept_local`). */
 const KEPT_LOCAL_HELD = '; one by a task kept local on the Mac is refused here and held whole by the daemon, run by the leader once it is back'
+/**
+ * What a close op's row adds: a session's close of its OWN task is held whole by the daemon before
+ * anything here or on the companion could take it (offline-host-core.ts holdOwnClose, Mac drains
+ * `held-close`), and the leader runs it as that session with every check of the online close.
+ */
+const OWN_CLOSE_HELD = '; a session\'s close of its own task is held whole by the daemon and run by the leader once it is back, as that session, with every check of the online close (offline-host-core.ts holdOwnClose; which calls close a task: ops/close-call.ts)'
 /** What a held whole-text replace adds (offline-merge/held-replace.ts). */
 const NEWER_WINS = '; a whole-text replace whose target changed on the leader after the call is not applied: the newer change wins and the session is told'
 /** A write route with no away row: route-table.ts answers needs_leader. */
@@ -68,10 +74,10 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_get: read('the task copy folded with this host\'s journal; a task made here answers from the overlay with its session (away-reads.ts)'),
   task_get_bulk: read('each projected row folded with this host\'s journal; a task made here is projected, not "not found" (away-reads.ts)'),
   task_create: { ...host('journaled as task-create (and started here when it asks to); a `need` placement asks the fleet, which needs the leader; one under a task kept local on the Mac is refused here and not held', WRITES), cannotHold: 'answer_needed' },
-  task_update: host('queueable fields journaled as task-fields, checked by the leader\'s field rules; a `report` line or another field needs the leader', WRITES),
-  task_update_bulk: host('each row as task_update: journaled as task-fields', WRITES),
-  task_complete: host('journaled as task-fields (phase COMPLETE)', WRITES),
-  task_complete_bulk: host('each row as task_complete: journaled as task-fields', WRITES),
+  task_update: host(`queueable fields journaled as task-fields, checked by the leader's field rules; a \`report\` line or another field needs the leader${OWN_CLOSE_HELD} (phase COMPLETE)`, WRITES),
+  task_update_bulk: host(`each row as task_update: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES),
+  task_complete: host(`journaled as task-fields (phase COMPLETE)${OWN_CLOSE_HELD}`, WRITES),
+  task_complete_bulk: host(`each row as task_complete: journaled as task-fields${OWN_CLOSE_HELD}: its own row, the others as before`, WRITES),
   task_note_write: host('a replace (the default) is the note field, journaled as task-fields; an append needs the leader (task_writes_need_mac)', WRITES),
   task_report_set: macWrite('The status line'),
   task_not_done_settle: macWrite('A not-done settle'),
@@ -249,7 +255,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   workspace_providers: read(),
   link_check: host('runs in this server\'s own process: no route'),
   reply_language_check: read('the config copy: the reply-language setting and the experiment switch'),
-  api: host('any route: answered by that route\'s own row here (reads on the copies; a write without an away row needs the leader)'),
+  api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row needs the leader)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`),
 
   // ── hosts, exec, copies ──
   host_list: leader('the fleet is the leader\'s: fleet_needs_mac'),

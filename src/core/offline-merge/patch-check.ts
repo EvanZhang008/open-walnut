@@ -25,7 +25,14 @@ export class RefusedWrite extends Error {}
  * tried again on the drain's backoff, and past it given up quietly (no letter, one Walnut Health
  * row), never an error in between (offline-handover.ts applyTaken).
  */
-export class WaitsApart extends Error {}
+export class WaitsApart extends Error {
+  /**
+   * Set: a session's own call that only its session can make again (a held close whose ships could
+   * not be read: held-close-ships.ts ShipsUnknown). Past its tries that session alone is told, with
+   * this mark on its entry in the drain's log, which no letter lists (letter-rules.ts).
+   */
+  readonly callerOnly?: string;
+}
 
 /**
  * What a replayed op's failed answer throws, in one place for every replay of the drain. Only the
