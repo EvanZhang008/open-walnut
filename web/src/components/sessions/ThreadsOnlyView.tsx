@@ -21,8 +21,8 @@
  * opens it (SessionPanel).
  *
  * Its search (experiment threads_search, org/ThreadsViewSearch.tsx) as in every Threads view: the
- * key on the session header's tool row (`searchKeySlot`, the panel's slot for it), the field above
- * the list, the hits over it, the box under it untouched.
+ * key on the session header's tool row, or on a phone in the top bar before its menu (`searchKeySlot`,
+ * the panel's slot for it), the field above the list, the hits over it, the box under it untouched.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -82,7 +82,7 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   onShowChat: (shown: boolean) => void;
   /** Says when the column turns narrow or wide (the panel lays the shown chat out by it). */
   onNarrow: (narrow: boolean) => void;
-  /** The session header's place for this view's search key (none: no key, as on a phone). */
+  /** The place for this view's search key: the header's tool row, or the phone's top bar (none: no key). */
   searchKeySlot?: HTMLElement | null;
 }) {
   const { tasks } = useTasksContext();

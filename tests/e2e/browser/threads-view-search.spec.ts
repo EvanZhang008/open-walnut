@@ -13,7 +13,8 @@
  *  5. Esc on the empty field closes it, focus on the key.
  *  6. At 390 wide the field takes the bar's row and the first hit is in view.
  *  7. Threads only mode (experiment threads_modes): the key on the session header's tool row, the
- *     field under that header above the list, the box under the list where it was.
+ *     field under that header above the list, the box under the list where it was. At 390 wide, where
+ *     the session header is not drawn, the key sits in the phone's top bar before its menu.
  *
  * Real: server, tasks, sessions, threads, the page, the opener. Stubbed: the thread lane of the search
  * answer, as the shared fixture runs with its index off (WALNUT_DISABLE_SEARCH): the stub answers
@@ -316,5 +317,44 @@ test.describe('at 390 wide', () => {
     await field.fill(WORD)
     await expect(hits(pane).first()).toBeInViewport({ timeout: 15_000 })
     await still(page.locator('body'), 'hits-390')
+  })
+
+  test('Threads only: the key sits in the top bar before the menu, and the field opens above the list', async ({ page, request }) => {
+    await call(request, 'patch', `/api/tasks/${herbs.id}`, { threads_only: true })
+    try {
+      const withins = await stubThreadLane(page)
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, FLAGS)
+      await loadHome(page)
+      const row = page.getByRole('button', { name: new RegExp(`^${herbs.title}`) }).first()
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      await row.click()
+      const view = page.getByTestId('threads-only-view')
+      await expect(view.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+      const bar = page.locator('.phone-topbar')
+      const key = bar.getByTestId('threads-search-key')
+      await expect(key).toBeVisible({ timeout: 15_000 })
+      await expect(key).toHaveAttribute('aria-label', 'Search threads')
+      const menu = bar.getByRole('button', { name: 'More actions' })
+      const keyBox = (await key.boundingBox())!
+      expect(keyBox.x + keyBox.width).toBeLessThanOrEqual((await menu.boundingBox())!.x + 1)
+      // A finger's target (standard rule 7).
+      expect(Math.round(keyBox.width)).toBeGreaterThanOrEqual(44)
+      await still(page.locator('body'), 'threads-only-key-390')
+
+      await key.tap()
+      const field = page.getByRole('searchbox', { name: 'Search threads' })
+      await expect(field).toBeVisible()
+      // The field sits under the top bar, never behind it.
+      const barBox = (await bar.boundingBox())!
+      expect((await page.getByTestId('threads-search-row').boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 2)
+      await field.fill(WORD)
+      await expect.poll(async () => (await hits(page.locator('body')).evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-hit')))).sort(), { timeout: 15_000 }).toEqual(herbHits())
+      expect(withins.at(-1)).toBe(herbs.id)
+      await expect(hits(page.locator('body')).first()).toBeInViewport()
+      await still(page.locator('body'), 'threads-only-hits-390')
+    } finally {
+      await call(request, 'patch', `/api/tasks/${herbs.id}`, { threads_only: false })
+    }
   })
 })

@@ -947,8 +947,10 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
   const showOnlyChat = useLeanCallback((shown: boolean) => setOnlyChat({ sid: sessionId, shown }), [sessionId]);
   const [onlyNarrow, setOnlyNarrow] = useState(false);
-  // Threads only's search key (threads_search) sits on the tool row; ThreadsOnlyView draws it there.
+  // Threads only's search key (threads_search) sits on the tool row, or on a phone in the top bar
+  // before the kebab (the tool row is not drawn there); ThreadsOnlyView draws it in the slot.
   const [onlySearchSlot, setOnlySearchSlot] = useState<HTMLSpanElement | null>(null);
+  const [onlyPhoneSearchSlot, setOnlyPhoneSearchSlot] = useState<HTMLSpanElement | null>(null);
   const threadsOn = (threadsMenu || threadsChoice) && threadsKept && !threadsOnly;
   // Set while the menu's turn-on is on its way to the task (the view opens before the row shows it).
   const threadsOpening = useRef(false);
@@ -3844,6 +3846,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               )}
               {/* A phone draws its own top bar (no title row): the wait rides in its
                   action slot, before the kebab, and a tap shows its details. */}
+              {/* Threads only on a phone: the view's search key, first in the bar's slot (threads-view-search.css). */}
+              {!loading && kebabSlot && threadsOnly && !(onlyChatShown && onlyNarrow) && createPortal(
+                <span className="threads-only-search-slot" ref={setOnlyPhoneSearchSlot} />, kebabSlot, 'threads-search')}
               {!loading && kebabSlot && createPortal(<WaitingChip task={sessionTask} compact />, kebabSlot, 'waiting-chip')}
               {/* And a linked pull request's state, the one way a phone opens its card (a row's
                   pills are labels there). */}
@@ -4409,7 +4414,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             )}
         {threadsOnly && sessionTask && (
           <Suspense fallback={null}>
-            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={onlySearchSlot} />
+            <ThreadsOnlyView key={sessionId} task={sessionTask} sessionId={sessionId} chatShown={onlyChatShown} onShowChat={showOnlyChat} onNarrow={setOnlyNarrow} searchKeySlot={kebabSlot ? onlyPhoneSearchSlot : onlySearchSlot} />
           </Suspense>
         )}
         <KeptBox keep={keptChain?.body} className="session-panel-body" ref={bodyRef}>
