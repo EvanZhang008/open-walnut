@@ -798,6 +798,30 @@ describe('host_exec', () => {
     return { task, sid }
   }
 
+  it('a run that only waits (resumable) takes no place in its host\'s cap: a full host starts it, and still refuses work (2026-12-09)', async () => {
+    // 2026-12-09: clouddev's 8 places were held by lands and test runs, two of them only waiting for
+    // a land's result, and 47 calls were refused busy in an hour until the log-spike alarm rang.
+    const [a, b, c] = [await taskOnDevbox('Cap filler one'), await taskOnDevbox('Cap filler two'), await taskOnDevbox('Waits for a land')]
+    const fill = await Promise.all([a.sid, b.sid, a.sid, b.sid, a.sid, b.sid, a.sid, b.sid]
+      .map((sid) => api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 60', background: true }, sid).then((r) => ({ sid, r }))))
+    let wait: { status: number; body: any } | undefined
+    try {
+      expect(fill.map(({ r }) => r.body.running)).toEqual(Array(8).fill(true))
+      wait = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'sleep 60', background: true, resumable: true }, c.sid)
+      expect(wait).toMatchObject({ status: 200, body: { running: true, resumable: true } })
+      const work = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)
+      expect(work).toMatchObject({ status: 429, body: { code: 'busy' } })
+      expect(work.body.error).toMatch(/already runs 8 host_exec commands, the most it runs at once for all tasks/)
+    } finally {
+      // Stopped whatever happened above, so no place is left taken for the next test.
+      for (const { sid, r } of [...fill, ...(wait ? [{ sid: c.sid, r: wait }] : [])]) {
+        if (r.body.jobId) await api('POST', `/api/v1/hosts/macbox/exec/${r.body.jobId}/stop`, undefined, sid)
+      }
+    }
+    // The waits gone too, the host has room again.
+    expect((await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true' }, c.sid)).status).toBe(200)
+  }, 90_000)
+
   it('the user\'s own answer on an old letter wins, however it reaches Walnut', async () => {
     // A Deny Walnut missed (the ask was recorded after the answer's event): the Deny stands, no grant.
     const a = await taskOnDevbox('Denied while away')

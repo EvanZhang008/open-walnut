@@ -2507,7 +2507,7 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   (the caller's own host: use its own shell), `404 unknown_host`, `400 bad_request`,
   `403 exec_grant_required { letterId }` (no grant yet: ONE letter asks the user, the session
   is told when they allow it), `403 exec_grant_denied`, `429 busy` (4 runs per task on all
-  hosts together, 8 per host; a call at a cap waits up to 20 s for a slot first, and a task at
+  hosts together, 8 per host, and apart from those up to 32 `resumable` runs per host; a call at a cap waits up to 20 s for a slot first, and a task at
   its cap is told its running jobs, `running: [{ jobId, host }]`; a run that waited a second or
   more for its slot adds `slotWaitMs`), `409 daemon_upgrade`, `503 host_offline`, `400 cwd_missing`. The grant and the host's
   hard stop are read again right before the run is sent: a revoke or a stop while the call

@@ -74,7 +74,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/core/agents/engine-sign-in.ts': { 'withDeadline timer': 'call' },
   'src/core/daemon-file-reader.ts': { 'readSessionCost dial': 'link', 'readCodexOutside dial': 'link' },
   'src/core/hosts/host-copy.ts': { 'dropStaging timer': 'call', 'runCopy timer': 'call', 'waitFor timer': 'call' },
-  'src/core/hosts/host-exec.ts': { 'slotFreed timer': 'call', 'dialOn timer': 'call' },
+  'src/core/hosts/host-exec.ts': { 'dialOn timer': 'call' },
   'src/core/hosts/host-mcp-images.ts': { 'saveCallImages timer': 'call' },
   'src/core/hosts/host-script.ts': { 'runScriptOnHost timer': 'call' },
   // A switch job on this machine, detached and unref'd: nothing of it calls back here. The copy link's daemon
