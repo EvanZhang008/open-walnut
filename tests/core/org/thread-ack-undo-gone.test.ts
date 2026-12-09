@@ -113,6 +113,15 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('on 
 
 })
 
+describe('only his Acknowledge is a press to record', () => {
+  it('a close of another kind (a drop) records nothing', async () => {
+    await seed([asked()])
+    const dropped = await store.patchThread(NODE, A, { ack_answers: [{ id: M1, at: ago(35) }], close: 'dropped' }, 'human')
+    expect(dropped.closed?.how).toBe('dropped')
+    expect(dropped.ackUndo).toBeUndefined()
+  })
+})
+
 describe('every form of a thread merged or moved away keeps no record and refuses its Undo', () => {
   const pressedA = () => ({ ...asked(), state: 'pending', ackUndo: [record(1)] }) as unknown as OrgThread
   const into = { id: 'th-000000b80009', title: 'Vents' }

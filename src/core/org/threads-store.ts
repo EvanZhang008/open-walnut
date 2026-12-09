@@ -991,6 +991,8 @@ const PRESS_KEYS: ReadonlySet<string> = new Set(['ack_answer', 'ack_answer_at', 
  */
 function pressBoxesOf(p: ThreadPatch): string[] | null {
   if (Object.keys(p).some((k) => !PRESS_KEYS.has(k) && (p as Record<string, unknown>)[k] !== undefined)) return null;
+  // A close of another kind (a drop) is no Acknowledge: nothing an Undo of his press takes back.
+  if (p.close !== undefined && p.close !== 'acked') return null;
   const seen = ackSeenOf(p);
   if (seen?.length) return seen.map((x) => x.id);
   return p.close === 'acked' ? [] : null;
