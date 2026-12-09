@@ -20,6 +20,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { resetSingleStreamMemoryForTest } from '../../src/providers/ssh-upload-route.js'
 
 const FAKE_SSH = path.resolve(__dirname, 'fixtures/fake-ssh-upload.sh')
 
@@ -52,6 +53,8 @@ function connection(parallel = 3): DaemonConnection {
 }
 
 beforeEach(() => {
+  // Each test is a host seen for the first time: one whose stream a test cut gets chunks after (ssh-upload-route.ts).
+  resetSingleStreamMemoryForTest()
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-upload-fake-ssh-'))
   state = path.join(root, 'state')
   // A space in the path: every remote command must quote it.

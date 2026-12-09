@@ -122,7 +122,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     // A stream the host opened toward this server: made in the link's own events.
     'plugFollowerStream socket': 'link',
     'dialLinkPortForward socket': 'outside', 'dialPortForward process': 'outside',
-    'pipeSingleStream process': 'call', 'pipeSingleStream timer': 'call', 'pipeChunk process': 'call', 'pipeChunk timer': 'call',
+    'pipeSingleStream process': 'call', 'pipeSingleStream timer': 'call', 'pipeChunk process': 'call',
     'holdUpgradeForFoldPrewarm timer': 'call', 'holdUpgrade timer': 'call',
     // gapGivesWayFor: a capability check (maybe in a person's call) decides the held update again, under outsidePersonCall.
     'gapGivesWayFor timer': 'outside', 'postponeUpgrade timer': 'link', 'startDeferredUpgrade timer': 'link', 'openHandoverWindow timer': 'link',

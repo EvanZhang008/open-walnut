@@ -107,6 +107,8 @@ export function stdinWrites(src: string): StdinWrite[] {
     if (m[2] === 'end' && m[3] === ')') continue
     push(m[1]!, m.index!)
   }
+  // writePaced(X.stdin, ...): an SSH upload's paced writes (src/providers/paced-stdin.ts) into the child's stdin.
+  for (const m of c.matchAll(new RegExp(`\\bwritePaced\\(\\s*(${RECEIVER})\\s*[!?]*\\.stdin\\b`, 'g'))) push(m[1]!, m.index!)
   // something.pipe(X.stdin)
   for (const m of c.matchAll(new RegExp(`\\.pipe\\(\\s*(${RECEIVER})\\s*[!?]*\\.stdin\\s*!?\\s*\\)`, 'g'))) push(m[1]!, m.index!)
   // const s = X.stdin; s.write(...) / s.end(<data>)

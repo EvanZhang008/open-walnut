@@ -1177,6 +1177,16 @@ this: it ends at its stop, and the reconnect itself starts the new daemon. Tests
 
 **Never scp manually**: some corporate SSH proxies kills large transfers. That's exactly what the chunked auto-deploy solves.
 
+**An SSH upload never starves the host links** (2026-12-09: an update's unpaced 36 MB stream, then 88 MB,
+left the link to the same machine silent for two minutes at a time): every SSH upload (the one stream and
+every chunk) goes through one pacer per process that follows the round trip of every host link, pinged
+every 2 s (`upload-yield.ts`, delay based like LEDBAT: it grows while the links are quiet and halves when
+their frames queue or a link that answered goes quiet; unpaced only while no host connection exists;
+`WALNUT_UPLOAD_YIELD=0` turns it off). The single stream's 180 s and a chunk's 30 s count only their own time, not
+their waits for the pace (`paced-stdin.ts`); the stream's wall clock is capped at 9 minutes. A host whose single stream the path failed (cut, stalled, too slow, short)
+gets chunks from the start for 24 h (`ssh-upload-route.ts`, machine-local). A delta whose chunks ran out of
+retries is not followed by the whole file: the step fails, and the next try resumes the delta's chunks.
+
 ## CLI scheduled tasks (crons) are DIRECTORY-scoped, not session-scoped
 
 Upstream docs say "session-scoped". They are wrong, and a 2026-08-09 incident here proved it: session A's recurring cron fired *inside session B* (same cwd) as a bare user message, running a multi-hour unattended job under `bypassPermissions` with zero provenance. Behavior model, established by controlled experiment (CLI 2.1.224):

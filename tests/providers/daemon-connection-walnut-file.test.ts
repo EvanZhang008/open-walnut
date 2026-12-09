@@ -32,7 +32,19 @@ vi.mock('../../src/core/host-server/index.js', () => ({
   }),
 }))
 
+/** The delta a test plans against the slot (null: the real planner, which finds no base here). */
+const delta = vi.hoisted(() => ({ plan: null as null | { payload: Buffer; payloadSha256: string; blocks: number; changed: number[] } }))
+vi.mock('../../src/providers/walnut-file-delta.js', async (orig) => {
+  const real = await orig<typeof import('../../src/providers/walnut-file-delta.js')>()
+  return {
+    ...real,
+    planDeltaAgainst: (...args: Parameters<typeof real.planDeltaAgainst>) =>
+      delta.plan ? Promise.resolve({ plan: { ...delta.plan }, baseSize: 1024 }) : real.planDeltaAgainst(...args),
+  }
+})
+
 import { DaemonConnection, remoteServiceProbePaths } from '../../src/providers/daemon-connection.js'
+import { UploadTransferError } from '../../src/providers/ssh-upload-route.js'
 import { setSingleFile } from '../../src/lib/single-file.js'
 
 type Priv = Record<string, (...args: unknown[]) => unknown>
@@ -54,6 +66,8 @@ interface Routes {
   expected?: string | null
   /** The upload fails with this. */
   uploadFails?: string
+  /** The delta's upload (the `.delta.gz` beside the slot) fails with this. */
+  deltaFails?: Error
   /** What the host's own download of the file answers (daemon-file-fetch.ts); an Error: the ssh command failed. */
   fetch?: string | Error
   system?: string
@@ -110,6 +124,7 @@ function setup(routes: Routes) {
   vi.spyOn(priv(conn), 'getExpectedDaemonVersion').mockReturnValue(routes.expected ?? null)
   vi.spyOn(conn, 'uploadFile').mockImplementation(async (p: string, d: Buffer, o?: { sha256?: string; onProgress?: (sent: number, total: number) => void }) => {
     seen.push(`UPLOAD ${p}`)
+    if (routes.deltaFails && p.endsWith('.delta.gz')) throw routes.deltaFails
     if (routes.uploadFails) throw new Error(routes.uploadFails)
     o?.onProgress?.(0, d.length)
     o?.onProgress?.(d.length, d.length)
@@ -121,6 +136,7 @@ function setup(routes: Routes) {
 
 const GLOBAL_KEY = '__WALNUT_SINGLE_FILE__'
 beforeEach(() => {
+  delta.plan = null
   files.asks = []
   files.fail = null
   files.published = { none: 'this server runs a build of its own checkout, which no release publishes' }
@@ -423,6 +439,28 @@ describe('an update puts the new daemon on the host before it stops the old one'
     expect(deploys).toEqual([])
     expect((conn as unknown as { upgradeRecheckTimer: unknown }).upgradeRecheckTimer).not.toBeNull()
     expect((conn as unknown as { _staged: unknown })._staged).toBeNull()
+    priv(conn).clearUpgradeRecheck()
+  })
+
+  it('a delta whose bytes did not get through: the whole file is not sent instead, and the old daemon keeps serving', async () => {
+    compiledMac()
+    delta.plan = { payload: Buffer.alloc(512, 3), payloadSha256: 'c'.repeat(64), blocks: 4, changed: [1, 2] }
+    const { conn, seen, uploads } = setup({ ...upgrade, deltaFails: new UploadTransferError('upload failed: chunk 3/137 killed 6 times'), start: STARTED })
+    expect(await priv(conn).shouldUpgradeDaemon(SLOT, undefined, undefined, 'binary')).toBe(false)
+    // The delta went up and was cut; the 88 MB whole file never followed it on the same path.
+    expect(seen.filter((c) => c.startsWith('UPLOAD '))).toEqual([`UPLOAD ${SLOT}.delta.gz`])
+    expect(uploads).toEqual([])
+    expect(seen.some((c) => c.includes('walnut-daemon-stop-confirmed'))).toBe(false)
+    expect((conn as unknown as { upgradeRecheckTimer: unknown }).upgradeRecheckTimer).not.toBeNull()
+    priv(conn).clearUpgradeRecheck()
+  })
+
+  it('a delta that failed another way (not its transfer) still gives way to the whole file', async () => {
+    compiledMac()
+    delta.plan = { payload: Buffer.alloc(512, 3), payloadSha256: 'c'.repeat(64), blocks: 4, changed: [1, 2] }
+    const { conn, seen } = setup({ ...upgrade, deltaFails: new Error('the host has no gzip'), start: STARTED })
+    expect(await priv(conn).shouldUpgradeDaemon(SLOT, undefined, undefined, 'binary')).toBe(true)
+    expect(seen.filter((c) => c.startsWith('UPLOAD '))).toEqual([`UPLOAD ${SLOT}.delta.gz`, `UPLOAD ${SLOT}.gz`])
     priv(conn).clearUpgradeRecheck()
   })
 

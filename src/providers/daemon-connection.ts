@@ -28,6 +28,11 @@ import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
 const TRIGGERS_PROBE_CAPABILITY = 'triggers-probe-v1'
 const TRIGGERS_DELTA_CAPABILITY = 'triggers-delta-v1'
+/** One chunk of a chunked SSH upload (pipeChunked); a file this small goes as one stream on any host. */
+const CHUNK_BYTES = 262_144
+/** The single stream's own time (its waits for the pace not counted), and its wall clock at most. */
+const SINGLE_STREAM_OWN_MS = 180_000
+const SINGLE_STREAM_WALL_MS = 3 * SINGLE_STREAM_OWN_MS
 import { STATUS_PROBE_TIMEOUT_MS, acpWorkerReplyAlive, statusReplyAlive } from './daemon-status-reply.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket } from '#ws'
@@ -136,6 +141,10 @@ import { uploadPaceFor } from './upload-pace.js'
 import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
+import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type UploadYield } from './upload-yield.js'
+import { ownTimeDeadline, writePaced } from './paced-stdin.js'
+import type { UploadPacer } from '../lib/upload-pacer.js'
+import { noteSingleStreamFailed, singleStreamFailure, sshDialFailed, UploadTransferError } from './ssh-upload-route.js'
 import {
   PROD_REMOTE_DAEMON_DIR, buildDaemonDirProbeScript, chooseDaemonDir, daemonDirEnv, parseDaemonDirProbe,
   buildLiveDaemonScanScript, liveDaemonScanFoundNone, parseLiveDaemonScan, productionDaemonDirs, type DaemonDirChoice,
@@ -1403,6 +1412,8 @@ export class DaemonConnection {
   private _controlMaster: ChildProcess | null = null
   /** pipeChunked's retry backoff per attempt and its pause between chunks. Only tests shorten them. */
   private chunkPacing: { backoffMs: readonly number[]; gapMs: number; parallel?: number } = { backoffMs: [3_000, 5_000, 10_000, 15_000, 20_000], gapMs: 250 }
+  /** Where an SSH upload's pace comes from (upload-yield.ts); tests name their own (null: unpaced). */
+  private uploadYieldFactory: (() => UploadYield | null) | null = null
   /**
    * The daemon dir on the host: /tmp/open-walnut, or $HOME/.cache/open-walnut
    * when /tmp cannot take it (remote-daemon-dir.ts). Decided at every probe
@@ -4879,12 +4890,84 @@ export class DaemonConnection {
     }
     // The single stream says nothing until it ends: the bar starts at 0 meanwhile.
     opts.onProgress?.(0, data.length)
-    if (await this.pipeSingleStream(data, remotePath, sha)) { opts.onProgress?.(data.length, data.length); return { skipped: false } }
-    log.session.warn('DaemonConnection: single-stream upload failed, falling back to chunked', { host: this.hostKey, bytes: data.length, remotePath })
-    await this.pipeChunked(data, remotePath, `${remotePath}.chunks-${sha.slice(0, 16)}`, 'upload', {
-      resume: { sha256: sha }, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
+    const sent = await this.sendUpload(data, remotePath, sha, {
+      dir: `${remotePath}.chunks-${sha.slice(0, 16)}`, what: 'upload', resume: { sha256: sha }, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
     })
+    if (!sent.chunked) opts.onProgress?.(data.length, data.length)
     return { skipped: false }
+  }
+
+  /**
+   * Send `data` to `remotePath`: one stream where this host's path takes it, else 256 KB chunks
+   * (pipeChunked; resumable with `chunks.resume`). Every byte yields the uplink to the host links
+   * (upload-yield.ts), on the stream and the chunks alike. Null `chunked`: the one stream did it.
+   */
+  private async sendUpload(
+    data: Buffer, remotePath: string, sha: string,
+    chunks: { dir: string; what: string; resume?: { sha256: string }; onProgress?: (sent: number, total: number) => void },
+  ): Promise<{ chunked: { chunks: number; totalFailures: number } | null }> {
+    const flow = this.startUploadFlow()
+    try {
+      const single = await this.singleStreamAllowed(data.length)
+      if (single && await this.pipeSingleStream(data, remotePath, sha, flow?.pacer ?? null)) return { chunked: null }
+      if (single) log.session.warn('DaemonConnection: single-stream upload failed, falling back to chunked', { host: this.hostKey, what: chunks.what, bytes: data.length, remotePath })
+      const { dir, what, ...rest } = chunks
+      return { chunked: await this.pipeChunked(data, remotePath, dir, what, { ...rest, pacer: flow?.pacer ?? null }) }
+    } finally {
+      flow?.release()
+    }
+  }
+
+  /**
+   * An upload's pace (upload-yield.ts): it follows the round trip of every host link, so the links'
+   * frames never wait behind its bytes; every SSH upload of this process shares the one pace. Null:
+   * unpaced (a test's choice, or WALNUT_UPLOAD_YIELD=0).
+   */
+  private startUploadFlow(): { pacer: UploadPacer; release(): void } | null {
+    if (this.uploadYieldFactory) {
+      const own = this.uploadYieldFactory()
+      return own ? { pacer: own.pacer, release: () => own.stop() } : null
+    }
+    if (process.env.WALNUT_UPLOAD_YIELD === '0') return null
+    const kb = (n: number | null) => (n === null ? null : Math.round(n / 1024))
+    // Made outside any person's mark: the one loop serves every later upload too (person-call.ts).
+    const { flow, release } = sharedUploadYield(() => outsidePersonCall(() => startUploadYield({
+      probe: () => lookAtLinks(),
+      onChange: ({ from, to, why }) => {
+        // Growth on a quiet link is every few seconds: only the slow-downs and the switches are logged.
+        if (why === 'the host links are quiet') return
+        log.session.info('DaemonConnection: SSH upload pace follows the host links', { fromKBps: kb(from), toKBps: kb(to), why })
+      },
+    })))
+    return { pacer: flow.pacer, release }
+  }
+
+  /**
+   * This host link at a look for an upload's pace (lookAtLinks): 'down' when it is not up, 'held'
+   * while a ping on it would time something else (its sessions moving, its socket being swapped),
+   * else a ping sent now: its round trip, 'silent' past its deadline, 'down' when refused at once.
+   */
+  lookForUpload(): LinkLook {
+    if (!this._connected || this.ws?.readyState !== WebSocket.OPEN) return 'down'
+    if (this._setHold.on || this.swapUnderway) return 'held'
+    const deadlineMs = Math.min(DaemonConnection.PROBE_DEADLINE_MAX_MS, Math.max(5_000, 3 * this.roundTripMs + 1_000))
+    const t0 = Date.now()
+    return this.send('ping', {}, deadlineMs).then(
+      (): LinkAnswer => Date.now() - t0,
+      // Refused at once: the link is closing.
+      (): LinkAnswer => (Date.now() - t0 >= deadlineMs * 0.9 ? 'silent' : 'down'),
+    )
+  }
+
+  /** Whether this upload may try one stream first: one chunk's size always; else not on a host whose single stream failed lately (ssh-upload-route.ts). */
+  private async singleStreamAllowed(bytes: number): Promise<boolean> {
+    if (bytes <= CHUNK_BYTES) return true
+    const failed = await singleStreamFailure(this.hostKey)
+    if (!failed) return true
+    log.session.info('DaemonConnection: upload goes as chunks, the host\'s single stream failed lately', {
+      host: this.hostKey, bytes, failedAgoMin: Math.round((Date.now() - failed.at) / 60_000), why: failed.why,
+    })
+    return false
   }
 
   /**
@@ -5622,9 +5705,13 @@ export class DaemonConnection {
    * Uses ControlMaster mux when available so we don't pay handshake cost.
    * Verifies remote sha256 + size before resolving — some corporate SSH proxies
    * sometimes truncate mid-stream while still exiting code 0.
-   * Returns true on success, false on any failure (caller decides whether to fall back).
+   * Returns true on success, false on any failure (caller decides whether to fall back); a failure
+   * keeps this host's next uploads on chunks for a while (ssh-upload-route.ts) when it was the path's
+   * doing (a cut, a stall, its own 180 s spent, bytes that arrived short). Its bytes go as `pacer` lets
+   * them (upload-yield.ts): its waits for the pace do not count against its own 180 s, and its wall
+   * clock is capped at SINGLE_STREAM_WALL_MS, past which the chunks, which resume, carry it instead.
    */
-  private async pipeSingleStream(data: Buffer, remotePath: string, expectedSha256: string): Promise<boolean> {
+  private async pipeSingleStream(data: Buffer, remotePath: string, expectedSha256: string, pacer: UploadPacer | null = null): Promise<boolean> {
     // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
     assertNoTrialDial(this.hostKey)
     const q = shq(remotePath)
@@ -5644,19 +5731,48 @@ export class DaemonConnection {
     proc.stdout!.on('data', (d: Buffer) => { stdout += d.toString() })
     proc.stderr!.on('data', (d: Buffer) => { if (stderr.length < 4096) stderr += d.toString() })
 
+    /** Why the path failed the stream (kept for the host), or null: it did not, or the failure was not the path's. */
+    let pathFailed: string | null = null
+    const handed = { bytes: 0 }
     const ok = await new Promise<boolean>((resolve) => {
-      proc.on('error', () => resolve(false))
-      // Generous timeout — 100MB at ~5MB/s = 20s; allow 3min for headroom.
-      const timer = setTimeout(() => { proc.kill('SIGTERM'); resolve(false) }, 180_000)
-      proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0) })
-      proc.stdin!.end(data)
+      let ended = false
+      const closed = new Promise<number | null>((settle) => {
+        proc.on('error', () => settle(null))
+        proc.on('close', (code) => settle(code))
+      })
+      // Generous: 100MB at ~5MB/s = 20s; allow 3min of its own time for headroom. Its waits for the
+      // pace do not count (a slow pace that keeps the links' room is no failure of the path), but
+      // its wall clock is capped too: past that the chunks, which resume, carry it instead.
+      const own = ownTimeDeadline(SINGLE_STREAM_OWN_MS, () => { pathFailed = `too slow for its ${SINGLE_STREAM_OWN_MS / 1000} s`; proc.kill('SIGTERM'); resolve(false) })
+      // Past its wall clock at the pace the links leave: on this path the chunks, which resume, are the better way.
+      const wall = setTimeout(() => { pathFailed = `not done in ${SINGLE_STREAM_WALL_MS / 1000} s at its pace`; own.clear(); proc.kill('SIGTERM'); resolve(false) }, SINGLE_STREAM_WALL_MS)
+      void closed.then((code) => {
+        ended = true
+        own.clear()
+        clearTimeout(wall)
+        // 255 is ssh's own: the connection was cut, or never made (a dial that failed is no fact of the path).
+        if (code === 255 && !sshDialFailed(stderr)) pathFailed ??= 'cut'
+        resolve(code === 0)
+      })
+      void writePaced(proc.stdin!, data, pacer, { gone: closed, stallMs: 60_000, progress: handed, onHold: (h) => (h ? own.hold() : own.release()) }).then((w) => {
+        if (ended || w.how === 'handed') return
+        // Stalled: the path stopped taking bytes. Its pace ended with the child still there: not the path's doing.
+        if (w.how === 'stalled') pathFailed = 'stalled'
+        own.clear()
+        clearTimeout(wall)
+        proc.kill('SIGTERM')
+        resolve(false)
+      })
     })
 
     // A refused login is not a proxy kill: chunks would open the same refused
     // connection dozens of times. The upload waits for a fresh credential.
     const refused = ok ? null : loginRefusedKind(stderr)
     if (refused) throw new SshLoginRefusedError(this.hostKey, refused, stderr)
-    if (!ok) return false
+    if (!ok) {
+      if (pathFailed) noteSingleStreamFailed(this.hostKey, `${pathFailed} after ${handed.bytes} of ${data.length} bytes`)
+      return false
+    }
 
     const marked = extractMarkedOutput(stdout)
     const lines = (marked.found ? marked.body : '').trim().split(/\s+/).filter(Boolean)
@@ -5667,6 +5783,8 @@ export class DaemonConnection {
         host: this.hostKey, expectedBytes: data.length, gotBytes: remoteSize,
         expectedSha: expectedSha256.slice(0, 12), gotSha: remoteSha?.slice(0, 12),
       })
+      // Short, or other bytes: the path's doing. No sha at all is the host's lack of a tool.
+      if (remoteSize !== data.length || remoteSha) noteSingleStreamFailed(this.hostKey, `arrived as ${remoteSize} of ${data.length} bytes${remoteSize === data.length ? ', other bytes' : ''}`)
       return false
     }
     return true
@@ -5677,8 +5795,10 @@ export class DaemonConnection {
    * Writes to a per-chunk file (overwrite, not append) so retries don't produce duplicates.
    * Verifies the remote file size matches the data length.
    * Returns true on success, false if the connection was killed or data was truncated.
+   * Its bytes go as `pacer` lets them (the upload's pace, shared by its lanes); its 30 s deadline
+   * counts only its own time, so a slow pace is no kill of its own.
    */
-  private async pipeChunk(data: Buffer, remoteDir: string, chunkIndex: number): Promise<boolean> {
+  private async pipeChunk(data: Buffer, remoteDir: string, chunkIndex: number, pacer: UploadPacer | null = null): Promise<boolean> {
     // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
     assertNoTrialDial(this.hostKey)
     const chunkFile = `${remoteDir}/chunk_${String(chunkIndex).padStart(4, '0')}`
@@ -5693,10 +5813,21 @@ export class DaemonConnection {
     proc.stderr!.on('data', (d: Buffer) => { if (stderr.length < 4096) stderr += d.toString() })
 
     const ok = await new Promise<boolean>((resolve) => {
-      proc.on('error', () => resolve(false))
-      const timer = setTimeout(() => { proc.kill('SIGTERM'); resolve(false) }, 30_000)
-      proc.on('close', (code) => { clearTimeout(timer); resolve(code === 0) })
-      proc.stdin!.end(data)
+      const closed = new Promise<number | null>((settle) => {
+        proc.on('error', () => settle(null))
+        proc.on('close', (code) => settle(code))
+      })
+      let ended = false
+      // 30 s of its own time, from the start as before; its waits for the pace do not count.
+      const own = ownTimeDeadline(30_000, () => { proc.kill('SIGTERM'); resolve(false) })
+      void closed.then((code) => { ended = true; own.clear(); resolve(code === 0) })
+      void writePaced(proc.stdin!, data, pacer, { gone: closed, stallMs: 30_000, onHold: (h) => (h ? own.hold() : own.release()) }).then((w) => {
+        if (ended || w.how === 'handed') return
+        // Stalled, or its pace ended with the child still there: nothing more goes on this connection.
+        own.clear()
+        proc.kill('SIGTERM')
+        resolve(false)
+      })
     })
 
     // A login that stopped working mid-upload is not a proxy kill to retry.
@@ -8431,6 +8562,14 @@ export class DaemonConnection {
       return true
     } catch (err) {
       if (err instanceof WalnutFileUnavailableError || err instanceof SshLoginRefusedError) throw err
+      // The delta's bytes did not get through: the whole file is more of the same bytes on the same
+      // path, so it is not sent now. The delta's chunks stay on the host and the next try resumes them.
+      if (err instanceof UploadTransferError) {
+        log.session.warn('DaemonConnection: walnut file delta did not get through; the whole file is not sent instead, the next try resumes the delta', {
+          host: this.hostKey, error: err.message.split('\n')[0].slice(0, 300), ms: Date.now() - t0,
+        })
+        throw err
+      }
       log.session.warn('DaemonConnection: walnut file delta failed; sending the whole file', {
         host: this.hostKey, error: (err instanceof Error ? err.message : String(err)).split('\n')[0].slice(0, 300), ms: Date.now() - t0,
       })
@@ -8509,28 +8648,9 @@ export class DaemonConnection {
         const gzSize = gzData.length
         const gzSha256 = crypto.createHash('sha256').update(gzData).digest('hex')
 
-        // Try single-stream first.
-        const singleOk = await this.pipeSingleStream(gzData, `${remotePath}.gz`, gzSha256)
-        if (singleOk) {
-          const unpackResult = await this.sshExec(
-            `gunzip -f ${shq(remotePath + '.gz')} && chmod +x ${shq(remotePath)} && ${shq(remotePath)} --version`,
-            30_000,
-          )
-          const remoteBinaryName = await this.getRemoteBinaryName()
-          log.session.info('DaemonConnection: binary deployed via single SSH stream', {
-            host: this.hostKey, deployMs: Date.now() - t0,
-            bytes: binarySize, gzBytes: gzSize, binary: remoteBinaryName,
-            remoteVersion: unpackResult.trim(),
-          })
-          return
-        }
-
-        log.session.warn('DaemonConnection: single-stream deploy failed, falling back to chunked', {
-          host: this.hostKey, gzBytes: gzSize,
-        })
-        // Fall through to chunked path below.
-        const { chunks: totalChunks, totalFailures } = await this.pipeChunked(gzData, remotePath + '.gz', `${this._remoteDir}/deploy_chunks`, 'binary deploy', {
-          onProgress: (done, total) => this._transfer.report('upload', done, total),
+        // One stream where the path takes it, else chunks (sendUpload).
+        const { chunked } = await this.sendUpload(gzData, `${remotePath}.gz`, gzSha256, {
+          dir: `${this._remoteDir}/deploy_chunks`, what: 'binary deploy', onProgress: (done, total) => this._transfer.report('upload', done, total),
         })
 
         // Unpack and make executable
@@ -8538,12 +8658,11 @@ export class DaemonConnection {
           `gunzip -f ${shq(remotePath + '.gz')} && chmod +x ${shq(remotePath)} && ${shq(remotePath)} --version`,
           30_000,
         )
-
         const remoteBinaryName = await this.getRemoteBinaryName()
-        log.session.info('DaemonConnection: binary deployed via chunked pipe', {
+        log.session.info(chunked ? 'DaemonConnection: binary deployed via chunked pipe' : 'DaemonConnection: binary deployed via single SSH stream', {
           host: this.hostKey, deployMs: Date.now() - t0,
-          bytes: binarySize, gzBytes: gzSize, chunks: totalChunks,
-          totalFailures, binary: remoteBinaryName, remoteVersion: unpackResult.trim(),
+          bytes: binarySize, gzBytes: gzSize, binary: remoteBinaryName, remoteVersion: unpackResult.trim(),
+          ...(chunked ? { chunks: chunked.chunks, totalFailures: chunked.totalFailures } : {}),
         })
       }
     } catch (err) {
@@ -8565,8 +8684,9 @@ export class DaemonConnection {
    */
   private async pipeChunked(
     data: Buffer, remotePath: string, chunkDir: string, what: string,
-    opts: { resume?: { sha256: string }; onProgress?: (sent: number, total: number) => void } = {},
+    opts: { resume?: { sha256: string }; onProgress?: (sent: number, total: number) => void; pacer?: UploadPacer | null } = {},
   ): Promise<{ chunks: number; totalFailures: number; sent: number }> {
+    const pacer = opts.pacer ?? null
     // 256KB — deep under the corporate proxy’s ~5MB kill threshold AND any per-connection
     // byte-rate throttling. Larger chunks (1MB) were the main failure mode
     // pre-2026-05-05: corp proxies would kill ~half the chunks on a ~40MB
@@ -8577,7 +8697,7 @@ export class DaemonConnection {
     // (per-chunk connection cost dominates); too large hits proxy kills.
     // 256KB was chosen after observing proxy kills consistently at ~1MB and
     // confirming 256KB survives reliably across proxy variants.
-    const CHUNK_SIZE = 262_144
+    const CHUNK_SIZE = CHUNK_BYTES
     const totalChunks = Math.ceil(data.length / CHUNK_SIZE)
     const resume = opts.resume
 
@@ -8637,18 +8757,18 @@ export class DaemonConnection {
       const chunk = data.subarray(offset, offset + CHUNK_SIZE)
       let chunkAttempt = 0
       // Each chunk writes to its own file (overwrite) — retries are safe
-      let ok = await this.pipeChunk(chunk, chunkDir, i)
+      let ok = await this.pipeChunk(chunk, chunkDir, i, pacer)
       while (!ok) {
         if (failure) return
         chunkAttempt++
         totalFailures++
         if (totalFailures > MAX_TOTAL_FAILURES) {
-          throw new Error(
+          throw new UploadTransferError(
             `${what} failed: ${totalFailures} total chunk failures across ${totalChunks} chunks — proxy actively blocking`,
           )
         }
         if (chunkAttempt > MAX_CHUNK_RETRIES) {
-          throw new Error(
+          throw new UploadTransferError(
             `${what} failed: chunk ${i + 1}/${totalChunks} killed ${chunkAttempt} times`,
           )
         }
@@ -8665,7 +8785,7 @@ export class DaemonConnection {
         await new Promise(r => setTimeout(r, delayMs))
         // Another lane failed during the backoff: its error is the answer, not one more try.
         if (failure) return
-        ok = await this.pipeChunk(chunk, chunkDir, i)
+        ok = await this.pipeChunk(chunk, chunkDir, i, pacer)
       }
       doneChunks++
       doneBytes += chunk.length
@@ -11531,6 +11651,19 @@ function notifyHostConnected(hostKey: string, connection: DaemonConnection): voi
 
 /** Pool of DaemonConnections — one per remote host. */
 const connectionPool = new Map<string, DaemonConnection>()
+
+/**
+ * One look for an SSH upload's pace (upload-yield.ts): every host connection of this process (this
+ * Mac's own daemon has no uplink between them), each asked by lookForUpload at once.
+ */
+function lookAtLinks(): Map<string, LinkLook> {
+  const out = new Map<string, LinkLook>()
+  for (const c of new Set(connectionPool.values())) {
+    if (c.host === '__local__') continue
+    try { out.set(c.host, c.lookForUpload()) } catch { out.set(c.host, 'down') }
+  }
+  return out
+}
 /** Instances the pool let go of (a reset, a replacement, a changed target). */
 const releasedFromPool = new WeakSet<DaemonConnection>()
 /** Every pool write goes through these two, so an instance the pool no longer holds under any key is marked released. */

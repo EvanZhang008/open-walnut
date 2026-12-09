@@ -57,6 +57,7 @@ vi.mock('node:child_process', async (orig) => {
 const { DaemonConnection, SshLoginRefusedError } = await import('../../src/providers/daemon-connection.js')
 const { REMOTE_BEGIN_MARKER, REMOTE_END_MARKER } = await import('../../src/providers/remote-sh.js')
 const { parseChunkList, parseUploadPrecheck, resumeFailureCap } = await import('../../src/providers/upload-resume.js')
+const { resetSingleStreamMemoryForTest } = await import('../../src/providers/ssh-upload-route.js')
 
 type Priv = Record<string, unknown>
 type DC = InstanceType<typeof DaemonConnection>
@@ -95,6 +96,8 @@ function setup(data: Buffer, answers: ExecAnswers = {}) {
 }
 
 beforeEach(() => {
+  // Each test is a host seen for the first time: one whose stream a test cut gets chunks after (ssh-upload-route.ts).
+  resetSingleStreamMemoryForTest()
   spawned.length = 0
   respond = (args, stdin) => (chunkOf(args) === null ? CUT : okChunk(stdin))
 })

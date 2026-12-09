@@ -71,7 +71,7 @@ const CONNECTION: Record<string, Entry> = {
   deployWalnutFileDelta: { count: 3, kind: 'own-dir', why: 'the slot and its delta file, in the chosen daemon dir' },
   fetchWalnutFileOnHost: { count: 3, kind: 'own-dir', why: 'the release asset into the gz beside the slot (and its part file), that part\'s size, the slot\'s install: all in the chosen daemon dir; curl writes nothing else, wget keeps no HSTS file' },
   seedHostFileFromDaemon: { count: 1, kind: 'not-for-test-server', why: 'a host server install step (shared host or the replica check only)' },
-  deployBinary: { count: 4, kind: 'own-dir', why: 'mkdir, version, unpack: all in the chosen daemon dir' },
+  deployBinary: { count: 3, kind: 'own-dir', why: 'mkdir, version, unpack (one for the stream and the chunks alike): all in the chosen daemon dir' },
   pipeChunked: { count: 9, kind: 'own-dir', why: 'its chunk dir and target, under the chosen daemon dir' },
   startDaemon: { count: 2, kind: 'own-dir', why: 'buildDaemonStartCmd with dirEnv: isolatedDaemonEnv (tests/providers/daemon-isolated-connection.test.ts captures it)' },
   createTunnel: { count: 1, kind: 'transport', why: 'a port forward, no remote command' },

@@ -53,6 +53,7 @@ vi.mock('node:child_process', async (orig) => {
 
 const { DaemonConnection, SshLoginRefusedError } = await import('../../src/providers/daemon-connection.js')
 const { REMOTE_BEGIN_MARKER, REMOTE_END_MARKER } = await import('../../src/providers/remote-sh.js')
+const { resetSingleStreamMemoryForTest } = await import('../../src/providers/ssh-upload-route.js')
 
 type Priv = Record<string, unknown>
 const MASTER = '/tmp/walnut-test-master-socket'
@@ -82,7 +83,8 @@ const freshOnly = (args: string[]) => {
   return joined.includes('ControlMaster=no') && joined.includes('ControlPath=none') && !joined.includes(MASTER)
 }
 
-beforeEach(() => { replies.length = 0; calls.length = 0 })
+// Each test is a host seen for the first time: one whose stream a test cut gets chunks after (ssh-upload-route.ts).
+beforeEach(() => { replies.length = 0; calls.length = 0; resetSingleStreamMemoryForTest() })
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('uploadFile connections', () => {

@@ -358,6 +358,8 @@ export const REARMING: Record<string, Clock[]> = {
   'src/integrations/cloud-bridge-config.ts': [['gated', 'A machine token a leader switch\'s commit held back, tried again after 2, 5, 10 and 20 s when its mint fails (releaseHeldMint, HELD_MINT_RETRY_MS): writes sync/bridge-tokens.json and pushes the host\'s bridge; it returns at once when homeWritesStopped(), and ends after its four tries.']],
   'src/providers/usage-budget-runtime.ts': [['not-server', 'Per-session budget check debounce inside the host daemon (createUsageBudgetRuntime is built by daemon-usage-budget.ts for daemon-standalone).']],
   'src/providers/host-exec-watch.ts': [['not-server', 'Prompt watcher of the host daemon\'s host-exec runs (created in host-exec-core.ts for daemon-standalone); polls running jobs for a macOS dialog.']],
+  'src/providers/paced-stdin.ts': [['none', 'The own-time deadline of one SSH upload connection (ownTimeDeadline): waits again for what its pace held; kills only its own ssh child, writes no file.']],
+  'src/providers/upload-yield.ts': [['none', 'The pace of the SSH uploads (startUploadYield): pings every host link about every 2 s while an upload runs and sets its pacer; network only, writes no file, ends with the last upload.']],
   'src/providers/remote-boot-start-keeper.ts': [['none', 'Probes a remote host over SSH and sets up its boot start (6 h recheck, 10 min retry); acts on the host, writes no leader data here.']],
   'src/providers/fs-ls-core.ts': [['not-server', 'Stat slot wait inside the daemon\'s directory listing (daemon-fs-read.ts); in-memory only.']],
   'src/providers/daemon-line-checks.ts': [['not-server', 'Daemon-side retry of a session turn after an error (daemon-standalone); the daemon process is not the leader\'s web server.']],
