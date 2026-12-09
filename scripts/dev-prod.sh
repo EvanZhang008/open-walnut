@@ -1475,11 +1475,16 @@ if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
       host_env=("${smoke_argv[0]}")
       host_prefix_for --once "$SERVER_FILE" web --port "$smoke_port"
     fi
+    # WALNUT_FIRST_RUN_SETUP=0: the smoke home is a fresh install, whose first-run dialog
+    # (core/first-run.ts) opens over every page. The render check's scroll probe then read
+    # "li.fr-host covers the transcript" and waited out its 60 s on every deploy (25 of 25 on
+    # 2026-12-08), so the smoke boot never checked scrolling at all.
     smoke_start() {
       env -u VITEST -u OPEN_WALNUT_EPHEMERAL -u WALNUT_STREAMS_DIR -u WALNUT_RUNTIME_DIR -u BUN_BE_BUN \
         OPEN_WALNUT_HOME="$SMOKE_TMP/home" \
         WALNUT_DAEMON_DIR="$SMOKE_TMP/daemon" \
         WALNUT_DISABLE_SEARCH=1 \
+        WALNUT_FIRST_RUN_SETUP=0 \
         WALNUT_DAEMON_HEARTBEAT_MS=2000 \
         "${smoke_argv[@]:0:1}" ${host_prefix[@]+"${host_prefix[@]}"} "${smoke_argv[@]:1}" web --port "$smoke_port" \
         >>"$SMOKE_LOG" 2>&1 &
