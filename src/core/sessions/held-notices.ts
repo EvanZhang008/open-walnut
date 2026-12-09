@@ -19,11 +19,11 @@
  * going on for it drops it. A note that is dropped (a script's by its age limit or the cap, any by
  * its session gone) is recorded so (op_result reads it by its message id) and its sending session
  * is told (held-notices-sweep.ts); that tell is kept on disk until it is delivered. A quiet note
- * (quiet-notes.ts) never waits past COLD_HOLD_MAX_MS for a target that can take a message: it then
- * goes on its own (held-notices-sweep.ts deliverDueQuietNotes).
+ * (quiet-notes.ts) never goes on its own, however long it waits: it rides its target's next message,
+ * and its sender is told once it waited past COLD_HOLD_MAX_MS (held-notices-sweep.ts deliverDueQuietNotes).
  */
 import {
-  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, expiredByAge, goesAlone, fateOf, held, heldTellOf, metaOf, oldestQuietAt, persist, quietDueAt, queueTell,
+  DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, goesAlone, held, heldTellOf, metaOf, persist, queueTell, quietWatched,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
   clearNow, type DropTell, type Held, type PartMeta, type TellKind,
 } from './held-notices-store.js';
@@ -245,8 +245,8 @@ export function tellStillWaiting(
     if (!key.startsWith(QUIET_NOTE_KEY)) continue;
     for (const p of v.parts ?? []) {
       const m = metaOf(p);
-      // A script's note has no session to tell; Walnut's own never go alone.
-      if (!goesAlone(key, p) || !m.mid || !m.from || m.waitTold !== undefined || (m.at ?? v.at) > waitedSince) continue;
+      // A script's note has no session to tell; Walnut's own are not watched.
+      if (!quietWatched(key, p) || !m.mid || !m.from || m.waitTold !== undefined || (m.at ?? v.at) > waitedSince) continue;
       // Not told the last time (no live session took it): tried again once a max hold went by.
       if (m.waitUntold && (m.waitUntold.final || m.waitUntold.at > untoldRetryBefore)) continue;
       m.waitTold = now;
@@ -270,6 +270,25 @@ export function tellStillWaiting(
 export function stillWaitingWords(cause: string, target: string): string {
   return `not delivered yet: ${clause(cause)}. It stays held and rides ${target}'s next message; `
     + 'send it again without wake=false (or task_start that task) to have it read now.';
+}
+
+/**
+ * When a note held for `sid` is next due a tell that it still waits (tellStillWaiting, told once a
+ * note waited `waitMs`, a note not told the last time tried again `untoldRetryMs` later), or null:
+ * none ever is (told already, a script's note, a sender that is complete).
+ */
+export function nextStillWaitingTellAt(sid: string, waitMs: number, untoldRetryMs: number): number | null {
+  let next: number | null = null;
+  for (const [key, v] of held.get(sid) ?? []) {
+    if (!key.startsWith(QUIET_NOTE_KEY)) continue;
+    for (const p of v.parts ?? []) {
+      const m = metaOf(p);
+      if (!quietWatched(key, p) || !m.mid || !m.from || m.waitTold !== undefined || m.waitUntold?.final) continue;
+      const at = Math.max((m.at ?? v.at) + waitMs, m.waitUntold ? m.waitUntold.at + untoldRetryMs : -Infinity);
+      if (next === null || at < next) next = at;
+    }
+  }
+  return next;
 }
 
 /** Take the dropped notes' notices waiting to be told (settleTells says how it went). */
@@ -460,11 +479,11 @@ export async function heldNoteState(mid: string): Promise<{
   const waiting = waitingNote(mid);
   if (waiting) {
     const { waitTold: told, waitUntold: untold } = metaOf(waiting.part);
-    const tell = await tellState(mid);
+    const tell = tellState(mid);
     return {
       message_id: mid, state: 'waiting', at: new Date(waiting.at).toISOString(), session_id: waiting.sid,
       ...(waiting.key.startsWith(QUIET_NOTE_KEY) ? {
-        why: goesAlone(waiting.key, waiting.part) ? await quietWaitWhy(waiting.sid) : 'Walnut\'s own notice: it rides its target\'s next message and wakes nothing',
+        why: quietWatched(waiting.key, waiting.part) ? quietWaitWhy(waiting.sid, goesAlone(waiting.key, waiting.part)) : 'Walnut\'s own notice: it rides its target\'s next message and wakes nothing',
       } : {}),
       ...(tell ? { sender_told: tell }
         : typeof told === 'number' ? { sender_told: `told at ${new Date(told).toISOString()} that it is not delivered yet` }
@@ -474,7 +493,7 @@ export async function heldNoteState(mid: string): Promise<{
   }
   const f = fateOf(mid);
   if (f) {
-    const tell = await tellState(mid);
+    const tell = tellState(mid);
     return {
       message_id: mid, state: f.state, at: new Date(f.at).toISOString(), session_id: f.sid,
       ...(f.why ? { why: f.why } : {}), ...(f.row ? { row: f.row } : {}), ...(tell ? { sender_told: tell } : {}),
@@ -484,20 +503,24 @@ export async function heldNoteState(mid: string): Promise<{
 }
 
 /** A tell about this note still held for its sender: where it waits, and why. */
-async function tellState(mid: string): Promise<string | undefined> {
+function tellState(mid: string): string | undefined {
   const t = heldTellOf(mid);
   if (!t) return undefined;
-  return `not yet: Walnut's notice that it ${t.kind === 'waiting' ? 'is not delivered yet' : 'was dropped'} waits for session ${t.sid}: ${await quietWaitWhy(t.sid)}`;
+  return `not yet: Walnut's notice that it ${t.kind === 'waiting' ? 'is not delivered yet' : 'was dropped'} waits for session ${t.sid}: ${quietWaitWhy(t.sid)}`;
 }
 
-/** Why a quiet note still waits: the lap's last word on its target, else when it goes at the latest. */
-async function quietWaitWhy(sid: string): Promise<string> {
-  const said = quietWaitWhyOf(sid);
+/**
+ * Why a note still waits: the lap's last word on its target, else that it rides the target's next
+ * message, or, a batch's (`batch`, held-notices-store.ts batchDue), that it goes on its own at its time.
+ */
+function quietWaitWhy(sid: string, batch = false): string {
+  const said = quietWaitWhyOf(sid, batch);
   if (said) return said;
-  const { COLD_HOLD_MAX_MS } = await import('./cold-hold.js');
-  // A batched notice falls due by its own count or time (held-notices-store.ts quietDueAt).
-  const due = quietDueAt(sid, COLD_HOLD_MAX_MS) ?? (oldestQuietAt(sid) ?? Date.now()) + COLD_HOLD_MAX_MS;
-  return `it rides its target's next message, or goes on its own ${Number.isFinite(due) ? `at ${new Date(due).toISOString()}` : 'on the next lap'}`;
+  const due = batchDue(sid);
+  const when = due ? (Number.isFinite(due.at) ? `at ${new Date(due.at).toISOString()}` : 'on the next lap') : '';
+  if (batch && due) return `it goes on its own with its batch ${when}, unless its target's next message carries it first`;
+  if (due) return `it rides its target's next message, or the batch of notices held with it, which goes on its own ${when}`;
+  return 'it rides its target\'s next message; a note that asked for no reply starts no turn of its own';
 }
 
 /** Test seam: forget every held notice (and the file, when this process opened it). */

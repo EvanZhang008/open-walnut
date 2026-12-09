@@ -24,7 +24,7 @@ import { log } from '../../logging/index.js';
 
 /**
  * 'idle-compact': sessions/idle-compaction.ts; 'context-compact': sessions/context-full-recovery.ts;
- * 'held-notes': notes that asked for no reply, past their max hold (held-notices-sweep.ts).
+ * 'held-notes': a batch of notes that asked for no reply, fallen due (held-notices-sweep.ts).
  */
 export type QuietTurnKind = 'idle-compact' | 'context-compact' | 'held-notes';
 
@@ -106,8 +106,8 @@ export function isQuietRowId(id: string): boolean {
 }
 
 /**
- * A quiet row that carries words someone sent (held-notices-sweep.ts: notes held past their max
- * hold) starts so. Never dropped: a Walnut command's quiet row is stale once its quiet turn is gone,
+ * A quiet row that carries words someone sent (held-notices-sweep.ts: a batch of held notes that
+ * fell due) starts so. Never dropped: a Walnut command's quiet row is stale once its quiet turn is gone,
  * but this one, whose quiet turn ended or was forgotten (another send, a restart, a failed write put
  * it back), goes out as a normal row, on its own or in line with others.
  */
@@ -117,12 +117,13 @@ export function isKeptQuietRowId(id: string): boolean {
 }
 
 /**
- * A kept quiet row that carries only Walnut's tells to a sender about its own notes
- * (held-notices-sweep.ts): past its quiet turn it never goes on its own as a normal row (that
- * would start a full turn, moving the task's phase and board, for Walnut's own notice). It stays
- * queued, never dropped, and rides the session's next row (session-message-queue.ts markProcessing).
+ * A kept quiet row that carries only Walnut's tells to a sender about its own notes. Walnut makes
+ * none since 2026-12-09 (held-notices-sweep.ts: a tell never goes on its own, it rides the sender's
+ * next message), but a queue written before may still hold one: it never goes on its own as a normal
+ * row (that would start a full turn, moving the task's phase and board, for Walnut's own notice). It
+ * stays queued, never dropped, and rides the session's next row (session-message-queue.ts markProcessing).
  */
-export const RIDING_QUIET_ROW_PREFIX = `${KEPT_QUIET_ROW_PREFIX}held-tells-`;
+const RIDING_QUIET_ROW_PREFIX = `${KEPT_QUIET_ROW_PREFIX}held-tells-`;
 export function isRidingQuietRowId(id: string): boolean {
   return id.startsWith(RIDING_QUIET_ROW_PREFIX);
 }

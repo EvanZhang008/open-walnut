@@ -15,12 +15,12 @@
  * send is answered. A note is held once by its message id, so a replay of the same send holds
  * nothing more.
  *
- * Never held past the cold hold's max (2026-11-23, the Reflection audit: five notes from the Walnut
- * VP waited 1 to 6.5 h, one to a task that completed without ever reading it). Once the oldest note
- * held for a target waited COLD_HOLD_MAX_MS (cold-hold.ts, the same clock and lap as a cold
- * session's held queue rows), every quiet note held for it goes in ONE message that wakes it once,
- * or, when its task is complete, is recorded not delivered and its sender told
- * (held-notices-sweep.ts deliverDueQuietNotes).
+ * Never sent on its own: it rides its target's next message however long it waits (2026-12-08,
+ * the CEO node: seven turns in one night, each such a note sent alone, each answerable only with
+ * agent-ack). Once one waited COLD_HOLD_MAX_MS (cold-hold.ts, the same clock and lap as a cold
+ * session's held queue rows) its sender is told it is not delivered yet; when its target's task is
+ * complete, it is recorded not delivered and its sender told (2026-11-23, the Reflection audit: a
+ * note to a task that completed without ever reading it) (held-notices-sweep.ts deliverDueQuietNotes).
  */
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { holdFoldedNotice, noteKnown } from './held-notices.js';
@@ -56,8 +56,8 @@ export interface QuietNotePart {
   task?: string;
   /**
    * Who sent it: a session (a task's wake=false note), a script (an automation's no-reply note) or
-   * Walnut itself (its own wake=false notice, e.g. title-topic-notice.ts). Walnut's own only ride:
-   * they never go out on their own past the max hold (held-notices-sweep.ts deliverDueQuietNotes).
+   * Walnut itself (its own wake=false notice, e.g. title-topic-notice.ts). None goes out on its own;
+   * Walnut's own are not watched by the quiet lap either (no sender to tell, held-notices-store.ts quietWatched).
    */
   by?: QuietNoteBy;
   /** The sending session's task: where its sender is told when that session is gone. */
@@ -155,7 +155,7 @@ export function holdQuietNote(sessionId: string, sender: { key: string; label: s
     const kept = !keptWhole(part) && chars.length > QUIET_NOTE_TEXT_MAX + 1 ? { ...part, text: chars.slice(0, QUIET_NOTE_TEXT_MAX + 1).join('') } : part;
     const held = holdFoldedNotice<QuietNotePart>(sessionId, `${QUIET_NOTE_KEY}${sender.key}`, kept,
       (parts, dropped) => renderQuietNotes(sender.label, parts, dropped), { now: part.at });
-    // The cold hold's lap delivers it once it waited COLD_HOLD_MAX_MS (on the server, which keeps the file).
+    // The cold hold's lap tells its sender once it waited COLD_HOLD_MAX_MS (on the server, which keeps the file).
     if (storeOpened()) void import('./cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
     return held.then(() => ({ duplicate: false }));
   };

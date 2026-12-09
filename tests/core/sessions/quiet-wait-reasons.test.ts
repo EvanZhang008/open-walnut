@@ -1,13 +1,15 @@
 /**
  * The class rule (2026-11-24, the user: never a message lost, and its sender always told): a quiet
- * note that waits past its max hold either goes by itself soon or tells its sender it is not
- * delivered yet. Two notes waited 6 h and 16 h for stopped sessions and their senders never heard.
+ * note that waits past its max hold tells its sender it is not delivered yet, unless its wait
+ * clears by itself soon. Two notes waited 6 h and 16 h for stopped sessions and their senders never
+ * heard. Since 2026-12-08 a quiet note never goes on its own (quiet-notes-never-alone.test.ts), so
+ * an idle target is a wait too.
  *
  * src/core/sessions/held-notices-sweep.ts: every reason the quiet lap leaves a note waiting is a
- * QUIET_WAITS entry (the 'wait' verdict, the refusals of a normal turn and a delivery that fails
- * name one, and op_result's why is only ever read from it). This pins each reason's class here, so
- * a new reason fails until it says whether its sender is told after the max hold, why it clears by
- * itself, or why there is nobody further to tell.
+ * QUIET_WAITS entry (the 'wait' verdict, an idle target, the refusals of a normal turn and a look or
+ * delivery that fails name one, and op_result's why is only ever read from it). This pins each
+ * reason's class here, so a new reason fails until it says whether its sender is told after the max
+ * hold, why it clears by itself, or why there is nobody further to tell.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,11 +20,11 @@ const SRC = fs.readFileSync(path.resolve(__dirname, '../../../src/core/sessions/
 
 /** Each reason: its sender is told after this many max holds, or it clears by itself (and why). */
 const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOneToTell: string }> = {
-  // A turn ends on its own (the first lap after it delivers); one of hours, or a status left reading
-  // running, is told after three max holds.
+  // A turn ends on its own (its next message, or the first lap after it, carries them); one of hours,
+  // or a status left reading running, is told after three max holds.
   running: { tellsAfter: 3 },
-  // Only Walnut's tells wait there: they are the telling; each note's op_result shows where they wait.
-  tellNoQuietTurn: { noOneToTell: 'what waits is Walnut\'s notice to a sender; op_result sender_told shows it' },
+  // Idle, nothing to wake it for: the note rides its next message, however late; its sender is told.
+  idle: { tellsAfter: 1 },
   // Retried every lap, never given up.
   failing: { tellsAfter: 1 },
   // A switch or a move ends in minutes; one that lasts another max hold is told.
@@ -30,8 +32,9 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   stopped: { tellsAfter: 1 },
   orgOff: { tellsAfter: 1 },
   router: { tellsAfter: 1 },
-  needAction: { tellsAfter: 1 },
-  snoozed: { tellsAfter: 1 },
+  // Only a due batch waits for these (no sender); the notes held with it are told the idle cause.
+  needAction: { noOneToTell: 'only a batch waits for it; the notes held with it wait as for an idle target' },
+  snoozed: { noOneToTell: 'only a batch waits for it; the notes held with it wait as for an idle target' },
 };
 
 describe('every reason a quiet note waits past its max hold tells its sender, or clears by itself', () => {
@@ -75,6 +78,10 @@ describe('every reason a quiet note waits past its max hold tells its sender, or
     const lap = SRC.slice(SRC.indexOf('export async function deliverDueQuietNotes'));
     expect(lap).toMatch(/catch \(err\) \{[\s\S]{0,400}waitOn\(sid, 'failing'/);
     // op_result's why is set only through waitOn (which tells) or cleared.
-    for (const m of SRC.matchAll(/setQuietWaitWhy\(sid, ([^)]+\)?)\)/g)) expect(['null', 'waitWhy(kind)']).toContain(m[1]);
+    const sets = SRC.split('setQuietWaitWhy(sid, ').slice(1).map((rest) => rest.slice(0, rest.indexOf(');')));
+    expect(sets.length).toBeGreaterThan(1);
+    for (const arg of sets) expect(['null', '{ notes: waitWhy(kind), batch: batch === null ? null : waitWhy(batch) }']).toContain(arg);
+    // A batch's refusal tells the notes' senders the idle cause, never its own.
+    for (const m of SRC.matchAll(/waitOn\(sid, '(\w+)', [^;]*\{ batch: (\w+) \}/g)) expect(m[1]).toBe('idle');
   });
 });

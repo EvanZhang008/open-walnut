@@ -6,7 +6,7 @@
  * adjustable). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
  * kept over a restart, retried every lap until it goes; it rides the leader's next message, or goes
  * on its own (a quiet turn, so the leader's board does not move) once its key holds `messages` parts
- * or its oldest waited `minutes` (held-notices-store.ts quietDueAt). One notice per leader session,
+ * or its oldest waited `minutes` (held-notices-store.ts batchDue). One notice per leader session,
  * all its tasks' threads in it. The minutes and messages are `org.below_notice_minutes` and
  * `org.below_notice_messages` in config.yaml.
  */

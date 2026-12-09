@@ -104,12 +104,12 @@ export interface PartMeta {
   waitUntold?: { at: number; why: string; final?: boolean };
   /** A topic's fold (topics/topic-text.ts FoldPart): its posts go back unread when it is dropped. */
   topic?: string;
-  /** A quiet note's sender kind (quiet-notes.ts QuietNoteBy): see goesAlone. */
+  /** A quiet note's sender kind (quiet-notes.ts QuietNoteBy): see quietWatched. */
   by?: string;
   /**
-   * A batched notice (org/thread-below-notice.ts): it goes on its own, once its key holds `count`
-   * parts or its oldest part waited `afterMs`, whichever comes first (quietDueAt), not after the
-   * cold hold's max.
+   * A batched notice (org/thread-below-notice.ts): the only held part that goes on its own
+   * (goesAlone), once its key holds `count` parts or its oldest part waited `afterMs`, whichever
+   * comes first (batchDue).
    */
   batch?: { afterMs: number; count: number };
 }
@@ -140,31 +140,43 @@ export interface DropTell {
 
 /**
  * The key prefix every quiet note waits under, one key per sender (quiet-notes.ts): a session's
- * wake=false note or a script's no-reply note. Only these go out on their own once they waited
- * COLD_HOLD_MAX_MS (held-notices-sweep.ts deliverDueQuietNotes); Walnut's own notices only ride.
+ * wake=false note, a script's no-reply note, or Walnut's own. None goes out on its own: each rides
+ * its target's next message (held-notices-sweep.ts deliverDueQuietNotes).
  */
 export const QUIET_NOTE_KEY = 'quiet-note:';
 /**
  * The key a sender's tells wait under (held-notices-sweep.ts flushDropTells): their parts are
- * `whole`, so no age limit or cap drops them, and they go on their own past the max hold like a
- * session's quiet note (goesAlone): a sender that gets no other message still hears.
+ * `whole`, so no age limit or cap drops them. They ride the sender's next message like a quiet
+ * note, and never go on their own.
  */
 export const DROP_TELL_KEY = 'note-dropped';
 /** The key Walnut's own wake=false notices wait under (session-send-core.ts: `Walnut (<source>)@<host>`). */
 const WALNUT_QUIET_KEY = `${QUIET_NOTE_KEY}Walnut (`;
 
 /**
- * Does this held part go out on its own once it waited the max hold: a quiet note a session or a
- * script sent, or a sender's tell about such a note (2026-11-24: a tell that only rode the sender's
- * next message never reached a sender that got none), never Walnut's own notices (they ride and
- * wake nothing). A part from before `by` was kept reads Walnut's by its key.
+ * Does the quiet lap (held-notices-sweep.ts deliverDueQuietNotes) watch this held part: a quiet
+ * note a session or a script sent, a batched notice, or a sender's tell. The lap never sends one of
+ * them alone (but a batch, goesAlone): it tells the note's sender once it waited past its max hold
+ * (2026-11-24: a sender never told), and drops them, told, when their target's task completes.
+ * Walnut's own notices it does not watch: they ride and wake nothing. A part from before `by` was
+ * kept reads Walnut's by its key.
  */
-export function goesAlone(key: string, part: unknown): boolean {
+export function quietWatched(key: string, part: unknown): boolean {
   if (key === DROP_TELL_KEY) return true;
   if (!key.startsWith(QUIET_NOTE_KEY)) return false;
   if (metaOf(part).batch) return true;
   const by = metaOf(part).by;
   return by === undefined ? !key.startsWith(WALNUT_QUIET_KEY) : by !== 'walnut';
+}
+
+/**
+ * Does this held part go out on its own: only a batched notice (PartMeta.batch, org/thread-below-notice.ts),
+ * once its batch falls due (batchDue). Nothing else does, however long it waits (2026-12-08, the CEO
+ * node: seven turns in one night, each a held quiet note sent alone, each answerable only with
+ * agent-ack): a note that asked for no reply rides its target's next message.
+ */
+export function goesAlone(key: string, part: unknown): boolean {
+  return key.startsWith(QUIET_NOTE_KEY) && batchOf(part) !== null;
 }
 
 /** A part's batch rule, when it is a batched notice's, kept sane (a hand-edited file). */
@@ -176,36 +188,39 @@ function batchOf(part: unknown): { afterMs: number; count: number } | null {
   return afterMs === null || count === null ? null : { afterMs, count };
 }
 
+/** Why a batch held for a session falls due: its number of messages, or its time. */
+export type BatchDueWhy = 'batch-count' | 'batch-time';
+
 /**
- * When the notes held for a session that go alone fall due (deliverDueQuietNotes), or null: a
- * batched notice's key once it holds its `count` parts (at once) or its oldest part waited its
- * `afterMs`; every other one once its oldest note waited `maxHoldMs`. A sender's tell counts only
- * when nothing else is held (as oldestQuietAt).
+ * When the first batch held for a session falls due (-Infinity: its key holds its `count` parts),
+ * its reason and how many parts it holds; or null when no batch is held.
  */
-export function quietDueAt(sid: string, maxHoldMs: number): number | null {
-  return quietDue(sid, maxHoldMs)?.at ?? null;
-}
-
-/** Why the notes held for a session fall due when they do: a batch's count or time, or the max hold. */
-export type QuietDueWhy = 'batch-count' | 'batch-time' | 'max-hold';
-
-/** quietDueAt with its reason, and how many parts the batch that decides it holds. */
-export function quietDue(sid: string, maxHoldMs: number): { at: number; why: QuietDueWhy; parts: number } | null {
-  let due: { at: number; why: QuietDueWhy; parts: number } | null = null;
-  let tellDue: { at: number; why: QuietDueWhy; parts: number } | null = null;
+export function batchDue(sid: string): { at: number; why: BatchDueWhy; parts: number } | null {
+  let due: { at: number; why: BatchDueWhy; parts: number } | null = null;
   for (const [key, v] of held.get(sid) ?? []) {
     const parts = (v.parts ?? []).filter((p) => goesAlone(key, p));
     if (!parts.length) continue;
     const ats = parts.map((p) => metaOf(p).at ?? v.at).filter((at): at is number => typeof at === 'number' && Number.isFinite(at));
     if (!ats.length) continue;
-    const oldest = Math.min(...ats);
-    const rule = parts.map(batchOf).find((b) => !!b);
-    const one = rule
-      ? (parts.length >= rule.count ? { at: -Infinity, why: 'batch-count' as const, parts: parts.length } : { at: oldest + rule.afterMs, why: 'batch-time' as const, parts: parts.length })
-      : { at: oldest + maxHoldMs, why: 'max-hold' as const, parts: parts.length };
-    if (key === DROP_TELL_KEY) { if (!tellDue || one.at < tellDue.at) tellDue = one; } else if (!due || one.at < due.at) due = one;
+    const rule = parts.map(batchOf).find((b) => !!b)!;
+    const one = parts.length >= rule.count
+      ? { at: -Infinity, why: 'batch-count' as const, parts: parts.length }
+      : { at: Math.min(...ats) + rule.afterMs, why: 'batch-time' as const, parts: parts.length };
+    if (!due || one.at < due.at) due = one;
   }
-  return due ?? tellDue;
+  return due;
+}
+
+/**
+ * When the quiet lap next looks at what is held for a session, or null (it watches nothing there):
+ * a batch's due time, or the oldest watched part's max hold, whichever comes first.
+ */
+export function quietDueAt(sid: string, maxHoldMs: number): number | null {
+  const batch = batchDue(sid)?.at ?? null;
+  const oldest = oldestQuietAt(sid);
+  const hold = oldest === null ? null : oldest + maxHoldMs;
+  if (batch === null) return hold;
+  return hold === null ? batch : Math.min(batch, hold);
 }
 
 export const held = new Map<string, Map<string, Held>>();
@@ -375,17 +390,13 @@ export function pruneFates(now = Date.now()): boolean {
   return changed;
 }
 
-/**
- * When the oldest quiet note held for `sid` that goes out on its own (goesAlone) was sent (its part's
- * own `at`, kept on disk), or null. A sender's tell (DROP_TELL_KEY) counts only when nothing else
- * that goes alone is held: an old tell never makes a new note due at once.
- */
-export function oldestQuietAt(sid: string): number | null {
+/** The oldest `at` of the parts held for `sid` that `pick` takes; a sender's tell counts only when nothing else picked is held. */
+function oldestOf(sid: string, pick: (key: string, part: unknown) => boolean): number | null {
   let oldest: number | null = null;
   let oldestTell: number | null = null;
   for (const [key, v] of held.get(sid) ?? []) {
     for (const p of v.parts ?? []) {
-      if (!goesAlone(key, p)) continue;
+      if (!pick(key, p)) continue;
       const at = metaOf(p).at ?? v.at;
       if (typeof at !== 'number' || !Number.isFinite(at)) continue;
       if (key === DROP_TELL_KEY) { if (oldestTell === null || at < oldestTell) oldestTell = at; } else if (oldest === null || at < oldest) oldest = at;
@@ -395,17 +406,35 @@ export function oldestQuietAt(sid: string): number | null {
 }
 
 /**
- * Why the quiet notes held for a session still wait past their max hold (op_result's held_note says
- * it), as the last lap found them: said only while the same oldest note waits.
+ * The max hold's clock: when the oldest part held for `sid` that the quiet lap watches and that
+ * never goes alone (a quiet note, a tell; never a batch's, which has its own clock: batchDue) was
+ * sent (its part's own `at`, kept on disk), or null. A sender's tell counts only when nothing else
+ * is held: an old tell never makes a new note's wait read older.
  */
-const quietWaitWhy = new Map<string, { why: string; oldest: number }>();
-export function setQuietWaitWhy(sid: string, why: string | null): void {
-  const oldest = oldestQuietAt(sid);
-  if (why && oldest !== null) quietWaitWhy.set(sid, { why, oldest }); else quietWaitWhy.delete(sid);
+export function oldestQuietAt(sid: string): number | null {
+  return oldestOf(sid, (key, p) => quietWatched(key, p) && !goesAlone(key, p));
 }
-export function quietWaitWhyOf(sid: string): string | undefined {
+
+/** When the oldest part held for `sid` that the quiet lap watches (a batch's included) was sent, or null: it watches nothing there. */
+export function oldestWatchedAt(sid: string): number | null {
+  return oldestOf(sid, quietWatched);
+}
+
+/**
+ * Why what is held for a session still waits (op_result's held_note says it), as the last lap found
+ * it: `notes` for the notes that never go alone, `batch` for a batch held with them (null: the
+ * batch's own clock says it). Said only while the same oldest watched part waits.
+ */
+const quietWaitWhy = new Map<string, { notes: string; batch: string | null; oldest: number }>();
+export function setQuietWaitWhy(sid: string, why: { notes: string; batch: string | null } | null): void {
+  const oldest = oldestWatchedAt(sid);
+  if (why && oldest !== null) quietWaitWhy.set(sid, { ...why, oldest }); else quietWaitWhy.delete(sid);
+}
+/** The lap's last word on what is held for `sid`: for its batch (`batch`), else for its notes. */
+export function quietWaitWhyOf(sid: string, batch = false): string | undefined {
   const w = quietWaitWhy.get(sid);
-  return w && w.oldest === oldestQuietAt(sid) ? w.why : undefined;
+  if (!w || w.oldest !== oldestWatchedAt(sid)) return undefined;
+  return batch ? w.batch ?? undefined : w.notes;
 }
 
 /**

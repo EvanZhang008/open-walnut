@@ -816,8 +816,8 @@ export async function markProcessing(
       }
     }
     const pendingRows = queue.filter((m) => m.status === 'pending');
-    // Walnut's tells to the session past their quiet turn (quiet-turn.ts RIDING_QUIET_ROW_PREFIX)
-    // never go alone: they wait, kept, and ride the next row (a restart's drain included).
+    // Walnut's tells to the session past their quiet turn (quiet-turn.ts isRidingQuietRowId: rows
+    // written before 2026-12-09) never go alone: they wait, kept, and ride the next row (a restart's drain included).
     if (pendingRows.length && pendingRows.every((m) => isRidingQuietRowId(m.id) && m.id !== liveQuietRow && isFreshRow(m))) return [];
     const head = pendingRows[0];
     if (!head) return [];
