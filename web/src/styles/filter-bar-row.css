@@ -93,7 +93,6 @@
   border-radius: 0 var(--radius-full) var(--radius-full) 0;
   color: var(--fg-muted);
 }
-.fb-chip-x svg { width: 11px; height: 11px; }
 .fb-chip-x:hover { background: var(--bg-hover); color: var(--fg); }
 .fb-chip-plus {
   align-items: center;

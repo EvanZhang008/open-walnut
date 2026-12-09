@@ -32,7 +32,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useMemo, type ReactNode }
 import { createPortal } from 'react-dom';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import type { TaskPhase } from '@open-walnut/core';
-import { ICON_CLOSE, ICON_SLIDERS } from '../common/Icons';
+import { ICON_CLOSE, ICON_CROSS, ICON_SLIDERS } from '../common/Icons';
 import '@/styles/view-menu-choices.css';
 import { log } from '@/utils/log';
 import { useShowPriority } from '@/hooks/useShowPriority';
@@ -315,7 +315,7 @@ export function ViewDropdown({
                 <span key={i} className="vd-sc" data-chip-dim={tok.dim} data-chip-value={tok.value}>
                   <span className="vd-sc-label">{tok.label}</span>
                   <button className="vd-sc-x" aria-label={`Remove ${tok.label}`} onClick={() => onQueryChange(tok.removed)}>
-                    {ICON_CLOSE}
+                    {ICON_CROSS}
                   </button>
                 </span>
               ))}

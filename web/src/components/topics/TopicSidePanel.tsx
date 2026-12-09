@@ -12,7 +12,7 @@ import { useMemo, useState, type RefObject } from 'react';
 import type { Topic } from '@/api/topics';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AgentText } from '@/components/common/AgentText';
-import { ICON_CLOSE, ICON_PLUS } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_CROSS, ICON_PLUS } from '@/components/common/Icons';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import type { PickedMember } from './topic-dialogs';
 import { MemberPicker } from './MemberPicker';
@@ -104,7 +104,7 @@ export function TopicSidePanel({ topic, actions, sheet }: {
                 <button type="button" className="btn btn-sm btn-primary" data-testid="topic-member-confirm" title="Let Walnut mail them the topic" onClick={() => void confirmPerson(m.id, m.ref.kind === 'person' ? m.ref.email : m.name)}>Confirm</button>
               )}
               {!closed && m.role !== 'host' && (
-                <button type="button" className="topic-member-remove" data-testid="topic-member-remove" aria-label={`Remove ${m.name}`} title="Remove from the topic" onClick={() => void remove(m.id, m.name)}>{ICON_CLOSE}</button>
+                <button type="button" className="topic-member-remove" data-testid="topic-member-remove" aria-label={`Remove ${m.name}`} title="Remove from the topic" onClick={() => void remove(m.id, m.name)}>{ICON_CROSS}</button>
               )}
             </li>
           ))}

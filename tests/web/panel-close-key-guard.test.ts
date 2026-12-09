@@ -43,13 +43,9 @@ const ALLOWED: Record<string, string> = {
   'web/src/components/notes/NotesChatSwitcher.tsx:notes-chat-switcher-close': 'a row\'s remove in the chat list (delete this chat, close this session), inside the row',
   'web/src/components/dock/FocusDock.tsx:dock-task-unpin': 'a dock chip\'s unpin; in full screen the same chip key leaves it',
   'web/src/components/sessions/ThreadMapArchive.tsx:thread-map-archive': 'a thread map row\'s archive, inside the row at 10 px, out of the Tab order; it draws the thread icons\' cross',
-  // Removes and clears that draw the panel cross at a size their own class gives it. A remove's cross is ICON_CROSS: owed.
-  'web/src/components/topics/TopicSidePanel.tsx:topic-member-remove': 'a member row\'s remove, inside the row',
-  'web/src/components/notes/NotesBookmarksGroup.tsx:notes-bookmark-remove': 'a bookmark row\'s remove, inside the row',
-  'web/src/components/tasks/ViewDropdown.tsx:vd-sc-x': 'a chip\'s remove, inside the chip',
-  'web/src/components/tasks/FilterOverflowMenu.tsx:fb-chip-x': 'a filter chip\'s remove, inside the chip',
-  'web/src/components/tasks/ViewDropdown.tsx:vd-search-clear': 'a search input\'s clear, inside the input',
+  // A field's clear is the field's own key (standard "Search field": `wn-field-key`, a 12 px cross), not a remove.
   'web/src/components/common/SearchField.tsx:wn-field-key': 'the search field\'s clear: the field\'s own key (wn-field-key)',
+  'web/src/components/tasks/ViewDropdown.tsx:vd-search-clear': 'owed: the view menu\'s own search box, whose clear goes when the box becomes SearchField',
 }
 
 /** A stylesheet rule that sizes a close key's own class for a reason of its place: `file: selector`, and why. */

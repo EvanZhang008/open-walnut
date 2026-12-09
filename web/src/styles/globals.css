@@ -8595,7 +8595,7 @@ body.walnut-dragging {
 .vd-sc-label { padding: 1px 2px 1px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vd-sc-x {
   background: none; border: none; color: inherit; opacity: 0.6; cursor: pointer;
-  font-size: var(--font-size-md); line-height: 1; padding: 1px 6px 1px 3px; border-radius: var(--radius-full);
+  line-height: 1; padding: 1px 6px 1px 3px; border-radius: var(--radius-full);
 }
 .vd-sc-x:hover { opacity: 1; color: var(--error); }
 

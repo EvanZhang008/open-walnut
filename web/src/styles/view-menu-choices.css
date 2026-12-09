@@ -5,7 +5,6 @@
 .vd-cat-icon { margin-right: 4px; flex-shrink: 0; }
 .vd-cat-icon svg { width: 11px; height: 11px; }
 .vd-sc-x, .vd-search-clear { display: inline-flex; align-items: center; justify-content: center; }
-.vd-sc-x svg { width: 9px; height: 9px; }
 .vd-search-clear svg { width: 11px; height: 11px; }
 .task-filter-chips .usage-chip-x { display: inline-flex; align-items: center; }
 .task-filter-chips .usage-chip-x svg { width: 9px; height: 9px; }

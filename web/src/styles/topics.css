@@ -159,7 +159,6 @@
   border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); cursor: pointer; opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
-.topic-member-remove svg { width: 12px; height: 12px; }
 .topic-member:hover .topic-member-remove, .topic-member-remove:focus-visible { opacity: 1; }
 .topic-member-remove:hover { background: var(--bg-secondary); color: var(--fg); }
 @media (hover: none) { .topic-member-remove { opacity: 1; } }

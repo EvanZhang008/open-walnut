@@ -9,7 +9,7 @@
 import { useState, useEffect } from 'react';
 import { markOf } from './LockedMark';
 import type { NoteProtection } from './locked-note';
-import { ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_CROSS } from '@/components/common/Icons';
 import { DisclosureChevron } from '@/components/controls';
 
 const LS_BOOKMARKS_KEY = 'open-walnut-notes-bookmarks-expanded';
@@ -79,7 +79,7 @@ export function NotesBookmarksGroup({ favoriteNotes, selectedPath, onSelect, onT
                 title="Remove bookmark"
                 onClick={(e) => { e.stopPropagation(); onToggleFavorite(path); }}
               >
-                {ICON_CLOSE}
+                {ICON_CROSS}
               </button>
             </div>
           ))}

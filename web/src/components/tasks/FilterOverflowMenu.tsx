@@ -7,7 +7,7 @@
  */
 import { useRef, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ICON_CLOSE } from '../common/Icons';
+import { ICON_CROSS } from '../common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer, type OverlayCloseReason } from '@/hooks/useOverlayLayer';
@@ -69,7 +69,7 @@ export function FilterChipView({ chip, menuOpen, onOpenMenu, onRemove }: FilterC
         onClick={(e) => onRemove(e.detail > 0 ? 'pointer' : 'keyboard')}
         onKeyDown={onKey}
       >
-        {ICON_CLOSE}
+        {ICON_CROSS}
       </button>
     </div>
   );
