@@ -9,7 +9,9 @@
  *     turn (reply text reflects the chosen option id)
  *   - "status-slow-tool"→ emits a tool call while a real child process runs
  *     (10 s; "-long" 30 s; with "status-gate <file>" until <file> exists, so a
- *     test can read the running state however slow the machine is)
+ *     test can read the running state however slow the machine is); a message
+ *     steered into it is answered in the same turn, as its own message, the way
+ *     Codex answers steered input
  *   - "slow"            → streams 3 chunks with 150ms gaps (interrupt window)
  *   - "lifecycle-gate <file>" → holds the turn after its first chunk until
  *     <file> exists, so a test can act mid-turn however slow the machine is
@@ -211,10 +213,10 @@ function request(method, params) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function chunk(sessionId, text) {
+function chunk(sessionId, text, messageId) {
   notify('session/update', {
     sessionId,
-    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text }, ...(messageId ? { messageId } : {}) },
   });
 }
 
@@ -436,7 +438,11 @@ async function handlePrompt(id, params) {
         rawOutput: `status subprocess exited ${exitCode}`,
       },
     });
-    chunk(sessionId, 'status subprocess complete');
+    // Each its own message (ACP messageId), as Codex writes a new assistant message per answer.
+    chunk(sessionId, 'status subprocess complete', `${toolCallId}-done`);
+    for (let n = 0; steeredTexts.length > 0; n++) {
+      chunk(sessionId, `hello from mock-acp (you said: ${steeredTexts.shift()})`, `${toolCallId}-steer-${n}`);
+    }
     reply(id, { stopReason: 'end_turn' });
     return;
   }

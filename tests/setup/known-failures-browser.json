@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 211,
+  "count": 210,
   "failures": [
     "agent-search-followup.spec.ts :: when there is no conversation to continue, the question comes back",
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
@@ -32,7 +32,6 @@
     "codex-mobile.spec.ts :: Homepage uses mobile session master/detail at 390x844",
     "codex-order-parity.spec.ts :: keeps mixed tool/text order on the Homepage at 1024x768",
     "codex-recovery.spec.ts :: ACP worker death cold-resumes without replay and converges across a mid-stream reload",
-    "codex-status-parity.spec.ts :: broadcasts active Codex status across Home, task pill, and reload",
     "codex-stream-retry.spec.ts :: Codex retry replaces the persisted-prefix failed answer with one collapsed card and one final answer",
     "compaction-one-row.spec.ts :: Compaction renders as ONE row (real mock-CLI pipeline) › five keep-alives collapse into one row that becomes the labelled outcome",
     "composer-controls-overflow.spec.ts :: a tighter column keeps the model name and drops the percentage, which comes back with the room",
@@ -245,7 +244,6 @@
     "codex-mobile.spec.ts :: Homepage uses mobile session master/detail at 390x844": "Error: expect(locator).toBeVisible() failed",
     "codex-order-parity.spec.ts :: keeps mixed tool/text order on the Homepage at 1024x768": "Error: expect(locator).toHaveCount(expected) failed",
     "codex-recovery.spec.ts :: ACP worker death cold-resumes without replay and converges across a mid-stream reload": "Error: expect(received).toBeGreaterThan(expected)",
-    "codex-status-parity.spec.ts :: broadcasts active Codex status across Home, task pill, and reload": "Error: expect(locator).toBeVisible() failed",
     "codex-stream-retry.spec.ts :: Codex retry replaces the persisted-prefix failed answer with one collapsed card and one final answer": "Error: expect(received).toBeGreaterThan(expected)",
     "compaction-one-row.spec.ts :: Compaction renders as ONE row (real mock-CLI pipeline) › five keep-alives collapse into one row that becomes the labelled outcome": "Error: expect(locator).toContainText(expected) failed",
     "composer-controls-overflow.spec.ts :: a tighter column keeps the model name and drops the percentage, which comes back with the room": "Error: expect(locator).toContainText(expected) failed",

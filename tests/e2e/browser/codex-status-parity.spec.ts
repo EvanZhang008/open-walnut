@@ -6,6 +6,7 @@ import { discoverBrowserFixture, installBrowserAudit } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
 import { revealInTasksTable } from './tasks-table-helpers'
 import { expectPanelRunning } from './session-header-labels-helpers'
+import { openAllTurnFolds } from './turn-fold-helpers'
 
 const SCREENSHOT_DIR = '/tmp/codex-status-regression'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -167,9 +168,12 @@ test('broadcasts active Codex status across Home, task pill, and reload', async 
   await finalTaskRow.locator('.todo-item-title').click()
   const finalHomePanel = page.locator(REAL_PANEL)
   await expect(finalHomePanel).toBeVisible({ timeout: 15_000 })
-  await expect(finalHomePanel.getByText(FIRST_REPLY, { exact: true }))
-    .toHaveCount(1, { timeout: 25_000 })
+  // Both queued messages were steered into the running turn, which answers each (Codex answers
+  // steered input in the turn): its last answer shows, the earlier one is an update in its fold.
   await expect(finalHomePanel.getByText(SECOND_REPLY, { exact: true }))
+    .toHaveCount(1, { timeout: 25_000 })
+  await openAllTurnFolds(finalHomePanel)
+  await expect(finalHomePanel.getByText(FIRST_REPLY, { exact: true }))
     .toHaveCount(1, { timeout: 25_000 })
   await expect.poll(() => processStatus(page, sessionId), { timeout: 15_000 })
     .toBe('idle')
