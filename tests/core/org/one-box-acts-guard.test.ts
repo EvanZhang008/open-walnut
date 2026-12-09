@@ -9,6 +9,9 @@
  *   - every `ack_*` field the threads PATCH route reads (src/web/routes/org-threads-v1.ts): an
  *     Acknowledge naming one box, or a field that only qualifies one.
  *
+ * And every door into fileMessage (by the source file calling it) and every `via` a filed message
+ * carries: each files `chose` with a walk, or says why it files none.
+ *
  * Each has a walk through the store on a temp home: a card holding three unread boxes (the node's
  * opening post, an answer to his question, the node's update), his act on one, and every other box is
  * still unread on the server, after a reload too. A new mark or a new ack field fails here until its
@@ -42,17 +45,22 @@ const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const ID = 'th-000000b50001'
 const M1 = 'tm-b50001'
 
-/** Three unread boxes: the opening post, his question's answer, the update; `needs`: waiting on his decision, asked after the update. */
-const card = (state: 'answered' | 'needs') => ({
-  id: ID, title: 'Pea netting', titled: true, createdAt: at(0), updatedAt: at(6), state, by: `task:${NODE}`,
-  ...(state === 'needs' ? { ask: 'Green netting or string for the peas?', needsAt: at(6), options: [{ id: 'o-net', label: 'Green netting' }, { id: 'o-str', label: 'String' }] } : {}),
+/**
+ * Three unread boxes: the opening post, his question's answer, the update. `needs`: waiting on his
+ * decision, asked after the update (a box of its own, drawn from no entry); `needs-update`: asked
+ * before the update was written, so the decision is drawn from the update and his choice reads it.
+ */
+type CardState = 'answered' | 'needs' | 'needs-update'
+const card = (state: CardState) => ({
+  id: ID, title: 'Pea netting', titled: true, createdAt: at(0), updatedAt: at(6), state: state === 'answered' ? 'answered' : 'needs', by: `task:${NODE}`,
+  ...(state !== 'answered' ? { ask: 'Green netting or string for the peas?', needsAt: at(state === 'needs' ? 6 : 4), options: [{ id: 'o-net', label: 'Green netting' }, { id: 'o-str', label: 'String' }] } : {}),
   opener: { text: 'The peas are up and reaching for something to climb.', at: at(0), from: 'node', by: `task:${NODE}` },
   reply: 'Netting goes up in ten minutes; string takes an hour.', replyAt: at(5),
   messages: [{ id: M1, at: at(1), text: 'How high do they climb?', via: 'chat', readsNothing: true, answer: { text: 'About five feet.', at: at(3), part: true } }],
 })
 const ALL = ['opener', M1, 'description']
 
-async function seed(state: 'answered' | 'needs'): Promise<void> {
+async function seed(state: CardState): Promise<void> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: [card(state)] }))
@@ -62,18 +70,84 @@ const boxes = (t: OrgThread) => (cardView(t, new Set(), { reply: true }).entries
 const follow = (text: string, more: object = {}) => store.fileThreadMessage(NODE, { text, via: 'follow-up', threadId: ID, at: at(20), ...more })
 
 /** One walk: the card it starts from, his act, and the box it was about (null: none of the three). */
-type Walk = { state: 'answered' | 'needs'; act: () => Promise<unknown>; box: string | null }
+/** `chose`: his message is filed as his choice (a door's walk). */
+type Walk = { state: CardState; act: () => Promise<unknown>; box: string | null; chose?: true }
 
 /** A walk for each mark of ONE_BOX_MARKS. */
 const MARK_WALKS: Record<string, Walk[]> = {
   re: [{ state: 'answered', box: M1, act: () => follow('Do they need tying in?', { re: M1, reAt: at(3) }) }],
   // Typed in a box the card does not hold (refused): it reads nothing.
   inBox: [{ state: 'answered', box: null, act: () => follow('And the old canes?', { re: 'tm-b5ffff' }) }],
-  // His option click and his typed answer: the decision, asked after the update, is a box of its own.
+  // His option click and his typed answer: the decision, asked after the update, is a box of its own;
+  // asked before it, the decision is drawn from the update, and his choice reads that box alone.
   chose: [
     { state: 'needs', box: null, act: () => follow('Green netting') },
     { state: 'needs', box: null, act: () => follow('String, tied to the fence') },
+    { state: 'needs-update', box: 'description', act: () => follow('Green netting') },
+    { state: 'needs-update', box: 'description', act: () => follow('String, tied to the fence') },
   ],
+}
+
+/**
+ * The ways his answer to a decision reaches fileMessage (the threads store's fileThreadMessage, or
+ * fileMessage itself), by the source file that calls it: each files `chose` (its walks: the input that
+ * door passes, on a card whose decision is drawn from the update, so the walk shows which box his
+ * choice reads), or says why it files none. A new caller fails here until it is listed.
+ */
+const DOORS: Record<string, { walks: Walk[] } | { reason: string }> = {
+  // The page's option click and the decision's own field, the phone's Follow up (POST /sessions/:id/messages
+  // with a thread), a Follow up typed from a chat's card line naming the thread: a live Follow up named on the card.
+  'src/core/org/thread-capture.ts': {
+    walks: [
+      { state: 'needs-update', box: 'description', act: () => follow('Green netting') },
+      // A drained send (fileOnly): not live, sent before the decision's box changed, so it reads that box.
+      { state: 'needs-update', box: 'description', act: () => follow('Green netting', { notLive: true }) },
+      { state: 'needs-update', box: 'description', act: () => follow('Green netting', { filedLate: {} }) },
+    ],
+  },
+  // His answer from a card above the task that owns the thread, relayed to it (replyOnThread), with its ask id.
+  'src/core/org/thread-reply.ts': {
+    walks: [{ state: 'needs-update', box: 'description', act: () => follow('String', { key: 'pr-b5relay', delivery: { state: 'pending', at: at(20), via: 'node-above' }, answers: { ask_id: 'ask-b5', stale: true } }) }],
+  },
+  // A Follow up on a thread that moved on, filed where it lives now (deliverMovedFollowUp), filed only: not live.
+  'src/core/org/thread-follow.ts': {
+    walks: [{ state: 'needs-update', box: 'description', act: () => follow('String', { key: 'fu-b5moved', notLive: true }) }],
+  },
+  'src/core/org/threads-store.ts': { reason: 'the store itself: fileThreadMessage, and its hop to the node a thread moved to, passing its caller\'s input on' },
+  'src/web/routes/org-threads-v1.ts': { reason: 'a post on the node\'s own thread is filed `via: import` (an agent\'s or an import, never his answer from the card); his reply on a thread below goes through replyOnThread (thread-reply.ts)' },
+}
+
+/** Every `via` a filed message can carry (thread-row-words.ts ThreadVia): files `chose`, or why not. */
+const VIAS: Record<string, string> = {
+  'follow-up': 'chose: a Follow up named on a thread in needs, from its card (DOORS)',
+  chat: 'his words in the chat composer, or his answer from a chat\'s ask card (card-answer-thread.ts): not the thread\'s card, no box of it named; read as before (readsNothingNow)',
+  letter: 'the letter door: his note on a letter row in the chat; the card of a thread holding a live letter draws its decision apart (choice-reads.ts decisionApart), answered by the letter\'s own route, which files nothing here',
+  import: 'a post filed by the threads route for an agent or an import: never his answer',
+  split: 'a message moved out of another thread (thread-layers.ts), never filed through fileMessage',
+}
+
+/** The source files under src/ that call fileThreadMessage or fileMessage (their own definitions aside). */
+function filingCallers(): string[] {
+  const out: string[] = []
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`
+      if (e.isDirectory()) walk(rel)
+      else if (/\.tsx?$/.test(e.name)) {
+        const src = fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/function (fileThreadMessage|fileMessage)\(/g, '')
+        if (/\b(fileThreadMessage|fileMessage)\(/.test(src.split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l)).join('\n'))) out.push(rel)
+      }
+    }
+  }
+  walk('src')
+  return out.sort()
+}
+
+/** The members of ThreadVia, read from its declaration. */
+function threadVias(): string[] {
+  const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-row-words.ts'), 'utf8')
+  const decl = /export type ThreadVia = ([^;]+);/.exec(src)?.[1] ?? ''
+  return [...decl.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]!).sort()
 }
 
 /** A walk for each `ack_*` field of the PATCH route that names one box. */
@@ -114,6 +188,16 @@ describe('every act of his on one box is enumerated', () => {
   it('each mark of ONE_BOX_MARKS has a walk', () => {
     expect([...ONE_BOX_MARKS].sort()).toEqual(Object.keys(MARK_WALKS).sort())
   })
+  it('each door into fileMessage files his choice with a walk, or says why it files none', () => {
+    const callers = filingCallers()
+    expect(callers).toContain('src/core/org/thread-capture.ts')
+    expect(callers).toEqual(Object.keys(DOORS).sort())
+  })
+  it('each via a filed message carries files his choice, or says why not', () => {
+    const vias = threadVias()
+    expect(vias).toContain('follow-up')
+    expect(vias).toEqual(Object.keys(VIAS).sort())
+  })
   it('each ack field of the threads route has a walk, or says why it names no box', () => {
     const fields = routeAckFields()
     expect(fields.length).toBeGreaterThan(0)
@@ -122,12 +206,14 @@ describe('every act of his on one box is enumerated', () => {
 })
 
 describe('after each act, every other unread box is still unread on the server', () => {
-  const walks = [...Object.entries(MARK_WALKS), ...Object.entries(ACK_WALKS)].flatMap(([name, ws]) => ws.map((w, i) => [`${name} #${i + 1}`, w] as const))
+  const doorWalks = Object.entries(DOORS).flatMap(([file, d]) => ('walks' in d ? [[file, d.walks.map((w) => ({ ...w, chose: true as const }))] as const] : []))
+  const walks = [...Object.entries(MARK_WALKS), ...Object.entries(ACK_WALKS), ...doorWalks].flatMap(([name, ws]) => ws.map((w, i) => [`${name} #${i + 1}`, w] as const))
   for (const [name, w] of walks) {
     it(name, async () => {
       await seed(w.state)
       expect(boxes(await read())).toEqual(ALL)
-      await w.act()
+      const r = await w.act()
+      if (w.chose) expect((r as { message?: { chose?: boolean } }).message?.chose, 'filed as his choice').toBe(true)
       const left = ALL.filter((b) => b !== w.box)
       expect(boxes(await read())).toEqual(left)
       closeThreadsDb()
