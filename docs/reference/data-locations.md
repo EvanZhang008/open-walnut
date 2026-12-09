@@ -205,6 +205,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/replica/` | rebuildable | no | A follower's copies of the leader's stores |
 | `~/.open-walnut/cache/search-replica.sqlite` | rebuildable | no | A follower's copy of the search index |
 | `~/.open-walnut/cache/search-replica.json` | rebuildable | no | A follower's search copy state |
+| `~/.open-walnut/cache/thread-search.sqlite` | rebuildable | no | The thread search index, rebuilt from the threads |
 | `~/.open-walnut/cache/task-replica.json` | rebuildable | no | A follower's task copy state |
 | `~/.open-walnut/cache/task-replica-leader.json` | rebuildable | no | Which leader a follower's task copy came from |
 | `~/.open-walnut/cache/host-replica/` | rebuildable | no | Manifests hosts took of their copies |

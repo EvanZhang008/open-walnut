@@ -68,6 +68,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.replica', 'cache/replica', 'dir', 'A follower\'s copies of the leader\'s stores'),
   rebuild('cache.search-replica-db', 'cache/search-replica.sqlite', 'sqlite', 'A follower\'s copy of the search index'),
   rebuild('cache.search-replica', 'cache/search-replica.json', 'file', 'A follower\'s search copy state'),
+  rebuild('cache.thread-search-db', 'cache/thread-search.sqlite', 'sqlite', 'The thread search index, rebuilt from the threads'),
   rebuild('cache.task-replica', 'cache/task-replica.json', 'file', 'A follower\'s task copy state'),
   rebuild('cache.task-replica-leader', 'cache/task-replica-leader.json', 'file', 'Which leader a follower\'s task copy came from'),
   rebuild('cache.host-replica', 'cache/host-replica', 'dir', 'Manifests hosts took of their copies'),
