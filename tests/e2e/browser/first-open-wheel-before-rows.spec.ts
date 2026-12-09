@@ -27,6 +27,7 @@ async function openHeld(page: Page, baseURL: string): Promise<{ history: Locator
   });
   await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`);
   await page.getByRole('link', { name: 'Open Walnut' }).click();
+  await page.waitForLoadState('load') // the dev server holds load until the console's modules are in
   await expect(page.locator('.todo-search-input')).toBeVisible({ timeout: 60_000 });
   const task = page.locator(`.todo-panel-item[data-task-id="${WHALE_TASK}"]`);
   // The task list can draw its search box again while it loads (seen in WebKit).
