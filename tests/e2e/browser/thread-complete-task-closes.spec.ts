@@ -19,7 +19,7 @@ import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { holdServerFlags, serverFlags, type RestoreServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { CT_SESSION_ID, CT_TASK_ID } from './complete-task-close-fixture'
 import { COMPLETE_CLOSE_WHY } from '../../../src/core/org/thread-complete-close'
@@ -30,7 +30,8 @@ const FLAGS = { threads_one_card: true, threads_close_settled: true, threads_don
 const SWITCH = 'threads_complete_task_closes'
 const DAY = 24 * 3600_000
 let release: RestoreServerFlags | null = null
-const ledger = serverFlags()
+// The switch under test, held on only from the moment a test turns it on until that test ends.
+let switchOn: RestoreServerFlags | null = null
 let home = ''
 
 test.describe.configure({ mode: 'serial' })
@@ -78,8 +79,9 @@ async function shot(page: Page, name: string, at: Locator): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-async function switchTo(request: APIRequestContext, on: boolean): Promise<void> {
-  await ledger.set(request, { [SWITCH]: on })
+/** Turns the switch on (held, so it is put back as it was): the closes run with no click of his. */
+async function turnOn(request: APIRequestContext): Promise<void> {
+  switchOn = await holdServerFlags(request, home, { [SWITCH]: true })
 }
 
 test.beforeAll(async ({ request }) => {
@@ -88,13 +90,16 @@ test.beforeAll(async ({ request }) => {
   release = await holdServerFlags(request, home, FLAGS)
 })
 
+test.afterEach(async ({ request }) => {
+  await switchOn?.(request)
+  switchOn = null
+})
+
 test.afterAll(async ({ request }) => {
-  await ledger.restore(request)
   await release?.(request)
 })
 
 test('the switch on: his answered card leaves For your information for Done, "Closed by Walnut" with Reopen, nothing of his read', async ({ page, request }) => {
-  await switchTo(request, false)
   writeThreads([
     answered(1, 'tomato bed'),
     { id: th(9), title: 'Rosemary: bed or pot', titled: true, state: 'needs', needsAt: ago(2 * DAY), createdAt: ago(2 * DAY + 60_000), updatedAt: ago(2 * DAY), ask: 'A pot or the bed for the rosemary?',
@@ -107,7 +112,7 @@ test('the switch on: his answered card leaves For your information for Done, "Cl
   await expect(read.locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(1)
   await shot(page, '1-before', root)
 
-  await switchTo(request, true)
+  await turnOn(request)
   // No click of his: the page hears the close and the card moves.
   await expect(read.locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(0, { timeout: 30_000 })
   const done = group(root, 'finished')
@@ -133,12 +138,11 @@ test('the switch on: his answered card leaves For your information for Done, "Cl
 })
 
 test('five answered cards closed in one go leave one "5 moved to Done" line', async ({ page, request }) => {
-  await switchTo(request, false)
   writeThreads(BEDS.map((n, i) => answered(n, ['mint bed', 'sage bed', 'basil bed', 'chive bed', 'dill bed'][i]!)))
   const root = await openPane(page)
   const read = group(root, 'read')
   for (const n of BEDS) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
-  await switchTo(request, true)
+  await turnOn(request)
   for (const n of BEDS) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 30_000 })
   const notes = read.getByTestId('org-thread-move-note')
   await expect(notes).toHaveCount(1)

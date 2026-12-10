@@ -56,6 +56,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/thread-complete-close.ts > newestOn': 'threads_complete_task_closes: reads only when an answer was written, for the quiet day; whether a question is owed (holding words too) is finishedCloseRefusal\'s, which asks heldOpen',
   'src/core/org/choice-card-at.ts > olderUnreadPossible': 'threads_choice_reads_box: a stored-marks check that can only say no; an answer it counts as maybe unread, holding words too, only sends the question on to cardView, which asks the held fact',
   'src/core/org/thread-requests.ts > derivedOf': 'threads_requests: a thread from before numbers read as requests; an answer slot, holding words too, is a reply of the node (its kind says which), as the stored shape keeps it',
   'src/core/org/thread-requests-replies.ts > fileReplies': 'threads_reply_said: holding words a result line could not place keep the rule\'s kind (answerKind), never the line\'s word: the kind a reply is stored with, which decides nothing of his sight',

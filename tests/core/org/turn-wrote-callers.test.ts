@@ -46,6 +46,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],
   'src/core/org/thread-settle-run.ts writeThreadsFor': [2, SETTLE],
+  'src/core/org/thread-complete-close-run.ts writeThreadsFor': [1, SETTLE],
   'src/core/org/thread-follow.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-follow.ts moveThread': [2, MOVE],
   'src/core/org/thread-report-ask.ts writeThreadsFor': [1, REPORT],
