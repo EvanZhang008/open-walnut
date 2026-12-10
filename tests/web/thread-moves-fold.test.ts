@@ -38,6 +38,15 @@ describe('many finished closes at once draw one line', () => {
     }
   })
 
+  it('folds Walnut\'s closes of a completed task\'s threads the same way (threads_complete_task_closes)', () => {
+    const before = empty(); before.read = Array.from({ length: 5 }, (_, i) => ({ ...card(i), closed: undefined }))
+    const after = empty(); after.finished = Array.from({ length: 5 }, (_, i) => ({ ...card(i), closed: { how: 'acked', by: 'agent', at: '2026-12-10T09:00:00.000Z', settled: 'complete', why: 'Its task was completed 2026-12-07.' } as PlacedCard['closed'] }))
+    const shown = shownGroups(new Set<ThreadGroup>())
+    const lines = stepMoves({ places: placesOf(before), shown, epoch: 0 }, { places: placesOf(after), shown, epoch: 0 }, [])
+    expect(lines).toHaveLength(1)
+    expect(lines[0]!.ids).toHaveLength(5)
+  })
+
   it('folds only the node\'s finished closes: other moves keep a line each, as before', () => {
     expect(linesAfter(20, false)).toHaveLength(20)
   })

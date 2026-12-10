@@ -1371,6 +1371,22 @@ list agree: the thread is in its folded Waiting section there, never counted. Te
 `tests/core/org/thread-done-kind.test.ts`, `tests/e2e/thread-done-kind.test.ts`,
 `tests/e2e/browser/thread-done-group.spec.ts`.
 
+### threads_complete_task_closes
+
+A completed task's session is stopped, so nobody closes its finished cards. With this switch on,
+Walnut closes an answered thread of a task (never Main or a lead) complete for 24 hours, the thread
+quiet for 24 hours, when nothing waits on him or the node (`thread-complete-close.ts`
+`completeCloseVerdict`: the finished close's refusals, `waitsOnHim`, no reply of his on its way;
+one stay reason per condition, `COMPLETE_CLOSE_STAYS`). The close is `how: acked`, `by: agent`,
+`settled: complete` (his words open it again), `why` "Its task was completed <date>."; it marks
+nothing read and asks no model. His card moves to Done reading "Closed by Walnut: ..." with Reopen,
+and is never pruned while unread (`closedKept`). `completeClosed` records the completion it was
+closed for: after his Reopen it never closes this way again for that completion. Runs on the thread
+follow pass and once when the switch turns on, at most 50 closes a pass, on the primary only
+(`thread-complete-close-run.ts`). Detail: `docs/reference/org-and-inbox.md`. Tests:
+`tests/core/org/thread-complete-close.test.ts`, `tests/e2e/thread-complete-task-closes.test.ts`,
+`tests/e2e/browser/thread-complete-task-closes.spec.ts`.
+
 ### threads_working_by_task
 
 A thread whose task is working is Working (2026-12-03, the user, paraphrased: a lead's Threads

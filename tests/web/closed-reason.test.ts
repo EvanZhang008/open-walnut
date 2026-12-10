@@ -33,5 +33,7 @@ describe('why a closed thread is closed', () => {
     // The node closed it as finished, with its one line of why (src/core/org/thread-node-close.ts).
     expect(closedReason({ closed: { how: 'acked', at, by: 'task:lead-1', why: 'The canes are in.' } } as never, W)).toBe('Closed by Garden VP: The canes are in.')
     expect(closedReason({ closed: { how: 'dropped', at, by: 'task:lead-1', why: 'The order was cancelled.' } } as never, W)).toBe('Dropped by Garden VP: The order was cancelled.')
+    // Walnut closed it as its task completed a day ago (src/core/org/thread-complete-close.ts).
+    expect(closedReason({ closed: { how: 'acked', at, by: 'agent', settled: 'complete', why: 'Its task was completed 2026-12-07.' } } as never, W)).toBe('Closed by Walnut: Its task was completed 2026-12-07.')
   })
 })

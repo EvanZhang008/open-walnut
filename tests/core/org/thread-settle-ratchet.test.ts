@@ -27,6 +27,7 @@ const LISTED: Record<string, [number, string]> = {
   'web/src/components/org/thread-drawn-now.ts': [1, 'his own click, drawn before the server answers: an Acknowledge'],
   'web/src/components/org/thread-left.ts': [1, 'his own click, drawn before the server answers: "Acknowledge all" when it reads every entry left (answersReadOn, thread-answer-ack.ts ackClosesCard, the server\'s own rule)'],
   'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as checkClose'],
+  'src/core/org/thread-complete-close.ts': [1, 'an answered thread of a task completed a day ago, quiet a day, nothing waiting on him: closed by Walnut into Done with its reason, nothing marked read (threads_complete_task_closes)'],
 }
 
 function sources(dir: string): string[] {
@@ -96,5 +97,10 @@ describe('every way a thread closes or reads as known without his reaction', () 
     expect(skipped).toEqual([])
     const rule = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-settle.ts'), 'utf8')
     expect(rule).toMatch(/export function settleVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
+    // A completed task's answered threads (thread-complete-close.ts): its one writer judges each by its verdict, which asks it.
+    const done = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-complete-close.ts'), 'utf8')
+    expect(done).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
+    expect(done).toMatch(/export function completeCloseFile[\s\S]*?completeCloseVerdict\(t, file, task, opts\)\.closes[\s\S]*?completeClosedThread\(/)
+    for (const rel of sources('src')) if (rel !== 'src/core/org/thread-complete-close.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bcompleteClosedThread\(/)
   })
 })

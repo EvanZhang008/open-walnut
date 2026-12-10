@@ -45,6 +45,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/org/thread-reply.ts': [['short', 'the boot pass over replies on their way: reads, arms a wake per node']],
   'src/core/org/thread-settle-run.ts': [['short', 'settleAllNodes: at most SWEEP_NODES_MAX nodes, a store write each']],
   'src/core/org/thread-ended.ts': [['short', 'closeEndedThreads: a close per thread whose work ended, store writes only']],
+  'src/core/org/thread-complete-close-run.ts': [['short', 'closeCompletedTaskThreads: completed tasks\' answered threads closed, at most COMPLETE_CLOSES_MAX a pass, store writes only']],
   'src/core/org/thread-one-id-view.ts': [['short', 'the node ids looked up in the task list (a map, nothing awaited)'], ['short', 'handedIndex: reads only']],
   'src/core/recent-touch-history.ts': [['short', 'readHistory: reads each node\'s threads for his own messages, in batches']],
   'src/core/org/thread-popup.ts': [['short', 'findThreadOwner: reads only'], ['short', 'locateThread: reads only']],

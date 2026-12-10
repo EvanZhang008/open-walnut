@@ -3,7 +3,8 @@
  * threads_complete_task_closes): on the thread follow pass (thread-follow.ts runThreadFollowPass),
  * which already runs on the primary every few minutes and on task and thread changes, with the task
  * store's snapshot in hand; and once when the switch turns on (user-status-sync.ts reads it on
- * every config change). Never on a replica or an ephemeral server, nor while the org is off.
+ * every config change). Never on a replica, nor while the org is off; never on an ephemeral server (a
+ * copy of his data) unless a test asks (WALNUT_EPHEMERAL_COMPLETE_CLOSES=1, the browser fixture).
  *
  * One pass reads the nodes that have Threads (a list of ids), keeps those whose task is complete
  * for a day (the snapshot, no read), and reads only their Threads through the shared reader (one
@@ -36,7 +37,7 @@ export function closeCompletedTaskThreads(all: readonly Task[], now: number = Da
       if (!(await flag.on())) return 0;
       const { isFollower } = await import('../server-role.js');
       const { isOrgEnabled } = await import('./org-enabled.js');
-      if (isFollower() || IS_EPHEMERAL || !(await isOrgEnabled())) return 0;
+      if (isFollower() || (IS_EPHEMERAL && process.env.WALNUT_EPHEMERAL_COMPLETE_CLOSES !== '1') || !(await isOrgEnabled())) return 0;
       const byId = new Map(all.map((t) => [t.id, t] as const));
       const store = await import('./threads-store.js');
       let left = COMPLETE_CLOSES_MAX;

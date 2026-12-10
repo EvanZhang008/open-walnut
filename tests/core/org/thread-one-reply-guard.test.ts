@@ -60,6 +60,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-report-ask.ts': { calls: 1, why: 'stores a decision id on a thread that asks him: no answer and no state' },
   'src/core/org/thread-ended.ts': { calls: 1, why: 'closes threads whose work ended: a closed thread is no card' },
   'src/core/org/thread-settle-run.ts': { calls: 2, why: 'closes threads with nothing left for him, and done threads a day on (thread-settle.ts): a closed thread is no card' },
+  'src/core/org/thread-complete-close-run.ts': { calls: 1, why: 'closes a completed task\'s answered threads into Done (thread-complete-close.ts): a closed thread is no card' },
   'src/core/org/thread-ack.ts': { calls: 1, why: 'settles a thread after his Acknowledge or reaction: one he acknowledged never joins' },
   'src/core/org/thread-supersede.ts': { calls: 2, why: 'sets aside or closes a thread a newer ask replaced: pending or closed, never answered' },
   'src/core/org/thread-for-now.ts': { calls: 1, why: 'writeMarks: takes the filed-for-now mark off a thread and stores why it stays apart; it lands no answer and changes no state' },
