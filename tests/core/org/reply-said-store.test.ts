@@ -4,8 +4,10 @@
  * both backends (the database may run a write's step again, C18): with the switch on each door's
  * words are filed with the line's kind and marked said; with it off the layer never hears the word
  * and files by the rule as before, whatever the door hands it (the brake is the store's). Long holding
- * words are the case that differs: the rule reads them as news, the line as holding words (C1). A
- * temp home; invented garden data.
+ * words are the case that differs: the rule reads them as news, the line as holding words (C1). The
+ * switch is in force only with the reply as the card (threads_reply_is_card, reply-said-switch.ts), so
+ * the reply as the card is on here, and a test turns it off. A place the store refused goes to the
+ * door's own list (WriteOpts.saidOut). A temp home; invented garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -19,10 +21,16 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
-import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { replySaidNow, setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { cardReadNow } from '../../../src/core/org/card-read-now.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import type { SaidRefusal } from '../../../src/core/org/thread-requests-said.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import { saidOfLines, takeSaidRefused, type SaidLine } from '../../../src/core/org/reply-said.js'
+import { saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 
 let NODE = 'node-said'
@@ -33,10 +41,19 @@ const kinds = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.
 const LONG_HOLDING = 'Still on it: beds 1 to 3 are heavy clay, so I am checking whether 15 cm still holds for tulip bulbs in clay before I give you the depth to plant at.'
 const by = () => `task:${NODE}` as const
 const working = (thread: string): SaidLine[] => [{ thread, kind: 'working' }]
+/**
+ * The reply as the card in force: it needs card lines and one matter on too (reply-is-card-switch.ts),
+ * and in the config, which the store reads again as it files his message (fileThreadMessage).
+ */
+async function replyIsCard(on: boolean): Promise<void> {
+  await updateConfig({ experimental: { threads_reply_is_card: on } })
+  setReplyIsCard(on); setReplyTag(on); setOneMatter(on)
+}
 
 afterAll(async () => {
   setThreadsRequests(false)
   setReplySaid(false)
+  setReplyIsCard(false); setReplyTag(false); setOneMatter(false)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -53,6 +70,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     _forgetNumberMarks()
     setThreadsRequests(true)
     setReplySaid(true)
+    await replyIsCard(true)
   })
   const asked = () => store.fileThreadMessage(NODE, { text: 'How deep do the tulip bulbs go?', via: 'chat', at: ago(30) })
 
@@ -87,24 +105,43 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
   })
 
-  it('C4: a place two doors refused is noted once on the line\'s word and taken once; the reply is filed by the rule', async () => {
+  it('C4: a place each of three doors refused goes to the list each door was handed, once per write; the reply is filed by the rule', async () => {
     const q = await asked()
     const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="answered" continues="#9"/>`, { said: true }).cards)
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said })
-    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: 'Fifteen centimetres, pointed end up.' } }], opens: [] }), by(), undefined, undefined, undefined, undefined, said)
+    const saidOut: SaidRefusal[] = []
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said, saidOut })
+    expect(saidOut.map((r) => [r.thread, r.what, r.code])).toEqual([[q.thread.id, 'continues', 'unknown']])
+    expect(saidOut[0]!.text).toContain(`#9 is no request of ${q.thread.id}; its requests: #1`)
+    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: 'Fifteen centimetres, pointed end up.' } }], opens: [] }), by(), undefined, undefined, undefined, { refused: [], said: saidOut }, said)
     expect(await kinds(q.thread.id)).toEqual([['A1', 'answer', true]])
-    const refused = takeSaidRefused(said)
-    expect(refused.map((r) => [r.thread, r.what, r.code])).toEqual([[q.thread.id, 'continues', 'unknown']])
-    expect(refused[0]!.text).toContain(`#9 is no request of ${q.thread.id}; its requests: #1`)
-    expect(takeSaidRefused(said)).toEqual([])
+    await store.patchThread(NODE, q.thread.id, { reply: 'Fifteen centimetres, pointed end up, in every bed.' }, by(), undefined, { said, saidOut })
+    expect(saidOut.map((r) => r.code)).toEqual(['unknown', 'unknown', 'unknown'])
+    // A door handed no list hears nothing of it, and the write is the same.
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up, in clay too.', at: ago(28), part: true }]]), { said })
+    expect(saidOut).toHaveLength(3)
   })
 
-  it('with the switch off a place is never checked: nothing is noted', async () => {
+  it('with the switch off a place is never checked: nothing is refused', async () => {
     setReplySaid(false)
     const q = await asked()
     const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="answered" continues="#9"/>`, { said: true }).cards)
-    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said })
-    expect(takeSaidRefused(said)).toEqual([])
+    const saidOut: SaidRefusal[] = []
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said, saidOut })
+    expect(saidOut).toEqual([])
+  })
+
+  it('on with the reply not the card: the switch is not in force, the reader refuses the attributes and the store files by the rule', async () => {
+    await replyIsCard(false)
+    expect(replySaidNow()).toBe(false)
+    // The line reader of every server door: continues is not an attribute it knows.
+    expect(readCardTags('<walnut-card thread="th-00000000c1" state="answered" continues="#1"/>', cardReadNow(false)).cards).toEqual([])
+    const q = await asked()
+    const saidOut: SaidRefusal[] = []
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: [{ thread: q.thread.id, kind: 'working', reqs: [9] }], saidOut })
+    expect(await kinds(q.thread.id)).toEqual([['A1', 'update', false]])
+    expect(saidOut).toEqual([])
+    await replyIsCard(true)
+    expect(replySaidNow()).toBe(true)
   })
 
   it('a door that hands no word files by the rule as before, with the switch on', async () => {

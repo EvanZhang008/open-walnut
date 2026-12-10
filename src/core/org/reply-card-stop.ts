@@ -57,6 +57,7 @@ import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
+import type { SaidRefusal } from './thread-requests-said.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
@@ -232,6 +233,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const asked: string[] = [];
   // The decision lines the store refused, with why: the turn's end names them when this check's answer was given up on.
   const refusedNeeds = new Map<string, LineRefusal>();
+  // threads_reply_said: the places of the lines it writes that the store refused, handed on for the turn's end to tell.
+  const saidOut: SaidRefusal[] = [];
   const named = new Set<string>();
   const now = cardsNow(file, read.cards);
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
@@ -247,7 +250,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       if (!stopCheckLive(sid, turn)) continue;
       noteStopWrite(sid, turn, closeKey(c), true);
       try {
-        await applyCloseCard(taskId, sid, c);
+        await applyCloseCard(taskId, sid, c, saidOut);
         asked.push(closeKey(c));
       } catch (err) {
         things.push({ key: `close:${closeKey(c)}`, kind: 'close', thread: c.thread, line: CARD_STOP_LINES.close(c.thread, errorText(err)) });
@@ -286,7 +289,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       try {
         // The session's own op of this turn stands: nothing is written, and the turn's end tells the line (reply-card-op.ts).
         // reply_turn_threads: the decision it puts up is linked to this turn's reply (turn-wrote.ts), at the check's own time.
-        if (!(await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd)))).yielded) asked.push(needsKey(c));
+        if (!(await writtenByTurn({ sid, at: new Date(nowMs).toISOString() }, () => applyNeedsCard(taskId, sid, c, turnBound(sid, prevEnd), saidOut))).yielded) asked.push(needsKey(c));
       } catch (err) {
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);
@@ -300,7 +303,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     good.push(c);
   }
   // A held line never carries the shape's stand-in for its part: the turn's end has the words, or none.
-  holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds);
+  holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds, saidOut);
   // Held once each: one this check already named goes to the turn end's judge (thread-for-now.ts).
   for (const h of forNowAtStop(file, now, sid, readBefore(sid, task.status_report))) if (!nudged.has(`${taskId}:fornow:${h.thread.id}`)) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
   // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,

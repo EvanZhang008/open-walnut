@@ -117,6 +117,22 @@ describe('replaces (C6)', () => {
     expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2', 'A4 answer replaces A3'])
   })
 
+  it('two doors of one line (the summary, then the part over the summary cap): the correction keeps replaces="A2"', () => {
+    // threads_reply_is_card: the line's summary door files A3 first; the part door then resolves the
+    // same unnamed replaces="#1" to A3 itself and merges into it (its words hold the summary's).
+    const whole = `Correction: plant them 15 cm deep, not 10. ${'Clay keeps the bulbs cool and wet, so dig the bed over and mix in grit first. '.repeat(30)}`
+    expect(whole.length).toBeGreaterThan(2000)
+    const line = [said('answer', { replaces: { req: 1 } })]
+    let f = write(answered(), summary(whole.slice(0, 2000), 24 * 60), 24 * 60, line)
+    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
+    const second = run(f, part('tm-f00013', whole, 24 * 60), 24 * 60, line)
+    expect(second.refused).toEqual([])
+    f = second.file
+    expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
+    expect(requestsOf(get(f, T))[0]!.replies[2]!.text.trim()).toBe(whole.trim())
+    expect(shape(f)[1]!.replies).toEqual([])
+  })
+
   it('an update may correct news, and continues beside it names the other requests', () => {
     const f = write(answered(), summary('Bed 3 is planted at 15 cm; bed 4 next.', 60, 'working'), 60, [said('update', { replaces: { req: 1 }, reqs: [1, 3] })])
     expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 update for 3 replaces A2'])
@@ -186,6 +202,8 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
     const r = run(garden(), summary(DEPTH, 9), 9, [said('answer', { reqs: [1], replaces: { req: 3 } })])
     expect(r.refused.map((x) => [x.what, x.code])).toEqual([['replaces', 'nothing']])
     expect(shape(r.file)[0]!.replies).toEqual(['A1 working', 'A2 answer'])
+    // The words say where the reply went: under the request continues named, not by the rule.
+    expect(r.refused[0]!.text).toBe(`${T}: its line's replaces="#3" was not applied (nothing of yours to replace under #3), so its reply was filed under #1.`)
   })
 
   it('a thread closed before the write takes no place', () => {

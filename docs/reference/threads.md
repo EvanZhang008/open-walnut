@@ -244,6 +244,17 @@ yet. "Every experiment on" turns it on.
   the next write here numbers what 0.6.46 added, after the marks.
 - **The one status rule**: `requestStatus` (Needs you, For your information, In progress, Done) in
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
+- **A line's word on its reply** (`threads_reply_said`, its own switch, off): a card line may say
+  what its reply is (state `update`) and where it goes (`continues="#1 #3"`, `replaces="#1 A2"`).
+  The server checks each place at every write (`thread-requests-said.ts` `validateSaid`); a place it
+  refuses is dropped, the reply filed by the rule, and the session told once at the turn's end
+  (one riding item per attribute). A refused place reaches the turn's end through each door's
+  explicit list (`WriteOpts.saidOut`), the Stop check's writes included (`reply-card-held.ts`).
+  It acts only with the reply as the card in force (`threads_reply_is_card`;
+  `reply-said-switch.ts` `replySaidNow`, which both the line reader and the store read): with the
+  card a separate summary, the chat's answer read files the whole reply under the message the turn
+  answered, where no line's place reaches (review of stage 3b, 2026-12-10). Without it the reader
+  refuses the attributes and the store hears no word, as with the switch off.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields
   through its rewrite) and read by nobody.
 

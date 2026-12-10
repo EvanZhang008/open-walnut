@@ -17,15 +17,16 @@
  * part's description (reply-part.ts partWords: never bare), read the word.
  *
  * The places (`reqs` from continues, `replaces`) are checked by the server at each write against the
- * thread as it is (thread-requests-said.ts validateSaid) and applied there. A place it refuses is
- * noted on the line's word (noteSaidRefused, by the store), and the turn's end takes those notes once
- * (takeSaidRefused) and tells them to the session (reply-card.ts, reply-card-told.ts). A line's word
- * is one object per line, whichever door builds it (saidOfLine keeps it per line), so the note a
- * close's or a decision's own write leaves is the turn's end's too.
+ * thread as it is (thread-requests-said.ts validateSaid) and applied there. A place it refuses goes
+ * to the caller's own list, handed beside the words (WriteOpts.saidOut), once the write is down: the
+ * turn's end gathers its doors' lists, and the Stop check's (reply-card-held.ts), and tells them to
+ * the session once (reply-card.ts, reply-card-told.ts).
+ *
+ * In force only with the reply as the card (threads_reply_is_card, reply-said-switch.ts): with the
+ * card a separate summary, the chat's answer read files the whole reply where no line's place reaches.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyKind } from './thread-requests.js';
-import type { SaidRefusal } from './thread-requests-said.js';
 import { replySaidNow } from './reply-said-switch.js';
 export { replySaidNow } from './reply-said-switch.js';
 
@@ -42,16 +43,11 @@ export interface SaidLine {
 /** The kind each state says: holding words (no card), the result, a decision; a working line marked `update` is news. */
 const KIND_OF_STATE: Readonly<Record<string, ReplyKind>> = { working: 'working', waiting: 'working', answered: 'answer', done: 'answer', needs: 'ask' };
 
-/** Each line's word, built once (the same line read by two doors is one word, which its refusals are noted on). */
-const wordOf = new WeakMap<CardTag, SaidLine | null>();
-
-/** A line's word on its reply, or null for a line that says no state (a merge alone). Pure (kept per line). */
+/** A line's word on its reply, or null for a line that says no state (a merge alone). Pure. */
 export function saidOfLine(c: CardTag): SaidLine | null {
-  if (wordOf.has(c)) return wordOf.get(c)!;
   const kind = c.update ? 'update' : c.state ? KIND_OF_STATE[c.state] : undefined;
-  const word: SaidLine | null = !kind || c.merge ? null : { thread: c.thread, kind, ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
-  wordOf.set(c, word);
-  return word;
+  if (!kind || c.merge) return null;
+  return { thread: c.thread, kind, ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */
@@ -69,30 +65,4 @@ export function saidLinesNow(cards: readonly CardTag[]): SaidLine[] | undefined 
 /** The word one thread's line gave, of the words a write carries. Pure. */
 export function saidFor(said: readonly SaidLine[] | null | undefined, thread: string): SaidLine | null {
   return said?.find((s) => s.thread === thread) ?? null;
-}
-
-/** The places refused on each line's word, by refusal (one write after another refuses the same place once). */
-const refusedOn = new WeakMap<SaidLine, Map<string, SaidRefusal>>();
-
-/** The store's write refused these places of the lines' words it carried (threads-store.ts mutateThreads, once its write is down). */
-export function noteSaidRefused(said: readonly SaidLine[], refused: readonly SaidRefusal[]): void {
-  for (const r of refused) {
-    const word = said.find((s) => s.thread === r.thread);
-    if (!word) continue;
-    const kept = refusedOn.get(word) ?? new Map<string, SaidRefusal>();
-    kept.set(`${r.what}:${r.code}`, r);
-    refusedOn.set(word, kept);
-  }
-}
-
-/** The places refused on these words, taken once (the turn's end tells them). */
-export function takeSaidRefused(said: readonly SaidLine[] | null | undefined): SaidRefusal[] {
-  const out: SaidRefusal[] = [];
-  for (const word of said ?? []) {
-    const kept = refusedOn.get(word);
-    if (!kept) continue;
-    refusedOn.delete(word);
-    out.push(...kept.values());
-  }
-  return out;
 }

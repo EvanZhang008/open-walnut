@@ -6,6 +6,7 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from './reply-card-wait.js';
 import type { LineRefusal } from './reply-card-told.js';
+import type { SaidRefusal } from './thread-requests-said.js';
 
 /**
  * The lines a session's reply held when its turn end was checked (the Stop hook, reply-card-stop.ts),
@@ -13,9 +14,11 @@ import type { LineRefusal } from './reply-card-told.js';
  * the lines of the reply before them still count. `asked`: the decision lines already written then.
  * `refused`: the decision lines the store refused then, with why, by needsKey: when the check gave up
  * before its answer (the Stop hook had stopped waiting), the session never heard them, so the turn's
- * end names them in its refused list and writes none of them a second time.
+ * end names them in its refused list and writes none of them a second time. `said`: the places its
+ * written lines named that the store refused (threads_reply_said): the turn's end writes those lines
+ * no more, so it tells these, whether or not the check's answer reached the session.
  */
-const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; turn?: { gaveUp?: boolean } }>();
+const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[]; turn?: { gaveUp?: boolean } }>();
 const HELD_MS = 60 * 60_000;
 const HELD_MAX = 500;
 
@@ -64,10 +67,10 @@ export async function stopCheckDone(sessionId: string): Promise<Set<string>> {
 }
 
 /** `turn`: the check that holds them (reply-card-stop.ts); one the turn's end no longer waits for holds nothing. */
-export function holdCards(sessionId: string, cards: readonly CardTag[], asked: Iterable<string> = [], now = Date.now(), turn?: object, refused: ReadonlyMap<string, LineRefusal> = new Map()): void {
+export function holdCards(sessionId: string, cards: readonly CardTag[], asked: Iterable<string> = [], now = Date.now(), turn?: object, refused: ReadonlyMap<string, LineRefusal> = new Map(), said: readonly SaidRefusal[] = []): void {
   if (turn && checking.get(sessionId)?.turn !== turn) return;
   held.delete(sessionId);
-  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked), refused: new Map(refused), ...(turn ? { turn: turn as { gaveUp?: boolean } } : {}) });
+  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked), refused: new Map(refused), said: [...said], ...(turn ? { turn: turn as { gaveUp?: boolean } } : {}) });
   if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
 }
 
@@ -76,12 +79,12 @@ export function holdsCards(sessionId: string): boolean {
   return held.has(sessionId) || checking.has(sessionId);
 }
 
-/** What the check left: its lines, the decisions it wrote, and (only when its answer never reached the session) the ones it refused. */
-export function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal> } {
+/** What the check left: its lines, the decisions it wrote, (only when its answer never reached the session) the ones it refused, and the places it was refused. */
+export function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[] } {
   const h = held.get(sessionId);
   held.delete(sessionId);
-  if (!h || now - h.at > HELD_MS) return { cards: [], asked: new Set(), refused: new Map() };
-  return { cards: h.cards, asked: h.asked, refused: h.turn?.gaveUp ? h.refused : new Map() };
+  if (!h || now - h.at > HELD_MS) return { cards: [], asked: new Set(), refused: new Map(), said: [] };
+  return { cards: h.cards, asked: h.asked, refused: h.turn?.gaveUp ? h.refused : new Map(), said: h.said };
 }
 
 /** Tests only: forget every held line and check. */

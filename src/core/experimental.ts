@@ -829,7 +829,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_reply_said',
     name: 'An agent says what each reply is and which request it answers',
-    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
+    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. Needs the reply as the card (threads_reply_is_card): without it this does nothing. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
     summary: 'An agent says what each reply is and which request it answers; Walnut no longer guesses.',
     default: false,
     ownSwitchOnly: true,

@@ -37,7 +37,7 @@ import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
-import { noteSaidRefused, type SaidLine } from './reply-said.js';
+import type { SaidLine } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsBelowNow } from './thread-below-switch.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
@@ -264,6 +264,8 @@ interface WriteOpts {
   move?: { from?: string } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with threads_reply_said on. */
   said?: readonly SaidLine[] | null;
+  /** Gets the places of those words the write refused (thread-requests-said.ts), once it is down: the turn's end tells them. */
+  saidOut?: SaidRefusal[];
   /**
    * threads_below: false, the new words are an agent's, never told to the nearest leader above as his;
    * 'posted', he wrote them now on the node's own Threads (filed as `import`, told too).
@@ -289,7 +291,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
   const said = requests && replySaidNow() ? opts.said ?? [] : null;
-  // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, noted on the words once the write is down.
+  // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, handed to `saidOut` once the write is down.
   let saidRefused: SaidRefusal[] = [];
   if (requests) await loadNumberMarks(taskId);
   const reqAt = new Date().toISOString();
@@ -386,7 +388,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     }
   }
   noteThreadsWritten(taskId);
-  if (said?.length && saidRefused.length) noteSaidRefused(said, saidRefused);
+  if (saidRefused.length) opts.saidOut?.push(...saidRefused);
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.
@@ -695,8 +697,9 @@ export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void;
   /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
   openOnly?: boolean;
-  /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said). */
+  /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
+  saidOut?: SaidRefusal[];
 }
 
 /**
@@ -1062,7 +1065,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
-  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said } : {}) });
+  }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -1505,9 +1508,9 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
  * (thread-handed-result.ts handOffLinks), so a result of one fills the question it held. A hand-off
  * whose requests were all settled before is read the same way (thread-handed-settle.ts readSettles).
  */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; said?: readonly SaidLine[] } = {}): Promise<number> {
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn; since?: string; said?: readonly SaidLine[]; saidOut?: SaidRefusal[] } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
-  const { said, ...answerOpts } = opts;
+  const { said, saidOut, ...answerOpts } = opts;
   let joined: OneReplyMerge[] = [];
   const before = await readThreads(taskId);
   const links = opts.since && opts.upTo ? await (await import('./thread-handed-result.js')).handOffLinks(before, new Set(answers.keys())).catch(() => undefined) : undefined;
@@ -1522,7 +1525,7 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
     const one = mergeOneReply(r.file, now, cur);
     joined = one.merged;
     return { file: one.file, out: r.changed };
-  }, said ? { said } : {});
+  }, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
   saidOneReply(taskId, joined, 'answers');
   // One change for the whole read: a client reads the node's threads once, not once per thread.
   if (changed.length) emit({ taskId, kind: 'answered', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
@@ -1560,8 +1563,8 @@ export interface OwnWriteRefused { id: string; patch: ThreadPatch; code: string;
 
 /** The store's words for a status line's write that would reopen a thread or hand it to him (writeOwnThreads never makes one). */
 const OWN_HANDS_TO_USER = 'a status line neither reopens a closed thread nor hands one to him';
-/** What writeOwnThreads says of the writes it did not make (`refused`, set by each run of the write). */
-export interface OwnWritesOut { refused: OwnWriteRefused[] }
+/** What writeOwnThreads says of the writes it did not make (`refused`, set by each run of the write), and the places of the lines' words it refused (`said`, WriteOpts.saidOut). */
+export interface OwnWritesOut { refused: OwnWriteRefused[]; said?: SaidRefusal[] }
 /** A subject the task opens itself, in its own state (a hidden one too). */
 export interface OwnThreadOpen { title: string; text: string; state: ThreadState }
 
@@ -1605,7 +1608,7 @@ export async function writeOwnThreads(
     const placed = askThreadsPlaced(taskId, r.file, ask.ask, at, ask.named ? threadIdNow(r.file, ask.named) : undefined, ask.scope);
     if (placed === r.file) return r;
     return { file: placed, out: [...new Set([...r.out, ...threadsMoved(r.file, placed)])] };
-  }, said ? { said } : {});
+  }, said ? { said, ...(out?.said ? { saidOut: out.said } : {}) } : {});
   function writeOwn(cur: ThreadsFile): { file: ThreadsFile; out: string[] } {
     const { writes, opens } = plan(cur);
     let file = cur;

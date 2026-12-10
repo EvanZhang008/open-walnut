@@ -25,6 +25,7 @@ import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
 import { saidLinesNow } from './reply-said.js';
+import type { SaidRefusal } from './thread-requests-said.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -166,16 +167,16 @@ export const closeKey = (c: CardTag): string => JSON.stringify(['close', c.threa
 /**
  * Write one close line the way thread_update does (close with user_words: the store reads his words
  * against what he wrote, threads-store.ts patchThread), its summary on the closed card when it gives
- * one. Throws the store's own refusal.
+ * one. Throws the store's own refusal. `saidOut`: gets the line's places the store refused (threads_reply_said).
  */
-export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag): Promise<void> {
+export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag, saidOut?: SaidRefusal[]): Promise<void> {
   const store = await import('./threads-store.js');
   const why = notOpenReason(await store.readThreads(taskId), card.thread);
   if (why) throw new Error(why);
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
   const said = saidLinesNow([card]);
-  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said } : {});
+  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
 }
 
 /** What a decision line lacks to pass the store's rules for a thread he wrote on or that asked before, in the line's own attributes. */
@@ -195,9 +196,9 @@ export class CardLineLacks extends Error {
  * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
  * op wrote the thread this turn, nothing is written and it answers `yielded` (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
- * lines); the same decision again never reaches here (upAlready). Both callers pass it.
+ * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound): Promise<{ opened?: string; yielded?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[]): Promise<{ opened?: string; yielded?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -216,12 +217,12 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   let target = card.thread;
   let opened: string | undefined;
   if (lacks.includes('new')) {
-    opened = await openNewDecision(taskId, before, card, patch, source);
+    opened = await openNewDecision(taskId, before, card, patch, source, saidOut);
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said } : {}) })]);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -239,7 +240,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
  * (threads-store.ts openNodeThread). A thread still waiting on him with nothing of his since is not
  * answered: `supersedes` steps it aside (thread-supersede.ts). Answers the new thread's id.
  */
-async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4]): Promise<string> {
+async function openNewDecision(taskId: string, before: OrgThread, card: CardTag, patch: ThreadPatch, source: Parameters<typeof import('./threads-store.js').patchThread>[4], saidOut?: SaidRefusal[]): Promise<string> {
   const store = await import('./threads-store.js');
   const by = `task:${taskId}` as const;
   const input = {
@@ -253,7 +254,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) {
     const said = saidLinesNow([card]);
-    noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said } : {})]);
+    noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {})]);
     // threads_card_full: its `since` words are the answered card's summary, read after the turn like a line.
     (await import('./card-full.js')).readThreadLater({ taskId, ...(source?.sid ? { sessionId: source.sid } : {}), before, door: 'decision_since' });
   }

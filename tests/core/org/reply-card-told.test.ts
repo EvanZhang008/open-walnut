@@ -127,6 +127,19 @@ describe('told once', () => {
     toldOnRows(TASK, SID, [FENCE])
     expect(ridingKeys(SID)).toEqual([])
   })
+
+  it('a line whose continues and replaces were both refused (threads_reply_said): both are told, each riding on its own', async () => {
+    const cont = refusal.said({ thread: FENCE, what: 'continues', code: 'unknown', text: `${FENCE}: its line's continues="#9" was not applied (#9 is no request of ${FENCE}; its requests: #1), so its reply was filed where Walnut places it by itself.` })
+    const repl = refusal.said({ thread: FENCE, what: 'replaces', code: 'nothing', text: `${FENCE}: its line's replaces="#1" was not applied (nothing of yours to replace under #1), so its reply was filed where Walnut places it by itself.` })
+    const told = await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: [cont, repl] })
+    expect(told.map((r) => r.told)).toEqual([true, true])
+    expect(ridingKeys(SID).sort()).toEqual([`card-line:${FENCE}:said:continues`, `card-line:${FENCE}:said:replaces`])
+    const row = refusedRowsFor(TASK, SID).get(FENCE)!
+    expect(row).toContain('continues="#9"')
+    expect(row).toContain('replaces="#1"')
+    expect(pendingRiding(SID)!.text).toContain('continues="#9"')
+    expect(pendingRiding(SID)!.text).toContain('replaces="#1"')
+  })
 })
 
 describe('the row of the status question', () => {

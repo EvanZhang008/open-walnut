@@ -152,7 +152,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     push(last, named ? placed(ev) : others.length ? { ...ev, for: others } : ev);
     for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
   }
-  // The line's words another door of the turn filed first under another request (the chat's answer read): its place takes them too.
+  // The summary this write changed: under the line's checked place, else his newest request. Words another door filed
+  // first (the chat's answer read) are never moved here: threads_reply_said acts only with the reply as the card, whose
+  // part is the line's own write (reply-said-switch.ts).
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latest();
   if (base && latest) {
@@ -221,8 +223,9 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, sa
     const r = replies[i]!;
     const text = keepWords ? r.text : holds(r.text, ev.text) ? (norm(ev.text).length > norm(r.text).length ? ev.text : r.text) : ev.text;
     replies[i] = { ...r, ...withoutUndef(ev), text, kind: mergedKind(r, ev), name: r.name, filedAt: r.filedAt, at: ev.from === 'answer' ? ev.at : r.at };
-    // Merged into the reply it replaces (its words grew): no reply replaces itself.
-    if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = rest; }
+    // Merged into the reply it replaces (its words grew): no reply replaces itself, and it keeps the
+    // one it corrected before (a line's second door resolves its replaces to the reply its first filed).
+    if (replies[i]!.replaces === r.name) { const { replaces: _self, ...rest } = replies[i]!; replies[i] = r.replaces ? { ...rest, replaces: r.replaces } : rest; }
   };
   const append = () => {
     const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;

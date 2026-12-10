@@ -66,6 +66,8 @@ export interface LineRefusal {
   room?: number;
   /** yielded with no earlier turn end known (reply-card-op.ts): the op may be older than this turn. */
   unbounded?: true;
+  /** One of several refusals of one kind on one thread that each ride on their own (said: continues and replaces). */
+  rideApart?: string;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -119,7 +121,7 @@ export const refusal = {
   /** Written as a result, yet its own words ask him something its work waits on (card-ask.ts, threads_ask_is_needs): its own ride, never the gap's. */
   asks: (thread: string, note: string): LineRefusal => ({ kind: 'asks', thread, key: `asks:${thread}:${note}`, reason: note }),
   /** A place a line named for its reply (continues, replaces) the server refused (threads_reply_said, thread-requests-said.ts): the line was written, its reply filed by the rule. */
-  said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text }),
+  said: (r: SaidRefusal): LineRefusal => ({ kind: 'said', thread: r.thread, key: `said:${r.thread}:${r.what}:${r.code}`, reason: r.text, rideApart: r.what }),
   /** A second subject for a thread whose subject was taken already (threads_reply_is_card, thread-latest-write.ts): not written. */
   titled: (thread: string): LineRefusal => ({ kind: 'titled', thread, key: `titled:${thread}`, reason: `${thread}: ${TITLE_KEPT}` }),
   /** A line's latest="..." over the card's cap (threads_reply_is_card): written cut, never held; told once after the turn. */
@@ -263,8 +265,8 @@ function forgetStanding(sid: string, threads: readonly string[]): void {
   for (const k of [...cur.keys()]) if (k.startsWith(UNWRITTEN) && threads.some((id) => k.startsWith(`${UNWRITTEN}${id}:`))) cur.delete(k);
 }
 
-/** The riding item of one thread and reason. */
-const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}`;
+/** The riding item of one thread and reason (and part, for a kind whose refusals of one line ride apart). */
+const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}${r.rideApart ? `:${r.rideApart}` : ''}`;
 
 /**
  * Tell `sessionId` every refusal of its turn's end, once (see the header): logs each with how it was

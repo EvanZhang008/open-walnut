@@ -61,9 +61,10 @@ function written(s: SaidLine, what: SaidRefusal['what']): string {
   return `replaces="#${s.replaces!.req}${s.replaces!.name ? ` ${s.replaces!.name}` : ''}"`;
 }
 
-const refusalOf = (s: SaidLine, what: SaidRefusal['what'], code: SaidRefusalCode, why: string): SaidRefusal => ({
+/** `under`: the request the reply went under all the same (a continues that held beside a refused replaces); none, the rule's place. */
+const refusalOf = (s: SaidLine, what: SaidRefusal['what'], code: SaidRefusalCode, why: string, under: string | null = null): SaidRefusal => ({
   thread: s.thread, what, code,
-  text: `${s.thread}: its line's ${written(s, what)} was not applied (${why}), so its reply was filed where Walnut places it by itself.`,
+  text: `${s.thread}: its line's ${written(s, what)} was not applied (${why}), so its reply was filed ${under ? `under ${label(under)}` : 'where Walnut places it by itself'}.`,
 });
 
 /** The request `n` names on this thread: its own number first, else another node's of that number. Pure. */
@@ -136,27 +137,27 @@ export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefi
   if (!asks.length) return { place: null, refused: [] };
   if (e.t.movedTo) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'moved', `${e.t.id} moved to ${e.t.movedTo!.task}: it takes no place of yours`)) };
   if (e.t.closed && before?.closed) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'closed', `${e.t.id} is closed`)) };
-  const refused: SaidRefusal[] = [];
+  const refused: Array<{ what: SaidRefusal['what']; code: SaidRefusalCode; why: string }> = [];
   // continues: every number on this thread, or the whole attribute is dropped.
   let cont: string[] | null = null;
   if (said.reqs?.length) {
     const keys = said.reqs.map((n) => ({ n, key: keyOf(e, n) }));
     const miss = keys.find((x) => !x.key);
-    if (miss) { const w = notHere(e, miss.n, homes); refused.push(refusalOf(said, 'continues', w.code, w.why)); } else cont = keys.map((x) => x.key!);
+    if (miss) refused.push({ what: 'continues', ...notHere(e, miss.n, homes) }); else cont = keys.map((x) => x.key!);
   }
   let rep: { key: string; name: string } | null = null;
   if (said.replaces) {
     const key = keyOf(e, said.replaces.req);
-    if (!key) { const w = notHere(e, said.replaces.req, homes); refused.push(refusalOf(said, 'replaces', w.code, w.why)); } else {
+    if (!key) refused.push({ what: 'replaces', ...notHere(e, said.replaces.req, homes) }); else {
       const r = replacedOf(e, key, said.replaces.name);
-      if ('name' in r) rep = { key, name: r.name }; else refused.push(refusalOf(said, 'replaces', r.code, r.why));
+      if ('name' in r) rep = { key, name: r.name }; else refused.push({ what: 'replaces', ...r });
     }
   }
-  if (!cont && !rep) return { place: null, refused };
+  if (!cont && !rep) return { place: null, refused: refused.map((r) => refusalOf(said, r.what, r.code, r.why)) };
   // The newest named request, in the thread's order, unless a correction names its own.
   const order = e.keys();
   const key = rep?.key ?? cont!.reduce((a, b) => (order.indexOf(b) > order.indexOf(a) ? b : a));
   const node = splitRequestKey(key).node;
   const others = [...new Set((cont ?? []).filter((k) => k !== key && splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req))].sort((a, b) => a - b);
-  return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused };
+  return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused: refused.map((r) => refusalOf(said, r.what, r.code, r.why, key)) };
 }
