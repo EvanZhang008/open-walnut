@@ -329,7 +329,10 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
   // The leader's version as a delta base: this run's, or the one before this server's restart
   // (host-history-bases.ts; the first miss waits for the one load of its file, not counted as encoding).
-  const base = tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) ? await answeredRowsOf(tag.known) : undefined
+  // Only for an answer that can be a delta: not one cancelled meanwhile, nor one past the ceiling.
+  const deltaAsked = tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member)
+    && !(tag.id && cancelled.has(tag.id)) && e.chars <= MAX_CHARS
+  const base = deltaAsked ? await answeredRowsOf(tag!.known!) : undefined
   const answer = answerOf(e, value, tag, now, t, base)
   // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
   if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes)
@@ -340,7 +343,7 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   // the whole answer crosses. Said (throttled), so a burst of whole answers names its cause
   // (2026-12-10: after the Mac woke at 19:57Z, clouddev answered 15 tail reads whole, 0.5 to 1 MB
   // each, for sessions that had written 0.04 to 2 MB since, and the link heard nothing for 11 s).
-  if (base === undefined && tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) && answer.k !== 'same') {
+  if (deltaAsked && base === undefined && (answer.k === 'full' || answer.k === 'paged')) {
     const n = slowLineDue(`nobase\u0000${sid}\u0000${member}`)
     if (n) log.session.info('host history answered whole: the held version is not among this host\'s bases', { sessionId: sid, member, chars: e.chars, ...(n > 1 ? { lines: n } : {}) })
   }
