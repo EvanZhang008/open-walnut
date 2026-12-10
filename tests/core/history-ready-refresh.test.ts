@@ -9,7 +9,9 @@
  *     the changed ones fetched, one at a time;
  *   - a failed batch ends the pass (the next connect starts over), a daemon without the
  *     capability is never asked, one pass per host runs at a time;
- *   - nothing runs during the startup delay or under memory pressure, and stop() ends it all.
+ *   - nothing runs during the startup delay or under memory pressure, and stop() ends it all;
+ *   - a session with no view is fetched only while the view store has room, or when it was active
+ *     after the store's least recently used view (the prune must not undo what the pass fetches).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { HistoryReadyRefresher, RECENT_WINDOW_MS, REMOTE_WINDOW_MS, type HistoryReadyRefreshOptions } from '../../src/core/history-ready-refresh.js';
@@ -57,6 +59,7 @@ function harness(over: Partial<HistoryReadyRefreshOptions> & { records?: Map<str
     paceMs: 1,
     getRecord: async (sid) => records.get(sid) ?? null,
     readMeta: async (sid) => metas.get(sid) ?? null,
+    viewsRoom: async () => ({ views: 1_000_000, oldestUsedMs: null }),
     fetch: async (record, have) => {
       inFlight++; max = Math.max(max, inFlight);
       await new Promise<void>((resolve) => setTimeout(resolve, over.fetchMs ?? 1));
@@ -326,6 +329,48 @@ describe('after waiting for an open', () => {
     release();
     await advance(OPEN_QUIET_MS + 500);
     expect(h.fetched).toHaveLength(0);
+  });
+});
+
+describe('a session with no view, when a host comes back', () => {
+  const DAY = 24 * 3600_000;
+  const pass = async (room: { views: number; oldestUsedMs: number | null }, all: SessionRecord[], metas = new Map<string, HistoryViewMeta>()) => {
+    const records = new Map(all.map((r) => [r.claudeSessionId, r]));
+    const { conn } = keysConn((sids) => Object.fromEntries(sids.map((s) => [s, `key-${s}`])));
+    let asked = 0;
+    const h = harness({ records, metas, connectionFor: () => conn, listRecentOnHost: async () => all, viewsRoom: async () => { asked++; return { ...room }; } });
+    const changed = await h.refresher.reconnectPass('remote-dev');
+    await waitFor(() => h.fetched.length === changed, 5000);
+    return { fetched: h.fetched.map((f) => f.sid), changed, asked: () => asked };
+  };
+  const old = (sid: string) => rec(sid, { lastActiveAt: new Date(Date.now() - 9 * DAY).toISOString() });
+
+  it('is fetched while the store has room, newest first, and the room is read once a pass', async () => {
+    const out = await pass({ views: 2, oldestUsedMs: Date.now() - DAY }, [old('a'), old('b'), old('c'), old('d')]);
+    expect(out.fetched).toEqual(['a', 'b']);
+    expect(out.asked()).toBe(1);
+  });
+
+  it('in a full store is not fetched: the prune would drop a view for it, and the next start fetch that one back (2026-12-10)', async () => {
+    const out = await pass({ views: 0, oldestUsedMs: Date.now() - DAY }, [old('a'), old('b')]);
+    expect(out.fetched).toEqual([]);
+    expect(out.changed).toBe(0);
+  });
+
+  it('in a full store is fetched when it was active after the least recently used view', async () => {
+    const fresh = rec('fresh', { lastActiveAt: new Date(Date.now() - 3600_000).toISOString() });
+    const out = await pass({ views: 0, oldestUsedMs: Date.now() - DAY }, [fresh, old('a')]);
+    expect(out.fetched).toEqual(['fresh']);
+  });
+
+  it('a view that changed is refreshed whatever the room, and a pass with a view for every session never reads the room', async () => {
+    const metas = new Map<string, HistoryViewMeta>([
+      ['a', { savedAt: new Date(0).toISOString(), readyKey: 'stale' }],
+      ['b', { savedAt: new Date(0).toISOString(), readyKey: 'key-b' }],
+    ]);
+    const out = await pass({ views: 0, oldestUsedMs: Date.now() }, [old('a'), old('b')], metas);
+    expect(out.fetched).toEqual(['a']);
+    expect(out.asked()).toBe(0);
   });
 });
 

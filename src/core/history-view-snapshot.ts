@@ -96,8 +96,10 @@ export const VIEW_MAX_MESSAGES = 1200;
 const MEMORY_MAX = 40;
 const WRITE_COALESCE_MS = 2_000;
 /**
- * Room for every session the refresher keeps current (history-ready-refresh.ts RECENT_WINDOW_MS:
- * about 650 on the maintainer's Mac in 2026-11) with a margin; the byte budget bounds the disk.
+ * Room for the sessions the refresher keeps current (history-ready-refresh.ts: about 650 of the
+ * last week on the maintainer's Mac in 2026-11); the byte budget bounds the disk. A remote host's
+ * window is the age limit below, which can hold more sessions than the budget views (1,394 and
+ * 861 MB on 2026-12-10): the refresher then adds a view only while there is room (historyViewsRoom).
  */
 export const VIEW_MAX_FILES = 3000;
 export const VIEW_MAX_TOTAL_BYTES = 768 * 1024 * 1024;
@@ -444,23 +446,74 @@ export async function deleteHistoryView(sessionId: string): Promise<void> {
   try { await fsp.unlink(metaPath(sessionId)); } catch { /* already gone */ }
 }
 
+export interface ViewLimits { maxAgeMs?: number; maxFiles?: number; maxTotalBytes?: number; now?: number }
+
+/** The view files (and, with `temps`, the temp files of writes) with their last use and size. Throws when there is no folder. */
+async function viewFiles(temps: boolean): Promise<Array<{ file: string; mtimeMs: number; size: number }>> {
+  const entries: Array<{ file: string; mtimeMs: number; size: number }> = [];
+  for (const name of await fsp.readdir(viewsDir())) {
+    if (!name.endsWith('.json') && !(temps && name.endsWith('.tmp'))) continue;
+    const file = path.join(viewsDir(), name);
+    try { const st = await fsp.stat(file); entries.push({ file, mtimeMs: st.mtimeMs, size: st.size }); } catch { /* vanished */ }
+  }
+  return entries;
+}
+
+/**
+ * How much of each limit stays free of views nobody asked to see. Of the byte budget never less
+ * than one view at its largest (VIEW_MAX_BYTES): a prune leaves less than one view under the
+ * budget, so a store just pruned has no room, whatever its views weigh.
+ */
+const ROOM_MARGIN = 1 / 16;
+
+/** What the store can still take before a prune would drop a view for it. */
+export interface HistoryViewsRoom {
+  /** Views of a typical size it takes with ROOM_MARGIN of its limits left free: 0 when it is full. */
+  views: number;
+  /** When the least recently used view was last used (ms); null with no view. */
+  oldestUsedMs: number | null;
+}
+
+/**
+ * The room left in the store, for a writer that adds views nobody asked to see (the background
+ * refresher's reconnect pass, history-ready-refresh.ts). A view it writes is the newest by last use,
+ * so in a full store the prune drops the least recently used one for it.
+ *
+ * Why (2026-12-10): the store held 861 MB under a limit of 768 MB. Every start pruned the 115 least
+ * recently used views, and the reconnect pass, which keeps a view of every session of the last 30
+ * days on a remote host, fetched the same 115 back from the host and wrote them again, byte for
+ * byte: 106 views and 53 MB in the three minutes after one start, about 24 MB of them over the
+ * host's link, at every one of the day's restarts. Never throws: no folder is an empty store.
+ */
+export async function historyViewsRoom(opts: ViewLimits = {}): Promise<HistoryViewsRoom> {
+  const maxFiles = opts.maxFiles ?? VIEW_MAX_FILES;
+  const maxTotalBytes = opts.maxTotalBytes ?? VIEW_MAX_TOTAL_BYTES;
+  const maxAgeMs = opts.maxAgeMs ?? VIEW_MAX_AGE_MS;
+  const now = opts.now ?? Date.now();
+  // A view past the age limit goes at the next prune whatever comes: it holds no room.
+  const kept = (await viewFiles(false).catch(() => [])).filter((e) => now - e.mtimeMs <= maxAgeMs);
+  const bytes = kept.reduce((n, e) => n + e.size, 0);
+  const typical = kept.length ? Math.max(1, Math.ceil(bytes / kept.length)) : 512 * 1024;
+  const byFiles = Math.floor(maxFiles * (1 - ROOM_MARGIN)) - kept.length;
+  const byBytes = Math.floor((maxTotalBytes - Math.max(maxTotalBytes * ROOM_MARGIN, VIEW_MAX_BYTES) - bytes) / typical);
+  return {
+    views: Math.max(0, Math.min(byFiles, byBytes)),
+    oldestUsedMs: kept.length ? kept.reduce((m, e) => Math.min(m, e.mtimeMs), Infinity) : null,
+  };
+}
+
 /**
  * Drop views older than `maxAgeMs`, then the least recently used (written or opened) past
  * `maxFiles` or past `maxTotalBytes` together. Never throws.
  */
-export async function pruneHistoryViews(opts: { maxAgeMs?: number; maxFiles?: number; maxTotalBytes?: number; now?: number } = {}): Promise<number> {
+export async function pruneHistoryViews(opts: ViewLimits = {}): Promise<number> {
   const maxAgeMs = opts.maxAgeMs ?? VIEW_MAX_AGE_MS;
   const maxFiles = opts.maxFiles ?? VIEW_MAX_FILES;
   const maxTotalBytes = opts.maxTotalBytes ?? VIEW_MAX_TOTAL_BYTES;
   const now = opts.now ?? Date.now();
   let removed = 0;
   try {
-    const entries: Array<{ file: string; mtimeMs: number; size: number }> = [];
-    for (const name of await fsp.readdir(viewsDir())) {
-      if (!name.endsWith('.json') && !name.endsWith('.tmp')) continue;
-      const file = path.join(viewsDir(), name);
-      try { const st = await fsp.stat(file); entries.push({ file, mtimeMs: st.mtimeMs, size: st.size }); } catch { /* vanished */ }
-    }
+    const entries = await viewFiles(true);
     entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
     let bytes = 0;
     for (const [i, e] of entries.entries()) {

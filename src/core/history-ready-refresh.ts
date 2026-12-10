@@ -9,7 +9,9 @@
  *     (REMOTE_WINDOW_MS for a remote host)
  *     is compared in batches of KEYS_BATCH (`history.readyKeys`, one stat per session on the host,
  *     no parse), and only the ones whose view changed are fetched. No cap on how many: a host
- *     that ran forty sessions overnight gets forty views, one at a time.
+ *     that ran forty sessions overnight gets forty views, one at a time. A session with no view
+ *     at all gets one while the store has room (historyViewsRoom); in a full store only when it
+ *     was active after the least recently used view was last used, which then goes for it.
  *
  * Strictly serial and paced, like the Changed-tab prewarmer (session-changes-prewarm.ts): one
  * fetch at a time, a gap between them, nothing at boot, nothing under memory pressure, and
@@ -24,7 +26,7 @@ import { log } from '../logging/index.js';
 import { memoryPressureShedding } from './memory-pressure.js';
 import type { SessionRecord } from './types.js';
 import { fetchReadyView, HISTORY_READY_CAPABILITY, KEYS_BATCH, readyKeysBatch, readyKeysDeps, readyViewEligible, type ReadyViewConnection } from './history-ready-view.js';
-import { readHistoryViewMeta, VIEW_MAX_AGE_MS, type HistoryViewMeta } from './history-view-snapshot.js';
+import { historyViewsRoom, readHistoryViewMeta, VIEW_MAX_AGE_MS, type HistoryViewMeta, type HistoryViewsRoom } from './history-view-snapshot.js';
 import { waitForHostOpens } from './host-open-hold.js';
 import { cliHostOf } from './sessions/session-row-owner.js';
 
@@ -33,7 +35,8 @@ export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  * A remote host's sessions are kept current for as long as the store keeps a view (its age limit):
  * a remote first paint without one asks the host over its link, while a Mac-local one reads its own
  * file's tail in milliseconds (2026-11-17, the user: a chat on any host opens at once, its last
- * page first). The pass fetches only views that are missing or changed.
+ * page first). The pass fetches only views that are missing or changed, and a missing one only
+ * when the store keeps it (reconnectPass): the window can hold more sessions than the store views.
  */
 export const REMOTE_WINDOW_MS = VIEW_MAX_AGE_MS;
 export { KEYS_BATCH };
@@ -57,6 +60,8 @@ export interface HistoryReadyRefreshOptions {
   getRecord?: (sessionId: string) => Promise<SessionRecord | null | undefined>;
   listRecentOnHost?: (hostKey: string, sinceIso: string) => Promise<SessionRecord[]>;
   readMeta?: (sessionId: string) => Promise<HistoryViewMeta | null>;
+  /** The room left in the view store (historyViewsRoom). */
+  viewsRoom?: () => Promise<HistoryViewsRoom>;
   fetch?: (record: SessionRecord, have: string | undefined) => Promise<unknown>;
   connectionFor?: (hostKey: string) => ReadyViewConnection | null;
   isAcpJournal?: (record: SessionRecord) => boolean;
@@ -91,6 +96,7 @@ export class HistoryReadyRefresher {
       getRecord: options.getRecord ?? (async (sid) => (await import('./session-tracker.js')).getSessionByClaudeId(sid)),
       listRecentOnHost: options.listRecentOnHost ?? (async (host, since) => (await import('./session-tracker.js')).listRecentSessionsOnHost(host, since)),
       readMeta: options.readMeta ?? readHistoryViewMeta,
+      viewsRoom: options.viewsRoom ?? (() => historyViewsRoom()),
       fetch: options.fetch ?? ((record, have) => fetchReadyView(record, { interactive: false, have })),
       connectionFor: options.connectionFor ?? defaultConnectionFor,
       isAcpJournal: options.isAcpJournal ?? defaultIsAcpJournal,
@@ -157,6 +163,9 @@ export class HistoryReadyRefresher {
     if (!conn || !conn.hasCapability(HISTORY_READY_CAPABILITY)) return 0;
     this.hostPasses.add(hostKey);
     let changed = 0;
+    // Sessions with no view that the store has no place for (below).
+    let noRoom = 0;
+    let room: HistoryViewsRoom | null = null;
     try {
       const windowMs = hostKey === '__local__' ? this.o.recentWindowMs : this.o.remoteWindowMs;
       const since = new Date(this.o.now() - windowMs).toISOString();
@@ -171,11 +180,21 @@ export class HistoryReadyRefresher {
           if (!key) continue; // no transcript here (moved, offloaded)
           const meta = await this.o.readMeta(r.claudeSessionId);
           if (meta?.readyKey === key) continue;
+          if (!meta) {
+            // No view of it: a new one is the store's newest by last use, so in a full store the
+            // prune drops the least recently used view for it. Fetched while there is room (the
+            // sessions come newest first), and past that only for a session active after that
+            // view's last use. Else every start fetched back what the last prune dropped. (A view
+            // an older Walnut wrote has no meta and reads as none: its next open or turn replaces it.)
+            room ??= await this.o.viewsRoom();
+            if (room.views > 0) room.views--;
+            else if (room.oldestUsedMs === null || !(Date.parse(r.lastActiveAt) > room.oldestUsedMs)) { noRoom++; continue; }
+          }
           changed++;
           this.enqueue({ sessionId: r.claudeSessionId, after: 0 });
         }
       }
-      if (changed > 0) log.session.info('history ready views to refresh after a reconnect', { host: hostKey, sessions: records.length, changed });
+      if (changed > 0 || noRoom > 0) log.session.info('history ready views to refresh after a reconnect', { host: hostKey, sessions: records.length, changed, noRoom });
     } catch (err) {
       log.session.debug('history ready reconnect pass failed', { host: hostKey, error: err instanceof Error ? err.message : String(err) });
     } finally {
