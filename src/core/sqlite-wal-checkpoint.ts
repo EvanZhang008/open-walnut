@@ -18,12 +18,11 @@
  */
 import fs from 'node:fs'
 import os from 'node:os'
-import { Worker } from 'node:worker_threads'
 import { log } from '../logging/index.js'
 import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
-import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, WORKER_SQLITE, type Database } from '../lib/sqlite.js'
+import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, WORKER_SQLITE, type Database } from '../lib/sqlite.js'
 
 export const CHECK_EVERY_MS = 10_000
 /** A checkpoint this slow is logged: the time it would have held the loop. */
@@ -63,7 +62,7 @@ export interface CheckpointResult { ok: boolean; busy?: number; log?: number; ch
 /** One PASSIVE checkpoint of `file` on a worker thread. */
 export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLINE_MS): Promise<CheckpointResult> {
   return new Promise((resolve) => {
-    const worker = new Worker(CHECKPOINT_WORKER, { eval: true, workerData: { file } })
+    const worker = sqliteWorker(CHECKPOINT_WORKER, { workerData: { file } })
     let settled = false
     const settle = (r: CheckpointResult): void => {
       if (settled) return

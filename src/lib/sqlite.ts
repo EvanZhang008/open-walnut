@@ -509,6 +509,18 @@ class SqliteStatement implements Statement {
  */
 export const WORKER_SQLITE = "const { Database } = require('bun:sqlite')"
 
+/**
+ * A worker thread whose source opens SQLite (WORKER_SQLITE), started only once this process has
+ * loaded its library (bunSqlite): on macOS that is Walnut's own build, which the worker then shares
+ * (bun loads one library per process). A worker started first loads Apple's, for the whole process
+ * (Mac rehearsal 6960f5, 2026-12-10: the self-check's inspect was the target job's first open, and
+ * Apple's SQLite refused a read-only open of a WAL copy with no -wal). Every SQLite worker starts here.
+ */
+export function sqliteWorker(source: string, options: { workerData?: unknown } = {}): Worker {
+  bunSqlite()
+  return new Worker(source, { eval: true, ...options })
+}
+
 const VACUUM_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 ${WORKER_SQLITE}
@@ -538,7 +550,7 @@ try {
 
 function vacuumIntoOffThread(file: string, temp: string, busyTimeout: number): Promise<void> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(VACUUM_WORKER, { eval: true, workerData: { file, temp, busyTimeout } })
+    const worker = sqliteWorker(VACUUM_WORKER, { workerData: { file, temp, busyTimeout } })
     let settled = false
     const settle = (err?: Error): void => {
       if (settled) return
@@ -560,8 +572,12 @@ const { parentPort, workerData } = require('node:worker_threads')
 ${WORKER_SQLITE}
 let db
 try {
-  // Read-write, never created (INSPECT_OPEN): see inspectSqliteOffThread.
+  // Read-write, never created, and no statement may write (query_only): see inspectSqliteOffThread.
   db = new Database(workerData.file, { readwrite: true, create: false })
+  // The -wal and -shm go with the last connection's close, as better-sqlite3's SQLite does (Apple's keeps them).
+  const persistWal = require('bun:sqlite').constants.SQLITE_FCNTL_PERSIST_WAL
+  if (persistWal !== undefined) { try { db.fileControl(persistWal, 0) } catch {} }
+  db.exec('PRAGMA query_only = 1')
   const integrity = db.query('PRAGMA integrity_check').all().map((r) => Object.values(r)[0])
   const ok = integrity.length === 1 && integrity[0] === 'ok'
   const tables = db.query('SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ?').all('table', 'sqlite_%').map((r) => r.name)
@@ -608,17 +624,16 @@ const INSPECT_TIMEOUT_MS = 10 * 60_000
  * hold every route. Used by the restore drill and the leader switch's self-check, each on a copy
  * nobody else has open.
  *
- * It opens the file read-write (never creating it) and runs no write. A read-only connection to a
- * WAL database whose -wal and -shm are absent (a copy nobody has open) cannot always make them
- * (standby/sqlite-pin.ts makes an empty -wal first for its own read-only reads): macOS's system
- * SQLite, which bun:sqlite uses there, refused it, "unable to open database file" (Mac rehearsal
- * 6960f5, 2026-12-10: the new home's usage.sqlite and local/usage-watch.sqlite), the answer SQLite
- * gives a read-only connection with readonly_shm=1. A read-write one makes them and, as the last
- * connection, removes them on close.
+ * Its worker starts once this process loaded its SQLite (sqliteWorker): the Mac rehearsal 6960f5
+ * (2026-12-10) failed the new home's usage.sqlite and local/usage-watch.sqlite, "unable to open
+ * database file", when this was a process's first open and so loaded Apple's SQLite, which refuses
+ * a read-only open of a WAL database with no -wal (the header above). It also opens the file
+ * read-write (never creating it, query_only, persistent WAL off), so a WAL copy nobody has open,
+ * with no -wal or -shm, is read on any library: the connection makes them and removes them on close.
  */
 export function inspectSqliteOffThread(file: string, opts: { query?: string; timeoutMs?: number } = {}): Promise<InspectResult> {
   return new Promise((resolve) => {
-    const worker = new Worker(INSPECT_WORKER, { eval: true, workerData: { file, query: opts.query } })
+    const worker = sqliteWorker(INSPECT_WORKER, { workerData: { file, query: opts.query } })
     let settled = false
     const timeoutMs = opts.timeoutMs ?? INSPECT_TIMEOUT_MS
     const settle = (r: InspectResult): void => {

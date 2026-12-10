@@ -13,8 +13,7 @@
  * A reader never depends on one being there: the planner takes an index when it exists, and a
  * query that names one (INDEXED BY) asks hasIndex first.
  */
-import { Worker } from 'node:worker_threads'
-import { WORKER_SQLITE, type Database } from './sqlite.js'
+import { sqliteWorker, WORKER_SQLITE, type Database } from './sqlite.js'
 
 export interface LateIndex {
   /** The index's name, as `sql` creates it. */
@@ -73,7 +72,7 @@ const pending = new Map<string, Pending>()
 
 function buildOffThread(file: string, indexes: LateIndex[], busyTimeout: number, report?: LateIndexReport): Promise<string[]> {
   return new Promise((resolve) => {
-    const worker = new Worker(LATE_INDEX_WORKER, { eval: true, workerData: { file, indexes, busyTimeout } })
+    const worker = sqliteWorker(LATE_INDEX_WORKER, { workerData: { file, indexes, busyTimeout } })
     let settled = false
     const settle = (done: string[], error?: string): void => {
       if (settled) return

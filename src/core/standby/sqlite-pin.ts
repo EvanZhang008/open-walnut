@@ -18,8 +18,7 @@
  * Cost: a database is held in the worker's memory while it is written out (its size). Its pin
  * ends as soon as it is copied (`copy`), so each database's WAL is held only for its own copy.
  */
-import { Worker } from 'node:worker_threads'
-import Database, { sqliteHasOpen, WORKER_SQLITE } from '../../lib/sqlite.js'
+import Database, { sqliteHasOpen, sqliteWorker, WORKER_SQLITE } from '../../lib/sqlite.js'
 import { CHUNK_BYTES, type FileDigest } from './chunks.js'
 
 const PIN_WORKER = String.raw`
@@ -150,7 +149,7 @@ export interface PinWorker {
 export async function openPinWorker(files: string[]): Promise<PinWorker> {
   // Load SQLite in this process first (on macOS that picks Walnut's own build), so the worker's is the same.
   new Database(':memory:').close()
-  const worker = new Worker(PIN_WORKER, { eval: true })
+  const worker = sqliteWorker(PIN_WORKER)
   let pending: { resolve: (m: Record<string, unknown>) => void; reject: (e: Error) => void } | null = null
   let dead: Error | null = null
   const fail = (err: Error): void => { dead = err; pending?.reject(err); pending = null }

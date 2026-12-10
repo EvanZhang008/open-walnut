@@ -120,10 +120,11 @@ export const PIPELINE_CHECKOUT = '.cache/walnut-cloud/land/push-repo'
 /**
  * The pipeline's own logs of a push to GitHub, of ~/.cache/walnut-cloud: a count of the checkout is the pipeline's only beside one of
  * these, written in the same window. A land writes its pick log and record (land/pick.log, land/landed.tsv); the follower, which
- * pushes the Mac's main to GitHub with no land (join_github, in the same checkout), its round's push marks (follow/push-tried,
- * follow/push-tries: run 6960f5, 2026-12-10, the Mac's main pushed after the Mac was back).
+ * pushes the Mac's main to GitHub with no land (run 6960f5, 2026-12-10, after the Mac was back), its count of tries
+ * (follow/push-tries), which walnut-cloud's follow_push_check writes just before `walnut-cloud push` (join_github, in this
+ * checkout). Not follow/push-tried: that one is touched also when the push is then skipped (WALNUT_CLOUD_FOLLOW_NO_PUSH).
  */
-const PUSH_LOGS = ['land/pick.log', 'land/landed.tsv', 'follow/push-tried', 'follow/push-tries']
+const PUSH_LOGS = ['land/pick.log', 'land/landed.tsv', 'follow/push-tries']
 
 /**
  * written-since.sh's `k <folder> <files>` line of the land's checkout, counted instead of listed (the host returns a long list cut

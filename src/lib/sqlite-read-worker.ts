@@ -14,8 +14,7 @@
  * (`:memory:`, which no other thread can open) is read in place.
  */
 import { setAwakeTimeout } from './awake-deadline.js'
-import { Worker } from 'node:worker_threads'
-import { WORKER_SQLITE, type Database } from './sqlite.js'
+import { sqliteWorker, WORKER_SQLITE, type Database } from './sqlite.js'
 
 /** One read-only statement. */
 export interface ReadQuery {
@@ -63,7 +62,7 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
   const file = db.name
   if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries))
   return new Promise((resolve, reject) => {
-    const worker = new Worker(READ_WORKER, { eval: true, workerData: { file, queries, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
+    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
     let settled = false
     const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
     // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.

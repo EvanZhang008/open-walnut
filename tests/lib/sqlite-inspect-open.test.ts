@@ -1,8 +1,9 @@
 /**
  * inspectSqliteOffThread on a WAL database nobody has open, its -wal and -shm absent: the copies the restore drill and the leader
- * switch's self-check read. A Mac rehearsal (6960f5, 2026-12-10) failed its self-check on two such files: macOS's system SQLite would
- * not let a read-only connection make the -shm ("unable to open database file"). SQLite gives a read-only connection with
- * readonly_shm=1 that same answer anywhere, so that is how this machine stands in for the Mac.
+ * switch's self-check read. A Mac rehearsal (6960f5, 2026-12-10) failed its self-check on two such files, "unable to open database
+ * file": the inspect was the target job's first SQLite open, so its worker loaded Apple's SQLite, which refuses a read-only open of
+ * a WAL database with no -wal (src/lib/sqlite.ts). A read-only connection that may not make its files (readonly_shm=1) gives that
+ * answer on any library, the stand-in here for the refusal.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -26,7 +27,7 @@ function walCopy(name: string, n: number): string {
 }
 
 describe('inspectSqliteOffThread on a WAL copy with no -wal or -shm', () => {
-  it('red control: a read-only connection that may not make the -shm refuses the file, as macOS did', () => {
+  it('red control: a read-only connection that may not make its files refuses the file, the answer the Mac gave', () => {
     const file = walCopy('usage.sqlite', 3)
     expect(fs.existsSync(`${file}-shm`)).toBe(false)
     expect(() => new Database(`file:${file}?readonly_shm=1`, { readonly: true })).toThrow(/unable to open database file/)
@@ -46,10 +47,37 @@ describe('inspectSqliteOffThread on a WAL copy with no -wal or -shm', () => {
     expect(r.ok).toBe(false)
     expect(fs.existsSync(file)).toBe(false)
   })
+  it('a statement that writes is refused (query_only)', async () => {
+    const file = walCopy('usage.sqlite', 1)
+    const r = await inspectSqliteOffThread(file, { query: 'DELETE FROM t RETURNING a' })
+    expect(r.ok).toBe(true)
+    expect(r.rowError).toMatch(/readonly|query_only/i)
+    const db = new Database(file, { readonly: true })
+    expect(db.query('SELECT COUNT(*) AS n FROM t').get()).toEqual({ n: 1 })
+    db.close()
+  })
+  it('ratchet: every worker whose source opens SQLite starts through sqliteWorker, after the library is loaded', () => {
+    const root = path.resolve(import.meta.dirname, '../../src')
+    const files: string[] = []
+    const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name)) files.push(p) } }
+    walk(root)
+    const users = files.filter((f) => /\bWORKER_SQLITE\b|require\(['"]bun:sqlite['"]\)/.test(fs.readFileSync(f, 'utf8')))
+    expect(users.length).toBeGreaterThan(4)
+    for (const f of users) {
+      const src = fs.readFileSync(f, 'utf8')
+      const starts = src.split('\n').filter((l) => /new Worker\(/.test(l))
+      // The one direct start is sqliteWorker's own.
+      if (f.endsWith(path.join('lib', 'sqlite.ts'))) expect(starts.map((l) => l.trim())).toEqual(['return new Worker(source, { eval: true, ...options })'])
+      else expect(starts, path.relative(root, f)).toEqual([])
+    }
+    const lib = fs.readFileSync(path.join(root, 'lib', 'sqlite.ts'), 'utf8')
+    expect(lib).toMatch(/export function sqliteWorker\([^)]*\): Worker \{\n {2}bunSqlite\(\)\n/)
+  })
   it('ratchet: the inspect worker never opens read-only (each caller reads a copy nobody has open)', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/lib/sqlite.ts'), 'utf8')
     const worker = src.slice(src.indexOf('const INSPECT_WORKER'), src.indexOf('`', src.indexOf('const INSPECT_WORKER') + 40))
     expect(worker).toContain("new Database(workerData.file, { readwrite: true, create: false })")
+    expect(worker).toContain("PRAGMA query_only = 1")
     expect(worker).not.toMatch(/readonly:\s*true/)
   })
 })
