@@ -332,8 +332,10 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     const q2 = msg('tm-0000000000q2', 2, 'And which compost goes in them?')
     const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
     expect(boxes(t).open.map((b) => [b.key, b.kind, b.messages.map((m) => m.id)])).toEqual([[q1.id, 'waiting', [q1.id, q2.id]]])
-    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
-    expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.messages.map((m) => m.id)).toEqual([q1.id])
+    // While written, the thread stays at work for his queued question: the words under the first, the second still waiting after it.
+    const after = { ...t, messages: [{ ...q1, answer: { text: 'Twelve trays.', at: LIVE_AT, part: true } } as M, q2] }
+    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(after)))
+    expect(shape(liveBoxes(t, SID)).map((x) => x.slice(0, 2))).toEqual([[q1.id, 'answer'], [q2.id, 'waiting']])
     // The server says nothing waits: one reply to both, one box (thread-view.ts exchangesOf: M6).
     expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, [q1.id, q2.id]))))
   })
@@ -348,7 +350,7 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     const first = [cardOpenLine(TH), 'Forty trays fit.', cardTagLine(TH)].join('\n')
     const second = [cardOpenLine(TH), 'One more thing: line each tray'].join('\n')
     expect(liveCardsOf([first, second], false).get(TH)).toEqual({ thread: TH, words: 'Forty trays fit.\n\nOne more thing: line each tray', writing: true })
-    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
+    expect(shape(liveBoxes(t, SID)).map((x) => [x[0], x[2]])).toEqual([[q1.id, [q1.id]], [q2.id, [q2.id]]])
     expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.messages.map((m) => m.id)).toEqual([q1.id])
   })
 
@@ -358,8 +360,7 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     const q2 = msg('tm-0000000000h2', 3, 'And is the ladder long enough?')
     const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
     expect(boxes(t).open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'holding'], [q2.id, 'waiting']])
-    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
-    expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.key).toBe(q1.id)
+    expect(liveBoxes(t, SID).open.map((b) => [b.key, b.kind, isLiveText(b.text)])).toEqual([[q1.id, 'answer', true], [q2.id, 'waiting', false]])
     // Today's rule picked the newest: the second question's box, the first keeping its holding words.
     expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, [q2.id]))))
     expect(liveBoxes(t).open.find((b) => isLiveText(b.text))?.key).toBe(q2.id)

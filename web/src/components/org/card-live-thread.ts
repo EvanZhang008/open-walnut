@@ -46,11 +46,14 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
   // Its time: when this page first drew the words, never before what the thread holds already (the
   // store writes the answer after all of it; a page's clock behind the server's would put it first).
   const at = afterAll(t, live.at);
-  // The common end while written: a result for him. A line that only moves the state (working, waiting) files holding words.
-  const state = (line?.state ?? 'answered') as OrgThread['state'];
-  const held = HOLDING_STATES.has(state);
-  const answer: NonNullable<OrgThreadMessage['answer']> = { text: LIVE_WORDS, at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
   const his = answeredByLive(t, sid);
+  // His messages after the one it answers still wait in the queue: the thread is still at work for them.
+  const queuedAfter = !!his && t.messages.slice(his.n).some((m) => m.via !== 'letter' && !m.answer);
+  // The common end while written: a result for him (unless more of his waits). A line that only moves
+  // the state (working, waiting) files holding words.
+  const state = (line?.state ?? (queuedAfter ? t.state : 'answered')) as OrgThread['state'];
+  const held = HOLDING_STATES.has(state) && !(queuedAfter && !line);
+  const answer: NonNullable<OrgThreadMessage['answer']> = { text: LIVE_WORDS, at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
   const on = new Set<string>();
   if (his) {
     on.add(his.m.id);
@@ -62,8 +65,10 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
     }
   }
   const next: OrgThread = { ...t, state, messages: on.size ? t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) : t.messages };
-  // A result's words are the card's description too (the part, threads-model.ts updateThread); holding words leave it.
-  const described = !held;
+  // A result's words are the card's description too (the part, threads-model.ts updateThread); holding
+  // words leave it, and so does an answer while more of his waits in the queue (the store files it
+  // under his message, his next one still owed: thread-card-boxes.test.ts).
+  const described = !held && !queuedAfter;
   if (described) {
     next.reply = LIVE_WORDS;
     next.replyIs = 'reply';
