@@ -32,7 +32,7 @@ import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useMinuteNow } from '@/utils/minute-clock';
-import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
+import { SessionCardStream } from '@/components/org/card-stream-provider';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { useFoldMemory } from '@/components/org/thread-group-folds';
@@ -200,8 +200,6 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   }, [sessionId]);
 
   const followUp = threadFollowUp(send, sessionId);
-  // The words its session writes for a thread show on that card as they come (threads_card_stream).
-  const stream = useCardStream(sessionId);
 
   if (chatShown && narrow) {
     return (
@@ -215,10 +213,11 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
     <ThreadsSearchRow search={search} />
     <ThreadsSearchHost search={search}>
       <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-        <CardStreamContext.Provider value={stream}>
+        {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
+        <SessionCardStream sessionId={sessionId}>
           {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
           <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
-        </CardStreamContext.Provider>
+        </SessionCardStream>
       </div>
     </ThreadsSearchHost>
   </>);

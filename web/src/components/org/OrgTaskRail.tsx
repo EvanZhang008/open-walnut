@@ -41,6 +41,7 @@ import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { useFullscreen, useSheetPlace } from '@/hooks/useFullscreen';
 import { OrgBrief } from './OrgBrief';
 import { OrgThreads } from './OrgThreads';
+import { SessionCardStream } from './card-stream-provider';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from './ThreadsViewSearch';
 import { useThreadsViewSearch } from './useThreadsViewSearch';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -379,7 +380,7 @@ function tabsLabel(threads: boolean, brief: boolean): string {
   return names.length === 3 ? `${names[0]}, ${names[1]} or ${names[2]}` : names.join(' or ');
 }
 
-export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped, onFlip, focus, onFocused, view, onView, keepsBrief, briefOff = false, threadsTab = keepsBrief, briefNew, threadsNew, threadsCount, onClose, mode, onMode, renderBoard, briefFolded, onBriefFolded, briefFresh, briefUpdating, threads, onThreadFollowUp, contact, title, onOpenAlert, onQuote, canQuote, answers, placement, width }: {
+export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped, onFlip, focus, onFocused, view, onView, keepsBrief, briefOff = false, threadsTab = keepsBrief, briefNew, threadsNew, threadsCount, onClose, mode, onMode, renderBoard, briefFolded, onBriefFolded, briefFresh, briefUpdating, threads, onThreadFollowUp, streamSession, contact, title, onOpenAlert, onQuote, canQuote, answers, placement, width }: {
   row: ChannelRow;
   rows: readonly ChannelRow[];
   tasks: readonly Task[];
@@ -421,6 +422,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   /** The node's Threads (useOrgThreads), and a send filed under one of them (null: no chat yet). */
   threads: OrgThreadsState;
   onThreadFollowUp: OnFollowUp;
+  /** The node's own session, while its chat beside holds it: its threads' cards show its reply as it is written (card-stream-provider.tsx). */
+  streamSession?: string;
   contact: Task | undefined;
   title: string;
   onOpenAlert: (a: OrgAlertView) => void;
@@ -501,7 +504,9 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
         <ThreadsSearchRow search={search} />
         <ThreadsSearchHost search={search}>
           <div className="org-rail-body">
-            <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
+            <SessionCardStream sessionId={streamSession}>
+              <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
+            </SessionCardStream>
           </div>
         </ThreadsSearchHost>
       </>) : (

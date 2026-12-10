@@ -514,6 +514,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
       view={topView} onView={pickTop} keepsBrief={keepsBrief} briefOff={briefOff} threadsTab={threadsTab} briefNew={briefNew} threadsNew={threadsNew} threadsCount={threadsCount} onClose={() => setRailHidden(true)}
       mode={taskMode} onMode={setTaskMode} renderBoard={hasBoard && row.contactId ? renderBoard : null} briefFolded={briefFolded} onBriefFolded={setBriefFolded} briefFresh={briefFresh} briefUpdating={updating}
       threads={threads} onThreadFollowUp={followUp}
+      {...(shown === 'chat' && sessionId ? { streamSession: sessionId } : {})}
       contact={contact} title={title} onOpenAlert={openAlert} onQuote={quoteAlert} canQuote={!!sessionId} answers={answers}
       placement={railSide ? 'side' : 'top'}
       {...(railSide ? { width: railCss } : {})}

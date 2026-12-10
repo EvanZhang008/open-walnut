@@ -13,7 +13,7 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
-import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
+import { SessionCardStream } from '@/components/org/card-stream-provider';
 import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { ICON_EYE_OFF } from '@/components/common/Icons';
@@ -31,8 +31,6 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
   const { tasks } = useTasksContext();
   // Read here, not by the panel: a read of the threads draws this pane, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
-  // The words its session writes for a thread show on that card as they come (threads_card_stream).
-  const stream = useCardStream(sessionId);
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
@@ -65,10 +63,11 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
       <ThreadsSearchRow search={search} />
       <ThreadsSearchHost search={search}>
         <div className="session-threads-body">
-          <CardStreamContext.Provider value={stream}>
+          {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
+          <SessionCardStream sessionId={sessionId}>
             {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
             <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="chat-pane" /></ChatBeside.Provider>
-          </CardStreamContext.Provider>
+          </SessionCardStream>
         </div>
       </ThreadsSearchHost>
     </div>
