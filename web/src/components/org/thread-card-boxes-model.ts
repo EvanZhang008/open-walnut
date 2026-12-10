@@ -32,7 +32,7 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
-import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, stillWaits, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
+import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from '@open-walnut/thread-view';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 import { cut } from '../../../../src/core/org/thread-box-follow-up';
 import { askedAfterSummary, decisionApart, decisionEntryOf, decisionWordsOf, type DecisionShape } from '../../../../src/core/org/choice-reads';
@@ -77,7 +77,7 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   exchange?: ThreadExchange<M>;
   /** Behind Earlier only because its words are read and its result is not in (threads_holding_ack): an open box before that rule, so the compact card still counts it (compactCountsOf). */
   heldRead?: true;
-  /** A box of his that no longer waits: the node spoke a result after it (stillWaits), so its time line is its time alone. */
+  /** A box of his that no longer waits: the server marked it answered past (toldWaits, `result_since`), so its time line is its time alone. */
   waits?: false;
 }
 
@@ -90,8 +90,8 @@ export interface BoxesInput<M extends ViewMessage> {
   waiting: readonly ThreadExchange<M>[];
   /** His messages whose answer is one reply shared with another thread (thread-view.ts sharedAnswers). */
   shared: ReadonlySet<string>;
-  /** An exchange of his still waits, as he is told (stillWaits); left out, every one does. Only its time line reads it. */
-  stillWaits?: (x: ThreadExchange<M>) => boolean;
+  /** An exchange of his still waits, as he is told (toldWaits); left out, every one does. Only its time line reads it. */
+  toldWaits?: (x: ThreadExchange<M>) => boolean;
   /** The card waits on his decision: its question is the first box, with its choices. */
   decision: boolean;
   /** The words of that question when no unread entry holds them (the stored description, else the card's), and when written. */
@@ -191,7 +191,7 @@ function byTimeWaitingAfter<M extends ViewMessage>(open: CardBox<M>[], exchanges
 export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<M> {
   const open: CardBox<M>[] = [];
   const drawn = new Set<string>();
-  const waits = (ex: ThreadExchange<M>) => x.stillWaits?.(ex) ?? true;
+  const waits = (ex: ThreadExchange<M>) => x.toldWaits?.(ex) ?? true;
   let decision: CardBox<M> | null = null;
   const skip = x.decision ? x.decisionText?.text.trim() : undefined;
   // The entry the decision box is drawn from: the one pick the server's read of his choice makes (core/org/choice-reads.ts).
@@ -287,7 +287,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
  * "Still waiting" (the card waits, `state` pending, or the row handed it on to no known task) with
  * their time, and the time alone under a hand-off's "Waiting for the result from" line (its tasks,
  * `handedTo`), a hand-off recorded with no words too. A box of his that no longer waits (`waits`
- * false: the node spoke a result after it, the one fact stillWaits) says none of these: its time
+ * false: the server marked it answered past, toldWaits) says none of these: its time
  * alone. Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
  */
 export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; live: boolean; state?: string }, clock: (at: string) => string): string | null {
@@ -543,9 +543,10 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   // The answer the description is, by the one rule (summaryHost): then it is that answer's box, never an update of its own.
   const host = stored ? summaryHost(t, exchanges, new Set(), true) : undefined;
   const readUpdate = stored && at && !host && !summaryUnread(t) ? { text: stored, at } : null;
-  // A box's time line tells the later result (stillWaits); which boxes are drawn stays the server's (card.asks).
-  const waits = (ex: ThreadExchange<M>) => (ex.answer ? stillWaits(t, ex) : ex.messages.some((m) => stillWaits(t, m)));
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, stillWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
+  // A box's time line tells the later result by the server's mark (toldWaits: judged on the whole
+  // thread, which this copy may not be); which boxes are drawn stays the server's (card.asks).
+  const waits = (ex: ThreadExchange<M>) => ex.messages.some((m) => toldWaits(t, m));
+  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed });
 }
 
 /** The key of the carried earlier note's entry behind Earlier (data-entry). */

@@ -67,6 +67,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
   'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
+  'src/core/org/still-waits.ts': 'stillWaits and toldWaits: what he is told still waits starts from what the record still owes',
   'src/core/sessions/status-thread-line.ts': 'answerInReply: a status answer does not mark answered a thread whose newest message of his that asks (asksAnswer) still waits',
   'src/core/org/thread-done-kind.ts': 'doneKind and owesAnswer: a card with a question still owed never reads finished',
   'src/core/org/thread-handed-on.ts': 'waitingMessageIds: a hand-off covers the messages of his still owed their answer',

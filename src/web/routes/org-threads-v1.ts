@@ -70,6 +70,7 @@ import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, 
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
+import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
@@ -417,7 +418,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
+    ...below.map((t) => ({ ...withResultSince(answerMax === undefined ? t : withoutWhole(t), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
@@ -493,7 +494,7 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
   const replyOf = replyOfFor(whole)
   const replaced = replacedHolds(whole)
   const marks = (m: OrgThread['messages'][number]) => shared.has(m.id) || replaced.has(m.id)
-  const marked = !t.messages.some(marks) ? t : { ...t, messages: t.messages.map((m) => (marks(m) ? { ...m, ...(shared.has(m.id) ? { shared: true as const } : {}), ...(replaced.has(m.id) ? { hold_replaced: true as const } : {}) } : m)) }
+  const marked = withResultSince(!t.messages.some(marks) ? t : { ...t, messages: t.messages.map((m) => (marks(m) ? { ...m, ...(shared.has(m.id) ? { shared: true as const } : {}), ...(replaced.has(m.id) ? { hold_replaced: true as const } : {}) } : m)) }, whole)
   return replyOf ? { ...marked, reply_of: replyOf } : marked
 }
 
@@ -501,8 +502,9 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
  * `hold_replaced` (additive, 2026-12-06): his messages whose holding words (or hand-off row) a later
  * result on the thread replaced (thread-answer-facts.ts holdReplaced), judged here on the whole thread:
  * a client reads them as answered history, never as "No answer yet", with no rule of its own. The
- * record's reading, never stillWaits: the phone reads these as known (read), and the told fact must
- * change nothing unread; a client tells a later result by stillWaits' own rule.
+ * record's reading, never the told one: the phone reads these as known (read), and the told fact must
+ * change nothing unread. What he is told still waits travels apart, as `result_since` (additive,
+ * 2026-12-10: core/org/still-waits.ts withResultSince, judged here on the whole thread too).
  */
 function replacedHolds(t: OrgThread): ReadonlySet<string> {
   const ids = t.messages.filter((m) => holdReplaced(t, m)).map((m) => m.id)

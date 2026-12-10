@@ -168,7 +168,7 @@ export function answeredByLive(t: Pick<OrgThread, 'messages' | 'queued'>, sid?: 
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const m = t.messages[i];
     if (m.via === 'letter' || waiting.has(m.id)) continue;
-    // The record's reading, never stillWaits: live words attach to the newest message the store holds no answer for.
+    // The record's reading, never the told one: live words attach to the newest message the store holds no answer for.
     if (waitsForAnswer(t, m)) return { m, n: i + 1 };
     return null;
   }

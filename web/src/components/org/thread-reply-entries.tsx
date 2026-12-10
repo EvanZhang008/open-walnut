@@ -15,7 +15,7 @@
  *   a holding row       his message whose answer is only holding words (a part from a line still at
  *                       work: thread-view.ts isInterim): his words, the holding words in the box,
  *                       "Still waiting for its answer · working on it" while it still waits
- *                       (stillWaits: no result of the node's since, else its time alone); no Acknowledge of its own
+ *                       (toldWaits: the server's mark, else its time alone); no Acknowledge of its own
  *                       and not counted in "Acknowledge all · N". A reply that handed his request
  *                       on (handedTo, core/org/thread-handed-on.ts) shows who has it in place of
  *                       that line, never both: "Waiting for the result from" and the chips of the
@@ -45,7 +45,7 @@
 import type { LiHTMLAttributes, ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
-import { stillWaits } from '@open-walnut/thread-view';
+import { toldWaits } from '@open-walnut/thread-view';
 import { ackAnswersPatch, ackSeenOfEntry, entryAckDrawn, holdAckDrawn } from './thread-card-ack';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -157,14 +157,14 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           // and its row stays. On its own line, so the footer's time never wraps beside it.
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
-          const waits = !handed && stillWaits(t, h);
+          const waits = !handed && h.messages.some((m) => toldWaits(t, m));
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                {/* One footer line for every held row: who has it (handed on) or that it still waits (stillWaits),
+                {/* One footer line for every held row: who has it (handed on) or that it still waits (toldWaits),
                     "working on it" only on a card at work (a waiting card's word says who has it: U1), then the
                     time; a row the node's later result answered shows its time alone. */}
                 <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : waits ? <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">{STILL_WAITING} for its answer</span>{t.state === 'working' ? ' · working on it' : ''}</> : null}{handed || waits ? ' · ' : ''}{when(h.answer!.at, now)}</span>

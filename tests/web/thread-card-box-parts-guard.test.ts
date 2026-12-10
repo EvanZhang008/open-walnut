@@ -58,7 +58,7 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   'before', 'unread', 'shared', 'entry', 'exchange',
   // A read holding box behind Earlier (threads_holding_ack), still counted by the compact card's line.
   'heldRead',
-  // A box of his the node's later result answered (stillWaits): its time line is its time alone.
+  // A box of his the server marked answered past (toldWaits, result_since): its time line is its time alone.
   'waits']
 
 /**

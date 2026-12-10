@@ -4,9 +4,10 @@
  * said an answer was awaited though the node had answered minutes before). Read from the source, in
  * every file of src and web/src that reads the answer facts:
  *
- *  1. What he is TOLD asks the one fact: stillWaits / heldStillWaits /
- *     lastResultAt / toldOverdue (thread-answer-facts.ts, thread-view.ts). The files that do are listed;
- *     a new one fails until it is listed here.
+ *  1. What he is TOLD asks the one fact: computed once on the server over the whole thread (stillWaits,
+ *     sent as `result_since`: still-waits.ts withResultSince), read everywhere else by that mark
+ *     (toldWaits, toldOverdue). The files that do are listed; a new one fails until it is listed here.
+ *     No file of web/src computes it from its own copy of a thread, which can be a window of it.
  *  2. The record's reading (waitsForAnswer, heldOpen, holdReplaced, mayFillHeld) stays for what writes,
  *     moves a card between groups or marks words read: each file that asks it is listed with why its
  *     question is another one; a new one fails until it is listed, one that stopped fails until removed.
@@ -38,18 +39,21 @@ const SOURCES = [...walk('src'), ...walk('web/src')]
 const IMPORTS = /^(?:import|export)\s[^;]*?\bfrom\s*'[^']*';?/gms
 const code = new Map(SOURCES.map((f) => [f, blankComments(read(f)).replace(IMPORTS, (s) => s.replace(/[^\n]/g, ' '))] as const))
 /** The facts' own home and its re-export: they define the readings. */
-const DEFINES = new Set(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-card-entries.ts'])
+const DEFINES = new Set(['src/core/org/thread-answer-facts.ts', 'src/core/org/still-waits.ts', 'src/core/org/thread-card-entries.ts'])
 /** Only files that read the answer facts (the same names live elsewhere: a PR watch's `heldOpen`, a send retry's `stillWaits`). */
-const readsFacts = (f: string) => /thread-answer-facts|thread-view/.test(read(f))
+const readsFacts = (f: string) => /thread-answer-facts|still-waits|thread-view/.test(read(f))
 const asks = (f: string, names: readonly string[]) => names.some((n) => new RegExp(`(?<![\\w.])${n}\\b`).test(code.get(f)!))
 const filesAsking = (names: readonly string[]) => SOURCES.filter((f) => !DEFINES.has(f) && readsFacts(f) && asks(f, names)).sort()
 
-const FACT_NAMES = ['stillWaits', 'heldStillWaits', 'lastResultAt', 'toldOverdue'] as const
+const FACT_NAMES = ['stillWaits', 'resultSinceIds', 'withResultSince', 'toldWaits', 'toldOverdue'] as const
+/** The fact computed from a thread itself: the server's alone, on the whole thread. */
+const COMPUTES = ['stillWaits', 'resultSinceIds', 'withResultSince'] as const
 const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'] as const
 
 /** What he or the node is told: the one fact. */
 const TELLS: Record<string, string> = {
-  'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue)',
+  'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue, by the mark) and the summary of a card never answered (NO_ANSWER_YET)',
+  'src/web/routes/org-threads-v1.ts': 'sends `result_since`, judged on the whole thread (withResultSince), in the list, cut and single reads',
   'web/src/components/org/thread-card-boxes-model.ts': 'a box\'s time line (boxFootOf through CardBox.waits)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
 }
@@ -85,10 +89,14 @@ describe('what he is told asks the one fact', () => {
     expect(filesAsking(FACT_NAMES)).toEqual(Object.keys(TELLS).sort())
   })
 
-  it('the fact is defined once, in the facts\' own file', () => {
-    for (const name of ['lastResultAt', 'stillWaits', 'heldStillWaits']) {
-      expect(SOURCES.filter((f) => new RegExp(`export function ${name}\\b`).test(code.get(f)!)), name).toEqual(['src/core/org/thread-answer-facts.ts'])
+  it('the fact is defined once, in its own file', () => {
+    for (const name of [...COMPUTES, 'toldWaits']) {
+      expect(SOURCES.filter((f) => new RegExp(`export function ${name}\\b`).test(code.get(f)!)), name).toEqual(['src/core/org/still-waits.ts'])
     }
+  })
+
+  it('no file of the web computes it from its own copy of a thread: each reads the server\'s mark', () => {
+    expect(filesAsking(COMPUTES).filter((f) => f.startsWith('web/src/'))).toEqual([])
   })
 
   /** Files whose words say a message still waits by the record, each with why. */

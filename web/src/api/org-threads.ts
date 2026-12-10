@@ -32,6 +32,8 @@ export interface OrgThreadMessage {
   mergedFrom?: string;
   /** Not sent live from a card showing the thread now: no receipt here (src/core/org/reads-nothing.ts sentLive). */
   notLive?: true;
+  /** The server's mark: the node answered past it on the whole thread, so it no longer waits as he is told (src/core/org/still-waits.ts toldWaits). */
+  result_since?: true;
   /** Typed in one box of the card (threads_box_input): that box's ack id; it read that box alone (src/core/org/thread-box-follow-up.ts). */
   re?: string;
   /** His choice on the decision (threads_choice_reads_box): it read the decision's box alone (src/core/org/choice-reads.ts). */

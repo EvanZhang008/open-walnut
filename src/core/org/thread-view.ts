@@ -22,13 +22,16 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, joinedNote, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, stillWaits, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+import { toldWaits } from './still-waits.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, heldStillWaits, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, lastResultAt, readableWords, setHoldingAckRead, stillWaits, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+/** What he is told still waits, by the server's mark (`result_since`): the web's boxes and holding rows ask it. */
+export { toldWaits } from './still-waits.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { LIVE_SEND_MS, boxAskWaits, readsNothing, readsNothingOnItsThread, sentLive, setChoiceReadsRead, setReadsNothingRead, typedInBox, typedOnItsCard } from './reads-nothing.js';
@@ -105,6 +108,8 @@ export interface ViewMessage {
   readsNothing?: boolean;
   /** When a merge brought it under a summary written before it came (threads-model.ts ThreadMessage.arrivedAt). */
   arrivedAt?: string;
+  /** The server's mark, never stored: the node answered past it, so it no longer waits as he is told (still-waits.ts). */
+  result_since?: true;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery); `by`: an agent sent it in his place. */
   delivery?: { state: string; seen?: string; by?: string };
   /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf); a Follow up is his receipt on its card (reads-nothing.ts typedOnItsCard). */
@@ -409,7 +414,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const beforeAck = !!answer && !!t.ackedAt && t.ackedAt >= answer.at;
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
     // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force): history, nothing for him to read or acknowledge.
-    // The record's reading, never stillWaits: this marks words read, and the fact must change nothing unread.
+    // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
     const replaced = !!answer && replyCardRead() && holdReplaced(t, first);
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
     // Every later one is read by exactly the rules above, as an answer is.
@@ -502,7 +507,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const exchanges = exchangesOf(t);
   // With the reply option a holding part is no reply yet, whatever the thread's state: his message
   // still waits (heldOpen), on a card the node calls answered or done too (review round 3, M3). The
-  // record's reading, never stillWaits: which boxes the card draws and what reads as unread follow it;
+  // record's reading, never the told one: which boxes the card draws and what reads as unread follow it;
   // only a box's time line tells the later result (thread-card-boxes-model.ts boxFootOf).
   const holds = (x: ThreadExchange<M>) => !!opts.reply && heldOpen(t, x);
   let lastSaid = -1;
@@ -922,18 +927,18 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
 }
 
 /**
- * threadOverdue as he and the node are told it: a message counts as waiting only while it still waits
- * by the one fact (thread-answer-facts.ts stillWaits), so a card whose node has spoken a result after
- * every message of his carries no "still waits" line, and is due only by its state (2026-12-08). Read
- * by the card's top line (overdueLine) and the node's reminder (thread-recheck.ts). Pure.
+ * threadOverdue as he is told it: a message counts as waiting only while it still waits by the
+ * server's mark (still-waits.ts toldWaits, `result_since`), so a card whose node has spoken a result
+ * after every message of his carries no "still waits" line, and is due only by its state (2026-12-08).
+ * Read by the card's top line (overdueLine); the node's reminder keeps the record's (thread-recheck.ts). Pure.
  */
 export function toldOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string, work: HandedWorkOf | undefined = handedWorkNow()): ThreadOverdue | null {
   return overdueBy(t, now, deadline, work, true);
 }
 
-/** threadOverdue by one reading of "his message still waits": the record's (waitsForAnswer), or with `told` the one fact (stillWaits). */
+/** threadOverdue by one reading of "his message still waits": the record's (waitsForAnswer), or with `told` the server's mark (toldWaits). */
 function overdueBy(t: ViewThread & { state: string }, now: number, deadline: string | undefined, work: HandedWorkOf | undefined, told: boolean): ThreadOverdue | null {
-  const waits = (m: ViewMessage) => (told ? stillWaits(t, m) : waitsForAnswer(t, m));
+  const waits = (m: ViewMessage) => (told ? toldWaits(t, m) : waitsForAnswer(t, m));
   const held = (m: ViewMessage) => isInterim(m) && waits(m);
   // The task's own ask on it keeps the ask's own clock (needs-recheck.ts), never a second one.
   if (t.closed || snoozedNow(t, now) || t.heldAsk) return null;
@@ -1013,7 +1018,7 @@ export function hasUnseenAnswer<M extends ViewMessage>(t: ViewThread<M>, shared:
 
 /** The plain line his card carries for an overdue thread once it is his to see; null otherwise. */
 export function overdueLine(t: ViewThread & { state: string }, name: string, now: number = Date.now(), fmt: (iso: string) => string = (iso) => iso, deadline?: string, work?: HandedWorkOf): string | null {
-  // What he is told: a message counts only while it still waits by the one fact (toldOverdue).
+  // What he is told: a message counts only while it still waits by the server's mark (toldOverdue).
   const o = toldOverdue(t, now, deadline, work);
   if (!o || now < Date.parse(o.showAt)) return null;
   const woke = t.recheck && t.recheck.since === o.since && !t.recheck.pending ? ` \u00b7 Walnut reminded ${name} ${fmt(t.recheck.at)}` : '';

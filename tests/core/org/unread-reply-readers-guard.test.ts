@@ -50,7 +50,7 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
  * or taken out of it, `const { interim } = a`, `{ text, interim: held } = x.answer`), or "a real answer
  * of its own" (threads_holding_ack, 2026-12-08).
  */
-const HOLD = /\b(?:isInterim|heldOpen|heldStillWaits|hasOwnAnswer)\b|\.interim\b|\[\s*['"`]interim['"`]\s*\]|\{\s*(?:\.\.\.)?(?:[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*,\s*)*interim\b(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*(?:,[^}]*)?\}\s*=(?!=)/
+const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer)\b|\.interim\b|\[\s*['"`]interim['"`]\s*\]|\{\s*(?:\.\.\.)?(?:[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*,\s*)*interim\b(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*(?:,[^}]*)?\}\s*=(?!=)/
 const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove|readableWords)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
@@ -105,6 +105,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-view.ts > hasThreadNews': 'a result after his reaction (reopens a card closed by reaction, places an acknowledged one): holding words are no result; his sight of them is shownToHim\'s hasUnreadReply',
   'src/core/org/thread-view.ts > newsSince': 'a snooze ends on news: holding words never end one (a card he snoozed stays snoozed)',
   'src/core/org/thread-hand-quote.ts > quoteSettleDecision': 'a quoted hand-off moves at the turn end unless a whole answer is under his quoted words: holding words never stop it',
+  'src/core/org/still-waits.ts > stillWaits': 'whether a result answered past a message (a box foot\'s words, the result_since mark), never what reads as unread',
   'src/core/org/thread-view.ts > overdueBy': 'the reply clock of a held question runs as before (threadOverdue and toldOverdue both read it here)',
   'src/core/org/thread-view.ts > summaryUnreadNow': 'a summary that is holding words is no news of its own; whether he has words to read under them is unreadReplyOf\'s, asked by hasUnreadReply',
   'src/core/org/thread-view.ts > unreactedAnswers': 'the count of results waiting on his reaction, read by the prompt',

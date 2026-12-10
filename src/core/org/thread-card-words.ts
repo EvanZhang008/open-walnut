@@ -2,7 +2,7 @@
  * The words a thread card says in its own voice, one place for the web, the server's lines and every
  * test that pins them (the phone's own strings follow these). A parent line is PARENT_LABEL and the
  * parent's title, the title always a button (web/src/components/org/ThreadParentLine.tsx). A line that
- * says a message still waits asks one fact (thread-answer-facts.ts stillWaits). Pure strings.
+ * says a message still waits asks one fact (still-waits.ts: the server's mark, toldWaits). Pure strings.
  */
 /** A holding box whose node is at work, while its message still waits. */
 export const STILL_WORKING = 'Still working';
