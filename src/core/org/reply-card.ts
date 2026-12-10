@@ -270,10 +270,10 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const newer = input.outrun && input.endedAt ? writtenSince(nowFile, input.endedAt) : undefined;
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.
     // The mark names the turn's reply row (its last streamed message, else the transcript's row of its words: turn-lines-durable.ts endReplyRow), so no clock places it;
-    // `since`, the turn's start: its earlier marks (the Stop check's, its ops') give way to this one (turn-wrote.ts withMark).
+    // It replaces only a mark of the same row: the turn's op and Stop check marks and other replies' marks stay (turn-wrote.ts withMark).
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const row = cards.length && (await turnThreadsOn()) ? await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }) : undefined;
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, since: input.prevEndedAt }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, lastRead.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, lastRead.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
     // threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
@@ -404,11 +404,11 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     const said: { outcomes?: LineOutcome[]; said?: SaidRefusal[] } = { said: saidOut };
     const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, (id) => !lines.noneOfHis.includes(id))) : [];
     applied.push(...changed);
+    // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).
+    refuse(...unwrittenRefusals(said.outcomes ?? [])); x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
     // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
     if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: x.cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}) });
-    // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
-    refuse(...unwrittenRefusals(said.outcomes ?? []), ...saidOut.map(refusal.said)); // threads_reply_said: a place the store refused, the reply filed by the rule
-    x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
+    refuse(...saidOut.map(refusal.said)); // threads_reply_said: a place the store refused, the reply filed by the rule
     done = true;
   } finally {
     await endCardWrite({ taskId: task.id, applied, spoke, refused: x.refused(), unwritten: x.unwritten, closing, carded: done && !x.newer });

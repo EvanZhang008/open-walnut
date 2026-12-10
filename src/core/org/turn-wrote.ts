@@ -13,9 +13,10 @@
  * so a line that repeats what the thread holds is listed as well (markTurnLines; 2026-12-10, a reply
  * with lines for two threads listed one), and so are its merge and close lines: the merged thread is
  * marked once closed, and the read side lists it as the thread it went into, a closed one as closed.
- * That write changes no card, so its change event is the quiet kind (lib/threads-change.ts). A turn
- * leaves one mark per thread: the end's mark with its reply row takes the place of the turn's earlier
- * ones (withMark), when the turn's start is known.
+ * That write changes no card, so its change event is the quiet kind (lib/threads-change.ts). A mark
+ * only ever adds a line: the end's mark takes the place of an earlier mark only when that one carries
+ * the same reply row (withMark); an op's mark, the Stop check's and another reply's stay, and the read
+ * side lists a thread once per row.
  * The doors a turn writes through mark their write by running it inside `writtenByTurn`
  * (TURN_WRITE_DOORS lists every door and why it marks or not; tests/core/org/turn-wrote-guard.test.ts
  * fails on a door it does not name, and tests/core/org/turn-wrote-callers.test.ts on any caller of a
@@ -74,10 +75,7 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
 };
 
 /** What a door knows of the turn it writes for: the session, and where the write sits in its chat. */
-export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined; since?: string | undefined }
-
-/** A mark as a door writes it: `since`, when the turn began (its turn before ended), is never stored (withMark). */
-export type TurnMark = TurnWrite & { since?: string };
+export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined }
 
 /** The op call a write of it came from: its op id (`x-walnut-op-id`, lib/op-call-id.ts writeOpId) holds the call id. Pure. */
 export function callOfOpId(opId: unknown): string | undefined {
@@ -95,19 +93,19 @@ export function opTurn(source: { sid?: string | undefined } | null | undefined, 
   return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
-interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; since?: string; live: boolean; marked?: boolean }
+interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; live: boolean; marked?: boolean }
 const writing = new AsyncLocalStorage<Writing>();
 
 /**
  * Run a door's write as session `sid`'s turn: every thread it changes for him gets the mark. `op`: the
  * thread op the session called (its tool call row places the mark, turnReplyRows); `call`: that op
  * call's own id; `row`: the chat message the write is of (the turn's reply, for card lines read at
- * its end); `at`: when, else now; `since`: when the turn began (withMark: one mark per turn).
+ * its end); `at`: when, else now.
  * No session: `fn` as it is. Work `fn` leaves running after it settles writes no mark.
  */
 export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: () => Promise<T>): Promise<T> {
   if (!turn?.sid) return fn();
-  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, ...(turn.since ? { since: turn.since } : {}), live: true };
+  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, live: true };
   try {
     return await writing.run(ctx, fn);
   } finally {
@@ -116,10 +114,10 @@ export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: ()
 }
 
 /** The turn the current write runs for, its time fixed now when none was given; null outside a door or with the switch off. */
-export async function turnWritingNow(): Promise<TurnMark | null> {
+export async function turnWritingNow(): Promise<TurnWrite | null> {
   const ctx = writing.getStore();
   if (!ctx?.live || !(await turnThreadsOn())) return null;
-  return { ...ctx.turn, at: ctx.turn.at ?? new Date().toISOString(), ...(ctx.since ? { since: ctx.since } : {}) };
+  return { ...ctx.turn, at: ctx.turn.at ?? new Date().toISOString() };
 }
 
 /** The current door's write left a mark (threads-store.ts mutateThreads, when withTurnWrites changed the file). */
@@ -151,23 +149,21 @@ export function linkingWrite(before: Pick<OrgThread, 'reply' | 'state' | 'closed
 }
 
 /**
- * Is `w` a mark of the turn `turn` is of: one session, and the same time or the same reply row, or
- * (`turn` names its reply row and the turn's start is known) any mark of the session from that start
- * to its time: the Stop check's time-only one, the turn's op calls'. A mark with no row never takes
- * another's place: it may place nowhere where the other places exactly. Pure.
+ * Does `turn`'s mark take the place of `w`: one session and the same reply row, or (both without a
+ * row) the same time, the same door writing again. No time window: a mark of another row, an op's mark
+ * placed by its call id and the Stop check's time-only mark all stay, since a mark may only ever add a
+ * line under a reply (2026-12-10: a window dropped the turn before's end mark and its reply lost its
+ * line). Pure.
  */
-function sameTurn(w: TurnWrite, turn: TurnMark): boolean {
-  if (w.sid !== turn.sid) return false;
-  if (w.at === turn.at || (turn.row !== undefined && w.row === turn.row)) return true;
-  const atMs = Date.parse(w.at);
-  return !!turn.row && !!turn.since && atMs > Date.parse(turn.since) && atMs <= Date.parse(turn.at);
+function replaces(w: TurnWrite, turn: TurnWrite): boolean {
+  if (w.sid !== turn.sid || w.row !== turn.row) return false;
+  return turn.row !== undefined || w.at === turn.at;
 }
 
-/** The thread with `turn`'s mark, newest last, the one mark of its turn (sameTurn: the turn's older ones go). Pure. */
-function withMark(t: OrgThread, turn: TurnMark): OrgThread {
-  const { since: _since, ...mark } = turn;
-  const kept = (t.turnWrites ?? []).filter((w) => !sameTurn(w, turn));
-  return { ...t, turnWrites: [...kept, mark].slice(-TURN_WRITES_MAX) };
+/** The thread with `turn`'s mark, newest last (replaces: a mark of the same row or the same door goes). Pure. */
+function withMark(t: OrgThread, turn: TurnWrite): OrgThread {
+  const kept = (t.turnWrites ?? []).filter((w) => !replaces(w, turn));
+  return { ...t, turnWrites: [...kept, { ...turn }].slice(-TURN_WRITES_MAX) };
 }
 
 /** Did `made` change nothing of `read` but the threads' turn marks? Pure; only what is not the same object is compared. */
@@ -186,7 +182,7 @@ export function onlyMarksMoved(read: ThreadsFile, made: ThreadsFile): boolean {
 }
 
 /** The file with the mark on every thread `made` changed for him (linkingWrite). Pure. */
-export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnMark): ThreadsFile {
+export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnWrite): ThreadsFile {
   const was = new Map(cur.threads.map((t) => [t.id, t]));
   let changed = false;
   const threads = made.threads.map((t) => {
@@ -202,7 +198,7 @@ export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnMa
  * (same session, time and row), whether or not the turn's write changed it; `marked`: those.
  * `closing`: threads of `ids` the line's own write closed or merged, marked closed or moved too. Pure.
  */
-export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: TurnMark, closing?: ReadonlySet<string>): { file: ThreadsFile; marked: string[] } {
+export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: TurnWrite, closing?: ReadonlySet<string>): { file: ThreadsFile; marked: string[] } {
   const want = new Set(ids);
   const marked: string[] = [];
   const holds = (t: OrgThread) => (t.turnWrites ?? []).some((w) => w.sid === turn.sid && w.at === turn.at && w.row === turn.row);

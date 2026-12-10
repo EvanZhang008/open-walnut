@@ -12,11 +12,12 @@
 export interface TurnWrite { sid: string; at: string; op?: string; row?: string; call?: string }
 
 /**
- * The marks a thread keeps, newest last, one per turn (turn-wrote.ts withMark). It bounds how far back
- * in a chat a thread's line still shows: the replies of the 30 newest turns that wrote or named the
- * thread keep it, an older reply loses its line (never the thread its words). Every turn whose card
- * line names the thread takes one, a line that repeats what it holds too. A mark is about 130 bytes of
- * JSON (a session id, a time, a row id), about 200 with an op and its call id: 30 cost a thread at
+ * The marks a thread keeps, newest last (turn-wrote.ts withMark). A turn can leave up to three marks on
+ * a thread: an op's, the Stop check's and the end's (the end's replaces only a mark of its own reply
+ * row), and the read side lists a thread once per row, so the cap bounds how far back in a chat a
+ * thread's line still shows: at least the 10 newest turns that wrote or named it, up to 30 when each
+ * left one mark; an older reply loses its line (never the thread its words). A mark is about 130 bytes
+ * of JSON (a session id, a time, a row id), about 200 with an op and its call id: 30 cost a thread at
  * most about 6 KB.
  */
 export const TURN_WRITES_MAX = 30;

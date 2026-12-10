@@ -14,7 +14,8 @@
  *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row;
  *   5. a line for an existing thread that waits on his decision (refused `waits`): listed on no row;
  *   6. a merge line: listed as the thread it went into;
- *   7. a write that throws part way (the reply's part answers could not be filed): its lines are listed all the same.
+ *   7. a write that throws part way (the reply's part answers could not be filed): its written lines are
+ *      listed all the same, and a line whose words the store refused is not.
  *
  * Each time no other row of the turn lists them, nor the next turn's reply. The rows are read
  * through the history route the page reads. Only the Claude CLI is mocked (no CLI runs), and the
@@ -36,6 +37,21 @@ vi.mock('../../src/core/org/reply-part-answers.js', async (importOriginal) => {
     if (partAnswers.fail) throw new Error('the part answers could not be filed')
     return real.filePartAnswers(...args)
   }) as typeof real.filePartAnswers }
+})
+// Case 7: the store refuses the write of the line for `thread` while it is set (as threads-store.ts
+// writeOwnThreads refuses a line's write: status-thread-line.ts withStoreRefusals), the other lines written.
+const storeRefuses = vi.hoisted(() => ({ thread: '' }))
+vi.mock('../../src/core/sessions/status-threads.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/sessions/status-threads.js')>()
+  type Args = Parameters<typeof real.applyThreadLines>
+  return { ...real, applyThreadLines: (async (taskId: Args[0], report: Args[1], ...rest: [Args[2], Args[3], Args[4], Args[5], Args[6], Args[7], Args[8]]) => {
+    const id = storeRefuses.thread
+    if (!id || rest[1] !== 'reply card lines' || !report.threads?.some((l) => l.id === id)) return real.applyThreadLines(taskId, report, ...rest)
+    const written = await real.applyThreadLines(taskId, { ...report, threads: report.threads.filter((l) => l.id !== id) }, ...rest)
+    const out = rest[4]
+    if (out) out.outcomes = [...(out.outcomes ?? []), { id, why: 'store_refused', news: true, store: { code: 'thread_refused', text: 'the store refused the write of this line' } }]
+    return written
+  }) as typeof real.applyThreadLines }
 })
 
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -227,16 +243,24 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await listedOnce('rose notes', ids, [roses, shed], next, [mulch])
   }, 60_000)
 
-  it('a write that throws part way still lists its lines', async () => {
+  it('a write that throws part way still lists its written lines, and not one whose words the store refused', async () => {
+    const pots = await hisMessage('how many clay pots are left in the shed?')
+    await replies([part(pots, 'Twelve pots, stacked by the door.', 'Twelve pots')])
+    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === pots)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+    await nextTurn('pots')
     partAnswers.fail = true
+    storeRefuses.thread = pots
     try {
       await writeChat([{ type: 'user', text: peerNote('Check the shed once more.') }])
-      const ids = await replies([`Checked again.\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+      // The shed's line is written (new words); the pots' line carries new words the store refuses.
+      const ids = await replies([`Checked again.\n${part(shed, 'The shed door was oiled once more.', 'Door oiled again')}\n${part(pots, 'Ten pots now, two cracked.', 'Ten pots')}`])
       await settleStatusQuestion(SID, 10_000)
+      expect((await threads()).find((t) => t.id === pots)?.latest).not.toBe('Ten pots')
       const next = await nextTurn('thrown')
-      await listedOnce('shed once more', ids, [shed], next)
+      await listedOnce('shed once more', ids, [shed], next, [pots])
     } finally {
       partAnswers.fail = false
+      storeRefuses.thread = ''
     }
   }, 60_000)
 })

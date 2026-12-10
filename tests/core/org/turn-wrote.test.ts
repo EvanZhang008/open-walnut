@@ -241,24 +241,24 @@ describe('withTurnWrites', () => {
     expect(next[next.length - 1]).toEqual(turn)
   })
 
-  it('one mark per turn: the end\'s mark with its row takes the place of the turn\'s earlier ones once its start is known', () => {
+  it('a mark only ever adds a line: the end\'s mark replaces only a mark of its own reply row', () => {
     const stop = { sid: 's1', at: at(20) }
     const op = { sid: 's1', at: at(15), op: 'thread_update', call: 'oc-0123456789abcdef' }
-    const before = { sid: 's1', at: at(5), row: 'msg-turn-1' }
+    // The turn before's end mark, stored a few seconds after the end recorded for that turn.
+    const before = { sid: 's1', at: at(13), row: 'msg-turn-1' }
     const other = { sid: 's2', at: at(18) }
     const cur = file([thread('th-a', { reply: 'old', turnWrites: [before, op, other, stop] })])
     const made = file([thread('th-a', { reply: 'new words', turnWrites: [before, op, other, stop] })])
     const end = { sid: 's1', at: at(30), row: 'msg-turn-2' }
-    // The turn began at 10 (its turn before ended): its op and its Stop check's marks go, the turn before's and another session's stay.
-    expect(withTurnWrites(cur, made, { ...end, since: at(10) }).threads[0]!.turnWrites).toEqual([before, other, end])
-    // Its start unknown: nothing tells the turns apart, both stay.
+    // Another row's end mark, the op's mark by its call and the Stop check's time-only mark all stay.
     expect(withTurnWrites(cur, made, end).threads[0]!.turnWrites).toEqual([before, op, other, stop, end])
-    // A mark with no row never takes another's place.
-    expect(withTurnWrites(cur, made, { sid: 's1', at: at(30), since: at(10) }).threads[0]!.turnWrites).toEqual([before, op, other, stop, { sid: 's1', at: at(30) }])
+    // A mark with no row takes no other's place either, but the same door's mark at its very time.
+    expect(withTurnWrites(cur, made, { sid: 's1', at: at(30) }).threads[0]!.turnWrites).toEqual([before, op, other, stop, { sid: 's1', at: at(30) }])
+    expect(withTurnWrites(cur, made, { sid: 's1', at: at(20) }).threads[0]!.turnWrites).toEqual([before, op, other, { sid: 's1', at: at(20) }])
     // The same row again (an end heard twice at another time): one mark.
-    expect(withTurnWrites(cur, file([thread('th-a', { reply: 'new words', turnWrites: [before, op, other, stop] })]), { sid: 's1', at: at(31), row: 'msg-turn-1' }).threads[0]!.turnWrites).toEqual([op, other, stop, { sid: 's1', at: at(31), row: 'msg-turn-1' }])
-    // `since` is never stored.
-    expect(JSON.stringify(withTurnWrites(cur, made, { ...end, since: at(10) }))).not.toContain('since')
+    expect(withTurnWrites(cur, made, { sid: 's1', at: at(31), row: 'msg-turn-1' }).threads[0]!.turnWrites).toEqual([op, other, stop, { sid: 's1', at: at(31), row: 'msg-turn-1' }])
+    // Another session's mark of the same row is its own.
+    expect(withTurnWrites(cur, made, { sid: 's2', at: at(31), row: 'msg-turn-1' }).threads[0]!.turnWrites).toEqual([before, op, other, stop, { sid: 's2', at: at(31), row: 'msg-turn-1' }])
   })
 
   it('a line\'s own merge or close: its thread is marked though closed; any other closed thread is not', () => {
