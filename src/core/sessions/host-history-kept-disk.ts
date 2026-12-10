@@ -113,12 +113,20 @@ const lastTouchAt = new Map<string, number>()
  * load drops, which the next answer must write again).
  */
 const versionOnDisk = new Map<string, string>()
-/** Moves on each time a file goes (forgotten, dropped, pruned): a load that read it before does not note its version. */
+/**
+ * Moves on each time a file changes (written, forgotten, dropped, pruned): a load that read it
+ * before does not note its version.
+ */
 const fileGen = new Map<string, number>()
+function fileChanged(file: string): void {
+  const gen = (fileGen.get(file) ?? 0) + 1
+  fileGen.delete(file)
+  fileGen.set(file, gen)
+  if (fileGen.size > CLOCKS_MAX) fileGen.delete(fileGen.keys().next().value!)
+}
 function fileGone(file: string): void {
   versionOnDisk.delete(file)
-  fileGen.set(file, (fileGen.get(file) ?? 0) + 1)
-  if (fileGen.size > CLOCKS_MAX) fileGen.delete(fileGen.keys().next().value!)
+  fileChanged(file)
 }
 function noteVersionOnDisk(file: string, version: string): void {
   versionOnDisk.delete(file)
@@ -333,6 +341,7 @@ function flush(file: string): Promise<void> {
       const { text, isVersion } = await encode(entry.host, entry.key, entry.copy)
       await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
       await writeFileAtomic(file, text, 0o600)
+      fileChanged(file)
       if (isVersion) noteVersionOnDisk(file, entry.copy.version)
       else fileGone(file)
       noteDiskWrite(file, Buffer.byteLength(text))

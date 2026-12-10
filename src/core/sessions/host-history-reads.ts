@@ -632,11 +632,6 @@ export function _readHistoryHereForTesting(on: boolean): void {
 }
 
 /** Tests: a shorter deadline (null: the default). */
-/** Tests: the host reads under way started `ms` earlier than they did. */
-export function _ageHostReadsForTesting(ms: number): void {
-  for (const [run, at] of inflightAt) inflightAt.set(run, at - ms)
-}
-
 export function _setHostHistoryDeadlineForTesting(ms: number | null): void {
   deadlineMs = ms ?? HOST_HISTORY_DEADLINE_MS
 }
@@ -649,6 +644,11 @@ export function _setStaleWaitForTesting(ms: number | null): void {
 /** Tests: a shorter window after the leader side starts (null: the default). */
 export function _setBootGraceForTesting(ms: number | null): void {
   bootGraceMs = ms ?? BOOT_GRACE_MS
+}
+
+/** Tests: the host reads under way started `ms` earlier than they did. */
+export function _ageHostReadsForTesting(ms: number): void {
+  for (const [run, at] of inflightAt) inflightAt.set(run, at - ms)
 }
 
 /** Tests: forget the kept answers, the hosts known to answer, and the switches above. */
