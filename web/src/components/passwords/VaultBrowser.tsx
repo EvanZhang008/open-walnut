@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { vaultApi, VaultApiError, isLockedError, type SecurityReport, type VaultItem, type VaultItemSummary, type VaultStatus } from '@/api/vault'
 import { usePageView } from '@/utils/view-memory'
+import { SegmentedControl } from '@/components/controls'
 import '@/styles/header-fit.css'
 import { log } from '@/utils/log'
 import { EmptyState, LoadingState } from '@/components/common/EmptyState'
@@ -109,6 +110,10 @@ function SecurityView({ items, onOpen }: { items: VaultItemSummary[]; onOpen: (i
     </div>
   )
 }
+
+const SORT_OPTIONS: ReadonlyArray<{ value: PasswordsSort; label: string }> = [
+  { value: 'title', label: 'Name' }, { value: 'updated', label: 'Changed' }, { value: 'used', label: 'Used' },
+]
 
 export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLocked: () => void }) {
   const navigate = useNavigate()
@@ -253,10 +258,8 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
           <SearchIcon />
           <input data-no-draft="search" type="search" placeholder="Search" aria-label="Search passwords" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <div className="pw-sort" role="group" aria-label="Sort">
-          {([['title', 'Name'], ['updated', 'Changed'], ['used', 'Used']] as const).map(([k, label]) => (
-            <button key={k} type="button" className={sort === k ? 'on' : ''} aria-pressed={sort === k} onClick={() => setSort(k)}>{label}</button>
-          ))}
+        <div className="pw-sort">
+          <SegmentedControl aria-label="Sort" value={sort} onChange={setSort} options={SORT_OPTIONS} />
         </div>
         <div className="pw-rows" role="listbox" aria-label="Items">
           {loadError && <div className="pw-hint pw-hint-bad">{loadError}</div>}

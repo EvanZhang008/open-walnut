@@ -14,11 +14,14 @@ import type { LetterEnvelope } from '@/api/human-inbox';
 import '@/styles/human-inbox.css';
 import '@/styles/inbox-split.css';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
+import { SegmentedControl } from '@/components/controls';
 
 export type InboxLayout = 'cards' | 'split';
 export const isInboxLayout = (v: unknown): v is InboxLayout => v === 'cards' || v === 'split';
 type InboxDensity = 'compact' | 'roomy';
 const isInboxDensity = (v: unknown): v is InboxDensity => v === 'compact' || v === 'roomy';
+const LAYOUT_OPTIONS: ReadonlyArray<{ value: InboxLayout; label: string }> = [{ value: 'cards', label: 'Cards' }, { value: 'split', label: 'Split' }];
+const DENSITY_OPTIONS: ReadonlyArray<{ value: InboxDensity; label: string }> = [{ value: 'compact', label: 'Compact' }, { value: 'roomy', label: 'Roomy' }];
 
 export function InboxPane({
   letters, loaded, error, showArchived, onToggleArchived, unreadOnly, onToggleUnreadOnly,
@@ -49,14 +52,9 @@ export function InboxPane({
   return (
     <div className={`notification-feed hib-inbox-pane${split ? ' hib-inbox-split' : ''}`} data-density={density} data-layout={layout}>
       <div className="hib-toolbar">
-        <div className="hib-view-choices" role="group" aria-label="Inbox layout">
-          <button className="btn btn-sm hib-row-btn" aria-pressed={!split} onClick={() => onLayoutChange('cards')}>Cards</button>
-          <button className="btn btn-sm hib-row-btn" aria-pressed={split} onClick={() => onLayoutChange('split')}>Split</button>
-        </div>
-        <div className="hib-view-choices" role="group" aria-label="Inbox density">
-          <button className="btn btn-sm hib-row-btn" aria-pressed={density === 'compact'} onClick={() => setDensity('compact')}>Compact</button>
-          <button className="btn btn-sm hib-row-btn" aria-pressed={density === 'roomy'} onClick={() => setDensity('roomy')}>Roomy</button>
-        </div>
+        {/* One of two view modes each: the shared segmented control, not a pair of pressed keys. */}
+        <SegmentedControl size="sm" aria-label="Inbox layout" value={layout} onChange={onLayoutChange} options={LAYOUT_OPTIONS} />
+        <SegmentedControl size="sm" aria-label="Inbox density" value={density} onChange={setDensity} options={DENSITY_OPTIONS} />
         {/* A pressed toggle, not a checkbox: it reads as a filter chip in the
             row of buttons and the state is visible without a label change. */}
         <button

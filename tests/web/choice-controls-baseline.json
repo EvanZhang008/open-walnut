@@ -11,7 +11,6 @@
     "components/common/FileSearchBar.tsx": 1,
     "components/org/OrgAvatarDialog.tsx": 2,
     "components/org/OrgNodeDetail.tsx": 1,
-    "components/passwords/VaultBrowser.tsx": 1,
     "components/sessions/BackgroundTasksPanel.tsx": 2,
     "components/sessions/SessionDiffView.tsx": 1,
     "components/tasks/TaskKebabMenu.tsx": 1

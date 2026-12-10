@@ -20,7 +20,7 @@ test('split inbox keeps both panels, density, selection and per-letter reply dra
     await page.getByRole('button', { name: /^Notifications/ }).click()
     const panel = page.locator('.notification-panel')
     await panel.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
-    await panel.getByRole('button', { name: 'Split', exact: true }).click()
+    await panel.getByRole('radio', { name: 'Split', exact: true }).click()
     const pane = panel.locator('.hib-inbox-pane')
     await expect(pane).toHaveAttribute('data-layout', 'split')
     await expect(pane.getByTestId('inbox-reader-empty')).toContainText('No letter open')
@@ -40,7 +40,7 @@ test('split inbox keeps both panels, density, selection and per-letter reply dra
     await reply.fill('Keep this draft for letter 29')
     await page.mouse.move(1200, 780)
     const roomy = (await row(ids[29]).boundingBox())!.height
-    await pane.getByRole('button', { name: 'Compact', exact: true }).click()
+    await pane.getByRole('radio', { name: 'Compact', exact: true }).click()
     await page.mouse.move(1200, 780)
     expect((await row(ids[29]).boundingBox())!.height).toBeLessThan(roomy)
     await expect(reply).toHaveValue('Keep this draft for letter 29')
@@ -52,7 +52,7 @@ test('split inbox keeps both panels, density, selection and per-letter reply dra
     // Both density modes show the subject whole: it wraps (2026-11-21, standard.md "Text that does not
     // fit"), so the row has nothing cut, the hover opens nothing and the next letter stays put.
     for (const mode of ['Roomy', 'Compact']) {
-      await pane.getByRole('button', { name: mode, exact: true }).click()
+      await pane.getByRole('radio', { name: mode, exact: true }).click()
       await page.mouse.move(1200, 780)
       const before = (await row(ids[29]).boundingBox())!
       const tops = await topsOf([row(ids[28])])
@@ -71,7 +71,7 @@ test('split inbox keeps both panels, density, selection and per-letter reply dra
     await expect(row(ids[28])).toBeVisible()
     await row(ids[29]).locator('.hib-subject').click()
     await expect(reader.locator('.hib-composer textarea').first()).toHaveValue('Keep this draft for letter 29')
-    await pane.getByRole('button', { name: 'Compact', exact: true }).click()
+    await pane.getByRole('radio', { name: 'Compact', exact: true }).click()
     // First Escape closes the letter, second the center. Reopening restores view choices.
     await page.keyboard.press('Escape')
     await expect(reader.locator('.hib-view')).toHaveCount(0)
@@ -85,12 +85,12 @@ test('split inbox keeps both panels, density, selection and per-letter reply dra
     await row(ids[29]).locator('.hib-subject').click()
     await expect(reader.locator('.hib-composer textarea').first()).toHaveValue('Keep this draft for letter 29')
     // Changing layout or leaving Inbox is not a request to turn the reader into a modal.
-    await pane.getByRole('button', { name: 'Cards', exact: true }).click()
+    await pane.getByRole('radio', { name: 'Cards', exact: true }).click()
     await expect(page.locator('.hib-reader-overlay')).toHaveCount(0)
     await row(ids[29]).locator('.hib-subject').click()
     await expect(page.locator('.hib-reader-overlay .hib-composer textarea').first()).toHaveValue('Keep this draft for letter 29')
     await page.getByRole('button', { name: 'Close letter', exact: true }).click()
-    await pane.getByRole('button', { name: 'Split', exact: true }).click()
+    await pane.getByRole('radio', { name: 'Split', exact: true }).click()
     await row(ids[29]).locator('.hib-subject').click()
     await panel.locator('.nfc-rail-btn').filter({ hasText: /^All$/ }).click()
     await expect(page.locator('.hib-reader-overlay')).toHaveCount(0)
@@ -119,7 +119,7 @@ test('split reader stays usable through empty unread filters and a failed letter
     await page.getByRole('button', { name: /^Notifications/ }).click()
     const panel = page.locator('.notification-panel')
     await panel.locator('.nfc-rail-btn').filter({ hasText: 'Inbox' }).click()
-    await panel.getByRole('button', { name: 'Split', exact: true }).click()
+    await panel.getByRole('radio', { name: 'Split', exact: true }).click()
     let fail = true
     await page.route(`**/api/v1/human-inbox/${id}`, async route => {
       if (fail) await route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Temporarily unavailable"}' })

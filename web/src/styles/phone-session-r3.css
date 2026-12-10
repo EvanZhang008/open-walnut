@@ -79,6 +79,13 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* The Inbox pane's layout and density are the shared segmented control, in a panel that is not
+     a phone layer (the shared 44 px rule of choice-controls.css reaches layers only): the same floor. */
+  html body .hib-toolbar .wn-seg-item {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
   html body :is(
     .hib-type, .hib-time, .hib-chip, .hib-answered-chip, .hib-taskrefs-label, .hib-thread-head,
     .hib-turn-who, .hib-turn-time, .hib-delivery, .session-inbox-bar-sub,
