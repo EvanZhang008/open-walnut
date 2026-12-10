@@ -268,7 +268,13 @@ yet. "Every experiment on" turns it on.
   node of 400 threads and 4,800 messages, 0.9 ms a send, where the whole file took 45 ms), and it
   lists `update` among the states: about 15 bytes a message. A needs line's `continues` is refused
   and told (`validateSaid`, code `needs`): a decision stays under his newest request. No reply names are given: `replaces` names the request, and Walnut takes the
-  node's newest answer there. A task's Threads block reworded by a switch gets a version of its own
+  node's newest answer there. An answer a later reply replaces is history on the card that draws his
+  messages with their answers too (`thread-answer-replaced.ts`, read by `thread-view.ts` exchangesOf),
+  so it is drawn only under the newer reply's Earlier. A result said again by a later turn that answered
+  no message of his on the thread and named no place, with the same numbers as the unread answer the
+  description held, replaces that answer under its request (`thread-requests-replies.ts`
+  `restatedAnswer`; the line's word carries `answeredNone`), never a second card under his newest
+  request (QA 2026-12-10). A task's Threads block reworded by a switch gets a version of its own
   words (`session-context.ts` `reversioned`), so a running session is told the new sentence.
   The live card reads these lines too (`lib/card-stream.ts` `CARD_STREAM_READ`, every switched
   attribute, as the web's hidden lines read them), so such a line closes its words while they stream;
