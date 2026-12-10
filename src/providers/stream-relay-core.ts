@@ -25,7 +25,11 @@
  * a host reached over SSH, for a host reached over the host network (a service
  * preview, the embedded VS Code). The daemon then keeps the same window the
  * other end keeps: it stops reading the socket while WINDOW bytes it sent are
- * not acked, and acks the link's bytes only once the socket took them. FINs pass
+ * not acked, and acks the link's bytes only once the socket took them. All port and
+ * terminal streams of one link share one room too (`rooms`, src/lib/link-window.ts): a
+ * stream with a piece in flight also stops while the link has 1 MiB on the wire, so a
+ * busy preview never puts more than that ahead of a terminal's echo or a command's
+ * answer on the same link. FINs pass
  * both ways (half close); a socket error, an abort or a link drop closes the
  * stream, and a connected socket is reset then, never ended as if the request were done.
  *
@@ -69,6 +73,31 @@ export interface OutHooks {
   gone(opened: boolean, error?: string, local?: boolean): void
 }
 
+/**
+ * The room all of a link's port and terminal streams share (src/lib/link-window.ts, made by the
+ * daemon and handed to both factories): a stream pauses its source while `mayAdd` says no, and
+ * `wake` is called once room may be back.
+ */
+export interface LinkRoom {
+  mayAdd(stream: WindowedStream): boolean
+  added(stream: WindowedStream, n: number): void
+  acked(stream: WindowedStream, n: number): void
+  gone(stream: WindowedStream): void
+}
+
+/** What a room needs of a stream (link-window.ts WindowedStream). */
+export interface WindowedStream {
+  unacked: number
+  readonly destroyed: boolean
+  wake(): void
+}
+
+/** The rooms of every link, one each; `drop` when the link closed. */
+export interface LinkRooms<L> {
+  of(link: L): LinkRoom
+  drop(link: L): void
+}
+
 export interface StreamRelayDeps<L> {
   /** Send one event frame to a link (the daemon's sendEvent). */
   send: (link: L, ev: string, data: Record<string, unknown>) => void
@@ -98,6 +127,11 @@ export interface StreamRelayDeps<L> {
     read: (file: string) => string | null
     list: (dir: string) => string[]
   }
+  /**
+   * The room each link's port and terminal streams share (the same object goes to createPtyStreams).
+   * Without it, each port stream keeps only its own window, as before.
+   */
+  rooms?: LinkRooms<L>
   /** Terminal streams (pty-stream-core.ts createPtyStreams). Without them, terminal streams are refused. */
   ptys?: {
     open(from: L, sid: string, msg: Record<string, unknown>): void
@@ -126,7 +160,7 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
   /** Pieces as link-stream.ts sends them: their base64 stays under MAX_DATA_CHARS. */
   const PORT_PIECE = 48 * 1024
   const PORT_CONNECT_MS = deps.connectTimeoutMs ?? 8_000
-  interface PortEnd {
+  interface PortEnd extends WindowedStream {
     link: L; sid: string; port: number; sock: PortSocket | null
     /** The socket is connected / both sides take bytes (a dial: at connect; openOut: at the primary's accept). */
     connected: boolean; open: boolean; unacked: number; paused: boolean
@@ -139,8 +173,28 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
     /** An earlier address refused (localhost's 127.0.0.1): the answer if the next one fails too. */
     refused: boolean
     timer: ReturnType<typeof setTimeout> | null
+    destroyed: boolean
   }
   const portsByLink = new Map<L, Map<string, PortEnd>>()
+
+  /** Without the daemon's rooms: each stream its own window only (paused past it, read again at it). */
+  const ownRoom: LinkRoom = {
+    mayAdd: (s) => s.unacked <= PORT_WINDOW,
+    added: (s, n) => { s.unacked += n },
+    acked: (s, n) => { s.unacked = Math.max(0, s.unacked - n) },
+    gone: (s) => { s.unacked = 0 },
+  }
+  function roomOf(end: PortEnd): LinkRoom {
+    return deps.rooms ? deps.rooms.of(end.link) : ownRoom
+  }
+
+  /** Room again for a paused port stream: its socket is read again. */
+  function resumeIfRoom(end: PortEnd): void {
+    if (!end.open || !end.paused || !end.sock || !portTracked(end)) return
+    if (!roomOf(end).mayAdd(end)) return
+    end.paused = false
+    end.sock.resume()
+  }
 
   /** The loopback addresses a port stream to `host` may try, in order; null: not this host's loopback. */
   function loopbackHosts(host: unknown): string[] | null {
@@ -203,6 +257,8 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
     if (!m || m.get(end.sid) !== end) return
     m.delete(end.sid)
     if (m.size === 0) portsByLink.delete(end.link)
+    end.destroyed = true
+    roomOf(end).gone(end)
     tellGone(end, error, local)
   }
 
@@ -242,14 +298,15 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
     return `port ${port} on this host: ${String(err.message || err.code || 'connection failed').slice(0, 160)}`
   }
 
-  /** Send what the socket gave to the link, in pieces, and stop reading past the window. */
+  /** Send what the socket gave to the link, in pieces, and stop reading while the stream or its link has no room. */
   function sendPieces(end: PortEnd, sock: PortSocket, chunk: Uint8Array): void {
+    const room = roomOf(end)
     for (let off = 0; off < chunk.length; off += PORT_PIECE) {
       const piece = chunk.subarray(off, off + PORT_PIECE)
       deps.send(end.link, 'stream-data', { sid: end.sid, d: Buffer.from(piece.buffer, piece.byteOffset, piece.length).toString('base64') })
-      end.unacked += piece.length
+      room.added(end, piece.length)
     }
-    if (end.unacked > PORT_WINDOW && !end.paused) { end.paused = true; sock.pause() }
+    if (!end.paused && !room.mayAdd(end)) { end.paused = true; sock.pause() }
   }
 
   /**
@@ -313,10 +370,12 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
 
   /** A port stream's starting state. */
   function newPortEnd(link: L, sid: string, port: number, sock: PortSocket | null, out: OutHooks | null): PortEnd {
-    return {
+    const end: PortEnd = {
       link, sid, port, sock, connected: sock !== null, open: false, unacked: 0, paused: false, out, early: [], earlyBytes: 0,
-      linkEnded: false, sockEnded: false, refused: false, timer: null,
+      linkEnded: false, sockEnded: false, refused: false, timer: null, destroyed: false,
+      wake: () => resumeIfRoom(end),
     }
+    return end
   }
 
   /**
@@ -434,8 +493,9 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
     if (kind === 'ack') {
       const n = msg.n
       if (typeof n !== 'number' || !(n > 0) || n > 64 * 1024 * 1024) return
-      end.unacked = Math.max(0, end.unacked - n)
-      if (end.open && end.paused && end.unacked <= PORT_WINDOW) { end.paused = false; sock?.resume() }
+      // Any ack may free room on the link: the room wakes the streams it held, this one included.
+      roomOf(end).acked(end, n)
+      resumeIfRoom(end)
       return
     }
     if (kind === 'end') {
@@ -561,10 +621,12 @@ export function createStreamRelay<L>(deps: StreamRelayDeps<L>) {
       portsByLink.delete(link)
       for (const end of ports.values()) {
         if (end.timer) { clearTimeout(end.timer); end.timer = null }
+        end.destroyed = true
         cutSocket(end)
         tellGone(end, 'the link to the other side closed')
       }
     }
+    deps.rooms?.drop(link)
     const m = byLink.get(link)
     if (!m) return
     for (const pair of [...m.values()]) {

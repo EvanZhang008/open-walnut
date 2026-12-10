@@ -87,6 +87,7 @@ import { createPluginJobSupervisor } from './plugin-jobs-core.js'
 import { createPluginJobDoor } from './plugin-job-door.js'
 import { createStreamRelay } from './stream-relay-core.js'
 import { createPtyStreams, type PtyChild, type PtySpawnOptions } from './pty-stream-core.js'
+import { LinkWindow } from '../lib/link-window.js'
 import { lineUuidOf } from './line-fate-core.js'
 import { createHostStart, type HostStartPlan } from './host-start-core.js'
 import { createFollowerEntry, type FollowerAnswer } from './follower-entry-core.js'
@@ -3329,7 +3330,22 @@ function cmdFollowerGateway(ws: ServerWebSocket<WsData>, id: number, cmd: Record
 // Terminal streams ('pty-stream-v1', pty-stream-core.ts): bun's own pty (the bun this twin
 // is built with has it), so this twin always advertises it.
 const PTY_SPAWN = (argv: string[], opts: PtySpawnOptions): PtyChild => childProcess.bunSpawn(argv, opts as never) as unknown as PtyChild
+// One room per link for its port and terminal streams together (src/lib/link-window.ts): each
+// stream 256 KB unacked, the link 1 MiB on the wire, as the server's end of a link keeps them.
+const linkRoomByWs = new Map<ServerWebSocket<WsData>, LinkWindow>()
+const linkRooms = {
+  of(ws: ServerWebSocket<WsData>): LinkWindow {
+    let room = linkRoomByWs.get(ws)
+    if (!room) { room = new LinkWindow(256 * 1024, 1024 * 1024, 48 * 1024); linkRoomByWs.set(ws, room) }
+    return room
+  },
+  drop(ws: ServerWebSocket<WsData>): void {
+    linkRoomByWs.get(ws)?.reset()
+    linkRoomByWs.delete(ws)
+  },
+}
 const ptyStreams = createPtyStreams<ServerWebSocket<WsData>>({
+  rooms: linkRooms,
   send: (ws, ev, data) => sendEvent(ws, ev, data),
   log: (level, msg, data) => logMsg(level, msg, data),
   spawn: PTY_SPAWN,
@@ -3356,6 +3372,7 @@ const TUNNEL_DAEMON_BASE: string = daemonEnv.WALNUT_TUNNEL_DAEMON_DIR || path.jo
 /** The port this daemon listens on, once it does. */
 let listeningPort: number | null = null
 const streamRelay = createStreamRelay<ServerWebSocket<WsData>>({
+  rooms: linkRooms,
   send: (ws, ev, data) => sendEvent(ws, ev, data),
   log: (level, msg, data) => logMsg(level, msg, data),
   // Port streams ('port-stream-v1'): the relay picks the loopback address.

@@ -530,6 +530,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/hub-forward-core.ts',
   // Terminal streams through the daemon (pty-stream-v1): same rule.
   'src/providers/pty-stream-core.ts',
+  // The room each link's port and terminal streams share (the daemon hands one per link to both).
+  'src/lib/link-window.ts',
   'src/providers/feature-relay-core.ts',
   // A stopped session resumed on its host for a trigger fire (trigger-host-resume-v1): same rule.
   'src/providers/host-resume-core.ts',

@@ -381,6 +381,7 @@ SOURCES=(
   src/providers/stream-relay-core.ts
   src/providers/hub-forward-core.ts
   src/providers/pty-stream-core.ts
+  src/lib/link-window.ts
   src/providers/feature-relay-core.ts
   src/providers/host-resume-core.ts
   src/providers/cli-owner-core.ts

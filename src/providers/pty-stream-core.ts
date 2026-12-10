@@ -32,11 +32,15 @@
  * not above 1, or is the daemon's own falls back to the pty's own process. For a
  * dtach attach that is the client, so the master waits for a client that can take
  * its bytes and the program writing blocks, the way an ssh channel window holds
- * it; for a plain shell it is the job printing (`yes | head`). Past HARD_CAP unacked
+ * it; for a plain shell it is the job printing (`yes | head`). It is stopped the same way
+ * while the link has 1 MiB on the wire and it has a piece of its own in flight (`rooms`,
+ * the room the link's port streams share, src/lib/link-window.ts). Past HARD_CAP unacked
  * bytes the stream still ends rather than fill the daemon: the last resort.
  *
  * Imported by daemon-standalone.ts. The factory body references NOTHING at module scope.
  */
+
+import type { LinkRoom, LinkRooms, WindowedStream } from './stream-relay-core.js'
 
 /** A pty as Bun's `Bun.spawn(argv, { terminal })` gives it (src/lib/pty.ts uses the same). */
 export interface PtyTerminal {
@@ -93,6 +97,8 @@ export interface PtyStreamDeps<L> {
   ownGroup?: (cb: (pgid: number | null) => void) => void
   /** Signal a process group (process.kill(-pgid, signal)). */
   killGroup?: (pgid: number, signal: string) => void
+  /** The room each link's terminal and port streams share (the daemon's, also handed to createStreamRelay). Without it, each terminal keeps only its own window. */
+  rooms?: LinkRooms<L>
   /** How long an exit waits for the pty's EOF (default 250 ms, src/lib/pty.ts EOF_WAIT_MS). */
   eofWaitMs?: number
 }
@@ -110,13 +116,31 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
   const LOCALE_KEY = /^(LANG|LANGUAGE|LC_[A-Z]+)$/
   const LOCALE_VALUE = /^[A-Za-z0-9_.@:-]{1,64}$/
 
-  interface PtyEnd {
+  interface PtyEnd extends WindowedStream {
     link: L; sid: string; proc: PtyChild | null; terminal: PtyTerminal | null
     unacked: number; paused: boolean; exitSent: boolean
     /** What a pause stopped: a group (> 1) or the pty's own process (0); null while none is stopped. */
     stopped: number | null; pauses: number
+    destroyed: boolean
   }
   const byLink = new Map<L, Map<string, PtyEnd>>()
+
+  /** Without the daemon's rooms: each terminal its own window only (stopped past it, continued at it). */
+  const ownRoom: LinkRoom = {
+    mayAdd: (s) => s.unacked <= WINDOW,
+    added: (s, n) => { s.unacked += n },
+    acked: (s, n) => { s.unacked = Math.max(0, s.unacked - n) },
+    gone: (s) => { s.unacked = 0 },
+  }
+  function roomOf(end: PtyEnd): LinkRoom {
+    return deps.rooms ? deps.rooms.of(end.link) : ownRoom
+  }
+
+  /** Room again for a stopped terminal: what the pause stopped goes on. */
+  function resumeIfRoom(end: PtyEnd): void {
+    if (!end.paused || !tracked(end) || !roomOf(end).mayAdd(end)) return
+    resume(end)
+  }
 
   /** The passwd shell once read ('' = read, none found); null until then, with the opens waiting on it. */
   let passwdShell: string | null = deps.readCommand ? null : ''
@@ -171,6 +195,8 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
     if (!m || m.get(end.sid) !== end) return
     m.delete(end.sid)
     if (m.size === 0) byLink.delete(end.link)
+    end.destroyed = true
+    roomOf(end).gone(end)
   }
 
   /** Send `signal` to what a pause stops: the group, else the pty's own process. */
@@ -282,7 +308,10 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
     const rows = size(msg.rows)
     if (cols === null || rows === null) return refuse('a terminal stream needs cols and rows from 1 to 4096')
     if ((byLink.get(from)?.size ?? 0) >= MAX_PER_LINK) return refuse('too many terminal streams on this link')
-    const end: PtyEnd = { link: from, sid, proc: null, terminal: null, unacked: 0, paused: false, exitSent: false, stopped: null, pauses: 0 }
+    const end: PtyEnd = {
+      link: from, sid, proc: null, terminal: null, unacked: 0, paused: false, exitSent: false, stopped: null, pauses: 0, destroyed: false,
+      wake: () => resumeIfRoom(end),
+    }
     let m = byLink.get(from)
     if (!m) { m = new Map(); byLink.set(from, m) }
     m.set(sid, end)
@@ -332,13 +361,14 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
 
   function output(end: PtyEnd, bytes: Uint8Array): void {
     if (!tracked(end) || bytes.length === 0) return
+    const room = roomOf(end)
     for (let off = 0; off < bytes.length; off += PIECE) {
       const piece = bytes.subarray(off, off + PIECE)
       deps.send(end.link, 'stream-data', { sid: end.sid, d: Buffer.from(piece.buffer, piece.byteOffset, piece.length).toString('base64') })
-      end.unacked += piece.length
+      room.added(end, piece.length)
     }
     if (end.unacked > HARD_CAP) { abort(end, 'the terminal printed far more than the link carried; it was hung up'); return }
-    if (end.unacked > WINDOW && !end.paused && end.proc) pause(end)
+    if (!end.paused && end.proc && !room.mayAdd(end)) pause(end)
   }
 
   /** A frame from the link for one of its terminals. */
@@ -360,8 +390,9 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
     if (kind === 'ack') {
       const n = msg.n
       if (typeof n !== 'number' || !(n > 0) || n > 64 * 1024 * 1024) return
-      end.unacked = Math.max(0, end.unacked - n)
-      if (end.paused && end.unacked <= WINDOW) resume(end)
+      // Any ack may free room on the link: the room wakes the streams it held, this one included.
+      roomOf(end).acked(end, n)
+      resumeIfRoom(end)
       return
     }
     if (kind === 'resize') {
@@ -383,7 +414,11 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
     const m = byLink.get(link)
     if (!m) return
     byLink.delete(link)
-    for (const end of m.values()) hangUp(end)
+    for (const end of m.values()) {
+      end.destroyed = true
+      roomOf(end).gone(end)
+      hangUp(end)
+    }
   }
 
   return {
