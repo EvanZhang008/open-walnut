@@ -57,7 +57,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary } from './thread-reply-card';
 import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
-import type { LiveMark } from './card-live-thread';
+import { isLive, type LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
@@ -162,7 +162,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
           const waits = !handed && h.messages.some((m) => toldWaits(t, m));
-          const writing = !!h.live;
+          const writing = isLive(h);
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
@@ -187,7 +187,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         }
         const e = row.entry;
         const entryAck = entryAckOf(e);
-        const writing = !!e.live;
+        const writing = isLive(e);
         return (
           <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'

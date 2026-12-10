@@ -207,7 +207,6 @@ const WORDS_ONLY: Record<string, string> = {
   'src/core/org/thread-handed-settle.ts > settledFillsOf': 'a cheap first look for settled holding words; which of them a result answers is handedFills, which asks resultOfHandOff',
   'src/core/org/thread-handed-settle.ts > versionOf': 'the version key of the threads with a hand-off row: which rows to read again, never whether they wait',
   'src/core/org/thread-view.ts > newsSince': 'a snooze ends on news: holding words are no news',
-  'web/src/components/org/card-stream-model.ts > answerSig': 'a signature of the stored answers, to tell when the write replaced the live words',
   'web/src/components/org/thread-card-boxes-model.ts > plainBox': 'which box an exchange is drawn as; whether it still asks is cardView `asks`, and what a result replaced is `known` (behind Earlier, with no "No answer yet")',
 }
 

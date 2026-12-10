@@ -37,6 +37,9 @@ import type { LiveFor } from './card-stream';
 /** A row of the card's models that is the answer being written: its words are the stream's, read by StreamWords alone. */
 export interface LiveMark { live?: true }
 
+/** Whether a row is the answer being written: a mark of the row models, never a field of the thread. */
+export const isLive = (r: LiveMark): boolean => !!r.live;
+
 /** The live answer's words in the rows thread only: never in a row handed out (liveRows takes it out). */
 const FILL = '\u2063';
 

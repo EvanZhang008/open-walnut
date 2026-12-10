@@ -55,7 +55,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useOrgThreads, resetOrgThreadsForTest, OWNER_READ_GAP_MS } = await import('../../web/src/components/org/useOrgThreads')
-const { answeredByLive } = await import('../../web/src/components/org/card-stream-model')
+const { liveAnswers } = await import('../../web/src/components/org/card-live-thread')
 
 const NODE = 'vp-node-1'
 const thread = (title: string): OrgThread => ({
@@ -233,7 +233,7 @@ describe('the live card\'s queue list (org-threads:queued) is laid over the thre
     messages: [{ id: 'tm-q1', text: 'How many loaves?', at: '2026-12-06T10:00:00.000Z' }, { id: 'tm-q2', text: 'And rolls?', at: '2026-12-06T10:01:00.000Z' }],
     ...(queued ? { queued } : {}),
   } as unknown as OrgThread)
-  const picked = (i = 0) => answeredByLive(surfaces[i].threads![0]!, SID)?.m.id ?? null
+  const picked = (i = 0) => liveAnswers(surfaces[i].threads![0]!, SID).at(-1)?.id ?? null
 
   it('the event alone changes which message the words answer, on every surface, and reads nothing', async () => {
     await mount()
