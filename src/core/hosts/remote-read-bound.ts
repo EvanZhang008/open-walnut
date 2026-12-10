@@ -52,6 +52,7 @@ import { ReadProgress, currentReadProgress, runWithReadAsk, runWithReadProgress 
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
 import { isHostAwayError, saysHostAway } from './remote-read-error.js'
+import { POLLED_JOIN_SLOW_READ_MS } from './polled-read-wait.js'
 
 /** How long a request waits on a dial it started itself. */
 export const HOST_READ_DIAL_CAP_MS = 5_000
@@ -563,6 +564,8 @@ interface SharedRead {
   started: boolean
   /** A request was answered degraded while the read went on: keep its result. */
   cut: boolean
+  /** A request already gave up waiting on it (its ceiling or the stream cap): the read is known slow. */
+  outlived: boolean
   /** Requests holding this entry now. */
   holders: number
 }
@@ -610,7 +613,7 @@ function sharedEntry(fullKey: string, read: () => Promise<unknown>): SharedRead 
       try { runWithReadProgress(progress, read).then(resolve, reject) } catch (err) { reject(err) }
     }
   })
-  const entry: SharedRead = { work, progress, started: false, cut: false, holders: 0, start: () => {} }
+  const entry: SharedRead = { work, progress, started: false, cut: false, outlived: false, holders: 0, start: () => {} }
   entry.start = () => {
     if (entry.started) return
     entry.started = true
@@ -658,8 +661,8 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     entry.start()
     return entry.work as Promise<T>
   }
-  const onCut = (): void => { if (entry.started) entry.cut = true }
-  return boundHostReadIn(host, join, { ...withTestBounds(deps), onCut }, entry.progress).then((value) => {
+  const onCut = (): void => { if (entry.started) { entry.cut = true; entry.outlived = true } }
+  return boundHostReadIn(host, join, { ...withTestBounds(deps), ...joinCeiling(entry, deps), onCut }, entry.progress).then((value) => {
     // A request got the result itself: nothing is left to hand over.
     entry.cut = false
     cutResults.delete(fullKey)
@@ -672,6 +675,17 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     // Every request for it was answered before any let it run: it never will.
     if (!entry.started && entry.holders === 0 && sharedReads.get(fullKey) === entry) sharedReads.delete(fullKey)
   })
+}
+
+/**
+ * A request with a ceiling that joins a read an earlier request already gave up waiting on answers by
+ * POLLED_JOIN_SLOW_READ_MS at most (polled-read-wait.ts): the read is known slow, and it goes on for
+ * the next request either way. Any other request keeps its own ceiling.
+ */
+function joinCeiling(entry: SharedRead, deps: Partial<BoundDeps>): Partial<BoundDeps> {
+  if (!entry.started || !entry.outlived || deps.answerByAt === undefined || !Number.isFinite(deps.answerByAt)) return {}
+  const answerByAt = Math.min(deps.answerByAt, Date.now() + POLLED_JOIN_SLOW_READ_MS)
+  return { answerByAt, answerByMs: Math.max(0, answerByAt - Date.now()) }
 }
 
 /** The thing behind `key` changed (a save): a kept or running read of it is out of date. */

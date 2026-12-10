@@ -12,6 +12,19 @@
 export const POLLED_HOST_READ_MS = 4_500
 
 /**
+ * The ceiling of a polled request that joins a shared read already known slow: one that ran past an
+ * earlier request's whole ceiling and goes on (remote-read-bound.ts sharedHostRead). Waiting out a
+ * whole POLLED_HOST_READ_MS again for it only holds the page's connection: the page shows the copy
+ * it holds marked loading, asks again and joins the same read, and its result goes to whoever asks
+ * next. A read nobody waited out before keeps the whole ceiling.
+ *
+ * 2026-12-10: after clouddev's server updated at 15:49Z, and again after the Mac's restart at 15:50Z,
+ * two open pages' history polls each waited the whole 4.5 s, about 7 each in a row, to serve the same
+ * kept copy, while each read on the host took 13 to 27 s.
+ */
+export const POLLED_JOIN_SLOW_READ_MS = 1_500
+
+/**
  * A request's own ceiling on its host reads (remote-read-bound.ts `answerByMs`), counted from when the
  * request arrived: what is left of POLLED_HOST_READ_MS. Past it the read answers "still loading" and goes
  * on; the page keeps what it shows and asks again, joining the read (a shared one keeps its result).
