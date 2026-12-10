@@ -233,7 +233,8 @@ export const LIMITS = {
  *     its own tier's config: configOf),
  *   the tests importing a changed file (the local layer: directly, within its cost per file and
  *     count, cheapest first, the rest left to the land; the land layer: by any import chain that
- *     does not pass through a shared module, HUB_IMPORTERS) and the tests naming one by path,
+ *     does not pass through a shared module, HUB_IMPORTERS) and the tests naming one by path (the
+ *     local layer: every one within its cost per file, no count cap),
  *   for a change to an op module (or a helper of a few: opModulesOf), the tests reading its ops
  *     through the op registry (scripts/lib/op-registry-reach.mjs: they reach it only through src/ops/index, two steps
  *     away, and three reds reached main that way in one night): those of the quick tier with no
@@ -253,11 +254,16 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
   const viaRegistry = (opReaders ?? ((c) => opRegistryReach(c, { root: ROOT, graph: g, files: () => listCode(ROOT) })))(changed)
   const leftToGate = []
   const direct = new Set(g.testsWithin(changed.filter((f) => !isTestFile(f)), depth, { hubAt }).keys())
-  const reached = [...new Set([...direct, ...namedBy(changed)])].filter((f) => inTier.has(f) && !why.has(f))
-  const affordable = reached.filter((f) => (cost(durations, f) <= fileMaxMs ? true : (leftToGate.push(f), false)))
-  affordable.sort((a, b) => cost(durations, a) - cost(durations, b) || a.localeCompare(b))
-  for (const f of affordable.slice(0, maxReached)) add(f, direct.has(f) ? 'imports a changed file' : 'names a changed file')
-  leftToGate.push(...affordable.slice(maxReached))
+  const affordable = (list) => list.filter((f) => inTier.has(f) && !why.has(f) && (cost(durations, f) <= fileMaxMs ? true : (leftToGate.push(f), false)))
+  // A test naming a changed file by path (it reads it, spawns it) checks that very file: every fast
+  // one runs, with no count cap. 2026-12-10: namers shared the importers' cap of 60, cheapest first,
+  // so a change with many importers left a source-reading test of a changed component to the end of
+  // the land, which refused it after 16 minutes.
+  for (const f of affordable([...namedBy(changed)])) add(f, 'names a changed file')
+  const importers = affordable([...direct])
+  importers.sort((a, b) => cost(durations, a) - cost(durations, b) || a.localeCompare(b))
+  for (const f of importers.slice(0, maxReached)) add(f, 'imports a changed file')
+  leftToGate.push(...importers.slice(maxReached))
   const scans = scanTests(universe, durations, scanMaxMs, read)
   if (broadScanMs === undefined) for (const f of scans) add(f, 'scan test')
   else {
