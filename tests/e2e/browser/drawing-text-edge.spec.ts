@@ -16,7 +16,7 @@ test('a long label at the bottom right stays inside the exported drawing', async
   await menu.getByRole('menuitem', { name: 'Draw', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Drawing', exact: true });
   const canvas = dialog.getByLabel('Drawing canvas');
-  await dialog.getByRole('button', { name: 'Text', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Text', exact: true }).click();
   const box = (await canvas.boundingBox())!;
   await page.mouse.click(box.x + box.width * .99, box.y + box.height * .99);
   await page.keyboard.type('A long label near the edge must stay visible');
@@ -35,7 +35,7 @@ test('a long label at the bottom right stays inside the exported drawing', async
   });
   expect(pixels.every(count => count > 20)).toBe(true);
   await page.screenshot({ path: '/tmp/session-drawing/11-edge-committed.png', scale: 'css' });
-  await dialog.getByRole('button', { name: 'Text', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Text', exact: true }).click();
   await page.mouse.click(box.x + box.width * .2, box.y + box.height * .2);
   await editor.fill('Too many lines\n'.repeat(30));
   await expect(dialog.getByRole('alert')).toContainText('taller than the canvas');

@@ -234,7 +234,6 @@ const PORTAL_WITHOUT_PHONE_LAYER = new Set([
   'apps/mail/MailFilterCard.tsx',
   'apps/mail/MailGroupCard.tsx',
   'components/approvals/ApprovalPrompts.tsx',
-  'components/chat/ClassicDrawingPad.tsx',
   'components/chat/DrawingPad.tsx',
   'components/common/ConfirmDialog.tsx',
   'components/common/PermissionFixDialog.tsx',

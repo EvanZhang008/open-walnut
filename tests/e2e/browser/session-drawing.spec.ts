@@ -65,7 +65,7 @@ test('draw, erase, type, undo, reopen and send the real PNG with the session mes
   await shot(page, '01-pen');
 
   await page.keyboard.press('e');
-  await expect(dialog.getByRole('button', { name: 'Eraser', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('radio', { name: 'Eraser', exact: true })).toHaveAttribute('aria-checked', 'true');
   await stroke(page, canvas, [[200, 120], [200, 180]]);
   expect(await pixel(canvas, 200, 150)).toEqual([255, 255, 255, 255]);
   await shot(page, '02-eraser');
@@ -80,13 +80,15 @@ test('draw, erase, type, undo, reopen and send the real PNG with the session mes
   await page.keyboard.press('Meta+Enter');
   expect(await canvas.evaluate(el => [...(el as HTMLCanvasElement).getContext('2d')!.getImageData(150, 208, 140, 60).data].filter((v, i) => i % 4 === 0 && v < 100).length)).toBeGreaterThan(100);
   await shot(page, '03-text');
-  await dialog.getByRole('button', { name: 'Text', exact: true }).click();
+  await dialog.getByRole('radio', { name: 'Text', exact: true }).click();
   await canvas.click({ position: { x: (await canvas.boundingBox())!.width * .74, y: (await canvas.boundingBox())!.height * .32 } });
   await dialog.getByLabel('Canvas text').fill('AI\nResponse');
   // The single-letter tool keys must remain ordinary letters while typing.
   await page.keyboard.type(' pet');
-  await expect(dialog.getByRole('button', { name: 'Text', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Meta+Enter');
+  await expect(dialog.getByRole('radio', { name: 'Text', exact: true })).toHaveAttribute('aria-checked', 'true');
+  // A press on the tool already picked keeps the label being typed, as a press on any tool does.
+  await dialog.getByRole('radio', { name: 'Text', exact: true }).click();
+  await expect(dialog.getByLabel('Canvas text')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close drawing' }).click();
   await expect(panel.locator('.chat-input-textarea')).toHaveValue('Explain this request flow');
   await expect(panel.locator('[data-walnut-unsaved]')).toHaveAttribute('data-walnut-unsaved', 'A drawing that is not attached');

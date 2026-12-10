@@ -400,7 +400,7 @@ export function offOverrides(sheets: Decl[][], keys: Set<string>, canBeOff: Set<
   };
   for (const d of fadedLive) hit('fadedKey', d, 'fades a key that takes a click, so it reads fainter than its off look');
   for (const { own, names, d } of live) {
-    // A bare `button`'s off rule draws it only in the same scope (`.drawing-pad button:disabled`).
+    // A bare `button`'s off rule draws it only in the same scope (`.session-usage-dialog button:disabled`).
     const offs = [...new Set(names.flatMap((n) => (offBy.get(n) ?? []).filter((o) => n !== 'button' || o.scope === d.scope)))];
     if (!offs.length) continue; // a key with no off look of its own: nothing to beat
     // A state every off rule leaves out on purpose (`:disabled:not(.nfc-picked)`: the answer picked stays readable).

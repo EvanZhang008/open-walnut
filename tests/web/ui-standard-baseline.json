@@ -455,7 +455,6 @@
     "components/actions/ask-card.css": 2,
     "components/approvals/approvals.css": 3,
     "components/calendar/grid-controls.css": 2,
-    "components/chat/drawing-pad.css": 1,
     "components/notes/notes-editor.css": 4,
     "components/settings/sections/triage-rules.css": 2,
     "popout/ext-panel.css": 8,
@@ -568,7 +567,6 @@
   "scopedButton": {
     "components/approvals/approvals.css": 3,
     "components/calendar/grid-controls.css": 4,
-    "components/chat/drawing-pad.css": 3,
     "components/common/empty-state.css": 1,
     "styles/agent-links.css": 1,
     "styles/apps-page.css": 3,
@@ -643,7 +641,6 @@
     "components/chat/AskWalnutDrawerItem.tsx": 1,
     "components/chat/ChatInput.tsx": 15,
     "components/chat/ChatMessage.tsx": 7,
-    "components/chat/ClassicDrawingPad.tsx": 4,
     "components/chat/CommandPalette.tsx": 1,
     "components/chat/ComposerAttachmentStrip.tsx": 3,
     "components/chat/ComposerControlsBar.tsx": 1,

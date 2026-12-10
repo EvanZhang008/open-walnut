@@ -7,11 +7,20 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { DRAWING_WIDTH, DRAWING_HEIGHT, DRAWING_TEXT_SIZE, drawingPoint, drawingTextLayout, hasDrawing, paintDrawing, paintDrawingItem, type DrawingItem, type DrawingPoint, type DrawingTool } from './drawing-model';
 import './drawing-pad.css';
 import { ICON_CLOSE } from '../common/Icons';
+import { SegmentedControl, type SegmentedOption } from '@/components/controls';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import '@/styles/header-fit.css';
 import { frameLater } from '@/utils/frame-later';
 
 /** What a press asked of the open label, run once its dictated words are in. */
 type LabelAction = { kind: 'close' } | { kind: 'tool'; tool: DrawingTool } | { kind: 'undo' } | { kind: 'clear' } | { kind: 'canvas'; at: DrawingPoint };
+
+/** The three tools: one is always picked, so they are the shared segmented control (a radiogroup). */
+const TOOL_OPTIONS: ReadonlyArray<SegmentedOption<DrawingTool>> = [
+  { value: 'pen', label: <>Pen <kbd>P</kbd></>, ariaLabel: 'Pen' },
+  { value: 'eraser', label: <>Eraser <kbd>E</kbd></>, ariaLabel: 'Eraser' },
+  { value: 'text', label: <>Text <kbd>T</kbd></>, ariaLabel: 'Text' },
+];
 
 const undoKeyLabel = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘Z' : 'Ctrl+Z';
 
@@ -45,6 +54,8 @@ interface DialogProps extends Omit<ClassicDrawingPadProps, 'open' | 'draftId'> {
 
 function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: DialogProps) {
   const [tool, setTool] = useState<DrawingTool>('pen');
+  // A phone layer: the family's 44 px rules reach the keys and segments of a dialog outside the app shell.
+  const phone = usePhoneLayout();
   const [text, setText] = useState<{ at: DrawingPoint; value: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -231,7 +242,7 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
     keepKeysInside(e);
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Tab') {
-      const controls = [...dialog.current!.querySelectorAll<HTMLElement>('button:not(:disabled), textarea')];
+      const controls = [...dialog.current!.querySelectorAll<HTMLElement>('button:not(:disabled), textarea, [role="radio"][tabindex="0"]')];
       const first = controls[0];
       const last = controls.at(-1);
       if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { e.preventDefault(); last?.focus(); }
@@ -256,21 +267,18 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
   };
   const nonempty = hasDrawing(items) || !!text?.value.trim();
   return createPortal(
-    <div className="drawing-pad-overlay wn-scrim" onPointerDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) { e.preventDefault(); dialog.current?.focus(); } }} onKeyDownCapture={onKeyDown}>
+    <div className={`drawing-pad-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onPointerDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) { e.preventDefault(); dialog.current?.focus(); } }} onKeyDownCapture={onKeyDown}>
       <div ref={dialog} className="drawing-pad wn-dialog" role="dialog" aria-modal="true" aria-label="Drawing" tabIndex={-1}>
         <header className="drawing-pad-header wn-dialog-head" data-fit-header="">
           <h2 data-fit-title="">Drawing</h2>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={() => afterLabel({ kind: 'close' })} disabled={busy} aria-label="Close drawing">{ICON_CLOSE}</button>
         </header>
         <div className="drawing-pad-tools" role="toolbar" aria-label="Drawing tools">
-          {(['pen', 'eraser', 'text'] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={tool === name} aria-label={name === 'text' ? 'Text' : name === 'pen' ? 'Pen' : 'Eraser'} disabled={busy} onClick={() => afterLabel({ kind: 'tool', tool: name })}>
-              {name === 'pen' ? 'Pen' : name === 'eraser' ? 'Eraser' : 'Text'} <kbd>{name === 'pen' ? 'P' : name === 'eraser' ? 'E' : 'T'}</kbd>
-            </button>
-          ))}
+          {/* reselect: a press on the picked tool keeps the label being typed, as a press on any tool does. */}
+          <SegmentedControl aria-label="Tool" value={tool} options={TOOL_OPTIONS} disabled={busy} reselect onChange={(name) => afterLabel({ kind: 'tool', tool: name })} />
           <span className="drawing-pad-tools-gap" />
-          <button type="button" disabled={busy || (!items.length && !text?.value.trim())} onClick={() => afterLabel({ kind: 'undo' })} aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">Undo <kbd>{undoKeyLabel}</kbd></button>
-          <button type="button" disabled={busy || !nonempty} onClick={() => afterLabel({ kind: 'clear' })} aria-label="Clear" title="Clear (Shift+Backspace)">Clear <kbd>⇧⌫</kbd></button>
+          <button type="button" className="btn btn-sm" disabled={busy || (!items.length && !text?.value.trim())} onClick={() => afterLabel({ kind: 'undo' })} aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">Undo <kbd>{undoKeyLabel}</kbd></button>
+          <button type="button" className="btn btn-sm" disabled={busy || !nonempty} onClick={() => afterLabel({ kind: 'clear' })} aria-label="Clear" title="Clear (Shift+Backspace)">Clear <kbd>⇧⌫</kbd></button>
         </div>
         <div className="drawing-pad-paper" data-tool={tool}>
           <canvas ref={canvas} width={DRAWING_WIDTH} height={DRAWING_HEIGHT} aria-label="Drawing canvas" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd} />
@@ -279,7 +287,7 @@ function DrawingDialog({ items, onChange, onClose, onAttach, canAttach }: Dialog
         <footer className="drawing-pad-footer">
           <span role={error || !textFits ? 'alert' : undefined}>{!textFits ? 'This label is taller than the canvas. Shorten it or press Esc to cancel.' : error ?? (text ? 'Click the canvas or press ⌘Enter / Ctrl+Enter to keep text. Esc cancels text.' : 'Close keeps your sketch in this composer.')}</span>
           {text && <BoxMic boxRef={textArea} text={text.value} setText={(value) => setText((t) => (t ? { ...t, value } : t))} handleRef={textMic} target={text.at} disabled={busy} />}
-          <button type="button" className="drawing-pad-attach" onClick={attachGate.send} disabled={busy || ((!textFits || !nonempty || !canAttach) && !attachGate.waiting)} title={!canAttach ? 'Attachment limit reached' : 'Add this picture to your message'} {...dictationWaitProps(attachGate)}>{busy ? 'Attaching…' : 'Attach drawing'}</button>
+          <button type="button" className="btn btn-primary drawing-pad-attach" aria-busy={busy || undefined} onClick={attachGate.send} disabled={busy || ((!textFits || !nonempty || !canAttach) && !attachGate.waiting)} title={!canAttach ? 'Attachment limit reached' : 'Add this picture to your message'} {...dictationWaitProps(attachGate)}>{busy ? 'Attaching…' : 'Attach drawing'}</button>
         </footer>
       </div>
     </div>, document.body,

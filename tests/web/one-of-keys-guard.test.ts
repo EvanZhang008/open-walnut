@@ -12,7 +12,8 @@
  * comparing one state with a value. Either the value is not a literal (`aria-pressed={sort === k}`:
  * a key per value of a list), or two keys of a file compare the same state
  * (`density === 'compact'`, `density === 'roomy'`), or two keys are a pair on one flag
- * (`aria-pressed={split}` beside `aria-pressed={!split}`). Each such set is listed below with what
+ * (`aria-pressed={split}` beside `aria-pressed={!split}`). The drawing pad's Pen / Eraser / Text were the
+ * last such set converted (the segmented control in its toolbar). Each set left is listed below with what
  * it is; a new one fails here: render the segmented control, or say what kind it is.
  */
 import { describe, it, expect } from 'vitest'
@@ -26,9 +27,10 @@ const STAND_IN = 'the plugin adapter’s stand-in on a host without the segmente
 
 /** Sets of pressed keys that compare one state, each with what it is. `file | the state compared`. */
 const KNOWN: Record<string, string> = {
-  // Members still to convert (the next slice of this class).
-  'web/src/components/inbox/ItemConfirmation.tsx | project': 'MEMBER, to convert: one project among those a letter suggests: chips with role="radio" (they wrap), with their phone floor',
-  'web/src/components/chat/ClassicDrawingPad.tsx | tool': 'MEMBER, to convert: one of three drawing tools in a toolbar: the segmented control',
+  // Not drawn in the web console: the create form this set stands in opens only from a letter's create_task
+  // action, which a letter's row no longer shows (shownItemActions, item-receipt-model.ts, 2026-11-02).
+  // If the form comes back: chips with role="radio" in a radiogroup (they wrap), with their phone floor.
+  'web/src/components/inbox/ItemConfirmation.tsx | project': 'one project among those a letter suggests, in a form the web console no longer opens',
   // Other kinds.
   'web/src/components/chat/AskWalnutDrawer.tsx | a.id': 'rows of a list (the agents): a picked row, counted by the choice-controls ratchet',
   'web/src/components/inbox/ItemTaskSelector.tsx | selected?.id': 'rows of a list (the tasks a letter may belong to): a picked row',
