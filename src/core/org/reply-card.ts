@@ -115,7 +115,7 @@ export function endsDecision(state: string | undefined): boolean {
  * that its thread_update stands (review 2026-11-30: a result given only in the line sat on no card).
  * `newer`: the threads written after an end a newer one outran (turn-end-late.ts): refused (`newer`). Pure.
  */
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: TurnBound, max?: number, turn?: ReplyTurn, newer?: ReadonlySet<string>): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; unwritten: LineUnwritten[] } {
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, op?: TurnBound, max?: number, turn?: ReplyTurn, newer?: ReadonlySet<string>): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[]; opWon: string[]; unwritten: LineUnwritten[]; noneOfHis: string[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
@@ -123,6 +123,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
   const refused: LineRefusal[] = [];
   const opWon: string[] = [];
   const unwritten: LineUnwritten[] = [];
+  const noneOfHis: string[] = []; // the threads whose line's turn answered no message of his there (reply-said.ts answeredNone)
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
@@ -145,7 +146,9 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const upTo = seenUpTo(t, saw);
     const mark = { id: t.id, upTo, hisAt };
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).
-    const words = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;
+    const his = hisInTurn(t, turn, (m) => sawMessage(t, m, saw));
+    if (!his) noneOfHis.push(t.id);
+    const words = replyIsCardNow() ? partWords(c, his, max ?? PROGRESS_MAX) : null;
     // Words above a working or waiting line in the turn that handed his request on are the hand-off's row
     // under his message (reply-part-answers.ts), never the card's description, whatever their length:
     // the line writes its state and the latest line (thread-handed-on.ts handedThisTurn).
@@ -178,7 +181,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (c.seen && wroteSinceAnswer(file, t)) seen.push(mark);
     spoke.push({ id: t.id, upTo });
   }
-  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon, unwritten };
+  return { fields: { ...(threads.length ? { threads } : {}), ...(titles.length ? { thread_titles: titles } : {}), ...(seen.length ? { threads_seen: seen } : {}) }, spoke, refused, opWon, unwritten, noneOfHis };
 }
 
 /** Tests only. */
@@ -200,8 +203,7 @@ export function resetHeldCards(): void {
  * the session (reply-card-told.ts; tests/core/org/reply-card-told-guard.test.ts). A write that throws
  * part way loses none of it: what was collected is told and logged all the same, with the error on
  * the row (review 2026-11-30). `questionWentOn`: the queued write's own mark, read once when its
- * refusals are told (status-thread-carded.ts queueCardWrite). Never throws; answers what was written and what was not,
- * with why.
+ * refusals are told (status-thread-carded.ts queueCardWrite). Never throws; answers what was written and what was not, with why.
  */
 export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; replies?: readonly string[]; replyIds?: readonly string[]; now?: number; endedAt?: string; wordless?: boolean; again?: string; turn?: ReplyTurn; prevEndedAt?: string; record?: ReadMarkRecord | null; questionWentOn?: () => boolean; trace?: string; outrun?: boolean; earlierUnread?: boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
@@ -257,8 +259,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile);
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
-    // What this turn's end saw of his messages: its lines are written from it, and the next
-    // turn's check owes none for them.
+    // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
     const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     // His messages still queued are named on it, so no merge of this reply reads them answered (reply-queued.ts fenceTurn).
@@ -399,17 +400,15 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   yielded.push(...lines.refused.filter((r) => r.kind === 'yielded').map((r) => r.thread ?? ''));
   if (!bound.since && (yielded.length || lines.opWon.length)) log.task.info('reply card lines: no earlier turn end known, the session\'s own thread_update stands', { taskId: task.id, sessionId, threads: [...new Set([...yielded, ...lines.opWon])] });
   const said: { outcomes?: LineOutcome[]; said?: SaidRefusal[] } = { said: saidOut };
-  const hisHere = (id: string) => { const t = nowFile.threads.find((y) => y.id === id); return !t || hisInTurn(t, x.turn, (m) => sawMessage(t, m, x.saw)); }; // did the turn answer his message there (reply-said.ts answeredNone)
-  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, hisHere)) : [];
+  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, (id) => !lines.noneOfHis.includes(id))) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
   if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: x.cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}) });
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []), ...saidOut.map(refusal.said)); // threads_reply_said: a place the store refused, the reply filed by the rule
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
-  // A line whose words asked him to decide was not written: the status question names it. So is
-  // a thread that still has no title of its own after its line (none given, or one held): the
-  // question asks for one.
+  // A line whose words asked him to decide was not written: the status question names it. So is a
+  // thread that still has no title of its own after its line (none given, or one held): the question asks for one.
   const asked = linesThatAsked(task.id);
   const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
   const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled && !staleAskTitle(t); };

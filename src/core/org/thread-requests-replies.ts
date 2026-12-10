@@ -160,12 +160,13 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const latest = e.latest();
   if (base && latest) {
     const words = descriptionOf(t);
-    if (words?.trim() && (t.reply !== base.reply || words !== descriptionOf(base)) && !(carried && onlyCarried(words, carried))) {
+    const prev = descriptionOf(base);
+    if (words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried))) {
       const guess: ReplyKind = t.state === 'needs' ? 'ask' : t.state === 'answered' ? 'answer' : answerKind({ interim: true, text: words });
       const told = kindSaid(said, guess);
       const kind = told.kind;
       const ev: ReplyEvent = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
-      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, descriptionOf(base), words) : null;
+      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev, words) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
       else push(latest, ev);
