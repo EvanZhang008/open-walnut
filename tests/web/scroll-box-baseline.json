@@ -1,0 +1,702 @@
+{
+  "css": {
+    "apps/mail/mail-compose.css": [
+      ".mail-compose-quote",
+      ".mail-compose-scroll",
+      ".mail-send-status"
+    ],
+    "apps/mail/mail-groups.css": [
+      ".mail-unsub-list"
+    ],
+    "apps/mail/mail-learn.css": [
+      ".mail-correct"
+    ],
+    "apps/mail/mail-reader.css": [
+      ".mail-attachments",
+      ".mail-body-text",
+      ".mail-reader-detail-rows"
+    ],
+    "apps/mail/mail.css": [
+      ".mail-accounts-scroll",
+      ".mail-add-dialog",
+      ".mail-rows",
+      ".mail-setup-options"
+    ],
+    "components/actions/ask-card.css": [
+      ".ask-card.is-whole :is(.ask-card-question, .ask-card-detail)"
+    ],
+    "components/approvals/approvals.css": [
+      ".approval-context .approval-command",
+      ".approval-detail pre",
+      ".approval-dialog-list ol"
+    ],
+    "components/chat/drawing-pad.css": [
+      ".drawing-pad",
+      ".drawing-pad-text"
+    ],
+    "components/chat/island-result.css": [
+      ".island-result-text"
+    ],
+    "components/drawing/drawing-workspace.css": [
+      ".drawing-library-body",
+      ".drawing-workspace-file-list"
+    ],
+    "components/hosts/host-connect-card.css": [
+      ".hcc-rows"
+    ],
+    "components/notes/extensions/math-render.css": [
+      ".tiptap .notes-math-block"
+    ],
+    "components/notes/notes-attachment.css": [
+      ".notes-attachment-preview"
+    ],
+    "components/notes/notes-editor.css": [
+      ".lightbox-scroll",
+      ".notes-bubble-menu",
+      ".notes-cmdk-list",
+      ".notes-editor .tiptap .tableWrapper",
+      ".notes-editor:not(.global-notes-editor-inline) .tiptap pre",
+      ".notes-format-block-menu",
+      ".notes-tag-panel"
+    ],
+    "components/settings/sections/mail-rules.css": [
+      ".mail-rules-picker-list"
+    ],
+    "components/settings/sections/triage-rules.css": [
+      ".trr-picks"
+    ],
+    "popout/ext-panel.css": [
+      ".ext-ask-approvals",
+      ".ext-continue",
+      ".ext-control-body",
+      ".ext-panel-detail",
+      ".ext-relay-panel",
+      ".ext-task-asked",
+      ".ext-tasks-lists"
+    ],
+    "styles/agent-memory.css": [
+      ".am-text",
+      ".app-modal.am-modal"
+    ],
+    "styles/answer-box.css": [
+      ".answer-box-input"
+    ],
+    "styles/approvals-ask-row.css": [
+      ".approvals-unasked-more-info pre"
+    ],
+    "styles/apps-home.css": [
+      ".apps-home-chips"
+    ],
+    "styles/apps-page.css": [
+      ".apps-page"
+    ],
+    "styles/attachments.css": [
+      ".chat-attachment-list"
+    ],
+    "styles/attention-banner.css": [
+      ".host-agent-fix-error",
+      ".hpb-scroll",
+      ".nfc-local-claude .setup-command"
+    ],
+    "styles/board-kanban-controls.css": [
+      ".kanban-menu, .kanban-changes"
+    ],
+    "styles/board-kanban.css": [
+      ".board-kanban .kanban-lanes-narrow",
+      ".board-kanban .kanban-lanes-wide",
+      ".board-kanban .kanban-lanes-wide .kanban-lane",
+      ".kanban-card-detail",
+      ".kanban-card-detail.has-session > .kanban-detail-block"
+    ],
+    "styles/board-status.css": [
+      ".board-status"
+    ],
+    "styles/change-card.css": [
+      ".change-card .change-card-detail",
+      ".change-card.change-card-popover"
+    ],
+    "styles/choice-controls.css": [
+      ".wn-seg",
+      ".wn-tabs",
+      ".wn-tabs[aria-orientation='vertical']"
+    ],
+    "styles/claude-code-import.css": [
+      ".cc-import-list"
+    ],
+    "styles/code-block.css": [
+      ".md-code[data-long]:not([data-collapsed]):not([data-wrap]):not([data-fits]) > .md-code-rail"
+    ],
+    "styles/composer-controls.css": [
+      ".chat-plus-group > .chat-plus-menu",
+      ".composer-overflow-menu"
+    ],
+    "styles/composer-more.css": [
+      ".chat-plus-menu.chat-plus-more-flyout"
+    ],
+    "styles/content-actions.css": [
+      ".ceo-composer"
+    ],
+    "styles/corner-stack.css": [
+      ".corner-stack .notification-toast.is-open :is(.notification-toast-title, .notification-toast-body)",
+      ".corner-stack.is-overfull",
+      ".notification-toast-detail"
+    ],
+    "styles/devices-ways.css": [
+      ".app-modal.devices-qr-dialog"
+    ],
+    "styles/doc-comments.css": [
+      ".doc-comment-slot",
+      ".doc-comments-list"
+    ],
+    "styles/draft-v6-menus.css": [
+      ".draft-v6-menu-list",
+      ".draft-v6-wm-list"
+    ],
+    "styles/draft-v6-where.css": [
+      ".draft-v6-wc",
+      ".draft-v6-wc-list",
+      ".draft-v6-wp-rows",
+      ".draft-v6-ws",
+      ".project-start-flyout.draft-v6-levels-menu"
+    ],
+    "styles/draft-v6.css": [
+      ".draft-v6-body",
+      ".draft-v6-matches-list"
+    ],
+    "styles/engine-settings-popover-footer.css": [
+      ".engine-settings-files-list"
+    ],
+    "styles/engine-settings-popover-rows.css": [
+      ".engine-settings-popover-rows"
+    ],
+    "styles/engine-settings-popover.css": [
+      ".engine-settings-about-panel"
+    ],
+    "styles/file-doc-bar.css": [
+      ".sfe-path-suggest.sfe-path-suggest-floating"
+    ],
+    "styles/file-history.css": [
+      ".fh-diff-body",
+      ".fh-list"
+    ],
+    "styles/filter-bar-row.css": [
+      ".fb-overflow-menu"
+    ],
+    "styles/filter-bar.css": [
+      ".fb-chip-menu .fb-list-rows",
+      ".fb-menu-body"
+    ],
+    "styles/first-run.css": [
+      ".fr-body"
+    ],
+    "styles/first-use.css": [
+      ".first-use-in-tasks",
+      ".first-use-setup",
+      ".found-host-prompts ul"
+    ],
+    "styles/focus-spaces.css": [
+      ".focus-form-projects"
+    ],
+    "styles/globals.css": [
+      ".agent-search-followup-history .session-history",
+      ".agent-search-results",
+      ".app-content-area",
+      ".bash-popup-body",
+      ".bash-tool-pre",
+      ".bg-tasks-detail-body",
+      ".bg-tasks-list",
+      ".cal-cal-list",
+      ".cal-cals-popover",
+      ".cal-create-popover",
+      ".cal-ctx-menu",
+      ".cal-grid-allday",
+      ".cal-grid-header",
+      ".cal-grid-scroll",
+      ".cal-item-popover",
+      ".cal-overflow-popover",
+      ".cal-rail-scroll",
+      ".chat-input-textarea",
+      ".chat-panel",
+      ".chat-route-info-pre",
+      ".chat-send-menu",
+      ".chat-task-context-content",
+      ".chat-task-context-subtasks",
+      ".chat-task-context-text",
+      ".chat-thinking-content, .chat-hidden-lines",
+      ".chat-tool-block-pre",
+      ".chat-tool-block-result",
+      ".chat-tool-block-result.markdown-body pre",
+      ".claude-stream-text.markdown-body pre",
+      ".cloud-copy-value",
+      ".cloud-log-body",
+      ".code-ctx-menu",
+      ".command-palette",
+      ".context-inspector",
+      ".context-markdown",
+      ".context-markdown pre",
+      ".context-pre",
+      ".context-skills-index",
+      ".conversation-log",
+      ".create-plugin-command code",
+      ".dock-content",
+      ".dock-task-body",
+      ".dp-popover",
+      ".draft-session-body",
+      ".edit-diff-pre",
+      ".file-content-view.fv-fullscreen > .file-viewer-code",
+      ".file-mention-list",
+      ".file-mention-preview",
+      ".file-viewer-body",
+      ".file-viewer-code",
+      ".fv-image-preview",
+      ".fv-md-preview",
+      ".fv-office-body",
+      ".fv-sheet-table",
+      ".fv-wysiwyg-editor",
+      ".global-notes-body",
+      ".markdown-body pre",
+      ".markdown-body table",
+      ".memory-content-body",
+      ".memory-detail-pane",
+      ".memory-edit-textarea",
+      ".memory-list-pane",
+      ".memory-tree-sections",
+      ".mention-list",
+      ".mic-history-full-text",
+      ".mic-vocab-tags",
+      ".modal",
+      ".model-picker-acp .model-picker-columns .model-picker-col",
+      ".model-picker-details",
+      ".model-picker-popout",
+      ".model-picker-rail",
+      ".nfc-answer--scroll",
+      ".nfc-card-cmd.nfc-expanded",
+      ".nfc-card-pre",
+      ".nfc-detail",
+      ".nfc-perm-cmd.is-open",
+      ".nfc-rail",
+      ".notes-chat-switcher-menu",
+      ".notes-editor .tiptap pre",
+      ".notes-editor-content",
+      ".notes-editor-pane",
+      ".notes-popup-body",
+      ".notes-session-chat-body .session-history",
+      ".notes-session-chat-pending",
+      ".notes-slash-panel",
+      ".notes-task-search-list",
+      ".notes-tree-body",
+      ".notes-tree-pane",
+      ".notes-wikilink-panel",
+      ".notification-toaster .nfc-perm-toast",
+      ".pending-session-prompt",
+      ".permission-request-command",
+      ".permission-request-input-preview",
+      ".plan-popup-body",
+      ".plugin-native-app",
+      ".popout-root",
+      ".popout-root.has-update-notice > :first-child",
+      ".project-tracking-note",
+      ".provenance-raw",
+      ".quote-pin-menu",
+      ".quote-pin-pill, .quote-pin-popover, .session-diff-ask-pill",
+      ".ref-panel-body",
+      ".repo-yaml-content",
+      ".rewind-dialog-files",
+      ".routine-check-test-output",
+      ".routine-history-list",
+      ".routines-panel-body",
+      ".sdc-list",
+      ".session-control-menu",
+      ".session-diff-ai-summary",
+      ".session-diff-main",
+      ".session-diff-rendered .markdown-body table",
+      ".session-diff-tree",
+      ".session-error-banner-text",
+      ".session-file-explorer-preview",
+      ".session-file-explorer-tree",
+      ".session-history",
+      ".session-notes-textarea",
+      ".session-panel-body .session-history",
+      ".session-plan-card-body",
+      ".session-search-results",
+      ".session-terminal-plain-details pre, .session-terminal-ssh-detail",
+      ".session-toc-list",
+      ".side-question-stack",
+      ".side-thread-archived",
+      ".side-thread-body .session-history",
+      ".side-thread-chips",
+      ".sidebar",
+      ".sps-path-list",
+      ".stt-diff-merged",
+      ".stt-diff-panel-text",
+      ".subagent-block-body",
+      ".tag-autocomplete-portal",
+      ".tag-pills-menu",
+      ".task-group-body",
+      ".task-group-prompt-pre",
+      ".task-kebab-menu",
+      ".task-kebab-project-flyout",
+      ".team-agent-panel",
+      ".team-agent-result",
+      ".todo-detail-note.markdown-body table",
+      ".todo-detail-pane",
+      ".todo-panel-list",
+      ".todo-panel-tabs",
+      ".todo-pinned-list-scroll",
+      ".todo-pinned-wrapper",
+      ".tool-picker",
+      ".triage-panel-body",
+      ".triage-session-body",
+      ".trigger-audit-injected",
+      ".trigger-audit-list",
+      ".trigger-jobs-flyout",
+      ".usage-chart-wrapper",
+      ".usage-daterange-pop",
+      ".user-messages-summary-list",
+      ".vd-detail",
+      ".vd-rail",
+      ".vd-sentence",
+      ".voice-panel-list",
+      ".wf-card-tasks",
+      ".wf-modal-body",
+      ".wf-overview-list",
+      ".wf-script",
+      ".wn-context-menu"
+    ],
+    "styles/health-monitor.css": [
+      ".health-sample"
+    ],
+    "styles/home-board.css": [
+      ".home-board-column-body",
+      ".home-board-columns"
+    ],
+    "styles/home-navigation.css": [
+      ".home-navigation-scroll"
+    ],
+    "styles/host-status.css": [
+      ".hc-chip",
+      ".hft-summary"
+    ],
+    "styles/human-inbox-items.css": [
+      ".hii-operation-details pre",
+      ".hii-projects",
+      ".hii-selector-list"
+    ],
+    "styles/human-inbox.css": [
+      ".hib-card-content .hib-md-body",
+      ".hib-reader-body",
+      ".hib-thread-scroll",
+      ".session-inbox-body"
+    ],
+    "styles/inbox-split.css": [
+      ".hib-inbox-split .hib-inbox-index"
+    ],
+    "styles/keyboard-shortcuts.css": [
+      ".shortcuts-help"
+    ],
+    "styles/light-subagent.css": [
+      ".bg-tasks-light-prompt > pre"
+    ],
+    "styles/machine-picker.css": [
+      ".machine-picker-menu"
+    ],
+    "styles/model-picker-folds.css": [
+      ".model-picker-fold"
+    ],
+    "styles/org-avatar-dialog.css": [
+      ".org-avatar-body"
+    ],
+    "styles/org-brief.css": [
+      ".org-brief-body"
+    ],
+    "styles/org-chart.css": [
+      ".oc-tree"
+    ],
+    "styles/org-page.css": [
+      ".org-composer-input",
+      ".org-detail-body-team",
+      ".org-list-scroll",
+      ".org-router-setup",
+      ".org-side-card-desc",
+      ".org-side-strip"
+    ],
+    "styles/org-rail.css": [
+      ".org-answer-menu",
+      ".org-rail-body"
+    ],
+    "styles/org-threads.css": [
+      ".org-thread .org-thread-fold:has(:where(.markdown-body > :not(p, h1, h2, h3, h4, h5, h6), img, a[data-file-path], .rich-blocks))"
+    ],
+    "styles/passage-comments.css": [
+      ".passage-comment-card",
+      ".passage-comment-card-text",
+      ".pending-comments-list"
+    ],
+    "styles/passwords.css": [
+      ".pw-app",
+      ".pw-gate",
+      ".pw-import-skipped ul",
+      ".pw-main",
+      ".pw-modal",
+      ".pw-popover, .pw-menu",
+      ".pw-rows",
+      ".pw-side",
+      ".pw-unlock-sheet"
+    ],
+    "styles/pdf-preview.css": [
+      ".fv-pdf-scroll"
+    ],
+    "styles/phone-fixes-r4.css": [
+      ".app-shell-navigation .fv-html-toolbar",
+      ".app-shell-navigation .todo-filter-footer"
+    ],
+    "styles/phone-fixes.css": [
+      ".app-shell-navigation .notes-split-view > .notes-tree-pane",
+      ".app-shell-navigation .todo-section-tabs-list"
+    ],
+    "styles/phone-layout.css": [
+      ".app-shell-navigation .sidebar"
+    ],
+    "styles/phone-pages.css": [
+      ".app-shell-navigation .mail-reader-body",
+      ".app-shell-navigation .notes-editor-pane .ProseMirror pre, .app-shell-navigation .notes-editor-pane .ProseMirror table",
+      ".app-shell-navigation .notes-tab-strip",
+      ".phone-search-results",
+      "html body .is-phone-layer > .wf-modal.task-detail-modal",
+      "html body .notification-panel.nfc-panel-wide .nfc-detail"
+    ],
+    "styles/phone-session.css": [
+      ".app-shell-navigation .command-palette, .app-shell-navigation .mention-palette",
+      ".app-shell-navigation .session-panel .session-history pre",
+      ".app-shell-navigation .session-panel.is-phone-layer .session-diff-table",
+      "html body .phone-plan-layer"
+    ],
+    "styles/phone-settings.css": [
+      ".app-shell-navigation .settings-container .settings-layout[data-phone-settings] > .settings-pane.settings-content"
+    ],
+    "styles/plugin-dialog.css": [
+      ".plugin-dialog-body"
+    ],
+    "styles/plugin-jobs.css": [
+      ".plugin-job-log-text"
+    ],
+    "styles/plugin-updates.css": [
+      ".plugin-provenance-flyout",
+      ".plugin-update-detail",
+      ".plugin-update-reason"
+    ],
+    "styles/pr-pill.css": [
+      ".pr-card"
+    ],
+    "styles/project-start.css": [
+      ".project-start-flyout"
+    ],
+    "styles/provenance-quote.css": [
+      ".provenance-app-state"
+    ],
+    "styles/quick-sort.css": [
+      ".quick-sort"
+    ],
+    "styles/quickbar.css": [
+      ".qb-ask",
+      ".qb-picker-list",
+      ".qb-receipt-reply",
+      ".qb-results"
+    ],
+    "styles/reader-split.css": [
+      ".session-reader-body .session-history"
+    ],
+    "styles/router-settings.css": [
+      ".org-router-link-list",
+      ".router-folder-list",
+      ".router-settings-dialog-body"
+    ],
+    "styles/routines-groups.css": [
+      ".routine-task-hits"
+    ],
+    "styles/saved-strip.css": [
+      ".saved-strip-confirm",
+      ".saved-strip-rows"
+    ],
+    "styles/session-app-pane.css": [
+      ".session-app-pane-focus"
+    ],
+    "styles/session-browser-card.css": [
+      ".session-browser-replay-list",
+      ".session-browser-replay-strip"
+    ],
+    "styles/session-browser-chip.css": [
+      ".session-browser-popover"
+    ],
+    "styles/session-commit.css": [
+      ".scd-body",
+      ".scd-diff",
+      ".scd-output"
+    ],
+    "styles/session-header-labels.css": [
+      ".session-header-labels-flyout"
+    ],
+    "styles/session-kebab-groups.css": [
+      ".task-pin-strip"
+    ],
+    "styles/session-raw-view.css": [
+      ".raw-turn-pre",
+      ".raw-view-body"
+    ],
+    "styles/session-recap.css": [
+      ".latest-update-body"
+    ],
+    "styles/session-servers.css": [
+      ".session-server-popover",
+      ".session-servers-overlay",
+      ".session-web-card",
+      ".session-web-empty-servers"
+    ],
+    "styles/session-supervision.css": [
+      ".session-cron-detail-body",
+      ".session-cron-prompt-text"
+    ],
+    "styles/session-taskbar.css": [
+      ".session-taskbar",
+      ".session-taskbar-card",
+      ".session-taskbar-more-menu"
+    ],
+    "styles/session-threads.css": [
+      ".session-threads-body"
+    ],
+    "styles/session-usage.css": [
+      ".session-usage-dialog.app-modal"
+    ],
+    "styles/settings-backup.css": [
+      ".backup-restore-list"
+    ],
+    "styles/settings-controls-misc.css": [
+      ".settings-mono-block"
+    ],
+    "styles/settings-detail-dialog.css": [
+      ".settings-detail-dialog-body"
+    ],
+    "styles/settings-nav.css": [
+      ".settings-container .settings-nav-list",
+      ".settings-container .settings-pane.settings-content"
+    ],
+    "styles/settings-rows.css": [
+      ".settings-card .usage-breakdown-panel, .settings-section .usage-breakdown-panel"
+    ],
+    "styles/settings-sections-addons.css": [
+      ".settings-group .usage-chart-section, .settings-group .usage-breakdown-panel, .settings-group .usage-recent-section"
+    ],
+    "styles/sidebar-status-items.css": [
+      ".status-item-popover"
+    ],
+    "styles/subtask-pill.css": [
+      ".adopt-worker-flyout",
+      ".leader-subtasks-flyout"
+    ],
+    "styles/suggest-cards.css": [
+      ".sug-confirm-call"
+    ],
+    "styles/task-detail-pane.css": [
+      ".tdp-body",
+      ".tdp-main",
+      ".tdp-rail"
+    ],
+    "styles/task-status.css": [
+      ".task-waiting-card"
+    ],
+    "styles/tasks-page.css": [
+      ".tp-cols-popover",
+      ".tp-pri-popover",
+      ".tp-proj-popover",
+      ".tp-rail-scroll",
+      ".tp-table-scroll"
+    ],
+    "styles/thread-card-boxes.css": [
+      ".top-thread-list > .org-thread > .org-thread-boxes-ground"
+    ],
+    "styles/thread-card.css": [
+      ".thread-card-body"
+    ],
+    "styles/thread-map.css": [
+      ".thread-map-rows"
+    ],
+    "styles/thread-reply-card.css": [
+      ".org-thread-desc.is-whole",
+      ".top-thread-list > .org-thread > .org-thread-desc"
+    ],
+    "styles/thread-reply-entries.css": [
+      ".top-thread-list > .org-thread > .org-thread-entries"
+    ],
+    "styles/thread-stack-chrome.css": [
+      ".thread-drawer-scroll",
+      ".thread-menu"
+    ],
+    "styles/thread-stack.css": [
+      ".thread-confirm"
+    ],
+    "styles/threads-only.css": [
+      ".threads-only-view"
+    ],
+    "styles/threads-view-search.css": [
+      ".threads-search-layer"
+    ],
+    "styles/top-thread.css": [
+      ".session-top > .action-needed.is-strip",
+      ".top-thread-list .org-thread .ask-card > .ask-card-detail",
+      ".top-thread-list > .org-thread > :is(.org-thread-summary, .org-thread-unread, .org-thread-conversation), .top-thread-list .org-thread-held-ask > .org-thread-summary"
+    ],
+    "styles/topics.css": [
+      ".app-modal.topic-dialog",
+      ".task-kebab-menu.topic-mention-card",
+      ".topic-candidates",
+      ".topic-mention-menu",
+      ".topic-messages",
+      ".topic-side"
+    ],
+    "styles/transfer.css": [
+      ".xfer-body"
+    ],
+    "styles/tree-split.css": [
+      ".tree-split-left-body .session-history"
+    ],
+    "styles/trigger-picker.css": [
+      ".trigger-picker",
+      ".trigger-picker-options"
+    ],
+    "styles/truncation-peek-down.css": [
+      "[data-peek-down]"
+    ],
+    "styles/turn-snapshots.css": [
+      ".rewind-guard-files"
+    ],
+    "styles/unpaired-notice.css": [
+      ".unpaired-notice"
+    ],
+    "styles/usage-breakdown.css": [
+      ".usage-ec-scroll"
+    ],
+    "styles/voice-history.css": [
+      ".voice-history-list"
+    ],
+    "styles/walnut-agent.css": [
+      ".ask-walnut-agent-list",
+      ".ask-walnut-drawer-list"
+    ],
+    "styles/workspaces.css": [
+      ".app-modal.project-scripts-dialog",
+      ".script-run-output pre"
+    ]
+  },
+  "code": {
+    "apps/mail/mail-html.ts": 1,
+    "components/board/board-runtime.css.ts": 5,
+    "components/chat/ChatInput.tsx": 2,
+    "components/common/AppErrorBoundary.tsx": 1,
+    "components/common/FileSourceEditor.tsx": 1,
+    "components/common/MicPopover.tsx": 1,
+    "components/notes/RawMarkdownView.tsx": 1,
+    "components/sessions/FileTreeContextMenu.tsx": 1,
+    "utils/inline-overlay-fit.ts": 1,
+    "utils/scrollbar-metrics.ts": 2
+  }
+}

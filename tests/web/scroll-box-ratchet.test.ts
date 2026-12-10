@@ -1,0 +1,101 @@
+/**
+ * A new scroll box says why it does not leave WebKit's scrolling nodes behind in the Mac app.
+ *
+ * In the macOS app, WebKit keeps the scrolling-tree node of a scroll box the reader scrolled by wheel
+ * once the box stops being one (the page removes it, hides it with `display: none` or
+ * `visibility: hidden`, or its content fits), with the box's layers and tiles, until the app quits
+ * (web/src/utils/wheel-scrolled.ts; 2026-12-10: 10 -> 95 nodes in 12 hours of his use). So a box
+ * that comes and goes in normal use while the reader scrolls it costs memory each time. Such a box
+ * stays the same element while what is in it changes (web/src/components/common/KeptBox.tsx), or
+ * lives in a part of the page that stays (Home behind other pages: web/src/utils/home-away.ts).
+ *
+ * The boxes that exist are in scroll-box-baseline.json (as found 2026-12-10, from the source:
+ * scroll-box-scan.ts). A box made since must be listed in ADDED with why it is not one of those
+ * (made per open and rarely scrolled, scrolled only by the page, mounted once for the page's life,
+ * a kept box). A box that goes leaves the baseline: SCROLL_BOX_RECORD=1 on this file drops it (it
+ * never adds one). The scroller census (web/src/utils/scroller-census.ts) says which boxes really
+ * leave nodes behind in his use; a box it names belongs in a kept place, not in ADDED.
+ */
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { codeScrollBoxes, cssScrollBoxes, scanScrollBoxes, type ScrollBoxes } from './scroll-box-scan';
+
+const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
+
+/**
+ * Scroll boxes made since the baseline: `file :: selector list` for a stylesheet rule, `file :: code`
+ * for the places in component code (one entry per extra place), each with why it does not come and
+ * go under the reader's wheel.
+ */
+const ADDED: Record<string, string> = {};
+
+const key = (file: string, selector: string) => `${file} :: ${selector}`;
+
+describe('scroll boxes: a new one says why it leaves no WebKit node behind', () => {
+  const now = scanScrollBoxes();
+  const was = JSON.parse(fs.readFileSync(BASELINE, 'utf8')) as ScrollBoxes;
+  if (process.env.SCROLL_BOX_RECORD === '1') {
+    // Only drops what went: a new box is never recorded, it is listed in ADDED with its reason.
+    const css: Record<string, string[]> = {};
+    for (const [file, sels] of Object.entries(was.css)) {
+      const kept = sels.filter((s) => now.css[file]?.includes(s));
+      if (kept.length) css[file] = kept;
+    }
+    const code: Record<string, number> = {};
+    for (const [file, n] of Object.entries(was.code)) {
+      const m = Math.min(n, now.code[file] ?? 0);
+      if (m) code[file] = m;
+    }
+    fs.writeFileSync(BASELINE, `${JSON.stringify({ css, code }, null, 2)}\n`);
+    was.css = css;
+    was.code = code;
+  }
+
+  it('every scroll box in a stylesheet is in the baseline or in ADDED with its reason', () => {
+    const fresh: string[] = [];
+    for (const [file, sels] of Object.entries(now.css)) {
+      for (const sel of sels) if (!was.css[file]?.includes(sel) && !ADDED[key(file, sel)]) fresh.push(key(file, sel));
+    }
+    expect(fresh, 'A new scroll box. If it comes and goes in normal use while the reader scrolls it, keep it the '
+      + 'same element (KeptBox) or in a part of the page that stays; else add it to ADDED in this file with why '
+      + `(web/src/utils/wheel-scrolled.ts says what WebKit keeps):\n${fresh.join('\n')}`).toEqual([]);
+  });
+
+  it('every scroll box made in component code is in the baseline or in ADDED with its reason', () => {
+    const fresh: string[] = [];
+    for (const [file, n] of Object.entries(now.code)) {
+      const allowed = (was.code[file] ?? 0) + (ADDED[key(file, 'code')] ? 1 : 0);
+      if (n > allowed) fresh.push(`${file}: ${n} places (baseline ${was.code[file] ?? 0})`);
+    }
+    expect(fresh, `A new scroll box in component code (see the first case):\n${fresh.join('\n')}`).toEqual([]);
+  });
+
+  it('the baseline follows every box that went', () => {
+    const gone: string[] = [];
+    for (const [file, sels] of Object.entries(was.css)) {
+      for (const sel of sels) if (!now.css[file]?.includes(sel)) gone.push(key(file, sel));
+    }
+    for (const [file, n] of Object.entries(was.code)) if ((now.code[file] ?? 0) < n) gone.push(`${file}: ${now.code[file] ?? 0} places (baseline ${n})`);
+    expect(gone, `Fewer scroll boxes than recorded: drop them with\nSCROLL_BOX_RECORD=1 bun --bun vitest run tests/web/scroll-box-ratchet.test.ts\n${gone.join('\n')}`).toEqual([]);
+  });
+
+  it('ADDED names only boxes that exist and are new', () => {
+    const stale = Object.keys(ADDED).filter((k) => {
+      const [file, sel] = k.split(' :: ');
+      if (sel === 'code') return (now.code[file!] ?? 0) <= (was.code[file!] ?? 0);
+      return !now.css[file!]?.includes(sel!) || !!was.css[file!]?.includes(sel!);
+    });
+    expect(stale).toEqual([]);
+  });
+
+  it('finds the boxes it guards', () => {
+    const all = Object.values(now.css).flat();
+    for (const known of ['.session-history', '.chat-tool-block-result', '.chat-input-textarea', '.todo-panel-list']) expect(all, known).toContain(known);
+    expect(cssScrollBoxes('a.css', '.a { overflow-y: auto } .b, .c { overflow: hidden scroll } .d { overflow: hidden } .e { overflow-x: overlay }'))
+      .toEqual(['.a', '.b, .c', '.e']);
+    expect(codeScrollBoxes("style={{ overflowY: 'auto' }}\nel.style.overflowY = tall ? 'auto' : 'hidden';\n.x { overflow-y: scroll; }")).toBe(3);
+    // Not a box: a comparison, a test of a computed style, a comment.
+    expect(codeScrollBoxes("if (cs.overflowY === 'auto') {}\n/(auto|scroll)/.test(cs.overflowY);\n// overflow: auto\n/* overflowY: 'scroll' */")).toBe(0);
+  });
+});
