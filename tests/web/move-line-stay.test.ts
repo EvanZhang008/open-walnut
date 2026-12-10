@@ -37,7 +37,8 @@ describe('a move line is dropped only for a card whose copy stays saying where i
 
   it('the list asks per move, never one switch for every line', () => {
     const list = blankComments(fs.readFileSync('web/src/components/org/OrgThreadsByState.tsx', 'utf8'))
-    expect(list).toMatch(/moves\.filter\(\(m\) => m\.from === g && !movesStay\?\.\(m\)\)/)
+    // Per card: a folded line (thread-moves.ts foldMoves) asks for each card it stands for, and goes only when every one stays.
+    expect(list).toMatch(/moves\.filter\(\(m\) => m\.from === g && !\(movesStay && cardsOf\(m\)\.every\(\(id\) => movesStay\(\{ \.\.\.m, id, ids: undefined \}\)\)\)\)/)
     expect(blankComments(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8'))).toMatch(/movesStay=\{went \? \(m\) => staysForMove\(m\.id, m\.from, went\) : undefined\}/)
   })
 })
