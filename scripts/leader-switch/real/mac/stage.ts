@@ -86,8 +86,7 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 
 S1  (its own step: read only, nothing is written on the Mac, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
-    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt --task ${i.task} \\
-      --sqlite <vendor/sqlite/darwin as scripts/build-sqlite-dylib.mjs built it on a Mac> ...
+    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt --task ${i.task} --sqlite <vendor/sqlite/darwin built on a Mac by scripts/build-sqlite-dylib.mjs> ...
 S0  right after the stage, on the clouddev host itself, never inside \`walnut-dev run\` (the fake Mac needs the host's user namespaces
     and its lsof), from the checkout at the commit; nothing on the Mac (foreground, about 5 minutes): the real driver's exact command with --s0,
     against the fake Mac (the same arguments; only the transport differs). It judges every argument, the socket paths of both sides and

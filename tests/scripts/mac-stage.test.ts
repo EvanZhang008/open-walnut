@@ -34,7 +34,7 @@ describe('the rehearsal\'s task id (the quiet window\'s opener)', () => {
     expect(plan.task).toBe(input.task)
     const sheet = renderSheet(input, plan, ['code.tgz'])
     expect(sheet).toContain(`judge-evidence.ts ${input.evidence} --known-written ${input.evidence}/known-written.txt --task ${input.task}`)
-    expect(sheet).toContain(`--gate ${input.evidence}/preflight.txt --task ${input.task} ...`)
+    expect(sheet).toContain(`--gate ${input.evidence}/preflight.txt --task ${input.task} --sqlite <vendor/sqlite/darwin built on a Mac by scripts/build-sqlite-dylib.mjs> ...`)
   })
   it('a task id that is not hex and dashes (8 or more) makes the plan refuse', () => {
     expect(() => buildPlan({ ...input, task: 'rehearsal' })).toThrow(/task id/)
