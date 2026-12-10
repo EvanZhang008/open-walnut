@@ -14,6 +14,10 @@
  * recorded writer. A letter turn with no writer recorded keeps none, never the message's session.
  *
  * The primary also sweeps the closed threads past their week (threads-model sweepClosed).
+ *
+ * A change here runs the e2e files that drive whole turns through it (tests/e2e/thread-*,
+ * tests/e2e/reply-*, and every e2e importing tests/helpers/reply-card-flow.ts): the land layer
+ * runs no e2e it reaches by imports, only the deep test after the land does.
  */
 import { log } from '../../logging/index.js';
 import { readFailureLevel } from '../hosts/remote-read-error.js';
