@@ -347,47 +347,14 @@ export async function pruneHistoryCache(opts: {
   const maxAgeMs = opts.maxAgeMs ?? HISTORY_CACHE_MAX_AGE_MS;
   const maxBytes = opts.maxBytes ?? HISTORY_CACHE_MAX_BYTES;
   const now = opts.now ?? Date.now();
-  let removed = 0;
-  let freedBytes = 0;
-  let remainingBytes = 0;
-  try {
-    const names = await fsp.readdir(HISTORY_CACHE_DIR);
-    const entries: Array<{ file: string; mtimeMs: number; size: number }> = [];
-    for (const name of names) {
-      if (!name.endsWith('.json')) continue;
-      const file = path.join(HISTORY_CACHE_DIR, name);
-      try {
-        const st = await fsp.stat(file);
-        if (st.isFile()) entries.push({ file, mtimeMs: st.mtimeMs, size: st.size });
-      } catch { /* vanished between readdir and stat */ }
-    }
-    // A write still coalescing is live whatever its file's age says.
-    const live = new Set([...pendingWrites.keys()].map(cachePath));
-    const victims = new Set<string>();
-    for (const e of entries) {
-      if (!live.has(e.file) && now - e.mtimeMs > maxAgeMs) victims.add(e.file);
-    }
-    let total = entries.filter((e) => !victims.has(e.file)).reduce((n, e) => n + e.size, 0);
-    for (const e of [...entries].sort((a, b) => a.mtimeMs - b.mtimeMs)) {
-      if (total <= maxBytes) break;
-      if (victims.has(e.file) || live.has(e.file)) continue;
-      victims.add(e.file);
-      total -= e.size;
-    }
-    for (const e of entries) {
-      if (!victims.has(e.file)) continue;
-      try {
-        await fsp.unlink(e.file);
-        removed++;
-        freedBytes += e.size;
-      } catch { /* already gone */ }
-    }
-    remainingBytes = total;
-    if (removed > 0) {
-      log.session.info('history disk cache pruned', { removed, freedBytes, remainingBytes, maxAgeMs, maxBytes });
-    }
-  } catch (err) {
-    log.session.debug('history disk cache prune skipped', { error: err instanceof Error ? err.message : String(err) });
+  // A write still coalescing is live whatever its file's age says.
+  const live = new Set([...pendingWrites.keys()].map(cachePath));
+  const { pruneCacheDir } = await import('./cache-dir-prune.js');
+  const out = await pruneCacheDir(HISTORY_CACHE_DIR, {
+    maxAgeMs, maxBytes, now, entry: (name) => name.endsWith('.json'), live: (file) => live.has(file),
+  });
+  if (out.removed > 0) {
+    log.session.info('history disk cache pruned', { ...out, maxAgeMs, maxBytes });
   }
-  return { removed, freedBytes, remainingBytes };
+  return out;
 }

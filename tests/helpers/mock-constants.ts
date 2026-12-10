@@ -123,6 +123,7 @@ export function createMockConstants(prefix = 'walnut-test', overrides: Record<st
     HOST_MODEL_CATALOG_FILE: path.join(tmpBase, 'cache', 'host-model-catalogs.json'),
     PROJECTION_CACHE_DIR: path.join(tmpBase, 'cache', 'projections'),
     HISTORY_CACHE_DIR: path.join(tmpBase, 'cache', 'history'),
+    HOST_ANSWERS_CACHE_DIR: path.join(tmpBase, 'cache', 'host-answers'),
     TRANSCRIPT_CACHE_DIR: path.join(tmpBase, 'cache', 'transcripts'),
     TASK_QUEUE_DIR: path.join(tmpBase, 'cache', 'task-queue'),
     CONTROL_QUEUE_DIR: path.join(tmpBase, 'cache', 'control-queue'),

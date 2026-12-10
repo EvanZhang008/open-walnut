@@ -55,6 +55,7 @@ import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
+import { _resetKeptAnswersForTesting, forgetKeptAnswer, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
@@ -283,7 +284,9 @@ async function drawsHiddenParts(): Promise<boolean> {
 async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
   const crypto = await import('node:crypto')
   const id = crypto.randomBytes(9).toString('hex')
-  const held = kept.peek(key)
+  // Forgotten here (a restart, the budget, the idle drop) but kept on disk: its version is asked
+  // about, so an unchanged answer is `same` again instead of the whole answer (host-history-kept-disk.ts).
+  const held = kept.peek(key) ?? await heldFromDisk(host, sid, member, key, DISK_LOAD_MS)
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
@@ -295,7 +298,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   try {
     answer = await askHostRead({
       host, sid, member, extra, id, held, asides, call,
-      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key) },
+      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key); forgetKeptAnswer(host, key) },
     }, steps)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -315,16 +318,38 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const ms = Date.now() - startedAt
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
+    touchKeptAnswer(host, key)
     return kept.get(key)!.value
   }
   if (answer.k !== 'full') return unavailable(host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
+  if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {
     void import('../history-disk-cache.js').then(({ writeHistoryCache }) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined)).catch(() => {})
   }
   return value
+}
+
+/** How long a read waits for its copy on disk before it asks the host without one (a few ms to 0.1 s for MBs, measured). */
+export const DISK_LOAD_MS = 1_000
+
+/**
+ * The copy of this read kept on disk, held here again (undefined: none, not the version it says, not
+ * loaded within `withinMs`, or unused for `usedWithinMs`).
+ */
+async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string, withinMs: number, usedWithinMs?: number): Promise<KeptAnswer | undefined> {
+  if (!keptOnDisk(member)) return undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), withinMs) })
+  const loaded = loadKeptAnswer(host, key, usedWithinMs !== undefined ? { usedWithinMs } : {})
+    .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
+  const got = await Promise.race([loaded, late]).finally(() => clearTimeout(timer))
+  // A read that landed meanwhile holds a newer answer than the disk.
+  if (!got || kept.has(key)) return kept.peek(key)
+  keep(key, { sid, member, version: got.copy.version, value: got.value }, got.copy.chars)
+  return kept.peek(key)
 }
 
 function keep(key: string, entry: KeptAnswer, chars: number): void {
@@ -463,6 +488,11 @@ async function recovered(host: string): Promise<void> {
  * history always throws, so its callers say "stale" over the copy they find (getCachedSessionHistory).
  */
 async function unavailable(host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
+  // A restart while the host is away still has the answer it kept on disk, if it was in use as lately
+  // as a copy held in memory would still be (KEPT_ANSWER_IDLE_MS): never an answer days old.
+  if (member !== 'readSessionHistory' && !kept.has(key)) {
+    await heldFromDisk(host, key.slice(0, key.indexOf('\u0000')), member, key, DISK_LOAD_MS, ONE_OFF_READS.has(member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+  }
   await noteDegraded(host, member, why, kept.has(key))
   if (member !== 'readSessionHistory' && kept.has(key)) return kept.peek(key)!.value
   switch (member) {
@@ -542,8 +572,10 @@ export function _setBootGraceForTesting(ms: number | null): void {
 }
 
 /** Tests: forget the kept answers, the hosts known to answer, and the switches above. */
-export async function _resetHostHistoryReadsForTesting(): Promise<void> {
+export async function _resetHostHistoryReadsForTesting(o: { restartOnly?: boolean } = {}): Promise<void> {
   await writing
+  // A restart keeps the copies on disk; a fresh test starts with none.
+  await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })
   kept.clear()
   inflight.clear()
   answering.clear()

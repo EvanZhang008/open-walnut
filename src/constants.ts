@@ -161,6 +161,8 @@ export const PLUGIN_STORES_DIR = path.join(WALNUT_HOME, 'plugin-stores');
 export const SESSIONS_FILE = path.join(WALNUT_HOME, 'sessions.json');
 export const CLAUDE_HOME = path.join(os.homedir(), '.claude');
 export const HISTORY_CACHE_DIR = path.join(WALNUT_HOME, 'cache', 'history');
+/** The leader's kept host answers on disk (NON-git), core/sessions/host-history-kept-disk.ts. */
+export const HOST_ANSWERS_CACHE_DIR = path.join(WALNUT_HOME, 'cache', 'host-answers');
 /** Projection cache (NON-git): session/task list snapshots pushed Mac → cloud over the bridge. See core/projection-cache.ts. */
 export const PROJECTION_CACHE_DIR = path.join(WALNUT_HOME, 'cache', 'projections');
 /** Transcript-tail cache (NON-git) — same push lane as the projections. */

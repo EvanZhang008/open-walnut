@@ -29,11 +29,12 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js'
 import { log } from '../../../src/logging/index.js'
 import {
-  encodeProjectPath, readSessionHistory, rewriteHistoryRemoteImages, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
+  encodeProjectPath, readSessionHistory, readSessionHistoryTail, rewriteHistoryRemoteImages, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
 } from '../../../src/core/session-history.js'
 import {
-  HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller,
+  HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, dropIdleKeptHostHistory, keptHostHistoryState, noteHostReadsHistory, setHostHistoryCaller,
 } from '../../../src/core/sessions/host-history-reads.js'
+import { flushKeptAnswers, keptOnDisk } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
 import { SLOW_LOG_EVERY_MS, _resetSlowLinesForTesting, findRowDelta, slowLineDue } from '../../../src/core/sessions/host-history-delta.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
@@ -92,6 +93,17 @@ async function append(lines: string[]): Promise<void> {
   await fsp.appendFile(transcriptPath(), lines.join('\n') + '\n')
 }
 const whole = () => readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+const tail = () => readSessionHistoryTail(SID, CWD, HOST, undefined)
+/** This leader restarts (a deploy): its stop writes what is due (as server.ts's stop does), its kept answers in memory go; the host runs on. */
+async function restartLeader(o: { hostAnswers?: boolean } = {}): Promise<void> {
+  setHostHistoryCaller(null)
+  await flushKeptAnswers()
+  await _resetHostHistoryReadsForTesting({ restartOnly: true })
+  _resetHistoryCacheForTesting()
+  if (o.hostAnswers !== false) noteHostReadsHistory(HOST, 'answers')
+  setHostHistoryCaller(wireCaller)
+}
+const keptDir = () => path.join(WALNUT_HOME as string, 'cache', 'host-answers')
 /** The same reader here, on the same file (what the host's answer must equal). */
 async function local(): Promise<unknown> {
   return JSON.parse(JSON.stringify(await readSessionHistory(SID, CWD, undefined, undefined, { skipSubagents: true })))
@@ -266,6 +278,89 @@ describe('a live session\'s poll moves only what changed', () => {
     const t = a.ok ? (a.value as { t?: { readMs: number; encodeMs: number } }).t : undefined
     expect(typeof t?.readMs).toBe('number')
     expect(typeof t?.encodeMs).toBe('number')
+  })
+})
+
+describe('an answer this leader forgot is never pulled whole over the link again', () => {
+  // 2026-12-10: the Mac restarts about every 20 minutes and each restart emptied its kept answers; 208 of
+  // 251 whole tail answers of a dev host's sessions in 3.5 hours were a session's first read since the
+  // restart, 160 to 230 MB in each restart's first ten minutes, and every small answer waited behind them.
+  it('after a restart the first read sends the version kept on disk: unchanged answers `same`, grown a delta, and the rows are the read here', async () => {
+    await writeTurns(60, 2_000)
+    const first = await whole()
+    await restartLeader()
+    const again = await whole()
+    await append(turn(60, 2_000))
+    await restartLeader()
+    const grown = await whole()
+    const [a, b, c] = reads()
+    expect(a!.kind).toBe('full')
+    expect(b!.kind).toBe('same')
+    expect(b!.read?.known).toBe(a!.version)
+    expect(b!.chars).toBeLessThan(200)
+    expect(again).toEqual(first)
+    expect(c!.kind).toBe('delta')
+    expect(c!.chars).toBeLessThan(a!.chars * 0.1)
+    _resetHistoryCacheForTesting()
+    expect(grown).toEqual(await local())
+    expect(lineParsesOf(SID)).toBe(0)
+  })
+
+  it('an answer dropped from memory for being idle comes back from disk, not over the link', async () => {
+    await writeTurns(30, 1_000)
+    await whole()
+    await tail()
+    await flushKeptAnswers()
+    // Every entry but the newest (the tail) has sat unread past its idle age.
+    dropIdleKeptHostHistory(Date.now() + 24 * 60 * 60_000)
+    expect(keptHostHistoryState().entries).toBe(1)
+    await whole()
+    expect(reads().map((r) => r.kind)).toEqual(['full', 'full', 'same'])
+  })
+
+  it('a restart while the host does not answer serves the copy on disk, only one used as lately as a copy in memory would be', async () => {
+    await writeTurns(10, 500)
+    const before = await tail()
+    await restartLeader({ hostAnswers: false })
+    expect(await tail()).toEqual(before)
+    expect(reads().length).toBe(1)
+    // Unused for an hour (a copy in memory would have been dropped): the host's failure, as before.
+    await restartLeader({ hostAnswers: false })
+    const [name] = await fsp.readdir(keptDir())
+    const anHourAgo = new Date(Date.now() - 60 * 60_000)
+    await fsp.utimes(path.join(keptDir(), name!), anHourAgo, anHourAgo)
+    await expect(tail()).rejects.toThrow()
+  })
+
+  it('the server\'s stop writes the copies still due, and one-off reads are never kept on disk', async () => {
+    const server = await fsp.readFile(path.join(process.cwd(), 'src/web/server.ts'), 'utf8')
+    const step = server.slice(server.indexOf("shutdownStep('kept caches flush'"))
+    expect(step.slice(0, step.indexOf('budgetMs'))).toContain('flushKeptAnswers()')
+    expect(keptOnDisk('readSessionHistory')).toBe(true)
+    expect(keptOnDisk('readSessionHistoryTail')).toBe(true)
+    expect(keptOnDisk('readSessionHistoryRange')).toBe(true)
+    for (const m of ['readSessionBody', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor']) expect(keptOnDisk(m)).toBe(false)
+  })
+
+  it('a copy whose rows are not its version (edited, cut short) is dropped and read whole, never shown', async () => {
+    await writeTurns(10, 500)
+    await whole()
+    await flushKeptAnswers()
+    const [name] = await fsp.readdir(keptDir())
+    const file = path.join(keptDir(), name!)
+    const text = await fsp.readFile(file, 'utf8')
+    await fsp.writeFile(file, text.replace('answer 3 ', 'not the host answer 3 '))
+    await restartLeader()
+    const got = await whole()
+    expect(reads()[1]!.kind).toBe('full')
+    expect(reads()[1]!.read?.known).toBeUndefined()
+    expect(got.some((m) => m.text.includes('not the host'))).toBe(false)
+    // Cut short: dropped the same way.
+    await restartLeader()
+    await fsp.writeFile(file, text.slice(0, Math.floor(text.length / 2)))
+    await whole()
+    expect(reads()[2]!.kind).toBe('full')
+    expect(reads()[2]!.read?.known).toBeUndefined()
   })
 })
 

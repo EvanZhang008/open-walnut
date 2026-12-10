@@ -1,0 +1,261 @@
+/**
+ * The leader's kept host answers (sessions/host-history-reads.ts `kept`) on disk, so an answer this
+ * server once had is never pulled whole over the host's link again only because it forgot it: a
+ * restart, the shared budget's eviction, or the idle drop. The next read of the same reader and
+ * arguments loads the copy from here and sends its version (`read.known`), and the host answers
+ * `same` (a few bytes) or a delta of it, exactly as for a copy held in memory. (The legacy path, where
+ * this server parses a host's raw transcript bytes, keeps its tail windows the same way:
+ * history-tail-window-disk.ts.)
+ *
+ * 2026-12-10: the Mac restarts about every 20 minutes (each land deploys), and every restart emptied
+ * the kept answers. 208 of 251 whole tail answers of a dev host's sessions in 3.5 hours were the first
+ * read of that session since the restart, 60% of the whole answers' bytes: 160 to 230 MB over the link
+ * in each restart's first ten minutes, and every small answer waited behind them (a `same` of a few
+ * bytes took 4 to 10 s to arrive, and the history route answered at its 4.5 s ceiling, p95 4.5 s).
+ *
+ * The copy is a cache, never the truth: the host decides with the version. A copy is used only when
+ * its rows hash to the version it is stamped with (the host's own hash, host-history-delta.ts
+ * versionOfRows), so a torn or edited file is dropped, never shown. One file per (host, reader,
+ * arguments): a header line, then one row a line, written and read in slices that yield the loop (a
+ * value that is not rows is one line, so only small ones are kept). Only the readers a page polls and
+ * the byte ranges of older pages are kept (KEPT_ON_DISK): a one-off read is never asked again.
+ *
+ * Writes are coalesced per file (the first soon, then at most every KEPT_DISK_WRITE_EVERY_MS), and the
+ * server's stop writes what is due (flushKeptAnswers), so a restart finds the version it last held. A
+ * file's mtime is its last use (a write, a load, the host's `same`), so the copies that save the most
+ * are the last to go when the folder is pruned. Walnut-owned bookkeeping: an older Walnut never reads
+ * this folder, and a format it does not know is dropped.
+ */
+import crypto from 'node:crypto'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
+import { log } from '../../logging/index.js'
+import { pruneCacheDir } from '../cache-dir-prune.js'
+import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
+import { ONE_OFF_READS, versionOfRows } from './host-history-delta.js'
+
+/** The file format; a file with any other is dropped. */
+export const KEPT_DISK_FORMAT = 1
+/** An answer of rows larger than this (characters of its JSON) is not written: loading it back would cost more than it saves. */
+export const KEPT_DISK_MAX_CHARS = 8 * 1024 * 1024
+/** A value that is not rows is parsed in one piece: only one this small is written. */
+export const KEPT_DISK_MAX_VALUE_CHARS = 256 * 1024
+/** The first write of a file waits this long (answers that come in a burst write once). */
+export const KEPT_DISK_FIRST_WRITE_MS = 2_000
+/** Later writes of the same file come at most this often. */
+export const KEPT_DISK_WRITE_EVERY_MS = 30_000
+/** A file's last use is written at most this often (its mtime: what the prune goes by). */
+const TOUCH_EVERY_MS = 10 * 60_000
+/** The folder holds at most this much; the least recently used files go first. */
+export const KEPT_DISK_MAX_BYTES = 512 * 1024 * 1024
+/** A file not used for this long goes. */
+export const KEPT_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000
+const PRUNE_EVERY_MS = 60 * 60_000
+/** How much JSON is made or read between two turns of the event loop. */
+const SLICE_CHARS = 1024 * 1024
+/** A clock map past this many files forgets the ones it no longer needs. */
+const CLOCKS_MAX = 2_000
+
+/** Whether a reader's answers are kept on disk: the ones a page polls, and the byte ranges older pages read again. */
+export function keptOnDisk(member: string): boolean {
+  return !ONE_OFF_READS.has(member) || member === 'readSessionHistoryRange'
+}
+
+export interface KeptOnDisk { version: string; chars: number; wire: HistoryWire }
+
+interface Header { f: number; host: string; key: string; version: string; chars: number; head: HistoryWireHead; value?: unknown; rows?: number }
+
+const fileOf = (host: string, key: string): string =>
+  path.join(HOST_ANSWERS_CACHE_DIR, `${crypto.createHash('sha1').update(`${host}\u0000${key}`).digest('hex')}.jsonl`)
+const yieldLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout> }
+const pending = new Map<string, Pending>()
+/** When each file was last written or touched. */
+const lastWriteAt = new Map<string, number>()
+const lastTouchAt = new Map<string, number>()
+/** Writes in flight, so a load of the same file (and the stop) can wait for them. */
+const writing = new Map<string, Promise<void>>()
+let lastPruneAt = 0
+
+/** Keep `copy` of the answer to (host, key) on disk, soon. A copy too large to load back cheaply is not written. */
+export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): void {
+  if (copy.chars > (copy.wire.k === 'v' ? KEPT_DISK_MAX_VALUE_CHARS : KEPT_DISK_MAX_CHARS)) return
+  let file: string
+  try { file = fileOf(host, key) } catch { return }
+  const queued = pending.get(file)
+  if (queued) { queued.copy = copy; return }
+  const now = Date.now()
+  const wait = Math.max(KEPT_DISK_FIRST_WRITE_MS, (lastWriteAt.get(file) ?? -Infinity) + KEPT_DISK_WRITE_EVERY_MS - now)
+  const timer = setTimeout(() => { void flush(file) }, wait)
+  timer.unref?.()
+  pending.set(file, { host, key, copy, timer })
+}
+
+/**
+ * The copy kept for (host, key), or null: none, another format, rows that are not its version, or
+ * (`usedWithinMs`) a copy not used for that long.
+ */
+export async function loadKeptAnswer(host: string, key: string, o: { usedWithinMs?: number } = {}): Promise<KeptOnDisk | null> {
+  let file: string
+  try { file = fileOf(host, key) } catch { return null }
+  const queued = pending.get(file)
+  if (queued) return queued.copy
+  await writing.get(file)
+  let text: string
+  try {
+    if (o.usedWithinMs !== undefined && Date.now() - (await fsp.stat(file)).mtimeMs > o.usedWithinMs) return null
+    text = await fsp.readFile(file, 'utf8')
+  } catch {
+    return null
+  }
+  try {
+    const copy = await decode(text, host, key)
+    if (copy) { touch(file, true); return copy }
+  } catch { /* torn or foreign: dropped below */ }
+  log.session.info('kept host answer on disk dropped: not the version it is stamped with', { host, file: path.basename(file) })
+  await fsp.unlink(file).catch(() => {})
+  return null
+}
+
+/** The host said the copy for (host, key) is still its answer (`same`): its file was used. */
+export function touchKeptAnswer(host: string, key: string): void {
+  try { touch(fileOf(host, key)) } catch { /* no folder */ }
+}
+
+function touch(file: string, loaded = false): void {
+  const now = Date.now()
+  // A load marks the use at once (the copy just came back); a `same` at most every TOUCH_EVERY_MS.
+  if (!loaded && now - Math.max(lastTouchAt.get(file) ?? 0, lastWriteAt.get(file) ?? 0) < TOUCH_EVERY_MS) return
+  lastTouchAt.set(file, now)
+  if (lastTouchAt.size > CLOCKS_MAX) forgetOldClocks(lastTouchAt, now, TOUCH_EVERY_MS)
+  const at = new Date(now)
+  void fsp.utimes(file, at, at).catch(() => {})
+}
+
+/** The copy for (host, key) is wrong (the leader dropped it): gone from disk too. */
+export function forgetKeptAnswer(host: string, key: string): void {
+  let file: string
+  try { file = fileOf(host, key) } catch { return }
+  const queued = pending.get(file)
+  if (queued) { clearTimeout(queued.timer); pending.delete(file) }
+  void (writing.get(file) ?? Promise.resolve()).then(() => fsp.unlink(file)).catch(() => {})
+}
+
+async function decode(text: string, host: string, key: string): Promise<KeptOnDisk | null> {
+  const lines = text.split('\n')
+  if (lines[lines.length - 1] === '') lines.pop()
+  const header = JSON.parse(lines[0] ?? 'null') as Header | null
+  if (!header || header.f !== KEPT_DISK_FORMAT || header.host !== host || header.key !== key || typeof header.version !== 'string') return null
+  if (header.head.k === 'v') {
+    if (lines.length !== 1) return null
+    const json = JSON.stringify(header.value ?? null)
+    if (crypto.createHash('sha1').update(json).digest('base64url').slice(0, 22) !== header.version) return null
+    return { version: header.version, chars: header.chars, wire: { k: 'v', value: header.value ?? null } }
+  }
+  if (header.rows !== lines.length - 1) return null
+  const rows: unknown[] = new Array(header.rows)
+  let slice = 0
+  for (let i = 1; i < lines.length; i++) {
+    rows[i - 1] = JSON.parse(lines[i]!)
+    slice += lines[i]!.length
+    if (slice >= SLICE_CHARS) { slice = 0; await yieldLoop() }
+  }
+  const head = header.head
+  // The rows must be the ones the host hashed for this version (a file written after a consumer edited
+  // a kept row in place, or cut short, is not), else the host's `same` would serve rows it never sent.
+  if (await versionOfRows(head, rows as never) !== header.version) return null
+  return { version: header.version, chars: header.chars, wire: { ...head, rows } as HistoryWire }
+}
+
+async function encode(host: string, key: string, copy: KeptOnDisk): Promise<string> {
+  const { wire } = copy
+  if (wire.k === 'v') {
+    return `${JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: { k: 'v' }, value: wire.value ?? null } satisfies Header)}\n`
+  }
+  const { rows, ...head } = wire
+  const parts = [JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: head as HistoryWireHead, rows: rows.length } satisfies Header)]
+  let slice = 0
+  for (const row of rows) {
+    const one = JSON.stringify(row)
+    parts.push(one)
+    slice += one.length
+    if (slice >= SLICE_CHARS) { slice = 0; await yieldLoop() }
+  }
+  return `${parts.join('\n')}\n`
+}
+
+function flush(file: string): Promise<void> {
+  const entry = pending.get(file)
+  if (!entry) return writing.get(file) ?? Promise.resolve()
+  pending.delete(file)
+  clearTimeout(entry.timer)
+  const now = Date.now()
+  lastWriteAt.set(file, now)
+  if (lastWriteAt.size > CLOCKS_MAX) forgetOldClocks(lastWriteAt, now, KEPT_DISK_WRITE_EVERY_MS)
+  const before = writing.get(file) ?? Promise.resolve()
+  const run = before.then(async () => {
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    try {
+      const text = await encode(entry.host, entry.key, entry.copy)
+      await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
+      await fsp.writeFile(tmp, text, { mode: 0o600 })
+      await fsp.rename(tmp, file)
+    } catch (err) {
+      await fsp.unlink(tmp).catch(() => {})
+      log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+  writing.set(file, run)
+  void run.finally(() => {
+    if (writing.get(file) === run) writing.delete(file)
+    if (Date.now() - lastPruneAt >= PRUNE_EVERY_MS) { lastPruneAt = Date.now(); void pruneKeptAnswers() }
+  })
+  return run
+}
+
+function forgetOldClocks(clocks: Map<string, number>, now: number, olderThanMs: number): void {
+  for (const [file, at] of clocks) if (now - at >= olderThanMs && !pending.has(file)) clocks.delete(file)
+}
+
+/** Write every copy that is due now (the server's stop), and wait for the writes in flight. */
+export async function flushKeptAnswers(): Promise<void> {
+  await Promise.all([...pending.keys()].map((file) => flush(file)))
+  await Promise.all([...writing.values()])
+}
+
+/** Drop copies unused for KEPT_DISK_MAX_AGE_MS, then the least recently used until the folder fits KEPT_DISK_MAX_BYTES. Never throws. */
+export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: number; now?: number } = {}): Promise<number> {
+  const now = opts.now ?? Date.now()
+  try {
+    const out = await pruneCacheDir(HOST_ANSWERS_CACHE_DIR, {
+      maxAgeMs: opts.maxAgeMs ?? KEPT_DISK_MAX_AGE_MS, maxBytes: opts.maxBytes ?? KEPT_DISK_MAX_BYTES, now,
+      entry: (name) => name.endsWith('.jsonl'),
+      live: (file) => pending.has(file) || writing.has(file),
+    })
+    // A write cut by a crash leaves its temporary file: gone once it is surely not being written.
+    for (const name of await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])) {
+      if (!name.endsWith('.tmp')) continue
+      const file = path.join(HOST_ANSWERS_CACHE_DIR, name)
+      const st = await fsp.stat(file).catch(() => null)
+      if (st && now - st.mtimeMs > 10 * 60_000) await fsp.unlink(file).catch(() => {})
+    }
+    if (out.removed > 0) log.session.info('kept host answers on disk pruned', { ...out })
+    return out.removed
+  } catch {
+    return 0
+  }
+}
+
+/** Tests: forget the queued writes and their clocks; `files: true` also empties the folder (a fresh install, not a restart). */
+export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): Promise<void> {
+  for (const p of pending.values()) clearTimeout(p.timer)
+  pending.clear()
+  await Promise.all([...writing.values()])
+  writing.clear()
+  lastWriteAt.clear()
+  lastTouchAt.clear()
+  lastPruneAt = 0
+  if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }
+}
