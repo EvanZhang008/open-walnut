@@ -1,0 +1,135 @@
+/**
+ * A node closes its own finished thread with its reason, on a real server (experiment
+ * threads_node_closes_finished, src/core/org/thread-node-close.ts):
+ *
+ *   Herb VP (a session) answers his question on its Threads, he never reacts.
+ *   1. off: its close is refused (not_reacted), as before;
+ *   2. on: a close with no reason is refused and names close_why; with close_why it closes, the
+ *      Threads API shows it closed with its reason, drawn in Done, and nothing of his marked read;
+ *   3. a thread waiting on his decision, and one with his question still unanswered, are refused
+ *      and stay open.
+ *
+ * What's real: server, bus, task store, threads store, the thread routes. Mocked: constants, the
+ * daemon (MockDaemon), the CLI.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-node-closes'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { nodeClosesNow } from '../../src/core/org/thread-node-close.js'
+import { threadGroupOf } from '../../src/core/org/thread-groups.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+
+let server: Server
+let daemon: MockDaemon
+let port: number
+let vp: { taskId: string; sid: string }
+const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
+
+async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown, callerSid?: string): Promise<{ status: number; json: T }> {
+  const res = await fetch(`http://127.0.0.1:${port}${p.startsWith('/api/') ? '' : '/api/v1'}${p}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...(callerSid ? { 'x-walnut-caller-sid': callerSid } : {}) },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+  return { status: res.status, json: await res.json().catch(() => ({})) as T }
+}
+
+async function nodeCloses(on: boolean): Promise<void> {
+  expect((await api('PUT', '/api/config', { experimental: { threads_node_closes_finished: on } })).status).toBe(200)
+  await vi.waitFor(() => { expect(nodeClosesNow()).toBe(on) }, { timeout: 30_000, interval: 100 })
+}
+
+/** His question on the VP's Threads, as Walnut files what he types, and the VP's answer on its card. */
+async function answeredThread(text: string, answer: string): Promise<OrgThread> {
+  const filed = await api<{ thread: OrgThread }>('POST', `/tasks/${vp.taskId}/threads`, { text })
+  expect(filed.status).toBeLessThan(300)
+  const r = await api<{ thread: OrgThread }>('PATCH', `/tasks/${vp.taskId}/threads/${filed.json.thread.id}`, { reply: answer, state: 'answered' }, vp.sid)
+  expect(r.status, JSON.stringify(r.json)).toBe(200)
+  expect(r.json.thread.state).toBe('answered')
+  return r.json.thread
+}
+
+const close = (id: string, body: Record<string, unknown>) => api<{ thread?: OrgThread; error?: string; code?: string; message?: string }>('PATCH', `/tasks/${vp.taskId}/threads/${id}`, body, vp.sid)
+const stored = async (id: string) => (await readThreads(vp.taskId)).threads.find((t) => t.id === id)!
+
+beforeAll(async () => {
+  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  daemon = await createMockDaemon()
+  sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
+  daemon.setCliCommand(MOCK_CLI)
+  server = await startServer({ port: 0, dev: true })
+  port = (server.address() as { port: number }).port
+  await ensureMainTask()
+  const lead = await ensureProjectLead('Herbs')
+  const sid = (await sessionRunner.startSession({ taskId: lead.id, cwd: WALNUT_HOME, message: 'Ready', project: 'Herbs', preassignedSessionId: randomUUID() })).claudeSessionId
+  await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/) }, { timeout: 20_000 })
+  vp = { taskId: lead.id, sid }
+}, 150_000)
+
+afterAll(async () => {
+  sessionRunner.setTestDaemonUrl(undefined)
+  await stopServer()
+  await daemon?.stop()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+}, 60_000)
+
+describe('a node closes its own finished thread', () => {
+  it('off: the close of an answer he never reacted to is refused, as before', async () => {
+    await nodeCloses(false)
+    const t = await answeredThread('Which basil survives a cold balcony?', 'Thai basil, potted, moved indoors under 10 C; two pots ordered.')
+    const r = await close(t.id, { close: 'acked', close_why: 'The pots came and are on the sill.' })
+    expect(r.status).toBe(409)
+    expect(JSON.stringify(r.json)).not.toContain('close_why')
+    expect((await stored(t.id)).closed).toBeUndefined()
+  }, 60_000)
+
+  it('on: closes with its reason into Done, his unread state untouched', async () => {
+    await nodeCloses(true)
+    const t = await answeredThread('Do the mint cuttings need a cover?', 'No cover: a jar of water on the sill roots them in ten days.')
+    const refused = await close(t.id, { close: 'acked' })
+    expect(refused.status).toBe(409)
+    expect(JSON.stringify(refused.json)).toContain('close_why')
+    const before = await stored(t.id)
+    const r = await close(t.id, { close: 'acked', close_why: 'The cuttings rooted and are potted.' })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    const listed = (await api<{ threads: OrgThread[] }>('GET', `/tasks/${vp.taskId}/threads`)).json.threads.find((x) => x.id === t.id)!
+    expect(listed.closed).toMatchObject({ how: 'acked', by: `task:${vp.taskId}`, why: 'The cuttings rooted and are potted.' })
+    expect(threadGroupOf(listed as never, false)).toBe('finished')
+    // Nothing of his marked: the stored messages as they were, no known mark, no reaction.
+    const after = await stored(t.id)
+    expect(after.messages).toEqual(before.messages)
+    expect(after.messages.every((m) => m.readAt === undefined)).toBe(true)
+    expect(after.known).toBeUndefined()
+    expect(after.reactedAt).toBeUndefined()
+  }, 60_000)
+
+  it('on: a thread waiting on his decision, and one with his question unanswered, are refused and stay open', async () => {
+    await nodeCloses(true)
+    const t = await answeredThread('Should the rosemary go in the bed or a pot?', 'A pot: the bed stays wet all winter.')
+    // His decision waiting on the card (written as the store holds one, without the ask checks).
+    await writeThreadsFor(vp.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((x) => (x.id === t.id ? { ...x, state: 'needs' as const, options: [{ id: 'o1', label: 'Pot' }, { id: 'o2', label: 'Bed' }] } : x)) }, out: null }))
+    const needs = await close(t.id, { close: 'dropped', close_why: 'No longer needed.' })
+    expect(needs.status).toBe(409)
+    expect(JSON.stringify(needs.json)).toContain('waits on his decision')
+    expect((await stored(t.id)).closed).toBeUndefined()
+
+    const asked = await api<{ thread: OrgThread }>('POST', `/tasks/${vp.taskId}/threads`, { text: 'How often should the thyme be watered?' })
+    const open = await close(asked.json.thread.id, { close: 'acked', close_why: 'Watering is on the schedule.' })
+    expect(open.status).toBe(409)
+    expect(JSON.stringify(open.json)).toContain('no answer yet')
+    expect((await stored(asked.json.thread.id)).closed).toBeUndefined()
+  }, 60_000)
+})
