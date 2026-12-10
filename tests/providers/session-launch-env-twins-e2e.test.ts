@@ -59,7 +59,7 @@ async function boot(fakeBin: string, extraEnv: Record<string, string>): Promise<
   for (const k of ['NVM_DIR', 'FNM_DIR', 'VOLTA_HOME', 'ASDF_DATA_DIR', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'WALNUT_STREAMS_DIR', 'WALNUT_DAEMON_PARENT_PID', 'WALNUT_TASK_DIR_ROOT', 'NODE_OPTIONS', 'BUN_OPTIONS']) delete env[k]
   proc = spawn(BUN!, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('daemon spawn timeout')), 30_000)
+    const timer = setTimeout(() => reject(new Error('daemon spawn timeout')), 60_000)
     proc!.stdout?.on('data', (chunk) => {
       const m = chunk.toString().trim().match(/^\d+$/m)
       if (m) { clearTimeout(timer); resolve(parseInt(m[0], 10)) }
@@ -90,10 +90,13 @@ function rpc(frame: Record<string, unknown>, timeoutMs = 30_000): Promise<Record
   })
 }
 
-async function waitFile(file: string, ms = 20_000): Promise<string> {
+// Each file is written whole under another name and renamed into place, so one that exists is
+// complete. An end marker in the text could match the env itself (CLAUDE_CODE_SESSION_ATTENDED
+// holds END) and read a file still being written. The waits allow for a loaded machine.
+async function waitFile(file: string, ms = 60_000): Promise<string> {
   const until = Date.now() + ms
   while (Date.now() < until) {
-    if (fs.existsSync(file)) { const t = fs.readFileSync(file, 'utf8'); if (t.includes('END')) return t }
+    if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8')
     await new Promise((r) => setTimeout(r, 50))
   }
   throw new Error('no file ' + file)
@@ -108,7 +111,7 @@ describe('an app a session opens gets no session env (the daemon for real)', () 
     const fakeBin = path.join(root, 'fake-bin')
     fs.mkdirSync(fakeBin)
     // The "real" open: what LaunchServices would hand the app is this process's env.
-    fs.writeFileSync(path.join(fakeBin, 'open'), '#!/bin/sh\nenv\nfor a in "$@"; do printf \'ARG:%s\\n\' "$a"; done\necho END\n', { mode: 0o755 })
+    fs.writeFileSync(path.join(fakeBin, 'open'), '#!/bin/sh\nenv\nfor a in "$@"; do printf \'ARG:%s\\n\' "$a"; done\n', { mode: 0o755 })
     const cliSeen = path.join(root, 'cli.env')
     const appSeen = path.join(root, 'app.env')
     const daemonDir = await boot(fakeBin, {
@@ -120,9 +123,9 @@ describe('an app a session opens gets no session env (the daemon for real)', () 
     // The CLI: records its own env, then does what Claude Code's Bash tool does (its markers on
     // the child) and opens an app, as an agent would.
     const script = [
-      `env > '${cliSeen}'; echo END >> '${cliSeen}'`,
+      `env > '${cliSeen}.part'; mv '${cliSeen}.part' '${cliSeen}'`,
       `export CLAUDECODE=1 CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_CODE_SESSION_ID=inner CLAUDE_PID=$$ AI_AGENT=claude-code`,
-      `open -a iTerm 'two words' > '${appSeen}' 2>&1`,
+      `open -a iTerm 'two words' > '${appSeen}.part' 2>&1; mv '${appSeen}.part' '${appSeen}'`,
       'exec /bin/sleep 60',
     ].join('; ')
     const reply = await rpc({ cmd: 'start', sid: 'launch-env-1', args: ['/bin/sh', '-c', script], cwd: root, message: 'init\n' })
@@ -153,5 +156,5 @@ describe('an app a session opens gets no session env (the daemon for real)', () 
     expect(app.KEEP_ME).toBe('machine-setting')
     expect(app.PATH.split(':')).not.toContain(launchDir)
     expect(app.PATH.split(':')[0]).toBe(fakeBin)
-  }, 90_000)
+  }, 180_000)
 })
