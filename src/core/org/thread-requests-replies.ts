@@ -34,6 +34,7 @@ import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, re
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
+import { numbersKept } from './thread-readable.js';
 
 /** Words written by one session for one request within this time are one reply. */
 export const SAME_REPLY_MS = 2 * 60_000;
@@ -164,7 +165,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const told = kindSaid(said, guess);
       const kind = told.kind;
       const ev: ReplyEvent = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
-      if (place && kind !== 'ask') push(place.key, placed(ev)); else push(latest, ev);
+      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, descriptionOf(base), words) : null;
+      if (place && kind !== 'ask') push(place.key, placed(ev));
+      else if (again) push(again.key, { ...ev, replaces: again.name });
+      else push(latest, ev);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -176,6 +180,28 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const head = e.head(key);
     if (head) fileOne(head, e.round(key, FIRST_ROUND), coalesce(evs), at, saidOn);
   }
+}
+
+/**
+ * The node's unread answer that the description held before this write, when the new words state
+ * the same facts (the same numbers, at least one: thread-readable.ts numbersKept): that answer said
+ * again, in a turn that answered no message of his there and named no place (QA 2026-12-10: a
+ * corrected result re-sent in a later turn was filed as a second card under his newest request, and
+ * the card drew it beside the corrected answer). It is filed under that answer's request, replacing
+ * it, so one card says the node's current word. Words with other numbers, or none, are news: today's
+ * place. Pure.
+ */
+function restatedAnswer(e: Edit, prev: string | undefined, words: string): { key: string; name: string } | null {
+  if (!prev?.trim() || !/\d/.test(words) || !numbersKept(prev, words)) return null;
+  let out: { key: string; name: string; at: string } | null = null;
+  for (const k of e.keys()) {
+    const rs = e.head(k)?.replies() ?? [];
+    for (const r of rs) {
+      if (r.kind !== 'answer' || r.acted || !holds(r.text, prev) || rs.some((x) => x.replaces === r.name)) continue;
+      if (!out || r.at > out.at) out = { key: k, name: r.name, at: r.at };
+    }
+  }
+  return out && { key: out.key, name: out.name };
 }
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */

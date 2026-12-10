@@ -38,6 +38,12 @@ export interface SaidLine {
   reqs?: number[];
   /** The request whose answer it corrects, and the reply named there (replaces="#57 A2"). */
   replaces?: { req: number; name?: string };
+  /**
+   * The turn answered no message of his on this thread (reply-part.ts hisInTurn), set at the turn's
+   * end for its line's state write (reply-card.ts): with no place named, its words may be the node's
+   * answer there said again (thread-requests-replies.ts restatedAnswer). Unset: today's place.
+   */
+  answeredNone?: true;
 }
 
 /** The kind each state says: holding words (no card), the result, a decision; a working line marked `update` is news. */
@@ -65,4 +71,9 @@ export function saidLinesNow(cards: readonly CardTag[]): SaidLine[] | undefined 
 /** The word one thread's line gave, of the words a write carries. Pure. */
 export function saidFor(said: readonly SaidLine[] | null | undefined, thread: string): SaidLine | null {
   return said?.find((s) => s.thread === thread) ?? null;
+}
+
+/** The lines' words, each marked `answeredNone` where the turn answered no message of his on its thread (`answered` says no). Pure. */
+export function withAnswered(said: readonly SaidLine[] | undefined, answered: (thread: string) => boolean): SaidLine[] | undefined {
+  return said?.map((s) => (answered(s.thread) ? s : { ...s, answeredNone: true as const }));
 }

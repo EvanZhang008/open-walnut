@@ -45,7 +45,7 @@ import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js'
 import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { saidLinesNow } from './reply-said.js';
+import { saidLinesNow, withAnswered } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { cardReadNow } from './card-read-now.js';
 import { earlierLines } from './reply-card-earlier.js';
@@ -399,7 +399,8 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   yielded.push(...lines.refused.filter((r) => r.kind === 'yielded').map((r) => r.thread ?? ''));
   if (!bound.since && (yielded.length || lines.opWon.length)) log.task.info('reply card lines: no earlier turn end known, the session\'s own thread_update stands', { taskId: task.id, sessionId, threads: [...new Set([...yielded, ...lines.opWon])] });
   const said: { outcomes?: LineOutcome[]; said?: SaidRefusal[] } = { said: saidOut };
-  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, saidLines) : [];
+  const hisHere = (id: string) => { const t = nowFile.threads.find((y) => y.id === id); return !t || hisInTurn(t, x.turn, (m) => sawMessage(t, m, x.saw)); }; // did the turn answer his message there (reply-said.ts answeredNone)
+  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, hisHere)) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
   if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: x.cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines, saidOut } : {}) });
