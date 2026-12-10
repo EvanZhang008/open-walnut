@@ -35,6 +35,7 @@ import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
 import { forwardOnStream, passLeaderHeaders } from './stream-forward.js'
 import { markCountedOnMac } from './counted-on-mac.js'
+import { notePrimaryAnswered } from '../../core/leader/primary-answers.js'
 
 /** What the companion knows of the Mac right now. */
 export interface PrimarySnapshot {
@@ -354,6 +355,8 @@ export function createV1Forward(deps: ForwardDeps) {
       status.forwarded++
       status.streamed++
       status.lastForwardAt = deps.now()
+      // The Mac answers: a read of it left unanswered before this no longer marks it (primary-answers.ts).
+      notePrimaryAnswered()
       return
     }
     if (o.kind === 'refused') return answerHere('refused', req, res, next)

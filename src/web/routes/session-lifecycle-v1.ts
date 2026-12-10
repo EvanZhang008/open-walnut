@@ -229,11 +229,20 @@ sessionLifecycleV1Router.get('/sessions/:id', async (req: Request, res: Response
     const sessionId = validSid(req, res)
     if (!sessionId) return
     if (CLOUD_MODE) {
-      // A session its host judges, the Mac away: the host's own word, as its listener link told it.
-      const ops = await import('../../core/session-channel/companion-host-ops.js')
-      const operated = await ops.hostOperated(sessionId)
-      if (operated) {
-        res.status(200).json(ops.listenedDetail(operated))
+      // A session its host judges, the host linked (host-run-read.ts): the Mac's detail when it
+      // answers in time, else the host's own word, as its listener link told it.
+      const read = await (await import('./host-run-read.js')).hostRunRead(sessionId, 'detail')
+      if (read?.from === 'mac') {
+        res.status(200).json(read.result)
+        return
+      }
+      if (read?.from === 'mac-refused' && read.failure.kind === 'error') {
+        // The primary RAN the lookup and refused (404 etc): verbatim truth.
+        sendError(res, read.failure.status, read.failure.code, read.failure.message)
+        return
+      }
+      if (read?.from === 'host') {
+        res.status(200).json((await import('../../core/session-channel/companion-host-ops.js')).listenedDetail(read.t))
         return
       }
       // While this companion leads the session's host the Mac is away: the

@@ -121,6 +121,10 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     await waitFor(() => (replicaKnowsDefaultHost(h.c, 'Acme', HOST_KEY) ? true : null), 60_000, 'the host\'s copy to hold the project\'s default host').catch(fail)
     h.c.sleepMac()
     const d = await waitFor(async () => { const r = await h.phone('GET', `/api/v1/sessions/${sid}`); return r.status === 200 && r.json.viaHost === true ? r.json : null }, WINDOWS.takeoverMs + 60_000, 'the companion to answer from the host').catch(fail)
+    // The detail comes from the host as soon as the Mac stops answering; operations go through the
+    // host only once the Mac counts as away, and the queue is the read that says so (the host
+    // answers it only then).
+    await waitFor(async () => ((await h.phone('GET', `/api/v1/sessions/${sid}/queue`)).status === 200 ? true : null), WINDOWS.takeoverMs + 60_000, 'the Mac to count as away (the host answers the queue)').catch(fail)
     expect(d.session).toMatchObject({ claudeSessionId: sid, host: HOST_KEY, judge: 'host' })
     expect(d.pendingPermissions).toEqual([])
     const list = await h.phone('GET', '/api/v1/sessions')

@@ -44,6 +44,16 @@ export async function queueViaHost(t: OperatedSession, timeoutMs?: number): Prom
 
 const acpControlsRefusal = (engine: string): HostAnswer => hostError(409, 'conflict', `${engine} controls change only while the Mac answers`)
 
+/**
+ * Can the host's word answer this session's controls? Not an ACP session's: only the Mac reads
+ * them, so while the Mac is heard its controls are asked of it, however slow (the refusal below
+ * says the Mac does not answer, which is true only while it is away).
+ */
+export async function hostAnswersControls(t: OperatedSession): Promise<boolean> {
+  const { engineCaps } = await import('../agents/engine-registry.js')
+  return engineCaps(t.row.engine).modeControl !== 'config-options'
+}
+
 /** GET /sessions/:id/controls from the host's word, as the Mac answers it (session-extras.ts getSessionControls). */
 export async function controlsViaHost(t: OperatedSession): Promise<HostAnswer> {
   const { engineCaps } = await import('../agents/engine-registry.js')

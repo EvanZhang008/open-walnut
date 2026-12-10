@@ -22,6 +22,7 @@ import type { Response } from 'express'
 import type { SessionControlAction } from '../../core/sessions/session-controls.js'
 import { log } from '../../logging/index.js'
 import { bridgeOfflineMessage } from './bridge-offline-copy.js'
+import { notePrimaryAnswered, notePrimaryUnanswered } from '../../core/leader/primary-answers.js'
 
 /** Frozen v1 error shape: { error: { code, message } }. */
 export function sendV1Error(res: Response, status: number, code: string, message: string, extra?: Record<string, unknown>): void {
@@ -110,7 +111,30 @@ type PrimaryControlSend =
     waitedMs: number
   }
 
+/**
+ * The reads a healthy Mac answers at once, from its own records: left unanswered, one of them says
+ * the Mac does not answer now. A transcript page, a history or a write can run past its deadline
+ * on a Mac that is fine.
+ */
+const CHEAP_READS = new Set<SessionControlAction>(['detail', 'controls', 'queue'])
+
 async function sendControlToPrimary(
+  action: SessionControlAction,
+  sessionId: string,
+  params: Record<string, unknown> | undefined,
+  timeoutMs: number,
+): Promise<PrimaryControlSend> {
+  const askedAt = Date.now()
+  const sent = await deliverControlToPrimary(action, sessionId, params, timeoutMs)
+  // Whether the Mac answers now, for the reads that have another source (primary-answers.ts). Its
+  // daemon saying no server is connected is no answer of the Mac's; a call never sent says nothing.
+  const noServer = sent.ok && sent.reply.ok !== true && classifyRelayReply(sent.reply).kind === 'bridge_offline'
+  if (sent.ok && !noServer) notePrimaryAnswered()
+  else if (CHEAP_READS.has(action) && (noServer || (!sent.ok && !sent.offline))) notePrimaryUnanswered(askedAt)
+  return sent
+}
+
+async function deliverControlToPrimary(
   action: SessionControlAction,
   sessionId: string,
   params: Record<string, unknown> | undefined,
@@ -308,7 +332,11 @@ export function classifyRelayReply(reply: Record<string, unknown>): RelayFailure
  * ladder / bridge-down / verbatim error passthrough).
  */
 export function sendRelayReplyError(res: Response, reply: Record<string, unknown>): void {
-  const failure = classifyRelayReply(reply)
+  sendRelayFailure(res, classifyRelayReply(reply))
+}
+
+/** A classified relay failure as the frozen v1 error. */
+export function sendRelayFailure(res: Response, failure: RelayFailure): void {
   if (failure.kind === 'needs_upgrade') {
     sendV1Error(res, 400, 'session_control_needs_upgrade', failure.message)
     return
@@ -360,8 +388,9 @@ export async function relayControlAction(
   sessionId: string,
   params: Record<string, unknown> | undefined,
   successStatus: number,
+  timeoutMs?: number,
 ): Promise<void> {
-  const reply = await driveControlRelay(res, action, sessionId, params)
+  const reply = await driveControlRelay(res, action, sessionId, params, timeoutMs)
   if (!reply) return
   if (reply.ok === true && reply.result && typeof reply.result === 'object') {
     res.status(successStatus).json(reply.result)

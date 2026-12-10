@@ -35,6 +35,7 @@ import request from 'supertest'
 import { sessionExtrasV1Router } from '../../../src/web/routes/session-extras-v1.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueSessionSend } from '../../../src/core/send-queue.js'
+import { _resetPrimaryAnswersForTesting } from '../../../src/core/leader/primary-answers.js'
 
 const SID = 'held-queue-sid'
 const LABEL = 'New big devbox'
@@ -54,6 +55,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  _resetPrimaryAnswersForTesting()
 })
 afterEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
@@ -86,13 +88,24 @@ describe('the companion lists what it holds', () => {
     expect(res.body.messages[0]).toMatchObject({ id: 'qm-mobile-hq0000000003', status: 'held', waitingForName: 'your Mac' })
   })
 
-  it('a Mac that cannot be asked: the held sends still, and the list says it is partial', async () => {
+  it('a Mac that cannot be reached (no bridge): the held sends still, and the list says it is partial', async () => {
     await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000004', null, { provablyUnsent: true, hostName: LABEL })
-    bridgeRequestMock.mockRejectedValue(new Error('socket hang up'))
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('__local__'))
     const res = await list()
     expect(res.status, res.text).toBe(200)
     expect(res.body).toMatchObject({ partial: true })
     expect(res.body.messages.map((m: { id: string }) => m.id)).toEqual(['qm-mobile-hq0000000004'])
+  })
+
+  // The phone reads a send missing from a list as delivered and does not read `partial`: a list
+  // without the Mac's rows, while the Mac was asked and may hold rows on their way, is no answer.
+  it('a Mac that was asked and did not answer: no list, the held sends neither, and the phone asks again', async () => {
+    await enqueueSessionSend(SID, 'offbox', 'held', 'qm-mobile-hq0000000005', null, { provablyUnsent: true, hostName: LABEL })
+    bridgeRequestMock.mockRejectedValue(new Error('socket hang up'))
+    const res = await list()
+    expect(res.status, res.text).toBe(503)
+    expect(res.body.error.code).toBe('bridge_offline')
+    expect(res.body.messages).toBeUndefined()
   })
 
   it('nothing held: the Mac\'s answer, unchanged', async () => {

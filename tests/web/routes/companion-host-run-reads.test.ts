@@ -46,16 +46,27 @@ const k = vi.hoisted(() => ({
   banked: [] as Array<{ messageId: string; sessionId: string; message: string; at: string }>,
   /** The Mac's answer to a relayed control action. */
   macAnswer: (_action: string): Record<string, unknown> => ({ ok: true, result: {} }),
+  /** The Mac is connected and heard, and answers nothing: a call waits out its own deadline (here 100 ms of it at most). */
+  macSilent: false,
+  /** The deadline each call to the Mac was given. */
+  macDeadlines: [] as number[],
+  /** A restart the Mac announced ends this long from now (null: none). */
+  restartingMs: null as number | null,
 }))
 
 vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
   const mod = await orig<typeof import('../../../src/web/ws/bridge-registry.js')>()
   return {
     ...mod,
-    bridgeRequest: async (host: string, cmd: string, params: Record<string, unknown> = {}) => {
+    bridgeRequest: async (host: string, cmd: string, params: Record<string, unknown> = {}, timeoutMs = 30_000) => {
       k.calls.push([host, cmd, params])
       if (host === '__local__') {
         if (!k.macHere) throw new mod.BridgeOfflineError(host)
+        k.macDeadlines.push(timeoutMs)
+        if (k.macSilent) {
+          await new Promise((r) => setTimeout(r, Math.min(timeoutMs, 100)))
+          throw new mod.BridgeTimeoutError(`bridge request timed out: ${cmd} → ${host}`)
+        }
         return k.macAnswer(String(params.action))
       }
       if (!k.hostBridge) throw new mod.BridgeOfflineError(host)
@@ -73,7 +84,7 @@ vi.mock('../../../src/core/leader/backup-leader.js', () => ({
     status: () => ({
       leading: (k.stillLeads ?? !k.macHere) ? [{ host: 'devbox', epoch: 3, since: 0 }] : [],
       primaryLastSeenAt: Date.now() - (k.quietMs ?? (k.macHere ? 0 : 120_000)), primaryHeard: true, backupAllowed: true,
-      restartingUntil: null, lastDecision: null, takeoverMs: 60_000,
+      restartingUntil: k.restartingMs === null ? null : Date.now() + k.restartingMs, lastDecision: null, takeoverMs: 60_000,
     }),
     leadFor: (host: string) => (host === 'devbox' ? { walnutId: 'wtest', epoch: 3 } : null),
     lostHost: () => {},
@@ -105,6 +116,9 @@ import { _resetCompanionListenerForTesting, attachHostListener } from '../../../
 import { _resetHostSessionControlForTesting } from '../../../src/core/leader/host-session-control.js'
 import { BridgeTimeoutError } from '../../../src/web/ws/bridge-registry.js'
 import { _resetHostQueueRowsForTesting } from '../../../src/core/sessions/host-queue-rows.js'
+import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
+import { _setHostRunMacReadMsForTesting } from '../../../src/core/session-channel/companion-host-ops.js'
+import { SUSPECT_MS, _resetPrimaryAnswersForTesting, notePrimaryAnswered, notePrimaryUnanswered, primarySuspect } from '../../../src/core/leader/primary-answers.js'
 
 const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
 const ACP = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -166,6 +180,7 @@ const app = () => {
   a.use('/api/v1', apiV1Router)
   a.use('/api/v1', sessionExtrasV1Router)
   a.use('/api/v1', messagesV1Router)
+  a.use('/api/v1', sessionLifecycleV1Router)
   a.use(errorHandler)
   return a
 }
@@ -184,6 +199,11 @@ beforeEach(async () => {
   k.readHistory = () => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
   k.macAnswer = () => ({ ok: true, result: {} })
   k.banked = []
+  k.macSilent = false
+  k.macDeadlines.length = 0
+  k.restartingMs = null
+  _resetPrimaryAnswersForTesting()
+  _setHostRunMacReadMsForTesting(null)
   host.older = false
   host.answered = true
   host.frames.length = 0
@@ -569,5 +589,214 @@ describe('what stays as it was', () => {
     k.macAnswer = (action) => (action === 'queue' ? { ok: true, result: { messages: [] } } : { ok: false, error: 'unexpected' })
     expect((await get(`/sessions/${SID}/queue`)).body).toEqual({ messages: [] })
     expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+  })
+})
+
+// 2026-12-10: after two deploy restarts the Mac's server was up, its bridge connected and its
+// heartbeat heard, while it still took its hosts back. Every read of a session on a dev host was
+// relayed to it and waited: the queue 10 to 20 s each (its relay's 30 s deadline), the transcript 10 s.
+describe('a host-run session, the Mac heard but not answering', () => {
+  const MAC_QUEUE = { ok: true, result: { messages: [{ id: 'qm-on-mac', sessionId: SID, message: 'queued on the Mac', status: 'pending' }] } }
+  const answers = (action: string): Record<string, unknown> => (
+    action === 'queue' ? MAC_QUEUE
+      : action === 'controls' ? { ok: true, result: { engine: 'claude', controls: [] } }
+        : action === 'detail' ? { ok: true, result: { session: { claudeSessionId: SID, title: 'from the Mac' }, pendingPermissions: [] } }
+          : action === 'transcript' ? { ok: true, result: { version: 1, sessionId: SID, exportedAt: SAVED_AT, truncated: false, messages: [{ role: 'user', text: 'from the Mac', timestamp: SAVED_AT }] } }
+            : { ok: false, error: 'unexpected' })
+  const HELD = { messageId: 'qm-held-1', sessionId: SID, message: 'held here', at: '2026-12-08T10:07:00.000Z' }
+  beforeEach(() => {
+    k.macHere = true
+    k.stillLeads = false
+    k.macAnswer = answers
+  })
+
+  it('a restart the Mac announced has not ended: the detail, the controls and the newest page come from the host, the queue is told off at once, and the Mac is asked nothing', async () => {
+    k.restartingMs = 60_000
+    k.macAnswer = () => { throw new Error('a Mac that announced a restart must not be asked a host-run session\'s read') }
+    k.readHistory = () => ({ ok: true, messages: [{ type: 'user', timestamp: SAVED_AT, message: { role: 'user', content: 'first question' } }] })
+    const detail = await get(`/sessions/${SID}`)
+    expect(detail.status, JSON.stringify(detail.body)).toBe(200)
+    expect(detail.body).toMatchObject({ viaHost: true, session: { claudeSessionId: SID } })
+    const controls = await get(`/sessions/${SID}/controls`)
+    expect(controls.status, JSON.stringify(controls.body)).toBe(200)
+    expect(controls.body.engine).toBe('claude')
+    const page = await get(`/sessions/${SID}/transcript?rich=1&fresh=1`)
+    expect(page.status, JSON.stringify(page.body)).toBe(200)
+    // Only the Mac holds the rows on their way to the host: no list is better than a list
+    // without them, which the phone reads as "delivered".
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.status).toBe(503)
+    expect(queue.body.error).toMatchObject({ code: 'bridge_offline', message: expect.stringContaining('restarting or busy') })
+    expect(hostCalls('readParkedRows')).toEqual([])
+    const older = await get(`/sessions/${SID}/transcript?before=${encodeURIComponent(SAVED_AT)}`)
+    expect(older.status).toBe(503)
+    expect(older.body.error).toMatchObject({ code: 'page_unavailable', message: expect.stringContaining('not answering right now') })
+    expect(macCalls()).toEqual([])
+  })
+
+  it('a slow Mac gets no list even when the companion holds rows: one without the Mac\'s rows reads on the phone as "delivered"', async () => {
+    k.restartingMs = 60_000
+    k.banked = [HELD]
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.status).toBe(503)
+    expect(queue.body.error).toMatchObject({ code: 'bridge_offline', message: expect.stringContaining('restarting or busy') })
+    expect(macCalls()).toEqual([])
+    // The same for a queue read that went out and got no answer.
+    k.restartingMs = null
+    k.macSilent = true
+    const late = await get(`/sessions/${SID}/queue`)
+    expect(late.status).toBe(503)
+    expect(late.body.error.message).toContain('restarting or busy')
+    expect(late.body.messages).toBeUndefined()
+  })
+
+  it('a Mac that cannot be reached at all (no bridge) keeps the list of what the companion holds, marked partial', async () => {
+    k.macHere = false
+    k.quietMs = 1_000
+    k.banked = [{ ...HELD, sessionId: NOHOST }]
+    const queue = await get(`/sessions/${NOHOST}/queue`)
+    expect(queue.status, JSON.stringify(queue.body)).toBe(200)
+    expect(queue.body).toMatchObject({ partial: true })
+    expect(queue.body.messages.map((m: { id: string }) => m.id)).toEqual(['qm-held-1'])
+    expect(primarySuspect()).toBe(false)
+  })
+
+  it('a suspect Mac tells every session\'s queue off at once, one no host stands for too, until a call is answered', async () => {
+    notePrimaryUnanswered(Date.now() - 5)
+    const r = await get(`/sessions/${NOHOST}/queue`)
+    expect(r.status).toBe(503)
+    expect(r.body.error).toMatchObject({ code: 'bridge_offline', message: expect.stringContaining('restarting or busy') })
+    expect(macCalls()).toEqual([])
+    expect((await get(`/sessions/${NOHOST}/controls`)).status).toBe(200)
+    expect((await get(`/sessions/${NOHOST}/queue`)).body).toEqual({ messages: MAC_QUEUE.result.messages })
+  })
+
+  it('a Mac only slow is still asked the newest page of a host-run session whose host is not linked: there is no host to read', async () => {
+    _resetCompanionListenerForTesting()
+    notePrimaryUnanswered(Date.now() - 5)
+    await get(`/sessions/${SID}/transcript?rich=1`)
+    expect(macCalls()).toEqual(['transcript'])
+  })
+
+  it('a Mac that answers nothing is waited for once; the reads after it are not asked of it', async () => {
+    _setHostRunMacReadMsForTesting(60)
+    k.macSilent = true
+    const detail = await get(`/sessions/${SID}`)
+    expect(detail.body).toMatchObject({ viaHost: true })
+    expect(macCalls()).toEqual(['detail'])
+    expect(k.macDeadlines).toEqual([60])
+    expect(primarySuspect()).toBe(true)
+    // Asked of the Mac again, each of these would wait: the Mac is silent.
+    const controls = await get(`/sessions/${SID}/controls`)
+    expect(controls.status, JSON.stringify(controls.body)).toBe(200)
+    expect((await get(`/sessions/${SID}`)).body).toMatchObject({ viaHost: true })
+    expect((await get(`/sessions/${SID}/queue`)).status).toBe(503)
+    expect((await get(`/sessions/${NOHOST}/queue`)).status).toBe(503)
+    expect((await get(`/sessions/${SID}/transcript?rich=1`)).status).toBe(200)
+    expect(macCalls()).toEqual(['detail'])
+    // An older page has no other source: a Mac only suspected is still asked for it.
+    await get(`/sessions/${SID}/transcript?before=${encodeURIComponent(SAVED_AT)}`)
+    expect(macCalls()).toEqual(['detail', 'transcript'])
+  })
+
+  it('the queue waits 8 s for the Mac, not the relay\'s 30, and an unanswered one marks it', async () => {
+    k.macSilent = true
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.status).toBe(503)
+    // A read's own words, not a write's "it may have done it: check before you try again".
+    expect(queue.body.error).toMatchObject({ code: 'bridge_offline', message: expect.stringContaining('restarting or busy') })
+    expect(queue.body.error.message).not.toContain('may have')
+    expect(k.macDeadlines).toEqual([8_000])
+    expect(primarySuspect()).toBe(true)
+    expect(hostCalls('readParkedRows')).toEqual([])
+  })
+
+  it('a heavy read left unanswered marks nothing: a transcript page can run past its deadline on a Mac that is fine', async () => {
+    k.macSilent = true
+    const page = await get(`/sessions/${SID}/transcript?rich=1`)
+    expect(page.status, JSON.stringify(page.body)).toBe(200)
+    expect(macCalls()).toEqual(['transcript'])
+    expect(k.macDeadlines[0]).toBeGreaterThanOrEqual(10_000)
+    expect(primarySuspect()).toBe(false)
+  })
+
+  it('a call that was never sent marks nothing', async () => {
+    k.macHere = false
+    k.quietMs = 1_000
+    const r = await get(`/sessions/${NOHOST}/controls`)
+    expect(r.status).toBe(503)
+    expect(primarySuspect()).toBe(false)
+  })
+
+  it('once the Mac answers a call again, the reads are asked of it again', async () => {
+    notePrimaryUnanswered(Date.now() - 5)
+    expect((await get(`/sessions/${SID}`)).body).toMatchObject({ viaHost: true })
+    expect(macCalls()).toEqual([])
+    // A read only the Mac can answer is still asked of it, and its answer clears the mark.
+    expect((await get(`/sessions/${NOHOST}/controls`)).status).toBe(200)
+    expect(primarySuspect()).toBe(false)
+    expect((await get(`/sessions/${SID}/queue`)).body).toEqual({ messages: MAC_QUEUE.result.messages })
+    expect((await get(`/sessions/${SID}`)).body).toMatchObject({ session: { title: 'from the Mac' } })
+    expect(macCalls()).toEqual(['controls', 'queue', 'detail'])
+  })
+
+  it('the mark lasts SUSPECT_MS at most, an answer after the read was asked clears it, and a long call that runs out after a newer answer marks nothing', () => {
+    const t = Date.now()
+    notePrimaryUnanswered(t, t + 5_000)
+    expect(primarySuspect(t + 5_000 + SUSPECT_MS - 1)).toBe(true)
+    expect(primarySuspect(t + 5_000 + SUSPECT_MS)).toBe(false)
+    notePrimaryAnswered(t + 6_000)
+    expect(primarySuspect(t + 6_001)).toBe(false)
+    _resetPrimaryAnswersForTesting()
+    // Asked at t, answered nothing by t + 30 s; meanwhile a call asked later was answered at t + 10 s.
+    notePrimaryAnswered(t + 10_000)
+    notePrimaryUnanswered(t, t + 30_000)
+    expect(primarySuspect(t + 30_001)).toBe(false)
+    // One asked after that answer and left unanswered marks it.
+    notePrimaryUnanswered(t + 20_000, t + 25_000)
+    expect(primarySuspect(t + 30_001)).toBe(true)
+  })
+
+  it('the Mac answering in time: its own answers, with what the companion holds, and nothing goes to the host\'s link', async () => {
+    _setHostRunMacReadMsForTesting(60)
+    k.banked = [HELD]
+    const queue = await get(`/sessions/${SID}/queue`)
+    expect(queue.body.partial).toBeUndefined()
+    expect(queue.body.messages.map((m: { id: string }) => m.id)).toEqual(['qm-on-mac', 'qm-held-1'])
+    expect((await get(`/sessions/${SID}/controls`)).body).toEqual({ engine: 'claude', controls: [] })
+    expect((await get(`/sessions/${SID}`)).body).toMatchObject({ session: { title: 'from the Mac' } })
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+    expect(macCalls()).toEqual(['queue', 'controls', 'detail'])
+    // The detail and the controls give the Mac the short deadline; the queue its own.
+    expect(k.macDeadlines).toEqual([8_000, 60, 60])
+  })
+
+  it('a refusal the Mac answered stands: it is no reason to ask the host', async () => {
+    k.macAnswer = () => ({ ok: false, error: 'Session not found', errorKind: 'not_found' })
+    for (const path of [`/sessions/${SID}/queue`, `/sessions/${SID}/controls`, `/sessions/${SID}`]) {
+      const r = await get(path)
+      expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBe(404)
+    }
+    expect(host.frames.filter((f) => f.op === 'call')).toEqual([])
+    expect(primarySuspect()).toBe(false)
+  })
+
+  it('an ACP session\'s controls, which only the Mac reads, are asked of it however slow it is: no host answer says the Mac is away', async () => {
+    k.restartingMs = 60_000
+    k.macAnswer = (action) => (action === 'controls' ? { ok: true, result: { engine: 'codex', controls: [{ id: 'mode' }] } } : { ok: false, error: 'unexpected' })
+    const r = await get(`/sessions/${ACP}/controls`)
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(r.body.engine).toBe('codex')
+    expect(macCalls()).toEqual(['controls'])
+    expect(k.macDeadlines[0]).toBeGreaterThanOrEqual(10_000)
+  })
+
+  it('a session no host stands for keeps its routes\' own deadlines for the detail and the controls', async () => {
+    _setHostRunMacReadMsForTesting(60)
+    k.macAnswer = (action) => (action === 'controls' ? { ok: true, result: { engine: 'claude', controls: [] } } : action === 'detail' ? { ok: true, result: { session: { claudeSessionId: NOHOST } } } : { ok: false, error: 'unexpected' })
+    await get(`/sessions/${NOHOST}/controls`)
+    await get(`/sessions/${NOHOST}`)
+    expect(macCalls()).toEqual(['controls', 'detail'])
+    for (const ms of k.macDeadlines) expect(ms).toBeGreaterThanOrEqual(10_000)
   })
 })

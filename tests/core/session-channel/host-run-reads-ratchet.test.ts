@@ -35,8 +35,29 @@ type Kind = 'listener' | 'bridge' | 'copy' | 'companion' | 'leader' | 'test-only
 /** proofIn: the route's handler (default), its whole file, or another file of ROUTES_DIR that holds its named handler. */
 interface Row { file: string; kind: Kind; why: string; proof: RegExp[]; proofIn?: 'handler' | 'file' | `${string}.ts`; window?: { after: RegExp; until: RegExp } }
 
-const LISTENER = /\bhostOperated\(/
-const RELAY = /\b(?:relayControlAction|driveControlRelay|callPrimaryControl)\(/
+// A read the host can answer as well as the Mac goes through hostRunRead (web/routes/host-run-read.ts):
+// the Mac is asked only while it answers, and for a short deadline, and the host answers when it is
+// away, slow or late. The queue's whole answer only the Mac holds: the host answers it only while
+// the Mac is away (hostOperated).
+const LISTENER = /\bhostRunRead\(/
+const LISTENER_AWAY = /\bhostOperated\(/
+
+/** The arguments of every relay call in `src`, a call written over several lines included. */
+function relayCalls(src: string): string[] {
+  const out: string[] = []
+  for (const m of src.matchAll(new RegExp(RELAY.source, 'g'))) {
+    let depth = 1
+    let i = m.index + m[0].length
+    const from = i
+    for (; i < src.length && depth > 0; i++) {
+      if (src[i] === '(') depth++
+      else if (src[i] === ')') depth--
+    }
+    out.push(src.slice(from, i - 1))
+  }
+  return out
+}
+const RELAY = /\b(?:relayControlAction|driveControlRelay|callPrimaryControl|tryControlRelay)\(/
 
 const READS: Record<string, Row> = {
   '/sessions/:id': { file: 'session-lifecycle-v1.ts', kind: 'listener', why: 'the host\'s row and the prompts of its live state (listenedDetail)', proof: [LISTENER, /\blistenedDetail\(/] },
@@ -44,7 +65,7 @@ const READS: Record<string, Row> = {
   // The proof is the companion's own: after its bridge read and before the copy is read, a missed
   // read sets freshMissed (the Mac's path in the same handler sets it too, before the bridge read).
   '/sessions/:id/transcript': { file: 'api-v1.ts', kind: 'bridge', why: 'read-history over the host\'s bridge; a live read asked of a host that did not come serves the synced copy marked `degraded` (freshMissed), as the Mac\'s own path marks it', proof: [/\bfreshMissed = /], window: { after: /\bbuildTranscriptViaBridge\(/, until: /\breadSessionTranscript\(/ } },
-  '/sessions/:id/queue': { file: 'session-extras-v1.ts', kind: 'listener', why: 'the rows the host keeps parked (lifecycle readParkedRows, a read call on the listener link)', proof: [LISTENER, /\bqueueViaHost\(/] },
+  '/sessions/:id/queue': { file: 'session-extras-v1.ts', kind: 'listener', why: 'the rows the host keeps parked (lifecycle readParkedRows, a read call on the listener link)', proof: [LISTENER_AWAY, /\bqueueViaHost\(/] },
   '/sessions/:id/controls': { file: 'session-extras-v1.ts', kind: 'listener', why: 'the mode on the host\'s row, changed through the host (POST); an ACP session\'s controls answer 409 (no listener call changes them)', proof: [LISTENER, /\bcontrolsViaHost\(/] },
   '/sessions/:id/model-options': { file: 'session-control-v1.ts', kind: 'copy', why: 'the picker from the model copy the Mac last pushed (model-options-copy.ts), at once', proof: [/\bgetModelCopy\(\)/] },
   '/sessions/:id/messages/:messageId': { file: 'session-stream-v1.ts', kind: 'companion', why: 'a send the companion took: its own send ledger (send-queue.ts sendStatus)', proof: [/\bsendStatus\(/], proofIn: 'session-send-v1.ts' },
@@ -171,6 +192,40 @@ describe('every companion read of a host-run session says how it answers while t
       if (row.window) expect(where, `${route}: ${row.window.after} not found`).not.toBe('')
       for (const re of row.proof) expect(re.test(where), `${route} (${row.kind}): ${row.why}; missing ${re}`).toBe(true)
     }
+  })
+
+  // The class of 2026-12-10: the Mac heard and connected but not answering (a deploy restart), and a
+  // read of a host-run session waited the relay's whole deadline, 10 to 30 s each.
+  it('no read the host answers waits a relay\'s whole deadline for a Mac that is heard but slow', () => {
+    for (const [route, row] of Object.entries(READS)) {
+      if (row.kind !== 'listener' || route.endsWith('/stream')) continue
+      const h = found.get(route)!.handler
+      if (row.proof.includes(LISTENER_AWAY)) {
+        // Only the Mac's answer is whole: a slow Mac is not asked at all, one that answers is asked
+        // with a deadline of the route's own, never the relay's default.
+        expect(h, `${route}: asks whether the Mac is slow before it relays`).toMatch(/\bmacSlow\(/)
+        const calls = relayCalls(h)
+        expect(calls.length, `${route}: relays to the Mac`).toBeGreaterThan(0)
+        for (const args of calls) {
+          const deadline = args.match(/\b[A-Z_]+_TIMEOUT_MS\b/)?.[0]
+          expect(deadline, `${route}: a relay with the default 30 s deadline: (${args})`).toBeDefined()
+          expect(deadline, `${route}: the relay's own 30 s by name`).not.toBe('CONTROL_RELAY_TIMEOUT_MS')
+        }
+        continue
+      }
+      const at = h.search(LISTENER)
+      expect(at, `${route}: answers a host-run session through hostRunRead`).toBeGreaterThan(-1)
+      // No relay to the Mac before it: the first thing such a session's read meets is the bounded one.
+      expect(RELAY.test(h.slice(0, at)), `${route}: a relay to the Mac before hostRunRead would wait its whole deadline`).toBe(false)
+      expect(LISTENER_AWAY.test(h), `${route}: hostOperated answers only while the Mac is away; this read uses hostRunRead`).toBe(false)
+    }
+    // The helper reads a call over several lines, and every relay function.
+    expect(relayCalls('await tryControlRelay(\n  \'queue\',\n  sid,\n  undefined,\n)\nrelayControlAction(res, f(x), sid, undefined, 200, QUEUE_PRIMARY_TIMEOUT_MS)')).toEqual([
+      '\n  \'queue\',\n  sid,\n  undefined,\n',
+      'res, f(x), sid, undefined, 200, QUEUE_PRIMARY_TIMEOUT_MS',
+    ])
+    // The transcript's relay is skipped for a Mac away or slow.
+    expect(found.get('/sessions/:id/transcript')!.handler).toMatch(/\bhostRunSkipsMac\(/)
   })
 
   it('the transcript\'s fresh read on the companion marks a fallback the way the Mac\'s own path does', () => {

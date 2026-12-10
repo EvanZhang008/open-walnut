@@ -4277,13 +4277,16 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
       // The phone reads the replica, but only the primary can build a page (and the
       // rich fields): relay, and answer with the primary's own build.
-      // A session its host judges is not asked of a Mac that is away (hostRunWhileAway): the newest page
-      // then comes from below at once (a fresh read from the host's bridge, else the copy), and an older
-      // page says why it is not here.
-      const [{ relayTranscriptToPrimary }, { hostRunWhileAway }] = await Promise.all([import('./session-transcript-relay.js'), import('../../core/session-channel/companion-host-ops.js')])
-      const hostRunAway = await hostRunWhileAway(sessionId)
-      const relayed: import('./session-transcript-relay.js').RelayedTranscript = hostRunAway
-        ? { ok: false, reason: 'the session\'s host judges it and the Mac is away' }
+      // A session its host judges is not asked of a Mac that is away or slow (hostRunSkipsMac): the
+      // newest page then comes from below at once (a fresh read from the host's bridge, else the
+      // copy). An older page, which only the Mac builds, says why it is not here: at once for a Mac
+      // that is away or announced a restart; a Mac only suspected (one cheap read unanswered) is
+      // still asked, since nothing else can answer it.
+      const [{ relayTranscriptToPrimary }, { hostRunSkipsMac }] = await Promise.all([import('./session-transcript-relay.js'), import('../../core/session-channel/companion-host-ops.js')])
+      const macIs = await hostRunSkipsMac(sessionId)
+      const skipsMac = macIs !== null && (rawBefore === undefined || macIs !== 'suspect') ? macIs : null
+      const relayed: import('./session-transcript-relay.js').RelayedTranscript = skipsMac
+        ? { ok: false, reason: `the session's host judges it and the Mac is ${skipsMac === 'away' ? 'away' : 'not answering'}` }
         : await relayTranscriptToPrimary(sessionId, {
           rich: wantRich,
           ...(wantIds ? { ids: true } : {}),
@@ -4302,9 +4305,11 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
       if (rawBefore !== undefined) {
         // The Mac may be heard already and not lead this session's host yet: "cannot be reached" was not true then.
-        sendError(res, 503, 'page_unavailable', hostRunAway
+        sendError(res, 503, 'page_unavailable', skipsMac === 'away'
           ? 'Older messages are read from the Mac, which is away or not connected to this session\'s machine yet'
-          : 'Older messages are read from the Mac, which cannot be reached right now')
+          : skipsMac
+            ? 'Older messages are read from the Mac, which is not answering right now; retry shortly'
+            : 'Older messages are read from the Mac, which cannot be reached right now')
         return
       }
     }

@@ -141,6 +141,10 @@ describe.skipIf(!RUN)('every session feature on the local machine, an ssh host a
     await waitFor(async () => (await hostRow(sid))?.process_status === 'stopped', 60_000, 'the host session to stop').catch(fail)
     h.c.sleepMac()
     await waitFor(async () => { const r = await h.phone('GET', `/api/v1/sessions/${sid}`); return r.status === 200 && r.json.viaHost === true ? r.json : null }, WINDOWS.takeoverMs + 60_000, 'the companion to answer from the host').catch(fail)
+    // The detail comes from the host as soon as the Mac stops answering; operations go through the
+    // host only once the Mac counts as away, and the queue is the read that says so (the host
+    // answers it only then).
+    await waitFor(async () => ((await h.phone('GET', `/api/v1/sessions/${sid}/queue`)).status === 200 ? true : null), WINDOWS.takeoverMs + 60_000, 'the Mac to count as away (the host answers the queue)').catch(fail)
     // Resume: a send to the stopped session starts it again on the host.
     const sent = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND phone back', messageId: mid() })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)

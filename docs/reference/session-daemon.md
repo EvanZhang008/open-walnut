@@ -1086,6 +1086,36 @@ this answers as before (a call refused `not_callable`, the history read `not_own
 companion answers as before: the 503 or 501, or the copy, now marked. Every session read route says
 how it answers such a session: `tests/core/session-channel/host-run-reads-ratchet.test.ts`.
 
+**The same reads while the leader is heard but does not answer.** A heartbeat and a connected
+bridge say only that the leader is up: after a restart it may take its hosts back for a while and
+answer nothing (2026-12-10: the phone's queue read of a session on a dev host waited 10 to 20 s
+after each of two deploys). The leader is slow (`companion-host-ops.ts` `macSlow`) while a restart
+it announced has not ended, or while it is suspect: a cheap read (detail, controls, queue) of any
+session went out and got no answer, and no answer of any call has arrived since that read was
+asked (`core/leader/primary-answers.ts`, told by the control relay; a call the forward carried on a stream and got answered clears it
+too; 30 s at most; a heavy
+read, a write and a call never sent mark nothing).
+
+- **Detail and controls** of a session a linked host stands for go through one read
+  (`web/routes/host-run-read.ts`): the host answers at once when the leader is away or slow; a
+  leader that answers is asked for `HOST_RUN_MAC_READ_MS` (5 s), then the host answers. A refusal
+  the leader answered stands. Controls only the leader reads (an ACP session's) keep the old relay.
+- **The queue**, of every session and not only a host-run one, is whole only on the leader,
+  which holds the rows on their way to the host, and the phone reads a send missing from the list
+  as delivered (it does not read `partial`). So the host answers it only while the leader is
+  away. A slow leader is not asked (503 `bridge_offline` at once); one that is asked gets 8 s,
+  not the relay's 30, then the same 503. Neither answer is a list, even when the companion
+  holds rows for the session: the phone keeps the list it has and asks again. A suspect
+  leader's queue is asked again once any other call is answered or the 30 s end. Only a leader
+  that could not be reached at all, or that refused the read, still gets the companion's held
+  rows as a list, `partial: true`.
+- **The transcript's newest page** skips its relay and reads the host for a leader away, or slow
+  while the session's host is linked.
+  **An older page**, which only the leader builds, answers 503 `page_unavailable` at once while
+  the leader is away, or restarting with the host linked; a leader only suspect is still asked.
+
+Operations do not change: a send, an interrupt and a prompt's answer keep one road at a time.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)

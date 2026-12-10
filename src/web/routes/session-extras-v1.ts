@@ -43,7 +43,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { isCompanion, runsSessions } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
-import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
+import { relayControlAction, sendRelayFailure, sendRelayReplyError, sendV1Error as sendError, tryControlRelay, v1ErrorCode } from './v1-control-relay.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
@@ -179,11 +179,21 @@ sessionExtrasV1Router.get('/sessions/:id/controls', async (req: Request, res: Re
         res.json(fixed)
         return
       }
-      // A session its host runs and judges, the Mac away and the host linked: the host's word
-      // (companion-host-rows.ts controlsViaHost), never the daemon's direct path around its judge.
-      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
-      if (operated) {
-        const a = await (await import('../../core/session-channel/companion-host-rows.js')).controlsViaHost(operated)
+      // A session its host runs and judges, the host linked: the Mac's answer when it comes in time,
+      // else the host's word (host-run-read.ts; companion-host-rows.ts controlsViaHost), never the
+      // daemon's direct path around its judge.
+      const hostRows = await import('../../core/session-channel/companion-host-rows.js')
+      const read = await (await import('./host-run-read.js')).hostRunRead(sessionId, 'controls', { hostAnswers: hostRows.hostAnswersControls })
+      if (read?.from === 'mac') {
+        res.json(read.result)
+        return
+      }
+      if (read?.from === 'mac-refused') {
+        sendRelayFailure(res, read.failure)
+        return
+      }
+      if (read) {
+        const a = await hostRows.controlsViaHost(read.t)
         res.status(a.status).json(a.body)
         return
       }
@@ -494,13 +504,14 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
     if (!sessionId) return
     if (CLOUD_MODE) {
       const held = await companionHeldRows(sessionId)
+      const ids = new Set(held.map((row) => row.id))
       // A session its host runs and judges, the Mac away and the host linked: the rows the host
       // keeps parked (companion-host-rows.ts queueViaHost), with what the companion holds. A host
       // older than that read answers as before; one that does not answer is no empty list.
-      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
+      const ops = await import('../../core/session-channel/companion-host-ops.js')
+      const operated = await ops.hostOperated(sessionId)
       const onHost = operated ? await (await import('../../core/session-channel/companion-host-rows.js')).queueViaHost(operated) : null
       if (onHost?.ok) {
-        const ids = new Set(held.map((row) => row.id))
         res.json({ messages: [...onHost.messages.filter((m) => !ids.has(String(m.id))), ...held] })
         return
       }
@@ -512,19 +523,43 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
         res.json({ messages: held, partial: true })
         return
       }
-      if (held.length === 0) {
-        await relayControlAction(res, 'queue', sessionId, undefined, 200)
+      // The Mac's own queue, for every session: only it holds the rows on their way to a host, and
+      // a list without them reads on the phone as "delivered" (ios-native SessionQueueModel, which
+      // does not read `partial`), so no host answers in its place while it is up. A Mac that is
+      // heard but does not answer (macSlow: a restart it announced, a cheap read of any session it
+      // left unanswered; or this read, sent and unanswered) gets no list at all, held rows or not:
+      // the phone is told at once, keeps the list it has and asks again. It is asked for
+      // QUEUE_PRIMARY_TIMEOUT_MS, never the relay's 30 s (2026-12-10: 10 to 20 s per read after a
+      // deploy restart).
+      const slow = operated ? null : await ops.macSlow()
+      const theirs = slow ? null : await tryControlRelay('queue', sessionId, undefined, QUEUE_PRIMARY_TIMEOUT_MS)
+      const result = theirs?.ok && theirs.reply.ok === true && theirs.reply.result && typeof theirs.reply.result === 'object'
+        ? theirs.reply.result as Record<string, unknown>
+        : null
+      if (result) {
+        if (held.length === 0) {
+          res.json(result)
+          return
+        }
+        const macRows = Array.isArray(result.messages)
+          ? (result.messages as Array<{ id?: unknown }>).filter((m) => !ids.has(String(m?.id)))
+          : []
+        res.json({ messages: [...macRows, ...held] })
         return
       }
-      // The Mac's own queue as well, when it answers in time; without it the
-      // list still shows what the companion holds, and says it is partial.
-      const { callPrimaryControl } = await import('./v1-control-relay.js')
-      const theirs = await callPrimaryControl('queue', sessionId, undefined, QUEUE_PRIMARY_TIMEOUT_MS)
-      const ids = new Set(held.map((row) => row.id))
-      const macRows = theirs.ok && Array.isArray(theirs.result.messages)
-        ? (theirs.result.messages as Array<{ id?: unknown }>).filter((m) => !ids.has(String(m?.id)))
-        : []
-      res.json({ messages: [...macRows, ...held], ...(theirs.ok ? {} : { partial: true }) })
+      // Not asked, or asked and no reply came back.
+      if (!theirs || (!theirs.ok && !theirs.notSent)) {
+        sendError(res, 503, 'bridge_offline', MAC_SLOW_QUEUE)
+        return
+      }
+      if (held.length === 0) {
+        if (theirs.ok) sendRelayReplyError(res, theirs.reply)
+        else theirs.answer(res)
+        return
+      }
+      // The Mac was not reached at all (no bridge, no server behind it) or refused: the list still
+      // shows what the companion holds, and says it is partial.
+      res.json({ messages: held, partial: true })
       return
     }
     const { getSessionQueuePayload } = await import('../../core/sessions/session-extras.js')
@@ -536,6 +571,8 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
 
 /** How long the companion's queue list waits for the Mac's half. */
 const QUEUE_PRIMARY_TIMEOUT_MS = 8_000
+/** The queue of a Mac that is heard but does not answer now: the code the phone retries on (bridge_offline). */
+const MAC_SLOW_QUEUE = 'Your primary box (Mac) is restarting or busy; retrying automatically'
 
 /**
  * The sends the companion holds for a session, as queue rows: `status: 'held'`

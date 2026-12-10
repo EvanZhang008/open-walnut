@@ -54,11 +54,11 @@ afterEach(async () => {
 
 const SID = 'cloud-se-session-1'
 
-function expectRelay(action: string, params?: Record<string, unknown>, sessionId = SID) {
+function expectRelay(action: string, params?: Record<string, unknown>, sessionId = SID, timeoutMs = 30_000) {
   expect(bridgeRequestMock).toHaveBeenLastCalledWith(
     '__local__', 'session.control',
     { action, sessionId, ...(params !== undefined ? { params } : {}) },
-    30_000,
+    timeoutMs,
   )
 }
 
@@ -140,7 +140,8 @@ describe('session-extras relay payloads on a REPLICA', () => {
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { messages: [] } })
     const app = createApp()
     await request(app).get(`/api/v1/sessions/${SID}/queue`)
-    expectRelay('queue')
+    // The queue read has its own deadline: the phone asks it every few seconds.
+    expectRelay('queue', undefined, SID, 8_000)
     await request(app).patch(`/api/v1/sessions/${SID}/queue/qm-1`).send({ text: 'edited' })
     // The replica names who asked (person-row-guard.ts): the Mac keeps a person's row from any other caller.
     expectRelay('queue.edit', { messageId: 'qm-1', text: 'edited', by: 'human' })

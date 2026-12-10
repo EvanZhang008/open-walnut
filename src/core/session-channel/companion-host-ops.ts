@@ -5,10 +5,17 @@
  *   list / detail   the rows a host stands for (companion-listener.ts standsFor) join the phone's
  *                   session list and its push feed while the Mac is away, over the copy's own fields
  *                   (overCopy), and answer its detail with the prompts of the `live` state
- *   reads           the queue and the controls, and a parked row's actions (companion-host-rows.ts),
- *                   only while the Mac is away, in the Mac's own answer shape; the transcript skips
- *                   its relay to the Mac then (hostRunWhileAway) and reads the host. Every session read
- *                   route says how it answers such a session:
+ *   reads           the detail and the controls, in the Mac's own answer shape, whenever the Mac
+ *                   does not answer them in time (hostReadable): it is away, it is heard but slow
+ *                   (macSlow: a restart it announced, or a cheap read it left unanswered), or it
+ *                   took longer than HOST_RUN_MAC_READ_MS for this read (web/routes/host-run-read.ts).
+ *                   The transcript's newest page skips its relay to a Mac that is away or slow
+ *                   (hostRunSkipsMac) and reads the host. The queue is the host's only while the
+ *                   Mac is away: a Mac that is up holds rows of its own, and a list without them
+ *                   reads on the phone as "delivered", so a slow Mac's queue is not answered at all
+ *                   (503 at once) rather than in part. A parked row's actions
+ *                   (companion-host-rows.ts) stay with `operate`. Every session read route says
+ *                   how it answers such a session:
  *                   tests/core/session-channel/host-run-reads-ratchet.test.ts
  *   operate         only while the Mac is away (macAway: quiet, or this companion still leads a
  *                   host): a send, an interrupt and a prompt's answer
@@ -34,6 +41,7 @@
 import { listenerLinked, callListenedHost, ListenerNotLinked, standingRow, standingRows, anyListenedRows as anyRows } from './companion-listener.js'
 import { hostJudgedAlias, hostUnreachableSentence } from './host-judged-direct.js'
 import { LEADER_HEARTBEAT_MS } from '../leader/protocol.js'
+import { primarySuspect } from '../leader/primary-answers.js'
 import { callArgsOut } from './host-calls.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
@@ -75,12 +83,54 @@ async function sessionsOff(): Promise<boolean> {
 
 export interface OperatedSession { alias: string; row: SessionRecord; live: LiveState | null }
 
+/**
+ * How long the detail or the controls of a session its host runs waits for a Mac that is heard,
+ * before the host answers it. Both are cheap reads of the Mac's own records; one that takes this
+ * long says the Mac is restarting or busy, and the host knows the session's own state without it.
+ */
+export const HOST_RUN_MAC_READ_MS = 5_000
+let macReadMs = HOST_RUN_MAC_READ_MS
+export function hostRunMacReadMs(): number { return macReadMs }
+export function _setHostRunMacReadMsForTesting(ms: number | null): void { macReadMs = ms ?? HOST_RUN_MAC_READ_MS }
+
+/**
+ * Is the Mac heard but not answering now? Its heartbeat and its bridge say only that it is up:
+ *   restart   a restart it announced has not ended (macAway holds the paths through it on purpose,
+ *             so no send takes a second road; a read has no such risk)
+ *   suspect   a cheap read asked of it got no answer and nothing was answered since
+ *             (leader/primary-answers.ts)
+ * 2026-12-10: after two deploy restarts the Mac's server was up and still taking its hosts back;
+ * each queue read of a session on a dev host waited 10 to 20 s on the phone, one after another.
+ */
+export async function macSlow(now = Date.now()): Promise<'restart' | 'suspect' | null> {
+  const { getBackupLeader } = await import('../leader/backup-leader.js')
+  const s = (await getBackupLeader())?.status()
+  if (s?.restartingUntil && s.restartingUntil > now) return 'restart'
+  return primarySuspect(now) ? 'suspect' : null
+}
+
+/** Whether the Mac is asked a read first (`answers`), and if not, why. */
+export type MacForReads = 'away' | 'restart' | 'suspect' | 'answers'
+
+/** The Mac as a read finds it now. */
+export async function macForReads(now = Date.now()): Promise<MacForReads> {
+  return await macAway(now) ? 'away' : await macSlow(now) ?? 'answers'
+}
+
+/**
+ * The host-judged session `sid` whose reads its host can answer: a linked host stands for it and
+ * sessions are kept here. `mac` says whether the Mac is asked first. Else null (today's path).
+ */
+export async function hostReadable(sid: string): Promise<{ t: OperatedSession; mac: MacForReads } | null> {
+  const t = await standingRow(sid)
+  if (!t || !t.linked || !listenerLinked(t.alias) || await sessionsOff()) return null
+  return { t: { alias: t.alias, row: t.row, live: t.live }, mac: await macForReads() }
+}
+
 /** The host-judged session `sid` this companion operates now: a linked host stands for it, the Mac away, sessions kept. Else null. */
 export async function hostOperated(sid: string): Promise<OperatedSession | null> {
-  const t = await standingRow(sid)
-  if (!t || !t.linked || !listenerLinked(t.alias)) return null
-  if (!(await macAway()) || await sessionsOff()) return null
-  return { alias: t.alias, row: t.row, live: t.live }
+  const r = await hostReadable(sid)
+  return r?.mac === 'away' ? r.t : null
 }
 
 export type HostRoute =
@@ -109,13 +159,21 @@ export async function hostRoute(sid: string): Promise<HostRoute> {
 }
 
 /**
- * Is `sid` a session its host judges, read while the Mac is away? Such a read is not asked of the Mac:
- * the host is the one that knows, and the Mac's bridge can look connected while it sleeps or before it
- * took the lead back, so a relay held the read its whole deadline (2026-12-09: the phone's chat of a
- * host-run session took the transcript relay's 10 s twice in one absence).
+ * Is `sid` a session its host judges, read while the Mac is away or slow (macSlow)? A read that has
+ * another source is then not asked of the Mac: the host is the one that knows, and the Mac's bridge
+ * can look connected while it sleeps, before it took the lead back, or while its server restarts,
+ * so a relay held the read its whole deadline (2026-12-09: the phone's chat of a host-run session
+ * took the transcript relay's 10 s twice in one absence; 2026-12-10: once more after a deploy
+ * restart). A Mac that is only slow is skipped only while the session's host is linked here: with
+ * no host to read, the Mac's page is the better one and worth its wait. Null: ask the Mac.
  */
-export async function hostRunWhileAway(sid: string): Promise<boolean> {
-  return !!(await hostJudgedAlias(sid)) && await macAway()
+export async function hostRunSkipsMac(sid: string): Promise<Exclude<MacForReads, 'answers'> | null> {
+  if (!(await hostJudgedAlias(sid))) return null
+  const mac = await macForReads()
+  if (mac === 'answers') return null
+  if (mac === 'away') return mac
+  const t = await standingRow(sid)
+  return t?.linked && listenerLinked(t.alias) && !(await sessionsOff()) ? mac : null
 }
 
 /** The stream of `sid` comes from its host's link (reading is no authority): a linked host stands for it, sessions kept here. */
