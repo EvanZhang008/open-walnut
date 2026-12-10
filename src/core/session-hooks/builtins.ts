@@ -40,6 +40,8 @@ import { setReportPending, __resetReportPending } from '../sessions/report-pendi
 import { lastTurnEnd, latestEnd, noteTurnEnd, persistTurnEnd, resetTurnEnds, SAME_END_MS, settledEndAt, turnBegan } from '../sessions/turn-ends.js';
 import { settleAnnouncer } from '../sessions/turn-end-announcers.js';
 import { armStatusQuestion, cancelStatusQuestion, statusQuestionOwns, applyStatusAnswer, routerScopedStatus } from '../sessions/status-question.js';
+import { sentByPerson } from '../sessions/send-sent-by.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 
 /** The summary's own hold on the report: a session whose status the turn-end side question asks
  *  (sessions/status-question.ts) has its report pending kept by that ask instead. */
@@ -140,6 +142,47 @@ const selfReportInFlight = new Set<string>();
 // The runTriage in progress per session, so a stop can wait for the ask it holds.
 // `final` marks a final summary (below) and the turn generation it was asked for.
 const triageRuns = new Map<string, { run: Promise<void>; final?: { gen: number | undefined } }>();
+
+const TRIAGE_TURN_WAIT = {
+  /** A turn running when the summary's window ends: look again after this long (never a spin on a 0 window). */
+  recheckMs: 30_000,
+  /** Past this a turn still read as running is no reason to wait (a stuck ACP activity): ask anyway. */
+  maxMs: 30 * 60_000,
+};
+let triageTurnWait = TRIAGE_TURN_WAIT;
+
+/** Test-only: shorten (or restore, with no argument) the summary's wait on a running turn. */
+export function __setTriageTurnWait(limits?: Partial<typeof TRIAGE_TURN_WAIT>): void {
+  triageTurnWait = { ...TRIAGE_TURN_WAIT, ...limits };
+}
+
+/**
+ * The summary's quiet-window timer. A turn running when it ends is never asked mid-turn: a send
+ * that is no person's words no longer cancels this timer (messageSendTriageHook), so the turn it
+ * started may still run, and an ACP engine answers a hidden request with a turn of its own. That
+ * turn's own end re-arms the summary; until then the timer looks again every recheckMs, and the
+ * report reads pending no more meanwhile (the status question's rule, status-question.ts), for at
+ * most maxMs (TRIAGE_TURN_WAIT).
+ */
+function armTriageTimer(p: OnTurnCompletePayload, delayMs: number, waitedMs = 0): void {
+  const timer = setTimeout(() => {
+    triageDebounceTimers.delete(p.sessionId);
+    // A leader switch's stop began: this server writes no more task notes (the summary writes one).
+    if (homeWritesStopped()) return;
+    void (async () => {
+      const { sessionRunner } = await import('../../providers/claude-code-session.js');
+      if (triageDebounceTimers.has(p.sessionId)) return; // a turn end re-armed it meanwhile
+      if (sessionRunner.isTurnRunning(p.sessionId) && waitedMs < triageTurnWait.maxMs) {
+        armTriageTimer(p, triageTurnWait.recheckMs, waitedMs + triageTurnWait.recheckMs);
+        if (!triageRuns.has(p.sessionId)) setSummaryReportPending(p.sessionId, false);
+        return;
+      }
+      await startTriage(p);
+    })().catch(() => {});
+  }, delayMs);
+  timer.unref?.(); // don't keep the process alive for a pending triage
+  triageDebounceTimers.set(p.sessionId, timer);
+}
 
 function startTriage(p: OnTurnCompletePayload, final?: { gen: number | undefined }): Promise<void> {
   const running = triageRuns.get(p.sessionId);
@@ -1418,12 +1461,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
       : DEFAULT_TRIAGE_DEBOUNCE_MS;
 
     cancelPendingTriage(p.sessionId);
-    const timer = setTimeout(() => {
-      triageDebounceTimers.delete(p.sessionId);
-      void startTriage(p);
-    }, debounceMs);
-    timer.unref?.(); // don't keep the process alive for a pending triage
-    triageDebounceTimers.set(p.sessionId, timer);
+    armTriageTimer(p, debounceMs);
     // Until the report comes, the task's status waits on it (sessions/report-pending.ts).
     setSummaryReportPending(p.sessionId, true);
 
@@ -1451,18 +1489,24 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
 export const messageSendTriageHook: SessionHookDefinition = {
   id: 'message-send-triage',
   name: 'Message Send Triage',
-  description: 'Cancels pending turn-complete triage on user message-send (no per-message subagent).',
+  description: 'Cancels the pending turn-complete summary and status question when a person sends a message (no per-message subagent).',
   hooks: ['onMessageSend'],
   priority: 60,
   source: 'builtin',
   enabled: true,
   handler: async (payload) => {
     const p = payload as OnMessageSendPayload;
-    // Interaction resumed: cancel any pending debounced turn-complete triage for this
-    // session so it never fires mid-conversation. Done unconditionally — the
-    // dispatcher only delivers onMessageSend for user-initiated sends (it skips
-    // 'agent'/'subagent-runner' sources), so this is always a real user message.
-    // This is now the hook's ENTIRE job — no subagent is dispatched.
+    // A person wrote: the pending summary and the turn-end status question are this turn's no more
+    // (his message starts the next one, whose end asks both again). This is the hook's ENTIRE job:
+    // no subagent is dispatched.
+    // A person's words only. The dispatcher skips just four automated sources (derive/session.ts),
+    // so Walnut's own sends (a nothing-wakes note, a wait-until fire, a thread recheck,
+    // walnut-notify and some thirty more) reach this hook too, and cancelling on them dropped the
+    // report of the turn that just ended whenever the send started no turn of its own (2026-12-10).
+    // An allow-list, so a new automated source needs no entry. A send that does start a turn is
+    // still never asked mid-turn: each ask's own fire sees the turn running and waits for its end
+    // (status-question.ts armStatusQuestion, armTriageTimer above).
+    if (!sentByPerson(p.source)) return;
     cancelPendingTriage(p.sessionId);
     cancelStatusQuestion(p.sessionId);
   },

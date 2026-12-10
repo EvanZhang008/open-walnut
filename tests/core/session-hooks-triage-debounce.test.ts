@@ -25,10 +25,12 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { sessionRunner } from '../../src/providers/claude-code-session.js';
 import { addTask } from '../../src/core/task-manager.js';
 import { updateConfig } from '../../src/core/config-manager.js';
-import { turnCompleteTriageHook, messageSendTriageHook } from '../../src/core/session-hooks/builtins.js';
+import { turnCompleteTriageHook, messageSendTriageHook, __setTriageTurnWait } from '../../src/core/session-hooks/builtins.js';
 import type { OnTurnCompletePayload, OnMessageSendPayload } from '../../src/core/session-hooks/types.js';
 import { isReportPending } from '../../src/core/sessions/report-pending.js';
 import { STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js';
+import { sentByPerson } from '../../src/core/sessions/send-sent-by.js';
+import { sendSourcesInSrc } from '../helpers/send-sources.js';
 import type { Task } from '../../src/core/types.js';
 
 // Short real-time window, large enough that the fire path's fs I/O (~tens of ms) is
@@ -110,6 +112,7 @@ function messagePayload(sid: string): OnMessageSendPayload {
     session: { provider: 'claude-code', cwd: '/tmp/x' } as OnMessageSendPayload['session'],
     message: 'follow-up question',
     isResume: true,
+    source: 'ui',
   } as OnMessageSendPayload;
 }
 
@@ -214,6 +217,78 @@ describe('turn-complete triage: trailing debounce', () => {
     expect(cap.firedFor(sid)).toBe(0);
   });
 
+  it('a send Walnut makes on its own (every automated source in src) never cancels the pending summary', async () => {
+    // 2026-12-10: only a person's words end this turn's summary; a Walnut send that started no turn
+    // dropped the report of the turn that just ended (the status of an ACP engine rides it).
+    const sid = 'dbnc-automated-send';
+    registerFakeSession(sid);
+    const cap = captureDispatches();
+    const automated = sendSourcesInSrc().filter((s) => !sentByPerson(s));
+    expect(automated).toContain('nothing-wakes');
+    await turnCompleteTriageHook.handler!(turnPayload(sid));
+    for (const source of [...automated, undefined]) {
+      await messageSendTriageHook.handler!({ ...messagePayload(sid), source } as OnMessageSendPayload);
+    }
+    await sleep(DEBOUNCE_MS * 3);
+    expect(cap.firedFor(sid)).toBe(1);
+  });
+
+  /** The summary's window ended and it found the session's turn running (its fire asked). */
+  async function windowEndedOnRunningTurn(sid: string): Promise<void> {
+    const asked = vi.spyOn(sessionRunner, 'isTurnRunning');
+    try {
+      await vi.waitFor(() => expect(asked.mock.calls.some(([id]) => id === sid)).toBe(true), { timeout: DEBOUNCE_MS * 6, interval: 20 });
+    } finally { asked.mockRestore(); }
+  }
+
+  it('a turn running when the window ends is not summarized mid-turn; it is once the turn is over', async () => {
+    const sid = 'dbnc-turn-running';
+    registerFakeSession(sid);
+    const cap = captureDispatches();
+    const active = (sessionRunner as unknown as { activeProcessing: Set<string> }).activeProcessing;
+    __setTriageTurnWait({ recheckMs: DEBOUNCE_MS });
+    try {
+      await turnCompleteTriageHook.handler!(turnPayload(sid));
+      active.add(sid);
+      try {
+        await windowEndedOnRunningTurn(sid);
+        expect(cap.firedFor(sid)).toBe(0);
+      } finally { active.delete(sid); }
+      await vi.waitFor(() => expect(cap.firedFor(sid)).toBe(1), { timeout: DEBOUNCE_MS * 6, interval: 20 });
+    } finally { __setTriageTurnWait(); }
+  });
+
+  it('a turn read as running past the wait limit (a stuck engine activity) is summarized anyway', async () => {
+    const sid = 'dbnc-turn-stuck';
+    registerFakeSession(sid);
+    const cap = captureDispatches();
+    const active = (sessionRunner as unknown as { activeProcessing: Set<string> }).activeProcessing;
+    __setTriageTurnWait({ recheckMs: DEBOUNCE_MS / 2, maxMs: DEBOUNCE_MS });
+    await turnCompleteTriageHook.handler!(turnPayload(sid));
+    active.add(sid);
+    try {
+      await vi.waitFor(() => expect(cap.firedFor(sid)).toBe(1), { timeout: DEBOUNCE_MS * 8, interval: 20 });
+    } finally { active.delete(sid); __setTriageTurnWait(); }
+  });
+
+  it('a turn end while it waits on a running turn summarizes once', async () => {
+    const sid = 'dbnc-turn-end-during-wait';
+    registerFakeSession(sid);
+    const cap = captureDispatches();
+    const active = (sessionRunner as unknown as { activeProcessing: Set<string> }).activeProcessing;
+    __setTriageTurnWait({ recheckMs: DEBOUNCE_MS });
+    try {
+      await turnCompleteTriageHook.handler!(turnPayload(sid));
+      active.add(sid);
+      await windowEndedOnRunningTurn(sid);
+      active.delete(sid);
+      await turnCompleteTriageHook.handler!(turnPayload(sid));
+      await vi.waitFor(() => expect(cap.firedFor(sid)).toBe(1), { timeout: DEBOUNCE_MS * 6, interval: 20 });
+      await sleep(DEBOUNCE_MS * 3);
+      expect(cap.firedFor(sid)).toBe(1);
+    } finally { active.delete(sid); __setTriageTurnWait(); }
+  });
+
   it('message-send hook dispatches NO subagent (per-message triage removed)', async () => {
     const sid = 'dbnc-no-dispatch';
     registerFakeSession(sid);
@@ -228,6 +303,7 @@ describe('turn-complete triage: trailing debounce', () => {
       session: { provider: 'claude-code', cwd: '/tmp/x' } as OnMessageSendPayload['session'],
       message: 'switch direction: do X instead',
       isResume: true,
+      source: 'ui',
     } as OnMessageSendPayload);
 
     await sleep(DEBOUNCE_MS * 2);
