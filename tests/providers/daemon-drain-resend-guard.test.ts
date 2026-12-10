@@ -8,7 +8,8 @@
  *
  * Pinned, from the source so a new member fails here:
  *  - a drain refusal means the command ran not at all: only the drain's own check says those
- *    words, and every place the daemon hands work to the drain does it before any await;
+ *    words, and every place the daemon hands work to the drain does it before any await (the one
+ *    exception, a read the shutdown cuts, is one of the same done twice: daemon-update-busy-commands.test.ts);
  *  - every command the daemon handles is sent again after a drain refusal, unless it is
  *    exempt with a reason, and the loop answers the next daemon's reply for it;
  *  - every command listed as safe to send again after a lost reply is one the daemon handles;

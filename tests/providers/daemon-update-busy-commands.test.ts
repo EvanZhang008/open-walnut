@@ -15,6 +15,9 @@
  *    one of them, so the leader's next poll does not hold updates again by default;
  *  - the drain: an open read neither refuses the pause nor holds it past PASSING_GRACE_MS, and
  *    anything else open still refuses it; the refusal's log names what held it;
+ *  - the shutdown, not the pause, answers a read still open with the drain's refusal (a resumed
+ *    pause cuts nothing), once, and the read's own answer then goes nowhere: on a follower's socket
+ *    it would go out unscoped;
  *  - the Walnut server's command path names the command it admits, and its drain reads the table.
  *
  * MACHINE SAFETY: source text and a drain in memory, fake timers; nothing runs.
@@ -26,6 +29,7 @@ import { PASSING_GRACE_MS, createDaemonCommandDrain } from '../../src/providers/
 import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
 import { RESEND_AFTER_LOST, isDaemonDrainRefusal } from '../../src/providers/daemon-drain-resend.js'
 import { daemonCommandNames } from '../helpers/daemon-runtime-text.js'
+import { compileExtracted } from '../helpers/extracted-free-names.js'
 
 const REPO = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8')
@@ -118,6 +122,8 @@ describe('every command the Walnut server takes is on one side of an update\'s p
     for (const cmd of [...Object.keys(REPEATABLE_PUSHES), ...Object.keys(WAITS_FOR)]) expect(passesUpdatePause(cmd), cmd).toBe(false)
     // One table: the leader's resend after a lost reply reads the same commands.
     expect(RESEND_AFTER_LOST).toBe(REPEATABLE_COMMANDS)
+    // A read the shutdown cuts is answered the drain's refusal after it began: sending it again must be safe.
+    for (const cmd of Object.keys(REPEATABLE_READS)) expect(Object.hasOwn(RESEND_AFTER_LOST, cmd), cmd).toBe(true)
     // Never an upload part: an old Walnut server may still append a part whose reply was lost.
     for (const cmd of ['fs.writePart', 'upload.part', 'replica.put', 'attachments.put']) expect(Object.hasOwn(REPEATABLE_COMMANDS, cmd), cmd).toBe(false)
   })
@@ -144,14 +150,18 @@ describe('the drain an update pauses', () => {
     history.resolve()
     await vi.advanceTimersByTimeAsync(PASSING_GRACE_MS - 1)
     expect(drained).toBe(false)
-    expect(cut.poll).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(drained).toBe(true)
-    // The one still open is answered the drain's refusal before the shutdown: every leader sends it
-    // again to the next Walnut server (a closed socket would read as a failure to a caller that saw no refusal).
+    // Nothing is cut by the pause: a handover that fails resumes with every read answered as usual.
+    expect(cut.poll).toEqual([])
+    // The shutdown cuts the one still open: the drain's refusal, which every leader sends again to the
+    // next Walnut server (a closed socket would read as a failure to a caller that saw no refusal).
+    expect(d.cutReads()).toBe(1)
     expect(cut.poll).toHaveLength(1)
     expect(isDaemonDrainRefusal({ ok: false, error: `internal daemon error handling exec.read: ${cut.poll[0]}` })).toBe(true)
     expect(cut.history).toEqual([])
+    // Once only.
+    expect(d.cutReads()).toBe(0)
     poll.resolve()
   })
 
@@ -176,6 +186,8 @@ describe('the drain an update pauses', () => {
     expect(() => d.pause()).toThrow('active operations; retry after they finish (open: 2 requests)')
     expect(d.holdingCommands()).toEqual(['?', 'mcp.call'])
     expect(d.closed).toBe(false)
+    // The shutdown cuts the read only, never the work.
+    expect(d.cutReads()).toBe(0)
     call.resolve(); read.resolve(); unnamed.resolve()
   })
 
@@ -196,8 +208,34 @@ describe('the Walnut server wires it', () => {
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
     expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
     // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.
-    expect(src).toContain('admitCommand(cmd, () => dispatchCommand(ws, id, cmd), replyError)')
-    expect(src).toMatch(/admitCommand\(cmd, \(\) => answerCommand\(ws, cmd, answerFn, [^\n]*\), failed\)/)
+    expect(src).toContain('admitCommand(cmd, () => dispatchCommand(ws, id, cmd), (refusal) => cutReply(ws, id, cmd, refusal))')
+    expect(src).toContain('(refusal) => resolve(answerFrame(ws, id, cutAnswer(cmd, refusal))))')
+    // The shutdown cuts them before any socket closes.
+    const stop = src.slice(src.indexOf('const stopDaemon = (): Promise<number> => {'))
+    expect(stop.indexOf('daemonCommands.cutReads()')).toBeGreaterThan(0)
+    expect(stop.indexOf('daemonCommands.cutReads()')).toBeLessThan(stop.indexOf('daemonCommands.close()'))
+  })
+
+  it('a cut read is answered once: its own answer, when it comes, goes nowhere (on a follower socket it would go out unscoped)', () => {
+    const fn = (name: string) => { const at = src.indexOf(`\nfunction ${name}(`); return src.slice(at, src.indexOf('\n}\n', at) + 2) }
+    const sent: Array<Record<string, unknown>> = []
+    const env = {
+      cutReplyIds: new WeakMap(), safeSend: (_ws: unknown, text: string) => { sent.push(JSON.parse(text)) },
+      fail: (error: string, data?: Record<string, unknown>, level?: string) => ({ ok: false, error, data, level }),
+    }
+    const text = `${fn('sendFrame')}\n${fn('cutAnswer')}\n${fn('cutReply')}\nfunction sendAnswer(ws, id, answer) { sendFrame(ws, { id, ok: answer.ok, error: answer.error, ...(answer.data ?? {}) }) }\nreturn { sendFrame, cutReply };`
+    const run = compileExtracted<{ sendFrame: (ws: unknown, frame: Record<string, unknown>) => void; cutReply: (ws: unknown, id: number, cmd: Record<string, unknown>, e: Error) => void }>(text, env)
+    const ws = { data: { origin: 'follower' } }
+    const other = { data: {} }
+    run.cutReply(ws, 7, { cmd: 'fs.grep' }, new Error('Daemon is shutting down; retry after reconnecting'))
+    run.sendFrame(ws, { id: 7, ok: true, matches: ['another Walnut\'s file'] })
+    run.sendFrame(ws, { id: 8, ok: true })
+    run.sendFrame(other, { id: 7, ok: true })
+    expect(sent).toEqual([
+      { id: 7, ok: false, error: 'internal daemon error handling fs.grep: Daemon is shutting down; retry after reconnecting', errorKind: 'daemon_draining' },
+      { id: 8, ok: true }, { id: 7, ok: true },
+    ])
+    expect(isDaemonDrainRefusal(sent[0])).toBe(true)
   })
 
   it('a refused handover logs the commands that held it', () => {

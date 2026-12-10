@@ -106,7 +106,7 @@ function noDemoQuiesce() {
 }
 
 /** The reply helpers the command path calls, compiled with the real runtime functions below. */
-const COMMAND_PATH = ['handleCommand', 'handleCommandFrame', 'passCommandGates', 'admitCommand', 'handlerThrew', 'sendAnswer', 'answerFrame', 'answerFnOf', 'answerCommand']
+const COMMAND_PATH = ['handleCommand', 'handleCommandFrame', 'passCommandGates', 'admitCommand', 'handlerThrew', 'cutReply', 'cutAnswer', 'sendAnswer', 'answerFrame', 'answerFnOf', 'answerCommand']
 /** A reply frame that names the sendOk / sendError call it stands for (trailing undefined arguments dropped). */
 const REPLY = Symbol('reply')
 const replyCall = (kind: 'sendOk' | 'sendError', args: unknown[]) => {
@@ -135,6 +135,8 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     bridgeHearsSession: () => true, bridgeReadsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
     // host_exec runs: none here is resumable, so every read is admitted like other work.
     hostExec: { resumableJob: () => false },
+    // A read the shutdown cut is answered once (daemon-standalone.ts cutReply).
+    cutReplyIds: new WeakMap(),
     ...environment,
   }
   // The daemon answers through sendFrame (an in-process client takes the object): a

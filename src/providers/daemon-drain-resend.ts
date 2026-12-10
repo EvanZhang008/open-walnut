@@ -8,7 +8,9 @@
  * Two cases, told apart by what the daemon could have done:
  *  - Refused (`isDaemonDrainRefusal`): the daemon's command drain refuses before it runs a byte of
  *    the command (daemon-command-drain.ts `admit`), so sending it again is safe for every command
- *    but the few that are about the old daemon itself (DRAIN_RESEND_EXEMPT).
+ *    but the few that are about the old daemon itself (DRAIN_RESEND_EXEMPT). One more says those
+ *    words after it began: a read still open when the daemon shuts down (`cutReads`), which is one
+ *    of the same done twice (REPEATABLE_READS), so sending it again is safe too.
  *  - Lost (the link closed while the reply was on its way, during a swap): the command may have
  *    run, so only one that is the same done twice is sent again (RESEND_AFTER_LOST). A command
  *    that changes a session is drained before the old daemon stops, so its reply is not lost.

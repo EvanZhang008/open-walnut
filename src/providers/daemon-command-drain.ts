@@ -1,10 +1,10 @@
 import { busyOpenWords } from './daemon-busy-words.js'
 
 /**
- * How long a pause lets the open requests that do not hold it (`passes`) finish: most are reads
- * answered in milliseconds. One still open then is answered the drain's refusal (its `cut`), which
- * every leader sends again to the next Walnut server (daemon-drain-resend.ts), and the shutdown after
- * the pause ends its work.
+ * How long a pause waits for the open requests that do not hold it (`passes`): most are reads
+ * answered in milliseconds. One still open when the shutdown after the pause begins is answered the
+ * drain's refusal (`cutReads`), which every leader sends again to the next Walnut server
+ * (daemon-drain-resend.ts); a pause that is resumed cuts nothing.
  */
 export const PASSING_GRACE_MS = 3_000
 
@@ -82,18 +82,31 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
       const grace = passing.length === 0 ? Promise.resolve() : Promise.race([
         Promise.allSettled(passing).then(() => {}),
         new Promise<void>((resolve) => { graceTimer = setTimeout(resolve, PASSING_GRACE_MS) }),
-      ]).finally(() => {
-        clearTimeout(graceTimer)
-        // A read still open is answered now, before the shutdown closes its socket: a caller that
-        // saw no refusal yet would read a closed socket as a failure, not as a swap to wait out.
-        for (const work of passing) if (admitted.has(work)) { try { cuts.get(work)?.(refusal()) } catch { /* its socket is gone */ } }
-      })
+      ]).finally(() => clearTimeout(graceTimer))
       return {
         drained: Promise.all([Promise.allSettled([...pending].filter((work) => work !== except)), grace]).then(() => {}),
         resume: () => { paused = false },
       }
     },
     admit,
+    /**
+     * The shutdown begins: every read still open whose command `passes` is answered the drain's
+     * refusal now, before its socket closes (a caller that saw no refusal yet would read a closed
+     * socket as a failure, not as a swap to wait out). Its work runs on; its own answer goes nowhere
+     * (the caller's `cut` sees to that). Answers how many it cut.
+     */
+    cutReads(): number {
+      let cut = 0
+      for (const work of [...admitted]) {
+        if (pending.has(work) || !passes(work)) continue
+        const answer = cuts.get(work)
+        if (!answer) continue
+        cuts.delete(work)
+        cut++
+        try { answer(refusal()) } catch { /* its socket is gone */ }
+      }
+      return cut
+    },
     run<T>(work: () => T): T {
       check()
       return track(work(), pending)
