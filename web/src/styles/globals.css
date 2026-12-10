@@ -16318,6 +16318,11 @@ td.usage-share-col {
      (2026-11-04). The window controls sit outside this box and never clip. */
   flex-wrap: nowrap;
   overflow: hidden;
+  /* The clip reaches 4 px above and below the keys, so a key's focus ring (2 px wide, 2 px out,
+     buttons.css) is drawn whole; the margin gives the room back, so the row's height is unchanged
+     (2026-12-10: the Threads view's search key showed its ring cut at top and bottom). */
+  padding-block: 4px;
+  margin-block: -4px;
 }
 
 /* The host surface's one control at the start of the TITLE row (SessionPanel and
