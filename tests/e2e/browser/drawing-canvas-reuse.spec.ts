@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'
 import { useDrawingFixture } from './plugin-fixture'
+import { pausePageClock } from './page-clock'
 
 // The drawing editor makes no canvas per pointer move or zoom step, and frees the canvas it drops
 // (web/excalidraw-canvas-reuse.ts, web/src/components/drawing/canvas-release.ts). 2026-12-04 the
@@ -185,6 +186,8 @@ test.describe('at a Retina scale', () => {
         const b = this[key]; setAttribute.call(this, name, value); count(this, b, this[key])
       }
     })
+    // The page's own clock, so the steps below are spaced in it (it runs as usual until paused).
+    await page.clock.install()
     await loadHome(page)
     if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click()
     await page.getByTestId('sidebar-core-app-apps').click()
@@ -194,19 +197,47 @@ test.describe('at a Retina scale', () => {
     await workspace(page).getByRole('button', { name: 'New drawing' }).last().click()
     const canvas = workspace(page).locator('canvas.excalidraw__canvas.static')
     await expect(canvas).toBeVisible({ timeout: 60_000 })
-    await page.waitForTimeout(800)
     const resizes = () => page.evaluate(() => (window as unknown as { __bigResizes: number }).__bigResizes)
+    const host = workspace(page).locator('.drawing-canvas-host')
+    // The editor fills its box and holds no size of its own: the state it settles in.
+    const fit = () => page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('.drawing-workspace .drawing-canvas-host')!
+      const c = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.static')!
+      return { host: box.clientWidth, canvas: Math.round(c.getBoundingClientRect().width), resizing: box.dataset.resizing ?? null }
+    })
+    const settled = async () => {
+      await expect.poll(async () => { const f = await fit(); return f.canvas === f.host && f.resizing === null }, { message: 'the editor fills its box' }).toBe(true)
+    }
+    await settled()
+    // What the page's own observers have seen of the box: a step counts once they saw it.
+    await host.evaluate((el) => {
+      const w = window as unknown as { __hostSeen: number }
+      w.__hostSeen = el.clientWidth
+      new ResizeObserver(() => { w.__hostSeen = el.clientWidth }).observe(el)
+    })
+    const seen = () => page.evaluate(() => (window as unknown as { __hostSeen: number }).__hostSeen)
 
-    // Twenty steps of a window being dragged wider, a frame apart.
+    // Twenty steps of a window being dragged wider, a frame apart in the page's own time. The
+    // settle window (SETTLE_MS in settled-size.ts) is measured with the page's clock, so on the
+    // wall clock a busy machine spaced the steps past it: each step was then a change after a
+    // quiet moment, which the editor rightly follows at once (2026-12-09: 36 and 40 big canvas
+    // size changes over 20 steps, Chromium and WebKit, the frame and its clip working as made).
+    // Paused, the page's clock moves one frame per step whatever the machine does.
     const before = await resizes()
-    const startWidth = await workspace(page).locator('.drawing-canvas-host').evaluate((el) => el.clientWidth)
+    const startWidth = await host.evaluate((el) => el.clientWidth)
+    await pausePageClock(page)
     for (let i = 1; i <= 20; i++) {
       await page.setViewportSize({ width: 1400 + i * 8, height: 900 })
-      await page.evaluate(() => new Promise(requestAnimationFrame))
+      const width = await host.evaluate((el) => el.clientWidth)
+      await expect.poll(seen, { message: `the page saw step ${i}` }).toBe(width)
+      await page.clock.runFor(16)
     }
-    await page.waitForTimeout(800)
+    // A second of the page's time with no change: the box has stopped changing.
+    await page.clock.runFor(1_000)
+    await page.clock.resume()
+    await settled()
     const during = (await resizes()) - before
-    const endWidth = await workspace(page).locator('.drawing-canvas-host').evaluate((el) => el.clientWidth)
+    const endWidth = await host.evaluate((el) => el.clientWidth)
     expect(endWidth - startWidth, 'the editor box grew with the window').toBeGreaterThan(100)
     expect(during, 'the editor followed the box at least once').toBeGreaterThan(0)
     // The first step at once, the last once it settled: each sizes the two canvases (and a canvas
@@ -214,12 +245,8 @@ test.describe('at a Retina scale', () => {
     expect(during, `big canvas size changes over 20 resize steps: ${during}`).toBeLessThanOrEqual(8)
 
     // Once settled the editor fills its box again.
-    const fit = await page.evaluate(() => {
-      const host = document.querySelector<HTMLElement>('.drawing-workspace .drawing-canvas-host')!
-      const c = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.static')!
-      return { host: host.clientWidth, canvas: Math.round(c.getBoundingClientRect().width), resizing: host.dataset.resizing ?? null }
-    })
-    expect(fit).toEqual({ host: fit.host, canvas: fit.host, resizing: null })
+    const filled = await fit()
+    expect(filled).toEqual({ host: filled.host, canvas: filled.host, resizing: null })
 
     // While the editor keeps a size its box no longer has (from a change to the frame that follows
     // it, and through a burst of changes), nothing outside the box moves: the box clips it, so no
