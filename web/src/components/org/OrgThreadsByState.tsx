@@ -30,7 +30,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
-import { MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
+import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { FOLD_ORDER } from './thread-group-folds';
 import { feedItems } from './FeedDots';
@@ -102,10 +102,14 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
     return () => window.clearTimeout(id);
   }, [m.id, leave]);
   return (
-    <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} role="status">
-      {/* Where it is now first: a long title gives way, never the group. */}
-      <span className="org-thread-move-to">{`Moved to ${groupLabel(m.to)}`}</span>
-      <span className="org-thread-move-words">{`\u201c${m.title}\u201d`}</span>
+    <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
+      {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}
+      {m.ids
+        ? <span className="org-thread-move-to">{`${m.ids.length} moved to ${groupLabel(m.to)}`}</span>
+        : <>
+          <span className="org-thread-move-to">{`Moved to ${groupLabel(m.to)}`}</span>
+          <span className="org-thread-move-words">{`\u201c${m.title}\u201d`}</span>
+        </>}
       <button type="button" className="org-thread-link" data-testid="org-thread-move-show" onClick={() => onShow(m)}>Show</button>
       <NoticeClose onClose={leave} label="Remove this note" testId="org-thread-move-close" className="org-thread-move-close" />
     </li>
@@ -182,14 +186,15 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
   const show = (m: ThreadMove) => {
     dismiss(m.id);
     if (!shown.has(m.to)) onOpen(m.to, true);
-    onShowThread?.(m.id);
+    onShowThread?.(cardsOf(m)[0]!);
     requestAnimationFrame(() => headOf(rootRef.current, m.to)?.focus({ preventScroll: true }));
   };
   const section = (g: ThreadGroup): ReactNode => {
     const list = groups[g];
     const folds = foldsOn || FOLDED_GROUPS.includes(g);
     const open = shown.has(g);
-    const notes = open ? moves.filter((m) => m.from === g && !movesStay?.(m)) : [];
+    // A folded line goes only when every card it stands for stays in its place.
+    const notes = open ? moves.filter((m) => m.from === g && !(movesStay && cardsOf(m).every((id) => movesStay({ ...m, id, ids: undefined })))) : [];
     if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];

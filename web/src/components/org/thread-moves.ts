@@ -14,6 +14,12 @@
  * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
  * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
  * thread-left.ts: the card's `left`).
+ *
+ * Many closes at once fold to one line (2026-12-10, threads_node_closes_finished: a node may close a
+ * batch of its finished cards in one go, and twenty lines in For your information then went together
+ * a few seconds later): more than MOVES_FOLD_OVER cards its node closed as finished that left one
+ * group for one other in the same read are drawn as one "N moved to Done" line with its Show
+ * (foldMoves). Three or fewer keep a line each, as before.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -21,10 +27,10 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, type ThreadGroup } from '@open-walnut/th
 import './done-kind-switch';
 
 /** Where a card stood: its group and its place in that group's list, and his last Acknowledge of it. */
-export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string; left?: string }
+export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string; left?: string; finished?: true }
 
 /** A card as the groups hold it: what a place reads of it. */
-export interface PlacedCard { id: string; title: string; ackedAt?: string; closed?: { how?: string; by?: string; at?: string }; choice?: unknown; letter?: unknown; left?: { at: string } }
+export interface PlacedCard { id: string; title: string; ackedAt?: string; closed?: { how?: string; by?: string; at?: string; why?: string }; choice?: unknown; letter?: unknown; left?: { at: string } }
 
 /**
  * His last Acknowledge of a card: when it went to Acknowledged, or when his Acknowledge closed it.
@@ -42,8 +48,37 @@ export function ackedBetween(was: ThreadPlace | undefined, now: ThreadPlace | un
 }
 export type ThreadPlaces = ReadonlyMap<string, ThreadPlace>;
 
-/** A card that left a group he was looking at, and where to. */
-export interface ThreadMove { id: string; title: string; from: ThreadGroup; to: ThreadGroup; index: number }
+/** A card that left a group he was looking at, and where to. `ids`: a folded line's cards (foldMoves); its `id` is the line's own. */
+export interface ThreadMove { id: string; title: string; from: ThreadGroup; to: ThreadGroup; index: number; ids?: readonly string[] }
+
+/** The cards a line stands for: its own, or a folded line's. Pure. */
+export const cardsOf = (m: ThreadMove): readonly string[] => m.ids ?? [m.id];
+
+/** More finished closes than this from one group to one other in one read draw one line (foldMoves). */
+export const MOVES_FOLD_OVER = 3;
+
+/**
+ * The moves of one read with the finished closes folded: more than MOVES_FOLD_OVER cards its node
+ * closed as finished (`places`' `finished`) that left one group for the same other one become one
+ * line, standing where the first of them stood; any other move, and three or fewer, keep their own.
+ * Pure.
+ */
+export function foldMoves(found: readonly ThreadMove[], places: ThreadPlaces): ThreadMove[] {
+  const batches = new Map<string, ThreadMove[]>();
+  for (const m of found) {
+    if (!places.get(m.id)?.finished) continue;
+    const k = `${m.from}>${m.to}`;
+    batches.set(k, [...(batches.get(k) ?? []), m]);
+  }
+  const folded = [...batches.values()].filter((b) => b.length > MOVES_FOLD_OVER);
+  if (!folded.length) return [...found];
+  const inFold = new Set(folded.flat().map((m) => m.id));
+  const lines = folded.map((b): ThreadMove => {
+    const first = b.reduce((a, m) => (m.index < a.index ? m : a));
+    return { id: `fold-${first.from}-${first.to}-${first.id}`, title: '', from: first.from, to: first.to, index: first.index, ids: b.map((m) => m.id) };
+  });
+  return [...found.filter((m) => !inFold.has(m.id)), ...lines];
+}
 
 /** How long the line stays (it fades over its last second, org-threads.css). */
 export const MOVE_NOTE_MS = 6_000;
@@ -59,7 +94,9 @@ export function placesOf(groups: Readonly<Record<ThreadGroup, ReadonlyArray<Plac
   for (const g of Object.keys(groups) as ThreadGroup[]) {
     groups[g].forEach((t, index) => {
       const acked = ackMark(t);
-      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}), ...(t.left ? { left: t.left.at } : {}) });
+      // Its node closed it as finished, saying why (src/core/org/thread-node-close.ts): such moves fold (foldMoves).
+      const finished = !!t.closed?.why && t.closed.by !== 'human';
+      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}), ...(t.left ? { left: t.left.at } : {}), ...(finished ? { finished: true as const } : {}) });
     });
   }
   return out;
@@ -96,10 +133,13 @@ export interface MoveBase { places: ThreadPlaces; shown: ReadonlySet<ThreadGroup
 export function stepMoves(was: MoveBase | null, now: MoveBase, lines: ThreadMove[]): ThreadMove[] {
   if (!was) return lines;
   const both = new Set([...now.shown].filter((g) => was.shown.has(g)));
-  const found = was.epoch === now.epoch ? movesBetween(was.places, now.places, both) : [];
+  const found = was.epoch === now.epoch ? foldMoves(movesBetween(was.places, now.places, both), now.places) : [];
+  const moved = new Set(found.flatMap(cardsOf));
   const kept = lines.flatMap((m) => {
+    // A folded line stays while one of its cards is still away from the group it left and moved no more.
+    if (m.ids) return !now.shown.has(m.from) || m.ids.some((id) => moved.has(id)) || !m.ids.some((id) => { const at = now.places.get(id); return !!at && at.group !== m.from; }) ? [] : [m];
     const at = now.places.get(m.id);
-    if (!at || at.group === m.from || !now.shown.has(m.from) || found.some((f) => f.id === m.id) || ackedBetween(was.places.get(m.id), at)) return [];
+    if (!at || at.group === m.from || !now.shown.has(m.from) || moved.has(m.id) || ackedBetween(was.places.get(m.id), at)) return [];
     return [at.group === m.to && at.title === m.title ? m : { ...m, to: at.group, title: at.title }];
   });
   const same = kept.length === lines.length && kept.every((m, i) => m === lines[i]);
