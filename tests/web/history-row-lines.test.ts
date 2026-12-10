@@ -1,11 +1,12 @@
 /**
  * The thread lines of held chat rows (src/core/org/row-lines.ts): what a delta read carries for the
- * rows a client already holds, and how the client folds it in. The guard reads the fields the history
- * route's thread step sets on a row from reply-thread-index.ts itself, so a new one with no live path
- * (a row on screen that learns it only after a reload) fails here.
+ * rows a client already holds, and how the client folds it in. The guard reads the fields of the row
+ * type itself (every field of reply-thread-index.ts ReplyRow typed as a thread reference), so a new one
+ * with no live path (a row on screen that learns it only after a reload) fails here, however it is set.
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { applyRowLines, ROW_LINE_FIELDS, rowLinesOf } from '../../src/core/org/row-lines.js'
 import { planDeltaMerge } from '../../web/src/hooks/history-merge'
@@ -14,18 +15,16 @@ import type { SessionHistoryMessage } from '../../web/src/types/session'
 const ROOT = path.resolve(__dirname, '../..')
 
 describe('row lines', () => {
-  it('every field the thread step sets on a row reaches a held row (ROW_LINE_FIELDS)', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'src/core/org/reply-thread-index.ts'), 'utf8')
-    const set = new Set<string>()
-    // Each assignment that gives a served row a field: `out[i] = { ...row, <field> }` (or several).
-    for (const m of src.matchAll(/\[\w+\]\s*=\s*\{\s*\.\.\.row,\s*([^}]+)\}/g)) {
-      for (const part of m[1]!.split(',')) {
-        const name = /^\s*(\w+)/.exec(part)?.[1]
-        if (name) set.add(name)
-      }
-    }
-    expect(set.size).toBeGreaterThan(0)
-    expect([...set].sort()).toEqual([...ROW_LINE_FIELDS].sort())
+  it('every field of the row typed as a thread reference reaches a held row (ROW_LINE_FIELDS)', () => {
+    const file = path.join(ROOT, 'src/core/org/reply-thread-index.ts')
+    const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+    const row = sf.statements.find((s): s is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(s) && s.name.text === 'ReplyRow')
+    expect(row, 'ReplyRow is declared in reply-thread-index.ts').toBeTruthy()
+    const fields = row!.members
+      .filter((m): m is ts.PropertySignature => ts.isPropertySignature(m) && !!m.type && /\bReplyThread\b/.test(m.type.getText(sf)))
+      .map((m) => m.name.getText(sf))
+    expect(fields.length).toBeGreaterThan(0)
+    expect(fields.sort()).toEqual([...ROW_LINE_FIELDS].sort())
   })
 
   it('collects only rows with a message id and a line', () => {
