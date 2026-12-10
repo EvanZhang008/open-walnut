@@ -375,6 +375,11 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
       return row.getAttribute('data-msg-index');
     }, kind);
     const timerOf = async (endedAt: number) => (await readWatch(page)).timers.find((t) => t.at > endedAt) ?? null;
+    // The wait whose end ran `rel`. The stream state can turn back on for a moment just after the
+    // end (the hook then clears its wait and starts another when the turn settles again), so the
+    // first wait after the end is not always the one that ran; the one that ran is found by time.
+    const timerThatRan = async (endedAt: number, rel: Release | null) => (await readWatch(page)).timers
+      .find((t) => t.at > endedAt && !!rel && t.firedAt !== undefined && t.firedAt <= rel.at && rel.at <= (t.returnedAt ?? -1)) ?? null;
     // A selection in the column pauses its follow of the live end and holds the stream block
     // it overlaps (selection-guard.ts), so a selection made before the turn ends leaves the
     // reader a whole reply above the end, where no release runs. The selection is made after
@@ -408,9 +413,10 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
     });
     const relSel = await releaseAfter(page, endedSel);
     const selNow = await page.evaluate(() => document.getSelection()?.toString() ?? '');
-    console.log(`[layer-release] selection pass: ${JSON.stringify(relSel)} timer=${JSON.stringify(await timerOf(endedSel))} kept="${selNow}"`);
-    const selTimer = await timerOf(endedSel);
-    expect(selTimer?.firedAt ?? 0, 'the selection was made before the wait ran').toBeGreaterThan(selectedAt);
+    const selTimer = await timerThatRan(endedSel, relSel);
+    console.log(`[layer-release] selection pass: ${JSON.stringify(relSel)} timer=${JSON.stringify(selTimer)} first=${JSON.stringify(await timerOf(endedSel))} kept="${selNow}"`);
+    expect(selTimer, `the pass ran from the hook's wait armed after the end: ${JSON.stringify((await readWatch(page)).timers)}`).not.toBeNull();
+    expect(selTimer!.firedAt!, 'the selection was made before the wait ran').toBeGreaterThan(selectedAt);
     expect(selNow, 'the selection survives').toBe(selected);
     expect(relSel, 'the release still ran for the other rows').not.toBeNull();
     expect(relSel!.marked).toBeGreaterThan(0);
