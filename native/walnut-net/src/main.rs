@@ -98,6 +98,8 @@ async fn run(cfg_path: PathBuf, stdin_eof: bool) -> Result<i32> {
     let node = Node::bind(&cfg).await?;
     let (tx, mut rx) = mpsc::channel::<Event>(8);
     tokio::spawn(node.clone().serve());
+    // After a sleep every member is dialled fresh (node.rs watch_sleep).
+    tokio::spawn(node.clone().watch_sleep());
     tokio::spawn(control::serve(listener, node.clone(), tx.clone()));
     // Not println!: with panic=abort, a closed stdout (the daemon went away) would end the process.
     {

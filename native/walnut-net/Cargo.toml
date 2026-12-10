@@ -1,6 +1,6 @@
 [package]
 name = "walnut-net"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT"
 description = "Walnut's host network connector: carries Walnut daemon links between the user's own machines, and the user's phones to their Walnut (Walnut Connect), over iroh, direct or through a relay"
@@ -10,6 +10,11 @@ publish = false
 anyhow = "1.0.104"
 iroh = "=1.4.1"
 n0-future = "0.3.2"
+# clock_gettime for the clock that runs while asleep (node.rs clock_with_sleep).
+libc = "0.2"
+# The QUIC congestion controllers (node.rs congestion()); the exact version iroh runs on, so its
+# ControllerFactory is the one iroh takes.
+noq-proto = { version = "=1.4.0", default-features = false }
 rand = "0.9"
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }

@@ -308,19 +308,20 @@ keeps the old way until the Mac reaches it again, and the Mac still finds it the
   unpairing) and goes only when it reports another one. A relay a
   machine names is never taken from it, so a machine cannot send the Mac anywhere, and
   with Your relay no relay but a companion's is contacted, except for a machine still on a
-  relay the Mac was on before (an earlier companion's, or n0's from before a companion was
-  paired), which is dialled there until it moves. That is an address book, never the list: it
+  relay the Mac was on before (an earlier companion's), which is dialled there until it
+  moves. Never n0's: with Your relay walnut-net drops every public relay the user did not list
+  himself from a dial and a join ticket (`node.rs` `relay_allowed`, `join.rs`; 2026-12-09, the
+  user: no public relay for an install on its own relay, only when chosen), so a machine last seen only on n0's relay
+  is reached once it is on the companion's relay too, or needs a new invite. That is an address book, never the list: it
   decides no machine's membership, and an entry a Remove dropped is never written back.
   2026-11-04: a PC away while a companion was paired stayed on n0's relay, and the Mac,
   which had dropped that relay as one the PC merely named, never found it again.
 - Pairing a companion voids an earlier pick (`net.relay` is cleared), so unpairing later
   goes back to public relays, never to an old No relay that would cut off the machines that
   joined through the companion. A machine on public relays that is away when a companion is
-  paired is dialled on the n0 relay it was last seen on, and moved once it answers. Only a
-  machine seen there by a Walnut from 2026-11-04 on is kept that way, and only for 14 days after
-  it was last seen (`relayAt`), so a machine that never comes back does not keep the Mac talking
-  to n0's relay while the user picked their own; one last seen earlier, or away longer, needs a
-  new invite.
+  paired is not dialled on the n0 relay it was last seen on (walnut-net 0.3.1 on; before it,
+  for 14 days after it was last seen there, `relayAt`): it needs a new invite, or to come up
+  on the companion's relay by itself.
 - No relay is refused while a machine the Mac reaches now would be cut off: one linked
   through a relay, or directly at an address the machine does not have (a router in
   between, crossed with the relay's help). Told to drop its relay, it could never be told
@@ -461,6 +462,24 @@ host row. No sync hands the machine its list again while it is being removed. Wh
 companion cannot be reached, nothing changes and Remove says why. A machine that is away
 when it is removed is not told, but it can no longer reach anything.
 
+## A slow or changing network
+
+- Every path's congestion control is BBR (`node.rs` `congestion`), not QUIC's default Cubic. A
+  relayed path is QUIC inside one TCP connection to the relay, which hides every loss, so Cubic
+  never backed off there: it filled that connection's send buffer (megabytes on macOS) and
+  every machine's packets waited behind it. 2026-12-09, a public network after a wake: 1.2 MB
+  unsent on the Mac's relay socket, 9 to 13 s round trips at a few KB/s, relay drops.
+- A sleep makes walnut-net tell iroh the network may have changed and dial every machine it
+  had dialled again (`node.rs` `watch_sleep`, `refresh_outgoing`). A sleep is a clock that runs
+  while asleep (Linux `CLOCK_BOOTTIME`, macOS `CLOCK_MONOTONIC`) running 5 s past one that stops
+  then, so setting the wall clock is never one. The fresh connection takes the new streams; a
+  stream already open on the old one finishes there (its last bytes acknowledged), and the old
+  one is closed (code 409) once none is left (`retire`), by QUIC's idle timeout if its path is
+  gone, or at once (410) when its member is removed. A dial that fails
+  keeps the old one. A connection cached across a wake still read as open while its path was
+  stale, and a stream on it hung until QUIC's idle timeout (24 s in the network simulator,
+  against 0.6 s for a fresh dial).
+
 ## Limits
 
 - A joined machine learns the Mac's id and the relay from the Mac, over the link itself.
@@ -504,6 +523,7 @@ firewall does not, machines still connect, through the relay on 443.
 | Env | Meaning |
 |---|---|
 | `WALNUT_NET_BIN` | Use this walnut-net |
+| `WALNUT_NET_CC=cubic` | walnut-net's QUIC paths use Cubic, QUIC's default, instead of BBR (an off switch; walnut-net inherits it from the environment of the Walnut server that starts it) |
 | `WALNUT_NET_NO_DOWNLOAD=1` | Never download it |
 | `WALNUT_NET_RELEASE_BASE_URL` | Where releases are downloaded from |
 | `WALNUT_NET_ALLOW_HTTP_RELAY=1` | Let walnut-net use a plain-HTTP relay (tests) |

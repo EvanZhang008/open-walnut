@@ -112,7 +112,7 @@ pub async fn handle(line: &str, node: &Arc<Node>, events: &mpsc::Sender<Event>) 
             log::info("invites set", json!({"invites": node.joins.status()}));
             Ok(json!({"ok": true}))
         }
-        "join" => crate::join::dial(&node.ep, node.choice, peer_of(&req)?, &req).await,
+        "join" => crate::join::dial(&node.ep, node.choice, node.own_relays(), peer_of(&req)?, &req).await,
         other => bail!("unknown op {other:?}"),
     }
 }

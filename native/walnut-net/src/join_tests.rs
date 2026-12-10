@@ -269,3 +269,100 @@ async fn a_restart_listens_on_the_port_it_had_and_a_taken_one_is_not_fatal() {
     third.ep.close().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// After a sleep each member is dialled fresh (node.rs refresh_outgoing). Review of 2026-12-09: a
+/// close of the old connection at the swap cut every stream on it (the daemon link among them),
+/// the very "Reconnecting" the fresh dial was meant to spare. A stream already open finishes on the
+/// old connection, a new one goes on the fresh one, and the old one closes only once it is empty.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_dial_after_a_sleep_lets_open_streams_finish_on_the_old_connection() {
+    use tokio::io::AsyncWriteExt;
+    let (a, b) = (host().await, host().await);
+    let daemon = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(a.dir.join("daemon.port"), daemon.local_addr().unwrap().port().to_string()).unwrap();
+    a.node.set_members(&cfg(&a.dir, json!([{"id": b.id(), "name": "mac", "accept": true}]))).await.unwrap();
+    b.node.set_members(&cfg(&b.dir, json!([{"id": a.id(), "name": "box", "addrs": [a.addr().to_string()]}]))).await.unwrap();
+    let peer = a.node.ep.id();
+    let port = b.node.forward(peer).await.unwrap();
+    let mut first = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    first.write_all(b"one").await.unwrap();
+    let (mut first_there, _) = timeout(Duration::from_secs(10), daemon.accept()).await.unwrap().unwrap();
+    let mut got = [0u8; 3];
+    first_there.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"one");
+    let old = b.node.cached(peer).await.expect("the connection forward dialled");
+    assert_eq!(b.node.streams_on(&old), 1);
+
+    assert_eq!(b.node.refresh_outgoing("a test").await, 1);
+    let fresh = timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(c) = b.node.cached(peer).await
+                && c.stable_id() != old.stable_id()
+            {
+                return c;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a fresh connection is cached");
+    // The stream on the old connection still carries bytes, and the old connection stays open.
+    first.write_all(b"two").await.unwrap();
+    first_there.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"two");
+    tokio::time::sleep(crate::node::RETIRE_EVERY * 2).await;
+    assert!(old.close_reason().is_none(), "a connection with a stream open on it is not closed");
+    // A stream failing on the old connection never throws away the fresh one.
+    b.node.forget(peer, &old).await;
+    assert_eq!(b.node.cached(peer).await.map(|c| c.stable_id()), Some(fresh.stable_id()));
+    // A new stream goes on the fresh connection.
+    let mut second = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    second.write_all(b"new").await.unwrap();
+    let (mut second_there, _) = timeout(Duration::from_secs(10), daemon.accept()).await.unwrap().unwrap();
+    second_there.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"new");
+    assert_eq!(b.node.streams_on(&fresh), 1);
+    // Once its last stream ends, the old connection closes as replaced; the fresh one stays.
+    drop(first);
+    drop(first_there);
+    assert!(matches!(timeout(Duration::from_secs(10), old.closed()).await.unwrap(), ConnectionError::LocallyClosed));
+    assert_eq!(b.node.streams_on(&old), 0);
+    assert!(fresh.close_reason().is_none());
+    drop(second);
+    drop(second_there);
+    a.done().await;
+    b.done().await;
+}
+
+/// A member removed while its replaced connection still carries a stream is cut at once, as
+/// removing a member always did (review of 2026-12-09: the old connection was out of the cache
+/// set_members clears).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_removed_while_its_replaced_connection_carries_a_stream_is_cut() {
+    use tokio::io::AsyncWriteExt;
+    let (a, b) = (host().await, host().await);
+    let daemon = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    std::fs::write(a.dir.join("daemon.port"), daemon.local_addr().unwrap().port().to_string()).unwrap();
+    a.node.set_members(&cfg(&a.dir, json!([{"id": b.id(), "name": "mac", "accept": true}]))).await.unwrap();
+    b.node.set_members(&cfg(&b.dir, json!([{"id": a.id(), "name": "box", "addrs": [a.addr().to_string()]}]))).await.unwrap();
+    let peer = a.node.ep.id();
+    let port = b.node.forward(peer).await.unwrap();
+    let mut first = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    first.write_all(b"one").await.unwrap();
+    let (mut first_there, _) = timeout(Duration::from_secs(10), daemon.accept()).await.unwrap().unwrap();
+    let mut got = [0u8; 3];
+    first_there.read_exact(&mut got).await.unwrap();
+    let old = b.node.cached(peer).await.expect("the connection forward dialled");
+    b.node.refresh_outgoing("a test").await;
+    timeout(Duration::from_secs(10), async {
+        while b.node.cached(peer).await.is_none_or(|c| c.stable_id() == old.stable_id()) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a fresh connection is cached");
+    b.node.set_members(&cfg(&b.dir, json!([]))).await.unwrap();
+    assert!(matches!(timeout(Duration::from_secs(10), old.closed()).await.unwrap(), ConnectionError::LocallyClosed));
+    a.done().await;
+    b.done().await;
+}

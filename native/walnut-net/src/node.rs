@@ -9,8 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use iroh::endpoint::{BindOpts, Connection, presets};
+use iroh::endpoint::{BindOpts, Connection, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, Watcher};
+use noq_proto::congestion::{Bbr3Config, ControllerFactory, CubicConfig};
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, RwLock};
@@ -26,7 +27,17 @@ pub const ALPN_DAEMON: &[u8] = b"walnut/daemon/1";
 pub const CLOSE_NOT_MEMBER: u32 = 403;
 /// Close code for a member that was removed while connected.
 pub const CLOSE_REMOVED: u32 = 410;
+/// Close code for a connection replaced by a fresh one after this machine slept (refresh_outgoing),
+/// once no stream this host opened on it is left (retire).
+pub const CLOSE_SUPERSEDED: u32 = 409;
+/// How often a replaced connection is looked at for streams still open on it (retire).
+pub(crate) const RETIRE_EVERY: Duration = Duration::from_secs(1);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+/// How often the connector looks for a sleep (watch_sleep).
+const WATCH_EVERY: Duration = Duration::from_secs(2);
+/// The clock that runs while asleep ran this much further than std's Instant, which stops then,
+/// in one look: the machine slept (iroh's own timers, on Instant, never see it).
+const SLEEP_GAP: Duration = Duration::from_secs(5);
 /// The relay-first dial (see `Node::connection`); after it, the known addresses get DIAL_TIMEOUT.
 const RELAY_DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -46,6 +57,9 @@ pub struct Node {
     outgoing: Mutex<HashMap<EndpointId, Connection>>,
     /// One dial at a time per peer.
     dialing: Mutex<HashMap<EndpointId, Arc<Mutex<()>>>>,
+    /// Streams this host opened on each connection it dialled and still pipes, by its stable id
+    /// (a replaced connection is closed only once none is left: retire).
+    open_streams: std::sync::Mutex<HashMap<usize, usize>>,
     /// Local forwards: peer -> (port, accept task).
     forwards: Mutex<HashMap<EndpointId, (u16, tokio::task::JoinHandle<()>)>>,
 }
@@ -70,6 +84,106 @@ pub fn plan(cfg: &Config) -> Result<Plan> {
     })
 }
 
+/// How each path's congestion controller is made: BBR, which keeps what is in flight near the
+/// measured bandwidth times the path's least round trip, never Cubic (QUIC's default), which
+/// grows until a packet is lost. A relayed path is QUIC inside one TCP connection to the relay,
+/// and TCP hides every loss: Cubic never backs off there and fills that connection's send buffer,
+/// which the kernel lets grow to megabytes, and every member's packets wait behind it. On a slow
+/// uplink (2026-12-09, a public network after a wake) the Mac's relay socket held 1.2 MB waiting,
+/// each relayed machine read 9 to 13 s round trips at a few KB/s, and a relay write that could
+/// not finish in 15 s dropped the relay connection itself (iroh's relay send timeout).
+///
+/// `WALNUT_NET_CC=cubic` in walnut-net's environment puts QUIC's default back (an off switch while
+/// BBR is new here); anything else, or nothing, is BBR.
+pub(crate) fn congestion() -> Arc<dyn ControllerFactory + Send + Sync> {
+    congestion_for(std::env::var("WALNUT_NET_CC").ok().as_deref())
+}
+
+pub(crate) fn congestion_for(choice: Option<&str>) -> Arc<dyn ControllerFactory + Send + Sync> {
+    match choice.map(str::trim) {
+        Some(c) if c.eq_ignore_ascii_case("cubic") => Arc::new(CubicConfig::default()),
+        _ => Arc::new(Bbr3Config::default()),
+    }
+}
+
+/// iroh's QUIC defaults (keep-alives, multipath, NAT traversal), with `congestion()`. The
+/// endpoint gives it to every connection, the ones it dials and the ones it accepts.
+pub fn transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder().congestion_controller_factory(congestion()).build()
+}
+
+/// One of iroh's public relays (n0's, production or staging). An endpoint on the user's own
+/// relays (custom) never dials one, whatever a member was last seen on or a ticket names.
+pub(crate) fn is_public_relay(u: &RelayUrl) -> bool {
+    u.host_str().is_some_and(|h| {
+        let h = h.trim_end_matches('.').to_ascii_lowercase();
+        h == "n0.iroh.link" || h.ends_with(".n0.iroh.link")
+    })
+}
+
+/// The relays a dial to a member names beyond this host's own: where it was last seen. On the
+/// user's own relays (custom) never a public one, so his machines are reached only through his
+/// relays; on public, any; with no relay, none.
+pub(crate) fn seen_relays(choice: RelayChoice, own: &[RelayUrl], seen: &[String]) -> Vec<RelayUrl> {
+    if choice == RelayChoice::None {
+        return vec![];
+    }
+    seen.iter()
+        .filter_map(|r| crate::config::parse_relay_url(r).ok())
+        .filter(|u| relay_allowed(choice, own, u))
+        .collect()
+}
+
+/// Whether a relay may be dialled beside this host's own: on the user's own relays (custom) a
+/// public one only when he listed it himself; on public, any.
+pub(crate) fn relay_allowed(choice: RelayChoice, own: &[RelayUrl], u: &RelayUrl) -> bool {
+    choice != RelayChoice::Custom || !is_public_relay(u) || own.contains(u)
+}
+
+/// One look of watch_sleep saw a sleep: the clock that runs while asleep ran SLEEP_GAP or more
+/// past the one that stops then.
+pub(crate) fn slept(with_sleep_ran: Duration, awake_ran: Duration) -> bool {
+    with_sleep_ran.saturating_sub(awake_ran) >= SLEEP_GAP
+}
+
+/// A clock that runs while the machine sleeps: Linux CLOCK_BOOTTIME, macOS CLOCK_MONOTONIC. std's
+/// Instant stops then (CLOCK_MONOTONIC on Linux, CLOCK_UPTIME_RAW on macOS). Neither moves when the
+/// wall clock is set, so a time step (NTP, by hand) is never read as a sleep.
+pub(crate) fn clock_with_sleep() -> Duration {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        #[cfg(target_os = "linux")]
+        let id = libc::CLOCK_BOOTTIME;
+        #[cfg(target_os = "macos")]
+        let id = libc::CLOCK_MONOTONIC;
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: clock_gettime writes one timespec through a pointer to a live local.
+        if unsafe { libc::clock_gettime(id, &mut ts) } == 0 {
+            return Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32);
+        }
+    }
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default()
+}
+
+/// A stream this host opened on a connection it dialled, counted while it is piped (retire).
+pub(crate) struct Held {
+    node: Arc<Node>,
+    conn: Connection,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut open = self.node.open_streams.lock().unwrap_or_else(|e| e.into_inner());
+        let id = self.conn.stable_id();
+        if let Some(n) = open.get_mut(&id) {
+            *n -= 1;
+            if *n == 0 {
+                open.remove(&id);
+            }
+        }
+    }
+}
+
 /// The file keeping the UDP port this host listened on last (next to its key).
 pub fn port_file(cfg: &Config) -> PathBuf {
     PathBuf::from(format!("{}.port", cfg.key.display()))
@@ -92,6 +206,7 @@ async fn endpoint(cfg: &Config, port: Option<u16>) -> Result<Endpoint> {
         b = b.relay_mode(mode);
     }
     let mut b = b
+        .transport_config(transport_config())
         .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .secret_key(key)
         .alpns(vec![ALPN_DAEMON.to_vec(), ALPN_JOIN.to_vec(), ALPN_WEB.to_vec()]);
@@ -108,6 +223,11 @@ async fn endpoint(cfg: &Config, port: Option<u16>) -> Result<Endpoint> {
 }
 
 impl Node {
+    /// This host's own relays (custom; none otherwise).
+    pub(crate) fn own_relays(&self) -> &[RelayUrl] {
+        &self.relays
+    }
+
     pub async fn bind(cfg: &Config) -> Result<Arc<Self>> {
         let relays = cfg.relay_urls()?;
         // The port from last time, when the config names none: a machine that knows this host's
@@ -141,6 +261,7 @@ impl Node {
             incoming: Mutex::new(HashMap::new()),
             outgoing: Mutex::new(HashMap::new()),
             dialing: Mutex::new(HashMap::new()),
+            open_streams: std::sync::Mutex::new(HashMap::new()),
             forwards: Mutex::new(HashMap::new()),
         }))
     }
@@ -243,6 +364,127 @@ impl Node {
         }
     }
 
+    /// After a sleep, each member's cached connection is replaced by a fresh one. A connection
+    /// cached across a wake still reads as open (QUIC opens a stream without a round trip) while
+    /// its path may be stale, and a stream on it hung until the idle timeout (2026-12-09, a
+    /// bad-network simulation: 24 s, where a fresh dial took 0.6 s). The dial runs outside the
+    /// member's dial gate, so a stream asked for meanwhile goes on the old connection at once; the
+    /// swap is under it. Streams already open on the old connection finish there: it is closed
+    /// only once none is left (retire), or by QUIC's idle timeout if its path is gone. A member
+    /// the fresh dial does not reach keeps the connection it had.
+    pub async fn refresh_outgoing(self: &Arc<Self>, why: &'static str) -> usize {
+        let had: Vec<(EndpointId, Connection)> = self.outgoing.lock().await.iter().map(|(p, c)| (*p, c.clone())).collect();
+        let n = had.len();
+        for (peer, old) in had {
+            let node = self.clone();
+            tokio::spawn(async move {
+                let Some(member) = node.members.read().await.get(&peer).cloned() else { return };
+                let fresh = match node.dial(peer, &member).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        log::warn("a fresh dial to a member failed; it keeps the connection it had", json!({"peer": peer.to_string(), "why": why, "error": format!("{e:#}")}));
+                        return;
+                    }
+                };
+                let gate = node.dialing.lock().await.entry(peer).or_default().clone();
+                let _one = gate.lock().await;
+                let mut out = node.outgoing.lock().await;
+                // Looked at with the cache held, so a member removed meanwhile (set_members clears
+                // the cache after the member list) never gets this connection stored.
+                if !node.members.read().await.contains_key(&peer) {
+                    drop(out);
+                    fresh.close(CLOSE_REMOVED.into(), b"no longer a member");
+                    return;
+                }
+                let live = out.get(&peer).filter(|c| c.close_reason().is_none()).map(|c| c.stable_id());
+                if live.is_some_and(|id| id != old.stable_id()) {
+                    // Another connection was dialled meanwhile (the old one closed): this one is not needed.
+                    drop(out);
+                    fresh.close(CLOSE_SUPERSEDED.into(), b"another connection was dialled meanwhile");
+                    return;
+                }
+                out.insert(peer, fresh.clone());
+                drop(out);
+                node.retire(peer, old);
+                log::info("connection to a member dialled fresh", json!({"peer": peer.to_string(), "why": why, "conn": fresh.stable_id(), "path": selected_kind(&fresh)}));
+            });
+        }
+        n
+    }
+
+    /// A connection replaced by a fresh one is closed with CLOSE_SUPERSEDED once no stream this
+    /// host opened on it is left (QUIC's close would cut them), looked at every RETIRE_EVERY; at
+    /// once with CLOSE_REMOVED when its member was removed meanwhile (it is no longer in the cache
+    /// set_members clears).
+    fn retire(self: &Arc<Self>, peer: EndpointId, old: Connection) {
+        let node = self.clone();
+        tokio::spawn(async move {
+            while old.close_reason().is_none() {
+                if !node.members.read().await.contains_key(&peer) {
+                    old.close(CLOSE_REMOVED.into(), b"no longer a member");
+                    return;
+                }
+                if node.streams_on(&old) == 0 {
+                    old.close(CLOSE_SUPERSEDED.into(), b"replaced by a fresh connection");
+                    log::info("a replaced connection closed: no stream was left on it", json!({"conn": old.stable_id()}));
+                    return;
+                }
+                tokio::time::sleep(RETIRE_EVERY).await;
+            }
+        });
+    }
+
+    /// Counts a stream about to be opened on `conn` until the guard drops (retire).
+    pub(crate) fn hold(self: &Arc<Self>, conn: &Connection) -> Held {
+        *self.open_streams.lock().unwrap_or_else(|e| e.into_inner()).entry(conn.stable_id()).or_insert(0) += 1;
+        Held { node: self.clone(), conn: conn.clone() }
+    }
+
+    /// How many streams this host still pipes on `conn`.
+    pub(crate) fn streams_on(&self, conn: &Connection) -> usize {
+        self.open_streams.lock().unwrap_or_else(|e| e.into_inner()).get(&conn.stable_id()).copied().unwrap_or(0)
+    }
+
+    /// Drops the cached connection to a member only if it is still `dead` (under the member's dial
+    /// gate), so a stream that failed on an old connection never throws away a fresh one.
+    pub(crate) async fn forget(&self, peer: EndpointId, dead: &Connection) {
+        let gate = self.dialing.lock().await.entry(peer).or_default().clone();
+        let _one = gate.lock().await;
+        let mut out = self.outgoing.lock().await;
+        if out.get(&peer).is_some_and(|c| c.stable_id() == dead.stable_id()) {
+            out.remove(&peer);
+        }
+    }
+
+    /// The connection cached for a member (tests).
+    #[cfg(test)]
+    pub(crate) async fn cached(&self, peer: EndpointId) -> Option<Connection> {
+        self.outgoing.lock().await.get(&peer).cloned()
+    }
+
+    /// Looks every WATCH_EVERY for a sleep (clock_with_sleep ran SLEEP_GAP past std's Instant,
+    /// which stops while asleep, so iroh's own timers never see it): then iroh is told the
+    /// network may have changed and every member's connection is dialled fresh
+    /// (refresh_outgoing). A change of address while awake is iroh's own network monitor's.
+    pub async fn watch_sleep(self: Arc<Self>) {
+        let mut with_sleep = clock_with_sleep();
+        let mut awake = std::time::Instant::now();
+        let mut tick = tokio::time::interval(WATCH_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            let (w, m) = (clock_with_sleep(), std::time::Instant::now());
+            let with_sleep_ran = w.saturating_sub(with_sleep);
+            let awake_ran = m.duration_since(awake);
+            (with_sleep, awake) = (w, m);
+            if slept(with_sleep_ran, awake_ran) {
+                log::info("this machine slept: the network is looked at again and members are dialled fresh", json!({"secs": with_sleep_ran.saturating_sub(awake_ran).as_secs()}));
+                self.ep.network_change().await;
+                self.refresh_outgoing("this machine slept").await;
+            }
+        }
+    }
+
     /// The live connection to a member, dialled when there is none.
     pub async fn connection(&self, peer: EndpointId) -> Result<Connection> {
         let gate = self.dialing.lock().await.entry(peer).or_default().clone();
@@ -253,6 +495,14 @@ impl Node {
             return Ok(c.clone());
         }
         let member = self.members.read().await.get(&peer).cloned().ok_or_else(|| anyhow!("{peer} is not a member"))?;
+        let conn = self.dial(peer, &member).await?;
+        self.outgoing.lock().await.insert(peer, conn.clone());
+        Ok(conn)
+    }
+
+    /// One dial to a member (its caller holds the member's dial gate): through the relay first,
+    /// then the known addresses.
+    async fn dial(&self, peer: EndpointId, member: &Member) -> Result<Connection> {
         // custom: through the user's relays; public: the lookup finds the relay by id; none: addrs only.
         let mut addr = EndpointAddr::new(peer);
         if self.choice == RelayChoice::Custom {
@@ -261,13 +511,12 @@ impl Node {
             }
         }
         // Where it was last seen, in any mode with a relay: a machine that has not moved to
-        // this host's relay choice yet (it was away) is still on the relay it had.
-        if self.choice != RelayChoice::None {
-            for r in &member.relays {
-                if let Ok(u) = crate::config::parse_relay_url(r) {
-                    addr = addr.with_relay_url(u);
-                }
-            }
+        // this host's relay choice yet (it was away) is still on the relay it had. On the user's
+        // own relays never a public one (seen_relays): nothing of his goes through a relay he did
+        // not choose, so a machine last seen only on a public relay is reached once it is on his
+        // relays too (its own config, or a join again).
+        for u in seen_relays(self.choice, &self.relays, &member.relays) {
+            addr = addr.with_relay_url(u);
         }
         // With a relay, the handshake goes through it first, with no direct address: the first
         // Initial to arrive pins the handshake to its path, so a direct path whose answers a
@@ -280,7 +529,6 @@ impl Node {
                 Ok(Ok(conn)) => {
                     log::info("connected to member", json!({"peer": peer.to_string(), "name": member.name, "path": selected_kind(&conn), "conn": conn.stable_id(), "dial": "relay-first"}));
                     log_paths(conn.clone(), peer, "client");
-                    self.outgoing.lock().await.insert(peer, conn.clone());
                     return Ok(conn);
                 }
                 Ok(Err(e)) => log::warn("dial through the relay failed; trying the known addresses", json!({"peer": peer.to_string(), "error": format!("{e:#}")})),
@@ -294,11 +542,10 @@ impl Node {
         }
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.ep.connect(addr, ALPN_DAEMON))
             .await
-            .map_err(|_| anyhow!("{} did not answer in {}s", label(&member, peer), DIAL_TIMEOUT.as_secs()))?
-            .with_context(|| format!("connect to {}", label(&member, peer)))?;
+            .map_err(|_| anyhow!("{} did not answer in {}s", label(member, peer), DIAL_TIMEOUT.as_secs()))?
+            .with_context(|| format!("connect to {}", label(member, peer)))?;
         log::info("connected to member", json!({"peer": peer.to_string(), "name": member.name, "path": selected_kind(&conn), "conn": conn.stable_id()}));
         log_paths(conn.clone(), peer, "client");
-        self.outgoing.lock().await.insert(peer, conn.clone());
         Ok(conn)
     }
 
@@ -321,19 +568,26 @@ impl Node {
                 let Ok((tcp, _)) = listener.accept().await else { break };
                 let node = node.clone();
                 tokio::spawn(async move {
+                    // Each stream is counted on its connection while it is piped (Held: a
+                    // replaced connection closes only once none is left, retire).
                     let opened = async {
                         let conn = node.connection(peer).await?;
+                        let held = node.hold(&conn);
                         match conn.open_bi().await {
-                            Ok(s) => Ok(s),
+                            Ok(s) => Ok((held, s)),
                             Err(_) => {
-                                // A connection that died since it was cached: dial once more.
-                                node.outgoing.lock().await.remove(&peer);
-                                Ok::<_, anyhow::Error>(node.connection(peer).await?.open_bi().await?)
+                                // A connection that died since it was cached: dial once more. Only
+                                // that one is forgotten, never a fresh one stored meanwhile.
+                                drop(held);
+                                node.forget(peer, &conn).await;
+                                let conn = node.connection(peer).await?;
+                                let held = node.hold(&conn);
+                                Ok::<_, anyhow::Error>((held, conn.open_bi().await?))
                             }
                         }
                     };
                     match opened.await {
-                        Ok((send, recv)) => pipe(tcp, send, recv).await,
+                        Ok((_held, (send, recv))) => pipe(tcp, send, recv).await,
                         Err(e) => log::warn("forward: no stream to the member", json!({"peer": peer.to_string(), "error": format!("{e:#}")})),
                     }
                 });
@@ -479,6 +733,9 @@ where
     let up = async {
         let _ = tokio::io::copy(&mut tr, &mut send).await;
         let _ = send.finish();
+        // Until the peer acknowledged every byte: a connection closed once its last stream ends
+        // (retire) would drop data still in flight on a slow path.
+        let _ = send.stopped().await;
     };
     let down = async {
         let _ = tokio::io::copy(&mut recv, &mut tw).await;
@@ -509,5 +766,74 @@ mod tests {
         assert_eq!(plan(&cfg(json!({"relayMode": "custom"}))).unwrap(), off);
         // public keeps the N0 preset's own relays: nothing is set over them.
         assert_eq!(plan(&cfg(json!({"relayMode": "public"}))).unwrap(), Plan { n0: true, relay: None });
+    }
+
+    /// A relayed path runs inside one TCP connection, which hides every loss: a controller that
+    /// waits for loss (Cubic, NewReno) fills that connection's send buffer and every member waits
+    /// behind it (2026-12-09: 1.2 MB unsent on the Mac's relay socket, 9 to 13 s round trips).
+    #[test]
+    fn each_path_bounds_its_flight_by_bandwidth_and_round_trip_not_by_loss() {
+        // Built the way noq builds each path's controller.
+        let c = congestion_for(None).build(std::time::Instant::now(), 1200);
+        assert!(c.into_any().downcast::<noq_proto::congestion::Bbr3>().is_ok(), "the congestion controller must be BBR");
+        // The off switch, and only it, puts Cubic back.
+        let off = congestion_for(Some("cubic")).build(std::time::Instant::now(), 1200);
+        assert!(off.into_any().downcast::<noq_proto::congestion::Cubic>().is_ok(), "WALNUT_NET_CC=cubic is Cubic");
+        let other = congestion_for(Some("bogus")).build(std::time::Instant::now(), 1200);
+        assert!(other.into_any().downcast::<noq_proto::congestion::Bbr3>().is_ok(), "an unknown choice is BBR");
+        // And it is the one the endpoint runs: endpoint() gives transport_config() to the builder.
+        let src = include_str!("node.rs");
+        let body = &src[src.find("async fn endpoint(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains(".transport_config(transport_config())"), "endpoint() must use transport_config()");
+    }
+
+    /// 2026-12-09, a bad-network simulation: after a wake a stream on the connection cached from
+    /// before it hung 24 s where a fresh dial took 0.6 s. A sleep is the clock that runs while
+    /// asleep running ahead of std's Instant (which stops then); a slow tick is not, and neither
+    /// clock moves when the wall clock is set. The swap itself: join_tests.rs.
+    #[test]
+    fn a_sleep_is_seen_and_every_member_is_dialled_fresh_after_it() {
+        let s = Duration::from_secs;
+        assert!(slept(s(900), s(2)), "a 15-minute sleep between two looks");
+        assert!(slept(s(7), s(2)), "five seconds the monotonic clock did not see");
+        assert!(!slept(s(2), s(2)), "an ordinary look");
+        assert!(!slept(s(3), s(2)), "a second of jitter");
+        assert!(!slept(s(0), s(30)), "a loop held up: no sleep");
+        // Awake, the two clocks run together.
+        let (w, m) = (clock_with_sleep(), std::time::Instant::now());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!slept(clock_with_sleep().saturating_sub(w), m.elapsed()), "awake is no sleep");
+        assert!(clock_with_sleep().saturating_sub(w) >= Duration::from_millis(150), "the clock with sleep runs while awake");
+        // The node runs the watch, and a sleep both tells iroh and dials every member fresh.
+        let main = include_str!("main.rs");
+        assert!(main.contains("tokio::spawn(node.clone().watch_sleep())"), "main must spawn watch_sleep");
+        let src = include_str!("node.rs");
+        let body = &src[src.find("pub async fn watch_sleep(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains("network_change()") && body.contains("refresh_outgoing("), "a sleep must tell iroh and refresh the connections");
+    }
+
+    #[test]
+    fn own_relays_never_dial_a_public_relay_a_member_was_last_seen_on() {
+        let own = "https://relay.example.test/".to_string();
+        let public = ["https://use1-1.relay.n0.iroh.link./", "https://euc1-1.relay.n0.iroh.link/", "https://use1-1.staging-relay.n0.iroh.link./", "https://USW1-1.RELAY.N0.IROH.LINK./"];
+        let seen: Vec<String> = public.iter().map(|s| s.to_string()).chain([own.clone(), "not a url".into()]).collect();
+        let custom = seen_relays(RelayChoice::Custom, &[], &seen);
+        assert_eq!(custom.iter().map(|u| u.to_string()).collect::<Vec<_>>(), vec![own.clone()]);
+        // A public relay the user listed as his own is his choice: it is dialled.
+        let listed: RelayUrl = public[1].parse().unwrap();
+        let with_listed = seen_relays(RelayChoice::Custom, std::slice::from_ref(&listed), &seen);
+        assert_eq!(with_listed.iter().map(|u| u.to_string()).collect::<Vec<_>>(), vec![listed.to_string(), own.clone()]);
+        for p in public {
+            assert!(is_public_relay(&p.parse().unwrap()), "{p} is a public relay");
+        }
+        // Lookalikes are not iroh's.
+        for other in ["https://n0.iroh.link.example.test/", "https://relay.example.test/n0.iroh.link", "https://xn0.iroh.links/"] {
+            assert!(!is_public_relay(&other.parse().unwrap()), "{other} is not a public relay");
+        }
+        // Public relays: where it was seen, as before. No relay: none.
+        assert_eq!(seen_relays(RelayChoice::Public, &[], &seen).len(), public.len() + 1);
+        assert!(seen_relays(RelayChoice::None, &[], &seen).is_empty());
     }
 }

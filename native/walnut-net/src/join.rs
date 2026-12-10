@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::{Connection, ConnectionError};
-use iroh::{Endpoint, EndpointAddr, EndpointId, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
@@ -64,7 +64,7 @@ pub async fn accept(joins: &Joins, conn: Connection) {
 }
 
 /// The `join` control op, on the new machine: dial the host and trade the code.
-pub async fn dial(ep: &Endpoint, choice: RelayChoice, to: EndpointId, req: &Value) -> Result<Value> {
+pub async fn dial(ep: &Endpoint, choice: RelayChoice, own: &[RelayUrl], to: EndpointId, req: &Value) -> Result<Value> {
     let text = |k: &str| req.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let code = req.get("code").and_then(Value::as_str).ok_or_else(|| anyhow!("`code` is required"))?;
     let mut addr = EndpointAddr::new(to);
@@ -74,8 +74,18 @@ pub async fn dial(ep: &Endpoint, choice: RelayChoice, to: EndpointId, req: &Valu
             addr = addr.with_ip_addr(s.parse::<SocketAddr>().with_context(|| format!("address {a} is not ip:port"))?);
         }
     }
+    let mut refused_public = false;
     if let Some(r) = req.get("relay").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        addr = addr.with_relay_url(parse_relay_url(r)?);
+        let url = parse_relay_url(r)?;
+        // On the user's own relays a public relay he did not list is never dialled (node.rs relay_allowed).
+        if !crate::node::relay_allowed(choice, own, &url) {
+            refused_public = true;
+        } else {
+            addr = addr.with_relay_url(url);
+        }
+    }
+    if addr.is_empty() && refused_public {
+        bail!("the invite names only a public relay, and this machine uses only its own relays: make the invite on a machine that uses them");
     }
     if addr.is_empty() && choice != RelayChoice::Public {
         bail!("nothing to dial: give `addrs` or a `relay`");
@@ -83,8 +93,10 @@ pub async fn dial(ep: &Endpoint, choice: RelayChoice, to: EndpointId, req: &Valu
     // Where this machine listens, so a host with no relay can find it again.
     let own: Vec<String> = ep.addr().ip_addrs().take(8).map(|a| a.to_string()).collect();
     let line = json!({"code": code, "hostname": text("hostname"), "platform": text("platform"), "addrs": own});
+    // A public relay the ticket named was left out (this machine uses only its own): its failure says so.
+    let left_out = if refused_public { " (the invite's public relay was left out: this machine uses only its own relays)" } else { "" };
     let attempt = async {
-        let conn = ep.connect(addr, ALPN_JOIN).await.map_err(|e| anyhow!("connect: {e}"))?;
+        let conn = ep.connect(addr, ALPN_JOIN).await.map_err(|e| anyhow!("connect: {e}{left_out}"))?;
         let talk = async {
             let (mut send, mut recv) = conn.open_bi().await?;
             send.write_all(format!("{line}\n").as_bytes()).await?;
@@ -101,7 +113,7 @@ pub async fn dial(ep: &Endpoint, choice: RelayChoice, to: EndpointId, req: &Valu
         r
     };
     let reply = match tokio::time::timeout(DIAL_WAIT, attempt).await {
-        Err(_) => return Ok(no_answer(to, "timed out")),
+        Err(_) => return Ok(no_answer(to, &format!("timed out{left_out}"))),
         Ok(Err(e)) => return Ok(no_answer(to, &format!("{e:#}"))),
         Ok(Ok(None)) => bail!("the host's answer is too long"),
         Ok(Ok(Some(r))) if r.is_empty() => return Ok(no_answer(to, "the host closed the stream")),
