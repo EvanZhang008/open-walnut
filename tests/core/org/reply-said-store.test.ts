@@ -22,7 +22,8 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import type { SaidLine } from '../../../src/core/org/reply-said.js'
+import { saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
+import { readCardTags } from '../../../src/lib/card-tag.js'
 
 let NODE = 'node-said'
 let n = 0
@@ -75,6 +76,15 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by(), undefined, { said: working(q.thread.id) })
       expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
     })
+  })
+
+  it.each([['on', true, 'update', true], ['off', false, 'working', false]] as const)('C2, switch %s: short news on an update line is an update reply, the thread still working', async (_s, on, kind, marked) => {
+    setReplySaid(on)
+    const q = await asked()
+    // The line as the turn's end reads it, and the word it hands every door (reply-card.ts saidLinesNow).
+    const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="update"/>`, { said: true }).cards)
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Bed 3 planted.', at: ago(29), part: true, interim: true }]]), { said })
+    expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
   })
 
   it('a door that hands no word files by the rule as before, with the switch on', async () => {

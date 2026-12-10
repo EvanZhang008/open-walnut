@@ -28,6 +28,7 @@
  * was; a message cut at the record's cap loses its tail, so its line, and its card gets no part too.
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import { cardReadNow } from './card-read-now.js';
 import { readCardTurn, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
@@ -47,7 +48,7 @@ const wholeText = (text: string): string => replyPartText(withoutWalnutControl(t
  * another thread speaks for that thread, as the cards do. Pure but for the switch.
  */
 export function partsFromTurn(cards: readonly CardTag[], messages: readonly string[], file?: ThreadsFile): CardTag[] {
-  const reads = readCardTurn(messages, { reply: true });
+  const reads = readCardTurn(messages, cardReadNow(true));
   // Named as the threads are now, the one way every reader names them (reply-card-decision.ts turnLinesNow).
   const byMessage = file ? turnLinesNow(file, reads) : reads;
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);

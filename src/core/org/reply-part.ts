@@ -50,9 +50,10 @@ export const endsMatter = (state: string | undefined): boolean => state === 'ans
 /**
  * What a state line writes with the switch on. `hisTurn`: the turn answered a message of his in this
  * thread (hisInTurn); with none, a working or waiting line's part is the description only when it is
- * not bare holding words (bareHold). `max`: the cap of a summary as the description (a lines-only reply). Pure.
+ * not bare holding words (bareHold), and a line that said update (CardTag `update`, threads_reply_said)
+ * is news, never bare. `max`: the cap of a summary as the description (a lines-only reply). Pure.
  */
-export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'part'>, hisTurn: boolean, max: number): PartWords {
+export function partWords(c: Pick<CardTag, 'state' | 'update' | 'summary' | 'latest' | 'part'>, hisTurn: boolean, max: number): PartWords {
   const part = replyPartText(c.part);
   const summary = c.summary?.trim() || undefined;
   if (!part) {
@@ -61,7 +62,7 @@ export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'par
     return { ...(progress ? { progress } : {}), ...(c.latest ? { latest: c.latest } : {}), ...(summary && progress && progress.length < summary.length ? { cut: summary.length } : {}) };
   }
   const latest = c.latest ?? summary;
-  if (!hisTurn && !endsMatter(c.state) && bareHold(part)) return latest ? { latest } : {};
+  if (!hisTurn && !endsMatter(c.state) && !c.update && bareHold(part)) return latest ? { latest } : {};
   const progress = part.slice(0, cutEnd(part, REPLY_PART_MAX));
   return { progress, part: true, ...(latest ? { latest } : {}), ...(progress.length < part.length ? { cut: part.length } : {}) };
 }

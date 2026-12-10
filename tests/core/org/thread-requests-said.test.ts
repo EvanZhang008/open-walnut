@@ -52,6 +52,39 @@ describe('a line\'s word, built from the line', () => {
     expect(saidOfLine({ thread: T, state: 'needs', ask: 'Now?' })).toEqual({ thread: T, kind: 'ask' })
     expect(saidOfLine({ thread: T, merge: OTHER })).toBeNull()
   })
+
+  it('a line that said update is news, read as working by everything else', () => {
+    const read = readCardTags(`<walnut-card thread="${T}" state="update" continues="#1"/>`, { said: true })
+    expect(read.cards).toEqual([{ thread: T, state: 'working', update: true, continues: [1] }])
+    expect(saidOfLines(read.cards)).toEqual([{ thread: T, kind: 'update', reqs: [1] }])
+  })
+})
+
+/** His reply's words above a line, read the way the turn's end reads them, and the line's word for the write (reply-card.ts saidLinesNow). */
+const lineSaid = (state: string) => saidOfLines(readCardTags(`<walnut-card thread="${T}" state="${state}"/>`, { said: true }).cards)
+/** The line's part as the turn's end files it under his message: holding words for working and update alike (reply-part-answers.ts HOLDING). */
+const part = (text: string) => (x: ThreadsFile) => put(x, withAnswer(get(x, T), 'tm-f00001', text, 5, { part: true, interim: true }))
+
+describe('C1 and C2 as the layer sees them: the line, read, then the write it makes', () => {
+  it('C1: 160 characters of holding words with state working are no card: #1 stays in progress (today: an update card)', () => {
+    const words = 'OK, I\'ll check the soil pH in beds 1 to 3 this afternoon with the new test kit, and once the readings are in I will tell you which beds need lime.'.padEnd(160, '.')
+    expect(words.length).toBe(160)
+    expect(replies(write(asked(), part(words), 5, lineSaid('working')))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(write(asked(), part(words), 5))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: false }])
+  })
+
+  it('C2: "Bed 3 planted." with state update is an update card (today: hidden, under 120 characters)', () => {
+    expect(replies(write(asked(), part('Bed 3 planted.'), 5, lineSaid('update')))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
+    expect(replies(write(asked(), part('Bed 3 planted.'), 5))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+  })
+
+  it('C2 by the summary: an update line\'s short summary is news, the thread\'s state still working', () => {
+    const change = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'working', reply: 'Bed 3 planted.', replyAt: at(5) } as OrgThread)
+    const f = write(asked(), change, 5, lineSaid('update'))
+    expect(replies(f)).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
+    expect(get(f, T).state).toBe('working')
+    expect(replies(write(asked(), change, 5))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: false }])
+  })
 })
 
 describe('the kind a write files (C1 as the layer sees it)', () => {

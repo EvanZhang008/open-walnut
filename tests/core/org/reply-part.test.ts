@@ -144,6 +144,12 @@ describe('with the switch on, the reply is the card', () => {
     expect(partWords({ state: 'waiting', part: BARE }, false, 240)).toEqual({})
   })
 
+  it('a line that said update (threads_reply_said) is news: its part is the description even when short', () => {
+    expect(bareHold('Bed 3 planted.')).toBe(true)
+    expect(partWords({ state: 'working', part: 'Bed 3 planted.' }, false, 240)).toEqual({})
+    expect(partWords({ state: 'working', update: true, part: 'Bed 3 planted.' }, false, 240)).toEqual({ progress: 'Bed 3 planted.', part: true })
+  })
+
   it('a line\'s summary with words above it is the latest line; with none (a lines-only reply) it is the description as before', () => {
     expect(partWords({ state: 'answered', summary: 'Result: two metres', part: 'Two metres keeps the deer out.' }, true, 240)).toEqual({ progress: 'Two metres keeps the deer out.', part: true, latest: 'Result: two metres' })
     expect(partWords({ state: 'answered', summary: 'Two metres keeps the deer out.', part: '' }, true, 240)).toEqual({ progress: 'Two metres keeps the deer out.' })

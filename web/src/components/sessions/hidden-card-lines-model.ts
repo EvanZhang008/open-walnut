@@ -15,7 +15,7 @@
  * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
-import { cardSpans, readCardTags } from '@open-walnut/card-tag';
+import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
 
@@ -56,7 +56,7 @@ export function hiddenPieces(text: string): HiddenPiece[] {
     const tag = end === undefined ? lines[i] : lines.slice(i, end + 1).join('\n');
     if (end !== undefined) i = end;
     // A tag the parser reads: a card line, or an opening line (threads_card_stream).
-    const read = end === undefined ? null : readCardTags(tag, { under: true });
+    const read = end === undefined ? null : readCardTags(tag, CARD_SHOW_READ);
     if (!read || (!read.cards[0] && !read.opens?.length)) { run += tag; continue; }
     let at = 0;
     for (const m of tag.matchAll(ID_ATTRIBUTE)) {

@@ -45,7 +45,8 @@ import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js'
 import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { replySaidNow, saidLinesNow } from './reply-said.js';
+import { saidLinesNow } from './reply-said.js';
+import { cardReadNow } from './card-read-now.js';
 import { earlierLines } from './reply-card-earlier.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
 import { doneLines, hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
@@ -56,7 +57,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { underAlready, underNow } from './thread-under.js';
+import { underAlready } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { TurnOwn } from './thread-answer-write.js';
@@ -222,7 +223,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
     // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
-    const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), { under: underNow(), reply: replyIsCardNow(), said: replySaidNow() }); // said: reply-said.ts
+    const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), cardReadNow(replyIsCardNow()));
     read = reads[reads.length - 1];
     pairsRow = turnPairsRow(reads);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
@@ -412,7 +413,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
 /** threads_card_stream: the text outside every pair of a turn that opened its threads' words (ReplyTurn.unpaired); none else. */
 function unpairedOf(input: { reply: string | undefined; replies?: readonly string[]; settledOnly?: boolean }): string | undefined {
   if (input.settledOnly || !cardStreamNow()) return undefined;
-  const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), { reply: true });
+  const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), cardReadNow(true));
   return reads.some((r) => r.opens?.length) ? turnTextOutsidePairs(reads) : undefined;
 }
 

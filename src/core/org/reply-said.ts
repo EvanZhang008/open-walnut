@@ -11,6 +11,11 @@
  * with the switch on; a write that carries none (a status question's line, a thread_update op, the
  * switch off) files exactly as before.
  *
+ * A line's state="update" (news for him, the work goes on) is read as working by the parser itself
+ * (lib/card-tag.ts, CardTag `update`), so every older consumer of a line (the status lines, the held
+ * cards of the Stop check, the interim parts) treats it as holding words; only its kind here, and the
+ * part's description (reply-part.ts partWords: never bare), read the word.
+ *
  * The places (`reqs` from continues, `replaces`) are carried and not applied yet: the check of each
  * number against the thread's requests and the placement under it come with them.
  */
@@ -29,12 +34,12 @@ export interface SaidLine {
   replaces?: { req: number; name?: string };
 }
 
-/** The kind each state says: holding words (no card), the result, a decision. */
+/** The kind each state says: holding words (no card), the result, a decision; a working line marked `update` is news. */
 const KIND_OF_STATE: Readonly<Record<string, ReplyKind>> = { working: 'working', waiting: 'working', answered: 'answer', done: 'answer', needs: 'ask' };
 
 /** A line's word on its reply, or null for a line that says no state (a merge alone). Pure. */
 export function saidOfLine(c: CardTag): SaidLine | null {
-  const kind = c.state ? KIND_OF_STATE[c.state] : undefined;
+  const kind = c.update ? 'update' : c.state ? KIND_OF_STATE[c.state] : undefined;
   if (!kind || c.merge) return null;
   return { thread: c.thread, kind, ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }

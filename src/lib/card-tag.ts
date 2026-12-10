@@ -24,7 +24,9 @@
  * a value is &quot;.
  *
  *   state    working | waiting | answered | done, as a line of the status question means them, or
- *            needs (he must decide: with ask, options, kind, why)
+ *            needs (he must decide: with ask, options, kind, why); with CardReadOptions `said`
+ *            (threads_reply_said) also update: news for him while the work goes on, read as working
+ *            with CardTag `update` set, so no reader meets a state it does not know (core/org/reply-said.ts)
  *   title    names an untitled thread          summary  what his card says (the store cuts it)
  *   seen     "yes": he reacted to the answer   merge    this thread joins that open one (alone, or with
  *            state="answered" when the reply answers his question there: the merge goes on in that reply)
@@ -47,7 +49,7 @@
  *   continues  the request(s) of his this reply is for, by number: "#57", or "#56 #57" (the newest named
  *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said` (threads_reply_said)
  *   replaces the request whose answer this reply corrects, and the reply it replaces when not the newest
- *            one there: "#57", or "#57 A2"; never with working, waiting or needs. Read only with `said`
+ *            one there: "#57", or "#57 A2"; with answered, done or update only. Read only with `said`
  * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
  * text between the line before it (or the reply's start) and it, so a reply for several threads puts
@@ -75,6 +77,8 @@ import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 export const CARD_TAG_NAME = 'walnut-card';
 export const CARD_STATES = ['working', 'waiting', 'answered', 'done', 'needs'] as const;
 export type CardState = (typeof CARD_STATES)[number];
+/** The state a line may give only with CardReadOptions `said`: read as working, CardTag `update` set. */
+export const SAID_STATE = 'update';
 /** Card lines one reply may hold: more is a status list, which is what the line replaces. */
 export const CARD_MAX = 6;
 /** Other lines that may follow a card line: the tasks line, the agent-ack line, one more. */
@@ -121,6 +125,12 @@ export interface CardReadOptions {
   carry?: PairCarry; last?: boolean;
 }
 /**
+ * How a page reads lines only to hide or show them (no write follows: the web's hidden lines): every
+ * attribute a switch may allow, so a line the server reads is never shown as raw text.
+ * A server reader asks the switches instead (core/org/card-read-now.ts cardReadNow).
+ */
+export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true };
+/**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
  * its line, and the whole line was dropped), so each reads as the line's attribute.
@@ -157,6 +167,8 @@ export interface CardTag {
   under?: string;
   /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
   latest?: string;
+  /** With CardReadOptions `said`: the line said state="update" (news for him, the work goes on); `state` is working. */
+  update?: true;
   /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
   continues?: number[];
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
@@ -288,8 +300,12 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
     if (got.size > 2 + (asked === undefined ? 0 : 1) + (answered ? 1 : 0)) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="answered" only when this reply answers it)` };
     return { card: { thread, merge, ...(asked ? { words: asked } : {}) } };
   }
-  const state = got.get('state') ?? '';
-  if (!(CARD_STATES as readonly string[]).includes(state)) return { error: `${thread}: state is ${CARD_STATES.join(', ')}, not "${state}"` };
+  const said = got.get('state') ?? '';
+  const states: readonly string[] = opts.said ? [...CARD_STATES, SAID_STATE] : CARD_STATES;
+  if (!states.includes(said)) return { error: `${thread}: state is ${states.join(', ')}, not "${said}"` };
+  // state="update" is working to every rule below and to every reader; only `update` keeps the word.
+  const update = said === SAID_STATE;
+  const state = update ? 'working' : said;
   const seen = got.get('seen');
   if (seen !== undefined && seen !== 'yes') return { error: `${thread}: seen is "yes" or left out` };
   const needs = state === 'needs';
@@ -309,9 +325,9 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
     .map((o) => ({ label: o.replace(/\s*\(recommended\)\s*/gi, ' ').trim(), best: /\(recommended\)/i.test(o) })).filter((o) => o.label);
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
-  const said = saidPlaces(thread, state, got.get('continues'), got.get('replaces'));
-  if ('error' in said) return said;
-  const card: CardTag = { thread, state: state as CardState, ...said.card };
+  const places = saidPlaces(thread, said, got.get('continues'), got.get('replaces'));
+  if ('error' in places) return places;
+  const card: CardTag = { thread, state: state as CardState, ...(update ? { update: true as const } : {}), ...places.card };
   for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
@@ -341,7 +357,7 @@ function saidPlaces(thread: string, state: string, continues: string | undefined
     const req = REQUEST_NO.exec(no ?? '')?.[1];
     if (!req || more.length || (name !== undefined && !REPLY_NAME.test(name))) return { error: `${thread}: replaces names one request, and the reply there when not the newest, as "#57" or "#57 A2", not "${replaces}"` };
     // A correction is of a result or news; holding words have none, and a decision is asked again with decision="same|new".
-    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces goes with state="answered" or "done" (the answer it corrects), not "${state}"` };
+    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces goes with state="answered", "done" or "update" (the reply it corrects), not "${state}"` };
     card.replaces = { req: Number(req), ...(name ? { name } : {}) };
   }
   return { card };

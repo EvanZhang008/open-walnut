@@ -4,7 +4,8 @@
  * request whose answer it corrects (and the reply there). Only their form is read here; whether each
  * number is a request of the thread is the store's check. With the switch off both are refused in
  * the words a line was refused before the switch existed, and the line goes to the status question
- * as any line that cannot be read (scenario C11). Invented garden data.
+ * as any line that cannot be read (scenario C11). `state="update"` likewise: read as working with
+ * `update` set when on, refused in today's words when off. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { CONTINUES_MAX, readCardTags } from '../../src/lib/card-tag.js'
@@ -54,13 +55,31 @@ describe('with the switch on', () => {
   it.each(['working', 'waiting'] as const)('replaces never goes with %s: holding words correct nothing', (state) => {
     const read = on(`state="${state}" replaces="#57"`)
     expect(read.cards).toEqual([])
-    expect(read.errors[0]).toBe(`${BED}: replaces goes with state="answered" or "done" (the answer it corrects), not "${state}"`)
+    expect(read.errors[0]).toBe(`${BED}: replaces goes with state="answered", "done" or "update" (the reply it corrects), not "${state}"`)
   })
 
   it('replaces never goes with a decision: a decision is asked again with decision="same|new"', () => {
     const read = on('state="needs" ask="Plant them now?" replaces="#57"')
     expect(read.cards).toEqual([])
     expect(read.unread).toEqual([{ thread: BED, needs: true, error: read.errors[0] }])
+  })
+
+  it('state="update" is read as working, the word kept as `update`: no reader meets a state it does not know', () => {
+    expect(on('state="update"')).toMatchObject({ errors: [], cards: [{ thread: BED, state: 'working', update: true }] })
+    expect(on('state="update" summary="Bed 3 planted." continues="#4"').cards).toEqual([{ thread: BED, state: 'working', update: true, summary: 'Bed 3 planted.', continues: [4] }])
+    // A correction may be news too.
+    expect(on('state="update" replaces="#4 A1"').cards).toEqual([{ thread: BED, state: 'working', update: true, replaces: { req: 4, name: 'A1' } }])
+    // The other lines carry no `update` at all.
+    for (const state of ['working', 'waiting', 'answered', 'done'] as const) expect(on(`state="${state}"`).cards[0]).not.toHaveProperty('update')
+  })
+
+  it('state="update" keeps working\'s rules: no decision fields, no words of his', () => {
+    expect(on('state="update" ask="Plant now?"').errors[0]).toBe(`${BED}: ask go with state="needs" only`)
+    expect(on('state="update" words="close it"').errors[0]).toContain('words="..." quotes him asking to close the thread')
+  })
+
+  it('a state that is none names update among the states there are', () => {
+    expect(on('state="planted"').errors).toEqual([`${BED}: state is working, waiting, answered, done, needs, update, not "planted"`])
   })
 
   it('a merge goes alone: continues beside it is refused as any other attribute is', () => {
@@ -89,6 +108,15 @@ describe('with the switch off (C11)', () => {
     expect(read.cards).toEqual([])
     // Not read: the thread it names goes to the status question, as before.
     expect(read.unread).toEqual([{ thread: BED, needs: false, error: read.errors[0] }])
+  })
+
+  it('state="update" is refused in the words of before the switch, and the status question asks', () => {
+    const read = readCardTags(line('state="update"'))
+    expect(read.errors).toEqual([`${BED}: state is working, waiting, answered, done, needs, not "update"`])
+    expect(read.cards).toEqual([])
+    expect(read.unread).toEqual([{ thread: BED, needs: false, error: read.errors[0] }])
+    // Under every other switch too: only `said` reads it.
+    expect(readCardTags(line('state="update"'), { under: true, reply: true }).errors).toEqual(read.errors)
   })
 
   it('the list of attributes a refusal names is the one of before the switch', () => {

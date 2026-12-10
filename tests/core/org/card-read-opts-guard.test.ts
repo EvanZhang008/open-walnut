@@ -1,0 +1,99 @@
+/**
+ * Class guard (review of stage 3a, M2; src/core/org/card-read-now.ts): every reader of a reply's card
+ * lines reads them with the one set of options, so an attribute a switch allows (`under`,
+ * `continues`, `replaces`, state="update") is read by all of them alike, never as a broken line by
+ * one while the turn's end writes it. Read from the source: each readCardTags / readCardTurn call in
+ * src/ and web/src/ passes cardReadNow(...) (a server reader: the switches now) or CARD_SHOW_READ (a
+ * page that only hides or shows lines), or is an exception below with its reason. A new reader with
+ * neither fails this test, and so does an exception no file has any more.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = process.cwd()
+const DIRS = ['src', path.join('web', 'src')]
+/** A call of either reader: its name, then "(". */
+const CALL = /\b(readCardTags|readCardTurn)\(/g
+/** How a reader's options come: the server's switches now, or a page's read of every attribute. */
+const SHARED = /^\s*cardReadNow\(|\bCARD_SHOW_READ\b/
+/** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
+const EXEMPT: Readonly<Record<string, string>> = {
+  'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',
+  'src/lib/card-tag.ts readCardTags(text);': 'stripCardTags: the text without its tags, which a line that cannot be read leaves out too',
+  'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
+  'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',
+  'src/core/org/thread-answer-rows.ts readCardTags(row.hidden).opens': 'reads only whether a message opened a thread: an opening line has no switched attribute',
+  // Open (review of stage 3a, M2): the live card reads the turn by the pair rule its shared cases pin
+  // (tests/lib/card-stream-cases.test.ts, card-tag-readers-guard.test.ts), with no switched attribute;
+  // reading under or said there changes the words it streams, so it moves with the prompt slice (3d).
+  'src/lib/card-stream.ts readCardTurn(msgs, { reply: true })': 'the live card\'s own pair read, pinned by its shared cases: moves to the shared options with 3d',
+}
+
+/** The argument text of the call whose "(" is at `open`. */
+function argsAt(src: string, open: number): string {
+  let depth = 0
+  for (let i = open; i < src.length; i++) {
+    const ch = src[i]
+    if (ch === '(') depth++
+    else if (ch === ')' && --depth === 0) return src.slice(open + 1, i)
+  }
+  throw new Error(`unclosed call at ${open}`)
+}
+
+/** The second argument of a call's argument text, '' when there is none. */
+function optionsOf(args: string): string {
+  let depth = 0
+  for (let i = 0; i < args.length; i++) {
+    const ch = args[i]
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    else if (ch === ',' && depth === 0) return args.slice(i + 1)
+  }
+  return ''
+}
+
+function sources(dir: string): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile() && /\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts'))
+    .map((e) => path.relative(ROOT, path.join(e.parentPath, e.name)))
+}
+
+/** Every reader call: its file, the call's own text as far as its line goes, and its options. */
+function readerCalls(): Array<{ file: string; text: string; opts: string }> {
+  const out: Array<{ file: string; text: string; opts: string }> = []
+  for (const file of DIRS.flatMap(sources)) {
+    const src = fs.readFileSync(path.join(ROOT, file), 'utf8')
+    for (const m of src.matchAll(CALL)) {
+      const lineStart = src.lastIndexOf('\n', m.index) + 1
+      const line = src.slice(lineStart, src.indexOf('\n', m.index))
+      // A comment or a definition names the reader without calling it.
+      if (/^\s*(\*|\/\/)/.test(line) || /\bfunction\s+$/.test(src.slice(lineStart, m.index))) continue
+      const open = m.index + m[1].length
+      out.push({ file: file.split(path.sep).join('/'), text: src.slice(m.index, src.indexOf('\n', m.index)).trim(), opts: optionsOf(argsAt(src, open)) })
+    }
+  }
+  return out
+}
+
+describe('every card line reader reads with the shared options', () => {
+  const calls = readerCalls()
+
+  it('finds the readers it guards', () => {
+    // The turn's end, the Stop check, one matter's placing, the turn's words and the web's hidden lines.
+    for (const f of ['src/core/org/reply-card.ts', 'src/core/org/reply-card-stop.ts', 'src/core/org/thread-for-now.ts', 'src/core/org/reply-card-earlier.ts', 'web/src/components/sessions/hidden-card-lines-model.ts']) {
+      expect(calls.some((c) => c.file === f), f).toBe(true)
+    }
+  })
+
+  it('each passes cardReadNow(...) or CARD_SHOW_READ, or is an exception with its reason', () => {
+    const exempt = (c: { file: string; text: string }) => Object.keys(EXEMPT).find((k) => { const [f, ...t] = k.split(' '); return f === c.file && c.text.startsWith(t.join(' ')) })
+    const bad = calls.filter((c) => !SHARED.test(c.opts) && !exempt(c)).map((c) => `${c.file}: ${c.text}`)
+    expect(bad, 'build a reader\'s options with cardReadNow (core/org/card-read-now.ts) or CARD_SHOW_READ (lib/card-tag.ts)').toEqual([])
+  })
+
+  it('every exception still has its call', () => {
+    const left = Object.keys(EXEMPT).filter((k) => { const [f, ...t] = k.split(' '); return !calls.some((c) => c.file === f && c.text.startsWith(t.join(' '))) })
+    expect(left).toEqual([])
+  })
+})

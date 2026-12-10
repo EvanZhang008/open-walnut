@@ -38,6 +38,7 @@ import { oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { AUDIT_JUDGE_SYSTEM, judgeInput, pairKey, readJudgement, type RepeatCandidate } from './thread-audit-rules.js';
 import { branchCandidates, underNow } from './thread-under.js';
+import { cardReadNow } from './card-read-now.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { splitBackWords } from './thread-audit-merge.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -231,7 +232,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     // Every message of the turn, oldest first: the reply a Stop check held, then its answer. Each message's
     // lines name their threads as they are now (a merged id names the thread it is under), message by
     // message: one list over the whole turn would keep only the last line per thread and lose an earlier reason.
-    const now = turnLinesNow(file, turnReplyTexts(input, true).map((text) => readCardTags(text, { under: underNow() }))).flatMap((r) => r.cards);
+    const now = turnLinesNow(file, turnReplyTexts(input, true).map((text) => readCardTags(text, cardReadNow(false)))).flatMap((r) => r.cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
     // The session's own joins and branches are logged by the store's write that makes them (threads-store.ts mergeThread, patchThread).
     const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)));
