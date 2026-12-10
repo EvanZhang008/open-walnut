@@ -1,0 +1,88 @@
+# While a person uses Walnut, production restarts at most once per in-use gap (sourced by
+# scripts/lib/deploy-queue.sh; portable to bash 3.2).
+#
+# 2026-12-10, Walnut VP, after the user's "this Walnut is still very slow": production restarted 34
+# times on 12-09, about once every 20 minutes (the base gap), and each restart costs every open window
+# a reconnect and a reload of everything while the new server warms up for a minute or two. So while
+# someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
+# the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
+# WALNUT_DEPLOY_IN_USE_GAP_SECS (3600) after the last restart, and the commits that land meanwhile go
+# out together; once nobody has used it for that long, the base gap holds as before. A commit with a
+# `Deploy-Urgent: <why>` trailer (a security or data fix) skips this wait; the base gap and the other
+# holds still apply. A web-only change swaps with no restart and never waits for it.
+# A commit waits at most twice DQ_USE_GAP from its own request for this, so restarts the launcher
+# makes (a crash) never hold it for good. Guard: tests/scripts/deploy-in-use.test.ts.
+DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600}"
+[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=3600
+(( DQ_USE_GAP >= ${DQ_GAP:-0} )) || DQ_USE_GAP=${DQ_GAP:-0}
+DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
+[[ "$DQ_USE_IDLE" =~ ^[0-9]+$ ]] || DQ_USE_IDLE=600
+# After a reading in use, how long idle readings must last before the runner believes them.
+DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
+[[ "$DQ_USE_SETTLE" =~ ^[0-9]+$ ]] || DQ_USE_SETTLE=90
+
+# "<where>, <n> min ago" when a person's input reached Walnut in the last DQ_USE_IDLE seconds, else
+# nothing. Read from production's time tracking (<data home>/time-tracking/<local date>.jsonl: one line
+# per banked window of a person's attention, where a click, key or scroll earns a minute and the web
+# console posts every 30 s; src/core/time-tracking/store.ts and web/src/utils/time-tracking.ts): the
+# last 256 KB of today's and yesterday's file. An agent's turn (kind "agent") is no person's, and a
+# folded day's lines (at midnight, each a whole day's total) are no window; a window counts at most
+# 5 minutes past its start. The server writes it, so it
+# reads the same while production restarts. WALNUT_DEPLOY_IN_USE_TEST stands in for the reading in
+# tests: "idle" (nobody), any other text (that), or a file holding one of those.
+dq_in_use() {
+  local t="${WALNUT_DEPLOY_IN_USE_TEST-}" dir today yday line ts dur src at end now
+  if [[ -n "$t" ]]; then
+    [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
+    [[ -z "$t" || "$t" == idle ]] || printf '%s\n' "$t"
+    return 0
+  fi
+  dir="$(dq_data_dir)/time-tracking"
+  [[ -d "$dir" ]] || return 0
+  today="$(date +%Y-%m-%d)"
+  yday="$(date -v-1d +%Y-%m-%d 2>/dev/null || date -d yesterday +%Y-%m-%d 2>/dev/null || true)"
+  # The newest person's window: "<ts to the second> <durationMs> <source>".
+  line="$(for f in "$dir/$yday.jsonl" "$dir/$today.jsonl"; do [[ -f "$f" ]] && tail -c 262144 "$f"; done 2>/dev/null | awk '
+    /"kind":"agent"/ || /"ts":"[0-9-]*T00:00:00\.000Z"/ { next }
+    match($0, /"ts":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) {
+      ts = substr($0, RSTART + 6, 19)
+      if (ts <= best) next
+      best = ts; dur = 0; src = "web"
+      if (match($0, /"durationMs":[0-9]+/)) dur = substr($0, RSTART + 13, RLENGTH - 13)
+      if (match($0, /"source":"[a-z]+"/)) src = substr($0, RSTART + 10, RLENGTH - 11)
+    }
+    END { if (best != "") print best, dur, src }' || true)"
+  [[ -n "$line" ]] || return 0
+  read -r ts dur src <<< "$line"
+  at="$(date -u -j -f '%Y-%m-%dT%H:%M:%S' "$ts" +%s 2>/dev/null || date -u -d "${ts}Z" +%s 2>/dev/null || true)"
+  [[ "$at" =~ ^[0-9]+$ && "$dur" =~ ^[0-9]+$ ]] || return 0
+  dur=$(( dur / 1000 )); (( dur <= 300 )) || dur=300
+  end=$(( at + dur ))
+  now="$(date +%s)"
+  (( now - end <= DQ_USE_IDLE )) || return 0
+  (( end <= now )) || end=$now
+  if [[ "$src" == ios ]]; then printf 'input in the phone app, %d min ago\n' $(( (now - end) / 60 ))
+  else printf 'input in the web console or the Mac app, %d min ago\n' $(( (now - end) / 60 )); fi
+}
+
+# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing.
+dq_urgent() {
+  [[ -n "${1:-}" && -n "${2:-}" ]] || return 0
+  git -C "$SERVE_ROOT" log --format='%h %(trailers:key=Deploy-Urgent,valueonly,separator=%x3B )' "$1..$2" 2>/dev/null \
+    | awk 'NF > 1 { print; exit }' || true
+}
+
+# Right before the stop (dev-prod.sh), for a build the runner began while nobody used Walnut
+# (WALNUT_DEPLOY_IN_USE_UNTIL, the in-use gap's end): someone who began using it since defers the
+# restart with exit 76, production keeps serving, and the runner builds again, with the newest commit
+# then, once nobody has used it for DQ_USE_IDLE or the in-use gap is over. The setting never reaches
+# the server dev-prod.sh starts.
+dq_hold_in_use() {
+  local use_until="${WALNUT_DEPLOY_IN_USE_UNTIL:-0}" use
+  unset WALNUT_DEPLOY_IN_USE_UNTIL
+  [[ "$use_until" =~ ^[0-9]+$ ]] && (( use_until > $(date +%s) )) || return 0
+  use="$(dq_in_use)"
+  [[ -n "$use" ]] || return 0
+  echo "Deploy deferred: Walnut came into use while it built ($use). While it is in use production restarts at most once per $(( DQ_USE_GAP / 60 )) min, so it keeps serving; the queue builds again, with the newest commit then, once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$use_until") at the latest." >&2
+  exit 76
+}

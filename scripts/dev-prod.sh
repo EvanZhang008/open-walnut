@@ -1702,6 +1702,11 @@ wait_for_full_wake() {
   echo "The Mac is awake: the deploy goes on." >&2
 }
 wait_for_full_wake
+# The last wait before the stop. A build the queue began while nobody used Walnut: someone who began
+# using it since (during the build or any wait above) defers the restart (exit 76, :$PORT untouched),
+# at most one restart per in-use gap while it is in use (dq_hold_in_use).
+if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_in_use >/dev/null; then dq_hold_in_use; fi
+unset WALNUT_DEPLOY_IN_USE_UNTIL
 
 # ── The checkout's dist is the new build BEFORE the stop ─────────────────────
 # The `walnut` CLI here runs $SERVE_ROOT/dist and its op registry in process, so

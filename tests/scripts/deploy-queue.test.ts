@@ -35,6 +35,7 @@ if [[ -f "$STUB_FAIL" ]]; then echo "type-check failed in the stub" >&2; exit 7;
 # The stop of the old server, as dev-prod.sh holds it (a build the queue began before its gap ended).
 . "$(dirname "$0")/lib/deploy-queue.sh"
 dq_hold_gap
+dq_hold_in_use
 echo "stop $sha $(date +%s)" >> "$STUB_DEPLOYS"
 printf '{"build":{"commit":"%s","dirty":false,"builtAt":"%s"}}' "\${sha:0:9}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STUB_CONFIG"
 date +%s > "$TMPDIR/open-walnut-dev-prod.last-success"
@@ -63,6 +64,7 @@ function fixture(): Fixture {
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'open-walnut' }))
   fs.copyFileSync(path.join(SCRIPTS, 'deploy-committed.sh'), path.join(repo, 'scripts', 'deploy-committed.sh'))
   fs.copyFileSync(path.join(SCRIPTS, 'lib', 'deploy-queue.sh'), path.join(repo, 'scripts', 'lib', 'deploy-queue.sh'))
+  fs.copyFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), path.join(repo, 'scripts', 'lib', 'deploy-in-use.sh'))
   fs.writeFileSync(path.join(repo, 'scripts', 'dev-prod.sh'), STUB)
   fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n')
   git(repo, 'init', '-q', '-b', 'main')
@@ -94,7 +96,7 @@ function call(f: Fixture, env: Record<string, string> = {}, args: string[] = [])
       ...gitChildEnv(), TMPDIR: f.tmp, WALNUT_DEPLOY_QUEUE_DIR: f.queue, WALNUT_DEPLOY_CONFIG_URL: `file://${f.config}`,
       // The machine's own load never stretches a test's gap (WALNUT_DEPLOY_BUSY_GAP_SECS).
       // The build starts only once the gap is over unless a test says otherwise (WALNUT_DEPLOY_PREBUILD_SECS).
-      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
+      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
       // The running moves that hold a deploy: the test's own folder, never production's.
       WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(f.root, 'home', 'local', 'running-switches'), ...env,
     },
@@ -287,6 +289,94 @@ describe('the deploy queue', () => {
     expect(deploys(g).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t1 + 30)
     await runnerGone(g)
   }, 90_000)
+
+  it('while someone uses Walnut a restart waits for the in-use gap; nobody for the idle time, or an urgent commit, goes on the base gap (2026-12-10)', async () => {
+    const f = fixture()
+    stampNow(f) // production just restarted
+    const t0 = Math.floor(Date.now() / 1000)
+    const head = git(f.repo, 'rev-parse', 'HEAD')
+    const use = path.join(f.root, 'in-use')
+    fs.writeFileSync(use, 'input in the web console or the Mac app, 0 min ago')
+    const knobs = { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '10', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '2', WALNUT_DEPLOY_IN_USE_TEST: use }
+    const held = await call(f, knobs).done
+    expect(held.code, held.stderr).toBe(0)
+    const s1 = deploys(f).filter((d) => d.kind === 'start')
+    expect(s1.map((d) => d.sha)).toEqual([head])
+    expect(s1[0].at).toBeGreaterThanOrEqual(t0 + 10)
+    const log = fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')
+    expect(log).toMatch(/Walnut is in use \(input in the web console or the Mac app, 0 min ago\): the deploy waits for nobody to use it for 10 min, until .* at the latest \(at most one restart per 0 min while it is in use\)/)
+    expect(log).toMatch(/Walnut is still in use: the build goes now, and production stops at the in-use gap's end|the in-use gap since the last restart is over: the deploy goes/)
+    expect(log).not.toMatch(/nobody has used Walnut/)
+    expect(held.stdout).toMatch(/Deploy queued: Walnut is in use \(input in the web console or the Mac app\), and while it is production restarts at most once per 0 min; the next deploy goes once nobody has used it/)
+    expect(fs.existsSync(path.join(f.queue, 'in-use'))).toBe(false)
+    await runnerGone(f)
+    // Nobody in use by then: it goes as soon as the reading says so, on the base gap.
+    const g = fixture()
+    stampNow(g)
+    const t1 = Math.floor(Date.now() / 1000)
+    const gUse = path.join(g.root, 'in-use')
+    fs.writeFileSync(gUse, 'input in the phone app, 0 min ago')
+    const idle = call(g, { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '60', WALNUT_DEPLOY_IN_USE_TEST: gUse })
+    await until(() => fs.existsSync(path.join(g.queue, 'in-use')), 20_000, 'the in-use wait')
+    fs.writeFileSync(gUse, 'idle')
+    const gone = await idle.done
+    expect(gone.code, gone.stderr).toBe(0)
+    expect(deploys(g).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t1 + 40)
+    expect(fs.readFileSync(path.join(g.queue, 'runner.log'), 'utf8')).toMatch(/nobody has used Walnut for 10 min: the deploy goes/)
+    await runnerGone(g)
+    // An urgent commit (a Deploy-Urgent trailer) does not wait for Walnut to be out of use.
+    const h = fixture()
+    fs.writeFileSync(path.join(h.repo, 'fix.txt'), 'fix\n')
+    git(h.repo, 'add', 'fix.txt')
+    git(h.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'fix: keep the data', '-m', 'Deploy-Urgent: a data fix')
+    const base = git(h.repo, 'rev-parse', 'HEAD~1')
+    fs.writeFileSync(h.config, `{"build":{"commit":"${base.slice(0, 9)}","dirty":false,"builtAt":"${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}"}}`)
+    stampNow(h)
+    const t2 = Math.floor(Date.now() / 1000)
+    const hUse = path.join(h.root, 'in-use')
+    fs.writeFileSync(hUse, 'input in the web console or the Mac app, 0 min ago')
+    const urgent = await call(h, { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '120', WALNUT_DEPLOY_IN_USE_TEST: hUse }).done
+    expect(urgent.code, urgent.stderr).toBe(0)
+    expect(deploys(h).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t2 + 40)
+    expect(fs.readFileSync(path.join(h.queue, 'runner.log'), 'utf8')).toMatch(/[0-9a-f]{7,} is urgent \(a data fix\): the deploy does not wait for Walnut to be out of use/)
+    await runnerGone(h)
+    // No commit waits over twice the in-use gap from its own request (a crash restart moves the last restart).
+    const k = fixture()
+    stampNow(k)
+    const t3 = Math.floor(Date.now() / 1000)
+    fs.mkdirSync(path.join(k.queue, 'requests'), { recursive: true })
+    fs.writeFileSync(path.join(k.queue, 'requests', `${t3 - 130}-1-1`), git(k.repo, 'rev-parse', 'HEAD'))
+    const kUse = path.join(k.root, 'in-use')
+    fs.writeFileSync(kUse, 'input in the web console or the Mac app, 0 min ago')
+    const old = await call(k, { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '60', WALNUT_DEPLOY_IN_USE_TEST: kUse }).done
+    expect(old.code, old.stderr).toBe(0)
+    expect(deploys(k).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t3 + 30)
+    expect(fs.readFileSync(path.join(k.queue, 'runner.log'), 'utf8')).not.toMatch(/Walnut is in use \(/)
+    await runnerGone(k)
+  }, 180_000)
+
+  it('someone who begins using Walnut while a build runs defers its restart, and the next build carries the newest commit (2026-12-10)', async () => {
+    const f = fixture()
+    stampNow(f)
+    const use = path.join(f.root, 'in-use')
+    fs.writeFileSync(use, 'idle')
+    const first = git(f.repo, 'rev-parse', 'HEAD')
+    const c = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '30', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '0', WALNUT_DEPLOY_IN_USE_TEST: use, STUB_SECS: '3' })
+    await until(() => deploys(f).some((d) => d.kind === 'start'), 30_000, 'the first build')
+    fs.writeFileSync(use, 'input in the web console or the Mac app, 0 min ago')
+    const second = commit(f, 'second')
+    const r = await c.done
+    expect(r.code, r.stderr).toBe(0)
+    const all = deploys(f)
+    // The first build stopped nothing; the one that went carries the commit that landed meanwhile.
+    expect(all.filter((d) => d.kind === 'start').map((d) => d.sha)).toEqual([first, second])
+    expect(all.filter((d) => d.kind === 'stop').map((d) => d.sha)).toEqual([second])
+    const log = fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')
+    expect(log).toMatch(/Walnut came into use while [0-9a-f]{12} built: no restart now/)
+    const firstLog = fs.readdirSync(path.join(f.queue, 'logs')).map((n) => fs.readFileSync(path.join(f.queue, 'logs', n), 'utf8')).join('\n')
+    expect(firstLog).toMatch(/^Deploy deferred: Walnut came into use while it built \(input in the web console or the Mac app, 0 min ago\)/m)
+    await runnerGone(f)
+  }, 120_000)
 
   it('tight memory stretches the gap like a busy load (2026-11-11: the web build of a deploy adds about 1.4 GB)', async () => {
     const f = fixture()
