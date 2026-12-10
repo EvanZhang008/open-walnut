@@ -30,7 +30,7 @@ export function ThreadsSearchKey({ search, className }: { search: ThreadsViewSea
   return (
     <FitButton iconOnly keep icon={ICON_SEARCH} label="Search threads" className={`threads-search-key${className ? ` ${className}` : ''}`}
       ref={search.keyRef} aria-expanded={search.open} data-testid="threads-search-key"
-      onClick={() => (search.open ? search.fieldRef.current?.focus() : search.openField())} />
+      onClick={() => (search.open ? search.fieldRef.current?.focus({ preventScroll: true }) : search.openField())} />
   );
 }
 

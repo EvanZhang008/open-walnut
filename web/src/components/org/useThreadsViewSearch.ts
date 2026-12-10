@@ -148,7 +148,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const openField = useLeanCallback(() => {
     setHitCard(null);
     setKept({ open: true, q: '', all: false });
-    requestAnimationFrame(() => fieldRef.current?.focus());
+    requestAnimationFrame(() => fieldRef.current?.focus({ preventScroll: true }));
   }, [setKept]);
 
   const close = useLeanCallback(() => {
@@ -158,7 +158,7 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     setGot(null);
     setFailed(false);
     setKept(THREADS_SEARCH_CLOSED);
-    requestAnimationFrame(() => keyRef.current?.focus());
+    requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
   }, [kept.q, setKept]);
 
   const setQuery = useLeanCallback((next: string) => {
