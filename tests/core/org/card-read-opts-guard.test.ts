@@ -15,8 +15,17 @@ const ROOT = process.cwd()
 const DIRS = ['src', path.join('web', 'src')]
 /** A call of either reader: its name, then "(". */
 const CALL = /\b(readCardTags|readCardTurn)\(/g
-/** How a reader's options come: the server's switches now, or a page's read of every attribute. */
-const SHARED = /^\s*cardReadNow\(|\bCARD_SHOW_READ\b/
+/**
+ * How a reader's options come: the server's switches now (`cardReadNow(...)`, the whole argument), or,
+ * only in a page under web/src, a read of every attribute (`CARD_SHOW_READ` alone: no spread, no
+ * override). A server reader with CARD_SHOW_READ would read switched attributes with the switches off.
+ */
+export function sharedOpts(file: string, opts: string): boolean {
+  const o = opts.trim().replace(/,$/, '').trim()
+  // cardReadNow(...) as the whole argument: its own "(" closes at the very end.
+  if (o.startsWith('cardReadNow(') && o.endsWith(')') && argsAt(o, 'cardReadNow'.length).length === o.length - 'cardReadNow()'.length) return true
+  return o === 'CARD_SHOW_READ' && file.startsWith('web/src/')
+}
 /** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',
@@ -88,8 +97,20 @@ describe('every card line reader reads with the shared options', () => {
 
   it('each passes cardReadNow(...) or CARD_SHOW_READ, or is an exception with its reason', () => {
     const exempt = (c: { file: string; text: string }) => Object.keys(EXEMPT).find((k) => { const [f, ...t] = k.split(' '); return f === c.file && c.text.startsWith(t.join(' ')) })
-    const bad = calls.filter((c) => !SHARED.test(c.opts) && !exempt(c)).map((c) => `${c.file}: ${c.text}`)
+    const bad = calls.filter((c) => !sharedOpts(c.file, c.opts) && !exempt(c)).map((c) => `${c.file}: ${c.text}`)
     expect(bad, 'build a reader\'s options with cardReadNow (core/org/card-read-now.ts) or CARD_SHOW_READ (lib/card-tag.ts)').toEqual([])
+  })
+
+  it('the rule takes only the whole shared options, and CARD_SHOW_READ only in a page', () => {
+    expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow()')).toBe(true)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow(replyIsCardNow())')).toBe(true)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' cardReadNow(a) || { said: true }')).toBe(false)
+    expect(sharedOpts('web/src/components/sessions/hidden-card-lines-model.ts', ' CARD_SHOW_READ')).toBe(true)
+    // A server reader reading every attribute, a spread override, or options built by hand: refused.
+    expect(sharedOpts('src/core/org/reply-card.ts', ' CARD_SHOW_READ')).toBe(false)
+    expect(sharedOpts('web/src/x.ts', ' { ...CARD_SHOW_READ, said: false }')).toBe(false)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' { ...cardReadNow(), under: true }')).toBe(false)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' { said: true }')).toBe(false)
   })
 
   it('every exception still has its call', () => {
