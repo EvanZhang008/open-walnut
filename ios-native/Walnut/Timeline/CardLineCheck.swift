@@ -3,21 +3,32 @@ import Foundation
 /// Whether a closed end tag is a card line the server reads, the half of the server's
 /// `parseCardLine` (`src/lib/card-tag.ts`) the live card needs (threads_card_stream): which thread
 /// it names and its state, for the turn's pieces (`CardPairs.pieces`). Read as the live card reads
-/// a turn (`readCardTurn(msgs, { reply: true })`): `latest` is an attribute, `under` is not. A line
-/// the server refuses is no card, so it adds no words and counts for no thread.
+/// a turn (`readCardTurn(msgs, CARD_STREAM_READ)`, `src/lib/card-stream.ts`): every attribute a switch
+/// may allow (`latest`, `under`, and the line's word on its reply: state="update", `continues`,
+/// `replaces`; stage 3d, 2026-12-10). A line the server refuses is no card, so it adds no words and
+/// counts for no thread.
 enum CardLineCheck {
     private static let head = "<\(CardTagLines.name)"
     /// `/\s+([a-z_]+)="([^"]*)"/uy`: one attribute, read where the last one ended.
     private static let attribute = InternalLines.js(#"\s+([a-z_]+)="([^"]*)""#)
     private static let threadID = InternalLines.js(#"^th-[0-9a-f]{6,32}\z"#)
     private static let spaces = InternalLines.js(#"\s+"#)
-    /// The server's `ATTRIBUTES` as the live card's read knows them (`under` is switched off there).
+    /// The server's `ATTRIBUTES`, every switched one read as the live card reads them.
     private static let known: Set<String> = ["thread", "state", "title", "summary", "merge", "seen", "ask", "options",
-                                             "kind", "why", "since", "decision", "words", "apart", "latest"]
+                                             "kind", "why", "since", "decision", "words", "apart", "under", "latest",
+                                             "continues", "replaces"]
     private static let aliases = ["since_you_wrote": "since", "user_kind": "kind", "user_kind_why": "why", "user_words": "words"]
     private static let needsOnly = ["ask", "options", "kind", "why", "since", "decision"]
-    private static let states: Set<String> = ["working", "waiting", "answered", "done", "needs"]
+    /// The server's `CARD_STATES` and its `SAID_STATE` ("update", read as working).
+    private static let states: Set<String> = ["working", "waiting", "answered", "done", "needs", "update"]
     private static let decisions: Set<String> = ["same", "new"]
+    /// A request's number as a line names it, "#57" (the server's `REQUEST_NO`).
+    private static let requestNo = InternalLines.js(#"^#([1-9][0-9]{0,8})\z"#)
+    /// A reply's name as a line names it, "A2" (the server's `REPLY_NAME`).
+    private static let replyName = InternalLines.js(#"^[A-Z]{1,4}[0-9]{1,4}\z"#)
+    private static let listGaps = InternalLines.js(#"[\s,]+"#)
+    /// At most this many requests one line says it continues (the server's `CONTINUES_MAX`).
+    private static let continuesMax = 6
 
     /// The tag as a card line, nil when the server refuses it. Pure.
     static func read(_ raw: String) -> CardPairs.Line? {
@@ -45,15 +56,53 @@ enum CardLineCheck {
             let extra = (got["words"] == nil ? 0 : 1) + (got["state"] == "answered" ? 1 : 0)
             return got.count > 2 + extra ? nil : CardPairs.Line(thread: thread, state: nil)
         }
-        let state = got["state"] ?? ""
-        guard states.contains(state) else { return nil }
+        let said = got["state"] ?? ""
+        guard states.contains(said) else { return nil }
+        // state="update" is working to every rule below and to every reader (the server's SAID_STATE);
+        // only the replaces check reads the word as written.
+        let state = said == "update" ? "working" : said
         if let seen = got["seen"], seen != "yes" { return nil }
         let needs = state == "needs"
         if got["words"] != nil, state != "done" { return nil }
         if !needs, needsOnly.contains(where: { got[$0] != nil }) { return nil }
         if needs, (got["ask"] ?? "").isEmpty { return nil }
         if let decision = got["decision"], !decisions.contains(decision) { return nil }
+        if let under = got["under"] {
+            guard InternalLines.test(threadID, under), under != thread, got["apart"] == nil else { return nil }
+        }
+        guard placesRead(said: said, continues: got["continues"], replaces: got["replaces"]) else { return nil }
         return CardPairs.Line(thread: thread, state: state)
+    }
+
+    /// A line's `continues` and `replaces` in the server's form (`saidPlaces`): their form only; whether
+    /// each number is a request of the thread is the store's check. `said`: the state as written. Pure.
+    private static func placesRead(said: String, continues: String?, replaces: String?) -> Bool {
+        if let continues {
+            let nos = pieces(continues, splitBy: listGaps)
+            guard !nos.isEmpty, nos.allSatisfy({ InternalLines.test(requestNo, $0) }) else { return false }
+            guard Set(nos.map { Int($0.dropFirst()) ?? 0 }).count <= continuesMax else { return false }
+        }
+        if let replaces {
+            let named = pieces(replaces, splitBy: spaces)
+            guard (1...2).contains(named.count), InternalLines.test(requestNo, named[0]),
+                  named.count == 1 || InternalLines.test(replyName, named[1]) else { return false }
+            // A correction is of a result or news: never on holding words or a decision.
+            guard !["working", "waiting", "needs"].contains(said) else { return false }
+        }
+        return true
+    }
+
+    /// `v` split on `gaps`, empty pieces dropped (JavaScript's `split(re).filter(Boolean)`). Pure.
+    private static func pieces(_ v: String, splitBy gaps: NSRegularExpression) -> [String] {
+        let ns = v as NSString
+        var out: [String] = []
+        var from = 0
+        for m in gaps.matches(in: v, range: NSRange(location: 0, length: ns.length)) {
+            out.append(ns.substring(with: NSRange(location: from, length: m.range.location - from)))
+            from = m.range.location + m.range.length
+        }
+        out.append(ns.substring(from: from))
+        return out.filter { !$0.isEmpty }
     }
 
     /// A value as written, on one line (the server's `oneLine`): its entities read back (`&amp;`
