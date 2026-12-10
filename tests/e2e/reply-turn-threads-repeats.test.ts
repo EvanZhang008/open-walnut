@@ -1,0 +1,188 @@
+/**
+ * Every card line Walnut accepted in a turn is listed on that turn's shown reply row (experiment
+ * reply_turn_threads; src/core/org/turn-wrote.ts, reply-card.ts), whether or not the line changed
+ * its thread, whichever attempt of the reply wrote it. The shapes a real session showed
+ * (2026-12-10), with the reply as the card (threads_reply_is_card, threads_card_stream on):
+ *
+ *   1. a reply with lines for two threads, sent back for its language by a Stop hook after its lines
+ *      were taken, then written again with the same two lines: the rewrite's row lists both, when the
+ *      lines change their threads and when they repeat what the threads hold;
+ *   2. a later turn whose line for a thread repeats what is stored (same state and latest): its reply
+ *      lists that thread;
+ *   3. a reply with a line for the thread his message just opened and one for an existing thread
+ *      (its line repeating what is stored): both;
+ *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row.
+ *
+ * Each time no other row of the turn lists them, nor the next turn's reply. The rows are read
+ * through the history route the page reads. Only the Claude CLI is mocked (no CLI runs), and the
+ * local daemon's file reader is served from the test's own Claude home.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import type { AddressInfo } from 'node:net'
+import fs from 'node:fs/promises'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-repeats'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { ensureProjectLead } from '../../src/core/org/org-store.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { chat, peerNote, resultSaid, streams, threads, typeIntoChat, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
+import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
+import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
+
+const SID = '77777777-6666-4777-8888-aaaaaaaaaaaa'
+chat.sid = SID
+
+async function setFlags(): Promise<void> {
+  const experimental = { reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true }
+  const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental }) })
+  expect(put.status).toBe(200)
+}
+
+/** A thread's words with its opening line and its own line, as a session writes them with the reply as the card. */
+const part = (thread: string, words: string, latest: string) => `<walnut-card open="${thread}"/>\n${words}\n<walnut-card thread="${thread}" state="answered" latest="${latest}"/>`
+
+/** His words typed in the chat (Walnut files them as a thread), taken by the CLI; answers that thread. */
+async function hisMessage(text: string): Promise<string> {
+  await writeChat([{ type: 'user', text: await typeIntoChat(text) }])
+  // The CLI took his line and answers it: it leaves the queue before the turn's Stop hook runs.
+  await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
+  return (await threads()).find((t) => t.messages.some((m) => m.text.includes(text)))!.id
+}
+
+/**
+ * The turn's messages as the CLI writes and the runner streams them, then its end. `sentBack`: the
+ * first message is sent back for its language by the Stop hook after Walnut's Stop check took its
+ * lines (the CLI writes the note, isMeta), and the turn goes on with the second. Answers the ids.
+ */
+async function replies(messages: string[], opts: { sentBack?: true } = {}): Promise<string[]> {
+  const ids: string[] = []
+  for (const [i, text] of messages.entries()) {
+    const [id] = await writeChat([{ type: 'assistant', text }])
+    streams(text, id)
+    ids.push(id!)
+    if (opts.sentBack && i === 0) {
+      const res = await fetch(`${chat.base}/api/v1/me/open?hook=stop&last_lines=${encodeURIComponent(text)}`, { headers: { 'x-walnut-caller-sid': SID } })
+      expect(res.status).toBe(200)
+      await writeChat([{ type: 'user', text: `Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in English.')}`, meta: true }])
+    }
+  }
+  resultSaid(messages.at(-1))
+  return ids
+}
+
+/** The next turn (a peer's note and its reply), so the turn before it is settled and read as a whole turn. */
+async function nextTurn(k: string): Promise<string> {
+  const next = `The seed trays are watered, pass ${k}.`
+  const [id] = await writeChat([{ type: 'user', text: peerNote(`Water the seed trays, pass ${k}.`) }, { type: 'assistant', text: next }])
+  streams(next, id)
+  resultSaid(next)
+  await settleStatusQuestion(SID, 10_000)
+  return next
+}
+
+/**
+ * The turn's shown reply row lists exactly `expected` (beside its own thread), and no other row from
+ * the turn's opening message (`opener`, its words) on lists any of them or `refusedToo`, the next turn's reply included.
+ */
+async function listedOnce(opener: string, ids: string[], expected: string[], next: string, refusedToo: string[] = []): Promise<void> {
+  // The turn's lines are written after its end: wait for the reply row's end value.
+  let rows: Row[] = []
+  let reply: Row | undefined
+  await vi.waitFor(async () => {
+    rows = await webRows()
+    reply = rows.filter((r) => ids.includes(r.msgId ?? '')).at(-1)
+    const marks = JSON.stringify((await threads()).filter((t) => expected.includes(t.id)).map((t) => [t.id, t.turnWrites?.slice(-2)]))
+    expect(reply?.wrote?.map((t) => t.id).sort(), `${marks} reply ${reply?.msgId}`).toEqual([...expected].sort())
+  }, { timeout: 15_000, interval: 200 })
+  const named = new Set([...expected, ...refusedToo])
+  const opened = rows.findLastIndex((r) => r.role === 'user' && (r.text ?? '').includes(opener))
+  expect(opened).toBeGreaterThanOrEqual(0)
+  const others = rows.slice(opened).filter((r) => r !== reply && r.wrote?.some((t) => named.has(t.id)))
+  expect(others.map((r: Row) => [r.msgId, r.wrote?.map((t) => t.id)])).toEqual([])
+  expect(rows.find((r) => (r.text ?? '').includes(next))).toBeTruthy()
+}
+
+let shed = ''
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
+  const server = await startServer({ port: 0, dev: true })
+  chat.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  chat.leadId = (await ensureProjectLead('Garden')).id
+  await createSessionRecord(SID, chat.leadId, 'Garden', WALNUT_HOME)
+  await updateSessionRecord(SID, { process_status: 'stopped' })
+  await setFlags()
+  await vi.waitFor(() => { expect([replyIsCardNow(), cardStreamNow()]).toEqual([true, true]) }, { timeout: 5000 })
+  // An existing thread, answered by a turn of its own.
+  shed = await hisMessage('the shed door sticks, can it be fixed?')
+  await replies([part(shed, 'The hinges are planed and oiled; the door closes.', 'Hinges planed')])
+  await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === shed)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+  await nextTurn('setup')
+}, 60_000)
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  await stopServer()
+  vi.restoreAllMocks()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('every card line a turn wrote is listed on its shown reply', () => {
+  it('a reply sent back for its language after its lines were taken, written again with the same two lines: the rewrite lists both', async () => {
+    const hose = await hisMessage('the hose leaks at the tap, what fixes it?')
+    const lines = `${part(hose, 'A new washer in the tap fitting stops it.', 'New washer')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`
+    // Pass 1: his new thread and a new latest for the old one; pass 2, a peer's turn: both lines repeat what is stored.
+    for (const [k, opener] of ['the hose leaks', 'Check the tap and the door'].entries()) {
+      if (k === 1) await writeChat([{ type: 'user', text: peerNote(`${opener} again.`) }])
+      const ids = await replies([`Some words in another language, pass ${k}.\n${lines}`, `The words again, translated, pass ${k}.\n${lines}`], { sentBack: true })
+      await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === hose)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+      const next = await nextTurn(`sent back ${k}`)
+      const rows = await webRows()
+      // The history keeps one row of the two attempts: the rewrite, with the words sent back beside it.
+      expect(rows.filter((r) => ids.includes(r.msgId ?? '')).map((r) => r.msgId), `pass ${k}`).toEqual([ids[1]])
+      await listedOnce(opener, ids, [hose, shed], next)
+    }
+  }, 60_000)
+
+  it('a later turn whose line repeats what its thread holds: its reply lists that thread', async () => {
+    const same = part(shed, 'The shed door still closes after the rain.', 'Door still closes')
+    const before = (await threads()).find((t) => t.id === shed)!
+    await writeChat([{ type: 'user', text: peerNote('Check the shed door after the storm.') }])
+    const ids = await replies([`Checked it.\n${same}`])
+    await settleStatusQuestion(SID, 10_000)
+    const after = (await threads()).find((t) => t.id === shed)!
+    expect([after.state, after.latest]).toEqual([before.state, before.latest])
+    const next = await nextTurn('repeat')
+    await listedOnce('after the storm', ids, [shed], next)
+  }, 60_000)
+
+  it('a reply with a line for the thread his message opened and one for an existing thread: both', async () => {
+    const beds = await hisMessage('which bed gets the garlic this autumn?')
+    const ids = await replies([`${part(beds, 'The far bed: it had beans this year.', 'Far bed')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === beds)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+    const next = await nextTurn('new and old')
+    await listedOnce('garlic this autumn', ids, [beds, shed], next)
+  }, 60_000)
+
+  it('a line Walnut refused and told the session about is listed on no row', async () => {
+    const gone = 'th-000000000000'
+    await writeChat([{ type: 'user', text: peerNote('Note the tool shelf.') }])
+    const ids = await replies([`${part(gone, 'The shelf holds the trowels.', 'Shelf')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+    await settleStatusQuestion(SID, 10_000)
+    const next = await nextTurn('refused')
+    await listedOnce('tool shelf', ids, [shed], next, [gone])
+  }, 60_000)
+})

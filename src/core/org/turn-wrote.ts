@@ -8,7 +8,10 @@
  * thread itself (`turnWrites`, threads-store.ts mutateThreads, inside the write that changed it):
  * the session and when. Only a write that changed something he sees counts (`linkingWrite`): a new
  * thread, a new summary, or a move of the state to answered or needs. A close, a merge, `known`,
- * `add_tasks`, a title, a watch or a snooze leaves no mark.
+ * `add_tasks`, a title, a watch or a snooze leaves no mark. The card lines of a turn's end are the
+ * one door that marks without a change too: every line it accepted is the turn's word on that thread,
+ * so a line that repeats what the thread holds is listed as well (markTurnLines; 2026-12-10, a reply
+ * with lines for two threads listed one).
  * The doors a turn writes through mark their write by running it inside `writtenByTurn`
  * (TURN_WRITE_DOORS lists every door and why it marks or not; tests/core/org/turn-wrote-guard.test.ts
  * fails on a door it does not name, and tests/core/org/turn-wrote-callers.test.ts on any caller of a
@@ -21,6 +24,7 @@
  * is filed, read or moved on any thread.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { log } from '../../logging/index.js';
 import { experimentCache } from '../experimental-cache.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 import { lastWordRow, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from '../../lib/turn-end-marker.js';
@@ -43,7 +47,7 @@ export const TURN_WRITE_DOORS: Readonly<Record<string, string>> = {
   'PATCH /tasks/:id/threads/:thread': 'links: thread_update (a summary, answered or needs; on its own thread or a task\'s below)',
   'POST /tasks/:id/threads/open': 'links: thread_create (a new thread)',
   'POST /tasks/:id/threads/:thread/split': 'links: thread_split (a new thread of its own; into another one only with a new summary or state)',
-  'reply card lines': 'links: the card lines of the turn\'s last words, applied at its end',
+  'reply card lines': 'links: the card lines of the turn\'s last words, applied at its end; every line accepted, changed or not (markTurnLines)',
   'reply card lines at stop': 'links: a decision line the check before the turn\'s end puts up',
   'inbox update filed as a thread': 'links: a human_inbox_send update filed as its thread\'s new summary or a new thread (the inbox send route and the relay run human-inbox/letter-to-thread.ts inside writtenByTurn)',
   'POST /tasks/:id/threads': 'quiet: thread_file files his own words, the node writes no answer there',
@@ -138,6 +142,12 @@ export function linkingWrite(before: Pick<OrgThread, 'reply' | 'state' | 'closed
   return after.state !== before.state && SHOWS.has(after.state);
 }
 
+/** The thread with `turn`'s mark, newest last, once (an older copy of the same mark goes). Pure. */
+function withMark(t: OrgThread, turn: TurnWrite): OrgThread {
+  const kept = (t.turnWrites ?? []).filter((w) => !(w.sid === turn.sid && w.at === turn.at));
+  return { ...t, turnWrites: [...kept, { ...turn }].slice(-TURN_WRITES_MAX) };
+}
+
 /** The file with the mark on every thread `made` changed for him (linkingWrite). Pure. */
 export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnWrite): ThreadsFile {
   const was = new Map(cur.threads.map((t) => [t.id, t]));
@@ -145,10 +155,65 @@ export function withTurnWrites(cur: ThreadsFile, made: ThreadsFile, turn: TurnWr
   const threads = made.threads.map((t) => {
     if (!linkingWrite(was.get(t.id), t)) return t;
     changed = true;
-    const kept = (t.turnWrites ?? []).filter((w) => !(w.sid === turn.sid && w.at === turn.at));
-    return { ...t, turnWrites: [...kept, { ...turn }].slice(-TURN_WRITES_MAX) };
+    return withMark(t, turn);
   });
   return changed ? { ...made, threads } : made;
+}
+
+/**
+ * The refusals after which a card line is not listed on its turn's reply (reply-card-told.ts kinds):
+ * the line wrote nothing it stands for, and the session was told. A cut, a title kept, a Done check
+ * verdict and the like leave the line written, so it is listed.
+ */
+export const UNLISTED_REFUSALS: ReadonlySet<string> = new Set(['gone', 'newer', 'waits', 'yielded', 'unwritten', 'needs', 'returned', 'merge', 'close']);
+
+/** The threads of `ids` whose line was accepted: none of `told` (the turn's refusals) says it wrote nothing. Pure. */
+export function acceptedLines(ids: readonly string[], told: ReadonlyArray<{ kind: string; thread?: string | undefined }>): string[] {
+  const refused = new Set(told.flatMap((r) => (r.thread && UNLISTED_REFUSALS.has(r.kind) ? [r.thread] : [])));
+  return [...new Set(ids)].filter((id) => !refused.has(id));
+}
+
+/**
+ * The file with `turn`'s mark on each open thread of `ids` that does not hold that very mark yet
+ * (same session, time and row), whether or not the turn's write changed it; `marked`: those. Pure.
+ */
+export function withTurnMarks(file: ThreadsFile, ids: readonly string[], turn: TurnWrite): { file: ThreadsFile; marked: string[] } {
+  const want = new Set(ids);
+  const marked: string[] = [];
+  const holds = (t: OrgThread) => (t.turnWrites ?? []).some((w) => w.sid === turn.sid && w.at === turn.at && w.row === turn.row);
+  const threads = file.threads.map((t) => {
+    if (!want.has(t.id) || t.closed || t.movedTo || holds(t)) return t;
+    marked.push(t.id);
+    return withMark(t, turn);
+  });
+  return marked.length ? { file: { ...file, threads }, marked } : { file, marked };
+}
+
+/**
+ * Every card line the turn's end accepted is listed on its reply (reply-card.ts writeCards): a line
+ * whose write changed nothing (it repeats what the thread holds, or an earlier attempt of the reply,
+ * the Stop check, or Walnut itself wrote the same before the end) leaves no mark through the store's
+ * own write (withTurnWrites only marks a change), so the end marks each such thread here, inside its
+ * door (writtenByTurn: no door or the switch off, nothing). A refused line is never passed in
+ * (UNLISTED_REFUSALS). A closed or moved thread is not marked, as with any write. Returns the threads
+ * marked; a store that cannot be written marks none and never throws.
+ */
+export async function markTurnLines(taskId: string, ids: readonly string[]): Promise<string[]> {
+  const turn = await turnWritingNow();
+  if (!turn || !ids.length) return [];
+  try {
+    const store = await import('./threads-store.js');
+    if (!withTurnMarks(await store.readThreads(taskId), ids, turn).marked.length) return [];
+    return await store.writeThreadsFor(taskId, (cur) => {
+      const r = withTurnMarks(cur, ids, turn);
+      // The change event names the session, so its open chat reads its rows again (turnMarkedBy).
+      if (r.marked.length) noteTurnMarked();
+      return { file: r.file, out: r.marked, ...(r.marked.length ? { changed: { kind: 'updated' as const, threadId: r.marked[0]! } } : {}) };
+    });
+  } catch (err) {
+    log.task.warn('reply card lines: the turn\'s lines were not listed on its reply', { taskId, sessionId: turn.sid, threads: [...ids], error: err instanceof Error ? err.message : String(err) });
+    return [];
+  }
 }
 
 /** A chat row as the placement reads it (history-parse.ts SessionHistoryMessage). */

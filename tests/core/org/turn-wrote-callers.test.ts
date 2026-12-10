@@ -41,6 +41,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/push/thread-push.ts markNeedsBuzzed': [1, BOOK],
   'src/core/org/thread-audit.ts joinOneReplyCards': [1, MERGE],
   'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
+  'src/core/org/turn-wrote.ts writeThreadsFor': [1, 'inside: markTurnLines, reached only from writeCards, which the turn\'s end runs inside writtenByTurn (outside a door it writes nothing)'],
   'src/core/org/reply-card.ts mergeThread': [1, MERGE],
   'src/core/org/reply-card.ts patchThread': [1, PLACE],
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
