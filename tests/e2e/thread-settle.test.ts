@@ -89,8 +89,14 @@ describe('a thread with nothing left for him closes by itself', () => {
     await switches(false)
     first = await askAndAnswer('How often should the tomatoes be watered?', 'Every two days, deeper in hot weather.')
     await say('Where should the new compost bin go?')
-    await turnEnds(await cliTakes(), 'By the shed, out of the afternoon sun.')
-    await sleep(1_000)
+    const rows = await cliTakes()
+    const bin = filedUnder(rows[0])
+    await turnEnds(rows, 'By the shed, out of the afternoon sun.')
+    // Its answer is read a moment after the turn's end (thread-answers.ts RESULT_SETTLE_MS). Until
+    // then a sweep reads his words only up to this message (thread-settle.ts beforeHisOpenWord), so
+    // the next test's switch would find `first` not seen since: it raced the read and passed only
+    // when the start sweep happened to come after the switch.
+    await vi.waitFor(async () => { expect((await thread(bin)).messages[0].answer?.text).toContain('By the shed') }, { timeout: 10_000 })
     const t = await thread(first)
     expect(t.closed).toBeUndefined()
     expect(t.state).toBe('answered')
