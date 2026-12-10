@@ -67,7 +67,35 @@ function literalTexts(e: ts.Expression | undefined, out: string[] = []): string[
     literalTexts(e.right, out);
     if (e.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) literalTexts(e.left, out);
   } else if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e)) literalTexts(e.expression, out);
+  // A help built from JSX (`help={<><span>Count: {n}</span>{off && <span>Why it is off.</span>}</>}`)
+  // is drawn as one line: its words count together (2026-12-10: a count and a note, each short,
+  // made a help of 131 characters that only the browser walk of Settings saw).
+  else if (ts.isJsxElement(e) || ts.isJsxFragment(e)) out.push(jsxWords(e).replace(/\s+/g, ' ').trim());
   return out;
+}
+
+/** The longest text an expression inside a JSX help can draw: its literals, the longer branch of a choice. */
+function exprWords(e: ts.Expression | undefined): string {
+  if (!e) return '';
+  if (ts.isJsxElement(e) || ts.isJsxFragment(e)) return jsxWords(e);
+  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
+  if (ts.isTemplateExpression(e)) return [e.head.text, ...e.templateSpans.map((s) => s.literal.text)].join(' ');
+  if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e)) return exprWords(e.expression);
+  const longer = (a: string, b: string) => (a.length >= b.length ? a : b);
+  if (ts.isConditionalExpression(e)) return longer(exprWords(e.whenTrue), exprWords(e.whenFalse));
+  if (ts.isBinaryExpression(e)) {
+    if (e.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return exprWords(e.right);
+    if (e.operatorToken.kind === ts.SyntaxKind.BarBarToken || e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) return longer(exprWords(e.left), exprWords(e.right));
+  }
+  return '';
+}
+
+/** The words a JSX node draws: its own text, its children's, and what its expressions can draw (a value's digits are not counted). */
+function jsxWords(n: ts.Node): string {
+  if (ts.isJsxText(n)) return n.text;
+  if (ts.isJsxExpression(n)) return exprWords(n.expression);
+  if (ts.isJsxElement(n) || ts.isJsxFragment(n)) return n.children.map(jsxWords).join(' ');
+  return '';
 }
 
 const tagName = (n: ts.JsxElement | ts.JsxSelfClosingElement) =>

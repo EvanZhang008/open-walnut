@@ -5,5 +5,9 @@
   },
   "iconOnly": {},
   "secondName": {},
-  "longHelp": {}
+  "longHelp": {
+    "components/settings/sections/FallbackEngineRow.tsx": 1,
+    "components/settings/sections/backup/DriveConnect.tsx": 1,
+    "components/settings/sections/backup/RestorePanel.tsx": 2
+  }
 }

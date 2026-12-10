@@ -252,7 +252,8 @@ function FixTasksRow({ mode, actionsOn, onChanged, fixesToday, fixesPerDay }: {
         label="When an alarm needs a fix"
         help={<>
           <span className="health-count" data-testid="health-fixes-today">Fix tasks today: {fixesToday} of {fixesPerDay}</span>
-          {!actionsOn && <span className="health-fix-note" data-testid="health-fix-actions-off">Actions are off on this server, so nothing new is filed or started. Last action shows what was done before.</span>}
+          {/* One short line (a help line is 120 characters at most, with the count above it); the rest is on its hover. */}
+          {!actionsOn && <span className="health-fix-note" data-testid="health-fix-actions-off" title="Last action shows what was done before.">Actions are off on this server, so nothing new is filed or started.</span>}
         </>}
         wide
         disabled={!actionsOn}

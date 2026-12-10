@@ -74,6 +74,9 @@ describe('UI standard: plain words', () => {
     expect(kinds("log.info('ui', 'sent with task_send now');")).toEqual([]);
     expect(kinds(`const a = <Row label="Org" help="${'x'.repeat(121)}" />;`)).toEqual(['longHelp']);
     expect(kinds(`const a = <Row label="Org" help="${'x'.repeat(120)}" />;`)).toEqual([]);
+    // A help built from JSX is one line too: its pieces count together, the longer branch of a choice.
+    expect(kinds(`const a = <Row label="Org" help={<><span>${'x'.repeat(70)} {n}</span>{off && <span>${'y'.repeat(70)}</span>}</>} />;`)).toEqual(['longHelp']);
+    expect(kinds(`const a = <Row label="Org" help={<><span>${'x'.repeat(40)} {n}</span>{off ? <i>${'y'.repeat(70)}</i> : 'short'}</>} />;`)).toEqual([]);
   });
 
   // The Experimental page draws each registry entry's line (experimentSummary): a literal the
