@@ -215,10 +215,12 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
   })
 
   it('a closed thread holding his reply on its way is never pruned, capped or swept from storage', () => {
-    expect(model.slice(model.indexOf('function prune('), model.indexOf('export function sweepClosed('))).toMatch(/!isOpen\(t\) && !holdsHisWords\(t\)/)
+    expect(model.slice(model.indexOf('function prune('), model.indexOf('export function sweepClosed('))).toMatch(/!isOpen\(t\) && !closedKept\(t\)/)
+    // closedKept: his reply on its way, and a node's finished close he has not read (threads_node_closes_finished).
+    expect(model.slice(model.indexOf('export function closedKept('))).toMatch(/^[^\n]*\n\s+return holdsHisWords\(t\) \|\| /)
     const db = read('src/core/org/threads-db.ts')
-    expect(db).toMatch(/if \(!t\.closed \|\| holdsHisWords\(t\)\) return null/)
-    expect(db).toMatch(/holdsHisWords\(prev\.thread\) !== holdsHisWords\(t\)/)
+    expect(db).toMatch(/if \(!t\.closed \|\| closedKept\(t\)\) return null/)
+    expect(db).toMatch(/closedKept\(prev\.thread\) !== closedKept\(t\)/)
     // The database's reads and its sweep judge a closed thread only by that stored time.
     expect(db).toMatch(/closed = 0 OR closed_at IS NULL OR closed_at >= \?/)
     expect(db).toMatch(/closed = 1 AND closed_at < \?/)

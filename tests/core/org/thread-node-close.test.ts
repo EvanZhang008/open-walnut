@@ -112,4 +112,32 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(THREADS_KNOWN_RULE).toContain(op![0]);
     expect(THREADS_KEPT_RULE).toContain(kept![0]);
   });
+
+  describe('a finished close he has not read never vanishes: no prune by age or by the cap', () => {
+    const closedAt = at(100);
+    const nodeClosed = (i: number, read: boolean): model.OrgThread => ({
+      id: `th-${String(i).padStart(6, '0')}`, title: `Bed ${i}`, state: 'answered', createdAt: at(0), updatedAt: closedAt, by,
+      closed: { how: 'acked', at: closedAt, by, why: `Bed ${i} is mulched.` },
+      messages: [{ id: `tm-${String(i).padStart(6, '0')}`, at: at(0), text: `Mulch bed ${i}?`, via: 'chat', answer: { text: `Bed ${i} mulched with straw.`, at: at(60) }, ...(read ? { readAt: at(90) } : {}) }],
+    });
+    const ordinary = (i: number): model.OrgThread => ({ ...nodeClosed(i, false), closed: { how: 'acked', at: closedAt, by: 'human' } });
+    const ids = (f: model.ThreadsFile) => f.threads.map((t) => t.id);
+
+    it('past its week: the unread one stays, the read one goes', () => {
+      const file: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [nodeClosed(1, false), nodeClosed(2, true), ordinary(3)] };
+      expect(model.closedKept(file.threads[0]!)).toBe(true);
+      expect(model.closedKept(file.threads[1]!)).toBe(false);
+      const swept = model.sweepClosed(file, new Date(Date.parse(closedAt) + model.CLOSED_KEEP_MS + 60_000).toISOString());
+      expect(ids(swept.file)).toEqual([nodeClosed(1, false).id]);
+    });
+
+    it('past the cap of closed threads: the unread one stays, the read one goes', () => {
+      const newer = Array.from({ length: model.CLOSED_KEPT }, (_, i) => ({ ...ordinary(10 + i), closed: { how: 'acked' as const, at: at(200 + i), by: 'human' as const } }));
+      const file: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [nodeClosed(1, false), nodeClosed(2, true), ...newer] };
+      const swept = model.sweepClosed(file, at(500));
+      expect(ids(swept.file)).toContain(nodeClosed(1, false).id);
+      expect(ids(swept.file)).not.toContain(nodeClosed(2, true).id);
+      expect(swept.dropped).toBe(1);
+    });
+  });
 });

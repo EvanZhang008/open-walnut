@@ -20,7 +20,7 @@ import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { withoutOpeningTagsIn } from './thread-open-tags.js'
 import { withLiveRe } from './thread-box-follow-up.js'
-import { CLOSED_KEEP_MS, holdsHisWords, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
+import { CLOSED_KEEP_MS, closedKept, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
 /**
@@ -239,11 +239,11 @@ export function readNodeForCheck(node: string): ThreadsFile {
 
 /**
  * The stored close time: none for an open thread, and none for a closed one still holding a reply of
- * his on its way (holdsHisWords), so no read leaves it out and no sweep deletes it past its week until
- * his words went; the next write of it, when they did, stores its time again (writeNode).
+ * his on its way, or one its node closed as finished that he has not read (closedKept), so no read
+ * leaves it out and no sweep deletes it past its week until his words went or he read it; the next write of it, when they did, stores its time again (writeNode).
  */
 const closedAt = (t: OrgThread): number | null => {
-  if (!t.closed || holdsHisWords(t)) return null
+  if (!t.closed || closedKept(t)) return null
   const ms = Date.parse(t.closed.at)
   return Number.isFinite(ms) ? ms : null
 }
@@ -289,7 +289,7 @@ export function writeNode(node: string, snap: NodeSnapshot, next: ThreadsFile, u
       return
     }
     const body = bodyText(t)
-    if (!prev || bodyOf(prev) !== body || prev.pos !== pos || holdsHisWords(prev.thread) !== holdsHisWords(t)) {
+    if (!prev || bodyOf(prev) !== body || prev.pos !== pos || closedKept(prev.thread) !== closedKept(t)) {
       s.upsertThread.run(node, t.id, pos, t.state, t.closed ? 1 : 0, closedAt(t), t.createdAt, t.updatedAt, body)
       wrote = true
     }

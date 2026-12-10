@@ -66,7 +66,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
-import { ACK_PLACES, cardView, hasThreadNews, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { choiceReadOn, decisionBoxSeen } from './choice-reads.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
@@ -290,6 +290,16 @@ export function deliveryOpen(m: Pick<ThreadMessage, 'delivery'>): boolean {
  */
 export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
   return t.messages.some((m) => deliveryOpen(m) && personsReply(m));
+}
+
+/**
+ * A closed thread no prune, cap or sweep takes, whatever its age (prune, threads-db.ts closedAt): one
+ * holding a reply of his on its way (holdsHisWords), and one its node closed as finished with its
+ * reason (closed.why, thread-node-close.ts) holding an answer he has not read (hasUnseenAnswer):
+ * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Pure.
+ */
+export function closedKept(t: OrgThread): boolean {
+  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && hasUnseenAnswer(t));
 }
 
 /**
@@ -1114,8 +1124,8 @@ export function sortedThreads(threads: readonly OrgThread[]): OrgThread[] {
 function prune(threads: OrgThread[], at: string): OrgThread[] {
   const now = Date.parse(at);
   const expired = (t: OrgThread) => Number.isFinite(now) && now - Date.parse(t.closed!.at) > CLOSED_KEEP_MS;
-  // A closed thread still holding a reply of his on its way stays until it went (holdsHisWords).
-  const closed = threads.filter((t) => !isOpen(t) && !holdsHisWords(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
+  // A closed thread still holding a reply of his on its way, or a finished close he has not read, stays (closedKept).
+  const closed = threads.filter((t) => !isOpen(t) && !closedKept(t)).sort((a, b) => b.closed!.at.localeCompare(a.closed!.at));
   const drop = new Set([...closed.filter(expired), ...closed.slice(CLOSED_KEPT)].map((t) => t.id));
   return drop.size ? threads.filter((t) => !drop.has(t.id)) : threads;
 }
