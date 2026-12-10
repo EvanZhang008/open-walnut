@@ -2,11 +2,13 @@
  * The model of the search inside an agent's Threads view (web/src/components/org/threads-view-search.ts):
  * the scope it sends is exactly what the view lists under All (its node, then each thread of a task
  * below it the view lists), a hit is "here" only when the view lists it, and what the view keeps of
- * its search (a page view per node) is read back only in its own shape.
+ * its search (a page view per node) is read back only in its own shape. The magnifier pressed with
+ * the field open never loses the words in it.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { THREADS_SEARCH_CLOSED, THREADS_VIEW_SCOPE_MAX, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScope, threadsViewScopeOf } from '../../web/src/components/org/threads-view-search'
 import { THREAD_SCOPE_MAX } from '../../src/core/search/thread-docs'
+import { pressSearchKey } from '@/components/org/ThreadsViewSearch'
 
 const own = (id: string) => ({ id })
 const below = (id: string, task: string) => ({ id, owner: { task_id: task, title: 'Seed bed' } })
@@ -68,5 +70,22 @@ describe('threads view search model', () => {
     expect(threadsScopeNote(false, true)).toBe("Searching this agent's threads only. Turn on All agents to include its subtasks' threads.")
     expect(threadsScopeNote(true, true)).toBe('')
     expect(threadsScopeNote(false, false)).toBe('')
+  })
+
+  it('the magnifier puts the focus back in a field holding words, and closes an empty one', () => {
+    const make = (open: boolean, query: string) => {
+      const focus = vi.fn()
+      return { open, query, fieldRef: { current: { focus } as unknown as HTMLInputElement }, openField: vi.fn(), close: vi.fn(), focus }
+    }
+    const shut = make(false, '')
+    pressSearchKey(shut)
+    expect(shut.openField).toHaveBeenCalledOnce()
+    const typed = make(true, 'mulch')
+    pressSearchKey(typed)
+    expect(typed.focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(typed.close).not.toHaveBeenCalled()
+    const empty = make(true, '  ')
+    pressSearchKey(empty)
+    expect(empty.close).toHaveBeenCalledOnce()
   })
 })

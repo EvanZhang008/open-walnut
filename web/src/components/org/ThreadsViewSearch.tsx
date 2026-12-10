@@ -3,7 +3,8 @@
  * draws the Threads list with a bar mounts (guard: tests/web/threads-view-search-guard.test.ts):
  *
  *   ThreadsSearchKey   the bar's icon key with the magnifier ("Search threads"); nothing else of the
- *                      view changes until it is pressed; pressed again, it closes the search
+ *                      view changes until it is pressed; pressed again it puts the focus back in a
+ *                      field holding words (one stray press never loses them), and closes an empty one
  *   ThreadsSearchRow   under the bar while open: the one search field (SearchField, as Home's) across
  *                      its line, and under it the hits' head line: what was found in Home's words
  *                      ("3 threads"), a scope cut said plainly, and the family's on/off key All
@@ -30,8 +31,15 @@ export function ThreadsSearchKey({ search, className }: { search: ThreadsViewSea
   return (
     <FitButton iconOnly keep icon={ICON_SEARCH} label="Search threads" className={`threads-search-key${className ? ` ${className}` : ''}`}
       ref={search.keyRef} aria-expanded={search.open} data-testid="threads-search-key"
-      onClick={() => (search.open ? search.close() : search.openField())} />
+      onClick={() => pressSearchKey(search)} />
   );
+}
+
+/** The magnifier pressed: opens the field; open, it puts the focus back in it while it holds words, and closes it empty. */
+export function pressSearchKey(search: Pick<ThreadsViewSearch, 'open' | 'query' | 'fieldRef' | 'openField' | 'close'>): void {
+  if (!search.open) search.openField();
+  else if (search.query.trim()) search.fieldRef.current?.focus({ preventScroll: true });
+  else search.close();
 }
 
 export function ThreadsSearchRow({ search }: { search: ThreadsViewSearch }) {
