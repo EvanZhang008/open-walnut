@@ -1556,6 +1556,16 @@ export function readSessionHistoryRange(
   return viaJudgingHost(sessionId, host, 'readSessionHistoryRange', [start, end], () => readSessionHistoryRangeHere(sessionId, cwd, host, start, end));
 }
 
+/**
+ * `fileSize`: the file's size, for a range that reaches the end of the file (the zero-length probe
+ * included). A range that ends inside the file says only that the file reaches past it (its end
+ * plus one), so its answer is the same however far the file grows after it: a host answers a read
+ * by a hash of the answer (host-history-answer.ts), and with the live size in it every window of a
+ * growing session was a new answer at each turn. 2026-12-10: the leader pulled the same 4 MB windows
+ * of a 986 MB session whole over the link about every 30 s (one 838 KB window 58 times in a day),
+ * and rewrote their kept copies on its disk, 21 to 67 MB every 10 minutes. Its callers only ask
+ * whether the file goes on past the range (session-history-pages.ts), which both answer the same.
+ */
 type HistoryRange = { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string };
 
 /**
@@ -1624,7 +1634,9 @@ async function readSessionHistoryRangeHere(
     bindEchoClaims(sessionId, messages);
   } catch { /* best-effort, as on the tail window */ }
   markWindowedRead(messages);
-  return { messages, fileSize: st.size, epoch: st.epoch, ...(first ? { firstTimestamp: first } : {}) };
+  // Inside the file: only that it goes on past the range (HistoryRange), so the answer stays the same as the file grows.
+  const fileSize = stop < st.size ? stop + 1 : st.size;
+  return { messages, fileSize, epoch: st.epoch, ...(first ? { firstTimestamp: first } : {}) };
 }
 
 /**
