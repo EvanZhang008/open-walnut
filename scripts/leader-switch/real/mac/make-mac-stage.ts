@@ -19,7 +19,7 @@ import { gateClockRefusal, parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
-import { sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from './stage-sqlite.js'
+import { distTarArgs, sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from './stage-sqlite.js'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
@@ -94,7 +94,7 @@ const sqliteStage = path.join(stg, 'sqlite')
 fs.rmSync(sqliteStage, { recursive: true, force: true })
 fs.mkdirSync(path.join(sqliteStage, STAGE_SQLITE_DIR), { recursive: true, mode: 0o700 })
 for (const f of STAGE_SQLITE_FILES) fs.copyFileSync(path.join(sqliteDir, f), path.join(sqliteStage, STAGE_SQLITE_DIR, f))
-await tgz('dist.tgz', 'tar', ['-c', '-C', REPO, '--exclude=*.map', '--exclude=dist/daemon-binaries/daemon-linux-*', '--exclude=dist/daemon-binaries/dtach-linux-*', 'dist', '-C', sqliteStage, STAGE_SQLITE_DIR.split(path.sep)[0]])
+await tgz('dist.tgz', 'tar', distTarArgs(REPO, sqliteStage))
 fs.rmSync(sqliteStage, { recursive: true, force: true })
 if (args.includes('--no-node-modules')) await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--files-from=/dev/null'])
 else await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--exclude=node_modules/.cache', '--exclude=node_modules/onnxruntime-node', '--exclude=node_modules/onnxruntime-web', '--exclude=node_modules/@huggingface', '--exclude=node_modules/playwright-core/.local-browsers', 'node_modules'])
