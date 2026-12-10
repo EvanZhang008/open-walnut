@@ -34,7 +34,7 @@ describe('a rule sentence that also keeps something with him', () => {
       keeps: ['ORCHARD'],
     })
     expect(settle(TEAM).steps).toEqual([])
-    expect(GATE_VERSION).toBe(10)
+    expect(GATE_VERSION).toBeGreaterThanOrEqual(10)
   })
 
   it('passes the line restating it, in Chinese, and holds a text about what it keeps with him', () => {

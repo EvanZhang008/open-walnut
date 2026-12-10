@@ -24,6 +24,7 @@ import { applyOwnGuidanceWrite, OWN_LINE_KEPT_MS, ownRecentLines, readReflection
 import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 import { STEP_FREE_SYSTEM, STEP_FREE_TRIES_MAX, stepFreeRest, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
+import { tidyNote } from '../../../src/core/org/reflection/guidance-tidy.js'
 
 const NOW = Date.parse('2026-12-09T08:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
@@ -212,5 +213,15 @@ describe('a busy node, the shape the audit saw', () => {
       shortPerDay.push(GUIDANCE_LINES_MAX - (await readGuidance(vp.id)).length)
     }
     expect(shortPerDay).toEqual(shortPerDay.map(() => 1))
+  })
+})
+
+// 2026-12-10 audit: asked to make room itself, a node cut a 131-character quote of the user to 25 characters; the
+// reflection never rewrites such a line, and now the ask names it.
+describe('the ask to make room', () => {
+  it('names the lines quoting the user, to keep each quote whole; none named when none quotes him', () => {
+    const note = tidyNote('/x/guidance.md', -1467, ['A lesson.'], [], false, [4, 9])
+    expect(note).toContain("Lines 4, 9 quote the user's own words: keep each quote word for word, whole")
+    expect(tidyNote('/x/guidance.md', -10, ['A lesson.'])).not.toContain('quote')
   })
 })

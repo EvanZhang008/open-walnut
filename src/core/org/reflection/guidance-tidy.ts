@@ -14,7 +14,7 @@
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
-import { droppedLessons, reflectionsOwn } from './guidance-merge.js';
+import { droppedLessons, quotesSomeone, reflectionsOwn } from './guidance-merge.js';
 import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
@@ -110,7 +110,12 @@ export function twinLines(lines: readonly string[]): Array<[number, number]> {
  */
 export const SOURCE_NOTE_RULE = 'Keep each line\'s source note "  (from <source>, <date>)" at its end when you rewrite it (a line that joins several keeps one of theirs; a new line of yours takes "  (from your team, <today>)"), and leave it off only on a line that states the user\'s own words: the reflection reads a line without one as his and never merges a lesson into it.';
 
-export function tidyNote(file: string, roomLeft: number, waiting: readonly string[], twins: ReadonlyArray<[number, number]> = [], noOwnLine = false): string {
+/**
+ * The note asking the node to make room. `hisWords`: the line numbers holding someone's words in quotes, named so the
+ * node keeps each quote word for word (2026-12-10 audit: asked to make room, a node cut a 131-character quote of the
+ * user to 25 characters; the reflection never rewrites such a line itself, guidance-merge.ts rewritable). Pure.
+ */
+export function tidyNote(file: string, roomLeft: number, waiting: readonly string[], twins: ReadonlyArray<[number, number]> = [], noOwnLine = false, hisWords: readonly number[] = []): string {
   const n = `${waiting.length} lesson${waiting.length === 1 ? '' : 's'} of the last days could not go in`;
   return [
     noOwnLine
@@ -119,6 +124,7 @@ export function tidyNote(file: string, roomLeft: number, waiting: readonly strin
     ...waiting.slice(0, TIDY_LISTED_MAX).map((l) => `- ${l}`),
     ...(waiting.length > TIDY_LISTED_MAX ? [`- ... and ${waiting.length - TIDY_LISTED_MAX} more`] : []),
     ...(twins.length ? [`Lines that say nearly the same, to merge first: ${twins.slice(0, 6).map(([a, b]) => `${a} and ${b}`).join('; ')}.`] : []),
+    ...(hisWords.length ? [`Line${hisWords.length === 1 ? '' : 's'} ${hisWords.join(', ')} quote${hisWords.length === 1 ? 's' : ''} the user's own words: keep each quote word for word, whole; make room in the other lines, or in the words around a quote, never inside it.`] : []),
     'This is your team\'s routine upkeep: do it yourself, and do not report it to the user (no message, letter or thread about it).',
     `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. A lesson that is one more case of a rule a line states needs no room. ${SOURCE_NOTE_RULE} The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
   ].join('\n');
@@ -167,7 +173,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Marked first: a send that fails is not repeated today.
   await updateReflectionState(node.id, (s) => { s.tidyAsked = date; }, nowMs);
-  const ok = await deps.send(node, tidyNote(guidanceFileOf(node.id), room, waiting, twinLines(texts), noOwnLine), `Team guidance is full: ${waiting.length} lesson(s) wait for room`).catch(() => false);
+  const ok = await deps.send(node, tidyNote(guidanceFileOf(node.id), room, waiting, twinLines(texts), noOwnLine, texts.flatMap((t, i) => (quotesSomeone(t) ? [i + 1] : []))), `Team guidance is full: ${waiting.length} lesson(s) wait for room`).catch(() => false);
   if (ok) log.task.info('reflection: the node was asked to make room in its guidance', { nodeId: node.id, waiting: waiting.length, room, noOwnLine });
   return ok;
 }

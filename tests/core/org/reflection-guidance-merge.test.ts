@@ -340,7 +340,7 @@ describe('the backfill never stalls on one lesson', () => {
   // 2026-11-30: a VP rewrote its 15 lines by hand without their source notes; every line read as the user's own,
   // and each pass gave 4 lessons up with a warning apiece (32 in an hour) though none was at fault.
   it('a guidance with no line the reflection wrote holds every lesson back unspent, and they merge once a line is its again', async () => {
-    const own = Array.from({ length: GUIDANCE_LINES_MAX }, (_, i) => ({ text: `Rule number ${i} of the team, said once.` }))
+    const own = Array.from({ length: GUIDANCE_LINES_MAX }, (_, i) => ({ text: i === 2 ? 'Rule number 2 of the team. His words: "tell me on the card, never on a page".' : `Rule number ${i} of the team, said once.` }))
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', own))
     const waiting = [LESSON, 'Name the file a report is in for every report.', 'Say when each status was checked.', 'Quote his words exactly.', 'Link the page.']
@@ -359,6 +359,8 @@ describe('the backfill never stalls on one lesson', () => {
     expect(await askTidy(vp, 'Marina VP', { send: async (_t, text) => { sent.push(text); return true } }, NOW)).toBe(true)
     expect(sent[0]).toContain('none has a source note')
     expect(sent[0]).toContain(SOURCE_NOTE_RULE)
+    // The line quoting him is named, to keep its quote word for word (2026-12-10 audit).
+    expect(sent[0]).toContain("Line 3 quotes the user's own words: keep each quote word for word")
     // The node puts the note back on a line: the waiting lessons go in.
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ ...own[0], from: 'your team', date: DAY }, ...own.slice(1)]))
     expect(await backfillDropped(vp, 'Marina VP', m, NOW + 3600_000)).toBeGreaterThan(0)

@@ -171,8 +171,13 @@ export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'mo
  * (ruleScopeOf). Never a cloud-account write or a delete: those stay his, whatever a rule seems to say.
  */
 const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_account', 'production_write', 'in_his_name', 'cloud_account_write']);
-/** Bumped when the check's rules change: verdicts and held lessons of an older version are judged again. */
-export const GATE_VERSION = 10;
+/**
+ * Bumped when the check's rules change: verdicts and held lessons of an older version are judged again, and each
+ * node's state names the version its events ran under. 11: a held correction's rest is rewritten up to
+ * STEP_FREE_TRIES_MAX times and "ask him to approve" is no longer read as "he approved" (2026-12-10 audit: that change
+ * left the version at 10, so the audit could tell the events before and after it only by the clock).
+ */
+export const GATE_VERSION = 11;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
