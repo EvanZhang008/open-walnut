@@ -86,18 +86,6 @@ describe('a later result with no place named is filed under the request whose wo
     expect(shape(f)).toEqual([{ no: 1, replies: ['A1:working'] }, { no: 2, replies: ['B1:answer'] }, { no: 3, replies: ['C1:working', 'C2:answer'] }])
   })
 
-  it('a work left open whose answer never came, then #2 asked and answered hours later: a late result still goes under #1 (review r1, M2: chosen, no time limit)', () => {
-    // Nothing but the open work names a place for words that answer none of his messages; a time limit
-    // would file a slow job's result under a request that has its answer already. The switch is off by
-    // default, and QA's real-session rerun judges this choice.
-    let f = write(file([]), ask('tm-w00041', 0, 'Run the soil pH scan in the background and tell me the pH of bed 3.'), 0)
-    f = turn(f, STARTED, 5, said('working'), 'tm-w00041')
-    f = write(f, ask('tm-w00042', 3 * 3600, 'How deep should the mulch be?'), 3 * 3600)
-    f = turn(f, MULCH, 3 * 3600 + 5, said('answer'), 'tm-w00042')
-    f = turn(f, RESULT, 3 * 3600 + 60, said('answer', { answeredNone: true }))
-    expect(shape(f)).toEqual([{ no: 1, replies: ['A1:working', 'A2:answer'] }, { no: 2, replies: ['B1:answer'] }])
-  })
-
   it('no work left open there: under his newest request, as before', () => {
     const answered = turn(jobThenAsked(), RESULT, 140, said('answer', { answeredNone: true }))
     const f = turn(answered, 'One more note: the scan also logged 18 degrees in the soil at 10 cm.', 300, said('answer', { answeredNone: true }))

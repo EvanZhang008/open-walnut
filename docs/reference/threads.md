@@ -266,8 +266,7 @@ yet. "Every experiment on" turns it on.
   9 of 10 times for a number given while a background check ran; with update among the states, update
   10 of 10, and continues on a background result 9 of 10 where it was 2 (the counts are in
   `SAID_RULE`'s comment). A late result whose line names no request is filed under
-  the request whose work it carries on (`thread-requests-replies.ts` `workCarriedOn`), not his
-  newest. The note on each message of his says its
+  the request whose work it carries on (`thread-requests-replies.ts` `workCarriedOn`), not his newest. The note on each message of his says its
   number right after where it went (" as #58"; a new thread "filed as new thread th-x for now (#58)"), found
   by the store's own step on the planned filing (`thread-capture-said.ts`), run on a slice of the
   node: the threads with words still to number and the marks the whole file leaves (on an invented
