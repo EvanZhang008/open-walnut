@@ -22,43 +22,40 @@
  *   6. a server restart between the op and the turn's end: still linked;
  *   7. a delta read: a reply whose call came in an earlier read, a write heard after the reply, a
  *      line that moves from a reply of a running turn to its last words, a turn of 1,000 rows;
- *   8. the switch off: nothing linked, no change names a session, no delta carries held lines,
+ *   8. a turn Walnut's Stop check sent back (a note, then his line alone, two rounds, the same thread
+ *      again, words with it): every line under the turn's reply once, none under the next turn's;
+ *   9. the switch off: nothing linked, no change names a session, no delta carries held lines,
  *      and a write then leaves no mark.
  * Only the Claude CLI is mocked (no CLI runs), and the local daemon's file reader is served from the
  * test's own Claude home.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import fs from 'node:fs/promises'
-import path from 'node:path'
 import type { AddressInfo } from 'node:net'
+import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
-import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
-import { encodeProjectPath } from '../../src/core/session-history.js'
+import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { getTask } from '../../src/core/task-manager.js'
-import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { sendMessageToSession } from '../../src/core/session-message-queue.js'
-import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
+import { chat, deltaRows, folded, peerNote, phoneRows, resultSaid, streams, threads, typeIntoChat, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
+import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { _resetReplyThreadIndexForTesting } from '../../src/core/org/reply-thread-index.js'
-import { applyRowLines, type RowLine } from '../../src/core/org/row-lines.js'
-import type { OrgThread } from '../../src/core/org/threads-model.js'
-import type { ReplyThread } from '../../src/core/org/reply-thread.js'
 import type { Task } from '../../src/core/types.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
 const SID = '77777777-6666-4777-8888-999999999999'
+chat.sid = SID
 let base = ''
 let leadId = ''
-
-interface Row { role: string; text: string; msgId?: string; thread?: ReplyThread; wrote?: ReplyThread[] }
 
 async function setFlags(turnThreads: boolean): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { reply_thread_line: true, reply_turn_threads: turnThreads, threads_reply_tag: true, threads_kept_by_walnut: true } }) })
@@ -67,82 +64,10 @@ async function setFlags(turnThreads: boolean): Promise<void> {
 
 async function boot(): Promise<void> {
   const server = await startServer({ port: 0, dev: true })
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-}
-
-/** His words typed into the chat (routes/session-chat.ts' own steps): Walnut files them as a thread; `threadId`: sent on that thread (its card). */
-async function typeIntoChat(text: string, threadId?: string): Promise<string> {
-  const record = await getSessionByClaudeId(SID)
-  const prepared = await prepareHintedSend(SID, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
-  await sendMessageToSession(SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
-  await prepared.commit()
-  return prepared.enqueueText
-}
-
-let n = 0
-/**
- * Rows as the CLI writes them; the next write's time comes after them. Answers the assistant rows'
- * message ids. `op`: an assistant row that is the session's Bash call of that Walnut op, with its
- * call id `call`.
- */
-async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; op?: string; call?: string }>): Promise<string[]> {
-  const lines = rows.map((r) => {
-    n += 1
-    const content = r.op
-      ? [{ type: 'tool_use', id: `toolu_turn_${n}`, name: 'Bash', input: { command: `walnut tools call ${r.op} '{"_call_id":"${r.call}"}'` } }]
-      : [{ type: 'text', text: r.text }]
-    return {
-      type: r.type, uuid: `77777777-0000-4000-8000-${String(n).padStart(12, '0')}`, timestamp: new Date().toISOString(),
-      message: r.type === 'user'
-        ? { role: 'user', content: [{ type: 'text', text: r.text }] }
-        : { id: `msg-turn-${n}`, role: 'assistant', content },
-    }
-  })
-  const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(WALNUT_HOME))
-  await fs.mkdir(dir, { recursive: true })
-  await fs.appendFile(path.join(dir, `${SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
-  // The next write's time comes after every row written.
-  await new Promise((r) => setTimeout(r, 5))
-  return lines.flatMap((l) => ('id' in l.message ? [l.message.id] : []))
-}
-
-const peerNote = (text: string) => `<walnut-message from-task="peer-1" kind="message">${text}</walnut-message>`
-
-async function webRows(): Promise<Row[]> {
-  const res = await fetch(`${base}/api/sessions/${SID}/history`)
-  expect(res.status).toBe(200)
-  return ((await res.json()) as { messages: Row[] }).messages
-}
-
-type Delta = { messages: Row[]; delta?: boolean; rowLines?: RowLine[]; rowLinesFrom?: string }
-/**
- * A delta read from the rows a client holds (`?since=` and its newest row's id); none held: a full
- * read. `lines`: the read a turn's thread write causes, which asks for the held rows' lines.
- */
-async function deltaRows(holding?: Row[], opts: { lines?: boolean } = {}): Promise<Delta> {
-  const anchor = [...(holding ?? [])].reverse().find((r) => r.msgId)?.msgId
-  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}${opts.lines ? '&lines=1' : ''}` : ''
-  const res = await fetch(`${base}/api/sessions/${SID}/history${q}`)
-  expect(res.status).toBe(200)
-  return (await res.json()) as Delta
-}
-
-/** The rows a client holds after folding a delta in (the client's own fold, row-lines.ts applyRowLines). */
-const folded = (holding: Row[], d: Delta): Row[] => [...applyRowLines(holding, d.rowLines, d.rowLinesFrom), ...d.messages]
-
-/** The phone's history read (the frozen /api/v1 one; its transcript read gains no field). */
-async function phoneRows(): Promise<Row[]> {
-  const res = await fetch(`${base}/api/v1/sessions/${SID}/history`)
-  expect(res.status).toBe(200)
-  return ((await res.json()) as { messages: Row[] }).messages
-}
-
-async function threads(): Promise<OrgThread[]> {
-  return ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`)).json()) as { threads: OrgThread[] }).threads
+  base = chat.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
 let calls = 0
-let turnGen = 0
 /** One op call's id (lib/op-call-id.ts shape) and the op id its write carries. */
 const newCall = () => `oc-garden${String(++calls).padStart(8, '0')}`
 const opIdOf = (call: string | undefined, seq = 0): Record<string, string> => (call ? { 'x-walnut-op-id': `${call}-0a1b2c3d-${seq}` } : {})
@@ -175,7 +100,7 @@ beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   await boot()
-  leadId = (await ensureProjectLead('Garden')).id
+  leadId = chat.leadId = (await ensureProjectLead('Garden')).id
   await createSessionRecord(SID, leadId, 'Garden', WALNUT_HOME)
   await updateSessionRecord(SID, { process_status: 'stopped' })
   await setFlags(true)
@@ -268,8 +193,8 @@ describe('a reply linked to the threads its turn wrote', () => {
       bus.subscribe('test-card-end', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { taskId?: string; wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
       try {
         // A stream read again after a reconnect, or a settle no stream reached: the end knows no message of the turn.
-        if (streamed) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: SID, taskId: leadId, delta: reply, msgId }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
-        bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: leadId, turnGen: ++turnGen, result: reply, isError: false, totalCost: 0.01, costDelta: 0.01, duration: 1000 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+        if (streamed) streams(reply, msgId)
+        resultSaid(reply)
         const deadline = Date.now() + 15_000
         while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
         expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
@@ -308,8 +233,8 @@ describe('a reply linked to the threads its turn wrote', () => {
       const heard: Array<{ taskId?: string; wroteBy?: string }> = []
       bus.subscribe('test-card-other', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { taskId?: string; wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
       try {
-        messages.forEach((delta, i) => bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: SID, taskId: leadId, delta, msgId: ids[i] }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' }))
-        bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: leadId, turnGen: ++turnGen, result: messages.at(-1), isError: false, totalCost: 0.01, costDelta: 0.01, duration: 1000 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+        messages.forEach((delta, i) => streams(delta, ids[i]))
+        resultSaid(messages.at(-1))
         const deadline = Date.now() + 15_000
         while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
         expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
@@ -422,6 +347,59 @@ describe('a reply linked to the threads its turn wrote', () => {
     expect(wroteOf(end.messages, 'All beds walked')).toEqual([compost])
     const shown = folded(holding, end)
     expect(shown.filter((r) => r.wrote?.some((t) => t.id === compost) && /Bed \d+ walked|All beds walked/.test(r.text ?? ''))).toHaveLength(1)
+  })
+
+  it('a turn the Stop check sent back: every line of its messages sits under its reply once, none under the next turn\'s', async () => {
+    // The shape a real session showed (Claude Code 2.1.322): his message opens a thread, the reply answers
+    // another thread's line and gives none for his, Walnut's Stop check sends it back (the CLI writes its
+    // note, isMeta), the turn goes on with his thread's line; an ordinary turn follows. `after`: what the
+    // turn writes after the note (`+`: another Stop hook's note); `onLast`: its reply row is its last message's.
+    const line = (thread: string, summary: string) => `<walnut-card thread="${thread}" state="answered" summary="${summary}"/>`
+    const variants: Array<{ name: string; after: (a: string) => string[]; onLast?: true; shedSays?: string }> = [
+      { name: 'his line alone', after: (a) => [line(a, 'A diverter fixes it.')] },
+      { name: 'two Stop rounds', after: (a) => [line(a, 'A diverter fixes it.'), '+', line(a, 'A diverter fixes it, fitted today.')] },
+      { name: 'the same thread again', after: (a) => [`${line(a, 'A diverter fixes it.')}\n${line(shed, 'The latch is oiled and tight.')}`], shedSays: 'The latch is oiled and tight.' },
+      { name: 'words with it', after: (a) => [`The diverter is fitted.\n${line(a, 'A diverter fixes it.')}`], onLast: true },
+    ]
+    for (const [k, v] of variants.entries()) {
+      await writeChat([{ type: 'user', text: await typeIntoChat(`rain barrel ${k} overflows, what now?`) }])
+      const barrel = (await threads()).find((t) => t.messages.some((m) => m.text.includes(`rain barrel ${k} `)))!.id
+      // The CLI took his line and answers it: it leaves the queue before the Stop hook runs.
+      await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
+      const summary = v.shedSays ?? `The door latch is oiled, pass ${k}.`
+      const m1 = `Fit diverter ${k} on the downpipe.\n${line(shed, `The door latch is oiled, pass ${k}.`)}`
+      const ids = await writeChat([{ type: 'assistant', text: m1 }])
+      streams(m1, ids[0])
+      const res = await fetch(`${base}/api/v1/me/open?hook=stop&last_lines=${encodeURIComponent(m1)}`, { headers: { 'x-walnut-caller-sid': SID } })
+      const stop = ((await res.json()) as { stop: { reason?: string; threads?: string[] } | null }).stop
+      expect(stop?.threads, `${v.name}: ${JSON.stringify(stop)}`).toContain(barrel)
+      await writeChat([{ type: 'user', text: `Stop hook feedback:\n${stop!.reason}`, meta: true }])
+      for (const text of v.after(barrel)) {
+        if (text === '+') { await writeChat([{ type: 'user', text: 'Stop hook feedback:\nThe garden check asks for the line again.', meta: true }]); continue }
+        const [id] = await writeChat([{ type: 'assistant', text }])
+        streams(text, id)
+        ids.push(id!)
+      }
+      resultSaid(v.after(barrel).at(-1))
+      await vi.waitFor(async () => {
+        const now = await threads()
+        expect([now.find((t) => t.id === barrel)?.state, now.find((t) => t.id === shed)?.reply], v.name).toEqual(['answered', summary])
+      }, { timeout: 15_000, interval: 100 })
+      const next = `The seed trays are watered, pass ${k}.`
+      const [id3] = await writeChat([{ type: 'user', text: peerNote(`Water the seed trays, pass ${k}.`) }, { type: 'assistant', text: next }])
+      streams(next, id3)
+      resultSaid(next)
+      await settleStatusQuestion(SID, 10_000)
+      const rows = await webRows()
+      // The rows the history keeps of the turn (a message of lines alone has none), the reply the last of them.
+      expect(rows.filter((r) => ids.includes(r.msgId ?? '')).map((r) => r.msgId), v.name).toEqual(v.onLast ? ids : [ids[0]])
+      const reply = rows.find((r) => r.msgId === ids[v.onLast ? ids.length - 1 : 0])!
+      const marks = JSON.stringify((await threads()).filter((t) => t.id === shed || t.id === barrel).map((t) => t.turnWrites?.at(-1)))
+      expect(reply.wrote?.map((t) => t.id).sort(), `${v.name}: ${marks}`).toEqual([barrel, shed].sort())
+      // Once: no other row of the turn, and nothing of it under the next turn's reply.
+      expect(rows.filter((r) => r !== reply && r.wrote?.some((t) => t.id === shed || t.id === barrel) && rows.indexOf(r) > rows.indexOf(reply)), v.name).toEqual([])
+      expect(wroteOf(rows, next), v.name).toBeUndefined()
+    }
   })
 
   it('the switch off: nothing is linked, and a write then leaves no mark', async () => {

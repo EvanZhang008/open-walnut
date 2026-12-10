@@ -142,14 +142,24 @@ export function turnStartsOf<M extends MarkerTurnMessage>(
 }
 
 /** A row as the turn rule reads it; `view` maps another row shape onto it. */
-type TurnView<M> = (m: M) => Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools'>;
-const SAME = <M,>(m: M) => m as unknown as Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools'>;
+type TurnView<M> = (m: M) => Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools' | 'injected'>;
+const SAME = <M,>(m: M) => m as unknown as Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools' | 'injected'>;
 
-/** The last row of (from, to) that counts as the turn's word: an info line (a system row that is no error) does not. -1: none. */
+/**
+ * The last row of (from, to) that counts as the turn's word. Neither an info line (a system row that
+ * is no error) nor a line the CLI put in (`injected`: a Stop hook's sent-back note, a hook's added
+ * context, a compaction summary) is one: the session's answer to such a line is a row of its own
+ * after it, unless the history folded that answer away (a message of card lines alone goes into the
+ * reply before it, history-parse.ts), and then the reply before the line is the turn's last word. Read
+ * as a word, the note left the turn unanswered, so his next message joined it and the turn's lines
+ * went under the next turn's reply (2026-12-10). The phone's rule (TimelineTurnShape.swift lastRow)
+ * passed over it already. -1: none.
+ */
 export function lastWordRow<M>(messages: readonly M[], from: number, to: number, view: TurnView<M> = SAME): number {
   for (let i = to - 1; i > from; i--) {
     const m = view(messages[i]);
     if (m.role === 'system' && m.systemVariant !== 'error') continue;
+    if (m.role === 'user' && m.injected) continue;
     return i;
   }
   return -1;

@@ -115,6 +115,22 @@ describe('a late turn\'s rows: from the row that opens it to its own end, never 
     expect(turn.whole).toBe(true)
   })
 
+  it('a turn the Stop check sent back that ended on a line alone is over: the next turn\'s late end reads only its own rows', () => {
+    const rows = parse([
+      user('when do the beans go in?', at(60)),
+      reply('msg-h1', `Next week, after the frost.\n\n${LINE_B}`, at(61)),
+      user('Stop hook feedback:\nWalnut: your reply holds no card line for th-0000000000b1', at(61, 5), { isMeta: true }),
+      // The session's answer to the note, its line alone: the history folds it into the reply before the note.
+      reply('msg-h2', LINE_A, at(61, 10)),
+      user('and the peas?', at(70)),
+      reply('msg-h3', 'Peas go in now.', at(71)),
+    ])
+    expect(rows.some((r) => r.msgId === 'msg-h2')).toBe(false)
+    expect(endRowId(rows, { ids: ['msg-h1', 'msg-h2'], words: LINE_A, untilMs: ms(61, 10) })).toBe('msg-h1')
+    // His next message opened a turn of its own: the note was no word of the turn, its reply the last.
+    expect(turnRows(rows, { ids: ['msg-h3'], words: 'Peas go in now.', untilMs: ms(71) })).toEqual({ texts: ['Peas go in now.'], ids: ['msg-h3'], whole: true })
+  })
+
   it('two ends under 2 s apart are two turns: each end reads only its own rows', () => {
     const rows = parse([
       user('how deep should the beds be?', at(30)),
