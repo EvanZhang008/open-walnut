@@ -28,6 +28,7 @@ const SITES: Record<string, string> = {
   'src/providers/transcript-archive.ts': 'the archive itself',
   'src/providers/codex-thread-provider.ts': 'reads the first line of a Codex rollout under CODEX_HOME/sessions (Codex\'s own file, which the archive never moves), never a Claude transcript',
   'src/providers/history-ready-core.ts': 'reads bounded .jsonl.gz tails through gunzip without restoring; an offloaded transcript or archived rewind answers none',
+  'src/core/sessions/host-history-kept-disk.ts': 'its own copies of host history answers under cache/host-answers (`<sha1>.jsonl`), never a transcript; a read of the session itself goes to its host, which restores',
   'src/core/history-remote/loading.ts': 'reads only the manifest (is the session kept remotely?) and a stat of its transcript and .gz',
   'src/core/session-file-reader.ts': 'restores: findLocalJsonlPath restores a session archived on this machine; every other read goes through the daemon file commands',
   'src/providers/session-changes-core.ts': 'restores: resolveJsonlPathHostLocal restores on a miss (changes, rewind, path resolution)',
