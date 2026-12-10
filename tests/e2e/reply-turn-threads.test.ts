@@ -42,12 +42,13 @@ import { _resetReplyThreadIndexForTesting } from '../../src/core/org/reply-threa
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { ReplyThread } from '../../src/core/org/reply-thread.js'
 import type { Task } from '../../src/core/types.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 
 const SID = '77777777-6666-4777-8888-999999999999'
 let base = ''
 let leadId = ''
 
-interface Row { role: string; text: string; thread?: ReplyThread; wrote?: ReplyThread[] }
+interface Row { role: string; text: string; msgId?: string; thread?: ReplyThread; wrote?: ReplyThread[] }
 
 async function setFlags(turnThreads: boolean): Promise<void> {
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { reply_thread_line: true, reply_turn_threads: turnThreads, threads_reply_tag: true, threads_kept_by_walnut: true } }) })
@@ -103,6 +104,15 @@ async function webRows(): Promise<Row[]> {
   return ((await res.json()) as { messages: Row[] }).messages
 }
 
+/** A delta read from the rows a client holds (`?since=` and its newest row's id); none held: a full read. */
+async function deltaRows(holding?: Row[]): Promise<{ messages: Row[]; delta?: boolean; rowLines?: Array<{ msgId: string; wrote?: ReplyThread[] }> }> {
+  const anchor = [...(holding ?? [])].reverse().find((r) => r.msgId)?.msgId
+  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}` : ''
+  const res = await fetch(`${base}/api/sessions/${SID}/history${q}`)
+  expect(res.status).toBe(200)
+  return (await res.json()) as { messages: Row[]; delta?: boolean }
+}
+
 /** The phone's history read (the frozen /api/v1 one; its transcript read gains no field). */
 async function phoneRows(): Promise<Row[]> {
   const res = await fetch(`${base}/api/v1/sessions/${SID}/history`)
@@ -117,7 +127,7 @@ async function threads(): Promise<OrgThread[]> {
 let calls = 0
 /** One op call's id (lib/op-call-id.ts shape) and the op id its write carries. */
 const newCall = () => `oc-garden${String(++calls).padStart(8, '0')}`
-const opIdOf = (call: string | undefined): Record<string, string> => (call ? { 'x-walnut-op-id': `${call}-0a1b2c3d-0` } : {})
+const opIdOf = (call: string | undefined, seq = 0): Record<string, string> => (call ? { 'x-walnut-op-id': `${call}-0a1b2c3d-${seq}` } : {})
 
 /** thread_update as the node's session calls it (`call`: the call's id). */
 async function update(id: string, body: unknown, call?: string): Promise<void> {
@@ -126,8 +136,8 @@ async function update(id: string, body: unknown, call?: string): Promise<void> {
 }
 
 /** thread_create as the node's session calls it. */
-async function create(title: string, text: string, call: string): Promise<string> {
-  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID, ...opIdOf(call) }, body: JSON.stringify({ title, text, from: 'task', state: 'answered', reply: text }) })
+async function create(title: string, text: string, call: string, seq = 0): Promise<string> {
+  const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': SID, ...opIdOf(call, seq) }, body: JSON.stringify({ title, text, from: 'task', state: 'answered', reply: text }) })
   expect(res.status, await res.clone().text()).toBe(201)
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
@@ -239,6 +249,40 @@ describe('a reply linked to the threads its turn wrote', () => {
     await boot()
     await writeChat([{ type: 'assistant', text: 'Beans are flowering.' }])
     expect(wroteOf(await webRows(), 'Beans are flowering')).toEqual([tomatoes])
+  })
+
+  it('a delta read: the reply whose call row came in an earlier read gets its lines, and a write heard after it reaches the held row', async () => {
+    const held = (await deltaRows()).messages
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('The pond pump hums.') }, call('thread_update', c)])
+    // The client reads mid-turn: it now holds the call row, the reply is not written yet.
+    const mid = await deltaRows(held)
+    expect(mid.delta).toBe(true)
+    expect(mid.messages.length).toBeGreaterThan(0)
+    const holding = [...held, ...mid.messages]
+    const heard: Array<{ taskId?: string; wroteBy?: string }> = []
+    bus.subscribe('test-wrote-by', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
+    try {
+      await update(compost, { reply: 'The compost is ready; the pump needs a clean filter.' }, c)
+      // The change names the session whose turn marked it, so its open chat reads again.
+      expect(heard.some((d) => d.taskId === leadId && d.wroteBy === SID)).toBe(true)
+      await writeChat([{ type: 'assistant', text: 'Pump filter to clean; compost ready.' }])
+      const end = await deltaRows(holding)
+      expect(end.delta).toBe(true)
+      expect(wroteOf(end.messages, 'Pump filter to clean')).toEqual([compost])
+      // A write of the same call heard after the reply came: an empty delta carries the held row's lines.
+      const pond = await create('Pond pump', 'The pond pump filter is cleaned and it runs quiet.', c, 1)
+      const late = await deltaRows([...holding, ...end.messages])
+      expect(late.messages).toEqual([])
+      const replyId = rowOf(end.messages, 'Pump filter to clean')?.msgId
+      expect(replyId).toBeTruthy()
+      const line = late.rowLines?.find((l) => l.msgId === replyId)
+      expect(line?.wrote?.map((t) => t.id).sort()).toEqual([compost, pond].sort())
+      // A full read places the same lines on the same row, once each.
+      expect(wroteOf(await webRows(), 'Pump filter to clean')?.sort()).toEqual([compost, pond].sort())
+    } finally {
+      bus.unsubscribe('test-wrote-by')
+    }
   })
 
   it('the switch off: nothing is linked, and a write then leaves no mark', async () => {

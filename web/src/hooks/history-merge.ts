@@ -27,11 +27,14 @@ import type { SessionHistoryMessage } from '@/types/session';
 import { applyRevisedMessages } from './history-anchor';
 import { appendAcrossGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isSameSend, withoutHeldSends } from '../../../src/core/history-same-send';
+import { applyRowLines, type RowLine } from '../../../src/core/org/row-lines';
 
 export interface DeltaResultLike {
   messages: SessionHistoryMessage[];
   /** Fresh copies of prefix rows the client re-asked for (unsettled loop). */
   revisedMessages?: SessionHistoryMessage[];
+  /** The thread lines of held rows (reply_turn_threads, src/core/org/row-lines.ts): folded in by msgId. */
+  rowLines?: RowLine[];
   cursor?: number;
 }
 
@@ -58,7 +61,8 @@ export function planDeltaMerge(
   // Revised prefix rows replace BY IDENTITY first, so the append below builds
   // on the corrected array (a late bgTaskFinished / tool result — the frozen-
   // prefix bug, inc-1785965937858).
-  const withRevisions = applyRevisedMessages(base, result.revisedMessages) as SessionHistoryMessage[];
+  // Then the held rows' thread lines (a reply whose turn's write came in another read).
+  const withRevisions = applyRowLines(applyRevisedMessages(base, result.revisedMessages) as SessionHistoryMessage[], result.rowLines) as SessionHistoryMessage[];
   const revisedApplied = withRevisions !== base;
 
   if (result.messages.length === 0) {

@@ -5,6 +5,7 @@ import { readSessionRecord, type SessionRecordReadOptions } from './session-reco
 import type { SessionSummary, SessionRecord, SessionEffort, SessionModelCatalogEntry, SessionEngine, SessionCronMetadata, Task } from '@open-walnut/core';
 import type { ImageAttachment } from './chat';
 import type { SessionHistoryMessage } from '@/types/session';
+import type { RowLine } from '../../../src/core/org/row-lines';
 import { log } from '@/utils/log';
 import type { HostStatus } from './hosts';
 import { serverRoleNow } from './server-role';
@@ -216,6 +217,8 @@ export interface SessionHistoryResult {
    *  is frozen mid-flight and the agent's lane blocks never get absorption proof —
    *  a phantom Agent box sits at the bottom of the timeline (inc-1785965937858). */
   revisedMessages?: SessionHistoryMessage[];
+  /** A delta's thread lines for rows already held (reply_turn_threads, src/core/org/row-lines.ts). */
+  rowLines?: RowLine[];
   forkBoundaryIndex?: number;
   /** The session this one was forked from (its rows come first in a whole read). */
   forkedFromSessionId?: string;
@@ -417,6 +420,7 @@ async function fetchSessionHistoryRaw(
   const res = await apiGet<{
     messages: SessionHistoryMessage[];
     revisedMessages?: SessionHistoryMessage[];
+    rowLines?: RowLine[];
     forkBoundaryIndex?: number;
     finishedAgentIds?: string[];
     cursor?: number;
@@ -456,6 +460,7 @@ async function fetchSessionHistoryRaw(
   return {
     messages: res.messages,
     revisedMessages: res.revisedMessages,
+    ...(res.rowLines?.length ? { rowLines: res.rowLines } : {}),
     forkBoundaryIndex: res.forkBoundaryIndex,
     finishedAgentIds: res.finishedAgentIds,
     cursor: res.cursor,

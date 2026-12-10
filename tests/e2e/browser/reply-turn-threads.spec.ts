@@ -149,3 +149,47 @@ test('a reply shows a line for each thread its turn wrote; a click opens that ca
   await expect(answerLine(page, ids.fence)).toBeVisible()
   expect(pageErrors).toEqual([])
 })
+
+test('the lines stand under a live reply with no reload, and a write heard after the reply joins them', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await pinPageFlags(page, ['reply_thread_line'], ['top_thread'])
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const call = `oc-livelines${STAMP}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 51)
+  const said = `The compost and the hedge are both handled. ${STAMP}`
+  const hold = path.join(holdDir, 'hold-live')
+  const spec = Buffer.from(JSON.stringify({ op: 'thread_create', args: { _call_id: call }, hold, text: said })).toString('base64url')
+  const composer = chat(page).locator('.chat-input-textarea[data-draft-key^="draft:session:"]')
+  await expect(composer).toBeVisible({ timeout: 30_000 })
+  await composer.click()
+  await page.keyboard.type(`op-hold-turn:${spec}`, { delay: 5 })
+  await composer.press('Enter')
+  await expect.poll(() => fs.existsSync(`${hold}.called`), { timeout: 60_000 }).toBe(true)
+  // Two writes in the middle of the turn, while it still runs.
+  const open = async (title: string, text: string, seq: number) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text, from: 'task', state: 'answered', reply: text }, ids.leadSid, `${call}-0a1b2c3d-${seq}`)).thread.id
+  const compost = await open(`Compost bins ${STAMP}`, 'The compost bins are turned and covered for the rain.', 0)
+  const hedge = await open(`Hedge trim ${STAMP}`, 'The hedge along the path is trimmed back to the line.', 1)
+  fs.writeFileSync(hold, 'ok')
+  await expect(chat(page).getByText(said)).toBeVisible({ timeout: 60_000 })
+  // No reload, no click: the lines stand under the reply as soon as the reply is in.
+  const reply = chat(page).locator('.session-msg-assistant').filter({ hasText: said })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${compost}"]`)).toBeVisible({ timeout: 15_000 })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${hedge}"]`)).toBeVisible()
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await reply.screenshot({ path: `${SHOTS}/reply-turn-threads-live-${test.info().project.name}.png` })
+  // A write of that call heard after the reply (a late door of the same turn) joins its lines, still with no reload.
+  const shed = await open(`Tool shed ${STAMP}`, 'The tool shed door is oiled and closes again.', 2)
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${shed}"]`)).toBeVisible({ timeout: 15_000 })
+  await expect(reply.locator('[data-testid="msg-reply-thread"]')).toHaveCount(3)
+  await reply.screenshot({ path: `${SHOTS}/reply-turn-threads-live-late-${test.info().project.name}.png` })
+  // A reload draws the same three lines under the same reply, once each.
+  await page.reload()
+  await openLead(page)
+  const again = chat(page).locator('.session-msg-assistant').filter({ hasText: said })
+  await expect(again.locator(`[data-testid="msg-reply-thread"][data-thread-id="${shed}"]`)).toBeVisible({ timeout: 30_000 })
+  await expect(again.locator('[data-testid="msg-reply-thread"]')).toHaveCount(3)
+  await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${compost}"]`)).toHaveCount(1)
+  expect(pageErrors).toEqual([])
+})

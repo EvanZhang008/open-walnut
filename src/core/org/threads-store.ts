@@ -67,12 +67,14 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { turnWritingNow, withTurnWrites } from './turn-wrote.js';
+import { noteTurnMarked, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { asksBranchOut } from './thread-branch-out.js';
 import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
-  bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
+  // reply_turn_threads: a change a session's turn marked names that session (turn-wrote.ts turnMarkedBy).
+  const wroteBy = turnMarkedBy();
+  bus.emit(EventNames.ORG_THREADS_CHANGED, wroteBy ? { ...event, wroteBy } : event, ['web-ui'], { source: 'org-threads' });
 }
 
 function leaderOnly(): void {
@@ -311,7 +313,10 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   mutate = (cur) => { const r = latestKept(cur); return { ...r, file: credentialFreeTitles(r.file, titleLang) }; };
   // reply_turn_threads: a session turn's door (turn-wrote.ts writtenByTurn) marks each thread it changed for him.
   const turn = await turnWritingNow();
-  if (turn) { const titled = mutate; mutate = (cur) => { const r = titled(cur); return { ...r, file: withTurnWrites(cur, r.file, turn) }; }; }
+  if (turn) {
+    const titled = mutate;
+    mutate = (cur) => { const r = titled(cur); const file = withTurnWrites(cur, r.file, turn); if (file !== r.file) noteTurnMarked(); return { ...r, file }; };
+  }
   // threads_below: his new words this write files, told to the nearest leader above once it is written.
   // threads_request_readable: the requests they joined get their readable version once he stops typing.
   const below = threadsBelowNow();

@@ -1524,6 +1524,8 @@ export interface OrgThreadsChangedEvent {
   owner?: string;
   /** How many new threads this change opened (thread_create, his message filed as a new one, a status line's new subject). */
   opened?: number;
+  /** reply_turn_threads: the session whose turn this change marked (org/turn-wrote.ts turnMarkedBy); its open chat reads its rows again. */
+  wroteBy?: string;
 }
 
 /**

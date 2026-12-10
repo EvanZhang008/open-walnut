@@ -2222,6 +2222,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
                 initialUserText: historyWindowed ? undefined : initialUserTextOf(messages), finishedAgentIds,
               }, viewRead)
             }
+            // reply_turn_threads: the lines are placed over the rows behind the slice too (reply-threads-json.ts).
+            if (replyChat) (await import('./reply-threads-json.js')).replyRowsBehind(res, deltaSource, resolved.start, deltaSource === messages && !historyWindowed)
             res.json({
               messages: markUnsettled(slice),
               ...(revised.length > 0 ? { revisedMessages: markUnsettled(revised) } : {}),

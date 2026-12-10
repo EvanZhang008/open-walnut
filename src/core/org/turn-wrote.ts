@@ -83,7 +83,7 @@ export function opTurn(source: { sid?: string | undefined } | null | undefined, 
   return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
-interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; live: boolean }
+interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; live: boolean; marked?: boolean }
 const writing = new AsyncLocalStorage<Writing>();
 
 /**
@@ -108,6 +108,22 @@ export async function turnWritingNow(): Promise<TurnWrite | null> {
   const ctx = writing.getStore();
   if (!ctx?.live || !(await turnThreadsOn())) return null;
   return { ...ctx.turn, at: ctx.turn.at ?? new Date().toISOString() };
+}
+
+/** The current door's write left a mark (threads-store.ts mutateThreads, when withTurnWrites changed the file). */
+export function noteTurnMarked(): void {
+  const ctx = writing.getStore();
+  if (ctx?.live) ctx.marked = true;
+}
+
+/**
+ * The session whose turn marked a thread in the current door, else undefined: its change event says
+ * so (`wroteBy`, OrgThreadsChangedEvent), and that session's open chat reads its rows again, so a
+ * reply already on screen gets the line of a write heard after it (useTurnWroteRefresh.ts).
+ */
+export function turnMarkedBy(): string | undefined {
+  const ctx = writing.getStore();
+  return ctx?.marked ? ctx.turn.sid : undefined;
 }
 
 const SHOWS: ReadonlySet<string> = new Set(['answered', 'needs']);
