@@ -85,6 +85,22 @@ const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string
   'src/core/org/thread-complete-close.ts': { n: 1, via: [['src/core/org/thread-complete-close-run.ts', 'completeCloseFile'], ['src/core/org/thread-follow.ts', 'closeCompletedTaskThreads'], ['src/core/user-status-sync.ts', 'noteCompleteClosesSwitch']] },
 };
 
+/** The `{...}` that opens at `at`, braces balanced: a close object written over several lines read whole. */
+function objectAt(code: string, at: number): string {
+  let depth = 0;
+  for (let i = at; i < code.length; i++) {
+    if (code[i] === '{') depth++;
+    else if (code[i] === '}' && --depth === 0) return code.slice(at, i + 1);
+  }
+  return code.slice(at);
+}
+
+/** How many closes stored whole in `text` (DIRECT) say `by: 'agent'` inside their object, on one line or several. */
+function closesByAgent(text: string): number {
+  const code = text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n');
+  return [...code.matchAll(DIRECT)].filter((m) => /\bby:\s*'agent'/.test(objectAt(code, m.index! + m[0].length - 1))).length;
+}
+
 describe('every close door is named, and a node\'s own close takes the finished-close rule', () => {
   it('no new place stores a close whole', () => {
     const found = count(DIRECT);
@@ -95,13 +111,19 @@ describe('every close door is named, and a node\'s own close takes the finished-
   it('every close Walnut makes by itself names the passes that run it', () => {
     const found: Record<string, number> = {};
     for (const f of sources('src')) {
-      // Read from the raw line: codeLines empties the literal that says who closed it.
-      const raw = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l));
-      const n = raw.filter((l) => l.match(DIRECT) && /\bclosed(?::\s*ThreadClosed)?\s*[:=]\s*\{[^}]*\bby:\s*'agent'/.test(l)).length;
+      // Read from the raw code: codeLines empties the literal that says who closed it.
+      const n = closesByAgent(fs.readFileSync(path.join(ROOT, f), 'utf8'));
       if (n) found[f] = n;
     }
     expect(found, 'a new close by Walnut: list it in AUTOMATIC with the passes that run it').toEqual(Object.fromEntries(Object.entries(AUTOMATIC).map(([f, d]) => [f, d.n])));
     for (const [f, d] of Object.entries(AUTOMATIC)) for (const [caller, call] of d.via) expect(fs.readFileSync(path.join(ROOT, caller), 'utf8'), `${f}: ${caller} runs ${call}`).toMatch(new RegExp(`\\b${call}\\(`));
+  });
+
+  it('reads a close by Walnut written across several lines as one, and only by its own object', () => {
+    expect(closesByAgent("t.closed = { how: 'acked', at, by: 'agent' };")).toBe(1);
+    expect(closesByAgent("return {\n  ...t,\n  closed: {\n    how: 'acked',\n    at,\n    by: 'agent',\n  },\n};")).toBe(1);
+    expect(closesByAgent("const x = { closed: { how: 'acked', at, by: 'human' }, owner: { by: 'agent' } };")).toBe(0);
+    expect(closesByAgent("// closed: { by: 'agent' }")).toBe(0);
   });
 
   it('no new write asks for a close without being named', () => {

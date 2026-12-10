@@ -61,7 +61,7 @@ export function closeCompletedTaskThreads(all: readonly Task[], now: number = Da
   return running;
 }
 
-/** One task's threads that close, closed (at most `max`); their ids. A read first: no write when none closes. */
+/** One task's threads that close, closed (at most `max`); their ids. A read first (the shared parse): no write when none closes. */
 async function closeOne(task: Task, byId: ReadonlyMap<string, Task>, all: readonly Task[], now: number, max: number): Promise<string[]> {
   const store = await import('./threads-store.js');
   const read = await store.readThreads(task.id);
