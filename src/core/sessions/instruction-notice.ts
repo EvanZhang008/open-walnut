@@ -45,8 +45,8 @@ import { statementBoundary } from './hook-statement.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { isEnvelopeOnly, parseSessionEnvelopes } from '../../lib/history-session-envelope.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
-import { NOTICE_GAP_MS, NOTICE_RECORD_FIELDS, awaitsLeaderStatement, gapClock, heldAndDue, heldNoted, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
-export { NOTICE_GAP_MS, _dueComputedForTesting } from './instruction-held.js';
+import { NOTICE_RECORD_FIELDS, awaitsLeaderStatement, gapClock, heldAndDue, heldNoted, noticeGapFor, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
+export { NOTICE_GAP_MS, USER_WORDS_GAP_MS, _dueComputedForTesting } from './instruction-held.js';
 
 const kit = createEnvelopeKit();
 /**
@@ -63,7 +63,7 @@ const NOTICE_ATTRS = { from: 'Walnut', outcome: OUTCOME, note: 'current default 
  * gap's start) and whether this one skips the gap. Null when nothing is due. Pure in the record, the task,
  * the prompt inputs (prompt-inputs.ts promptInputsKey) and what block-sources.ts says is known here.
  */
-interface Plan { found: Found; lastAt: string | undefined; skipsGap: boolean }
+interface Plan { found: Found; lastAt: string | undefined; skipsGap: boolean; gapMs: number }
 
 /** `rowsAreReadOnly`: `task` is a store row, never edited (the host slice's). */
 function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolean | undefined, rowsAreReadOnly: boolean): Plan | null {
@@ -87,7 +87,8 @@ function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolea
   // (block-sources.ts): a session is never told the user's profile or its Threads rules stopped applying.
   const due = found && found.gone.some((g) => !goneKnownHere(g.id)) ? { ...found, gone: found.gone.filter((g) => goneKnownHere(g.id)) } : found;
   if (!due || (!due.plain.length && !due.blocks.length && !due.gone.length)) return null;
-  // Every change waits out the gap after the last notice (gapClock), except the word that a part
+  // Every change waits out the gap after the last notice (gapClock; a short one for the user's own
+  // words, instruction-held.ts USER_WORDS_GAP_MS), except the word that a part
   // told gone still applies: until then the session works without it (2026-11-25: told its words for
   // other people were gone, a session may write a ticket in the user's language). Once per mark.
   const lastAt = gapClock(record, current, parsedPrompt);
@@ -95,13 +96,15 @@ function planFor(record: NoticeRecord, task: InstructionTask, ignoreTold: boolea
   // The user's own Threads switch (Off, On, Threads only: the task-threads block told whole in its
   // new form) is told at once too: in Threads only he reads only the cards, never a long chat reply.
   const switched = due.blocks.some((c) => c.whole && c.block.id.split('#')[0] === 'task-threads');
-  return { found: { due, views, texts }, lastAt, skipsGap: restores || switched };
+  // The user's own words wait a short gap only (instruction-held.ts USER_WORDS_GAP_MS).
+  const gapMs = noticeGapFor(changedIds(due));
+  return { found: { due, views, texts }, lastAt, skipsGap: restores || switched, gapMs };
 }
 
 /** The plan's notice if the gap since the last one is over at `now` (or `ignoreTold`: the caller restates it whatever was said before). */
 function pastGap(plan: Plan | null, now: number, ignoreTold?: boolean): Found | null {
   if (!plan) return null;
-  if (!ignoreTold && !plan.skipsGap && plan.lastAt && now - Date.parse(plan.lastAt) < NOTICE_GAP_MS) return null;
+  if (!ignoreTold && !plan.skipsGap && plan.lastAt && now - Date.parse(plan.lastAt) < plan.gapMs) return null;
   return plan.found;
 }
 

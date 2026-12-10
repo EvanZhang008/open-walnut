@@ -24,6 +24,40 @@ export type Noted = Omit<SessionInstructionsNoted, 'prior'>;
  */
 export const NOTICE_GAP_MS = 3 * 60 * 60_000;
 
+/**
+ * The user's own words (his profile, his Reply language, his language for other people) wait only
+ * this long after the last notice: a rule he just gave holds in every running session within
+ * minutes, not hours (2026-12-10: a standing rule saved at 22:21 was due at a lead at 00:21, and at a
+ * worker that another notice reached 38 s after the save, at 01:21). Saves of these are few (0 to 2
+ * USER.md saves a day by every writer, agents included, in the server's log of 12-07 to 12-10), and a
+ * burst of them still goes as one notice. Walnut's own wording (a role's instructions, the Threads
+ * rules, the charter) keeps NOTICE_GAP_MS; a deploy that rewords one of these blocks' own templates
+ * is told on the short gap once. Chosen by kind, not by author: a rule the user writes into a role's
+ * instructions himself still waits the long gap.
+ */
+export const USER_WORDS_GAP_MS = 10 * 60_000;
+
+/**
+ * By block kind (instruction-diff.ts BLOCK_KIND_IDS): whether it holds the user's own words, so a
+ * change of it waits USER_WORDS_GAP_MS. Every kind is named here (tests/core/instruction-notice-few.test.ts).
+ */
+export const BLOCK_HOLDS_USER_WORDS: Record<string, boolean> = {
+  'user-profile': true,
+  'reply-language': true,
+  'outward-language': true,
+  // His switch is told at once already (instruction-notice.ts planFor); its wording is Walnut's.
+  'task-threads': false,
+  // A role's instructions are written by Main or a lead as often as by him.
+  'core-instructions': false,
+  // His Pure leader switch for a task: on or off is his word (its flip is not told at once otherwise).
+  'pure-leader': true,
+};
+
+/** The gap a notice of `ids` (the blocks it changes or tells gone) waits after the last one. */
+export function noticeGapFor(ids: readonly string[]): number {
+  return ids.some((id) => BLOCK_HOLDS_USER_WORDS[id.split('#')[0]] === true) ? USER_WORDS_GAP_MS : NOTICE_GAP_MS;
+}
+
 /** Same prompt and same compaction boundary as when the lines were told; never a fork's hook statement (hook-statement.ts). */
 export function sameBase(noted: Noted | undefined, record: NoticeRecord): noted is Noted {
   return !!noted && noted.promptHash === hash(record.appliedAppendSystemPrompt ?? '')

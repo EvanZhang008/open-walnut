@@ -216,15 +216,18 @@ describe('one notice per session in the gap, whatever changed', () => {
     return true;
   }
 
-  it('a lead: its profile, its role\'s instructions and Walnut\'s wording, changed within the gap, go out as one notice after it', async () => {
+  it('a lead: its role\'s instructions and Walnut\'s wording, changed within the gap, go out as one notice after it; its profile goes minutes after the last one', async () => {
     const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' });
     const sid = await seed(task);
     const seen: string[] = [await line(sid, 'First')];
     expect(seen[0]).toContain(NOTICE);
-    // Within the next three hours: a USER.md save, an edit of the role's instructions, a reworded charter rule.
+    // 20 minutes on, a USER.md save: the user's own words wait only USER_WORDS_GAP_MS (2026-12-10).
     await later(sid, 20 * 60_000);
     await writeUser(['A rule the user gave while the session ran.']);
-    seen.push(await line(sid, 'After the profile save'));
+    const profile = await line(sid, 'After the profile save');
+    expect(profile.split(NOTICE).length - 1).toBe(1);
+    expect(profile).toContain('A rule the user gave while the session ran.');
+    // Within the next three hours: an edit of the role's instructions, a reworded charter rule.
     await later(sid, 40 * 60_000);
     await editOrgNode(task.id, { instructions: 'Ship weekly.' });
     seen.push(await line(sid, 'After the edit'));
@@ -232,11 +235,11 @@ describe('one notice per session in the gap, whatever changed', () => {
     await reworded(sid, OTHER);
     seen.push(await line(sid, 'After the deploy'));
     expect(seen.slice(1).filter((l) => l.includes(NOTICE))).toEqual([]);
-    // Past the gap: one notice holds all of them.
+    // Past the gap: one notice holds both, and not the profile rule again.
     await later(sid, NOTICE_GAP_MS);
     const merged = await line(sid, 'After the gap');
     expect(merged.split(NOTICE).length - 1).toBe(1);
-    expect(merged).toContain('A rule the user gave while the session ran.');
+    expect(merged).not.toContain('A rule the user gave while the session ran.');
     expect(merged).toContain('Ship weekly.');
     expect(merged).toContain(OTHER);
     expect(await line(sid, 'Next')).not.toContain(NOTICE);
