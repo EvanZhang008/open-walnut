@@ -158,7 +158,9 @@ class SegmentedSwitchBandUITests: XCTestCase {
     private func sheetBand(_ app: XCUIApplication, _ bar: XCUIElement) -> ClosedRange<CGFloat> {
         let top = bar.frame.maxY
         let bottom = min(app.frame.maxY - 34, keyboardTop(app) ?? .infinity) - 8
-        return top...max(top + 1, bottom)
+        // Clear of iOS 26's scroll-edge pockets too (`scrollPockets`, ListScroll.swift).
+        let band = clearOfPockets(top...max(top + 1, bottom), scrollPockets(app))
+        return band.lowerBound...max(band.lowerBound + 1, band.upperBound)
     }
 
     /// The demo board's first task page, from the row's long-press Details.

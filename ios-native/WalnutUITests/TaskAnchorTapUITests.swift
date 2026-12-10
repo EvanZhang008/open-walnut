@@ -232,7 +232,8 @@ final class TaskAnchorTapUITests: XCTestCase {
             .map { $0.frame.maxY }.max() ?? window.minY
         let top = max(bar.exists ? bar.frame.maxY + 4 : window.minY + 120, orgBar + 4)
         let bottom = composer.exists ? composer.frame.minY - 16 : window.maxY - 160
-        return top...max(top, bottom)
+        // Clear of iOS 26's scroll-edge pockets too (`scrollPockets`, ListScroll.swift).
+        return clearOfPockets(top...max(top, bottom), scrollPockets(app))
     }
 
     private func onScreen(_ element: XCUIElement, _ band: ClosedRange<CGFloat>) -> Bool {

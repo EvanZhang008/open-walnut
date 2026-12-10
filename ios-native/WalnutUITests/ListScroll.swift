@@ -28,11 +28,48 @@ let boxClearance: CGFloat = 44
 func listBand(_ app: XCUIApplication, clearOfTabBar: CGFloat = 8) -> ClosedRange<CGFloat> {
     let nav = app.navigationBars.firstMatch
     let tabs = app.tabBars.firstMatch
-    let top = nav.exists ? nav.frame.maxY : app.frame.minY
+    let barTop = nav.exists ? nav.frame.maxY : app.frame.minY
     // The keyboard from the bar over its keys (`keyboardTop`): a drag on that bar moves no list.
     let cover = min(tabs.exists ? tabs.frame.minY : app.frame.maxY, keyboardTop(app) ?? .infinity)
-    let bottom = cover - clearOfTabBar
-    return top...max(top + 1, bottom)
+    let band = clearOfPockets(barTop...max(barTop + 1, cover - clearOfTabBar), scrollPockets(app))
+    return band.lowerBound...max(band.lowerBound + 1, band.upperBound)
+}
+
+/// iOS 26 lays a scroll-edge "pocket" over a list's edges: a view across the screen from the top
+/// to about 55 pt under the navigation bar, and one from about 65 pt over the tab bar to the
+/// bottom, each holding an image named `AdditionalDimmingOverlay`, shown only while content lies
+/// under that edge (a list at its top or end shows none there). A row inside one is drawn and
+/// reads as hittable, yet on CI (iOS 26.5) a tap there sometimes opens nothing: all five such
+/// failures in 60 runs of main had their target in a pocket, keys and rows at y 719 to 777 (the
+/// pocket from 726.2) and a button at 122 to 166 (the pocket to 170.8), the last in run
+/// 48504834143. On iOS 26.2 the same taps open (27 of 27). So a row is in sight only clear of
+/// them. The pockets' vertical extents, at one moment; none when the app shows none.
+func scrollPockets(_ app: XCUIApplication) -> [ClosedRange<CGFloat>] {
+    guard let root = try? app.snapshot() else { return [] }
+    return root.allNodes.compactMap { node in
+        guard node.children.contains(where: { $0.identifier == "AdditionalDimmingOverlay" }),
+              !node.frame.isEmpty else { return nil }
+        return node.frame.minY...node.frame.maxY
+    }
+}
+
+/// How far clear of a scroll-edge pocket a row must be to be in sight.
+let pocketClearance: CGFloat = 4
+
+/// `band` with its ends moved off the pockets that cover them: a pocket over its top (one
+/// ending in its upper half) moves the top under it, one over its bottom moves the bottom above
+/// it, each by `pocketClearance`. A band no pocket covers comes back as it was.
+func clearOfPockets(_ band: ClosedRange<CGFloat>, _ pockets: [ClosedRange<CGFloat>]) -> ClosedRange<CGFloat> {
+    var top = band.lowerBound, bottom = band.upperBound
+    let mid = (top + bottom) / 2
+    for pocket in pockets {
+        if pocket.lowerBound <= band.lowerBound, pocket.upperBound > band.lowerBound, pocket.upperBound < mid {
+            top = max(top, pocket.upperBound + pocketClearance)
+        } else if pocket.upperBound >= band.upperBound, pocket.lowerBound < band.upperBound, pocket.lowerBound > mid {
+            bottom = min(bottom, pocket.lowerBound - pocketClearance)
+        }
+    }
+    return top...max(top, bottom)
 }
 
 /// How far (points, down positive) a frame must move to lie inside `band`: 0 when it does. The
