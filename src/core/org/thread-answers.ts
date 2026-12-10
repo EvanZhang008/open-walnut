@@ -321,8 +321,8 @@ export function messagesReadFrom(messages: readonly ThreadMessage[], since: stri
 type RowsRead = Awaited<ReturnType<typeof rowsSinceRead>>;
 /**
  * A pass's reads by session: from where, what it gave, when it started with the chat at rest or not,
- * whether the chat stayed at rest through its last use (`settles`), the waiting messages it was read
- * for and could hold (`held`), and those whose own turn its rows show over or waiting for a resend
+ * whether the chat stayed at rest through its last use (`settles`), the messages it was read for and
+ * could hold (`held`), and those whose own turn its rows show over or waiting for a resend
  * (`over`, `resend`: turnsOver).
  */
 type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean; held?: Set<string>; over?: Set<string>; resend?: Set<string> }>;
@@ -363,7 +363,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   const wholeUntil = idle ? startedAt : endedAt;
   const readFrom = messagesReadFrom(messages, since, cut ? rows[0].timestamp : undefined);
   if (entry) {
-    for (const m of readFrom) if (!m.answer) (entry.held ??= new Set()).add(m.id);
+    for (const m of readFrom) (entry.held ??= new Set()).add(m.id);
     const turns = turnsOver(readFrom, rows);
     for (const id of turns.over) (entry.over ??= new Set()).add(id);
     for (const id of turns.resend) (entry.resend ??= new Set()).add(id);

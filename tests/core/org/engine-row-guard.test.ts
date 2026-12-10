@@ -41,7 +41,9 @@ const EXEMPT: Record<string, string> = {
 /** The vetted readers: each one's own body asks the predicate. */
 const VETTED: Array<{ file: string; fn: string; asks: RegExp }> = [
   { file: 'src/core/org/thread-answer-rows.ts', fn: 'isReplyRow', asks: /\bisEngineRow\(/ },
-  { file: 'src/core/org/thread-answer-rows.ts', fn: 'answerAfter', asks: /\bisEngineRow\(/ },
+  // The one walk of a reply run, which the answer (answerAfter) and the turn-over count (turnAt) both read.
+  { file: 'src/core/org/thread-answer-rows.ts', fn: 'replyRun', asks: /\bisEngineRow\(/ },
+  { file: 'src/core/org/thread-answer-rows.ts', fn: 'answerAfter', asks: /\breplyRun\(/ },
   { file: 'src/core/org/thread-answers.ts', fn: 'letterAnswerOf', asks: /\bisEngineErrorText\(/ },
   { file: 'src/core/org/thread-answered-check.ts', fn: 'turnReply', asks: /\bisEngineRow\(/ },
   { file: 'src/core/org/reply-thread.ts', fn: 'answerThreads', asks: /\bisEngineRow\(/ },
