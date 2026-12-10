@@ -29,6 +29,8 @@ export const ROW_HASH_MAX_VERSIONS = 256
 export const ROW_HASH_MAX_TOTAL = 200_000
 /** The file format; a file with any other is ignored. */
 export const BASES_FORMAT = 1
+/** How the row hashes were made (host-history-delta.ts putRowHash): bases of another scheme are ignored. */
+export const ROW_HASH_SCHEME = 'sha1-64'
 /** A change is written at most this often (and at the server's stop): a crash costs at most this much of it. */
 export const BASES_WRITE_EVERY_MS = 30_000
 /** The first write after a change waits this long, so the answers of a burst are written once. */
@@ -41,7 +43,7 @@ registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MA
 const basesFile = (): string => path.join(WALNUT_HOME, 'cache', 'host-history-bases.bin')
 
 /**
- * The file: a 4-byte length (little-endian), a JSON header of that length ({ f, versions: [[version,
+ * The file: a 4-byte length (little-endian), a JSON header of that length ({ f, h, versions: [[version,
  * rows], ...] }, oldest first), then each version's row hashes in that order, as this machine's
  * Uint32Array bytes (the file never leaves the machine). No row data passes through JSON, so a load
  * is one small parse and a copy.
@@ -53,7 +55,7 @@ function encodeBases(): Buffer {
     versions.push([v, h.length / ROW_HASH_WORDS])
     parts.push(Buffer.from(h.buffer, h.byteOffset, h.byteLength))
   }
-  const header = Buffer.from(JSON.stringify({ f: BASES_FORMAT, versions }))
+  const header = Buffer.from(JSON.stringify({ f: BASES_FORMAT, h: ROW_HASH_SCHEME, versions }))
   const size = Buffer.alloc(4)
   size.writeUInt32LE(header.length, 0)
   return Buffer.concat([size, header, ...parts])
@@ -64,9 +66,9 @@ function decodeBases(buf: Buffer): Array<[string, Uint32Array]> | null {
   if (buf.length < 4) return null
   const headerLength = buf.readUInt32LE(0)
   if (headerLength > buf.length - 4) return null
-  let header: { f?: unknown; versions?: unknown }
+  let header: { f?: unknown; h?: unknown; versions?: unknown }
   try { header = JSON.parse(buf.subarray(4, 4 + headerLength).toString('utf8')) as typeof header } catch { return null }
-  if (!header || header.f !== BASES_FORMAT || !Array.isArray(header.versions)) return null
+  if (!header || header.f !== BASES_FORMAT || header.h !== ROW_HASH_SCHEME || !Array.isArray(header.versions)) return null
   const out: Array<[string, Uint32Array]> = []
   let at = 4 + headerLength
   for (const item of header.versions) {
@@ -113,10 +115,13 @@ const usable = (hashes: Uint32Array | undefined): hashes is Uint32Array => {
 /** A version this host just answered (or confirmed `same`): its rows' hashes are a base for the next delta. */
 export function noteAnswered(version: string, hashes: Uint32Array | undefined): void {
   if (!usable(hashes)) return
-  // Moving an entry to the end changes nothing worth a write; a new one does.
   const isNew = !answeredRows.has(version)
   put(version, hashes)
+  // A new version is written soon. One answered again (a `same`) only moves to the newest end: that
+  // order goes with the next write or the server's stop (what a restart loads, and evicts from the
+  // oldest end), never a write of its own for every poll of an idle session.
   if (isNew) markDirty()
+  else dirty = true
 }
 
 /** The row hashes of `version` when this host answered it lately (this run, or the one before its restart). */
@@ -166,7 +171,7 @@ export function flushAnswerBases(): Promise<void> {
     await loadBases()
     await fsp.mkdir(path.dirname(basesFile()), { recursive: true, mode: 0o700 })
     await writeFileAtomic(basesFile(), encodeBases(), 0o600)
-  }).catch(() => { dirty = true })
+  }).catch(() => { dirty = true; markDirty() })
   return writing
 }
 

@@ -55,18 +55,29 @@ describe('a host\'s delta bases outlive its restart', () => {
     expect(await answeredRowsOf(`old-${ROW_HASH_MAX_VERSIONS - 1}`)).toBeDefined()
   })
 
+  it('a version a leader keeps confirming (`same`) is the newest in the file too: a restart at the cap keeps it', async () => {
+    for (let i = 0; i < ROW_HASH_MAX_VERSIONS; i++) noteAnswered(`v-${i}`, hashes(i, i))
+    await flushAnswerBases()
+    // An idle session's poll: the host answers v-0 `same` again, and again.
+    noteAnswered('v-0', hashes(0, 0))
+    await restart()
+    noteAnswered('v-new', hashes(9, 9))
+    expect(await answeredRowsOf('v-0')).toBeDefined()
+    expect(await answeredRowsOf('v-1')).toBeUndefined()
+  })
+
   it('a file in another format, or cut short, is ignored', async () => {
     await fsp.mkdir(path.dirname(file()), { recursive: true })
     const header = (h: unknown) => { const j = Buffer.from(JSON.stringify(h)); const n = Buffer.alloc(4); n.writeUInt32LE(j.length, 0); return Buffer.concat([n, j]) }
     const rows = Buffer.from(Uint32Array.from([1, 2]).buffer)
-    // Another format, a header that is not JSON, and one that names more rows than the file holds.
-    for (const bytes of [Buffer.concat([header({ f: 999, versions: [['v-x', 1]] }), rows]), Buffer.from('not a bases file'), Buffer.concat([header({ f: 1, versions: [['v-x', 4]] }), rows])]) {
+    // Another format, a header that is not JSON, one that names more rows than the file holds, and another row hash.
+    for (const bytes of [Buffer.concat([header({ f: 999, versions: [['v-x', 1]] }), rows]), Buffer.from('not a bases file'), Buffer.concat([header({ f: 1, h: 'sha1-64', versions: [['v-x', 4]] }), rows]), Buffer.concat([header({ f: 1, h: 'another-hash', versions: [['v-x', 1]] }), rows])]) {
       await fsp.writeFile(file(), bytes)
       _forgetAnswerBasesForTesting({ restartOnly: true })
       expect(await answeredRowsOf('v-x')).toBeUndefined()
     }
     // The same file in this format is read.
-    await fsp.writeFile(file(), Buffer.concat([header({ f: 1, versions: [['v-x', 1]] }), rows]))
+    await fsp.writeFile(file(), Buffer.concat([header({ f: 1, h: 'sha1-64', versions: [['v-x', 1]] }), rows]))
     _forgetAnswerBasesForTesting({ restartOnly: true })
     expect([...(await answeredRowsOf('v-x'))!]).toEqual([1, 2])
   })

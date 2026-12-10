@@ -326,9 +326,10 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     encodeAt += Date.now() - tailAt
     e = await encode(asked(tail ?? []))
   }
-  // The leader's version as a delta base: this run's, or the one before this server's restart (host-history-bases.ts).
-  const base = tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) ? await answeredRowsOf(tag.known) : undefined
   const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
+  // The leader's version as a delta base: this run's, or the one before this server's restart
+  // (host-history-bases.ts; the first miss waits for the one load of its file, not counted as encoding).
+  const base = tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) ? await answeredRowsOf(tag.known) : undefined
   const answer = answerOf(e, value, tag, now, t, base)
   // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
   if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes)
