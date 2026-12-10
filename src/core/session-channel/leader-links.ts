@@ -118,6 +118,10 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
   const text = await res.text()
   // 2026-12-10: these answers were 304 MB of one host's stream data in a server's first 20 minutes,
   // and only the route says which call brought them.
-  noteWireText('host-call', `${hostKey} ${route.split('?')[0]}`, text.length)
+  // A session call names its member (sessions/call carries every allowlisted member, host-calls.ts).
+  const member = (body as { target?: unknown; member?: unknown } | null)?.member
+  const target = (body as { target?: unknown } | null)?.target
+  const what = typeof member === 'string' ? ` ${typeof target === 'string' ? `${target}.` : ''}${member}` : ''
+  noteWireText('host-call', `${hostKey} ${route.split('?')[0]}${what}`, text.length)
   return answerOf(res.status, text)
 }
