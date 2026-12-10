@@ -100,7 +100,10 @@ const ENTRY_POINTS = [
   'src/core/audio-transcriber.ts#initAudioTranscriber',              // boot job: transcribes recorded chunks
 ];
 
-const CHILD_PROCESS = new Set(['node:child_process', 'child_process']);
+// The server's short-lived children start through src/lib/spawn-off-thread.ts (the same calls, off
+// the event loop): an import of it starts a process just as node:child_process does.
+const SPAWN_OFF_THREAD = /(^|\/)lib\/spawn-off-thread(\.js)?$/;
+const CHILD_PROCESS = { has: (text: string): boolean => text === 'node:child_process' || text === 'child_process' || SPAWN_OFF_THREAD.test(text) };
 const SPAWN_NAMES = new Set(['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']);
 
 type FnNode = ts.FunctionLikeDeclaration;
