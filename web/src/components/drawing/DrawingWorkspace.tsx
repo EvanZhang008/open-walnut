@@ -53,6 +53,7 @@ import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/Head
 import './drawing-workspace.css';
 import { downloadBlob } from '@/utils/download-blob';
 import { ICON_CLOSE } from '@/components/common/Icons';
+import { insideAwayHome } from '@/utils/home-away';
 
 export interface DrawingWorkspaceState {
   path: string;
@@ -192,7 +193,7 @@ type DiagramRun =
 /** On screen for the person: polling stops for a hidden tab, a closed pane, Home behind a page. */
 function onScreen(el: HTMLElement | null): boolean {
   if (!el || document.visibilityState !== 'visible') return false;
-  return el.getClientRects().length > 0 && !el.closest('.main-page-wrapper-hidden');
+  return el.getClientRects().length > 0 && !insideAwayHome(el);
 }
 
 const STATUS_TEXT: Record<DrawingSnapshot['state'], string> = {

@@ -62,6 +62,11 @@ html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *),
 html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *) * {
   visibility: hidden !important;
 }
+/* Kept that way, the sheet (fixed, so the wrapper's zero height does not clip it) keeps no area to
+   paint: nothing is drawn for it while it is away. */
+html .main-page-wrapper-kept-scrollers .open-walnut-fullscreen-away {
+  clip-path: inset(50%) !important;
+}
 /* The Files view's own full screen is the same sheet: the same area, gutters,
    corners and shadow, over the same backdrop (a click on it leaves full screen),
    rather than a page-sized white box with nothing around it. */

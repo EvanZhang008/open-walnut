@@ -44,7 +44,7 @@ function fakeWindow() {
     setInterval: (fn: () => void, ms: number) => { intervals.push({ id: ++ids, fn, ms }); return ids; },
     clearInterval: (id: number) => { const i = intervals.findIndex((t) => t.id === id); if (i >= 0) intervals.splice(i, 1); },
   };
-  const fire = (type: string, target: EventTarget) => { for (const fn of handlers.get(type) ?? []) fn({ type, target } as unknown as Event); };
+  const fire = (type: string, target: EventTarget, extra: Record<string, unknown> = {}) => { for (const fn of handlers.get(type) ?? []) fn({ type, target, ...extra } as unknown as Event); };
   const tick = (ms: number) => { for (const t of [...intervals]) if (t.ms === ms) t.fn(); };
   return { win: win as unknown as Window, fire, tick, styles, handlers, intervals };
 }
@@ -67,9 +67,9 @@ function box(f: ReturnType<typeof fakeWindow>, className: string, parent: HTMLEl
   return { el, style, size };
 }
 
-/** The reader turns the wheel over `target`'s box and it scrolls. */
-function wheelScroll(f: ReturnType<typeof fakeWindow>, b: Box) {
-  f.fire('wheel', b.el.firstChild as Element);
+/** The reader turns the wheel over the box and it scrolls (a trackpad's delta unless `wheelDeltaY` says a mouse's notch). */
+function wheelScroll(f: ReturnType<typeof fakeWindow>, b: Box, wheelDeltaY = -37) {
+  f.fire('wheel', b.el.firstChild as Element, { wheelDeltaY });
   f.fire('scroll', b.el);
 }
 
@@ -118,9 +118,34 @@ describe('wheel-scrolled boxes', () => {
   it('never counts the page\'s own scroll (the document\'s root scroller)', () => {
     const f = fakeWindow();
     ws.watchWheelScrolls(f.win);
+    const heard: Element[] = [];
+    ws.onWheelScrolled((b) => heard.push(b));
     f.fire('wheel', document.body);
     f.fire('scroll', document);
+    expect(heard).toEqual([]);
+  });
+
+  it('reads where the boxes are now: a box moved into another row counts for that row', () => {
+    const f = fakeWindow();
+    ws.watchWheelScrolls(f.win);
+    const rowA = document.createElement('div');
+    const rowB = document.createElement('div');
+    document.body.append(rowA, rowB);
+    const b = box(f, 'chat-tool-block-result', rowA);
+    wheelScroll(f, b);
+    expect([ws.holdsWheelScrolled(rowA), ws.holdsWheelScrolled(rowB)]).toEqual([true, false]);
+    rowB.appendChild(b.el);
+    expect([ws.holdsWheelScrolled(rowA), ws.holdsWheelScrolled(rowB)]).toEqual([false, true]);
+    b.el.remove();
     expect(ws.holdsWheelScrolled(document.body)).toBe(false);
+  });
+
+  it('tells a mouse wheel\'s notch (a whole number of 120s) from a trackpad\'s delta', () => {
+    expect(ws.looksDiscrete({ wheelDeltaY: -120 })).toBe(true);
+    expect(ws.looksDiscrete({ wheelDeltaY: 360 })).toBe(true);
+    expect(ws.looksDiscrete({ wheelDeltaY: 0, wheelDeltaX: 240 })).toBe(true);
+    expect(ws.looksDiscrete({ wheelDeltaY: -37 })).toBe(false);
+    expect(ws.looksDiscrete({})).toBe(false);
   });
 
   it('installs one passive capture listener per event, once', () => {
@@ -203,6 +228,20 @@ describe('scroller census', () => {
     ]);
   });
 
+  it('reports the boxes a mouse-wheel-like wheel scrolled apart (only those make WebKit\'s timer)', () => {
+    const f = fakeWindow();
+    stop = census.startScrollerCensus(f.win);
+    const pad = box(f, 'todo-panel-list');
+    const mouse = box(f, 'session-history');
+    wheelScroll(f, pad);
+    wheelScroll(f, mouse);
+    wheelScroll(f, mouse, -120); // the same box, now by a mouse wheel: counted once, as discrete
+    pad.el.remove();
+    mouse.el.remove();
+    f.tick(census.CHECK_MS);
+    expect(census.censusReport()).toMatchObject({ wheeledTotal: 2, wheeledDiscrete: 1, lostTotal: 2, lostDiscrete: 1 });
+  });
+
   it('counts a box again when it comes back and is scrolled again (one more node each time)', () => {
     const f = fakeWindow();
     stop = census.startScrollerCensus(f.win);
@@ -233,7 +272,7 @@ describe('scroller census', () => {
     (f.win.document as { visibilityState: string }).visibilityState = 'visible';
     f.tick(census.CHECK_MS);
     f.tick(census.REPORT_MS);
-    expect(logged.at(-1)).toMatchObject({ tag: 'scroller-census', msg: 'scrollers lost', data: { lost: 'session-history@home:removed=1', lostTotal: 1, wheeledTotal: 1, tracked: 0 } });
+    expect(logged.at(-1)).toMatchObject({ tag: 'scroller-census', msg: 'scrollers lost', data: { lost: 'session-history@home:removed=1', lostTotal: 1, wheeledTotal: 1, lostDiscrete: 0, tracked: 0, checkMs: census.CHECK_MS } });
     f.tick(census.REPORT_MS);
     expect(logged).toHaveLength(2);
   });

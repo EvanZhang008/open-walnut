@@ -23,6 +23,7 @@
  */
 import { log } from '@/utils/log';
 import { liveTakeCount } from '@/utils/dictation-live';
+import { insideAwayHome } from './home-away';
 
 export const DRAFT_FLUSH_EVENT = 'walnut:flush-drafts';
 
@@ -206,8 +207,6 @@ export function describeUnsavedWork(items: UnsavedItem[]): Array<{ kind: Unsaved
   return items.map(({ kind, where, sessionId }) => ({ kind, where, ...(sessionId ? { sessionId } : {}) }));
 }
 
-/** Home stays mounted behind every other page, in this wrapper (App.tsx). */
-const HIDDEN_HOME = '.main-page-wrapper-hidden';
 
 /**
  * On screen for the user. Laid out is not enough: Home behind an app page keeps
@@ -216,7 +215,7 @@ const HIDDEN_HOME = '.main-page-wrapper-hidden';
  */
 function visible(el: Element | null): el is HTMLElement {
   if (!el || !el.isConnected || typeof (el as HTMLElement).focus !== 'function') return false;
-  if (el.getClientRects().length === 0 || el.closest(HIDDEN_HOME)) return false;
+  if (el.getClientRects().length === 0 || insideAwayHome(el)) return false;
   const view = el.ownerDocument?.defaultView;
   return !view?.getComputedStyle || view.getComputedStyle(el).visibility !== 'hidden';
 }

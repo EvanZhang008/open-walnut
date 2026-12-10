@@ -78,7 +78,7 @@ const awayState = (page: Page) => page.evaluate((box) => {
   }
 }, BOX)
 
-test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a visit to Org, unseen and inert', async ({ page }) => {
+test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a visit to Org in WebKit, unseen and inert', async ({ page, browserName }) => {
   await keepScrollers(page)
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
@@ -100,9 +100,11 @@ test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a v
   await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(1_500)
   const away = await awayState(page)
-  expect(away, 'Home behind Org: see-through and inert, its box still a scroll box').toEqual({
-    wrapperVisibility: 'visible', wrapperOpacity: '0', inert: true,
-    boxVisibility: 'visible', boxOverflows: true, sameBox: true, homeHit: false,
+  // WebKit (the Mac app) keeps the boxes; Chromium never kept a node, so it hides Home as before.
+  const webkit = browserName === 'webkit'
+  expect(away, 'Home behind Org: see-through and inert in WebKit, its box still a scroll box').toEqual({
+    wrapperVisibility: webkit ? 'visible' : 'hidden', wrapperOpacity: webkit ? '0' : '1', inert: webkit,
+    boxVisibility: webkit ? 'visible' : 'hidden', boxOverflows: true, sameBox: true, homeHit: false,
   })
   // The keyboard never lands in hidden Home.
   for (let i = 0; i < 8; i++) {

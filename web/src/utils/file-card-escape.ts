@@ -16,6 +16,7 @@
  */
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
+import { insideAwayHome } from './home-away';
 
 /** A card open over a file: the Ask card, the current comment, a comment draft, or the comment the pointer shows. */
 export const FILE_CARD_SELECTOR = '.thread-card, .doc-comment-card.is-current, .doc-comments-inplace .doc-comment-card';
@@ -110,6 +111,7 @@ export const SELECTION_TOOLBAR_SELECTOR = '.session-diff-ask-pill, .notes-bubble
 export function selectionToolbarOpen(doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
   if (!doc) return false;
   for (const el of Array.from(doc.querySelectorAll<HTMLElement>(SELECTION_TOOLBAR_SELECTOR))) {
+    if (insideAwayHome(el)) continue;
     const cs = (doc.defaultView ?? window).getComputedStyle(el);
     if (cs.display !== 'none' && cs.visibility === 'visible') return true;
   }

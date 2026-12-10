@@ -7659,6 +7659,10 @@ img[data-lightbox-src],
   visibility: visible !important;
   opacity: 0 !important;
 }
+/* The top layer ignores an ancestor's opacity: a popover or modal open in Home (a row's hover peek)
+   is taken out while Home is away. One rule each: an engine without one selector keeps the other. */
+.main-page-wrapper-kept-scrollers :popover-open { display: none !important; }
+.main-page-wrapper-kept-scrollers dialog:modal { display: none !important; }
 
 
 /* ===== Main Page Layout (Chat + Todo) ===== */

@@ -32,10 +32,21 @@ describe('hidden Home, the kept way', () => {
     expect(kept).toEqual({ visibility: 'visible !important', opacity: '0 !important' });
   });
 
-  it('App sets the class and inert only while Home is away and the experiment is on', () => {
+  it('App sets the class and inert only while Home is away, the experiment on, in WebKit', () => {
+    // Chromium never kept a node, so it keeps hiding Home by visibility (no layers kept for nothing).
     const app = read('App.tsx');
-    expect(app).toContain("useExperimental('stable_chat_scrollers')");
-    expect(app).toMatch(/className=\{isHome \? 'main-page-wrapper' : homeAwayClass\(keepScrollers\)\} inert=\{!isHome && keepScrollers \? true : undefined\}/);
+    expect(app).toContain("const keepScrollers = useExperimental('stable_chat_scrollers');");
+    expect(app).toContain('const keepHomeScrollers = keepScrollers && isWebKitEngine();');
+    expect(app).toMatch(/className=\{isHome \? 'main-page-wrapper' : homeAwayClass\(keepHomeScrollers\)\} inert=\{!isHome && keepHomeScrollers \? true : undefined\}/);
+  });
+
+  it('what the opacity does not cover is taken out: the top layer, and an away sheet keeps no area', () => {
+    const rules = (file: string) => scanCss(file, read(file)).map((d) => `${d.selectors.join(', ')} { ${d.prop}: ${d.value} }`);
+    expect(rules('styles/globals.css')).toEqual(expect.arrayContaining([
+      `.${HOME_AWAY_KEPT_CLASS} :popover-open { display: none !important }`,
+      `.${HOME_AWAY_KEPT_CLASS} dialog:modal { display: none !important }`,
+    ]));
+    expect(rules('styles/fullscreen-tab.css')).toContain(`html .${HOME_AWAY_KEPT_CLASS} .open-walnut-fullscreen-away { clip-path: inset(50%) !important }`);
   });
 
   it('no rule hides a kept Home\'s descendants with visibility (that would take their boxes down again)', () => {
@@ -69,6 +80,25 @@ describe('hidden Home, the kept way', () => {
       misses.push(path.relative(WEB, file));
     }
     expect(misses).toEqual([]);
+  });
+
+  it('every comparison of a computed visibility leaves kept hidden Home out, or says why it need not', () => {
+    const NEED_NOT: Record<string, string> = {
+      'utils/scroller-census.ts': 'reads boxes the reader scrolled, to say how each was lost',
+      'utils/overlay-exit.ts': 'reads the inline style of the overlay it is closing',
+      'components/board/kanban/KanbanCard.tsx': 'looks for a focus target inside the card the reader is on',
+      'components/sessions/SheetWidthEdges.tsx': 'an away sheet is hidden by its own class, which it reads first',
+      'components/notes/NotesBubbleMenu.tsx': 'reads the editor the reader is selecting in',
+    };
+    const misses: string[] = [];
+    for (const file of walk(WEB, ['.ts', '.tsx'])) {
+      const src = fs.readFileSync(file, 'utf8');
+      if (!/\.visibility\s*[!=]==\s*['"](hidden|visible)['"]/.test(src)) continue;
+      const rel = path.relative(WEB, file);
+      if (/insideAwayHome\(/.test(src) || NEED_NOT[rel]) continue;
+      misses.push(rel);
+    }
+    expect(misses, 'Read hidden Home by its class (utils/home-away.ts insideAwayHome), or say here why it cannot be in Home while away').toEqual([]);
   });
 
   it('the experiment says what it does to Home', () => {

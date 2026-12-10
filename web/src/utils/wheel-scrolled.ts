@@ -2,54 +2,69 @@
  * The scroll boxes the reader moved with a wheel or a trackpad, for the passes that must not take
  * such a box down and for the scroller census (scroller-census.ts).
  *
- * Why: in the macOS app's WebKit, the first wheel event that scrolls a box gives its scrolling-tree
- * node a scroll-end timer whose callback holds the node. When the box stops being a scroll box (the
- * page removes it, hides it with `display: none` or `visibility: hidden`, or its content stops
- * overflowing), WebKit only stops that timer, so node and timer keep each other alive with the box's
- * layers and tiles until the app quits (WebKit ScrollingEffectsController::scheduleScrollendTimer,
- * ThreadedScrollingTreeScrollingNodeDelegate::createTimer; later WebKit hands the timer over to be
- * destroyed, ScrollingEffectsController::stopAllTimers). A box nobody scrolled by hand has no timer
- * and goes cleanly. So what matters is which boxes were scrolled by hand, and that those stay.
+ * Why: in the macOS app's WebKit, the first stateless wheel event (no gesture phase: a mouse
+ * wheel, not a trackpad swipe) that scrolls a box gives its scrolling-tree node a scroll-end timer
+ * whose callback holds the node. When the box stops being a scroll box (the page removes it, hides
+ * it with `display: none` or `visibility: hidden`, or its content stops overflowing), the shipped
+ * WebKit only stops that timer, so node and timer keep each other alive with the box's layers and
+ * tiles until the app quits (WebKit ScrollingEffectsController::scheduleScrollendTimer,
+ * ThreadedScrollingTreeScrollingNodeDelegate::createTimer; newer WebKit hands the timer over to be
+ * destroyed in ScrollingEffectsController::stopAllTimers). A box nobody scrolled by hand has no
+ * timer and goes cleanly.
+ *
+ * A page cannot see a wheel event's gesture phase, so every wheel counts here (a trackpad's too): a
+ * pass that keeps such a box errs on keeping. Each event also says whether it looks like a mouse
+ * wheel's (`wheelDeltaY` a whole number of 120-steps, as WebKit gives a wheel's notches), for the
+ * census to report apart; that guess is to be checked against the Mac app's own count.
  *
  * A scroll counts as the reader's when a wheel event aimed inside the box came within WHEEL_MS
  * before it (a scroll the page wrote itself has none). One passive capture listener for each of
  * `wheel` and `scroll` on the window, installed by the first caller.
  *
- * Pure DOM, no React: tests/web/wheel-scrolled.test.ts.
+ * Pure DOM, no React: tests/web/scroller-census.test.ts.
  */
 
 /** A scroll this soon after a wheel event aimed inside its box is the wheel's. */
 export const WHEEL_MS = 400;
 
-type Listener = (box: Element) => void;
+/** A box scrolled, and whether the wheel looked like a mouse wheel's (stateless) rather than a trackpad's. */
+type Listener = (box: Element, discrete: boolean) => void;
 
 const wheeled = new WeakSet<Element>();
-/** Every element with a box the reader scrolled inside it (the box itself included). */
-const holding = new WeakSet<Element>();
+/** The boxes scrolled by wheel, live: a box is in it once, a dead one is dropped as it is read. */
+let live: WeakRef<Element>[] = [];
+let listed = new WeakSet<Element>();
 const listeners = new Set<Listener>();
 let installedOn: Window | null = null;
 let lastWheelAt = -Infinity;
 let lastWheelTarget: Node | null = null;
+let lastWheelDiscrete = false;
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
+/** A mouse wheel's notch in WebKit: `wheelDeltaY` (or X) a whole, non-zero number of 120s. */
+export function looksDiscrete(event: { wheelDeltaY?: number; wheelDeltaX?: number }): boolean {
+  const d = event.wheelDeltaY || event.wheelDeltaX || 0;
+  return d !== 0 && Number.isInteger(d / 120);
+}
+
 function onWheel(event: Event): void {
   lastWheelAt = now();
-  lastWheelTarget = event.target instanceof Node ? event.target : null;
+  const t = event.target as Node | null;
+  lastWheelTarget = t && typeof t.nodeType === 'number' ? t : null;
+  lastWheelDiscrete = looksDiscrete(event as unknown as { wheelDeltaY?: number; wheelDeltaX?: number });
 }
 
 function onScroll(event: Event): void {
-  const box = event.target;
+  const box = event.target as Element | null;
   // The page's own scroll (the document) is the root scroller: WebKit never removes it.
-  if (!(box instanceof Element) || box === box.ownerDocument?.scrollingElement) return;
+  if (!box || box.nodeType !== 1 || box === box.ownerDocument?.scrollingElement) return;
   if (now() - lastWheelAt > WHEEL_MS || !lastWheelTarget || !box.contains(lastWheelTarget)) return;
-  if (!wheeled.has(box)) {
-    wheeled.add(box);
-    for (let n: Element | null = box; n && !holding.has(n); n = n.parentElement) holding.add(n);
-  }
+  wheeled.add(box);
+  if (!listed.has(box) && typeof WeakRef !== 'undefined') { listed.add(box); live.push(new WeakRef(box)); }
   if (listeners.size === 0) return;
   for (const l of listeners) {
-    try { l(box); } catch { /* a listener never breaks the scroll */ }
+    try { l(box, lastWheelDiscrete); } catch { /* a listener never breaks the scroll */ }
   }
 }
 
@@ -73,14 +88,23 @@ export function wasWheelScrolled(box: Element): boolean {
 }
 
 /**
- * This element is, or holds, a box the reader scrolled by wheel. Marked when the scroll happens, so
- * an element whose scrolled box was since replaced still reads true: it errs on keeping.
+ * This element is, or holds now, a box the reader scrolled by wheel, read from where the boxes are
+ * now (a box moved into another row counts for that row). A box out of the page is skipped; one
+ * the page let go of for good is dropped.
  */
 export function holdsWheelScrolled(el: Element): boolean {
-  return holding.has(el);
+  if (live.length === 0) return false;
+  let found = false;
+  live = live.filter((ref) => {
+    const box = ref.deref();
+    if (!box) return false;
+    if (!found && box.isConnected && el.contains(box)) found = true;
+    return true;
+  });
+  return found;
 }
 
-/** Tests: forget the window and the last wheel (the marks are weak and go with their elements). */
+/** Tests: forget the window, the boxes and the last wheel. */
 export function resetWheelScrollsForTest(): void {
   if (installedOn) {
     installedOn.removeEventListener('wheel', onWheel, { capture: true });
@@ -89,5 +113,8 @@ export function resetWheelScrollsForTest(): void {
   installedOn = null;
   lastWheelAt = -Infinity;
   lastWheelTarget = null;
+  lastWheelDiscrete = false;
+  live = [];
+  listed = new WeakSet();
   listeners.clear();
 }

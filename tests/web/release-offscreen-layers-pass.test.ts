@@ -20,6 +20,8 @@ import {
 } from '../../web/src/components/sessions/release-offscreen-layers';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from '../../web/src/utils/layer-release-mark';
 import { resetWheelScrollsForTest, watchWheelScrolls } from '../../web/src/utils/wheel-scrolled';
+
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }));
 import { isBoxPaintMutation } from '../../web/src/utils/page-find';
 
 const SAFARI_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';

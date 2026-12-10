@@ -16,6 +16,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { FULLSCREEN_SHEET_SELECTOR } from '@/components/layout/fullscreen-area';
 import { applyDialogSize, clampDialogSize, dialogKind, keepDialogSize, storedDialogSize, DIALOG_WINDOW_GAP, type DialogSize } from '@/utils/dialog-size';
 import '@/styles/dialog-resize.css';
+import { insideAwayHome } from '@/utils/home-away';
 
 type Side = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 const SIDES: Side[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
@@ -25,7 +26,7 @@ function topDialog(): HTMLElement | null {
   const all = document.querySelectorAll<HTMLElement>('.wn-dialog');
   for (let i = all.length - 1; i >= 0; i -= 1) {
     const el = all[i];
-    if (el.closest('[data-no-dialog-resize]')) continue;
+    if (el.closest('[data-no-dialog-resize]') || insideAwayHome(el)) continue;
     if (el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden') return el;
   }
   return null;

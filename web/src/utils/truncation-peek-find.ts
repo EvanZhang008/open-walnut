@@ -5,6 +5,7 @@
  */
 import { clippingAncestors } from './clip-ancestors';
 import { growsDown } from './truncation-peek-row';
+import { insideAwayHome } from './home-away';
 
 /** How far up from the hovered node the cut-off text is looked for. */
 const MAX_DEPTH = 6;
@@ -146,7 +147,8 @@ const FLOATING_KIND = '.wn-overlay, .wn-dialog, .wn-scrim, dialog[open]';
 
 export function overlayShowing(): boolean {
   for (const el of document.querySelectorAll(OVERLAY_SELECTOR)) {
-    if (el.getClientRects().length === 0) continue;
+    // Home's own sheets while another page shows (the board kept across routes) cover nothing here.
+    if (el.getClientRects().length === 0 || insideAwayHome(el)) continue;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden') continue;
     // A role alone says only what a list or panel is: one in the page's flow (the panel's own

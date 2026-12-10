@@ -25,6 +25,6 @@ export function homeAwayClass(keepScrollers: boolean): string {
 }
 
 /** Inside Home while another page shows (either way of hiding it). */
-export function insideAwayHome(el: Element | null | undefined): boolean {
+export function insideAwayHome(el: Pick<Element, 'closest'> | null | undefined): boolean {
   return !!el?.closest?.(`.${HOME_AWAY_CLASS}`);
 }

@@ -2,6 +2,8 @@
  * When Cmd+N has done its job, for its speed budget (utils/client-budgets.ts, the `newTask` measure
  * KeyboardCommandsHost.tsx starts): the new-task composer has the caret and is on screen.
  */
+import { insideAwayHome } from '@/utils/home-away';
+
 export const DRAFT_COMPOSER = '.draft-session-panel textarea.chat-input-textarea';
 
 type Box = Pick<Element, 'matches' | 'getClientRects' | 'closest'> & { value?: string };
@@ -17,6 +19,6 @@ export function newTaskComposerReady(before: Box | null, active: () => Box | nul
   return () => {
     const el = active();
     return !!el && el.matches(DRAFT_COMPOSER) && (el !== before || reused)
-      && el.getClientRects().length > 0 && !el.closest('.main-page-wrapper-hidden');
+      && el.getClientRects().length > 0 && !insideAwayHome(el);
   };
 }

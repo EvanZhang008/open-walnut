@@ -16,7 +16,10 @@
  *
  * One line, `[scroller-census] scrollers lost`, at most every REPORT_MS while something changed,
  * with the running totals since the page loaded: `lost` (kind@page:why=n), `wheeled` (kind@page=n),
- * `tracked` (boxes scrolled by wheel and still scroll boxes).
+ * `tracked` (boxes scrolled by wheel and still scroll boxes), and the same totals for the boxes a
+ * wheel that looked like a mouse wheel's scrolled (`lostDiscrete`, `wheeledDiscrete`: only such a
+ * wheel makes WebKit's timer, wheel-scrolled.ts). Read every CHECK_MS, so a box lost and back within
+ * that time is not seen: `lost` is a lower bound.
  *
  * Off unless asked: the Mac app (Mac desktop WebKit, the one engine that keeps the nodes) with the
  * experiment stable_chat_scrollers on, or `walnut:scroller-census` = '1' in localStorage on any
@@ -78,9 +81,12 @@ const line = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).map(
 const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
 
 interface Census {
-  tracked: Map<HTMLElement, string>;
+  /** Each box's label, and whether a mouse-wheel-like wheel scrolled it. */
+  tracked: Map<HTMLElement, { label: string; discrete: boolean }>;
   wheeled: Map<string, number>;
   lost: Map<string, number>;
+  wheeledDiscrete: number;
+  lostDiscrete: number;
   changed: boolean;
 }
 
@@ -88,10 +94,11 @@ let census: Census | null = null;
 
 function lose(el: HTMLElement, why: LostWhy): void {
   const c = census;
-  const label = c?.tracked.get(el);
-  if (!c || !label) return;
+  const t = c?.tracked.get(el);
+  if (!c || !t) return;
   c.tracked.delete(el);
-  bump(c.lost, `${label}:${why}`);
+  bump(c.lost, `${t.label}:${why}`);
+  if (t.discrete) c.lostDiscrete++;
   c.changed = true;
 }
 
@@ -112,7 +119,10 @@ export function censusReport(): Record<string, unknown> | null {
     lostTotal: sum(census.lost),
     wheeled: line(census.wheeled),
     wheeledTotal: sum(census.wheeled),
+    lostDiscrete: census.lostDiscrete,
+    wheeledDiscrete: census.wheeledDiscrete,
     tracked: census.tracked.size,
+    checkMs: CHECK_MS,
   };
 }
 
@@ -125,14 +135,20 @@ function report(): void {
 /** Start the census (idempotent). Returns the stop. */
 export function startScrollerCensus(win: Window = window): () => void {
   if (census) return () => {};
-  const c: Census = { tracked: new Map(), wheeled: new Map(), lost: new Map(), changed: false };
+  const c: Census = { tracked: new Map(), wheeled: new Map(), lost: new Map(), wheeledDiscrete: 0, lostDiscrete: 0, changed: false };
   census = c;
   watchWheelScrolls(win);
-  const track = (box: Element) => {
-    if (census !== c || !(box instanceof HTMLElement) || c.tracked.has(box)) return;
+  const track = (box: Element, discrete: boolean) => {
+    if (census !== c || !(box instanceof HTMLElement)) return;
+    const was = c.tracked.get(box);
+    if (was) {
+      if (discrete && !was.discrete) { was.discrete = true; c.wheeledDiscrete++; c.changed = true; }
+      return;
+    }
     const label = `${scrollerKind(box)}@${scrollerPlace(box, win.location.pathname)}`;
-    c.tracked.set(box, label);
+    c.tracked.set(box, { label, discrete });
     bump(c.wheeled, label);
+    if (discrete) c.wheeledDiscrete++;
     c.changed = true;
   };
   // Every wheel scroll: a box lost and then scrolled again is a new node in WebKit, counted again.

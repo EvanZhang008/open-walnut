@@ -32,6 +32,7 @@ import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite } from '@/uti
 import { isTimelineRow, selectionInside } from './timeline-rows';
 import { KEPT_ATTR } from '@/utils/kept-element';
 import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
+import { useExperimental } from '@/hooks/useExperimental';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -74,9 +75,10 @@ export function rowsOffView(rows: readonly RowEdges[], view: { top: number; bott
  * A row left as it is: it holds the keyboard focus or the selection (taking its content out would
  * move the focus to the page or drop the selection), a rich HTML block (its frame reports its
  * height, and a frame taken out of the layout could report a wrong one), or a box inside it the
- * reader scrolled by wheel (a tool's output, a long code block): WebKit keeps the scrolling node
- * of such a box when its content goes out, with its layers, for good (utils/wheel-scrolled.ts),
- * so taking the row out would leave behind the very surfaces this pass drops.
+ * reader scrolled by wheel (a tool's output, a long code block; watched only with the experiment
+ * stable_chat_scrollers): WebKit keeps the scrolling node of such a box when its content goes out,
+ * with its layers, for good (utils/wheel-scrolled.ts), so taking the row out would leave behind
+ * the very surfaces this pass drops.
  */
 export function keepsRowAsIs(row: HTMLElement): boolean {
   if (typeof document === 'undefined') return true;
@@ -227,10 +229,12 @@ export function useReleaseOffscreenLayers(
   // The history's box can be drawn anew while this hook stays (a session opened in a column): the
   // watchers follow the box itself, not the ref.
   const [shownBox, setShownBox] = useState<HTMLElement | null>(null);
+  // Experiment stable_chat_scrollers: the boxes the reader scrolls by wheel are watched, and a pass
+  // leaves the rows holding them in place (keepsRowAsIs). Off, nothing is watched: every row goes.
+  const keepWheeled = useExperimental('stable_chat_scrollers');
   useLayoutEffect(() => {
     if (!isMacDesktopWebKit()) return; // nothing to watch elsewhere: no render of its own either
-    // The boxes the reader scrolls by wheel, which a pass leaves in place (keepsRowAsIs).
-    watchWheelScrolls();
+    if (keepWheeled) watchWheelScrolls();
     if (containerRef.current !== shownBox) setShownBox(containerRef.current);
   });
   const run = useRef<(kind: PassKind) => void>(() => {});

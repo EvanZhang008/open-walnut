@@ -25,12 +25,15 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
 
 /**
  * Scroll boxes made since the baseline: `file :: selector list` for a stylesheet rule, `file :: code`
- * for the places in component code (one entry per extra place), each with why it does not come and
- * go under the reader's wheel.
+ * (then `file :: code#2`, `#3`...) for each extra place in component code, each with why it does not
+ * come and go under the reader's wheel.
  */
 const ADDED: Record<string, string> = {};
 
 const key = (file: string, selector: string) => `${file} :: ${selector}`;
+const CODE_KEY = /^code(#\d+)?$/;
+/** How many extra places in a file's component code ADDED excuses. */
+const codeAdded = (file: string) => Object.keys(ADDED).filter((k) => k.startsWith(`${file} :: `) && CODE_KEY.test(k.slice(file.length + 4))).length;
 
 describe('scroll boxes: a new one says why it leaves no WebKit node behind', () => {
   const now = scanScrollBoxes();
@@ -65,7 +68,7 @@ describe('scroll boxes: a new one says why it leaves no WebKit node behind', () 
   it('every scroll box made in component code is in the baseline or in ADDED with its reason', () => {
     const fresh: string[] = [];
     for (const [file, n] of Object.entries(now.code)) {
-      const allowed = (was.code[file] ?? 0) + (ADDED[key(file, 'code')] ? 1 : 0);
+      const allowed = (was.code[file] ?? 0) + codeAdded(file);
       if (n > allowed) fresh.push(`${file}: ${n} places (baseline ${was.code[file] ?? 0})`);
     }
     expect(fresh, `A new scroll box in component code (see the first case):\n${fresh.join('\n')}`).toEqual([]);
@@ -83,7 +86,7 @@ describe('scroll boxes: a new one says why it leaves no WebKit node behind', () 
   it('ADDED names only boxes that exist and are new', () => {
     const stale = Object.keys(ADDED).filter((k) => {
       const [file, sel] = k.split(' :: ');
-      if (sel === 'code') return (now.code[file!] ?? 0) <= (was.code[file!] ?? 0);
+      if (CODE_KEY.test(sel!)) return (now.code[file!] ?? 0) < (was.code[file!] ?? 0) + codeAdded(file!);
       return !now.css[file!]?.includes(sel!) || !!was.css[file!]?.includes(sel!);
     });
     expect(stale).toEqual([]);
@@ -97,5 +100,7 @@ describe('scroll boxes: a new one says why it leaves no WebKit node behind', () 
     expect(codeScrollBoxes("style={{ overflowY: 'auto' }}\nel.style.overflowY = tall ? 'auto' : 'hidden';\n.x { overflow-y: scroll; }")).toBe(3);
     // Not a box: a comparison, a test of a computed style, a comment.
     expect(codeScrollBoxes("if (cs.overflowY === 'auto') {}\n/(auto|scroll)/.test(cs.overflowY);\n// overflow: auto\n/* overflowY: 'scroll' */")).toBe(0);
+    // A comment opener inside a string opens no comment (review 2026-12-10: '/apps/:appId/*' hid code).
+    expect(codeScrollBoxes("const path = '/apps/:appId/*';\nconst s = { overflowY: 'auto' }; // overflow: auto\nconst t = '*/';")).toBe(1);
   });
 });

@@ -2,8 +2,8 @@
  * Elements a panel keeps while what is in them changes (experiment stable_chat_scrollers).
  *
  * Why: in the macOS app, WebKit keeps the scrolling-tree node of a scroll box that was scrolled
- * with real trackpad input alive after the page removes the box (its end-of-scroll timer holds the
- * node, the node holds the box's layers and their tiles). Every session switch built the chat's
+ * with a wheel alive after the page removes the box (its end-of-scroll timer holds the node, the
+ * node holds the box's layers and their tiles; utils/wheel-scrolled.ts). Every session switch built the chat's
  * scroll box again, so every switch left one behind with its picture memory, until the app quit.
  * A box that stays the same element is never removed, so it leaves nothing behind.
  *
