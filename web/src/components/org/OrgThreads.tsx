@@ -119,6 +119,7 @@ import { groupHasNews, serverShows, type FoldMemory, type FoldName } from './thr
 import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { AckStayContext, ackStayAttrs, useAckStay } from './useAckStay';
+import { newsShows } from './ack-stay';
 import { AckStayLabel } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
 import { useWentOf } from './thread-went';
@@ -612,8 +613,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // place (node-close-stay.ts); a card in a folded group or a closed list just moves, with its line.
   // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
   // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
+  // `approvalAlone`: his Approve or Deny greys only that approval, the rest of the card still his.
   const drawnOpen = useRef<ReadonlySet<string>>(new Set());
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, seen: (t) => drawnOpen.current.has(t.id) });
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, approvalAlone: true, seen: (t) => drawnOpen.current.has(t.id) });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;
@@ -723,13 +725,14 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     return snoozedIds.has(t.id) ? folds.snoozed.open : folds.hidden.open;
   }, hold.reading);
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
-  // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts).
-  const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) }} {...(copy ? { copy } : {})} />;
+  // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts),
+  // nor one his press holds in its stay (his answered approval no longer waits: the card would fold under his click).
+  const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) || greyed.stays.has(t.id) }} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
   const layers = useThreadLayersValue(all, state);
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
-  // A greyed card is acknowledged on the server already: it is no news (useAckStay.tsx).
-  const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => !greyed.stays.has(t.id) && serverShows(t, listedIds.has(t.id)));
+  // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
+  const newsOf = (g: FoldName, list: readonly OrgThread[]) => groupHasNews(g, list, clock, (t) => newsShows(greyed, t.id) && serverShows(t, listedIds.has(t.id)));
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);

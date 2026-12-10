@@ -39,10 +39,11 @@ export interface OrgThreadsState {
    */
   hold?: (threadId: string, how: LeaveHow, words?: string) => (() => void) | undefined;
   /**
-   * Only a list that holds every press (useAckStay.tsx `every`: the new Threads screen's old cards):
-   * his answer to the approval `approvalId` drawn on this thread's card greys the card in place for the
-   * stay, saying what he answered, or only that approval while anything else on the card is still his
-   * (`others`: another approval drawn on it waits). Returns the undo for an answer that did not go.
+   * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
+   * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the
+   * card in place for the stay, saying what he answered, or only that approval while anything else on
+   * the card is still his (`others`: another approval drawn on it waits) and always on the Threads list
+   * (useAckStay `approvalAlone`). Returns the undo for an answer that did not go.
    * useLeaveCard.ts `approval` calls it.
    */
   approved?: (threadId: string, how: ApprovalPress, approvalId: string, others: boolean) => (() => void) | undefined;

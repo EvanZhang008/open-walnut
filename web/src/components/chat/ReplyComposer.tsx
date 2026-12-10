@@ -41,7 +41,7 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
-  // Its height as he pressed send (read at the key or pointer press, before the send empties it), held while `holdHeight`.
+  // Its height as he pressed send (read at the Enter key or pointer press, before the send empties it), held while `holdHeight`; used once.
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(0);
   const holding = useRef(holdHeight);
@@ -51,14 +51,16 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   // Its drawn height, fractions kept (offsetHeight rounds, which would move the card by a pixel).
   const notePress = () => { pressed.current = box.current?.getBoundingClientRect().height ?? 0; };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
-    if (pressed.current) setSentHeight(pressed.current);
+    const height = pressed.current;
+    pressed.current = 0;
+    if (height) setSentHeight(height);
     const ok = await onSend(text, images);
     // Its card was not held for the send (or no longer is): nothing to keep.
     if (!holding.current) setSentHeight(null);
     return ok;
   };
   return (
-    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" style={holdHeight && sentHeight ? { minHeight: sentHeight } : undefined} onKeyDownCapture={notePress} onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>
+    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" style={holdHeight && sentHeight ? { minHeight: sentHeight } : undefined} onKeyDownCapture={(e) => { if (e.key === 'Enter') notePress(); }} onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>
       <ChatInput
         light
         placeholder={placeholder}

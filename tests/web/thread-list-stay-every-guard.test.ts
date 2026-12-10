@@ -5,8 +5,10 @@
  * on stays where it is, greyed, the list not jumping). Both lists that draw thread cards hold every
  * press through the one option of the stay keeper (useAckStay `every`), never a second path.
  *
- * Read from the source: every call of useAckStay in web/src is classed below, and each Threads list
- * passes `every: true`; a new caller fails here until it is classed. Then the two keys `every` adds
+ * Read from the source: every file of web/src that names useAckStay in its code (comments and strings
+ * left out) is classed below, every such name is a direct call imported under its own name (an alias,
+ * a re-export or the hook passed on as a value fails here), and each Threads list passes
+ * `every: true`; a new caller fails here until it is classed. Then the two keys `every` adds
  * are played with real React on a DOM and the timer on fake clocks, through the store's leave
  * (threads_leave_at_once) and without it, with the option as the list passes it and without it (so the
  * case shows what the option does). Snooze's Undo brings the card back live. Invented garden data.
@@ -17,12 +19,12 @@ import fs from 'node:fs'
 import { parseHTML } from 'linkedom'
 import { createElement, act, useContext } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { blankComments } from '../helpers/source-literals'
+import { blankComments, sourceLiterals } from '../helpers/source-literals'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => false }))
 
 const { useAckStay, AckUndoContext } = await import('../../web/src/components/org/useAckStay')
-const { ACK_STAY_MS, cardGreyed } = await import('../../web/src/components/org/ack-stay')
+const { ACK_STAY_MS, approvalBox, boxGreyed, cardGreyed, newsShows } = await import('../../web/src/components/org/ack-stay')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 type AckStayList = import('../../web/src/components/org/useAckStay').AckStayList
@@ -35,20 +37,71 @@ const CALLERS: Record<string, { list: true } | { list: false; why: string }> = {
   'web/src/components/actions/SessionActionStrip.tsx': { list: false, why: 'the one card above a chat, not a Threads list' },
 }
 
+/** `src` as code only: comments and every string, template and pattern blanked, each index kept. */
+function codeOnly(src: string): string {
+  const text = blankComments(src)
+  let out = text
+  for (const l of sourceLiterals(text)) out = out.slice(0, l.start) + ' '.repeat(l.end - l.start) + out.slice(l.end)
+  return out
+}
+/** The text between the `(` at `open` and its matching `)`. */
+function argsAt(code: string, open: number): string {
+  let depth = 0
+  for (let i = open; i < code.length; i++) {
+    if ('([{'.includes(code[i]!)) depth++
+    else if (')]}'.includes(code[i]!) && --depth === 0) return code.slice(open + 1, i)
+  }
+  throw new Error('unclosed call')
+}
+interface Use { f: string; calls: string[]; others: string[] }
+/** Every file of web/src (but the hook's own) that names useAckStay in code: its calls' arguments, and every other use of the name (import lines aside). */
+function usesOf(files: readonly string[]): Use[] {
+  return files.flatMap((f) => {
+    const code = codeOnly(fs.readFileSync(f, 'utf8'))
+    if (!/\buseAckStay\b/.test(code)) return []
+    // Import declarations aside: what they bring in under its own name is checked at the call.
+    const body = code.replace(/\bimport\s+(?:type\s+)?\{[^}]*\}\s*from\s*/g, (m) => (/\buseAckStay\s+as\b/.test(m) ? m : ' '.repeat(m.length)))
+    const calls: string[] = []
+    const others: string[] = []
+    for (const m of body.matchAll(/\buseAckStay\b(\s*\()?/g)) {
+      if (m[1]) calls.push(argsAt(body, m.index! + m[0].length - 1))
+      else others.push(body.slice(Math.max(0, m.index! - 30), m.index! + 40).replace(/\s+/g, ' '))
+    }
+    return [{ f, calls, others }]
+  })
+}
+
 describe('every Threads list holds every press of his', () => {
   const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
-  const calls = files('web/src')
-    .filter((f) => !f.endsWith('/useAckStay.tsx'))
-    .flatMap((f) => [...blankComments(fs.readFileSync(f, 'utf8')).matchAll(/\buseAckStay\(([^;]*)\);/g)].map((m) => ({ f, args: m[1]! })))
-  it('every caller is classed', () => {
-    expect(calls.length).toBeGreaterThan(2)
-    expect([...new Set(calls.map((c) => c.f))].sort(), 'a new useAckStay caller: class it in CALLERS').toEqual(Object.keys(CALLERS).sort())
+  const uses = usesOf(files('web/src').filter((f) => !f.endsWith('/useAckStay.tsx')))
+  it('every file that names the hook is classed', () => {
+    expect(uses.flatMap((u) => u.calls).length).toBeGreaterThan(2)
+    expect(uses.map((u) => u.f).sort(), 'a new file names useAckStay: class it in CALLERS').toEqual(Object.keys(CALLERS).sort())
+  })
+  it('every use of the name is a direct call under its own name (no alias, re-export or hook passed on)', () => {
+    for (const u of uses) expect(u.others, `${u.f}: useAckStay used other than as a call`).toEqual([])
   })
   it('each Threads list passes every: true (its Follow up and Snooze grey in place too)', () => {
-    for (const c of calls) {
-      if (!CALLERS[c.f]?.list) continue
-      expect(/\{[^}]*\bevery:\s*true\b/.test(c.args), `${c.f}: useAckStay(${c.args.slice(0, 80)}...) must pass every: true`).toBe(true)
+    for (const u of uses) {
+      if (!CALLERS[u.f]?.list) continue
+      expect(u.calls.length, `${u.f}: calls the hook`).toBeGreaterThan(0)
+      for (const args of u.calls) expect(/\{[^}]*\bevery:\s*true\b/.test(args), `${u.f}: useAckStay(${args.slice(0, 80)}...) must pass every: true`).toBe(true)
     }
+  })
+  it('the reader finds calls written any way, and flags an alias or a value', () => {
+    const at = (src: string) => {
+      const dir = fs.mkdtempSync(`${process.env.TMPDIR ?? '/tmp'}/ack-stay-guard-`)
+      const f = `${dir}/x.tsx`
+      fs.writeFileSync(f, src)
+      try { return usesOf([f])[0] } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    }
+    expect(at("import { useAckStay } from './useAckStay'\nconst s = useAckStay(g, k, { every: true, seen: (t) => f(t) }).state\n")?.calls).toEqual(['g, k, { every: true, seen: (t) => f(t) }'])
+    expect(at("import { useAckStay } from './useAckStay'\nconst x = wrap(useAckStay(g, k))\n")?.calls).toEqual(['g, k'])
+    expect(at("import { useAckStay as useStay } from './useAckStay'\nuseStay(g, k)\n")?.others.length).toBe(1)
+    expect(at("export { useAckStay } from './useAckStay'\n")?.others.length).toBe(1)
+    expect(at("import * as S from './useAckStay'\nconst h = S.useAckStay\n")?.others.length).toBe(1)
+    // A path or a comment naming it is no use of the hook.
+    expect(at("import type { AckStayList } from './useAckStay' // useAckStay\n")).toBeUndefined()
   })
 })
 
@@ -94,7 +147,16 @@ async function draw(threads: Thread[], atOnce: boolean, opts: AckStayOpts | unde
 }
 const drawn = (id: string) => out!.state.threads!.find((t) => t.id === id)!
 /** The option as the Threads list passes it (OrgThreads.tsx; its `seen` is the cards it drew open). */
-const LIST: AckStayOpts = { every: true, seen: () => true }
+const LIST: AckStayOpts = { every: true, approvalAlone: true, seen: () => true }
+/** The new screen's old cards (request-view-old-cards.tsx): every press held, an approval's answer greying the card whole when nothing else on it is his. */
+const OLD_CARDS: AckStayOpts = { every: true, seen: () => true }
+/** The node's own thread at work, every answer on it read: nothing on it waits for him but an approval. */
+function working(id: string, title: string): Thread {
+  return {
+    id, title, state: 'working', createdAt: iso(-60), updatedAt: iso(-5),
+    messages: [{ id: `tm-${id.slice(3, 11)}`, at: iso(-40), text: `Water the ${title}?`, via: 'chat', readAt: iso(-5), answer: { text: `Watering the ${title} now.`, at: iso(-6), readAt: iso(-5) } }],
+  } as unknown as Thread
+}
 
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -163,5 +225,63 @@ describe('his Undo of a Snooze on the Threads list', () => {
     expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' })
     expect(cardGreyed(out!.greyed, rows[1]!.id), 'live again').toBe(false)
     expect(out!.state.threads!.map((t) => t.id)).toEqual(rows.map((t) => t.id))
+  })
+})
+
+describe('his Undo of a new time on a card snoozed already (review M1)', () => {
+  it('puts the snooze it had back, never takes the snooze off', async () => {
+    const pear = { ...needs('th-pear0000001', 'pear tree', -10), snoozed: { until: iso(300), at: iso(-8), by: 'human' } } as unknown as Thread
+    const rows = [needs('th-apple000001', 'apple tree', -5), pear]
+    await draw(rows, true, LIST)
+    await act(async () => { await out!.state.update(pear.id, { snooze: iso(600) }, 'card-1') })
+    await draw([rows[0]!, { ...pear, snoozed: { until: iso(600), at: iso(1), by: 'human' } } as unknown as Thread], true, LIST)
+    expect(cardGreyed(out!.greyed, pear.id)).toBe(true)
+    update.mockClear()
+    await act(async () => { undo!(pear.id); await Promise.resolve() })
+    expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300) })
+    expect(update).not.toHaveBeenCalledWith(pear.id, { snooze: '' })
+    expect(cardGreyed(out!.greyed, pear.id), 'live again').toBe(false)
+  })
+})
+
+describe('a folded group\'s news dot on a card he pressed (review M2)', () => {
+  it('stays dark while the card is greyed, and lights at once when news ends its grey', async () => {
+    const rows = [needs('th-apple000001', 'apple tree', -5), needs('th-pear0000001', 'pear tree', -10)]
+    const pear = rows[1]!
+    await draw(rows, false, LIST)
+    await act(async () => { await KEYS[0]!.run(out!.state, pear) })
+    const asked = filed(pear, 'follow-up')
+    await draw([rows[0]!, asked], false, LIST)
+    expect(newsShows(out!.greyed, pear.id), 'greyed: filed on the server already, no news').toBe(false)
+    // The node answers his Follow up: news on the card.
+    const answered = { ...asked, state: 'answered', updatedAt: iso(2), messages: asked.messages.map((m, i) => (i === asked.messages.length - 1 ? { ...m, answer: { text: 'The frost spared the buds.', at: iso(2) } } : m)) } as unknown as Thread
+    await draw([rows[0]!, answered], false, LIST)
+    expect(out!.greyed.stays.has(pear.id), 'its place still held till the timer').toBe(true)
+    expect(cardGreyed(out!.greyed, pear.id)).toBe(false)
+    expect(newsShows(out!.greyed, pear.id), 'drawn live: its news lights the dot now').toBe(true)
+  })
+  it('the Threads list\'s folded groups read it so', () => {
+    const line = codeOnly(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')).split('\n').find((l) => /\bconst newsOf\b/.test(l)) ?? ''
+    expect(line, 'newsOf reads newsShows').toMatch(/\bnewsShows\(greyed, t\.id\)/)
+    expect(line, 'never every stay (a place-only stay is drawn live)').not.toMatch(/greyed\.stays\.has/)
+  })
+})
+
+describe('his Approve on the Threads list (review M3)', () => {
+  const vine = working('th-vine0000001', 'grape vine')
+  it('greys only that approval, the rest of the card his: his Follow up on it greys the card then', async () => {
+    await draw([vine], false, LIST)
+    let undoApproval: (() => void) | undefined
+    await act(async () => { undoApproval = out!.state.approved!(vine.id, 'approve', 'ap-vine000001', false) })
+    expect(undoApproval).toBeTypeOf('function')
+    expect(boxGreyed(out!.greyed, vine.id, approvalBox('ap-vine000001')), 'the approval greyed').toBe(true)
+    expect(cardGreyed(out!.greyed, vine.id), 'the card still his').toBe(false)
+    await act(async () => { out!.state.hold!(vine.id, 'follow-up', 'Prune the vine too?') })
+    expect(cardGreyed(out!.greyed, vine.id), 'his Follow up greys it whole').toBe(true)
+  })
+  it('the new screen\'s old cards grey the card whole when nothing else on it is his (what approvalAlone changes)', async () => {
+    await draw([vine], false, OLD_CARDS)
+    await act(async () => { out!.state.approved!(vine.id, 'approve', 'ap-vine000001', false) })
+    expect(cardGreyed(out!.greyed, vine.id)).toBe(true)
   })
 })

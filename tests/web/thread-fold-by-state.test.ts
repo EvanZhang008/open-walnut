@@ -454,7 +454,7 @@ describe('every kind of thread card folds through the one fold', () => {
     expect(keepers).toEqual([`${ORG}/thread-fold.tsx`])
   })
 
-  it('the list tells each card where it is drawn (Pending triage, an approval waiting on it)', () => {
-    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\) \}\}/)
+  it('the list tells each card where it is drawn (Pending triage, an approval waiting on it, a stay of his press holding it)', () => {
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\) \|\| greyed\.stays\.has\(t\.id\) \}\}/)
   })
 })

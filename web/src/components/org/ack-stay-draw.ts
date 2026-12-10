@@ -19,8 +19,9 @@ export function dropStay(m: AckStays, id: string): AckStays {
 
 /**
  * The model once the list reads `live` (the node's rows as the store draws them; `listed`: the ids
- * his view lists among them now): every greyed card with news leaves the set (see above), one whose
- * Acknowledge shows filed is marked so. `m` itself when nothing changed. Pure.
+ * his view lists among them now): every greyed card with news leaves the set (see above; with
+ * `every`, a list that holds every press, its grey ends but its place holds till the timer: placeOf),
+ * one whose Acknowledge shows filed is marked so. `m` itself when nothing changed. Pure.
  */
 export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false): AckStays {
   if (!m.stays.size || !live) return m;

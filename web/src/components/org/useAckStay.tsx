@@ -15,7 +15,7 @@
  * card stays drawn where it was, greyed, saying what he chose (ack-stay.ts stayChose).
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { listedForHim } from '@open-walnut/thread-view';
+import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -25,7 +25,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { dropStay, drawStays, releaseBoxes, releaseIds, settleStays } from './ack-stay-draw';
 import { noteReleased } from './ack-stay-release';
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
@@ -74,15 +74,19 @@ export interface AckStayList {
  * How a list holds his presses. `every`: every press of his on a card greys it in place for the stay,
  * his Follow up and his Snooze too (which leave at once on a list without it): the Threads list
  * (OrgThreads.tsx) and the new Threads screen's old cards (request-view-old-cards.tsx), where the rule
- * is that nothing he does takes a card away. Guard: tests/web/request-view-old-cards-stay.test.ts.
+ * is that nothing he does takes a card away. Guards: tests/web/thread-list-stay-every-guard.test.ts
+ * (every caller), tests/web/request-view-old-cards-stay.test.ts (every press on the old cards).
+ * `approvalAlone`: his answer to an approval greys only that approval's box, never the card whole, so
+ * the rest of the card stays his (the Threads list; the lead's decision 2026-12-10, review M3).
  * `seen`: a card the list drew open for him in its last read; a node's close of one of them stays greyed
  * in its place (node-close-stay.ts). None given: every card counts as seen.
  */
-export interface AckStayOpts { every?: boolean; seen?: (t: OrgThread) => boolean }
+export interface AckStayOpts { every?: boolean; approvalAlone?: boolean; seen?: (t: OrgThread) => boolean }
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
   const every = !!opts?.every;
+  const approvalAlone = !!opts?.approvalAlone;
   const seen = opts?.seen;
   const on = useExperimental('threads_ack_stays');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
@@ -154,7 +158,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const wasStay = snooze ? latest.current.stays.get(threadId) : undefined;
     if (snooze) {
       focusOnward(threadId, CARD_ROWS);
-      setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now()) }));
+      // A new time on a card snoozed already: its Undo puts that time back (staySnoozed `was`).
+      const was = now && snoozedNow(now, Date.now()) ? now.snoozed!.until : '';
+      setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now(), was) }));
     }
     if (whole || boxes) {
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS);
@@ -230,20 +236,21 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
 
   // His answer to an approval on a card of a list that holds every press (ack-stay.ts stayApproved):
   // the card greys whole in place saying what he answered, drawn as at his press; with anything else on
-  // it still his (`others`: another approval on it; its decision; a box or answer unread) only that
-  // approval greys and the rest stays live (2026-12-10 review M1). Nothing goes to the thread's store.
+  // it still his (`others`: another approval on it; its decision; a box or answer unread), or on a list
+  // that greys the approval alone (`approvalAlone`), only that approval greys and the rest stays live
+  // (2026-12-10 review M1, M3). Nothing goes to the thread's store.
   const approved = useLeanCallback((threadId: string, how: ApprovalPress, approvalId: string, others: boolean): (() => void) | undefined => {
     const now = latest.current;
     const row = (drawStays(given.threads, now) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
     const s = now.stays.get(threadId);
     const choiceOpen = row.state === 'needs' && !row.closed && !s?.said;
-    const owed = others || choiceOpen || (othersWait(now, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
+    const owed = approvalAlone || others || choiceOpen || (othersWait(now, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
     focusOnward(threadId, owed ? APPROVAL_ROWS : CARD_ROWS);
     const box = approvalBox(approvalId);
     setHeld((h) => ({ key: h.key, m: stayApproved(h.m, row, Date.now(), approvalId, how === 'deny' ? DENIED_WORD : APPROVED_WORD, owed) }));
     return () => setHeld((h) => ({ key: h.key, m: owed ? refusePress(h.m, threadId, [box]) : refuseChoice(h.m, threadId, s, false) }));
-  }, [given.threads]);
+  }, [given.threads, approvalAlone]);
 
   // The approvals live on each card as last told while it was not greyed whole (ThreadApprovals.tsx): kept
   // here, so a card drawn anew under its grey (its parts remounted) still knows which ones are new. One
@@ -271,16 +278,19 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const undo = useLeanCallback(async (threadId: string, ackId?: string): Promise<void> => {
     const press = undoOf(latest.current, threadId, ackId);
     const key = `${threadId}\n${ackId ?? ''}`;
-    const unsnooze = ackId === undefined && snoozeHeld(latest.current, threadId);
-    if ((!press && !unsnooze) || undoing.current.has(key)) return;
+    // His Undo of his Snooze puts back the snooze the card had at his press ('' for none: his Unsnooze).
+    const back = ackId === undefined ? snoozeUndoOf(latest.current, threadId) : undefined;
+    if ((!press && back === undefined) || undoing.current.has(key)) return;
     undoing.current.add(key);
     try {
-      // His Undo of his Snooze (staySnoozed): the snooze taken off, then the card is live again in its place.
-      if (unsnooze) {
+      // His Undo of his Snooze (staySnoozed): the snooze as it was put back, then the card is live again in its place.
+      if (back !== undefined) {
         const out = snoozing.current.get(threadId);
         // The Snooze not written: nothing to take off, the card is back as it was (update's refusal did it).
         if (out && !(await out)) return;
-        if (await given.update(threadId, { snooze: '' })) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) }));
+        // A time that came meanwhile is no snooze to put back.
+        const snooze = back && Date.parse(back) > Date.now() ? back : '';
+        if (await given.update(threadId, { snooze })) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) }));
         return;
       }
       if (!press) return;

@@ -6,13 +6,14 @@
  * through the same store, so an answer in either place takes it off both.
  *
  * Which card shows one: thread-approvals.ts. His answer here is a press on the card (useLeaveCard.ts
- * `approval`): a list that holds every press (the new Threads screen's old cards) greys the card in
- * place for its stay; anywhere else the answer is only written, as before.
+ * `approval`): a list that holds every press (the Threads list, the new Threads screen's old cards)
+ * greys the card, or only that approval, in place for its stay (useAckStay.tsx `approved`); anywhere
+ * else the answer is only written, as before.
  */
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { AckStayContext } from '@/components/org/useAckStay';
 import { StayLabel } from '@/components/org/stay-label';
-import { approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
+import { approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { useLeaveCard } from '@/components/org/useLeaveCard';
@@ -41,7 +42,10 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   // approvals he answered are drawn as they stood at his press for the stay (2026-12-10 review M2).
   const m = useContext(AckStayContext);
   const word = choseWordOf(m, t.id);
-  const whole = cardGreyed(m, t.id) && (word === APPROVED_WORD || word === DENIED_WORD);
+  // Greyed whole by another press after his answer here (his Follow up, his Acknowledge): what he
+  // answered stays drawn as at his press, saying his answer (`answered`).
+  const answered = approvalsAnswered(m, t.id);
+  const whole = cardGreyed(m, t.id) && (word === APPROVED_WORD || word === DENIED_WORD || answered.length > 0);
   const boxed = approvalsGreyed(m, t.id);
   const held = whole || boxed.length > 0;
   // His answer, wherever he gives it (here, the dialog, the corner card): the card's one way of acting,
@@ -67,7 +71,7 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   const approvalsLive = state.approvalsLive;
   useEffect(() => { approvalsLive?.(t.id, live ? live.split('\n') : []); }, [approvalsLive, t.id, live]);
   if (!mine.length && !held) return null;
-  return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} /></ApprovalPressContext.Provider>;
+  return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} answered={answered} /></ApprovalPressContext.Provider>;
 }
 
 /**
@@ -97,7 +101,7 @@ export function useWaitingApprovals(all: readonly OrgThread[] | null, tasks: rea
 }
 
 /** Mounted only while the card shows one (or holds one he answered): its clock ticks here, never on every card. */
-function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: readonly Approval[]; whole: boolean; boxed: readonly string[] }) {
+function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread; list: readonly Approval[]; whole: boolean; boxed: readonly string[]; answered: readonly string[] }) {
   const s = useApprovals();
   const now = useNow(1000);
   const shown = list.filter((a) => !!s.done[a.id] || (s.items.has(a.id) && Date.parse(a.expiresAt) > now));
@@ -123,7 +127,7 @@ function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: rea
       {ids.map((id) => {
         const kept = drawn.current.get(id);
         // As at his press: the card greyed whole, or this approval greyed on its own.
-        if (kept && (atPress.length || greyed.has(id))) return <HeldApproval key={id} t={t} d={kept} own={!whole} errors={s.errors} />;
+        if (kept && (atPress.length || greyed.has(id))) return <HeldApproval key={id} t={t} d={kept} own={!whole || answered.includes(id)} errors={s.errors} />;
         const a = live.get(id);
         if (!a) return null;
         const done = s.done[a.id];

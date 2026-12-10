@@ -72,9 +72,11 @@ export const ACK_STAY_MS = 300_000;
  * as taken, and `row` is the card at his first press on it; `pending.kept`: kept before this press).
  * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
  * own), oldest first: what its Undo names (undoOf). `closer`: no press of his; its node closed it as
- * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen.
+ * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen. `snoozed`:
+ * his Snooze greyed it (staySnoozed); `was`, the time it was snoozed to at his press ('' when it was
+ * not), what its Undo puts back.
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -158,14 +160,16 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
 }
 
 /**
- * His Snooze of `row` on a list that holds every press (useAckStay `every`: the new Threads screen's
- * old cards): the card greys whole in its place saying "Snoozed", drawn as it stood at his press (so
- * it is not drawn as put aside, and no list takes it away) until the timer, as his choice is
- * (stayChose); its Undo is his Unsnooze (`snoozed`, snoozeHeld). Pure.
+ * His Snooze of `row` on a list that holds every press (useAckStay `every`: the Threads list and the
+ * new Threads screen's old cards): the card greys whole in its place saying "Snoozed", drawn as it
+ * stood at his press (so it is not drawn as put aside, and no list takes it away) until the timer, as
+ * his choice is (stayChose). Its Undo puts back the snooze it had at his press (`was`, the time it was
+ * snoozed to then; '' when it was not, then the Undo is his Unsnooze): a new time picked on a card
+ * snoozed already is undone to the old time, never to no snooze (2026-12-10 review M1). Pure.
  */
-export function staySnoozed(m: AckStays, row: OrgThread, now: number): AckStays {
+export function staySnoozed(m: AckStays, row: OrgThread, now: number, was = ''): AckStays {
   const next = stayChose(m, row, now, SNOOZED_WORD, false);
-  return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, snoozed: true }) };
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, snoozed: { was } }) };
 }
 
 /** The box an approval drawn on a card stands in (ThreadApprovals.tsx), for a stay that greys it alone. */
@@ -201,6 +205,11 @@ export function approvalNews(m: AckStays, row: OrgThread): AckStays {
   return s?.whole ? { ...m, stays: new Map(m.stays).set(row.id, placeOf(row, s)) } : m;
 }
 
+/** The approvals he answered on the card `id` in its stay (stayApproved with `owed`), by approval id, also once the card greys whole after it. Pure. */
+export function approvalsAnswered(m: AckStays, id: string): string[] {
+  return [...(m.stays.get(id)?.boxes ?? [])].filter((b) => b.startsWith('approval:')).map((b) => b.slice('approval:'.length));
+}
+
 /** The approvals of the card `id` greyed on their own (stayApproved with `owed`), by approval id; none on a card greyed whole. Pure. */
 export function approvalsGreyed(m: AckStays, id: string): string[] {
   const s = m.stays.get(id);
@@ -217,8 +226,18 @@ export function approvalsGreyed(m: AckStays, id: string): string[] {
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 export const placeOf = (row: OrgThread, s: Stay): Stay => ({ row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true });
 
-/** The card `id` stands greyed by his Snooze (staySnoozed): its Undo takes the snooze off. Pure. */
+/** The card `id` stands greyed by his Snooze (staySnoozed): its Undo puts back the snooze it had before. Pure. */
 export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
+
+/** What the Undo of his Snooze greying the card `id` sends as its `snooze`: the time it had at his press, '' for none; undefined when no Snooze greys it. Pure. */
+export const snoozeUndoOf = (m: AckStays, id: string): string | undefined => (snoozeHeld(m, id) ? m.stays.get(id)!.snoozed!.was : undefined);
+
+/**
+ * News on the card `id` lights its folded group's dot unless the card stands greyed whole (his press,
+ * filed on the server already): a stay that only holds its place (news ended its grey: placeOf) or
+ * greys only boxes is drawn live, so its news shows at once (2026-12-10 review M2). Pure.
+ */
+export const newsShows = (m: AckStays, id: string): boolean => !cardGreyed(m, id);
 
 /**
  * Something on the card `id`, besides its decision, still waits for him: a box drawn with its own
