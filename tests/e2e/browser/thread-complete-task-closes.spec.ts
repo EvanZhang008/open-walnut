@@ -9,6 +9,9 @@
  *     Needs you. Nothing of his is marked read.
  *  2. Five answered cards closed in one go leave one "5 moved to Done" line, not five.
  * Pictured at 1280x800. This file writes only its own task's Threads and puts its switches back.
+ *
+ * Needs its own config, which seeds the task and lets the closes run (the shared fixture has neither):
+ *   bun x playwright test --config tests/e2e/browser/complete-task-close.config.ts --project chromium --retries=0
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'

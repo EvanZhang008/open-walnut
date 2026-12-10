@@ -111,9 +111,11 @@ delete process.env.WALNUT_TASK_DIR
 // parks at `provision` instead of deploying anything. See providers/fake.ts.
 process.env.WALNUT_CLOUD_SETUP_FAKE = '1'
 process.argv.push('--_ephemeral-child', '--_own-accounts')
-// A completed task's answered threads close on this server too (thread-complete-close-run.ts; an ephemeral one
-// closes none unless a test asks): thread-complete-task-closes.spec.ts walks it.
-process.env.WALNUT_EPHEMERAL_COMPLETE_CLOSES = '1'
+// Only under complete-task-close.config.ts (PW_COMPLETE_TASK_CLOSES=1): a completed task's answered threads
+// close on this server too (thread-complete-close-run.ts; an ephemeral one closes none unless a test asks), and
+// its task, session and transcript are seeded. Every other run's fixture is as it was without them.
+const completeTaskCloses = process.env.PW_COMPLETE_TASK_CLOSES === '1'
+if (completeTaskCloses) process.env.WALNUT_EPHEMERAL_COMPLETE_CLOSES = '1'
 // The server's question-naming AI stub answers for these sessions (tests only).
 process.env.WALNUT_THREAD_AI_STUB = THREAD_AI_STUB_PREFIX
 // The mock CLI answers like a model here: the user's words echoed, none of the
@@ -356,8 +358,8 @@ await fs.writeFile(
     },
     tasks: [
       replyLanguageTask(),
-      // thread-complete-task-closes.spec.ts: a task with Threads on, completed three days ago.
-      completeCloseTask(agoIso),
+      // thread-complete-task-closes.spec.ts (its own config): a task with Threads on, completed three days ago.
+      ...(completeTaskCloses ? [completeCloseTask(agoIso)] : []),
       {
         id: 'pw-task-001',
         title: 'Playwright test task',
@@ -4208,7 +4210,7 @@ await fs.mkdir(searchAskFixtureRoot, { recursive: true })
 }
 // The turn-end reply-language rewrite (reply-language-fixture.ts): a held reply and its rewrite.
 await writeReplyLanguageTranscript(path.join(tmpBase, '.claude', 'projects', vscodeFixtureRoot.replace(/[^a-zA-Z0-9]/g, '-')), sessionFixtureNow)
-await writeCompleteCloseTranscript(path.join(tmpBase, '.claude', 'projects', vscodeFixtureRoot.replace(/[^a-zA-Z0-9]/g, '-')), sessionFixtureNow)
+if (completeTaskCloses) await writeCompleteCloseTranscript(path.join(tmpBase, '.claude', 'projects', vscodeFixtureRoot.replace(/[^a-zA-Z0-9]/g, '-')), sessionFixtureNow)
 const oldExactTargetAt = new Date(sessionFixtureNow - 30 * 24 * 60 * 60 * 1_000).toISOString()
 const scaleSessions = Array.from({ length: 501 }, (_, index) => ({
   claudeSessionId: `pw-scale-session-${String(index).padStart(3, '0')}`,
@@ -4232,7 +4234,7 @@ await fs.writeFile(
     sessions: [
       oldImportRecord(new Date().toISOString()),
       replyLanguageSessionRecord(sessionFixtureNow, vscodeFixtureRoot),
-      completeCloseSessionRecord(sessionFixtureNow, vscodeFixtureRoot),
+      ...(completeTaskCloses ? [completeCloseSessionRecord(sessionFixtureNow, vscodeFixtureRoot)] : []),
       {
         claudeSessionId: 'pw-vscode-session',
         taskId: 'pw-task-vscode',
