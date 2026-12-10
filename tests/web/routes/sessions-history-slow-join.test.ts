@@ -3,8 +3,9 @@
  * re-warming it): the first poll waits its whole ceiling (POLLED_HOST_READ_MS) and answers the copy
  * kept here marked `loading`; a poll that joins that same read, known slow now, answers by
  * POLLED_JOIN_SLOW_READ_MS (src/core/hosts/remote-read-bound.ts joinCeiling) and joins it, and the
- * read's rows reach the next poll with no second read. A delta poll is never shortened (its cut would
- * make the page rebuild in full).
+ * read's rows reach the next poll with no second read. A delta poll of a session read here (no shared
+ * bound read) keeps its whole ceiling; a host-judged one is covered where its host read is joined
+ * (tests/core/sessions/host-history-reads-slow-join.test.ts).
  *
  * 2026-12-10: after clouddev's server updated at 15:49Z, and again after the Mac's restart at 15:50Z,
  * two open pages' polls each waited the whole 4.5 s, about 7 each in a row, to serve the same kept
@@ -108,7 +109,7 @@ describe('a page\'s poll that joins a read known slow answers its kept copy by t
     expect(second.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
     expect(texts(second.body)).toEqual(['kept'])
     expect(second.ceilingMs).toBeLessThanOrEqual(POLLED_JOIN_SLOW_READ_MS)
-    // A delta poll meanwhile keeps its own whole ceiling.
+    // A delta poll of this session (read here, not by its host) keeps its own whole ceiling.
     const delta = await poll(DELTA)
     expect(delta.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
     expect(delta.ceilingMs).toBeGreaterThan(POLLED_JOIN_SLOW_READ_MS)
