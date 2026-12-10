@@ -20,8 +20,10 @@
  * value that is not rows is one line, so only small ones are kept). Only the readers a page polls and
  * the byte ranges of older pages are kept (KEPT_ON_DISK): a one-off read is never asked again.
  *
- * Writes are coalesced per file (the first soon, then at most every KEPT_DISK_WRITE_EVERY_MS), and the
- * server's stop writes what is due (flushKeptAnswers), so a restart finds the version it last held. A
+ * Writes are coalesced per file (the first soon, then at most every KEPT_DISK_WRITE_EVERY_MS; a copy
+ * read back from its file counts as written then), and the server's stop writes what is due
+ * (flushKeptAnswers), so a restart finds the version it last held. A copy whose answer the leader let
+ * go of is written within KEPT_DISK_DROPPED_WRITE_MS, so a waiting write never holds rows for long. A
  * file's mtime is its last use (a write, a load, the host's `same`), so the copies that save the most
  * are the last to go when the folder is pruned. Walnut-owned bookkeeping: an older Walnut never reads
  * this folder, and a format it does not know is dropped.
@@ -31,6 +33,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
@@ -48,8 +51,19 @@ export const KEPT_DISK_FIRST_WRITE_MS = 2_000
  * Later writes of the same file come at most this often: a live session's answer changes at every
  * poll, and the server's stop writes the newest anyway (a crash costs at most this much of it: the
  * host answers a delta of an older version it still knows, or the whole answer).
+ *
+ * An hour, and a copy read back counts as written when it was read (2026-12-10): at five minutes,
+ * with the first write of a process two seconds after the answer, the live server replaced these
+ * files 419 times (154 MB) in the five minutes around one restart (the stop wrote each, and the
+ * first poll after the start wrote each again) and 36 times (17 MB) in five quiet minutes, about
+ * 4.8 GB a day, for a copy only a crash reads at that age.
  */
-export const KEPT_DISK_WRITE_EVERY_MS = 5 * 60_000
+export const KEPT_DISK_WRITE_EVERY_MS = 60 * 60_000
+/**
+ * A copy whose answer the leader no longer keeps (its budget, the idle drop) is written at most this
+ * long after the file's last write: the waiting write is all that still holds its rows.
+ */
+export const KEPT_DISK_DROPPED_WRITE_MS = 5 * 60_000
 /** A file's last use is written at most this often (its mtime: what the prune goes by). */
 const TOUCH_EVERY_MS = 10 * 60_000
 /** The folder holds at most this much; the least recently used files go first. */
@@ -77,10 +91,18 @@ const fileOf = (host: string, key: string): string =>
   path.join(HOST_ANSWERS_CACHE_DIR, `${crypto.createHash('sha1').update(`${host}\u0000${key}`).digest('hex')}.jsonl`)
 const yieldLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
-interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout> }
+interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout>; due: number }
 const pending = new Map<string, Pending>()
 /** When each file was last written or touched. */
 const lastWriteAt = new Map<string, number>()
+/**
+ * When each file this process has not written yet was read back: its next write waits from then,
+ * as from a write. Apart from lastWriteAt, which also holds off a touch: the host's first `same`
+ * after a restart is a use of the copy and must move its mtime.
+ */
+const loadedAt = new Map<string, number>()
+/** When the file's content was last known to be on disk: written, else read back. */
+const onDiskSince = (file: string): number => lastWriteAt.get(file) ?? loadedAt.get(file) ?? -Infinity
 const lastTouchAt = new Map<string, number>()
 /** Writes in flight, so a load of the same file (and the stop) can wait for them. */
 const writing = new Map<string, Promise<void>>()
@@ -97,10 +119,36 @@ export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): voi
   const queued = pending.get(file)
   if (queued) { queued.copy = copy; return }
   const now = Date.now()
-  const wait = Math.max(KEPT_DISK_FIRST_WRITE_MS, (lastWriteAt.get(file) ?? -Infinity) + KEPT_DISK_WRITE_EVERY_MS - now)
+  const wait = Math.max(KEPT_DISK_FIRST_WRITE_MS, onDiskSince(file) + KEPT_DISK_WRITE_EVERY_MS - now)
+  pending.set(file, { host, key, copy, timer: writeIn(file, wait), due: now + wait })
+}
+
+function writeIn(file: string, wait: number): ReturnType<typeof setTimeout> {
   const timer = setTimeout(() => { void flush(file) }, wait)
   timer.unref?.()
-  pending.set(file, { host, key, copy, timer })
+  return timer
+}
+
+/**
+ * The leader let go of its answer to `key` (on any host): a copy of it still waiting for its write
+ * is written within KEPT_DISK_DROPPED_WRITE_MS of its file's last write, not at the end of the hour.
+ */
+export function keptAnswerDropped(key: string): void {
+  const now = Date.now()
+  for (const [file, entry] of pending) {
+    if (entry.key !== key) continue
+    const wait = Math.max(KEPT_DISK_FIRST_WRITE_MS, onDiskSince(file) + KEPT_DISK_DROPPED_WRITE_MS - now)
+    if (now + wait >= entry.due) continue
+    clearTimeout(entry.timer)
+    entry.timer = writeIn(file, wait)
+    entry.due = now + wait
+  }
+}
+
+/** Tests: how long until the copy for (host, key) is written (ms), or null when none waits. */
+export function _keptWriteDueInForTesting(host: string, key: string): number | null {
+  const entry = pending.get(fileOf(host, key))
+  return entry ? entry.due - Date.now() : null
 }
 
 /**
@@ -131,8 +179,19 @@ async function loadFile(file: string, host: string, key: string): Promise<Loaded
   }
   try {
     const copy = await decode(text, host, key)
-    if (copy) return { ...copy, usedAt }
+    if (copy) {
+      // The file holds this copy: its next write is due an interval from now, as after a write
+      // (the stop before a restart wrote it, and the first poll after the start changes it).
+      if (!lastWriteAt.has(file)) {
+        const now = Date.now()
+        loadedAt.set(file, now)
+        if (loadedAt.size > CLOCKS_MAX) forgetOldClocks(loadedAt, now, KEPT_DISK_WRITE_EVERY_MS)
+      }
+      return { ...copy, usedAt }
+    }
   } catch { /* torn or foreign: dropped below */ }
+  // No file holds a copy any more: the next answer is written soon, not an interval from now.
+  forgetClocks(file)
   log.session.info('kept host answer on disk dropped: not the version it is stamped with', { host, file: path.basename(file) })
   await fsp.unlink(file).catch(() => {})
   return null
@@ -162,7 +221,14 @@ export function forgetKeptAnswer(host: string, key: string): void {
   try { file = fileOf(host, key) } catch { return }
   const queued = pending.get(file)
   if (queued) { clearTimeout(queued.timer); pending.delete(file) }
+  forgetClocks(file)
   void (writing.get(file) ?? Promise.resolve()).then(() => fsp.unlink(file)).catch(() => {})
+}
+
+/** The file is going: nothing was written or read back that a next write could wait on. */
+function forgetClocks(file: string): void {
+  lastWriteAt.delete(file)
+  loadedAt.delete(file)
 }
 
 async function decode(text: string, host: string, key: string): Promise<KeptOnDisk | null> {
@@ -215,6 +281,7 @@ function flush(file: string): Promise<void> {
   clearTimeout(entry.timer)
   const now = Date.now()
   lastWriteAt.set(file, now)
+  loadedAt.delete(file)
   if (lastWriteAt.size > CLOCKS_MAX) forgetOldClocks(lastWriteAt, now, KEPT_DISK_WRITE_EVERY_MS)
   const before = writing.get(file) ?? Promise.resolve()
   const run = before.then(async () => {
@@ -224,6 +291,7 @@ function flush(file: string): Promise<void> {
       const text = await encode(entry.host, entry.key, entry.copy)
       await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
       await writeFileAtomic(file, text, 0o600)
+      noteDiskWrite(file, Buffer.byteLength(text))
     } catch (err) {
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
     }
@@ -277,6 +345,7 @@ export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): 
   writing.clear()
   loading.clear()
   lastWriteAt.clear()
+  loadedAt.clear()
   lastTouchAt.clear()
   lastPruneAt = 0
   if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }

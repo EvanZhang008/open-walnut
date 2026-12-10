@@ -55,7 +55,7 @@ import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
-import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
+import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
@@ -139,7 +139,7 @@ export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
 const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 
 /** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
-const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => staleLoad(key) })
+const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => { staleLoad(key); keptAnswerDropped(key) } })
 /** Disk loads in flight, by key: an answer kept or dropped meanwhile makes the load's copy out of date. */
 const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
 const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
