@@ -70,6 +70,7 @@
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
  * run in Unicode mode and write "any character" out, as internal-lines.ts does.
  */
+import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive, type PairCarry } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
@@ -545,6 +546,14 @@ export function hasCardLine(text: string | undefined): boolean {
  * closed yet, so no part of the tag flashes up.
  */
 export function stripCardTags(text: string, streaming = false): string {
+  return streaming ? stripped(text, true) : strippedStored(text);
+}
+
+// A stored reply's text as shown, remembered by text: every pass of a chat reads it of every row
+// (its turn marker, its kind) and the bubble again (bounded-cache.ts).
+const strippedStored = memoByText((text) => stripped(text, false));
+
+function stripped(text: string, streaming: boolean): string {
   text = openingsAlone(text).text;
   // A tag that started and may still close as more comes: nothing from its start line on shows yet.
   if (streaming && text.includes(HEAD)) {

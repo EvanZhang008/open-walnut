@@ -244,6 +244,7 @@ SOURCES=(
   src/core/text-cut.ts
   src/core/session-effort.ts
   src/lib/ai-only-envelope.ts
+  src/lib/bounded-cache.ts
   src/lib/history-injected-banner.ts
   src/lib/history-session-envelope.ts
   src/lib/history-turn-window.ts

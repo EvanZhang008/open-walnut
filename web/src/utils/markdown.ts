@@ -28,6 +28,7 @@ import {
   POS_SUFFIX_SRC,
 } from '../../../src/lib/path-ref-patterns';
 import { LETTER_HREF_SRC } from '../../../src/lib/letter-id-shape';
+import { BoundedCache } from '../../../src/lib/bounded-cache';
 import { rangeIndex } from './range-index';
 import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type BareTaskIdMode, type BareTaskIdRenderer } from './bare-task-ids';
 import { linkLetterIds } from './letter-links';
@@ -1889,8 +1890,8 @@ function proxyImageSrcs(html: string, cwd?: string, host?: string, imageVersion?
   return container.innerHTML;
 }
 
-const mdCache = new Map<string, string>();
 const MD_CACHE_MAX = 200;
+const mdCache = new BoundedCache<string>(MD_CACHE_MAX);
 const MD_CACHE_SKIP_LENGTH = 10_000; // skip caching very long texts to avoid memory bloat
 /** Entity-label store version the cache was filled under. A pill's text now
  *  depends on the store, so a version bump (an OBSERVED task/session title
@@ -2018,11 +2019,7 @@ export function renderMarkdownWithRefs(
     ? `${flags}${text}\0${sessionCwd ?? ''}\0${host}`
     : sessionCwd ? `${flags}${text}\0${sessionCwd}` : `${flags}${text}`;
   const cached = text.length <= MD_CACHE_SKIP_LENGTH ? mdCache.get(key) : undefined;
-  if (cached !== undefined) {
-    mdCache.delete(key);
-    mdCache.set(key, cached);
-    return cached;
-  }
+  if (cached !== undefined) return cached;
 
   let html: string;
   try {
@@ -2093,13 +2090,7 @@ export function renderMarkdownWithRefs(
   });
   html = proxyImageSrcs(html, sessionCwd, host, imageVersion, inlineImages);
 
-  if (text.length <= MD_CACHE_SKIP_LENGTH) {
-    if (mdCache.size >= MD_CACHE_MAX) {
-      const oldest = mdCache.keys().next().value;
-      if (oldest !== undefined) mdCache.delete(oldest);
-    }
-    mdCache.set(key, html);
-  }
+  if (text.length <= MD_CACHE_SKIP_LENGTH) mdCache.set(key, html);
   return html;
 }
 

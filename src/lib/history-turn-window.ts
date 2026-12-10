@@ -1,3 +1,4 @@
+import { memoByText } from './bounded-cache.js';
 import { typedUserText } from './history-injected-banner.js';
 import { isEnvelopeOnly, parseSessionEnvelopes } from './history-session-envelope.js';
 
@@ -20,13 +21,25 @@ export interface HistoryTurnRow {
  */
 export function isHistorySentRow(message: HistoryTurnRow): boolean {
   if (message.role !== 'user' || message.injected || message.text.startsWith('Base directory for this skill:')) return false;
-  const text = typedUserText(message.text).trim();
-  return !!text && !/^\[Request interrupted by user( for tool use)?\]$/.test(text);
+  return sentKind(message.text) !== NOT_SENT;
 }
 
 export function isHistoryUserTurn(message: HistoryTurnRow): boolean {
-  return isHistorySentRow(message) && !isEnvelopeOnly(parseSessionEnvelopes(typedUserText(message.text).trim()));
+  if (message.role !== 'user' || message.injected || message.text.startsWith('Base directory for this skill:')) return false;
+  return sentKind(message.text) === TURN;
 }
+
+// What the two checks read of a row's text, remembered by text: a chat asks them of every row on
+// every pass (the turn window, each row's role and fold), and on the user's page weight the parses
+// behind them were about 500 ms of one Home to Org (2026-12-10, app-responsiveness-budget.spec.ts).
+const NOT_SENT = 0;
+const ENVELOPES_ONLY = 1;
+const TURN = 2;
+const sentKind = memoByText((text): number => {
+  const typed = typedUserText(text).trim();
+  if (!typed || /^\[Request interrupted by user( for tool use)?\]$/.test(typed)) return NOT_SENT;
+  return isEnvelopeOnly(parseSessionEnvelopes(typed)) ? ENVELOPES_ONLY : TURN;
+});
 
 export function historyTurnWindowLimit(
   messages: ReadonlyArray<HistoryTurnRow>,

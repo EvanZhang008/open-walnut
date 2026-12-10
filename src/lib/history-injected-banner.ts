@@ -50,6 +50,7 @@
  * later writes `[/note]` gets their text folded into a disclosure row — the same
  * ambiguity the server-side stripper has always had, and here nothing is deleted.
  */
+import { memoByText } from './bounded-cache.js';
 import { withoutRiders } from './history-walnut-riders.js';
 
 /** A bracket name longer than this is prose that happens to be bracketed. */
@@ -159,6 +160,11 @@ export function splitLeadingBanners(text: string): BannerSplit | null {
  * which turns the human actually sent.
  */
 export function typedUserText(text: string): string {
+  return typedOf(text);
+}
+
+// Remembered by text: every pass of a chat asks it of every person's row (bounded-cache.ts).
+const typedOf = memoByText((text) => {
   const own = withoutRiders(text);
   return splitLeadingBanners(own)?.body ?? own;
-}
+});

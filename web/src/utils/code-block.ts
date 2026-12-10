@@ -22,6 +22,7 @@
  * Relative imports only: the markdown test tier runs this in a bare node env.
  */
 import { refractor } from 'refractor';
+import { BoundedCache } from '../../../src/lib/bounded-cache';
 import tsx from 'refractor/lang/tsx.js';
 import jsx from 'refractor/lang/jsx.js';
 import docker from 'refractor/lang/docker.js';
@@ -407,28 +408,7 @@ const HL_CACHE_MAX = 400;
 const HL_CACHE_MAX_CHARS = 3_000_000;
 /** Finished blocks are highlighted once: a streaming reply re-renders the whole
  *  message on every delta, and only its last block is still changing. */
-const hlCache = new Map<string, string>();
-let hlCacheChars = 0;
-
-function cacheGet(key: string): string | undefined {
-  const hit = hlCache.get(key);
-  if (hit !== undefined) {
-    hlCache.delete(key);
-    hlCache.set(key, hit);
-  }
-  return hit;
-}
-
-function cachePut(key: string, value: string): void {
-  hlCache.set(key, value);
-  hlCacheChars += key.length + value.length;
-  while (hlCache.size > HL_CACHE_MAX || hlCacheChars > HL_CACHE_MAX_CHARS) {
-    const oldest = hlCache.keys().next().value;
-    if (oldest === undefined) break;
-    hlCacheChars -= oldest.length + hlCache.get(oldest)!.length;
-    hlCache.delete(oldest);
-  }
-}
+const hlCache = new BoundedCache<string>(HL_CACHE_MAX, HL_CACHE_MAX_CHARS);
 
 const ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`;
 const MARKED_CODE_RE = new RegExp(`(<code\\b${ATTRS}?\\sdata-hl="([\\w-]*)"${ATTRS}>)([\\s\\S]*?)(<\\/code>)`, 'g');
@@ -599,10 +579,10 @@ export function highlightCodeBlocks(html: string): string {
 
 function colorInner(inner: string, grammar: string): string {
   const key = `${grammar}\0${inner}`;
-  let colored = cacheGet(key);
+  let colored = hlCache.get(key);
   if (colored === undefined) {
     colored = shapeLines(highlightCodeInner(inner, grammar) ?? inner, grammar);
-    cachePut(key, colored);
+    hlCache.set(key, colored);
   }
   return colored;
 }

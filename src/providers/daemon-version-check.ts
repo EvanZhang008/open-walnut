@@ -334,6 +334,8 @@ export const DAEMON_SOURCE_FILES = [
   // The effort registry the parser (and types.ts) import at run time.
   'src/core/session-effort.ts',
   'src/lib/ai-only-envelope.ts',
+  // The bounded cache the row checks below remember their answers in (history-turn-window.ts, card-tag.ts).
+  'src/lib/bounded-cache.ts',
   'src/lib/history-injected-banner.ts',
   'src/lib/history-session-envelope.ts',
   'src/lib/history-turn-window.ts',
