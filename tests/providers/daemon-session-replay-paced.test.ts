@@ -28,7 +28,7 @@ function streamFile(n: number): { file: string; ends: number[]; lines: string[] 
   let at = 0
   for (let i = 0; i < n; i++) {
     // Non-ASCII text on some lines: v counts bytes, not characters.
-    const line = JSON.stringify({ type: 'assistant', i, text: (i % 7 === 0 ? 'é中' : 'x').repeat(300) })
+    const line = JSON.stringify({ type: 'assistant', i, text: (i % 7 === 0 ? '\u00e9\u4e2d' : 'x').repeat(300) })
     lines.push(line)
     at += Buffer.byteLength(line) + 1
     ends.push(at)

@@ -29,6 +29,7 @@ export const DAEMON_HOME_FOLD_STATE: Readonly<Record<string, { fold: string } | 
   sessionCallersOutside: { stays: 'session ids' },
   jobCallersOutside: { stays: 'session ids' },
   featureSockets: { stays: 'keyed by socket' },
+  linkRoomByWs: { stays: 'keyed by socket: the link window of its port-forward and terminal streams, dropped when the socket closes' },
   wsClients: { stays: 'the sockets; their per-home fields are folded by foldAliasedHome' },
   inProcessClients: { stays: 'in-process clients' },
   __wsIds: { stays: 'keyed by socket' },

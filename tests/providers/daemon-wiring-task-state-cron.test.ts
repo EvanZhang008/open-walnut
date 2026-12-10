@@ -23,9 +23,14 @@ describe('versioned events + task state', () => {
   const standaloneSrc = readFile(path.join(ROOT, 'src/providers/daemon-standalone.ts'))
 
   // L1 — both stamp `v` (end-of-line byte offset) on forwarded jsonl events, live AND replay.
-  it('daemon: stamp v = lineStartV + byteLength(line) + 1 in the watcher loop', () => {
-    const re = /lineStartV\s*\+\s*Buffer\.byteLength\(line,\s*['"]utf-8['"]\)\s*\+\s*1/
-    expect(standaloneSrc).toMatch(re)
+  // The catch-up replay (daemon-session-replay.ts) reads in pieces: `base` is the file offset of
+  // the first byte of what it holds, so a line's v is its newline's offset + 1, counted in raw
+  // bytes as the live tailer counts its lineEnd. Behavior: tests/providers/daemon-session-replay-paced.test.ts
+  // checks every replayed v against Buffer.byteLength over lines with non-ASCII text.
+  it('daemon: stamp v = line start + its bytes + 1 in the replay and the live tailer', () => {
+    expect(standaloneSrc).toMatch(/const v = base \+ nl \+ 1\b/)
+    expect(standaloneSrc).toMatch(/base \+= start\b/)
+    expect(tailerSrc).toMatch(/lineEnd \+= \(nl - cut\) \+ 1/)
   })
   it('daemon: forward jsonl events WITH the v field', () => {
     expect(standaloneSrc).toMatch(/sendEvent\(ws,\s*['"]jsonl['"],\s*\{\s*sid,\s*line,\s*v\s*\}\)/)

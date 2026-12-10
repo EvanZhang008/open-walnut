@@ -492,22 +492,26 @@ describe('bounded daemon reads', () => {
   )
 
   it('daemon: cap the catch-up replay with the same window and replay_truncated marker', () => {
-    const block = (src: string): string => {
-      const fn = bodyOf(src, 'addSubscriber')
-      const start = fn.indexOf('const capped = bytesToRead > REPLAY_BACKFILL_MAX_BYTES')
-      const end = fn.indexOf("const text = bytes.toString('utf-8')")
-      expect(start).toBeGreaterThan(-1)
-      expect(end).toBeGreaterThan(start)
-      return fn.slice(start, end)
-    }
     expect(standaloneSrc).toMatch(/REPLAY_BACKFILL_MAX_BYTES = 8 \* 1024 \* 1024/)
+    // addSubscriber hands the gap to the paced replay (daemon-session-replay.ts) with the 8 MB
+    // window and the marker it sends when the gap is over it.
     const fn = bodyOf(standaloneSrc, 'addSubscriber')
+    expect(fn).toMatch(/replay\.run\(ws, \{[^]*?maxBytes: REPLAY_BACKFILL_MAX_BYTES,[^]*?marker: \(skippedBytes, resumeAt\) =>/)
     expect(fn).toContain("subtype: 'replay_truncated'")
+    expect(fn).toContain('skipped_bytes: skippedBytes')
+    expect(fn).toContain('resume_offset: resumeAt')
+    const send = bodyOf(standaloneSrc, 'send')
+    // Over the window it starts one byte before it, so the cut lands on a line start.
+    expect(send).toMatch(/const capped = to - from > maxBytes\b/)
+    expect(send).toMatch(/let pos = capped \? to - maxBytes - 1 : from\b/)
     // The marker rides the jsonl event with v = the replay's resume offset.
-    expect(fn).toMatch(/sendEvent\(ws, 'jsonl', \{ sid, line: marker, v: lineStartV \}\)/)
-    // The read is sized from the window, never from the whole gap.
-    expect(fn).toMatch(/Buffer\.alloc\(currentOffset - readFrom\)/)
-    expect(fn).not.toMatch(/Buffer\.alloc\(bytesToRead\)/)
+    expect(send).toMatch(/sendEvent\(ws, 'jsonl', \{ sid, line: job\.marker\(skippedBytes, resumeAt\), v: resumeAt \}\)/)
+    // Every read is one piece, never the whole gap or the whole window.
+    expect(standaloneSrc).toMatch(/const REPLAY_PIECE = 64 \* 1024\b/)
+    expect(send).toMatch(/const len = Math\.min\(REPLAY_PIECE, to - pos\)/)
+    expect(send).toMatch(/Buffer\.allocUnsafe\(len\)/)
+    expect(send).not.toMatch(/Buffer\.alloc(?:Unsafe)?\((?!len\))/)
+    expect(fn).not.toMatch(/Buffer\.alloc/)
   })
 
   it('daemon: answer a cold getState from the memoized one-pass rebuild', () => {
