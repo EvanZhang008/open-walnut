@@ -856,6 +856,10 @@ code-server/instance.json
 # Quiet mode holds (src/core/quiet/quiet-state.ts): machine-local runtime state.
 # An LWW echo of another box's older holds would silence notifications here.
 quiet.json
+# Hidden cards that wait for a write of their conversation's store
+# (src/core/chat-pending-cards.ts): this server's own journal, gone at the write
+# that carries them. Another box that read it would write the cards into its copy too.
+conversations/**/*.cards.jsonl
 # Per-host records (src/providers/daemon-standalone.ts spawn journal: which
 # sessions THIS host's Walnut started). Each box keeps its own; an LWW merge of
 # another box's copy would drop this host's lines.
@@ -1140,6 +1144,8 @@ const EXTRA_IGNORE_PATTERNS = [
   '.open-walnut-*.tmp', '/cache/',
   // quiet.json: machine-local runtime state (see GITIGNORE_CONTENT), new in 2026-09.
   'quiet.json',
+  // The waiting cards' journal (see GITIGNORE_CONTENT), new in 2026-12.
+  'conversations/**/*.cards.jsonl',
   // The artifacts folder's backups and the one tree's shadow (2026-11): whole copies of the notes.
   '/artifacts/.backup/', '/artifacts/.unify-stage/',
   // (/local/, new in 2026-09, is a CRITICAL_IGNORE_DIRS entry since 2026-10: untracked too.)

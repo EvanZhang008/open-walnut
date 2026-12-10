@@ -19,6 +19,7 @@
  */
 
 import { archivePathOf } from './chat-archive.js';
+import { dropWaitingCards } from './chat-pending-cards.js';
 import { withoutCredentials } from './credential-text.js';
 import { keepMasked, type MaskedStore } from './credential-originals.js';
 import crypto from 'node:crypto';
@@ -784,6 +785,8 @@ async function noteBoxEdit(
 /** A conversation's store and the archive of its old cards beside it (chat-archive.ts). */
 async function unlinkConversationFiles(agentId: string, conversationId: string): Promise<void> {
   const file = conversationFile(agentId, conversationId);
+  // Hidden cards that waited for a write of it (chat-pending-cards.ts) must not write it back.
+  await dropWaitingCards(file);
   await fsp.unlink(file).catch(() => {});
   await fsp.unlink(archivePathOf(file)).catch(() => {});
 }

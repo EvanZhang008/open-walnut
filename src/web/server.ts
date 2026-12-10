@@ -109,6 +109,7 @@ import type { Task } from '../core/types.js'
 import { log } from '../logging/index.js'
 import { usageTracker } from '../core/usage/index.js'
 import * as chatHistory from '../core/chat-history.js'
+import { flushWaitingCards, startHoldingCards } from '../core/chat-pending-cards.js'
 import { gitPullWalnut, commitIfDirty, autoSync, isGitAvailable, isLockContention, checkRepoSize, getSyncGuardState, REPO_SIZE_RECOVERY_KEY, gitQuietAt, endGitQuiet, quietGitWriters, waitForSyncSettled } from '../integrations/git-sync.js'
 import { bootPull, dataRepoReady } from './data-repo-boot.js'
 import { registry } from '../core/integration-registry.js'
@@ -1443,6 +1444,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // stop's own process otherwise, which exits after its final batch.
   endGitQuiet(WALNUT_HOME)
   resumeLeaderClocks()
+  // Hidden chat cards wait for a write of their store from here to this server's stop (core/chat-pending-cards.ts);
+  // a process that is no server writes each at once.
+  startHoldingCards()
   // A follower's own machine is its leader's, a Mac until it learns otherwise (core/own-machine.ts);
   // a leader's is this process's (a test may boot a leader after a follower in one process).
   setFollowerLeaderPlatform(isFollower() ? 'darwin' : null)
@@ -9073,6 +9077,11 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
         }), { budgetMs: graceMs + HTTP_CLOSE_AFTER_CUT_MS, afterClose: true })
       } finally { httpServer = null }
     }
+    // Hidden notification cards that wait for a write of their conversation's store (core/chat-pending-cards.ts): first
+    // after the close, so the cards of the requests it drained are in. Holding ends here, so a later card writes at once.
+    // The budget fits several stores of a few MB, written side by side. A flush it cuts short loses nothing: each card is
+    // a line in its store's journal, and the next start reads it.
+    await shutdownStep('waiting chat cards', () => flushWaitingCards(true), { budgetMs: 4_000, afterClose: true })
     // Sends the close drained may have left a Threads filing (core/org/thread-filings.ts): written before the last export.
     await shutdownStep('thread filings, last', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 800, afterClose: true })
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })

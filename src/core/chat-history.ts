@@ -16,6 +16,7 @@ import { CHAT_HISTORY_FILE, chatHistoryFile, conversationFile } from '../constan
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { forgetKeptJson, readJsonFileKept } from '../utils/json-kept.js';
 import { appendToArchive, archivePathOf, mergeArchived, readArchive, removeArchive, splitForArchive, tailAfterArchive, trimArchiveBefore } from './chat-archive.js';
+import { cardMayWait, cardsWrittenWith, dropWaitingCards, holdCard, loadWaitingCards, overlayForRead, overlayForWrite, setCardWriter, waitingCardCount } from './chat-pending-cards.js';
 import { estimateMessagesTokens, estimateTokens, compactDailyLog, formatDateKey } from './daily-log.js';
 import { getWorkingMemory, isWorkingMemoryEmpty, truncateWorkingMemoryForCompact, snapshotWorkingMemory } from './working-memory.js';
 import { effectiveTotalTokens, getLastTurnTokens, clearLastTurnTokens, getLaneWindow } from './token-truth.js';
@@ -266,13 +267,15 @@ function orphanToolResultEntries(entries: readonly ChatEntry[]): ChatEntry[] {
  */
 async function readStore(agentId?: string, conversationId?: string): Promise<ChatHistoryStore> {
   const filePath = resolveStorePath(agentId, conversationId);
+  // Once in a process: the hidden cards an earlier one left in this store's journal wait again.
+  await loadWaitingCards(filePath, agentId, conversationId);
   const raw = await readJsonFile<ChatHistoryStore>(filePath, freshStore());
 
   // Migrate v1 → v2
   if (isV1Store(raw)) {
     const migrated = migrateV1toV2(raw);
     await writeStore(migrated, agentId, conversationId, { roll: false });
-    return migrated;
+    return overlayForWrite(migrated, filePath);
   }
 
   // Ensure entries array exists
@@ -289,7 +292,9 @@ async function readStore(agentId?: string, conversationId?: string): Promise<Cha
     await writeStore(raw, agentId, conversationId, { roll: false });
   }
 
-  return raw;
+  // The hidden cards that wait for a write (chat-pending-cards.ts), after the entries on disk: a
+  // writer adds its own after them, and its write is what puts them there.
+  return overlayForWrite(raw, filePath);
 }
 
 /** How long a shared parse outlives its last read: a boot's readers come within ~30 s. */
@@ -311,12 +316,13 @@ const sharedClean = new WeakSet<object>();
  */
 async function readStoreShared(agentId?: string, conversationId?: string): Promise<Readonly<ChatHistoryStore>> {
   const filePath = resolveStorePath(agentId, conversationId);
+  await loadWaitingCards(filePath, agentId, conversationId);
   const raw = await readJsonFileKept<ChatHistoryStore>(filePath, MISSING_STORE, { keepMs: SHARED_STORE_KEEP_MS });
   if (!sharedClean.has(raw)) {
     if (isV1Store(raw) || orphanToolResultEntries(raw.entries ?? []).length > 0) return readStore(agentId, conversationId);
     sharedClean.add(raw);
   }
-  return raw.entries ? raw : { ...raw, entries: [] };
+  return overlayForRead(raw.entries ? raw : { ...raw, entries: [] }, filePath);
 }
 
 /**
@@ -334,7 +340,23 @@ async function writeStore(store: ChatHistoryStore, agentId?: string, conversatio
   if (opts.roll !== false) await rollToArchive(store, filePath);
   await writeJsonFile(filePath, store);
   forgetKeptJson(filePath);
+  // The waiting cards this store's read was given are on disk now (or where its writer put them).
+  await cardsWrittenWith(store, filePath);
 }
+
+/** The write of the hidden cards that waited their gap out, and the server's stop's (chat-pending-cards.ts). */
+function writeWaitingCards(agentId?: string, conversationId?: string): Promise<void> {
+  return withWriteLock(async () => {
+    // A write made meanwhile took them along: nothing to write.
+    const filePath = resolveStorePath(agentId, conversationId);
+    if (!waitingCardCount(filePath)) return;
+    const store = await readStore(agentId, conversationId);
+    // The file held them already (another server on this home wrote them): the read took them off.
+    if (!waitingCardCount(filePath)) return;
+    await writeStore(store, agentId, conversationId);
+  }, agentId, conversationId);
+}
+setCardWriter(writeWaitingCards);
 
 /** Move the store's old hidden cards to its archive when a batch is due (chat-archive.ts). */
 async function rollToArchive(store: ChatHistoryStore, filePath: string): Promise<void> {
@@ -1938,19 +1960,26 @@ export async function addNotification(msg: {
 }): Promise<void> {
   const aid = msg.agentId;
   const cid = msg.conversationId;
+  const entry: ChatEntry = {
+    tag: 'ui',
+    role: msg.role,
+    content: msg.content,
+    timestamp: msg.timestamp ?? new Date().toISOString(),
+    source: msg.source,
+    cronJobName: msg.cronJobName,
+    notification: msg.notification,
+    taskId: msg.taskId,
+  };
+  if (msg.sessionId) entry.sessionId = msg.sessionId;
+  // A hidden card writes nothing now: every reader here sees it at once, and it rides the next
+  // write of this store or its own within CARD_WRITE_GAP_MS (chat-pending-cards.ts).
+  if (cardMayWait(entry)) {
+    await holdCard(resolveStorePath(aid, cid), aid, cid, entry);
+    log.agent.debug('chat notification held for the next write', { source: msg.source, role: msg.role, agentId: aid });
+    return;
+  }
   return withWriteLock(async () => {
     const store = await readStore(aid, cid);
-    const entry: ChatEntry = {
-      tag: 'ui',
-      role: msg.role,
-      content: msg.content,
-      timestamp: msg.timestamp ?? new Date().toISOString(),
-      source: msg.source,
-      cronJobName: msg.cronJobName,
-      notification: msg.notification,
-      taskId: msg.taskId,
-    };
-    if (msg.sessionId) entry.sessionId = msg.sessionId;
     store.entries!.push(entry);
     await writeStore(store, aid, cid);
     log.agent.debug('chat notification added', { source: msg.source, role: msg.role, agentId: aid });
@@ -2107,6 +2136,8 @@ export async function addTurn(
  */
 export async function clear(agentId?: string, conversationId?: string): Promise<void> {
   return withWriteLock(async () => {
+    // The cards that waited for a write go with the stored ones.
+    await dropWaitingCards(resolveStorePath(agentId, conversationId));
     await writeStore(freshStore(), agentId, conversationId);
     await removeArchive(archivePathOf(resolveStorePath(agentId, conversationId)));
   }, agentId, conversationId);

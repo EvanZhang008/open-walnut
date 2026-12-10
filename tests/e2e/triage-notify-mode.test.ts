@@ -18,17 +18,19 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-triage-notify-mode'))
 
-import { WALNUT_HOME } from '../../src/constants.js'
+import { WALNUT_HOME, conversationFile } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import type { SessionStartEvent, SessionSendEvent } from '../../src/core/event-types.js'
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { updateConfig } from '../../src/core/config-manager.js'
-import { getTriageEntries, getApiMessages } from '../../src/core/chat-history.js'
+import { addNotification, getTriageEntries, getApiMessages } from '../../src/core/chat-history.js'
+import { cardsJournalPathOf } from '../../src/core/chat-pending-cards.js'
 import { getMainConversationId } from '../../src/core/conversations.js'
 
 let server: HttpServer
@@ -67,13 +69,13 @@ const TASK_ID = 'notify-mode-task'
 
 /** Emit a triage subagent:result with a notification, as the SubagentRunner would when
  *  a triage agent called notify_main_agent. Targets the server's 'main-ai' subscriber. */
-function emitTriageResult(notification: string) {
+function emitTriageResult(notification: string, result = 'PHASE_SIGNAL: verify-pass. Implemented and verified, not committed.') {
   bus.emit(EventNames.SUBAGENT_RESULT, {
     runId: `run-${Math.random().toString(36).slice(2)}`,
     agentId: 'turn-complete-triage',
     agentName: 'Turn Complete Triage',
     taskId: TASK_ID,
-    result: 'PHASE_SIGNAL: verify-pass. Implemented and verified, not committed.',
+    result,
     notification,
   }, ['main-ai'], { source: 'subagent-runner-test' })
 }
@@ -139,6 +141,50 @@ describe('triage notify_mode gate', () => {
     const triageInContext = apiMsgs.filter((m) =>
       typeof m.content === 'string' && m.content.includes('Triage Analysis'))
     expect(triageInContext.length).toBe(0)
+  })
+
+  // 2026-12-10: each hidden triage card used to write the whole conversation file again (4.7 MB on the
+  // live server). In a server it now waits for a write of the file, as a line in a journal beside it
+  // (src/core/chat-pending-cards.ts): read at once, written once, kept across a stop and a start.
+  it("'off' on a real server: the triage card is read at once with no write of the conversation file, and a stop and a start keep it once", async () => {
+    await updateConfig({ agent: { triage: { notify_mode: 'off' } } })
+    const conversationId = await getMainConversationId('general')
+    const file = conversationFile('general', conversationId)
+    const journal = cardsJournalPathOf(file)
+    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const read = async (route: string) => {
+      const res = await fetch(`${base()}${route}`)
+      expect(res.ok).toBe(true)
+      return JSON.stringify(await res.json())
+    }
+    const exists = (p: string) => fs.access(p).then(() => true, () => false)
+    // A visible message first, so the conversation is a file whose writes can be told (a write renames a new file in).
+    await addNotification({ role: 'user', content: 'a visible message', source: 'cron', notification: true, agentId: 'general', conversationId })
+    const before = (await fs.stat(file)).ino
+
+    const marker = 'The fence is painted and the gate still sticks.'
+    emitTriageResult('The gate needs a look.', marker)
+    await vi.waitFor(async () => expect(await read('/api/chat/history')).toContain(marker), { timeout: 15_000, interval: 50 })
+    expect(await read(`/api/chat/triage?taskId=${TASK_ID}`)).toContain(marker)
+    // The phone's API never shows a hidden card, waiting or written.
+    expect(await read(`/api/v1/conversations/${conversationId}/messages?agentId=general`)).not.toContain(marker)
+    // Nothing wrote the conversation: the card is a line of its journal.
+    expect((await fs.stat(file)).ino).toBe(before)
+    expect(await fs.readFile(file, 'utf8')).not.toContain(marker)
+    expect(await fs.readFile(journal, 'utf8')).toContain(marker)
+
+    // The server's stop writes it, once, and the journal goes.
+    await stopServer()
+    const stored = JSON.parse(await fs.readFile(file, 'utf8')) as { entries: Array<{ content: unknown }> }
+    expect(stored.entries.filter((e) => typeof e.content === 'string' && e.content.includes(marker))).toHaveLength(1)
+    expect(await exists(journal)).toBe(false)
+
+    // The next start reads it from the file.
+    server = await startServer({ port: 0, dev: true })
+    installFakeRunner()
+    const after = await read('/api/chat/history')
+    expect(after.split(marker)).toHaveLength(2)
+    expect(await read(`/api/chat/triage?taskId=${TASK_ID}`)).toContain(marker)
   })
 
   it("'realtime' pushes a role:'user' triage entry to the browser (the enqueue path runs)", async () => {

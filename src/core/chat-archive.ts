@@ -41,9 +41,17 @@ export function archivePathOf(storePath: string): string {
   return storePath.replace(/\.json$/, '') + '.archive.jsonl';
 }
 
-function isArchivable(entry: ChatEntry, cutoffMs: number): boolean {
+/**
+ * A notification card of a hidden source: the kind this archive may hold once it is old, and the
+ * kind whose write may wait while it is new (chat-pending-cards.ts). One rule for both.
+ */
+export function isHiddenCard(entry: ChatEntry): boolean {
   if (entry.tag !== 'ui' || entry.notification !== true || entry.compacted) return false;
-  if (!entry.source || !ARCHIVED_SOURCES.has(entry.source)) return false;
+  return !!entry.source && ARCHIVED_SOURCES.has(entry.source);
+}
+
+function isArchivable(entry: ChatEntry, cutoffMs: number): boolean {
+  if (!isHiddenCard(entry)) return false;
   const at = Date.parse(entry.timestamp);
   return Number.isFinite(at) && at < cutoffMs;
 }
