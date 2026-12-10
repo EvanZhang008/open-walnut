@@ -13,6 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('thread-answers-u
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { answersFromRows, letterAnswerOf, loadRowsReach, messagesReadFrom, noteRowsReach, pendingBySession, rowsFromFor, _resetRowsReachForTesting, type AnswerRow, type LetterTurn } from '../../../src/core/org/thread-answers.js'
 import type { OrgThread, ThreadMessage } from '../../../src/core/org/threads-model.js'
+import { RESEND_WAIT_MS, turnsOver } from '../../../src/core/org/thread-answer-rows.js'
 import { buildLetterDeliveryText } from '../../../src/core/human-inbox/letter-ops.js'
 
 const at = (min: number, sec = 0) => new Date(Date.UTC(2026, 10, 1, 4, min, sec)).toISOString()
@@ -315,5 +316,71 @@ describe('how far back a turn end reads the chat', () => {
     await loadRowsReach()
     expect(rowsFromFor('s-6', msgs, now + 60_000)).toBeNull()
     fs.rmSync(file, { force: true })
+  })
+})
+
+// 2026-12-10 review round 2 (R2, R3 and the mismatch read): where a message's own turn stands, the
+// count a turn's end gives up by (thread-answer-rows.ts turnsOver), on rows of an engine error and
+// Walnut's resend of his message.
+describe('where a message\'s own turn stands after an engine error and its resends', () => {
+  const err = (min: number): AnswerRow => ({ role: 'assistant', text: 'Claude Code: API Error: Prompt is too long', timestamp: at(min), cliError: true })
+  /** Walnut's note that hands the session these messages again (context-full-recovery.ts resendNoteText). */
+  const resent = (min: number, ...words: string[]): AnswerRow => ({
+    role: 'user', timestamp: at(min),
+    text: ['Walnut resends what got no answer.', ...words.map((w, i) => `--- Message ${i + 1} of ${words.length}, from the user, at 04:00 ---\n${w}`)].join('\n\n'),
+  })
+  const report = (min: number): AnswerRow => ({ role: 'user', sentBy: 'agent', text: `report ${min} from a subtask`, timestamp: at(min) })
+  const gate = m('tm-gate', 1, 'Is the gate latched?')
+  const state = (rows: readonly AnswerRow[], msg: ThreadMessage = gate) => {
+    const t = turnsOver([msg], rows)
+    return t.over.has(msg.id) ? 'over' : t.resend.has(msg.id) ? 'resend' : 'open'
+  }
+  const later = (row: AnswerRow, ms: number): AnswerRow => ({ ...row, timestamp: new Date(Date.parse(row.timestamp) + ms).toISOString() })
+
+  it('a second engine error in the resent turn waits for a second resend, whose turn answers him', () => {
+    const rows = [person(1, gate.text), err(2), resent(3, gate.text), tool(4), err(5), report(6), says(7, 'Filed the report.')]
+    expect(state(rows)).toBe('resend')
+    rows.push(resent(8, gate.text), says(9, 'Yes, the gate is latched.'))
+    expect(state(rows)).toBe('open')
+    expect(answersFromRows([gate], rows, { wholeUntil: END }).get('tm-gate')?.text).toBe('Yes, the gate is latched.')
+    rows.push(report(10))
+    expect(state(rows)).toBe('over')
+  })
+
+  it('a resend note that names only another message leaves his waiting for its own', () => {
+    const rows = [person(1, gate.text), err(2), resent(3, 'Where did the rake go?'), says(4, 'The rake is in the shed.'), report(5), says(6, 'Filed.')]
+    expect(state(rows)).toBe('resend')
+    expect(answersFromRows([gate], rows, { wholeUntil: END }).size).toBe(0)
+  })
+
+  it('a resent turn still running is not over while rows come in after its tool call', () => {
+    const rows = [person(1, gate.text), err(2), resent(3, gate.text), tool(4), report(5), tool(6)]
+    expect(state(rows)).toBe('open')
+    rows.push(says(7, 'Yes, the gate is latched.'))
+    expect(state(rows)).toBe('open')
+    rows.push(report(8))
+    expect(state(rows)).toBe('over')
+  })
+
+  it('an engine error nothing resent waits RESEND_WAIT_MS against the newest row, then the usual rule decides', () => {
+    const rows = [person(1, gate.text), err(2), report(3), says(4, 'Filed.')]
+    expect(state(rows)).toBe('resend')
+    // The rows' own clock: just inside the wait it still waits; at the wait a later turn start makes it over.
+    expect(state([...rows, later(err(2), RESEND_WAIT_MS - 1)])).toBe('resend')
+    expect(state([...rows, later(says(2, 'Done.'), RESEND_WAIT_MS)])).toBe('over')
+    // No turn start after the error: still open.
+    expect(state([person(1, gate.text), err(2), later(says(2, 'Back.'), RESEND_WAIT_MS)])).toBe('open')
+    // A resend that comes later is still followed.
+    expect(state([...rows, later(resent(2, gate.text), RESEND_WAIT_MS), later(tool(2), RESEND_WAIT_MS + 1)])).toBe('open')
+  })
+
+  it('a row with no words and no tool call before any reply is no turn\'s end: the count agrees with the answer read', () => {
+    const rows = [person(1, gate.text), says(2, ''), report(3)]
+    // answerAfter reads on past it, so the reply still to come is his answer: not over.
+    expect(state(rows)).toBe('open')
+    rows.push(says(4, 'Yes, the gate is latched.'))
+    expect(answersFromRows([gate], rows, { wholeUntil: END }).get('tm-gate')?.text).toBe('Yes, the gate is latched.')
+    rows.push(report(5))
+    expect(state(rows)).toBe('over')
   })
 })

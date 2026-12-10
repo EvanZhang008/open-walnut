@@ -21,6 +21,17 @@ export { hisWordsInRow, norm, rowMatches, type AnswerRow } from './thread-row-wo
 export const ROW_BEFORE_MS = 2 * 60_000;
 /** A queued message reaches the chat late, never this late. */
 export const ROW_AFTER_MS = 12 * 3600_000;
+/**
+ * How long a message whose turn an engine's error line ended waits for Walnut's resend of it
+ * before a turn's end may count it again (turnsOver), measured from the error row to the newest
+ * row read (the rows' own clock). Walnut resends after a context-full recovery or a safeguard
+ * switch, within minutes; a time-out, an overload or a limit is never resent, and without this
+ * bound such a message kept every turn end of a busy lead reading back for it (2026-12-10 review
+ * round 2, R2). What is given up for it: a resend that comes later than this plus TRIES_MAX turn
+ * ends (thread-answer-reach.ts) finds the message given up, and its answer can wait up to
+ * REACH_KEEP_MS before a read files it.
+ */
+export const RESEND_WAIT_MS = 2 * 3600_000;
 /** The reply as words: without the turn marker and the tasks line, is anything said? */
 function said(text: string): boolean {
   return hasWordsBeyondControl(stripAboutTag(text));
@@ -126,7 +137,8 @@ function rowsOfMessages<M extends ThreadMessage>(messages: readonly M[], rows: r
  * letter's own thread (thread-answers.ts letterAnswerOf), which no chat turn tells about (B1); and a
  * message whose turn an engine's error line ended, until Walnut resent it and a turn opened after
  * that resend (resentAfter's rule; B2). `resend`: those last ones, whose answer only a resend can
- * bring: a turn's end never counts them, the chat at rest or not. Pure.
+ * bring: a turn's end does not count them, the chat at rest or not, for RESEND_WAIT_MS after the
+ * error (review round 2, R2). Pure.
  */
 export function turnsOver(messages: readonly ThreadMessage[], rows: readonly AnswerRow[]): { over: Set<string>; resend: Set<string> } {
   let last = -1;
@@ -146,17 +158,20 @@ export function turnsOver(messages: readonly ThreadMessage[], rows: readonly Ans
 }
 
 /**
- * Where the turn of `m`'s row `i` stands: `over` when a turn opened after it with no engine's error
- * line first; after one, as the turn Walnut resent it to stands, `resend` while none was. Pure.
+ * Where the turn of `m`'s row `i` stands, by the one walk the answer is read by (replyRun): `over`
+ * once the reply run after it was closed; `open` while it may still be written (in doubt, not over:
+ * a row with no words before any reply is no turn's end there either). After an engine's error
+ * line, as the turn Walnut resent it to stands; `resend` while none was and the error is younger
+ * than RESEND_WAIT_MS against the newest row; past that, the error is passed over and a later
+ * turn's start makes it over. Pure.
  */
 function turnAt(rows: readonly AnswerRow[], i: number, m: AnswerFor): 'over' | 'open' | 'resend' {
-  for (let k = i + 1; k < rows.length; k++) {
-    if (!infoLine(rows[k]) && isEngineRow(rows[k])) {
-      const r = resendOf(rows, k, m);
-      return r < 0 ? 'resend' : turnAt(rows, r, m);
-    }
-    if (startsTurn(rows, k)) return 'over';
-  }
+  const run = replyRun(rows, i);
+  if (run.end !== 'error') return run.end === 'closed' ? 'over' : 'open';
+  const r = resendOf(rows, run.at, m);
+  if (r >= 0) return turnAt(rows, r, m);
+  if (Date.parse(rows[rows.length - 1].timestamp) - Date.parse(rows[run.at].timestamp) < RESEND_WAIT_MS) return 'resend';
+  for (let k = run.at + 1; k < rows.length; k++) if (startsTurn(rows, k)) return 'over';
   return 'open';
 }
 
@@ -203,35 +218,44 @@ export function answersFromRows(
  * only a turn Walnut resent his message to (resentAfter) answers it, as a turn of its own.
  */
 function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string | null, m: AnswerFor): ThreadAnswer | null {
+  const run = replyRun(rows, i);
+  if (run.end === 'error') return resentAfter(rows, run.at, wholeUntil, m);
+  if (run.end === 'none') return null;
+  // Not closed by a turn's end: whole only when every row of it is older than the chat's finish,
+  // and it ends on words (a turn ends on its words; a tool call last means more is coming).
+  if (run.end === 'open') {
+    let end = rows.length - 1;
+    while (end > run.first && rows[end].role !== 'assistant') end--;
+    if (!wholeUntil || rows[rows.length - 1].timestamp > wholeUntil || rows[end].kind === 'tool') return null;
+  }
+  return answerOfRow(rows, run.last);
+}
+
+/**
+ * The reply run after `m`'s row `i`, the one walk both the answer (answerAfter) and the count
+ * (turnAt) read: `error` at an engine's error line before the node's words or after a tool call;
+ * `none` when no words came yet; else its first and last words row, `closed` by a later turn's
+ * start or an error line right after its words, `open` while the rows end inside it. Pure.
+ */
+type ReplyRun = { end: 'error'; at: number } | { end: 'none' } | { end: 'closed' | 'open'; first: number; last: number };
+function replyRun(rows: readonly AnswerRow[], i: number): ReplyRun {
   let j = i + 1;
   for (; j < rows.length && !isReplyRow(rows[j]); j++) {
-    if (!infoLine(rows[j]) && isEngineRow(rows[j])) return resentAfter(rows, j, wholeUntil, m);
+    if (!infoLine(rows[j]) && isEngineRow(rows[j])) return { end: 'error', at: j };
   }
-  if (j >= rows.length) return null;
+  if (j >= rows.length) return { end: 'none' };
   let last = j;
-  let k = j + 1;
-  let closed = false;
-  for (; k < rows.length; k++) {
+  for (let k = j + 1; k < rows.length; k++) {
     const row = rows[k];
     if (infoLine(row)) continue;
-    if (isEngineRow(row)) {
-      if (isReplyRow(rows[k - 1])) { closed = true; break; }
-      return resentAfter(rows, k, wholeUntil, m);
-    }
+    if (isEngineRow(row)) return isReplyRow(rows[k - 1]) ? { end: 'closed', first: j, last } : { end: 'error', at: k };
     if (row.role !== 'assistant') {
-      if (startsTurn(rows, k)) { closed = true; break; }
+      if (startsTurn(rows, k)) return { end: 'closed', first: j, last };
       continue;
     }
     if (isReplyRow(row)) last = k;
   }
-  // Not closed by a turn's end: whole only when every row of it is older than the chat's finish,
-  // and it ends on words (a turn ends on its words; a tool call last means more is coming).
-  if (!closed) {
-    let end = k - 1;
-    while (end > j && rows[end].role !== 'assistant') end--;
-    if (!wholeUntil || rows[k - 1].timestamp > wholeUntil || rows[end].kind === 'tool') return null;
-  }
-  return answerOfRow(rows, last);
+  return { end: 'open', first: j, last };
 }
 
 /** The message an answer is looked for: his words as filed. */

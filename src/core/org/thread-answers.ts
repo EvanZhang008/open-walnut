@@ -235,13 +235,17 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
     }
     for (const [id, a] of await letterAnswers(taskId, messages, kind)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
-    // A turn's end counts a message only when its own turn is over: the chat is at rest, or the read
+    // A turn's end counts a message only when its own turn is over in every chat read for it (its
+    // session's, and the node's when that one was read for it too): that chat at rest, or its read
     // holds a later turn's start (turnsOver). A turn still running may yet write the reply (B1), and
-    // one an engine's error ended answers only once Walnut resends it, however long the chat rests.
-    const { over, resend } = reads.get(sid) ?? {};
-    const atRest = kind === 'page' || (reads.get(sid)?.settles ?? !(await sessionRuns(sid)));
-    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)
-      && (kind === 'page' || !resend?.has(m.id)) && (atRest || !!over?.has(m.id))).map((m) => m.id), kind);
+    // one an engine's error ended answers only once Walnut resends it, so no read of the pass may
+    // hold it waiting for that (review round 2, R1: its session at rest said nothing of the node's).
+    const own = reads.get(sid);
+    const node = nodeSid && nodeSid !== sid ? reads.get(nodeSid) : undefined;
+    const atRest = kind === 'page' || (own?.settles ?? !(await sessionRuns(sid)));
+    const turnDone = (m: ThreadMessage) => kind === 'page' || (![...reads.values()].some((e) => e.resend?.has(m.id))
+      && (atRest || !!own?.over?.has(m.id)) && (!node?.held?.has(m.id) || !!node.settles || !!node.over?.has(m.id)));
+    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m) && turnDone(m)).map((m) => m.id), kind);
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
@@ -317,10 +321,11 @@ export function messagesReadFrom(messages: readonly ThreadMessage[], since: stri
 type RowsRead = Awaited<ReturnType<typeof rowsSinceRead>>;
 /**
  * A pass's reads by session: from where, what it gave, when it started with the chat at rest or not,
- * whether the chat stayed at rest through its last use (`settles`), and the messages whose own turn
- * its rows show over or waiting for a resend (`over`, `resend`: turnsOver).
+ * whether the chat stayed at rest through its last use (`settles`), the waiting messages it was read
+ * for and could hold (`held`), and those whose own turn its rows show over or waiting for a resend
+ * (`over`, `resend`: turnsOver).
  */
-type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean; over?: Set<string>; resend?: Set<string> }>;
+type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean; held?: Set<string>; over?: Set<string>; resend?: Set<string> }>;
 
 async function sessionRuns(sid: string): Promise<boolean> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -358,6 +363,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   const wholeUntil = idle ? startedAt : endedAt;
   const readFrom = messagesReadFrom(messages, since, cut ? rows[0].timestamp : undefined);
   if (entry) {
+    for (const m of readFrom) if (!m.answer) (entry.held ??= new Set()).add(m.id);
     const turns = turnsOver(readFrom, rows);
     for (const id of turns.over) (entry.over ??= new Set()).add(id);
     for (const id of turns.resend) (entry.resend ??= new Set()).add(id);
