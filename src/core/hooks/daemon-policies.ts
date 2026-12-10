@@ -53,7 +53,7 @@ export const DAEMON_POLICIES: DaemonPolicyDescriptor[] = [
     isEnabled: (c) => c.session?.cron_policy === 'session-only',
     setter: (enabled) => ({ session: { cron_policy: enabled ? 'session-only' : 'unrestricted' } } as Partial<Config>),
     hotPushed: true,
-    note: 'Pushed hot to connected hosts (hooks-v1) on save; an older Walnut server falls back to the spawn env and needs a restart.',
+    note: 'Pushed hot to connected hosts (hooks-v1) on save; an older Walnut server uses the spawn env and needs a restart.',
   },
   {
     id: 'foreign-cron-fire-marker',

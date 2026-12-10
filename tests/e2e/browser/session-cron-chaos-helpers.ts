@@ -419,7 +419,7 @@ export function expectedView(metadata: SessionCronMetadata | null, cardOpen: boo
     heading: jobs === undefined ? 'Cron job' : `Cron job${jobs.length === 1 ? '' : 's'}${DOT}${jobs.length}`,
     jobCountAttr: jobs === undefined ? 'unknown' : String(jobs.length),
     note: jobs === undefined
-      ? 'The host confirmed a live cron job but its daemon predates job details. They appear after the daemon updates.'
+      ? 'The host confirmed a live cron job but its Walnut server predates job details. They appear after it updates.'
       : jobs.length === 0 ? 'The host reports a live cron job but sent no job details.' : null,
     rows: (jobs ?? []).map((job) => ({
       id: job.id,
