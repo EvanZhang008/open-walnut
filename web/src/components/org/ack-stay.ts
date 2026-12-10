@@ -72,7 +72,7 @@ export const ACK_STAY_MS = 300_000;
  * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
  * own), oldest first: what its Undo names (undoOf).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true; place?: true; answered?: ReadonlyMap<string, string> }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -165,6 +165,45 @@ export function staySnoozed(m: AckStays, row: OrgThread, now: number): AckStays 
   const next = stayChose(m, row, now, SNOOZED_WORD, false);
   return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, snoozed: true }) };
 }
+
+/** The box an approval drawn on a card stands in (ThreadApprovals.tsx), for a stay that greys it alone. */
+export const approvalBox = (approvalId: string): string => `approval:${approvalId}`;
+
+/**
+ * His answer to the approval `approvalId` drawn on the card of `row`, on a list that holds every press
+ * (useAckStay `every`): with nothing else on the card waiting for him the card greys whole, saying what
+ * he answered (`word`), as his choice does (stayChose); with something else still waiting (`owed`:
+ * another approval, its decision, an unread box) only that approval's box greys (approvalBox) and the
+ * card stays live in the place it had (`kept`), the rest of it his to act on. Pure.
+ */
+export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalId: string, word: string, owed: boolean): AckStays {
+  if (!owed) return stayChose(m, row, now, word, false);
+  const box = approvalBox(approvalId);
+  const deadline = now + ACK_STAY_MS;
+  const stays = new Map(m.stays);
+  const was = stays.get(row.id);
+  // Greyed whole already (an answer from the dialog on a card he greyed): it stays so, the timer starts again.
+  const base = was ?? held(row, false, NO_BOXES);
+  const answered = new Map(was?.answered ?? []).set(approvalId, word);
+  stays.set(row.id, was?.whole ? was : { ...base, boxes: new Set([...base.boxes, box]), kept: true, answered });
+  return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [box]), deadline) };
+}
+
+/** The approvals of the card `id` greyed on their own (stayApproved with `owed`), by approval id; none on a card greyed whole. Pure. */
+export function approvalsGreyed(m: AckStays, id: string): string[] {
+  const s = m.stays.get(id);
+  if (!s || s.whole) return [];
+  return [...s.boxes].filter((b) => b.startsWith('approval:')).map((b) => b.slice('approval:'.length));
+}
+
+/**
+ * A stay that holds only the card's place (`place`): on a list that holds every press, news on a card
+ * he pressed ends its grey but not its place (useAckStay `every`; 2026-12-10 review L6: the asking
+ * session's words after his Approve took the card out of its section mid-stay). Drawn live, in no grey,
+ * it leaves with the rest at the timer. Pure.
+ */
+const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
+const placeOf = (row: OrgThread, s: Stay): Stay => ({ row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true });
 
 /** The card `id` stands greyed by his Snooze (staySnoozed): its Undo takes the snooze off. Pure. */
 export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
@@ -426,7 +465,7 @@ export function dropStay(m: AckStays, id: string): AckStays {
  * his view lists among them now): every greyed card with news leaves the set (see above), one whose
  * Acknowledge shows filed is marked so. `m` itself when nothing changed. Pure.
  */
-export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>): AckStays {
+export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false): AckStays {
   if (!m.stays.size || !live) return m;
   let next: Map<string, Stay> | null = null;
   const edit = () => (next ??= new Map(m.stays));
@@ -436,6 +475,10 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     const row = live.find((t) => t.id === id);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press stays so.
     if (!row) { if (!pictureOf(s)) edit().delete(id); continue; }
+    // Only its place is held (news ended its grey): it stays till the timer, drawn live.
+    if (placeOnly(s)) continue;
+    // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
+    const gone = () => { if (every) edit().set(id, placeOf(row, s)); else edit().delete(id); };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
@@ -444,10 +487,10 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
     const news = ((s.whole || !!s.said) && changed) || back || (s.done && !ackedNow(row));
-    if (news) { edit().delete(id); continue; }
+    if (news) { gone(); continue; }
     // A box he pressed as of a time he saw stays greyed as he saw it, whatever came on it since (its picture: seen).
     const boxes = s.whole ? s.boxes : new Set([...s.boxes].filter((b) => s.seen?.has(b) || !boxNews(b, s.row, row)));
-    if (!s.whole && !boxes.size) { edit().delete(id); continue; }
+    if (!s.whole && !boxes.size) { gone(); continue; }
     const filed = s.filed || !listed.has(id);
     const done = s.done || ackedNow(row);
     if (filed !== s.filed || done !== s.done || boxes.size !== s.boxes.size) edit().set(id, { ...s, filed, done, boxes });
@@ -461,6 +504,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
   // The decision box he chose on: news on it is news for him on the card (settleStays, newerForHim).
   if (ack === DECISION_BOX) return false;
+  // An approval's box: the approvals store holds its news, never the thread (ThreadApprovals.tsx).
+  if (ack.startsWith('approval:')) return false;
   if (ack === 'opener') return now.opener?.at !== was.opener?.at || now.opener?.text !== was.opener?.text;
   if (ack === 'description') return summaryAt(now) !== summaryAt(was);
   const a = was.messages.find((x) => x.id === ack);
@@ -507,7 +552,7 @@ function pictureOf(s: Stay): OrgThread | null {
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s ? t : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : pictureOf(s); if (p) drawn.push(p); }
   return drawn;

@@ -45,11 +45,12 @@ export interface CardLeave {
   /** An answer settled later (a letter's, a Board choice's, the held ask's): it leaves now; settle it with the server's answer. */
   answer: (said?: string) => AnswerSettle;
   /**
-   * His answer to an approval drawn on the card (ThreadApprovals.tsx): `send` writes it and resolves
-   * whether it was taken. A list that holds every press greys the card for its stay (state.approved);
-   * anywhere else only the answer is written. Resolves whether it was taken.
+   * His answer to the approval `approvalId` drawn on the card (ThreadApprovals.tsx; `others`: another
+   * one drawn on it still waits): `send` writes it and resolves whether it was taken. A list that holds
+   * every press greys the card, or that approval, for its stay (state.approved); anywhere else only the
+   * answer is written. Resolves whether it was taken.
    */
-  approval: (how: ApprovalPress, send: () => Promise<boolean>) => Promise<boolean>;
+  approval: (how: ApprovalPress, approvalId: string, others: boolean, send: () => Promise<boolean>) => Promise<boolean>;
   /** His last action here failed, while the card is back: which control, and why. */
   failure: LeftFailure | null;
 }
@@ -110,8 +111,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
     },
-    approval: async (how, send) => {
-      const undo = state.approved?.(threadId, how);
+    approval: async (how, approvalId, others, send) => {
+      const undo = state.approved?.(threadId, how, approvalId, others);
       const ok = await send().catch(() => false);
       if (!ok) undo?.();
       return ok;

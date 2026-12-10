@@ -479,10 +479,18 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   second). Here every press greys: his choice, Reply, Acknowledge (the card's or a box's), his words in a
   box, an answer the card holds, his Follow up ("Replied"), his Snooze ("Snoozed", its Undo his
   Unsnooze) and his Approve, Deny or "Approve, and stop asking me" on an approval drawn on the card
-  ("Approved", "Denied": `ThreadApprovals` sends them through `useLeaveCard` `approval`, and the
-  approvals keep the room they had at his press); on the other lists Follow up and Snooze still leave
-  at once and an approval's answer greys nothing. Guard
-  `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind from the source. Its head wraps rather than cut its count; a card's
+  ("Approved", "Denied": `ThreadApprovals` sends them through `useLeaveCard` `approval`, from the card
+  or from anywhere outside it, the dialog its title opens and the corner card included, through the
+  card the approval is drawn on: `ApprovalPrompts` `takeCardPress`). With nothing else on the card his,
+  the card greys whole; with anything else still his (another approval on it, its decision, an unread
+  box) only that approval greys and the rest stays live (`ack-stay.ts stayApproved`). Either way the
+  approvals he answered are drawn as they stood at his press, never an empty box. News on a card he
+  pressed here (the asking session's words after his Approve, say) ends its grey but not its place: it
+  is drawn live where it was and leaves with the rest at the stay's end (`settleStays` `every`); a
+  card whose stay greys only boxes, closed or moved meanwhile by someone else, keeps its place the
+  same way. On the other lists Follow up and Snooze still leave at once and an approval's answer
+  greys nothing. Guard `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind
+  from the source, and every call of an approval's answer from its call site. Its head wraps rather than cut its count; a card's
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never
   its id (`thread-origin.ts`, for the old screen's cards too: the card's reply boxes, its box hint and

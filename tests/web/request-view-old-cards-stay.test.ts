@@ -27,7 +27,7 @@ vi.mock('../../web/src/components/approvals/ThreadApprovals', () => ({ useWaitin
 
 const { useOldCards } = await import('../../web/src/components/org/request-view-old-cards')
 const { AckUndoContext } = await import('../../web/src/components/org/useAckStay')
-const { ACK_STAY_MS, boxGreyed, cardGreyed } = await import('../../web/src/components/org/ack-stay')
+const { ACK_STAY_MS, approvalBox, boxGreyed, cardGreyed, choseWordOf } = await import('../../web/src/components/org/ack-stay')
 const { ackAnswersPatch } = await import('../../web/src/components/org/thread-card-ack')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -36,6 +36,8 @@ type OldCards = import('../../web/src/components/org/request-view-old-cards').Ol
 const T0 = Date.parse('2026-12-10T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const NODE = 'node-garden'
+/** The approval drawn on the card he answers. */
+const APPROVAL = 'ap-trellis0001'
 
 /** A thread popped up from a task below (`owner`), or the node's own one an approval waits on: waiting on his choice, one answer he has not read. */
 function card(id: string, title: string, popped: boolean, min: number): Thread {
@@ -78,13 +80,13 @@ const PRESSES: readonly Press[] = [
   { how: 'reply', names: ['reply'], run: words('reply', 'Use the crates from the shed') },
   { how: 'answer', names: ['answer'], run: words('answer', 'Clay pots') },
   { how: 'follow-up', names: ['follow-up'], run: words('follow-up', 'Did the second coat dry?') },
-  { how: 'ack', names: ['ack', 'close', 'patch'], run: (s, t) => s.update(t.id, { close: 'acked' }, 'card-1') },
+  { how: 'ack', names: ['ack', 'close', 'close:acked', 'patch'], run: (s, t) => s.update(t.id, { close: 'acked' }, 'card-1') },
   { how: 'ack-box', names: ['ack_answers'], run: (s, t) => s.update(t.id, ackAnswersPatch([ackOf(t)]), 'card-1', { box: ackOf(t).id }) },
   { how: 'snooze', names: ['snooze'], run: (s, t) => s.update(t.id, { snooze: iso(600) }, 'card-1') },
   // An approval's answer, as useLeaveCard.ts `approval` sends it: the list's hold first, then the approval's own write.
-  { how: 'approve', names: ['approval', 'approve'], run: async (s, t) => { s.approved?.(t.id, 'approve') } },
-  { how: 'deny', names: ['deny'], run: async (s, t) => { s.approved?.(t.id, 'deny') } },
-  { how: 'stop-asking', names: ['stop-asking'], run: async (s, t) => { s.approved?.(t.id, 'stop-asking') } },
+  { how: 'approve', names: ['approval', 'approve'], run: async (s, t) => { s.approved?.(t.id, 'approve', APPROVAL, false) } },
+  { how: 'deny', names: ['deny'], run: async (s, t) => { s.approved?.(t.id, 'deny', APPROVAL, false) } },
+  { how: 'stop-asking', names: ['stop-asking'], run: async (s, t) => { s.approved?.(t.id, 'stop-asking', APPROVAL, false) } },
   { how: 'box-words', names: ['boxWords'], run: async (s, t) => { s.heard(t.id, undefined, 'Two coats then', { re: t.messages[0]!.id, seen: ackOf(t) } as never) } },
 ]
 
@@ -107,7 +109,7 @@ async function draw(threads: Thread[], atOnce: boolean): Promise<void> {
   await act(async () => { root!.render(createElement(Harness, { given })) })
 }
 const section = () => out!.threads.map((t) => t.id)
-const greyed = (id: string, ack: string) => cardGreyed(out!.stay.greyed, id) || boxGreyed(out!.stay.greyed, id, ack) || boxGreyed(out!.stay.greyed, id, 'decision')
+const greyed = (id: string, ack: string) => cardGreyed(out!.stay.greyed, id) || [ack, 'decision', approvalBox(APPROVAL)].some((b) => boxGreyed(out!.stay.greyed, id, b))
 
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -140,7 +142,7 @@ describe('every press an old card makes is played here', () => {
   const code = files('web/src').filter((f) => !NEW_SCREEN.test(f)).map((f) => blankComments(fs.readFileSync(f, 'utf8'))).join('\n')
   const covered = new Set(PRESSES.flatMap((p) => p.names))
   it('every path kind of useLeaveCard a card calls', () => {
-    const kinds = new Set([...code.matchAll(/\bleave\.(\w+)\(/g)].map((m) => m[1]!).filter((k) => k !== 'failure'))
+    const kinds = new Set([...code.matchAll(/\bleave\??\.(\w+)\(/g)].map((m) => m[1]!).filter((k) => k !== 'failure'))
     expect(kinds.size).toBeGreaterThan(2)
     for (const k of kinds) expect(covered.has(k), `leave.${k}( is a press of a card: add a case to PRESSES`).toBe(true)
   })
@@ -156,6 +158,12 @@ describe('every press an old card makes is played here', () => {
     if (/\bleave\.patch\(\s*ackAnswersPatch\(/.test(code)) keys.add('ack_answers')
     expect(keys.size).toBeGreaterThan(1)
     for (const k of keys) expect(covered.has(k), `leave.patch({ ${k}: add a case to PRESSES`).toBe(true)
+    // Every way of closing a card it patches with (a close the stay does not hold, as 'dropped', would leave at once).
+    for (const m of code.matchAll(/\bleave\??\.patch\(\s*\{[^}]*\bclose\s*:\s*'(\w+)'/g)) expect(covered.has(`close:${m[1]}`), `leave.patch({ close: '${m[1]}' }: add a case to PRESSES`).toBe(true)
+    // A patch passed on by name is one of the two the cards build (an Acknowledge of the card or of all its
+    // boxes, played by 'ack' and 'ack-box'): a new one fails here until it is played (review L1).
+    const named = new Set([...code.matchAll(/\bleave\??\.patch\(\s*([A-Za-z_]\w*)\s*[,)]/g)].map((m) => m[1]!))
+    expect([...named].sort(), 'a patch a card passes on by name: add a case to PRESSES, then name it here').toEqual(['ackPatch', 'p'])
   })
   it('every answer key of an approval, and none of them writes around the card\'s path', () => {
     const prompts = blankComments(fs.readFileSync('web/src/components/approvals/ApprovalPrompts.tsx', 'utf8'))
@@ -168,11 +176,37 @@ describe('every press an old card makes is played here', () => {
     expect(kinds.size).toBeGreaterThan(1)
     expect(new Set(keys), 'every ApprovalPress has its key').toEqual(kinds)
     for (const k of kinds) expect(covered.has(k), `the approval key '${k}': add a case to PRESSES`).toBe(true)
-    // The store's answer is called only from those keys (and inside the store itself): a key that calls it directly would skip the card.
-    const direct = [...code.matchAll(ANSWER)].length
-    const store = blankComments(fs.readFileSync('web/src/components/approvals/approvals-store.ts', 'utf8'))
-    const inStore = [...store.matchAll(ANSWER)].length
-    expect(direct, 'decideApproval / approveAndStopAsking called outside pressApproval').toBe(inStore + keyed.length)
+    // The store's answer is called only as the write a key hands to pressApproval (and inside the store
+    // itself), read call by call in every file: a key anywhere that calls it directly would skip the card.
+    for (const f of files('web/src').filter((x) => !x.endsWith('/approvals-store.ts'))) {
+      const src = blankComments(fs.readFileSync(f, 'utf8'))
+      for (const m of src.matchAll(ANSWER)) {
+        const before = src.slice(0, m.index)
+        const lead = before.slice(before.lastIndexOf('pressApproval('))
+        expect(/^pressApproval\(\s*press,\s*\w+,\s*'[\w-]+',\s*\(\)\s*=>\s*$/.test(lead), `${f}: ${m[1]}( is called around pressApproval`).toBe(true)
+      }
+    }
+  })
+  it('an answer given outside the card (the dialog, the corner card) goes through the card it is drawn on', async () => {
+    const { pressApproval, takeCardPress } = await import('../../web/src/components/approvals/ApprovalPrompts')
+    const a = { id: APPROVAL } as never
+    const answer = vi.fn(async () => {})
+    const card = vi.fn(async () => true)
+    // No card holds it: the answer is only written.
+    await pressApproval(null, a, 'approve', answer)
+    expect(answer).toHaveBeenCalledTimes(1)
+    const undo = takeCardPress(APPROVAL, card)
+    await pressApproval(null, a, 'deny', answer)
+    expect(card).toHaveBeenCalledWith(a, 'deny', expect.any(Function))
+    // A key drawn inside a card uses that card's own path.
+    const own = vi.fn(async () => true)
+    await pressApproval(own, a, 'approve', answer)
+    expect(own).toHaveBeenCalledTimes(1)
+    expect(card).toHaveBeenCalledTimes(1)
+    undo()
+    await pressApproval(null, a, 'approve', answer)
+    expect(card).toHaveBeenCalledTimes(1)
+    expect(answer).toHaveBeenCalledTimes(2)
   })
   it('every way of leaving the store knows (thread-left.ts LeaveHow)', () => {
     const src = fs.readFileSync('web/src/components/org/thread-left.ts', 'utf8')
@@ -223,5 +257,62 @@ describe('his Undo of a Snooze held here', () => {
     expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(false)
     expect(section()).toEqual(rows.map((t) => t.id))
+  })
+})
+
+describe('his answer to an approval on a card still his elsewhere (review M1)', () => {
+  it('greys that approval alone while its decision still waits: the card stays live, its choice his', async () => {
+    const rows = [card('th-pots0000001', 'pots', false, -5), card('th-bean0000001', 'bean canes', false, -10)]
+    waitingNow = new Map(rows.map((t) => [t.id, 1]))
+    await draw(rows, false)
+    await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', APPROVAL, false) })
+    const m = out!.stay.greyed
+    expect(cardGreyed(m, rows[1]!.id), 'the card is not greyed whole').toBe(false)
+    expect(boxGreyed(m, rows[1]!.id, approvalBox(APPROVAL)), 'the approval greys').toBe(true)
+    // The approval settles: still in the section, in its place.
+    waitingNow = new Map([[rows[0]!.id, 1]])
+    await draw(rows, false)
+    expect(section()).toEqual(rows.map((t) => t.id))
+    // His choice on it still works and greys the card whole (nothing else waits now but its unread answer: only its decision).
+    await act(async () => { out!.stay.state.hold?.(rows[1]!.id, 'choice', 'Clay pots') })
+    expect(greyed(rows[1]!.id, 'decision')).toBe(true)
+    expect(choseWordOf(out!.stay.greyed, rows[1]!.id) ?? choseWordOf(out!.stay.greyed, rows[1]!.id, 'decision')).toBe('Chose Clay pots')
+  })
+  it('greys that approval alone while another approval on the card waits', async () => {
+    const quiet = { ...card('th-bean0000001', 'bean canes', false, -10), state: 'working', options: undefined, ask: undefined, messages: [] } as unknown as Thread
+    waitingNow = new Map([[quiet.id, 2]])
+    await draw([quiet], false)
+    await act(async () => { out!.stay.state.approved?.(quiet.id, 'deny', APPROVAL, true) })
+    expect(cardGreyed(out!.stay.greyed, quiet.id)).toBe(false)
+    expect(boxGreyed(out!.stay.greyed, quiet.id, approvalBox(APPROVAL))).toBe(true)
+    expect(out!.stay.greyed.stays.get(quiet.id)?.answered?.get(APPROVAL)).toBe('Denied')
+  })
+  it('greys the card whole when nothing else on it is his', async () => {
+    const quiet = { ...card('th-bean0000001', 'bean canes', false, -10), state: 'working', options: undefined, ask: undefined, messages: [] } as unknown as Thread
+    waitingNow = new Map([[quiet.id, 1]])
+    await draw([quiet], false)
+    await act(async () => { out!.stay.state.approved?.(quiet.id, 'approve', APPROVAL, false) })
+    expect(cardGreyed(out!.stay.greyed, quiet.id)).toBe(true)
+    expect(choseWordOf(out!.stay.greyed, quiet.id)).toBe('Approved')
+  })
+})
+
+describe('news on a card he pressed here ends its grey, never its place (review L6)', () => {
+  it('the asking session writes on the thread after his Approve: the card is live in its place till the stay ends', async () => {
+    const quiet = (id: string, title: string, min: number) => ({ ...card(id, title, false, min), state: 'working', options: undefined, ask: undefined, needsAt: undefined, messages: [] }) as unknown as Thread
+    const rows = [quiet('th-pots0000001', 'pots', -5), quiet('th-bean0000001', 'bean canes', -10), quiet('th-hose0000001', 'hose', -20)]
+    waitingNow = new Map(rows.map((t) => [t.id, 1]))
+    await draw(rows, false)
+    const before = section()
+    await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', APPROVAL, false) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    // The approval settles and the session that asked writes on the thread: news for him.
+    waitingNow = new Map([[rows[0]!.id, 1], [rows[2]!.id, 1]])
+    const wrote = { ...rows[1]!, updatedAt: iso(2), reply: 'Trellis is up, tying the beans now.', replyAt: iso(2), by: 'node-garden' } as unknown as Thread
+    await draw([rows[0]!, wrote, rows[2]!], false)
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'its grey ends: the news is drawn live').toBe(false)
+    expect(section(), 'kept in the section, in its place').toEqual(before)
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+    expect([...section()].sort(), 'gone when the stay ends').toEqual([rows[0]!.id, rows[2]!.id].sort())
   })
 })

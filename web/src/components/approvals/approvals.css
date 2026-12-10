@@ -555,3 +555,8 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .approval-thread-settled { padding: 8px 12px; }
 /* Its title is the link to the whole request (the dialog), and reads as one. */
 .approval-thread-box .approval-what-open { color: var(--accent-text); font-size: var(--font-size-md); }
+/* An approval he answered while the rest of its card is still his (ThreadApprovals.tsx HeldApproval):
+   greyed as a box of the card is (thread-ack-stay.css [data-ack-stay-box]), drawn as at his press,
+   what he answered standing over its hidden keys, their room kept. */
+.approval-thread-box[data-ack-stay-box] .approval-actions { position: relative; }
+.approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }

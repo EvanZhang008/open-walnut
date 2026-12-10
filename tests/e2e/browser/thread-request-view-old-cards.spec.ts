@@ -28,6 +28,9 @@ const ids = { lead: '', below: '' }
 const ABOVE = 'th-0c0000000a1'
 const PRESSED = 'th-0c0000000a2'
 const NEXT = 'th-0c0000000a3'
+/** The lead's own thread the real-server walk asks a real approval on (its work is the task below). */
+const REAL = 'th-0c0000000c1'
+let cwdOfRun = ''
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -52,7 +55,13 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: 'tm-0c00b001', at: at(90), text: 'Is the compost ready to turn?', via: 'chat', readsNothing: true, req: 11, round: 'A',
       replies: [{ name: 'A1', at: at(30), filedAt: at(30), kind: 'update', text: 'Turned it this morning; it is warm inside.', from: 'answer' }] }],
   }
-  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [own] }))
+  // The real-server walk's thread: the task below works for it, nothing on it is his until an approval comes.
+  const real = {
+    id: REAL, title: `Seed order ${STAMP}`, titled: true, state: 'working', tno: 32, createdAt: at(80), updatedAt: at(20), tasks: [ids.below],
+    messages: [{ id: 'tm-0c00c001', at: at(80), text: 'Order the basil seeds.', via: 'chat', answer: { text: 'Ordering them now.', at: at(20) }, readAt: at(19) }],
+  }
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [own, real] }))
+  cwdOfRun = `${fixtureRoot}/projects/walnut`
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
 })
@@ -68,7 +77,8 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-type Kind = 'needs' | 'carries' | 'approval'
+/** `approval`: the lead's own thread an approval waits on, its choice his too; `approval-only`: nothing else on it is his. */
+type Kind = 'needs' | 'carries' | 'approval' | 'approval-only'
 /** The invented approval the lead's own thread PRESSED waits on (kind 'approval'): its task is the task below, which only that thread names. */
 const APPROVAL_ID = 'ap-0c0000000001'
 function approval(): Record<string, unknown> {
@@ -80,8 +90,12 @@ function approval(): Record<string, unknown> {
   }
 }
 /** The lead's own thread an approval waits on (its work is the task below): drawn with its old card for the approval's keys. */
-function waitsOnApproval(id: string, title: string, minAgo: number): Record<string, unknown> {
+function waitsOnApproval(id: string, title: string, minAgo: number, only = false): Record<string, unknown> {
   const ask = `${title}: clay pots or wooden crates?`
+  if (only) {
+    return { id, title: `${title} ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(minAgo), tasks: [ids.below],
+      messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `Order the seeds for the ${title.toLowerCase()}.`, via: 'chat', answer: { text: 'Ordering them now.', at: at(minAgo), readAt: at(minAgo) } }] }
+  }
   return { id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(60), updatedAt: at(minAgo), needsAt: at(minAgo), tasks: [ids.below], reply: ask, ask,
     options: [{ id: 'o-clay', label: 'Clay pots', recommended: true }, { id: 'o-wood', label: 'Wooden crates' }],
     messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `How should the ${title.toLowerCase()} be potted?`, via: 'chat' }] }
@@ -89,7 +103,7 @@ function waitsOnApproval(id: string, title: string, minAgo: number): Record<stri
 /** A thread of the task below popped up on the lead: waiting on his choice, or carrying its result for his thread (Acknowledge). */
 function popped(id: string, title: string, kind: Kind, minAgo: number): Record<string, unknown> {
   // Beside an approval's thread, its neighbours are of another task below (one the server cannot read), so the approval names only that thread.
-  const owner = kind === 'approval' ? { task_id: 'mx9other-0001', title: 'mx9other-0001' } : { task_id: ids.below, title: `Repot the seedlings ${STAMP}` }
+  const owner = kind === 'approval' || kind === 'approval-only' ? { task_id: 'mx9other-0001', title: 'mx9other-0001' } : { task_id: ids.below, title: `Repot the seedlings ${STAMP}` }
   const base = { id, title: `${title} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(minAgo), owner }
   const ask = `${title}: clay pots or wooden crates?`
   return kind !== 'carries'
@@ -110,9 +124,10 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
 async function serve(page: Page, kind: Kind): Promise<{ writes: () => number }> {
-  let pressed = kind === 'approval' ? waitsOnApproval(PRESSED, 'Basil seedlings', 4) : popped(PRESSED, 'Basil seedlings', kind, 4)
+  const approves = kind === 'approval' || kind === 'approval-only'
+  let pressed = approves ? waitsOnApproval(PRESSED, 'Basil seedlings', 4, kind === 'approval-only') : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
-  if (kind === 'approval') {
+  if (approves) {
     // The invented approval as a server would list it, until he answers it in the page; his answer is
     // answered here as a server files it (the test server never sees the approval or the answer).
     let answered: string | null = null
@@ -209,15 +224,24 @@ async function watchPlace(page: Page, ids: { card: string; next: string }, ms: n
 }
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __placeDrift: { card: number; height: number; next: number; gone: number } }).__placeDrift)
 
-interface Act { name: string; kind: Kind; writes: boolean; press: (card: Locator, page: Page) => Promise<void> }
+interface Act { name: string; kind: Kind; writes: boolean; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator }
+/** His answer greys that approval alone while the card's choice is still his (review M1): drawn as at his press (M2). */
+const heldApproval = (card: Locator) => card.locator('[data-testid="thread-approval"][data-approval-held][data-ack-stay-box]')
 /** Every key an old card of a task below offers him (the guard over every press kind is the unit test named above). */
 const ACTS: readonly Act[] = [
   // An invented approval on the lead's own thread: Approve, Deny, and "Approve, and stop asking me" (the switch's write answered in the page, never made).
-  { name: 'approve', kind: 'approval', writes: true, press: async (card) => { await card.getByTestId('thread-approval').getByTestId('approval-approve').click() } },
-  { name: 'deny', kind: 'approval', writes: true, press: async (card) => { await card.getByTestId('thread-approval').getByRole('button', { name: 'Deny', exact: true }).click() } },
-  { name: 'stop-asking', kind: 'approval', writes: true, press: async (card, page) => {
+  { name: 'approve', kind: 'approval', writes: true, greys: heldApproval, press: async (card) => { await card.getByTestId('thread-approval').getByTestId('approval-approve').click() } },
+  { name: 'deny', kind: 'approval', writes: true, greys: heldApproval, press: async (card) => { await card.getByTestId('thread-approval').getByRole('button', { name: 'Deny', exact: true }).click() } },
+  { name: 'stop-asking', kind: 'approval', writes: true, greys: heldApproval, press: async (card, page) => {
     await page.route('**/api/config', async (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ok: true } }) : route.fallback()))
     await card.getByTestId('thread-approval').getByTestId('approval-stop-asking').click()
+  } },
+  // Nothing else on the card is his: it greys whole, the approval drawn in it as at his press.
+  { name: 'approve-only', kind: 'approval-only', writes: true, press: async (card) => { await card.getByTestId('thread-approval').getByTestId('approval-approve').click() } },
+  // From the dialog its title opens (mounted under App, outside the card): the card greys all the same (review M3).
+  { name: 'approve-in-dialog', kind: 'approval-only', writes: true, press: async (card, page) => {
+    await card.getByTestId('thread-approval').getByTestId('approval-what').click()
+    await page.getByTestId('approval-dialog').getByTestId('approval-approve').click()
   } },
   { name: 'option', kind: 'needs', writes: true, press: async (card) => { await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click() } },
   { name: 'reply', kind: 'needs', writes: true, press: async (card) => {
@@ -244,7 +268,7 @@ for (const width of [800, 390]) {
       await still(page, `${width}-${a.name}-1-before`)
       await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
       await a.press(card, page)
-      await expect(card, 'greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+      await expect(a.greys?.(card) ?? card, 'greyed in place').toHaveAttribute(a.greys ? 'data-ack-stay-box' : 'data-ack-stay', '', { timeout: 2_000 })
       if (a.writes) await expect.poll(served.writes, { timeout: 10_000 }).toBeGreaterThan(0)
       await still(page, `${width}-${a.name}-2-pressed`)
       // The server filed it as no card of this section, the node's turn: every frame, the card holds its place and height, and the card below it stays.
@@ -254,6 +278,13 @@ for (const width of [800, 390]) {
       expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
       await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
       await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+      // Drawn as at his press, never an empty box (review M2): the request he answered is still there to read.
+      if (a.kind !== 'needs' && a.kind !== 'carries') await expect(card.getByTestId('thread-approval').getByTestId('approval-what')).toContainText('Send the seed order')
+      if (a.greys) {
+        // Only that approval greys: the card's own choice is still his (review M1).
+        await expect(card).not.toHaveAttribute('data-ack-stay', '')
+        await expect(a.greys(card).getByTestId('thread-ack-stay-label')).toContainText(a.name === 'deny' ? 'Denied' : 'Approved')
+      }
       await still(page, `${width}-${a.name}-3-stay`)
       // The stay's end lets it go (the clock moved past it, as thread-ack-stays.spec.ts does).
       expect(await endTimer(page)).toBeGreaterThan(0)
@@ -261,6 +292,56 @@ for (const width of [800, 390]) {
       await still(page, `${width}-${a.name}-4-after`)
     })
   }
+
+  test(`on, ${width} px: after his Approve on a card whose choice is still his, the choice greys it in place`, async ({ page }) => {
+    const served = await serve(page, 'approval')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    await expect(heldApproval(card)).toBeVisible({ timeout: 2_000 })
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    const was = await placeOf(card)
+    await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click()
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
+    await expect(card.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Chose' })).toBeVisible({ timeout: 5_000 })
+    expect((await placeOf(card)).top).toBe(was.top)
+    await still(page, `${width}-approve-then-option`)
+  })
+
+  test(`on, ${width} px, the real server: his Approve greys the card in place; the node's words after it end the grey, never its place`, async ({ page, request }) => {
+    test.skip(width !== 800, 'one walk: the server paths are the same at every width')
+    // A real approval from the task below's own session (no route answered in the page).
+    const { sessionId } = await send<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: cwdOfRun, message: 'snapshot-clean-turn:Started.', taskId: ids.below })
+    const asked = await request.post('/api/v1/approvals', { data: { what: `Send the seed order to the garden centre ${STAMP}`, why: 'The basil needs sowing this week.' }, headers: { 'x-walnut-caller-sid': sessionId } })
+    expect(asked.ok(), await asked.text()).toBe(true)
+    const askedId = ((await asked.json()) as { approval: { id: string } }).approval.id
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, REAL)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    await still(page, `${width}-real-1-before`)
+    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    await expect(card, 'greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Approved')
+    // Settled on the server: no approval waits on the thread now, and the card is still in the section, greyed.
+    await expect.poll(async () => ((await (await request.get('/api/v1/approvals')).json()) as { approvals?: Array<{ id: string }> }).approvals?.some((a) => a.id === askedId) ?? false, { timeout: 15_000 }).toBe(false)
+    await page.waitForTimeout(3_000)
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    await still(page, `${width}-real-2-stay`)
+    // The node writes on the thread (as the session that asked does once told the answer): news for him.
+    const lead = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id as string
+    const wrote = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${REAL}`, { data: { reply: `Seed order sent ${STAMP}: basil and coriander, here Friday.` }, headers: { 'x-walnut-caller-sid': lead } })
+    expect(wrote.ok(), await wrote.text()).toBe(true)
+    await expect(card, 'the news ends its grey').not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+    await expect(card, 'drawn live, in its place in the section').toContainText('Seed order sent')
+    await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${REAL}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
+    await still(page, `${width}-real-3-news`)
+    expect(await endTimer(page)).toBeGreaterThan(0)
+    await expect(card, 'gone from the section once the stay ends').toHaveCount(0, { timeout: 10_000 })
+    await still(page, `${width}-real-4-after`)
+  })
 
   test(`on, ${width} px: the old card's x folds it to one line in its place, and his Undo of a Snooze brings it back live`, async ({ page }) => {
     const served = await serve(page, 'needs')

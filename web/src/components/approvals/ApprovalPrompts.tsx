@@ -33,7 +33,7 @@ import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { APPROVALS_SWITCH_LABEL, type Approval } from '@/api/approvals';
 import {
-  applyApprovalEvent, approvalsSnapshot, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
+  applyApprovalEvent, approveAndStopAsking, wasSettled, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
   useApprovals, type ApprovalsState,
 } from './approvals-store';
 import { askNoticePermission, nativeNoticeStatus, noticeAccess, openNoticeSettings, OPEN_APPROVAL_EVENT, takeClickedApproval, type NoticeAccess } from './approval-notify';
@@ -102,8 +102,10 @@ export function settledWord(a: Approval): string {
 export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
   const working = s.busy[a.id];
   const press = useContext(ApprovalPressContext);
+  const held = useContext(ApprovalStayLabelContext);
   return (
     <div className="approval-actions">
+      {held}
       <button aria-busy={working === 'deny' ? true : undefined} type="button" className="btn btn-sm approval-btn approval-btn-deny" disabled={!!working}
         onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'deny', () => decideApproval(a, 'deny')); }}>
         {working === 'deny' ? 'Denying…' : 'Deny'}
@@ -119,20 +121,43 @@ export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
 /** One answer of his to an approval: Approve, Deny, or "Approve, and stop asking me". */
 export type ApprovalPress = 'approve' | 'deny' | 'stop-asking';
 
+/** What he answered, over the keys of an approval greyed on its own in a thread card (ThreadApprovals.tsx HeldApproval). */
+export const ApprovalStayLabelContext = createContext<ReactNode>(null);
+
+/** A card's way of taking his answer to an approval drawn on it: `send` writes it and resolves whether it was taken. */
+export type CardPress = (a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>;
+
 /**
  * Where an approval is drawn inside a thread card (ThreadApprovals.tsx): his answer goes through the
  * card's one way of acting (useLeaveCard.ts `approval`), so a list that holds every press greys the
- * card in place for its stay. `send` writes the answer and resolves whether it was taken. None elsewhere.
+ * card in place for its stay. None elsewhere.
  */
-export const ApprovalPressContext = createContext<((a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>) | null>(null);
+export const ApprovalPressContext = createContext<CardPress | null>(null);
+
+/**
+ * The card each approval is drawn on in a list that holds every press, by approval id (ThreadApprovals.tsx
+ * registers it while drawn): his answer from a place outside the card (the dialog, the corner card,
+ * Home's list, all mounted under App) goes through that card's path too (2026-12-10 review M3: an Approve
+ * in the dialog took an approval-only card out of its section at once).
+ */
+const cardPresses = new Map<string, CardPress>();
+
+/** `press` takes the answers to the approval `id` given outside its card, until the returned undo. */
+export function takeCardPress(id: string, press: CardPress): () => void {
+  cardPresses.set(id, press);
+  return () => { if (cardPresses.get(id) === press) cardPresses.delete(id); };
+}
 
 /**
  * Every answer key of an approval calls this with its write (`answer`, the store's own): written
- * through the card's path where one is drawn around it; taken when the store holds it answered.
+ * through the card's path, the one drawn around the key or else the one the approval is drawn on
+ * (takeCardPress); taken when the store holds it answered (wasSettled: never on the 2.5 s `done`
+ * alone, which an "Approve, and stop asking me" outlives: 2026-12-10 review L3).
  */
-function pressApproval(press: ((a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>) | null, a: Approval, how: ApprovalPress, answer: () => Promise<void>): Promise<unknown> {
-  const send = async (): Promise<boolean> => { await answer(); return !!approvalsSnapshot().done[a.id]; };
-  return press ? press(a, how, send) : send();
+export function pressApproval(press: CardPress | null, a: Approval, how: ApprovalPress, answer: () => Promise<void>): Promise<unknown> {
+  const send = async (): Promise<boolean> => { await answer(); return wasSettled(a.id); };
+  const card = press ?? cardPresses.get(a.id);
+  return card ? card(a, how, send) : send();
 }
 
 /**

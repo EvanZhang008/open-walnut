@@ -63,6 +63,9 @@ function subscribe(fn: () => void): () => void {
   return () => { subs.delete(fn); };
 }
 
+/** The approval `id` was answered (or ended) here or elsewhere a short while ago (the store's own memory of it). */
+export const wasSettled = (id: string): boolean => settledAt.has(id);
+
 /** The state now, outside React. */
 export function approvalsSnapshot(): ApprovalsState {
   return state;
