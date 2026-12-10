@@ -1387,8 +1387,7 @@ change records it). `completeClosed` records the completion it was
 closed for: after his Reopen it never closes this way again for that completion. Runs on the thread
 follow pass and once when the switch turns on, at most 50 closes a pass, on the primary only
 (`thread-complete-close-run.ts`). Detail: `docs/reference/org-and-inbox.md`. Tests:
-`tests/core/org/thread-complete-close.test.ts`, `tests/e2e/thread-complete-task-closes.test.ts`,
-`tests/e2e/browser/thread-complete-task-closes.spec.ts`.
+`tests/core/org/thread-complete-close.test.ts`, `tests/e2e/thread-complete-task-closes.test.ts`.
 
 ### threads_working_by_task
 

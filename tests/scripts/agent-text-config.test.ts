@@ -13,7 +13,6 @@ import { sideConfigSpecs, testMatchNames } from '../e2e/browser/side-config-spec
 const DIR = path.resolve(__dirname, '../e2e/browser')
 const CONFIGS: Record<string, () => Promise<{ default: PlaywrightTestConfig }>> = {
   'agent-text.config.ts': () => import('../e2e/browser/agent-text.config'),
-  'complete-task-close.config.ts': () => import('../e2e/browser/complete-task-close.config'),
 }
 /** The configs that serve the built page (vite build before the fixture). */
 const BUILT_PAGE = new Set(['agent-text.config.ts'])
@@ -59,18 +58,10 @@ for (const [name, load] of Object.entries(CONFIGS)) {
   })
 }
 
-// The completed-task close spec's own data and switch (complete-task-close-fixture.ts): only under its
-// config, so the shared fixture every other spec boots is what it was without them.
-describe('the complete-task-close.config.ts Playwright config', () => {
-  it('turns its switch on, one worker, boots its own fixture, the base gate kept', async () => {
-    const config = (await CONFIGS['complete-task-close.config.ts']!()).default
-    expect(process.env.PW_COMPLETE_TASK_CLOSES).toBe('1')
-    expect(config.workers).toBe(1)
-    expect((config.webServer as { reuseExistingServer?: boolean } | undefined)?.reuseExistingServer).toBe(false)
-    const text = fs.readFileSync(path.join(DIR, 'complete-task-close.config.ts'), 'utf8')
-    for (const brake of ['PW_IGNORE_LOAD', 'PW_NO_GATE', 'PW_TEST_PORT']) expect(text, brake).not.toContain(brake)
-  })
-
+// The completed-task close's data and switch in the shared fixture (complete-task-close-fixture.ts): only
+// behind PW_COMPLETE_TASK_CLOSES, so the fixture every spec boots is what it was without them. The browser
+// walk that sets the switch, with its own Playwright config, lands with the CI step that runs it.
+describe('the completed-task close fixture', () => {
   it('the shared fixture seeds the task and runs the closes only behind that switch', () => {
     const server = fs.readFileSync(path.join(DIR, 'test-server.ts'), 'utf8').split('\n')
     const uses = server.filter((l) => /\b(completeClose\w*|writeCompleteCloseTranscript|WALNUT_EPHEMERAL_COMPLETE_CLOSES)\b/.test(l) && !/^\s*(import|\/\/)/.test(l))
