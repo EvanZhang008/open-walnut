@@ -100,7 +100,12 @@ describe('switchedOf', () => {
 
   it('the plugins and sessions are read once per switch for 20 s, and calls at once share that read', async () => {
     const o = { home, machine: 'm-b', settings: settings(), copy: null }
-    await Promise.all([switchedOf({ ...o, now: NOW }), switchedOf({ ...o, now: NOW }), switchedOf({ ...o, now: NOW + 10_000 })])
+    // Calls at once share one clock: with NOW and NOW + 10 s in flight together, whichever reached
+    // the keeper first stamped the read, so the 25 s call below sometimes found it 15 s old
+    // (main CI 2026-12-10). The 20 s keep is its own step after them.
+    await Promise.all([switchedOf({ ...o, now: NOW }), switchedOf({ ...o, now: NOW }), switchedOf({ ...o, now: NOW })])
+    expect(h.pluginReads).toBe(1)
+    await switchedOf({ ...o, now: NOW + 10_000 })
     expect(h.pluginReads).toBe(1)
     await switchedOf({ ...o, now: NOW + 25_000 })
     expect(h.pluginReads).toBe(2)
