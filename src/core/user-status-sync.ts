@@ -1520,7 +1520,9 @@ function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFac
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
   if (!sid) return;
   const workEndedMs = workEndedOf(ownSessionsOf(task, facts));
-  void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now()));
+  // Read again right before the note, as the triggers are: a turn end heard since this pass read its
+  // facts has its own report on the way, and the stored one is no longer that turn's (claimsWorkNothingWakes).
+  void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, { ...input, reportPending: input.reportPending || isReportPending(sid) }, workEndedMs, Date.now()));
 }
 
 async function derivePass(

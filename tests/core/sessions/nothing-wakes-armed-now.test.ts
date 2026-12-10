@@ -322,7 +322,8 @@ describe('ratchet: the note\'s read and the status take their trigger fields thr
   })
 
   it('the pass sends the note only through that read', () => {
-    expect(body('function noteIfNothingWakes(')).toContain('void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now()));')
+    // The pass's input, its report-pending fact read again (nothing-wakes.test.ts checks that part).
+    expect(body('function noteIfNothingWakes(')).toMatch(/void noteNothingWakes\(task\.id, sid, report, \(\) => nothingWakesNow\(task, \{ \.\.\.input, reportPending: [^}]*\}, workEndedMs, Date\.now\(\)\)\);/)
     expect(triggerTaskOf({ enabled: true, check: { run: 'true' }, executor: { type: 'router', config: { target: TASK } } } as never)).toBe(TASK)
     expect(triggerTaskOf({ enabled: false, check: { run: 'true' }, executor: { type: 'session', config: { target: TASK } } } as never)).toBeNull()
   })

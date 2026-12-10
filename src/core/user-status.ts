@@ -957,11 +957,15 @@ function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUnti
  * Never for Main, a lead (their follow-ups: promise-alarm.ts), a program's run or a snoozed task. One rule for both.
  */
 export function claimsWorkNothingWakes(
-  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | MachineWaitSource>,
+  input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | 'reportPending' | MachineWaitSource>,
   report: Pick<StatusReport, 'state' | 'waiting_kind'> | null | undefined,
   nowMs: number = Date.now(),
 ): boolean {
   if (input.isMain || input.isLead || input.programRun || !report || !claimsOwnWork(report) || input.processStatus !== 'idle') return false;
+  // The turn that just ended has its own report on the way: the stored one is the turn before's, so
+  // it says nothing of this end; the pass after that report comes judges it (2026-12-10: a note sent
+  // on the earlier turn's "working" cancelled the status question of the turn that had just ended).
+  if (input.reportPending) return false;
   const snooze = startDateMs(clean(input.snoozedUntil));
   if (Number.isFinite(snooze) && snooze > nowMs) return false;
   if ((input.outliving ?? []).length || (input.ownWorkTriggers ?? []).some((t) => clean(t))) return false;

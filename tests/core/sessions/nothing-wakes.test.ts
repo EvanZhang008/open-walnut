@@ -127,6 +127,22 @@ describe('the status and the rule agree: a claim of own work reads Working only 
       expect(deriveUserStatus(input, NOW)).toMatchObject({ state: 'working', carriesOn: 'process' })
     }
   })
+
+  it('not while the turn that just ended has its own report on the way: the stored one is the turn before\'s', () => {
+    // 2026-12-10: the note went on the earlier turn's "working" at a turn end, and its send cancelled
+    // the status question of the turn that had just ended (tests/e2e/reply-card-turn-end-once.test.ts MF1).
+    const base: UserStatusInput = { phase: 'IN_PROGRESS', hasSession: true, processStatus: 'idle', phaseChangedAt: MOVED, outliving: [], reportPending: true }
+    for (const report of Object.values(REPORTS)) {
+      const input = { ...base, report }
+      expect(claimsWorkNothingWakes(input, report, NOW)).toBe(false)
+      expect(claimsWorkNothingWakes({ ...input, reportPending: false }, report, NOW)).toBe(true)
+      expect(deriveUserStatus(input, NOW).state).not.toBe('working')
+    }
+    // The note reads it again right before it goes, as it reads the triggers (user-status-sync.ts noteIfNothingWakes).
+    const sync = fs.readFileSync(path.join(ROOT, 'src/core/user-status-sync.ts'), 'utf8')
+    const i = sync.indexOf('function noteIfNothingWakes(')
+    expect(sync.slice(i, sync.indexOf('\n}\n', i))).toMatch(/nothingWakesNow\(task, \{ \.\.\.input, reportPending: [^}]*isReportPending\(sid\)/)
+  })
 })
 
 describe('the note: once per window, through the queue, small', () => {
