@@ -184,7 +184,8 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
   }
 
   /**
-   * Replay `job` to `ws`; resolves with where the replay ended, once its last line went. The caller
+   * Replay `job` to `ws`; resolves with where the replay ended, once its last line went (rejects
+   * when the file could not be read). The caller
    * answers the attach right then (in the same tick): the live lines held meanwhile go on the next
    * turn of the event loop, after that answer.
    */
@@ -209,7 +210,10 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
             sid: job.sid, fromOffset: job.from, currentOffset: to, bytesToRead,
           })
           try { await send(ws, job, to) } catch (err) {
+            // Rejects: the attach is answered with an error (the client attaches again), never an
+            // offset past lines it did not get; the lines held meanwhile still go.
             logMsg('warn', 'addSubscriber: replay failed', { sid: job.sid, wsId: wsId(ws), error: String(err) })
+            throw err
           }
           mine.sent.push([job.from, to])
         }

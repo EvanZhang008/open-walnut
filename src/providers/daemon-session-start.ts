@@ -179,8 +179,9 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       return sendError(ws, id, result.message, { errorKind: result.errorKind, code, reason, home, state, ...(to ? { to } : {}) }, 'warn')
     }
     if (result instanceof Error) return sendError(ws, id, result.message, { errorKind: result.errorKind, ...(result.errorKind === 'budget_paused' ? { reason: 'budget_paused', code: 'BUDGET_PAUSED' } : result.errorKind === 'budget_checking' ? { reason: 'budget_checking', code: 'BUDGET_CHECKING' } : result.errorKind === 'session_live' ? { reason: 'session_live', code: 'SESSION_LIVE' } : result.errorKind === 'session_other_walnut' ? { reason: 'session_other_walnut', code: 'SESSION_NOT_OURS' } : {}) })
-    // The answer goes after the lines between its offset and the watcher's, as before.
-    await addSubscriber(ws, sid, result.offset)
+    // The answer goes after the lines between its offset and the watcher's, as before. A replay
+    // that could not read the file never turns a started session into a failed start.
+    try { await addSubscriber(ws, sid, result.offset) } catch { /* logged by the replay */ }
     return sendOk(ws, id, result)
   }
 

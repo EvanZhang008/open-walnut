@@ -207,4 +207,16 @@ describe('the replay\'s edge cases', () => {
     await new Promise((r) => setImmediate(r))
     expect(sent.filter((e) => e.line === '{"live":1}').length).toBe(1)
   })
+
+  it('a replay that cannot read its file rejects, so the attach is not answered with an offset past a gap', async () => {
+    const { ws, sent, replay } = quietSocket()
+    const job = { sid: 's', path: '/nonexistent/stream.jsonl', from: 0, to: () => 100, maxBytes: 8 * 1024 * KB, marker: () => '', still: () => true }
+    expect(replay.hold(ws, 's', 'jsonl', { sid: 's', line: '{"live":1}', v: 50 })).toBe(false)
+    const run = replay.run(ws, job)
+    expect(replay.hold(ws, 's', 'jsonl', { sid: 's', line: '{"live":1}', v: 50 })).toBe(true)
+    await expect(run).rejects.toThrow()
+    await new Promise((r) => setImmediate(r))
+    // The held line still goes: no replay sent its range.
+    expect(sent.map((e) => e.line)).toEqual(['{"live":1}'])
+  })
 })
