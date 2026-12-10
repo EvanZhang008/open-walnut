@@ -6,14 +6,15 @@
 # a reconnect and a reload of everything while the new server warms up for a minute or two. So while
 # someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
 # the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
-# WALNUT_DEPLOY_IN_USE_GAP_SECS (3600) after the last restart, and the commits that land meanwhile go
+# WALNUT_DEPLOY_IN_USE_GAP_SECS (1800; 3600 on 12-10 until the VP shortened it the same day, as lands
+# then waited too long to go live) after the last restart, and the commits that land meanwhile go
 # out together; once nobody has used it for that long, the base gap holds as before. A commit with a
 # `Deploy-Urgent: <why>` trailer (a security or data fix) skips this wait; the base gap and the other
 # holds still apply. A web-only change swaps with no restart and never waits for it.
 # A commit waits at most twice DQ_USE_GAP from its own request for this, so restarts the launcher
 # makes (a crash) never hold it for good. Guard: tests/scripts/deploy-in-use.test.ts.
-DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600}"
-[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=3600
+DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-1800}"
+[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=1800
 (( DQ_USE_GAP >= ${DQ_GAP:-0} )) || DQ_USE_GAP=${DQ_GAP:-0}
 DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
 [[ "$DQ_USE_IDLE" =~ ^[0-9]+$ ]] || DQ_USE_IDLE=600
