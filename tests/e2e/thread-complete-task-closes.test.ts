@@ -102,6 +102,8 @@ describe('a completed task\'s answered threads close into Done', () => {
       card(2, { state: 'needs', options: [{ id: 'o1', label: 'Straw' }, { id: 'o2', label: 'Bark' }] } as Partial<OrgThread>),
       card(3, {}, [{ id: 'tm-cc00000003b', at: ago(2 * DAY - 60_000), text: 'And how deep should the straw go?', via: 'chat' }]),
       card(4, { watched: { at: ago(3 * DAY), by: 'human' } }),
+      // Its summary names a proof no answer of it shows: what he read is unclear, which never keeps this close.
+      card(6, { reply: 'Bed 6 gets straw: /tmp/garden/bed-6-straw.mp4' }),
     ])
     await seed(fresh, [card(5)])
     const before = await stored(bed, card(1).id)
@@ -123,6 +125,11 @@ describe('a completed task\'s answered threads close into Done', () => {
     // His decision, his open question, his watch, and a task completed two hours ago: all stay.
     for (const n of [2, 3, 4]) expect((await stored(bed, card(n).id)).closed, `card ${n}`).toBeUndefined()
     expect((await stored(fresh, card(5).id)).closed).toBeUndefined()
+    // The one with a proof only its summary names closed the same way, unread still.
+    const proof = await stored(bed, card(6).id)
+    expect(proof.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'complete' })
+    expect(proof.known).toBeUndefined()
+    expect(proof.messages.every((m) => m.readAt === undefined)).toBe(true)
   }, 90_000)
 
   it('his Reopen opens it, and the next pass leaves it open', async () => {
