@@ -219,12 +219,26 @@ export const UNREAD_MARK = alt([
  * names a thing one read checks (a commit, an approval, a flag, a build) has to have read it: "the
  * task says it is fixed and live, I did not check" is no check when the commit is in the sentence
  * (2026-12-05: a VP relayed "fixed and live" and "both approvals revoked" with their ids).
- * shuo de, shuo yi, bao gao shuo, hui bao, zhuan shu, lai bao, bao lai, shuo fa, ta de jie lun, suo shuo
+ * shuo de, shuo yi, bao gao shuo, hui bao, zhuan shu, lai bao, bao lai, shuo fa, ta de jie lun, suo shuo; whose check it was: cha de,
+ * cha dao de, cha chu (lai) de, tong ji de, ce chu de, ce dao de; de bao gao, hai shuo (2026-12-10: "this is
+ * what X checked, I did not verify" passed 15 times one night)
  */
 export const RELAY_CLAIM = alt([
-  'says', 'said', 'reports', 'reported', 'according to', 'told me', 'tells me', 'claims',
+  'says', 'said', 'reports', 'reported', 'according to', 'told me', 'tells me', 'claims', 'per its', 'its report', 'found by', 'measured by',
   '\u8bf4\u7684', '\u8bf4\u5df2', '\u62a5\u544a\u8bf4', '\u56de\u62a5', '\u8f6c\u8ff0', '\u6765\u62a5', '\u62a5\u6765',
   '\u8bf4\u6cd5', '\u5b83\u7684\u7ed3\u8bba', '\u4ed6\u7684\u7ed3\u8bba', '\u5979\u7684\u7ed3\u8bba', '\u6240\u8bf4',
+  '\u67e5\u7684', '\u67e5\u5230\u7684', '\u67e5\u51fa\u6765\u7684', '\u67e5\u51fa\u7684', '\u7edf\u8ba1\u7684', '\u6d4b\u51fa\u7684', '\u6d4b\u5230\u7684',
+  '\u7684\u62a5\u544a', '\u8fd8\u8bf4',
+])
+
+/**
+ * The session's own check or report, cut out before RELAY_CLAIM is read: what I (we) checked, counted or measured (wo
+ * (men) (zi ji) cha, tong ji, ce), my (our) report (wo (men) de bao gao), and a check word that holds cha de (jian cha
+ * de, pai cha de, diao cha de, fu cha de, he cha de, shen cha de, dai cha de).
+ */
+export const OWN_CHECK = alt([
+  '\u6211(\u4eec)?(\u81ea\u5df1)?(\u67e5|\u7edf\u8ba1|\u6d4b)', '\u6211(\u4eec)?\u7684\u62a5\u544a',
+  '(\u68c0|\u6392|\u8c03|\u590d|\u6838|\u5ba1|\u5f85)\u67e5\u7684',
 ])
 
 /**
@@ -245,12 +259,13 @@ export const KNOWN_READ_HOURS = 24
  * 2026-12-09: 7 of 8 relays to the user one night said so, most were one command from their source, two
  * were wrong. Not a write it did not read back (the write's own hold asks it to say so), nor a
  * confirmation someone owes (que ren).
- * not verified, unverified, not checked, did not check; wei/mei/mei you/hai mei + he shi, he dui,
+ * not verified, unverified, not checked, did not check; wei/mei/hai mei (you) (zai, qu, chong xin, qin zi, zi ji) + he shi, he dui,
  * yan zheng, cha zheng, cha guo
  */
 export const NOT_CHECKED = alt([
   'not verified', 'unverified', 'not checked', 'did not check', 'didn(.|\u2019)t check', 'have not checked', 'haven(.|\u2019)t checked', 'not double-checked',
-  `(\u672a|\u6ca1|\u6ca1\u6709|\u8fd8\u6ca1)${alt(['\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1', '\u67e5\u8bc1', '\u67e5\u8fc7'])}`,
+  `(\u672a|\u6ca1|\u8fd8\u6ca1)(\u6709)?(\u518d|\u53bb|\u91cd\u65b0|\u4eb2\u81ea|\u81ea\u5df1)?${alt(['\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1', '\u67e5\u8bc1', '\u67e5\u8fc7', '\u590d\u6838', '\u590d\u67e5'])}`,
+  `\u672a\u7ecf${alt(['\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1'])}`,
 ])
 
 /**
@@ -264,6 +279,26 @@ export const CANT_CHECK = alt([
   '\u56e0\u4e3a', '\u7531\u4e8e', '\u67e5\u4e0d\u4e86', '\u67e5\u4e0d\u5230', '\u65e0\u6cd5', '\u6ca1\u6cd5', '\u6ca1(\u6709)?\u6743\u9650',
   '\u79bb\u7ebf', '\u4e0d\u5728\u7ebf', '\u6253\u4e0d\u5f00', '\u8bfb\u4e0d\u5230', '\u62ff\u4e0d\u5230', '\u8fde\u4e0d\u4e0a', '\u770b\u4e0d\u5230',
   '\u62c9\u4e0d\u5230', '\u8981\u7b49', '\u7b49\u5230', '\u4e4b\u540e\u624d', '\u4e0a\u7ebf\u540e',
+])
+
+/**
+ * This turn's look commands used up, never a reason a thing cannot be checked: the next turn reads it (2026-12-10: two
+ * leads relayed unchecked words "because this turn's look commands are used up"). Only this turn's commands: another
+ * quota or a limit stays a reason. ben/zhe (yi) lun ... yong wan/yong jin/hao jin; ming ling/cha kan ... yong wan.
+ */
+const USED_UP_ZH = alt(['\u7528\u5b8c', '\u7528\u5c3d', '\u8017\u5c3d'])
+export const SPENT_TURN = alt([
+  `(\u672c|\u8fd9)(\u4e00)?\u8f6e.*${USED_UP_ZH}`, `(\u547d\u4ee4|\u67e5\u770b).*${USED_UP_ZH}`,
+  '(command|look|read)s?( budget)?.*(used up|spent|exhausted|ran out)', 'this turn.*(used up|spent|exhausted|ran out)',
+])
+
+/**
+ * All a sentence says before its mark when it points back at the sentence before ("this I did not check either"): zhe/na/yi
+ * shang/shang mian (ge, xie, tiao, yi dian) (wo) (ye, dou) (hai); this/that/these/those (one, part) (i, we) (also).
+ */
+export const POINTS_BACK = alt([
+  '^[-*> ]*(\u8fd9|\u90a3|\u4ee5\u4e0a|\u4e0a\u9762)(\u4e2a|\u4e9b|\u6761|\u4e00\u70b9|\u70b9)? *(\u6211)?(\u4e5f|\u90fd)?(\u8fd8)? *$',
+  '^[-*> ]*(this|that|these|those)( one| part)? *(i|we)? *(also)? *$',
 ])
 
 /** The end of a sentence (a full stop, ! or ?, a JSON newline): a relay and its reason are read in the sentence of the mark. */

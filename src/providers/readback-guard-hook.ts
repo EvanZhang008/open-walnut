@@ -40,7 +40,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -337,7 +337,7 @@ function nums(t,   out, n, r, k, a, b) {
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}
@@ -358,8 +358,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # Passed on, or told as done, naming a thing one read checks that no read of this turn named
   # (2026-12-05: "fixed and live" and "both approvals revoked" relayed with the commit and the ids in them).
-  n = 0; h = ""
-  if (!(("k" site) in CT) && (un || dn || low ~ RELAYRE || low ~ DONEXRE)) {
+  n = 0; h = ""; o = low; gsub(OWNRE, " ", o)
+  if (!(("k" site) in CT) && (un || dn || o ~ RELAYRE || low ~ DONEXRE)) {
     # (A message's own keys, "in_reply_to", are no flag.)
     # A TestFlight build is its number next to the word ("TestFlight 236"): the word alone tells no build.
     r = low; gsub(/"[a-z_]+"[ \t]*:/, " ", r); x = ""
@@ -374,18 +374,21 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # Passed on with "I did not check it" and no reason it cannot be checked now: most such relays are one
   # read from their source (2026-12-09: two of seven were wrong). The mark counts only in a sentence that
-  # passes a report on, before it, never on its own: the session's own "not verified" list is honest. Its
-  # reason comes after it, in that sentence: one before it is the relayed words' own ("failed because ...").
+  # passes a report on, before it, never on its own: the session's own "not verified" list is honest. A
+  # sentence that says only that it points back ("this I did not check either") reads the one before it. Its reason comes
+  # after it, in that sentence: one before it is the relayed words' own ("failed because ..."), and a
+  # look commands this turn used up are none (the next turn reads it). The session's own check is no relay.
   # Asked once a turn, with the hold above; a text whose every checkable thing was read is past it.
   r = low; m = 0; i = 0
   while (!(("k" site) in CT) && !i && match(r, UNCHECKRE)) {
     a = m + RSTART; b = RLENGTH; m = a + b - 1; r = substr(low, m + 1); z = a > 300 ? a - 300 : 1
-    x = substr(low, z, a - z); while (match(x, ENDRE)) x = substr(x, RSTART + RLENGTH)
+    x = substr(low, z, a - z); q = ""; while (match(x, ENDRE)) { q = substr(x, 1, RSTART - 1); x = substr(x, RSTART + RLENGTH) }
     y = substr(low, a + b, 200); if (match(y, ENDRE)) y = substr(y, 1, RSTART - 1)
-    i = x ~ RELAYRE && y !~ CANTRE }
+    gsub(OWNRE, " ", q); w = x; gsub(OWNRE, " ", x)
+    i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && (y !~ CANTRE || y ~ SPENTRE) }
   if (i && !(n && h == "")) {
     print "c\tk" site >> F; CT["k" site] = 1
-    return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now. Asked once."
+    return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now (look commands this turn used up are none: read it next turn). Asked once."
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
@@ -495,6 +498,9 @@ ${PATTERNS}
   UNCHECKRE = ${str(NOT_CHECKED)}
   CANTRE = ${str(CANT_CHECK)}
   ENDRE = ${str(SENTENCE_END)}
+  SPENTRE = ${str(SPENT_TURN)}
+  BACKRE = ${str(POINTS_BACK)}
+  OWNRE = ${str(OWN_CHECK)}
   FLAGRE = ${str(FLAG_CONTEXT)}
   DONEXRE = ${str(DONE_ANY_EXTRA)}
   KNOWNSECS = ${KNOWN_READ_HOURS * 3600}

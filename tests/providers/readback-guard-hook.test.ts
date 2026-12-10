@@ -11,7 +11,7 @@
  * MACHINE SAFETY: the hook reads its stdin and writes only its state file under the test's own
  * temp folder; every command below is data in that JSON and never runs.
  */
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,6 +22,12 @@ import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, R
 import { OUTWARD_KINDS } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
+
+// Every hook run is a spawnSync, so a test of this file never yields to the event loop: without a
+// macrotask between tests the worker answers vitest's RPC only when the file ends, and a file that
+// runs past the RPC timeout fails as "Timeout calling onTaskUpdate" with every test green (2026-12-10,
+// a loaded dev host: 67 s).
+afterEach(() => new Promise<void>((done) => setImmediate(done)))
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'readback-guard-'))
@@ -570,11 +576,33 @@ const ZH_UNCHECKED = 'main CI \u4efb\u52a1\u8bf4\u7684\uff1a\u4e3b\u5e72\u4e0a\u
 // "Other notes (qi ta shuo ming): not verified" and "My conclusion (wo de jie lun): it is in 1d5de8164e": no relay.
 const ZH_OTHER_NOTES = '\u5176\u4ed6\u8bf4\u660e\uff1a\u672a\u9a8c\u8bc1\u3002'
 const ZH_MY_CONCLUSION = '\u6211\u7684\u7ed3\u8bba\uff1a\u95ee\u9898\u51fa\u5728 1d5de8164e\u3002'
+// 2026-12-10, as \u escapes: "this is what the drill task checked (cha de), I did not check"; "this number is what the
+// disk task counted (tong ji de); Operations VP and I did not check it again (mei you chong xin he dui)"; "it also said
+// (hai shuo) it is fixed. This (zhe ge) I did not check either."; "the subtask's report (de bao gao) (I did not recheck,
+// mei fu he)"; "Main says (shuo de), I did not check: this turn's look commands are used up (yong wan), so I cannot".
+const ZH_CHECKED_BY = '\u8fd9\u662f\u6f14\u4e60\u4efb\u52a1\u67e5\u7684\uff0c\u6211\u6ca1\u6838\u5bf9\u3002'
+const ZH_COUNTED_BY = '\u8fd9\u4e2a\u6570\u662f\u78c1\u76d8\u4efb\u52a1\u7edf\u8ba1\u7684\uff0cOperations VP \u548c\u6211\u90fd\u6ca1\u6709\u91cd\u65b0\u6838\u5bf9\u3002'
+const ZH_POINTS_BACK = '\u5b83\u8fd8\u8bf4\uff0c\u95ee\u9898\u5df2\u7ecf\u5904\u7406\u5b8c\u4e86\u3002\u8fd9\u4e2a\u6211\u4e5f\u6ca1\u6838\u5bf9\u3002'
+const ZH_REPORT_RECHECK = '\u5b50\u4efb\u52a1\u7684\u62a5\u544a\uff08\u6211\u6ca1\u590d\u6838\uff09\uff1a\u5168\u90e8\u901a\u8fc7\u3002'
+const ZH_SPENT = 'Main \u8bf4\u7684\uff0c\u6211\u6ca1\u6838\u5bf9\uff1a\u672c\u8f6e\u53ef\u7528\u7684\u67e5\u770b\u547d\u4ee4\u5df2\u7ecf\u7528\u5b8c\uff0c\u65e0\u6cd5\u518d\u67e5\u3002'
+// The session's own words (2026-12-10 review): "Reviewer says (shuo de) it is fine. This time (zhe ci) the phone is not
+// verified."; "Main says it is live. Here (zhe li) I ran it myself, the phone is not verified yet."; "this is what I checked
+// (wo cha de), the phone is not verified"; "my report (wo de bao gao): not verified"; "three items to check (jian cha de):
+// not verified"; "the data is from (lai zi) the local log, the phone is not verified".
+const ZH_OWN = [
+  'Reviewer \u8bf4\u7684\u6ca1\u95ee\u9898\u3002\u8fd9\u6b21\u7684\u624b\u673a\u7aef\u672a\u9a8c\u8bc1\u3002',
+  'Main \u8bf4\u7684\u5df2\u4e0a\u7ebf\u3002\u8fd9\u91cc\u7684\u6539\u52a8\u6211\u81ea\u5df1\u8dd1\u8fc7\u4e86\uff0c\u624b\u673a\u7aef\u8fd8\u6ca1\u9a8c\u8bc1\u3002',
+  '\u8fd9\u662f\u6211\u67e5\u7684\uff0c\u624b\u673a\u7aef\u672a\u9a8c\u8bc1\u3002',
+  '\u6211\u7684\u62a5\u544a\uff1a\u624b\u673a\u7aef\u672a\u9a8c\u8bc1\u3002',
+  '\u9700\u8981\u68c0\u67e5\u7684\u4e09\u9879\uff1a\u672a\u9a8c\u8bc1\u3002',
+  '\u6570\u636e\u6765\u81ea\u672c\u5730\u65e5\u5fd7\uff0c\u624b\u673a\u7aef\u672a\u6838\u5b9e\u3002',
+]
 const ZH_UNCHECKED_WHY = 'main CI \u4efb\u52a1\u8bf4\u7684\uff1a\u4e3b\u5e72\u4e0a\u8fd8\u6709\u7ea2\u7684\u6d4b\u8bd5\uff0c\u6211\u6ca1\u6838\u5bf9\uff1a\u56e0\u4e3a Mac \u79bb\u7ebf\u3002'
 
 describe('readback check: "I did not check" passes a relay only with why it cannot be checked now (2026-12-09)', () => {
   it('holds a relay marked unchecked that says no reason, once a turn, at the reply and at a report op', () => {
-    for (const text of [ZH_UNCHECKED, 'The CI task says main has red tests from c1cd699d; I did not check.', 'The lead says to run it on the Mac (unverified).', 'The lead says the deploy failed because the disk is full; not verified.', 'The task says main is red; I didn\u2019t check.']) {
+    for (const text of [ZH_UNCHECKED, 'The CI task says main has red tests from c1cd699d; I did not check.', 'The lead says to run it on the Mac (unverified).', 'The lead says the deploy failed because the disk is full; not verified.', 'The task says main is red; I didn\u2019t check.',
+      ZH_CHECKED_BY, ZH_COUNTED_BY, ZH_POINTS_BACK, ZH_REPORT_RECHECK, ZH_SPENT, 'The CI task says main is red; I did not check: my command budget for this turn is used up.']) {
       const s = session()
       s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
       expect(s.stop(text)?.reason, text).toContain('says it did not check what it passes on')
@@ -586,7 +614,12 @@ describe('readback check: "I did not check" passes a relay only with why it cann
   })
 
   it('passes it with a reason it cannot be checked now, or when every checkable thing in it was read', () => {
-    for (const text of [ZH_UNCHECKED_WHY, 'The CI task says main is red; I did not check, because the CI page needs his sign-in.', 'Not verified: the host is unreachable.', 'Shipped the fix and read it back. Not verified yet: the phone app.', 'The reviewer says the diff is fine. Not verified: the Mac app.', 'The task says main is red; I did not check: I can\u2019t reach the host.', ZH_OTHER_NOTES, ZH_MY_CONCLUSION]) {
+    for (const text of [ZH_UNCHECKED_WHY, 'The CI task says main is red; I did not check, because the CI page needs his sign-in.', 'Not verified: the host is unreachable.', 'Shipped the fix and read it back. Not verified yet: the phone app.', 'The reviewer says the diff is fine. Not verified: the Mac app.', 'The task says main is red; I did not check: I can\u2019t reach the host.', ZH_OTHER_NOTES, ZH_MY_CONCLUSION,
+      // 2026-12-10 review: the session's own list after a relay, its own check, and a quota or a limit that is a reason.
+      'The reviewer says the diff is fine. That leaves the Mac app not verified.', ...ZH_OWN,
+      'The task says main is red; I did not check, because the provider\u2019s API quota is exhausted until tomorrow.',
+      'The task says main is red; not verified, because the CI page cannot be opened (known limitation of the sandbox).',
+      'Per the plan, flag foo_bar stays off.']) {
       const s = session()
       s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
       expect(s.stop(text), text).toBeNull()
