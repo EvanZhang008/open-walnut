@@ -1,16 +1,20 @@
 /**
- * The room of one link's streams (link-stream.ts): how many bytes each stream and all of them
- * together have sent that the far side has not acked, and the writes waiting for room.
+ * The room of one link's streams (link-stream.ts, and the daemon's port and terminal streams,
+ * stream-relay-core.ts and pty-stream-core.ts): how many bytes each stream has sent that the far
+ * side has not acked, how many of all of them are still on the wire, and the writes waiting for room.
  *
- * A stream sends its next piece only while it has less than `window` in flight and the link has
- * less than `linkWindow` in flight; a stream with less than one piece in flight always may, so a
- * far side that stops reading one stream never stops the others. The bytes on the link are then
- * at most `linkWindow` plus one piece per stream, so a small answer waits behind about that much
- * on a slow hop, never behind every large answer at once.
+ * A stream sends its next piece only while it has less than `window` unacked and the link has less
+ * than `linkWindow` on the wire; a stream with less than one piece unacked always may, so a far
+ * side that stops reading one stream never stops the others. The bytes on the link are then at
+ * most `linkWindow` plus one piece per stream, so a small answer waits behind about that much on
+ * a slow hop, never behind every large answer at once.
  *
- * Known limit: streams whose far reader stopped keep their bytes counted until it reads or they
- * close. Enough of them (linkWindow / window, four by default) leave the others one piece per
- * round trip each; an HTTP answer nobody reads closes with its request.
+ * On the wire, not unacked: a link is one ordered connection, so an ack of a piece proves that
+ * every byte the link sent before that piece reached the far side too. A stream whose far reader
+ * stopped keeps its bytes unacked (its own window holds it to `window`), but once a later piece of
+ * any stream is acked those bytes are off the wire and no longer count against the others.
+ * 2026-12-10: five streams whose readers stalled held 5 x 256 KB unacked, past the 1 MiB link
+ * window, and every other stream of the link sent one piece per round trip until they closed.
  */
 
 /** What the room needs of a stream. */
@@ -21,9 +25,20 @@ export interface WindowedStream {
   wake(): void
 }
 
+/** One piece in flight: where it ended on the link, and how many of its bytes are still unacked. */
+interface Piece { end: number; left: number }
+
+/** A stream's pieces in flight, oldest first; the first `delivered` of them are off the wire. */
+interface Flight { pieces: Piece[]; delivered: number }
+
 export class LinkWindow {
-  /** Bytes all streams of this link sent that the far side has not acked. */
-  private total = 0
+  /** Bytes this link has sent, all streams: a piece's `end` is this count after it. */
+  private sent = 0
+  /** Every byte the link sent up to here reached the far side (a piece ending here or later was acked). */
+  private through = 0
+  /** Unacked bytes of all streams that may still be on the wire (sent after `through`). */
+  private wire = 0
+  private readonly flights = new Map<WindowedStream, Flight>()
   /** Streams whose write waits for room, in the order they began to wait. */
   private readonly blocked = new Set<WindowedStream>()
 
@@ -31,16 +46,21 @@ export class LinkWindow {
 
   /** Whether `stream` may send its next piece now; one that may not waits until room is freed. */
   mayAdd(stream: WindowedStream): boolean {
-    const ok = stream.unacked < this.window && (stream.unacked < this.piece || this.total < this.linkWindow)
+    const ok = stream.unacked < this.window && (stream.unacked < this.piece || this.wire < this.linkWindow)
     if (ok) this.blocked.delete(stream)
     else this.blocked.add(stream)
     return ok
   }
 
-  /** `stream` sent `n` more bytes. */
+  /** `stream` sent `n` more bytes, as one piece. */
   added(stream: WindowedStream, n: number): void {
+    if (!(n > 0)) return
     stream.unacked += n
-    this.total += n
+    this.sent += n
+    this.wire += n
+    let flight = this.flights.get(stream)
+    if (!flight) { flight = { pieces: [], delivered: 0 }; this.flights.set(stream, flight) }
+    flight.pieces.push({ end: this.sent, left: n })
   }
 
   /** `n` of `stream`'s bytes were acked: the blocked writes go on, each checking again before it sends. */
@@ -48,8 +68,40 @@ export class LinkWindow {
     const took = Math.min(stream.unacked, Math.max(0, n))
     if (took <= 0) return
     stream.unacked -= took
-    this.total = Math.max(0, this.total - took)
+    const flight = this.flights.get(stream)
+    let rest = took
+    let reached = 0
+    while (flight && rest > 0 && flight.pieces.length > 0) {
+      const p = flight.pieces[0]!
+      const x = Math.min(rest, p.left)
+      // A piece the far side acked any of arrived whole (a frame is never split).
+      reached = Math.max(reached, p.end)
+      if (flight.delivered === 0) this.wire -= x
+      p.left -= x
+      rest -= x
+      if (p.left === 0) {
+        flight.pieces.shift()
+        if (flight.delivered > 0) flight.delivered--
+      }
+    }
+    if (flight && flight.pieces.length === 0) this.flights.delete(stream)
+    if (reached > this.through) this.reach(reached)
+    this.wire = Math.max(0, this.wire)
     this.wakeAll()
+  }
+
+  /**
+   * Every byte the link sent up to `end` reached the far side: the pieces of other streams sent
+   * before it are off the wire, though their readers have not acked them yet.
+   */
+  private reach(end: number): void {
+    this.through = end
+    for (const flight of this.flights.values()) {
+      while (flight.delivered < flight.pieces.length && flight.pieces[flight.delivered]!.end <= end) {
+        this.wire -= flight.pieces[flight.delivered]!.left
+        flight.delivered++
+      }
+    }
   }
 
   /**
@@ -57,7 +109,12 @@ export class LinkWindow {
    * flight will never be acked to it, so their room goes back to the others.
    */
   gone(stream: WindowedStream): void {
-    this.total = Math.max(0, this.total - stream.unacked)
+    const flight = this.flights.get(stream)
+    if (flight) {
+      for (let i = flight.delivered; i < flight.pieces.length; i++) this.wire -= flight.pieces[i]!.left
+      this.flights.delete(stream)
+    }
+    this.wire = Math.max(0, this.wire)
     stream.unacked = 0
     this.blocked.delete(stream)
     this.wakeAll()
@@ -66,13 +123,15 @@ export class LinkWindow {
 
   /** The link dropped: every stream on it is gone. */
   reset(): void {
-    this.total = 0
+    this.wire = 0
+    this.through = this.sent
+    this.flights.clear()
     this.wakeAll()
   }
 
-  /** Bytes in flight on this link, all streams (tests and diagnostics). */
+  /** Bytes still on the wire on this link, all streams (tests and diagnostics). */
   inFlight(): number {
-    return this.total
+    return this.wire
   }
 
   private wakeAll(): void {
