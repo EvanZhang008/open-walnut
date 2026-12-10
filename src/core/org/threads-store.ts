@@ -286,7 +286,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // advanced inside the step (under the node's lock), kept on disk after.
   const requests = threadsRequestsNow();
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
-  const said = requests && replySaidNow() ? opts.said ?? null : null;
+  // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
+  const said = requests && replySaidNow() ? opts.said ?? [] : null;
   if (requests) await loadNumberMarks(taskId);
   const reqAt = new Date().toISOString();
   const keptMarks = requests ? numberMarksNow(taskId) : null;

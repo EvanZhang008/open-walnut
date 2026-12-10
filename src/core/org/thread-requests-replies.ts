@@ -52,7 +52,7 @@ const GUESSED: ReadonlySet<ReplyKind> = new Set(['working', 'update']);
  * Two words on one reply, as one kind: a guess between holding words and news never changes the kind
  * an agent said, and a said word changes a guessed one; a result or a decision is never lowered. Pure.
  */
-function mergedKind(r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind {
+function mergedKindOf(r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind {
   if (ev.said && !r.said && GUESSED.has(r.kind)) return ev.kind;
   if (r.said && !ev.said && GUESSED.has(ev.kind)) return r.kind;
   return higherKind(r.kind, ev.kind);
@@ -97,7 +97,7 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null): void {
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false): void {
   const t = e.t;
   // The answer slots this write wrote (the line's words): an older slot filed now keeps the rule's kind.
   const slotBefore = new Map((before?.messages ?? []).map((m) => [m.id, m.answer?.text ? answerMark(m.answer) : '']));
@@ -160,7 +160,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   }
   for (const [key, evs] of events) {
     const head = e.head(key);
-    if (head) fileOne(head, e.round(key, FIRST_ROUND), coalesce(evs), at);
+    if (head) fileOne(head, e.round(key, FIRST_ROUND), coalesce(evs), at, saidOn);
   }
 }
 
@@ -182,7 +182,7 @@ function coalesce(evs: ReplyEvent[]): ReplyEvent {
   for (const ev of evs.slice(1)) {
     out = {
       ...out, ...ev,
-      kind: mergedKind(out, ev),
+      kind: mergedKindOf(out, ev),
       ...(out.said || ev.said ? { said: true as const } : {}),
       text: ev.text.length > out.text.length ? ev.text : out.text,
       from: out.from === 'answer' ? 'answer' : ev.from,
@@ -196,7 +196,12 @@ const withoutUndef = <T extends object>(x: T): T => Object.fromEntries(Object.en
 const sameSession = (a: { sid?: string }, b: { sid?: string }) => !!a.sid && a.sid === b.sid;
 function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let i = xs.length - 1; i >= 0; i--) if (f(xs[i]!)) return i; return -1; }
 
-function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): void {
+/**
+ * `saidOn`: threads_reply_said is on (the caller reads the switch). A stored reply's `said` mark acts
+ * only then; with it off the mark is kept and ignored, so every kind follows today's rule.
+ */
+function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, saidOn: boolean): void {
+  const mergedKind = (r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind => mergedKindOf(saidOn ? r : { kind: r.kind }, ev);
   // Capped like an answer slot (the chat keeps the whole reply).
   const ev = whole.text.length > THREAD_ANSWER_MAX ? { ...whole, text: whole.text.slice(0, THREAD_ANSWER_MAX) } : whole;
   const replies = head.replies();
@@ -222,7 +227,7 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string): v
     if (same >= 0) {
       // The same words again (a part filed twice): one reply; holding words may now be the result.
       const r = replies[same]!;
-      if (r.acted || r.kind === 'ask' || (mergedKind(r, ev) === r.kind && (r.said || !ev.said))) return;
+      if (r.acted || r.kind === 'ask' || (mergedKind(r, ev) === r.kind && ((saidOn && r.said) || !ev.said))) return;
       merge(same, true);
     } else if (lr && !lr.acted && lr.kind !== 'ask' && (lr.at === ev.at || holds(lr.text, ev.text) || (sameSession(lr, ev) && Date.parse(at) - Date.parse(lr.filedAt) <= SAME_REPLY_MS))) {
       merge(replies.length - 1);

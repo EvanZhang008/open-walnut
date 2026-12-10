@@ -90,11 +90,19 @@ describe('the kind a write files (C1 as the layer sees it)', () => {
 
   it('a guess never moves a said kind between holding words and news; a result still raises it', () => {
     const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('working')])
-    // The same session's summary a minute later, by a write that carries no word (a thread_update op).
+    // The same session's summary a minute later, by a write that carries no word (a thread_update op):
+    // with the switch on the store hands such a write [] (threads-store.ts mutateThreads).
     const summary = (x: ThreadsFile) => put(x, { ...get(x, T), reply: `${LONG_HOLDING} Clay holds water.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
-    expect(replies(write(one, summary, 6))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
+    expect(replies(write(one, summary, 6, []))).toEqual([{ req: 1, name: 'A1', kind: 'working', said: true }])
     const answered = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'answered', reply: `${LONG_HOLDING} 15 cm, also in clay.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
-    expect(replies(write(one, answered, 6))).toEqual([{ req: 1, name: 'A1', kind: 'answer', said: true }])
+    expect(replies(write(one, answered, 6, []))).toEqual([{ req: 1, name: 'A1', kind: 'answer', said: true }])
+  })
+
+  it('with the switch off a stored said mark is kept and ignored: the kind follows today\'s rule', () => {
+    const one = write(asked(), (x) => put(x, withAnswer(get(x, T), 'tm-f00001', LONG_HOLDING, 5, { part: true, interim: true, sid: 'ses-garden' })), 5, [said('working')])
+    const summary = (x: ThreadsFile) => put(x, { ...get(x, T), reply: `${LONG_HOLDING} Clay holds water.`, replyAt: at(6), reply_sid: 'ses-garden' } as OrgThread)
+    // Off, the store hands the layer no word at all (null): today's guess raises the holding words to news.
+    expect(replies(write(one, summary, 6, null))).toEqual([{ req: 1, name: 'A1', kind: 'update', said: true }])
   })
 })
 
