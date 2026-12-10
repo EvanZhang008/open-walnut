@@ -3,8 +3,9 @@
  * corner card, count or list raises them until the snooze runs out. Read from the tasks' own
  * statuses (user_status.actions[].snoozedUntil), the one record of an item's snooze.
  */
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useTaskListSelect } from '@/contexts/TasksContext';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteValue } from '@/utils/minute-clock';
 
 type Rows = ReadonlyArray<{ user_status?: { actions?: ReadonlyArray<{ kind: string; id: string; snoozedUntil?: string }> } }>;
@@ -39,6 +40,6 @@ function snoozedAt(snoozes: string, now: number): string {
 /** Judged on the minute clock (minute-clock.ts): a snooze that ran out shows again within the minute. */
 export function useSnoozedApprovalIds(): ReadonlySet<string> {
   const snoozes = useTaskListSelect(({ tasks }) => approvalSnoozes(tasks), []) ?? '';
-  const key = useMinuteValue(useCallback((now: number) => snoozedAt(snoozes, now), [snoozes]));
+  const key = useMinuteValue(useLeanCallback((now: number) => snoozedAt(snoozes, now), [snoozes]));
   return useMemo(() => new Set(key ? key.split(',') : []), [key]);
 }
