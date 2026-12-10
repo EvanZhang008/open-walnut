@@ -54,7 +54,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
-import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
+import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps, slowLineDue } from './host-history-delta.js'
 import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
@@ -409,8 +409,14 @@ async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, 
     loaded = load.done
   }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let landed = false
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs) })
-  await Promise.race([loaded, late]).finally(() => clearTimeout(timer))
+  await Promise.race([loaded.then(() => { landed = true }), late]).finally(() => clearTimeout(timer))
+  // Asked without its version, so the host answers whole: said (throttled), as a cause of whole answers.
+  if (!landed) {
+    const n = slowLineDue(`diskLate\u0000${sid}\u0000${member}`)
+    if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: the load was not done in time', { host, sessionId: sid, member, waitedMs: withinMs, ...(n > 1 ? { lines: n } : {}) })
+  }
   return kept.peek(key)
 }
 

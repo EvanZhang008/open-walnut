@@ -189,8 +189,12 @@ describe('a live session\'s poll moves only what changed', () => {
     await whole()
     await append(turn(10, 500))
     _forgetAnsweredRowsForTesting()
+    const info = vi.spyOn(log.session, 'info')
     const got = await whole()
     expect(reads()[1]!.kind).toBe('full')
+    // The host says why the whole answer crossed.
+    expect(info.mock.calls.some(([m, d]) => typeof m === 'string' && m.startsWith('host history answered whole: the held version is not among') && (d as { sessionId?: string }).sessionId === SID)).toBe(true)
+    info.mockRestore()
     _resetHistoryCacheForTesting()
     expect(got).toEqual(await local())
     // An older leader sends the version it holds and no `deltas`: it gets the whole answer.

@@ -336,6 +336,14 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   // How long ago the leader asked, by its clock (so only a hint: the clocks of two machines differ):
   // the link's way here and this host's queue before the read began. Logged, never the trigger.
   const askedMsAgo = typeof tag?.at === 'number' ? readAt - tag.at : undefined
+  // The leader held a version and takes deltas, but this host no longer knows that version's rows:
+  // the whole answer crosses. Said (throttled), so a burst of whole answers names its cause
+  // (2026-12-10: after the Mac woke at 19:57Z, clouddev answered 15 tail reads whole, 0.5 to 1 MB
+  // each, for sessions that had written 0.04 to 2 MB since, and the link heard nothing for 11 s).
+  if (base === undefined && tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) && answer.k !== 'same') {
+    const n = slowLineDue(`nobase\u0000${sid}\u0000${member}`)
+    if (n) log.session.info('host history answered whole: the held version is not among this host\'s bases', { sessionId: sid, member, chars: e.chars, ...(n > 1 ? { lines: n } : {}) })
+  }
   const lines = readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS ? slowLineDue(`answer\u0000${sid}\u0000${member}`) : 0
   if (lines) {
     // Which step a slow answer spent its time on (2026-12-08: reads past the leader's 4.5 s ceiling, nothing logged here).
@@ -345,6 +353,7 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
       ...(askedMsAgo !== undefined ? { askedMsAgo } : {}),
       chars: e.chars, ...(answer.k === 'delta' ? { sent: answer.sent } : {}), ...(answer.k === 'paged' ? { pages: answer.pages } : {}),
       rows: e.rows?.length ?? 0, load1: Math.round(os.loadavg()[0]! * 10) / 10, ...(lines > 1 ? { slowLines: lines } : {}),
+      ...(tag?.known ? { known: true, base: base !== undefined || tag.known === e.version } : {}),
     })
   }
   return { ok: true, value: answer }
