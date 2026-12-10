@@ -812,11 +812,11 @@ function withoutData(payload: Record<string, unknown>): Record<string, unknown> 
   return head
 }
 
-/** A whole upload's bytes on the wire, about: a replica batch's names and bodies (no JSON of half a MB built twice). */
+/** A whole upload's bytes on the wire, about: a replica batch's names and bodies in UTF-8 (no JSON of half a MB built twice). */
 function wholeUploadBytes(params: Record<string, unknown>): number {
   if (!Array.isArray(params.files)) return jsonBytes(params)
   let n = 64
-  for (const f of params.files as Array<Record<string, unknown> | null>) n += 32 + String(f?.k ?? '').length + String(f?.body ?? '').length
+  for (const f of params.files as Array<Record<string, unknown> | null>) n += 32 + Buffer.byteLength(String(f?.k ?? '')) + Buffer.byteLength(String(f?.body ?? ''))
   return n
 }
 

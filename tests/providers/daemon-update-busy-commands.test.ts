@@ -24,7 +24,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PASSING_GRACE_MS, createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
-import { RESEND_AFTER_LOST } from '../../src/providers/daemon-drain-resend.js'
+import { RESEND_AFTER_LOST, isDaemonDrainRefusal } from '../../src/providers/daemon-drain-resend.js'
 import { daemonCommandNames } from '../helpers/daemon-runtime-text.js'
 
 const REPO = path.resolve(__dirname, '../..')
@@ -133,8 +133,9 @@ describe('the drain an update pauses', () => {
     const d = drain()
     const history = deferred()
     const poll = deferred()
-    d.admit(() => history.promise, 'read-history')
-    d.admit(() => poll.promise, 'exec.read')
+    const cut: Record<string, string[]> = { history: [], poll: [] }
+    d.admit(() => history.promise, 'read-history', (e) => cut.history.push(e.message))
+    d.admit(() => poll.promise, 'exec.read', (e) => cut.poll.push(e.message))
     expect(d.holdingCommands()).toEqual([])
     const paused = d.pause()
     let drained = false
@@ -143,8 +144,14 @@ describe('the drain an update pauses', () => {
     history.resolve()
     await vi.advanceTimersByTimeAsync(PASSING_GRACE_MS - 1)
     expect(drained).toBe(false)
+    expect(cut.poll).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
     expect(drained).toBe(true)
+    // The one still open is answered the drain's refusal before the shutdown: every leader sends it
+    // again to the next Walnut server (a closed socket would read as a failure to a caller that saw no refusal).
+    expect(cut.poll).toHaveLength(1)
+    expect(isDaemonDrainRefusal({ ok: false, error: `internal daemon error handling exec.read: ${cut.poll[0]}` })).toBe(true)
+    expect(cut.history).toEqual([])
     poll.resolve()
   })
 
@@ -162,7 +169,7 @@ describe('the drain an update pauses', () => {
     const call = deferred()
     const read = deferred()
     d.admit(() => read.promise, 'git.status')
-    d.admit(() => call.promise, 'mcp.call')
+    d.admit(() => call.promise, 'mcp.call', () => { throw new Error('work is never cut') })
     // An admitted command its caller did not name counts as work, as every command did before.
     const unnamed = deferred()
     d.admit(() => unnamed.promise)
@@ -187,7 +194,10 @@ describe('the Walnut server wires it', () => {
   it('its drain reads the table, and its command path names the command it admits', () => {
     expect(src).toMatch(/const daemonCommands = createDaemonCommandDrain\(\{ passes: passesUpdatePause \}\)/)
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
-    expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined\)/)
+    expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
+    // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.
+    expect(src).toContain('admitCommand(cmd, () => dispatchCommand(ws, id, cmd), replyError)')
+    expect(src).toMatch(/admitCommand\(cmd, \(\) => answerCommand\(ws, cmd, answerFn, [^\n]*\), failed\)/)
   })
 
   it('a refused handover logs the commands that held it', () => {

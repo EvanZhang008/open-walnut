@@ -1,9 +1,10 @@
 import { busyOpenWords } from './daemon-busy-words.js'
 
 /**
- * How long a pause lets the open requests that do not hold it (`passes`) finish before the
- * shutdown after it ends what is left: most are reads answered in milliseconds, and their callers
- * ask the next Walnut server for any it ended (daemon-drain-resend.ts).
+ * How long a pause lets the open requests that do not hold it (`passes`) finish: most are reads
+ * answered in milliseconds. One still open then is answered the drain's refusal (its `cut`), which
+ * every leader sends again to the next Walnut server (daemon-drain-resend.ts), and the shutdown after
+ * the pause ends its work.
  */
 export const PASSING_GRACE_MS = 3_000
 
@@ -21,24 +22,31 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
   let paused = false
   const pending = new Set<Promise<unknown>>()
   const admitted = new Set<Promise<unknown>>()
-  /** The command each admitted request runs, when its caller named it. */
+  /** The command each admitted request runs, when its caller named it, and how to answer it cut. */
   const names = new WeakMap<Promise<unknown>, string>()
-  const track = <T>(result: T, set: Set<Promise<unknown>>, cmd?: string): T => {
+  const cuts = new WeakMap<Promise<unknown>, (refusal: Error) => void>()
+  const track = <T>(result: T, set: Set<Promise<unknown>>, cmd?: string, cut?: (refusal: Error) => void): T => {
     if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
       const settled = Promise.resolve(result)
       set.add(settled)
       if (cmd) names.set(settled, cmd)
+      if (cut) cuts.set(settled, cut)
       void settled.then(() => set.delete(settled), () => set.delete(settled))
     }
     return result
   }
+  const refusal = () => new Error('Daemon is shutting down; retry after reconnecting')
   const check = () => {
-    if (closed || paused) throw new Error('Daemon is shutting down; retry after reconnecting')
+    if (closed || paused) throw refusal()
   }
-  /** `cmd`: the command `work` runs, so a pause can tell the leader's own reads from work. */
-  const admit = <T>(work: () => T, cmd?: string): T => {
+  /**
+   * `cmd`: the command `work` runs, so a pause can tell the leader's own reads from work. `cut`
+   * answers it with the drain's refusal, for a read a pause no longer waits for: it is the same done
+   * twice, so its caller sending it again to the next Walnut server is safe.
+   */
+  const admit = <T>(work: () => T, cmd?: string, cut?: (refusal: Error) => void): T => {
     check()
-    return track(work(), admitted, cmd)
+    return track(work(), admitted, cmd, cut)
   }
   const passes = (work: Promise<unknown>): boolean => {
     const cmd = names.get(work)
@@ -74,7 +82,12 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
       const grace = passing.length === 0 ? Promise.resolve() : Promise.race([
         Promise.allSettled(passing).then(() => {}),
         new Promise<void>((resolve) => { graceTimer = setTimeout(resolve, PASSING_GRACE_MS) }),
-      ]).finally(() => clearTimeout(graceTimer))
+      ]).finally(() => {
+        clearTimeout(graceTimer)
+        // A read still open is answered now, before the shutdown closes its socket: a caller that
+        // saw no refusal yet would read a closed socket as a failure, not as a swap to wait out.
+        for (const work of passing) if (admitted.has(work)) { try { cuts.get(work)?.(refusal()) } catch { /* its socket is gone */ } }
+      })
       return {
         drained: Promise.all([Promise.allSettled([...pending].filter((work) => work !== except)), grace]).then(() => {}),
         resume: () => { paused = false },

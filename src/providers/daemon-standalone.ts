@@ -1714,7 +1714,7 @@ function handleCommandFrame(ws: ServerWebSocket<WsData>, frame: unknown) {
     return
   }
   try {
-    const out = admitCommand(cmd, () => dispatchCommand(ws, id, cmd)) as unknown
+    const out = admitCommand(cmd, () => dispatchCommand(ws, id, cmd), replyError) as unknown
     if (out && typeof (out as Promise<unknown>).then === 'function') {
       (out as Promise<unknown>).catch(replyError)
     }
@@ -1739,7 +1739,7 @@ function callCommand(ws: ServerWebSocket<WsData>, frame: DaemonFrame): Promise<D
     const id = cmd.id as number
     const failed = (err: unknown) => resolve(answerFrame(ws, id, handlerThrew(cmd, err)))
     try {
-      const out = admitCommand(cmd, () => answerCommand(ws, cmd, answerFn, (answer) => resolve(answerFrame(ws, id, answer))))
+      const out = admitCommand(cmd, () => answerCommand(ws, cmd, answerFn, (answer) => resolve(answerFrame(ws, id, answer))), failed)
       // As handleCommandFrame's .catch(replyError): a rejection is one error reply, never a hang.
       if (out && typeof (out as Promise<unknown>).then === 'function') (out as Promise<unknown>).catch(failed)
     } catch (err) {
@@ -1828,9 +1828,10 @@ function passCommandGates(ws: ServerWebSocket<WsData>, frame: unknown, reply: (f
  * update) neither holds a handover's pause nor is turned away by it: its caller reads again from
  * the next daemon.
  */
-function admitCommand<T>(cmd: Record<string, unknown>, work: () => T): T {
+function admitCommand<T>(cmd: Record<string, unknown>, work: () => T, cut?: (refusal: Error) => void): T {
   const free = cmd.cmd === 'gateway-result' || (cmd.cmd === 'exec.read' && hostExec.resumableJob(cmd.jobId))
-  return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined)
+  // `cut`: how a read the update's pause stopped waiting for is answered (the drain's refusal; its later reply goes nowhere).
+  return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined, cut)
 }
 
 /** A handler's throw (or rejection) as its one error reply: logged, and named after its command. */
@@ -2204,7 +2205,8 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
     pause = daemonCommands.pause(hostFix.cancellable ? hostFixWork : undefined, { force })
   } catch (error) {
     // Which commands held it: the refusal's words only count them (busyOpenWords).
-    logMsg('info', 'service.handover: refused while requests are open', { updating, holding: daemonCommands.holdingCommands() })
+    const holding = daemonCommands.holdingCommands()
+    if (holding.length && !daemonCommands.closed) logMsg('info', 'service.handover: refused while requests are open', { updating, holding })
     throw error
   }
   // Paused, the gateway turns calls away as stopping: the mark tells them to wait for the next daemon.
