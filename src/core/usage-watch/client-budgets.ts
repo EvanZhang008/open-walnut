@@ -1,10 +1,12 @@
 /**
- * The four speed budgets of the app a person uses (the Mac app wraps the web UI), set 2026-11-29:
+ * The speed budgets of the app a person uses (the Mac app wraps the web UI), set 2026-11-29
+ * (pageSwitch added 2026-12-09, after "from home to org it takes like 5s"):
  *
  *   key       a key press shows                         under 50 ms
  *   newTask   Cmd+N opens the new-task composer         under 150 ms
  *   chatOpen  a chat opens with its history painted      under 1 s
  *   send      a send is acknowledged on screen          under 200 ms
+ *   pageSwitch a move to another page (Home, Org) shows it under 1 s
  *
  * One table both sides read. The page measures each at its real start and end and aggregates a
  * window of them (web/src/utils/client-budgets.ts); the server reads its report
@@ -14,7 +16,7 @@
  */
 import { bucketOf } from './agg.js'
 
-export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, send: 200 } as const
+export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000 } as const
 export type BudgetName = keyof typeof CLIENT_BUDGETS
 export const BUDGET_NAMES = Object.keys(CLIENT_BUDGETS) as BudgetName[]
 

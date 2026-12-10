@@ -58,7 +58,7 @@ async function tabOf(page: Page): Promise<string> {
   return page.evaluate(() => sessionStorage.getItem('walnut-log-tab') ?? '')
 }
 
-test('typing, Cmd+N, a chat opening and a send reach the server log as one client budgets line', async ({ page }) => {
+test('typing, Cmd+N, a chat opening, a send and a page switch reach the server log as one client budgets line', async ({ page }) => {
   // The real-use hours are written once a minute: the report check waits for that.
   test.setTimeout(180_000)
   const { walnutHome } = await discoverBrowserFixture(PORT)
@@ -95,10 +95,15 @@ test('typing, Cmd+N, a chat opening and a send reach the server log as one clien
   // The open is recorded a drawn frame after its content shows.
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 
+  // A page switch: Home to Org from the sidebar, to the Org page on screen.
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 20_000 })
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+
   // Leaving the page: pagehide sends the window by beacon.
   await page.goto('about:blank')
 
-  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200 }
+  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000 }
   // Usually one line (the beacon at pagehide); on a slow runner the minute's flush can fall inside
   // the steps and split the window in two. Either way every budget is on a line.
   const seen = () => Object.keys(budget).filter((name) => budgetLines(walnutHome, tab).some((l) => l[name] !== undefined))
@@ -129,6 +134,6 @@ test('typing, Cmd+N, a chat opening and a send reach the server log as one clien
   // The same window in the real-use hours (written once a minute), read by the usage_watch report;
   // the Real Use page's own read leaves them out.
   await expect.poll(async () => (await reportBudgetRows()).map((r) => r.name).sort(), { timeout: 90_000, intervals: [2_000] })
-    .toEqual(expect.arrayContaining(['chatOpen', 'key', 'newTask', 'send']))
+    .toEqual(expect.arrayContaining(['chatOpen', 'key', 'newTask', 'pageSwitch', 'send']))
   expect((await pageRows()).filter((r) => r.kind === 'budget')).toEqual([])
 })

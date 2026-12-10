@@ -49,6 +49,7 @@ import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-a
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
 import { RouteShownContext } from './contexts/RouteShownContext';
+import { usePageSwitchLatency } from './utils/page-switch-latency';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
@@ -117,6 +118,7 @@ function useOpenTaskRequests(navigate: (to: string) => void, inPopout: boolean):
 export function App() {
   useWebSocket();
   const location = useLocation();
+  usePageSwitchLatency(location.pathname);
   const navigate = useNavigate();
   const pluginUi = usePluginUi();
   const pluginRuntime = useWebPluginRuntime();

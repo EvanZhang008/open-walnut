@@ -22,6 +22,8 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   // The click (beginSessionOpen) to the first painted rows.
   chatOpen: { file: 'utils/session-open-latency.ts', has: [/clientBudgets\(\)\.record\('chatOpen', performance\.now\(\) - attempt\.at\)/] },
   // Enter or the click to the server's answer: started in the handler, ended after the RPC answered.
+  // The last click or key before the address moved to another page, until that page's content is drawn.
+  pageSwitch: { file: 'utils/page-switch-latency.ts', has: [/clientBudgets\(\)\.until\('pageSwitch', startedAt, readyFor\(page\)\)/, /addEventListener\('pointerdown', note, true\)/] },
   send: { file: 'hooks/useSessionSend.ts', has: [/clientBudgets\(\)\.start\('send', eventStart\(\)\)/, /await sendSessionMessage\([^\n]*\n\s*acked\?\.mark\('rpc'\);\n\s*(\/\/[^\n]*\n\s*)?acked\?\.done\(\)/] },
 };
 
