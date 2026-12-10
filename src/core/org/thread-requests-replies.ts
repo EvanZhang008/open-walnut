@@ -11,8 +11,7 @@
  * - The node's summary, when this write changed it and it is not made only of the summaries of the
  *   threads a merge or split in this write moved messages between (a carried note is no new words),
  *   under the thread's newest request; a longer summary over a reply he acted
- *   on is a new reply (review round 2, N2). With threads_reply_said, in a turn that answered no message
- *   of his there and named no place, under the request whose work it carries on (workCarriedOn).
+ *   on is a new reply (review round 2, N2).
  * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; asked again
  *   while he has not answered it, that same reply; a new decision after he answered one is a new reply,
  *   whatever its words (finding 1).
@@ -169,10 +168,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const kind = told.kind;
       const ev: ReplyEvent = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev, words) : null;
-      const work = !place && !again && said?.answeredNone && kind !== 'ask' ? workCarriedOn(e) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
-      else push(work ?? latest, ev);
+      else push(latest, ev);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
@@ -214,29 +212,6 @@ function restatedAnswer(e: Edit, prev: string | undefined, words: string): { key
     }
   }
   return out && { key: out.key, name: out.name };
-}
-
-/**
- * The request whose work a turn's words carry on, when the turn answered no message of his there and
- * the line named no place (a background job's result, a step of a hand-off: QA 2026-12-10, such a
- * result was filed under his newest request, asked after the work started): the store knows the work
- * by the node's own words on it. The request is the newest one of this node whose newest reply is the
- * node's holding words or news while the work goes on (working, update: the work it said it was on),
- * with no answer after them. The newest, because an old request left on holding words its answer
- * never reached is far more common than two jobs running at once on one thread; with two, the store
- * cannot tell which job reports (it keeps no job id), and each result still lands on one of the two
- * open works, never on a request with none. None open: null, and the words go under his newest
- * request, as before, since words that name no request and carry on no work are most likely about
- * what he asked last. Pure.
- */
-function workCarriedOn(e: Edit): string | null {
-  for (const k of [...e.keys()].reverse()) {
-    if (splitRequestKey(k).node) continue;
-    const rs = e.head(k)?.replies() ?? [];
-    const last = rs[rs.length - 1];
-    if (last && (last.from === 'answer' || last.from === 'summary') && (last.kind === 'working' || last.kind === 'update')) return k;
-  }
-  return null;
 }
 
 /** At least this many words of four letters or more are shared by a restatement. */
