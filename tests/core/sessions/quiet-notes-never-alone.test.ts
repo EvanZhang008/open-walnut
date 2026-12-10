@@ -142,12 +142,19 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
   'src/core/org/thread-below-notice.ts': { calls: 1, kinds: ['BATCHED'] },
 };
 
-/** The batched notices: the only held parts that may go on their own (held-notices-store.ts goesAlone), with their owner. */
+/**
+ * The batched notices: the only held parts that may go on their own (held-notices-store.ts goesAlone),
+ * with their owner. The one exception to "a notice wakes nothing", by the user's own words (12-08,
+ * passed on in request rq-924af4a49517): "leader also get a notification, but can batch them only
+ * sned after x min or x messagef ... so far I think it make sense to be 15min and 5message. we can
+ * adjust later". 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
+ * hours, each turn answered only with agent-ack). A new member fails here until it is listed.
+ */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
   'src/core/org/thread-below-notice.ts': {
     key: 'BELOW_NOTICE_KEY',
     owner: 'threads_below, lead task e7d47ac7 (commit acfe00b298)',
-    rule: 'his words on threads below a leader, sent once 5 messages or 15 minutes are held',
+    rule: 'his words on threads below a leader, sent once 10 messages or 60 minutes are held (org.below_notice_messages, org.below_notice_minutes)',
   },
 };
 

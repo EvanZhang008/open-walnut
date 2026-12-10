@@ -2,10 +2,10 @@
  * His words on a thread of a task below reach the leader in batches (experiment threads_below,
  * src/core/org/thread-below-notice.ts; held-notices-store.ts quietDueAt; held-notices-sweep.ts
  * deliverDueQuietNotes). Pinned here:
- *  - the rule: 15 minutes and 5 messages by default, config.yaml's org.below_notice_minutes and
+ *  - the rule: 60 minutes and 10 messages by default, config.yaml's org.below_notice_minutes and
  *    org.below_notice_messages when sane, a count never above what one notice keeps;
  *  - one notice per leader session holds every message, quoted, each once (a replay holds nothing);
- *  - an idle leader gets it on its own once 5 messages wait, or once the oldest waited 15 minutes,
+ *  - an idle leader gets it on its own once 10 messages wait, or once the oldest waited 60 minutes,
  *    not a minute before, through the real cold-hold lap and send path; other quiet notes keep the
  *    cold hold's max.
  * Real held-notices file, session store, queue and bus; only the runner's "is a turn running" answer
@@ -82,8 +82,8 @@ afterEach(async () => {
 });
 
 describe('the batch rule', () => {
-  it('15 minutes and 5 messages by default; the configured values when sane; the count capped by what a notice keeps', () => {
-    expect(RULE).toEqual({ afterMs: 15 * MIN, count: 5 });
+  it('60 minutes and 10 messages by default; the configured values when sane; the count capped by what a notice keeps', () => {
+    expect(RULE).toEqual({ afterMs: 60 * MIN, count: 10 });
     expect(belowRuleOf({ below_notice_minutes: 2.5, below_notice_messages: 3 })).toEqual({ afterMs: 150_000, count: 3 });
     expect(belowRuleOf({ below_notice_minutes: -1, below_notice_messages: 0 })).toEqual(RULE);
     expect(belowRuleOf({ below_notice_minutes: 'soon', below_notice_messages: 2.5 })).toEqual(RULE);
@@ -140,34 +140,34 @@ describe('late filings', () => {
 })
 
 describe('when it goes on its own', () => {
-  it('4 messages: due 15 minutes after the oldest, not a minute before; then one message with all of them', async () => {
+  it('one short of the count: due its minutes after the oldest, not a minute before; then one message with all of them', async () => {
     const t0 = Date.now() - 2 * MIN;
-    for (let i = 1; i <= 4; i++) await hold(i, t0 + i * 1000);
-    expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(t0 + 1000 + 15 * MIN);
-    expect((await heldNoteState(`tm-garden-1@${LEADER}`)).why).toContain(new Date(t0 + 1000 + 15 * MIN).toISOString());
+    for (let i = 1; i < RULE.count; i++) await hold(i, t0 + i * 1000);
+    expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(t0 + 1000 + RULE.afterMs);
+    expect((await heldNoteState(`tm-garden-1@${LEADER}`)).why).toContain(new Date(t0 + 1000 + RULE.afterMs).toISOString());
 
-    await sweepColdHolds(t0 + 1000 + 15 * MIN - 1);
+    await sweepColdHolds(t0 + 1000 + RULE.afterMs - 1);
     expect(sends).toEqual([]);
-    await sweepColdHolds(t0 + 1000 + 15 * MIN);
+    await sweepColdHolds(t0 + 1000 + RULE.afterMs);
     expect(sends).toEqual([LEADER]);
     const rows = await getQueue(LEADER);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.message).toContain('4 messages of his');
+    expect(rows[0]!.message).toContain(`${RULE.count - 1} messages of his`);
     expect(rows[0]!.message).toContain('a batch of them reached its time');
     expect(rows[0]!.message).not.toContain('waited 60 minutes');
     expect(partsHeld()).toEqual([]);
   });
 
-  it('the fifth message makes it due at once', async () => {
+  it('the message that reaches the count makes it due at once', async () => {
     const t0 = Date.now() - MIN;
-    for (let i = 1; i <= 4; i++) await hold(i, t0 + i * 1000);
+    for (let i = 1; i < RULE.count; i++) await hold(i, t0 + i * 1000);
     await sweepColdHolds(t0 + 10_000);
     expect(sends).toEqual([]);
-    await hold(5, t0 + 5000);
+    await hold(RULE.count, t0 + RULE.count * 1000);
     expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(-Infinity);
-    await sweepColdHolds(t0 + 10_000);
+    await sweepColdHolds(t0 + 20_000);
     expect(sends).toEqual([LEADER]);
-    expect((await getQueue(LEADER))[0]!.message).toContain('5 messages of his');
+    expect((await getQueue(LEADER))[0]!.message).toContain(`${RULE.count} messages of his`);
     expect((await getQueue(LEADER))[0]!.message).toContain('reached its number of messages');
   });
 
@@ -177,6 +177,7 @@ describe('when it goes on its own', () => {
       { at: t0, mid: 'qm-hedge', text: 'Trimmed the hedge. No reply needed.', task: 't-lead', by: 'script' });
     expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(t0 + COLD_HOLD_MAX_MS);
     await hold(1, t0 + 1000);
-    expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(t0 + 1000 + 15 * MIN);
+    // Whichever comes first: the note's max hold or the batch's time.
+    expect(quietDueAt(LEADER, COLD_HOLD_MAX_MS)).toBe(Math.min(t0 + COLD_HOLD_MAX_MS, t0 + 1000 + RULE.afterMs));
   });
 });
