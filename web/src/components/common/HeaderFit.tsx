@@ -151,6 +151,8 @@ function hiddenItems(row: HTMLElement | null): MoreItem[] {
  * so there is no second copy of a handler or a name to drift. The menu is the shared ContextMenu
  * opened from a button (`anchorRef`): its placement, keys and Escape, focus back on More.
  */
+const NO_POINT = { x: 0, y: 0 };
+
 export function HeaderFitMore({ testId }: { testId?: string }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<{ items: MoreItem[]; keyboard: boolean } | null>(null);
@@ -160,7 +162,6 @@ export function HeaderFitMore({ testId }: { testId?: string }) {
     const row = buttonRef.current?.closest<HTMLElement>('[data-toolbar-fold]') ?? null;
     setOpened({ items: hiddenItems(row), keyboard });
   };
-  const rect = buttonRef.current?.getBoundingClientRect();
   return (
     <>
       <button
@@ -181,9 +182,12 @@ export function HeaderFitMore({ testId }: { testId?: string }) {
       >
         <span className="header-fit-icon" aria-hidden="true">{ICON_MORE}</span>
       </button>
-      {opened && rect && (
+      {/* Placed by its anchor (ContextMenu ignores the point with anchorRef): no box is read while
+          drawing, which laid the page out on every draw of every chat header, and Home's hidden
+          behind Org were laid out whole for it (2026-12-10: about 380 ms of one Org node pick). */}
+      {opened && (
         <ContextMenu
-          point={{ x: rect.right, y: rect.bottom }}
+          point={NO_POINT}
           anchorRef={buttonRef}
           align="right"
           returnFocus={buttonRef.current}

@@ -1,5 +1,5 @@
 diff --git a/index.mjs b/index.mjs
-index 7ad811c..51d8b39 100644
+index 7ad811c..8e04f9d 100644
 --- a/index.mjs
 +++ b/index.mjs
 @@ -27,6 +27,8 @@ const mutationObservers = new WeakMap();
@@ -25,20 +25,34 @@ index 7ad811c..51d8b39 100644
      let rect = coords.get(el);
      let invocations = 0;
      const buffer = 5;
-@@ -120,6 +129,12 @@ function observePosition(el) {
+@@ -120,7 +129,13 @@ function observePosition(el) {
          .map((px) => `${ -1 * Math.floor(px)}px`)
          .join(" ");
      const observer = new IntersectionObserver(() => {
+-        ++invocations > 1 && updatePos(el);
 +        // Detached since the last check (removed without an exit animation):
 +        // let it go instead of re-observing it from updatePos.
 +        if (!el.isConnected) {
 +            release(el);
 +            return;
 +        }
-         ++invocations > 1 && updatePos(el);
++        ++invocations > 1 && !tracksNothing(el) && updatePos(el);
      }, {
          root,
-@@ -160,7 +175,7 @@ function updatePos(el, debounce = true) {
+         threshold: 1,
+@@ -143,6 +158,11 @@ function updatePos(el, debounce = true) {
+             : optionsOrPlugin.duration
+         : 0;
+     debounces.set(el, setTimeout(async () => {
++        // A disabled parent's children are not followed (no poll, resize or intersection read):
++        // its page may be held out of layout (Home behind another route), where every read lays
++        // the whole page out again. A change of its children still reads them; enable() reads again.
++        if (tracksNothing(el))
++            return;
+         const currentAnimation = animations.get(el);
+         try {
+             await (currentAnimation === null || currentAnimation === void 0 ? void 0 : currentAnimation.finished);
+@@ -160,7 +180,7 @@ function updatePos(el, debounce = true) {
  function updateAllPos() {
      clearTimeout(debounces.get(root));
      debounces.set(root, setTimeout(() => {
@@ -47,7 +61,7 @@ index 7ad811c..51d8b39 100644
      }, 100));
  }
  /**
-@@ -173,9 +188,55 @@ function updateAllPos() {
+@@ -173,9 +193,65 @@ function updateAllPos() {
   */
  function poll(el) {
      setTimeout(() => {
@@ -79,13 +93,23 @@ index 7ad811c..51d8b39 100644
 + * @param el - A tracked element
 + */
 +function readPositionSoon(el) {
-+    if (document.visibilityState === "hidden" || polling.has(el))
++    if (document.visibilityState === "hidden" || polling.has(el) || tracksNothing(el))
 +        return;
 +    polling.add(el);
 +    lowPriority(() => {
 +        polling.delete(el);
 +        updatePos(el);
 +    });
++}
++/**
++ * A tracked element (an auto-animated parent or one of its children) whose parent is disabled:
++ * its position is not read (the children of a parent are signed with their target only once a
++ * mutation names them, so the parent is looked up by the DOM).
++ * @param el - A tracked element
++ */
++function tracksNothing(el) {
++    const parent = parents.has(el) ? el : el.parentElement;
++    return !!parent && parents.has(parent) && !enabled.has(parent);
 +}
 +/**
 + * Drop everything that keeps a removed element reachable.
@@ -104,7 +128,7 @@ index 7ad811c..51d8b39 100644
  /**
   * Perform some operation that is non critical at some point.
   * @param callback
-@@ -541,6 +602,7 @@ function cleanUp(el, styles) {
+@@ -541,6 +617,7 @@ function cleanUp(el, styles) {
      siblings.delete(el);
      animations.delete(el);
      (_a = intersections.get(el)) === null || _a === void 0 ? void 0 : _a.disconnect();
@@ -112,3 +136,15 @@ index 7ad811c..51d8b39 100644
      setTimeout(() => {
          if (DEL in el)
              delete el[DEL];
+@@ -746,7 +823,11 @@ function autoAnimate(el, config = {}) {
+     const controller = Object.freeze({
+         parent: el,
+         enable: () => {
++            if (enabled.has(el))
++                return;
+             enabled.add(el);
++            // Positions were not kept while disabled, and disable() stopped the poll: both again.
++            forEach(el, (node) => updatePos(node, false), poll);
+         },
+         disable: () => {
+             enabled.delete(el);

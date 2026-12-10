@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { rowsToRelease } from '../../web/src/components/sessions/release-offscreen-layers';
-import { isMacDesktopWebKit, isWebKitEngine } from '../../web/src/utils/webkit-engine';
+import { isMacDesktopWebKit, isWebKitEngine, isWebKitRendering } from '../../web/src/utils/webkit-engine';
 import { KEEP_TILED_ATTR, backToLeftEdge, keepTiledProps } from '../../web/src/utils/webkit-layer-tiling';
 
 // The view: top edge at 100 (a 1200x800 window's session column).
@@ -49,6 +49,19 @@ describe('isWebKitEngine', () => {
     expect(isWebKitEngine(SAFARI_MAC)).toBe(true);
     expect(isWebKitEngine(CHROME_MAC)).toBe(false);
     expect(isWebKitEngine('')).toBe(false);
+  });
+});
+
+describe('isWebKitRendering', () => {
+  it('is any browser WebKit draws, the iPhone ones that name another brand too', () => {
+    const CHROME_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1';
+    const EDGE_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/131.0 Mobile/15E148 Safari/605.1.15';
+    expect(isWebKitRendering(SAFARI_MAC)).toBe(true);
+    expect(isWebKitRendering(IPHONE)).toBe(true);
+    expect(isWebKitRendering(CHROME_IPHONE)).toBe(true);
+    expect(isWebKitRendering(EDGE_IPHONE)).toBe(true);
+    expect(isWebKitRendering(CHROME_MAC)).toBe(false);
+    expect(isWebKitRendering('')).toBe(false);
   });
 });
 

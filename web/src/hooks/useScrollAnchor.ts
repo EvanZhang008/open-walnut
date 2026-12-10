@@ -19,7 +19,8 @@
  * that lands during a trackpad fling ends the fling, where the native one would adjust it; it only
  * happens when something above really moved.
  */
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type AnchorMark, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { coveredTop } from '@/utils/open-at-newest';
@@ -231,6 +232,13 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   onRowRef.current = onRow;
   const stillRef = useRef(still);
   stillRef.current = still;
+  // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
+  // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
+  // of one Org node pick on the user's page weight). Nothing is read or held while away; once the
+  // page shows again the row held is put back where it stood. Read from the signal, never the
+  // context: a context would draw the whole task list on every move to and from Home.
+  const shownSignal = useContext(RouteShownSignalContext);
+  const away = () => shownSignal?.shown === false;
   const standsDown = (box: HTMLElement) => pausedRef.current || box.hasAttribute(SCROLL_HELD_ATTR);
   // The room kept at the top and at the bottom for the row being read (edgeRoom). Only a box with
   // `reading` ever makes any: every other box keeps its layout.
@@ -245,7 +253,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The box's scroll as this render began, read only while a row is held at the end of the range:
   // what moved it between here and the commit's keep is the commit's own DOM changes (enginePull).
   const before = useRef<number | null>(null);
-  before.current = reading && anchor.current?.atEnd ? ref.current?.scrollTop ?? null : null;
+  // Not while away, nor in a render before the commit that shows the page (the signal moves after it).
+  before.current = reading && !away() && anchor.current?.atEnd ? ref.current?.scrollTop ?? null : null;
   const write = (box: HTMLElement, top: number) => {
     const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top));
     if (Math.abs(to - box.scrollTop) < 0.5) return;
@@ -317,6 +326,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // Rows still gliding are read at their place (room-glide.ts atRest), and a glide due starts last,
   // from where the rows are drawn (glideOn: a glide still playing carries its offset into it).
   const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
+    if (away()) return;
     atRest(glides.current, () => keepAt(box, from, his));
     const shift = glideDue.current;
     glideDue.current = 0;
@@ -413,6 +423,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     attached.current?.stop();
     attached.current = null;
   }, []);
+  // Shown again: the row held is put back with nothing drawn (its reads lay the page out, as the
+  // frame would). No render began it, so no scroll from one is put back (before), and a box this
+  // commit replaced is left to the layout effect that attaches the new one.
+  useEffect(() => shownSignal?.watch((shown) => {
+    const box = attached.current?.box;
+    if (!shown || !box?.isConnected) return;
+    before.current = null;
+    keep(box, 'commit');
+  }), [shownSignal, keep]);
 
   function attach(box: HTMLElement): Attached {
     // A scroll event is dispatched a frame after the scroll, and a commit that moved the rows in
@@ -421,6 +440,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // pushed it 38px). So the row is put back first: the person's own scroll since the mark is
     // taken out of the drift (anchorDrift), only what the layout moved is corrected.
     const onScroll = () => {
+      if (away()) { own.current = null; return; }
       // Not this hook's own correction: the person (or a jump they asked for) scrolled. The mark of
       // its own write is spent by this event either way, so an old one never excuses a later scroll.
       const mine = own.current !== null && Math.abs(box.scrollTop - own.current) < 1;
@@ -454,6 +474,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // `reading` holds what the jump brought into view until he acts (stepJump); a jump again to the
     // element held keeps where the pointer rests, as the writer's own watch does (untilHisInput).
     const onJump = (e: Event) => {
+      // Away, nothing is held to let go of and no box is read: it is picked afresh on show.
+      if (away()) { anchor.current = null; seen.current = null; own.current = null; jumped.current = null; return; }
       endGlides(glides.current);
       glideDue.current = 0;
       anchor.current = null;

@@ -12,46 +12,20 @@
  * The patch skips the poll while the page is hidden and keeps at most one read waiting per child.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-// linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
-import { parseHTML } from '../../node_modules/linkedom/esm/index.js'
+import { startAutoAnimateEnv, type AutoAnimateEnv } from './helpers/auto-animate-env'
 
-const { document } = parseHTML('<!DOCTYPE html><html><head></head><body><div id="strip"></div></body></html>')
 let hidden = true
-const frames: FrameRequestCallback[] = []
-class NoopObserver { observe() {} unobserve() {} disconnect() {} }
-
-const saved: Record<string, unknown> = {}
-const setGlobal = (name: string, value: unknown) => {
-  saved[name] = (globalThis as Record<string, unknown>)[name]
-  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-}
 
 describe('auto-animate position poll on a hidden page', () => {
-  let strip: HTMLElement
+  let env: AutoAnimateEnv
+  let frames: FrameRequestCallback[]
   beforeAll(async () => {
-    vi.useFakeTimers()
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
-    const proto = Object.getPrototypeOf(document.createElement('div')) as { getBoundingClientRect?: () => unknown }
-    proto.getBoundingClientRect ??= () => ({ top: 0, left: 0, width: 100, height: 100, right: 100, bottom: 100 })
-    // The window the library reads: only what it touches.
-    setGlobal('window', { ResizeObserver: NoopObserver, matchMedia: () => ({ matches: false }), addEventListener() {}, scrollX: 0, scrollY: 0 })
-    setGlobal('document', document)
-    setGlobal('ResizeObserver', NoopObserver)
-    setGlobal('IntersectionObserver', NoopObserver)
-    setGlobal('MutationObserver', NoopObserver)
-    setGlobal('getComputedStyle', () => ({ position: 'relative' }))
-    // WebKit: no requestIdleCallback, and a hidden page never runs a frame callback.
-    setGlobal('requestIdleCallback', undefined)
-    setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
-    strip = document.getElementById('strip') as unknown as HTMLElement
-    for (let i = 0; i < 3; i += 1) strip.appendChild(document.createElement('section'))
+    env = startAutoAnimateEnv({ hidden: () => hidden })
+    frames = env.frames
     const { autoAnimate } = await import('../../web/node_modules/@formkit/auto-animate/index.mjs')
-    autoAnimate(strip)
+    autoAnimate(env.strip)
   })
-  afterAll(() => {
-    vi.useRealTimers()
-    for (const [name, value] of Object.entries(saved)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-  })
+  afterAll(() => env.stop())
 
   it('queues no frame callback while the page is hidden', () => {
     vi.advanceTimersByTime(60_000)

@@ -7630,7 +7630,8 @@ img[data-lightbox-src],
 /* MainPage stays mounted at all times to preserve React state.
    When navigating to other pages, this class hides it.
    Uses visibility:hidden instead of display:none to keep the component
-   fully rendered (preserving scroll positions, layout state, etc). */
+   mounted with its scroll positions and state; off WebKit, content-visibility
+   (below) skips its layout and paint while it is away. */
 .main-page-wrapper {
   flex: 1;
   min-height: 0;
@@ -7649,6 +7650,16 @@ img[data-lightbox-src],
   flex: 0 0 0px !important;
   overflow: hidden !important;
   pointer-events: none !important;
+}
+
+/* Skips its layout and paint while away; its DOM, React state and scroll places stay. Without it
+   every layout the page in front did (each chat row drawn on /org, a forced read) laid out Home's
+   17k nodes too, and coming back laid it all out again at its width (2026-12-10, on the user's
+   page weight, app-responsiveness-budget.spec.ts). Not in WebKit (App.tsx sets the class): it
+   still reports size changes of the skipped page there, so every resize watcher of Home read its
+   boxes as it went away, and the gate's runs there did not settle. */
+.main-page-wrapper-hidden.main-page-wrapper-skipped {
+  content-visibility: hidden !important;
 }
 
 /* ===== Main Page Layout (Chat + Todo) ===== */

@@ -3836,8 +3836,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // open in it, so a step React sets aside and draws again loses nothing.
   // Not while the box scrolls (a person, a jump's smooth scroll: a scroll written under it would
   // land it wrong) or a jump waits for its rows.
+  // None while the page is away (Home behind another route): nothing of it shows, and each step
+  // reads the box, which there lays the whole of Home out again (home-hidden-reads-no-layout.spec.ts).
+  // Back on show it goes on where it stopped.
   useEffect(() => {
-    if (heldRows <= 0) return;
+    if (heldRows <= 0 || !routeShown) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const step = () => {
       const since = Date.now() - lastScrollAt.current;
@@ -3848,7 +3851,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     };
     const raf = requestAnimationFrame(() => { timer = setTimeout(step, 0); });
     return () => { cancelAnimationFrame(raf); if (timer) clearTimeout(timer); };
-  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn]);
+  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, routeShown]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;

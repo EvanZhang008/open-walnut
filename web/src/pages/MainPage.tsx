@@ -999,9 +999,24 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     (sessionPanel.panelRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
     sessionsAreaAutoAnimateRef(el);
   }, [sessionPanel.panelRef, sessionsAreaAutoAnimateRef]);
+  // Off its route the strip animates nothing and tracks no column's place: a disabled parent reads
+  // nothing (web/patches, auto-animate), and its reads behind the page in front each laid out the
+  // whole page while that page drew (2026-12-10: on the user's page weight about 950 ms of forced
+  // layout in one Home to Org, app-responsiveness-budget.spec.ts). Back on Home it reads them again.
+  // A hold (holdStripAnimation) ends by turning it on: Home shown during one leaves that to it.
+  const shownRef = useCommittedRef(visible);
+  const holdingRef = useRef(false);
+  const setStripAnimate = useLeanCallback((on: boolean) => {
+    holdingRef.current = !on;
+    setSessionsAreaAnimate(on && shownRef.current);
+  }, [setSessionsAreaAnimate, shownRef]);
+  useEffect(() => {
+    if (visible && holdingRef.current) return;
+    setSessionsAreaAnimate(visible);
+  }, [visible, setSessionsAreaAnimate]);
   const holdSessionsAreaAnimation = useLeanCallback(() => {
-    holdStripAnimation(setSessionsAreaAnimate, sessionPanel.panelRef.current as HTMLElement | null);
-  }, [setSessionsAreaAnimate, sessionPanel.panelRef]);
+    holdStripAnimation(setStripAnimate, sessionPanel.panelRef.current as HTMLElement | null);
+  }, [setStripAnimate, sessionPanel.panelRef]);
 
   // Column widths: one WEIGHT per column, summing to 100. This replaced a single
   // `colSplitPct` scalar (col 0 = pct%, "the rest" = 100-pct% each) that only made

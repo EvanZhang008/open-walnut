@@ -203,10 +203,10 @@ export function sessionOpenStageRecorder(sessionId: string): (stage: OpenHistory
   };
 }
 
-/** Laid out but not drawn: Home mounted behind another page (`.main-page-wrapper-hidden`
- *  hides the whole panel), a chat under a peek tab (task-board.css hides the chat column's
- *  children, so the panel itself still shows). Its boxes keep their geometry, so only the
- *  style tells (2026-11-14: a Home column mounted on /org read as a visible 30 s timeout;
+/** Mounted but not drawn: Home behind another page (`.main-page-wrapper-hidden` hides the
+ *  whole panel and, off WebKit, skips its layout), a chat under a peek tab (task-board.css hides the chat
+ *  column's children, so the panel itself still shows). Its boxes may keep a geometry, so only
+ *  the style tells (2026-11-14: a Home column mounted on /org read as a visible 30 s timeout;
  *  its 9 rows had been adopted at 102 ms). Opacity is left out on purpose: a fade-in starts
  *  at 0 and must not exclude a real open from the budget. */
 function hiddenByStyle(el: HTMLElement): boolean {

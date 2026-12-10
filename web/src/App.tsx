@@ -48,14 +48,18 @@ import { useTaskLinkClickFallback } from './hooks/useTaskLinkClickFallback';
 import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-anywhere';
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
-import { RouteShownContext } from './contexts/RouteShownContext';
+import { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } from './contexts/RouteShownContext';
 import { usePageSwitchLatency } from './utils/page-switch-latency';
+import { isWebKitRendering } from './utils/webkit-engine';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
 ensureCoreAppsRegistered();
 
 const StableMainPage = memo(MainPage);
+/** Hidden Home skips its layout (globals.css .main-page-wrapper-skipped), except in WebKit, which
+ *  still reports size changes of skipped content to every resize watcher under it. */
+const HIDDEN_HOME_SKIPS_LAYOUT = !isWebKitRendering();
 
 function SessionsRedirect() {
   const [searchParams] = useSearchParams();
@@ -174,6 +178,8 @@ export function App() {
   navigateRef.current = navigate;
   // Home stays mounted under visibility: hidden off its route; its chats' marks must not paint on this page.
   useHidesHighlights(!isHomePath(location.pathname));
+  // Home's shown or away, read without a render (RouteShownContext.ts); moved by its setter below.
+  const homeShown = useRouteShownSignal(isHomePath(location.pathname));
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;
@@ -198,11 +204,14 @@ export function App() {
       <FirstRunHost />
       <TopicDialogsHost />
       <DialogResizeEdges />
-      <div className={isHome ? 'main-page-wrapper' : 'main-page-wrapper main-page-wrapper-hidden'}>
+      <div className={isHome ? 'main-page-wrapper' : `main-page-wrapper main-page-wrapper-hidden${HIDDEN_HOME_SKIPS_LAYOUT ? ' main-page-wrapper-skipped' : ''}`}>
+        <RouteShownSignalSetter signal={homeShown} shown={isHome} />
         <RouteShownContext.Provider value={isHome}>
-          <HeldRouteLocation>
-            <StableMainPage visible={isHome} navigateRef={navigateRef} />
-          </HeldRouteLocation>
+          <RouteShownSignalContext.Provider value={homeShown}>
+            <HeldRouteLocation>
+              <StableMainPage visible={isHome} navigateRef={navigateRef} />
+            </HeldRouteLocation>
+          </RouteShownSignalContext.Provider>
         </RouteShownContext.Provider>
       </div>
       <Routes>

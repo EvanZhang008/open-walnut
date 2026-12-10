@@ -118,7 +118,9 @@ function hidingSites(): string[] {
     let src = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
     if (!css) src = src.replace(/^\s*(\/\/|\*).*$/gm, '');
     let inline = 0;
-    for (const m of src.matchAll(/visibility\s*:\s*['"]?hidden/g)) {
+    // Not `content-visibility: hidden`: it skips rendering as display: none does, so no mark paints
+    // across it; the visibility: hidden on the same wrapper is listed already.
+    for (const m of src.matchAll(/(?<![-\w])visibility\s*:\s*['"]?hidden/g)) {
       if (!css) { inline++; continue; }
       const before = src.slice(0, m.index);
       const open = before.lastIndexOf('{');
