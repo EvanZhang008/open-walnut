@@ -1,14 +1,33 @@
 import { busyOpenWords } from './daemon-busy-words.js'
 
-export function createDaemonCommandDrain() {
+/**
+ * How long a pause lets the open requests that do not hold it (`passes`) finish before the
+ * shutdown after it ends what is left: most are reads answered in milliseconds, and their callers
+ * ask the next Walnut server for any it ended (daemon-drain-resend.ts).
+ */
+export const PASSING_GRACE_MS = 3_000
+
+export interface DaemonCommandDrainOptions {
+  /**
+   * The commands an open request of does not refuse a pause: the leader's own reads, waits and
+   * polls, which its caller sends again to the next Walnut server (daemon-repeatable-commands.ts).
+   * Anything else open (a command a person or an agent started) refuses it, as before.
+   */
+  passes?: (cmd: string) => boolean
+}
+
+export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}) {
   let closed = false
   let paused = false
   const pending = new Set<Promise<unknown>>()
   const admitted = new Set<Promise<unknown>>()
-  const track = <T>(result: T, set: Set<Promise<unknown>>): T => {
+  /** The command each admitted request runs, when its caller named it. */
+  const names = new WeakMap<Promise<unknown>, string>()
+  const track = <T>(result: T, set: Set<Promise<unknown>>, cmd?: string): T => {
     if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
       const settled = Promise.resolve(result)
       set.add(settled)
+      if (cmd) names.set(settled, cmd)
       void settled.then(() => set.delete(settled), () => set.delete(settled))
     }
     return result
@@ -16,25 +35,48 @@ export function createDaemonCommandDrain() {
   const check = () => {
     if (closed || paused) throw new Error('Daemon is shutting down; retry after reconnecting')
   }
-  const admit = <T>(work: () => T): T => {
+  /** `cmd`: the command `work` runs, so a pause can tell the leader's own reads from work. */
+  const admit = <T>(work: () => T, cmd?: string): T => {
     check()
-    return track(work(), admitted)
+    return track(work(), admitted, cmd)
+  }
+  const passes = (work: Promise<unknown>): boolean => {
+    const cmd = names.get(work)
+    return cmd !== undefined && options.passes?.(cmd) === true
+  }
+  /** The requests open now (admitted, not drained work), and of them the ones that hold a pause. */
+  const open = () => {
+    const all = [...admitted].filter((work) => !pending.has(work))
+    return { all, holding: all.filter((work) => !passes(work)) }
   }
   return {
     get closed() { return closed || paused },
     get stopping() { return closed },
+    /** The commands of the open requests that hold a pause, by name (unnamed ones as '?'), for the log. */
+    holdingCommands(): string[] {
+      return open().holding.map((work) => names.get(work) ?? '?').sort()
+    },
     /**
      * `except`: accepted work the pause need not wait for (the shutdown after it stops that work).
      * `force` (an overdue update): requests still open (a read, a scan, an MCP call) do not refuse
      * it; the shutdown after it ends them. The commands that change a session are drained either way.
+     * An open request whose command `passes` never refuses it: the pause gives it PASSING_GRACE_MS
+     * to finish, then the shutdown ends it and its caller asks the next Walnut server.
      */
     pause(except?: unknown, opts: { force?: boolean } = {}) {
       check()
-      // The refusal counts the requests still open (busyOpenWords), for the asker's answer.
-      if (!opts.force && [...admitted].some((work) => !pending.has(work))) throw new Error('The Walnut server here has active operations; retry after they finish' + busyOpenWords([[[...admitted].filter((work) => !pending.has(work)).length, 'request']]))
+      const now = open()
+      // The refusal counts the requests still open that hold it (busyOpenWords), for the asker's answer.
+      if (!opts.force && now.holding.length) throw new Error('The Walnut server here has active operations; retry after they finish' + busyOpenWords([[now.holding.length, 'request']]))
       paused = true
+      const passing = now.all.filter((work) => passes(work))
+      let graceTimer: ReturnType<typeof setTimeout> | undefined
+      const grace = passing.length === 0 ? Promise.resolve() : Promise.race([
+        Promise.allSettled(passing).then(() => {}),
+        new Promise<void>((resolve) => { graceTimer = setTimeout(resolve, PASSING_GRACE_MS) }),
+      ]).finally(() => clearTimeout(graceTimer))
       return {
-        drained: Promise.allSettled([...pending].filter((work) => work !== except)).then(() => {}),
+        drained: Promise.all([Promise.allSettled([...pending].filter((work) => work !== except)), grace]).then(() => {}),
         resume: () => { paused = false },
       }
     },

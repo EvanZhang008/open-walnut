@@ -170,7 +170,7 @@ describe('demo.quiesce daemon wiring', () => {
     expect(admitted).toBeGreaterThan(at)
     expect(frame.slice(at, admitted)).not.toContain('daemonCommands.admit')
     expect(body(src, 'function passCommandGates(')).toContain("if (cmd.cmd !== 'demo.quiesce' && !demoQuiesce.allows(cmd.cmd)) {")
-    expect(body(src, 'function admitCommand<')).toContain('daemonCommands.admit(work)')
+    expect(body(src, 'function admitCommand<')).toContain('daemonCommands.admit(work, ')
     expect(src).toContain("if (demoQuiesce.fenced) throw new Error('start: Demo is stopping; no new session starts')")
     expect(src).toContain("if (demoQuiesce.fenced) throw new Error('acpStart: Demo is stopping; no new worker starts')")
     expect(src).toMatch(/settle: [^\n]*daemonCommands\.settle\(\)/)

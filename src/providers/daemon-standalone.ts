@@ -216,6 +216,7 @@ import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from 
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { createDaemonCommandDrain } from './daemon-command-drain.js'
+import { passesUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
@@ -301,7 +302,8 @@ const childUse: ChildProcessUse = { spawn, execFile, execFileSync, execSync, env
 const codeServer = createCodeServer(childUse)
 /** The test hooks' and the stuck drain's hard end (a process SIGKILLs itself). */
 const dieHard = (): void => { if (options.hardExit) options.hardExit(); else exitRuntime(1) }
-const daemonCommands = createDaemonCommandDrain()
+// The leader's own reads, waits and polls never hold an update's pause (daemon-repeatable-commands.ts).
+const daemonCommands = createDaemonCommandDrain({ passes: passesUpdatePause })
 const sessionStartGate = new DaemonSessionGate()
 const sessionStopVersions = new Map<string, number>()
 const retryCheckVersions = new Map<string, number>()
@@ -1828,7 +1830,7 @@ function passCommandGates(ws: ServerWebSocket<WsData>, frame: unknown, reply: (f
  */
 function admitCommand<T>(cmd: Record<string, unknown>, work: () => T): T {
   const free = cmd.cmd === 'gateway-result' || (cmd.cmd === 'exec.read' && hostExec.resumableJob(cmd.jobId))
-  return free ? work() : daemonCommands.admit(work)
+  return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined)
 }
 
 /** A handler's throw (or rejection) as its one error reply: logged, and named after its command. */
@@ -2197,7 +2199,14 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   // A Claude Code install in flight (up to 45 minutes) is not waited for: the shutdown
   // after a committed handover stops it (stopDaemon), its download kept for the next
   // Install, and a handover that fails leaves it running. A gcc install is waited for.
-  const pause = daemonCommands.pause(hostFix.cancellable ? hostFixWork : undefined, { force })
+  let pause: ReturnType<typeof daemonCommands.pause>
+  try {
+    pause = daemonCommands.pause(hostFix.cancellable ? hostFixWork : undefined, { force })
+  } catch (error) {
+    // Which commands held it: the refusal's words only count them (busyOpenWords).
+    logMsg('info', 'service.handover: refused while requests are open', { updating, holding: daemonCommands.holdingCommands() })
+    throw error
+  }
   // Paused, the gateway turns calls away as stopping: the mark tells them to wait for the next daemon.
   noteRestarting()
   let recovery: ReturnType<NonNullable<typeof cronRuntime>['pause']> | undefined

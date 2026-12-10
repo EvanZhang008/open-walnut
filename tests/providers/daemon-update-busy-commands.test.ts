@@ -1,0 +1,197 @@
+/**
+ * A host's Walnut server, asked to step aside for an update, waits only for work a person or an
+ * agent started, never for the leader's own reads, waits and polls (daemon-command-drain.ts
+ * `passes`, daemon-repeatable-commands.ts REPEATABLE_READS).
+ *
+ * 2026-12-10: a dev host's update was refused as busy ("open there: 1 to 5 requests") on try after
+ * try, 14 times in one day of its log, and landed only when forced over its work: every command the
+ * leader had open there counted, its own history reads and host_exec polls too, and a busy pair
+ * always has one open.
+ *
+ * Pinned:
+ *  - every command the Walnut server takes is on one side: a read its pause does not wait for, or
+ *    a command it waits for (WAITS_FOR here, each with why), so a new command must be put on one;
+ *  - a command named like a read, a wait or a poll that the pause waits for says why it is not
+ *    one of them, so the leader's next poll does not hold updates again by default;
+ *  - the drain: an open read neither refuses the pause nor holds it past PASSING_GRACE_MS, and
+ *    anything else open still refuses it; the refusal's log names what held it;
+ *  - the Walnut server's command path names the command it admits, and its drain reads the table.
+ *
+ * MACHINE SAFETY: source text and a drain in memory, fake timers; nothing runs.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PASSING_GRACE_MS, createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
+import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
+import { RESEND_AFTER_LOST } from '../../src/providers/daemon-drain-resend.js'
+import { daemonCommandNames } from '../helpers/daemon-runtime-text.js'
+
+const REPO = path.resolve(__dirname, '../..')
+const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8')
+
+const group = (why: string, names: string[]): Record<string, string> => Object.fromEntries(names.map((n) => [n, why]))
+
+/** Named like a read, a wait or a poll, but waited for: why it is not the leader's own read. */
+const READ_SHAPED_WORK: Record<string, string> = {
+  'caller.check': 'answered at once (its reply is sent from the case), so never open when a pause looks',
+  'cron.metadata': 'answered at once from memory, after it refreshes the sessions\' cron metadata',
+  'follower.pending': 'a follower takes the messages waiting for it: answered at once, and the taking is not a read',
+  'mcp.tools': 'may start the MCP server to ask it: a process a cut would leave half started',
+  'workspace.status': 'run in the drain with the other workspace commands, so a pause waits for it and is never refused by it',
+  'workspace.detect': 'run in the drain with the other workspace commands, so a pause waits for it and is never refused by it',
+  'workspace.repos': 'run in the drain with the other workspace commands, so a pause waits for it and is never refused by it',
+  'sessions.discoverExternal': 'writes its verdict file as it scans',
+  'sessions.describeExternal': 'run one at a time behind the scan, which writes its verdict file',
+  'transcript.rewindProbe': 'probes a rewind of a session transcript, which a cut could leave half done',
+}
+
+/** Every command an update's pause waits for (or that never stays open), with why. */
+const WAITS_FOR: Record<string, string> = {
+  ...group('changes a session: drained, and a pause waits for it', [
+    'start', 'attach', 'send', 'sendRaw', 'stop', 'line.fate', 'appendUserMarker', 'rename', 'setMode', 'bridgeResume',
+    'cancelPendingStart', 'write-inbox', 'mobile-event', 'session.control', 'session.launch', 'session.message', 'session.permission',
+    'transcript.archive', 'transcript.restore', 'turns.restore', 'turns.guard', 'cron.supervision', 'offline.ack', 'offline.blob', 'offline.drain',
+  ]),
+  ...group('an ACP turn or its engine: a session at work', [
+    'acpCancel', 'acpNewSession', 'acpRespond', 'acpSend', 'acpSetConfigOption', 'acpStart', 'acpSteer', 'acpStop', 'acpSubscribe',
+    'agent.cancel', 'agent.newSession', 'agent.respond', 'agent.send', 'agent.setOption', 'agent.start', 'agent.steer', 'agent.stop', 'agent.subscribe',
+    'acpHostEngines', 'acpModelCatalog', 'subscribe-agent', 'unsubscribe-agent',
+  ]),
+  ...group('writes a file: a cut write would tear it', [
+    'fs.copy', 'fs.mkdir', 'fs.rename', 'fs.rm', 'fs.write', 'fs.writePart', 'image.save', 'upload.part',
+    'attachments.put', 'attachments.drop', 'attachments.sync', 'replica.put', 'replica.drop', 'replica.sync',
+    'transfer.apply', 'transfer.clear', 'transfer.fetch', 'transfer.pack', 'secrets.put', 'secrets.remove', 'secrets.sync', 'skills.sync',
+    'git.commitJob', 'git.commitPlan', 'git.commitStart', 'git.ensureExcluded',
+    'taskdir.ensure', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneCaches', 'taskdir.remove',
+    'workspace.create', 'workspace.remove', 'workspace.pruneBuilds', 'workspace.runScript', 'workspace.scriptsFile',
+    'triggers.run', 'triggers.ack', 'triggers.claim', 'triggers.test', 'triggers.state.seed',
+  ]),
+  ...group('a setting pushed whole: the same twice, but it writes a file, and is over in milliseconds (REPEATABLE_PUSHES)', [
+    'bridge.configure', 'hooks.configure', 'jobs.configure', 'leader.configure', 'net.configure', 'server.configure',
+    'triggers.configure', 'turns.configure', 'usage.budget.configure', 'workspace.configure',
+  ]),
+  ...group('a command a person or an agent started, which would not run again by itself', [
+    'exec.run', 'exec.script', 'exec.kill', 'mcp.call', 'mcp.result', 'oneshot.run', 'oneshot.cancel', 'oneshot.prewarm',
+    'http.request', 'jobs.http', 'stt', 'engine.signIn', 'host.fix', 'vscode.ensure', 'ports.stop', 'desktop.restart',
+    'net.forward', 'net.invites', 'net.join', 'host.endpoint', 'feature.request', 'feature.result',
+  ]),
+  ...group('a live stream a person uses (a terminal, a port forward): it ends with the link', [
+    'stream.accept', 'stream.ack', 'stream.close', 'stream.data', 'stream.end', 'stream.lane', 'stream.open', 'stream.resize',
+  ]),
+  ...group("another Walnut's link: a leader or follower handing over, delivering or asking", [
+    'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.spawnTemplate', 'leader.stopping', 'leader.witness',
+    'follower.gateway', 'follower.hello', 'follower.op', 'follower.peer', 'follower.permission', 'follower.report', 'follower.send',
+    'follower.start', 'follower.trigger.deliver', 'follower.trigger.test', 'follower.triggers', 'bridge.peer',
+  ]),
+  ...group('answered at once, never open when a pause looks (a handshake, a result handed back)', [
+    'hello', 'ping', 'client.role', 'gateway-result', 'control-result', 'launch-result', 'message-result', 'stt-result',
+  ]),
+  ...group('the update itself: run in the drain, the one asking', ['service.handover', 'service.update']),
+  ...READ_SHAPED_WORK,
+}
+
+
+const READ_SHAPED = /(^|[.-])(status|list|ls|stat|state|get[A-Z]\w*|read\w*|find|grep|diff|refs|show|file(Show|Log)|logs?|tail|facts|load|vitals|slice|sizes|holder|identity|preflight|recent|scan|probe|realpath|reach|history|sessions|tools|catalog|engines|metadata|pending|check|detect|repos|discover\w*|describe\w*)$|^get[A-Z]|^read-|Probe$/
+
+describe('every command the Walnut server takes is on one side of an update\'s pause', () => {
+  const COMMANDS = daemonCommandNames()
+
+  it('a read the pause does not wait for, or a command it waits for, with why: never both, never neither', () => {
+    const unplaced = COMMANDS.filter((c) => !Object.hasOwn(REPEATABLE_READS, c) && !Object.hasOwn(WAITS_FOR, c))
+    expect(unplaced, 'put each on one side: REPEATABLE_READS (daemon-repeatable-commands.ts) or WAITS_FOR here').toEqual([])
+    expect(Object.keys(WAITS_FOR).filter((c) => Object.hasOwn(REPEATABLE_READS, c))).toEqual([])
+    // Each side names only commands the Walnut server takes.
+    expect(Object.keys(REPEATABLE_COMMANDS).filter((c) => !COMMANDS.includes(c))).toEqual([])
+    expect(Object.keys(WAITS_FOR).filter((c) => !COMMANDS.includes(c))).toEqual([])
+    for (const [cmd, why] of Object.entries({ ...REPEATABLE_COMMANDS, ...WAITS_FOR })) expect(why.length, cmd).toBeGreaterThan(3)
+  })
+
+  it('a command named like a read, a wait or a poll is one of the reads, or says why it is not', () => {
+    const held = COMMANDS.filter((c) => READ_SHAPED.test(c) && !passesUpdatePause(c) && !Object.hasOwn(READ_SHAPED_WORK, c))
+    expect(held, 'the leader\'s own reads must not hold an update: add it to REPEATABLE_READS, or to READ_SHAPED_WORK with why it is work').toEqual([])
+    expect(Object.keys(READ_SHAPED_WORK).filter((c) => !Object.hasOwn(WAITS_FOR, c) || !READ_SHAPED.test(c))).toEqual([])
+  })
+
+  it('the pause passes the reads only; the pushes are the same twice (sent again after a lost reply) but still waited for', () => {
+    for (const cmd of Object.keys(REPEATABLE_READS)) expect(passesUpdatePause(cmd), cmd).toBe(true)
+    for (const cmd of [...Object.keys(REPEATABLE_PUSHES), ...Object.keys(WAITS_FOR)]) expect(passesUpdatePause(cmd), cmd).toBe(false)
+    // One table: the leader's resend after a lost reply reads the same commands.
+    expect(RESEND_AFTER_LOST).toBe(REPEATABLE_COMMANDS)
+    // Never an upload part: an old Walnut server may still append a part whose reply was lost.
+    for (const cmd of ['fs.writePart', 'upload.part', 'replica.put', 'attachments.put']) expect(Object.hasOwn(REPEATABLE_COMMANDS, cmd), cmd).toBe(false)
+  })
+})
+
+describe('the drain an update pauses', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((r) => { resolve = r }); return { promise, resolve } }
+  const drain = () => createDaemonCommandDrain({ passes: passesUpdatePause })
+
+  it('an open read of the leader neither refuses the pause nor holds it past its grace', async () => {
+    vi.useFakeTimers()
+    const d = drain()
+    const history = deferred()
+    const poll = deferred()
+    d.admit(() => history.promise, 'read-history')
+    d.admit(() => poll.promise, 'exec.read')
+    expect(d.holdingCommands()).toEqual([])
+    const paused = d.pause()
+    let drained = false
+    void paused.drained.then(() => { drained = true })
+    // One read ends in its grace; the other is still open when the grace is over.
+    history.resolve()
+    await vi.advanceTimersByTimeAsync(PASSING_GRACE_MS - 1)
+    expect(drained).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(drained).toBe(true)
+    poll.resolve()
+  })
+
+  it('reads that all end in the grace end it at once', async () => {
+    const d = drain()
+    const read = deferred()
+    d.admit(() => read.promise, 'fs.read')
+    const paused = d.pause()
+    read.resolve()
+    await paused.drained
+  })
+
+  it('work a person or an agent started still refuses it, and the log names what held it', () => {
+    const d = drain()
+    const call = deferred()
+    const read = deferred()
+    d.admit(() => read.promise, 'git.status')
+    d.admit(() => call.promise, 'mcp.call')
+    // An admitted command its caller did not name counts as work, as every command did before.
+    const unnamed = deferred()
+    d.admit(() => unnamed.promise)
+    expect(() => d.pause()).toThrow('active operations; retry after they finish (open: 2 requests)')
+    expect(d.holdingCommands()).toEqual(['?', 'mcp.call'])
+    expect(d.closed).toBe(false)
+    call.resolve(); read.resolve(); unnamed.resolve()
+  })
+
+  it('a drain made with no table counts every open request, as before', () => {
+    const d = createDaemonCommandDrain()
+    const read = deferred()
+    d.admit(() => read.promise, 'read-history')
+    expect(() => d.pause()).toThrow('active operations')
+    read.resolve()
+  })
+})
+
+describe('the Walnut server wires it', () => {
+  const src = read('src/providers/daemon-standalone.ts')
+
+  it('its drain reads the table, and its command path names the command it admits', () => {
+    expect(src).toMatch(/const daemonCommands = createDaemonCommandDrain\(\{ passes: passesUpdatePause \}\)/)
+    const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
+    expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined\)/)
+  })
+
+  it('a refused handover logs the commands that held it', () => {
+    const handover = src.slice(src.indexOf('async function cmdServiceHandover('))
+    expect(handover.slice(0, handover.indexOf('\n}\n'))).toMatch(/holding: daemonCommands\.holdingCommands\(\)/)
+  })
+})

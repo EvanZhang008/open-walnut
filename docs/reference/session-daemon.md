@@ -1145,6 +1145,18 @@ Walnut restarts, and the cloud box's by the companion's own build (`daemonUpdate
 `tests/providers/daemon-update-paths-ratchet.test.ts` fails for a new kind of link that neither waits out
 the gap with a request path nor says why not. `WALNUT_DAEMON_UPDATE_MIN_GAP_MS` sets the gap (0 turns it off).
 
+**The daemon's own requests that hold an update are work, never the leader's reads.** A request still
+open refuses the pause for an update only when it is something a person or an agent started (an MCP
+call, a git commit, a oneshot run); the leader's own reads, waits and polls (history reads, host_exec
+polls, status and file reads: `REPEATABLE_READS` in `src/providers/daemon-repeatable-commands.ts`, the
+same table the leader's resend after a lost reply reads) get `PASSING_GRACE_MS` (3 s) to finish, then the
+shutdown ends them and their callers ask the next daemon. A refusal logs the commands that held it
+(`service.handover: refused while requests are open`). 2026-12-10: a dev host's update was refused as
+busy ("open: 1 to 5 requests") 14 times in one day of its log, and landed only when forced, because a
+busy pair always has one of the leader's reads open. `tests/providers/daemon-update-busy-commands.test.ts`
+puts every command on one side, and fails for a command named like a read that holds an update with no
+reason. Only a daemon with this change judges so: the update into it is judged by the one it replaces.
+
 ## Every hold on that update has an end
 
 **Every hold on that update has an end** (`src/providers/daemon-update-behind.ts`; 2026-11-05: a host

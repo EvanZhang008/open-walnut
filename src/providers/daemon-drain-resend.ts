@@ -19,6 +19,8 @@
  * (tests/providers/daemon-drain-resend-guard.test.ts) lists every command the daemon handles.
  */
 
+import { REPEATABLE_COMMANDS } from './daemon-repeatable-commands.js'
+
 /** The most a request waits for the next daemon, whatever its own timeout. An overdue swap restarts the old daemon within about a minute. */
 export const DRAIN_RESEND_MAX_MS = 3 * 60_000
 
@@ -57,27 +59,10 @@ export const DRAIN_RESEND_EXEMPT: Readonly<Record<string, string>> = {
 
 /**
  * Commands the same done twice (a read, a whole setting pushed again), sent again when the link
- * closed under them during a swap. Each with why. Not the upload parts: an old daemon may still be
- * appending a part whose reply was lost (they are not drained), and a second writer would interleave
- * with it; the browser asks for a lost part again itself, and that try waits for the next daemon.
+ * closed under them during a swap: one table with the host's update pause, which does not wait for
+ * them (daemon-repeatable-commands.ts).
  */
-export const RESEND_AFTER_LOST: Readonly<Record<string, string>> = {
-  'fs.ls': 'read', 'fs.stat': 'read', 'fs.read': 'read', 'fs.readRange': 'read', 'fs.readBounded': 'read',
-  'fs.readImage': 'read', 'fs.find': 'read', 'fs.grep': 'read', 'fs.resolvePath': 'read',
-  'git.status': 'read', 'git.diff': 'read', 'git.refs': 'read', 'git.fileShow': 'read', 'git.fileLog': 'read',
-  'changes.compute': 'read', 'changes.file': 'read', getState: 'read', status: 'read', list: 'read',
-  'host.slice': 'read', 'host.vitals': 'read', 'host.facts': 'read', 'host.load': 'read',
-  'exec.list': 'read', 'exec.read': 'read', 'jobs.status': 'read', 'net.status': 'read', 'server.status': 'read',
-  'replica.status': 'read', 'triggers.state.snapshot': 'read', 'taskdir.list': 'read', 'taskdir.sizes': 'read', 'cli.holder': 'read',
-  'usage.scan': 'read', 'usage.sessionCost': 'read', 'usage.costState': 'read', 'usage.budget.get': 'read',
-  'usage.budget.list': 'read', 'usage.codexOutside': 'read', 'net.identity': 'read', 'jobs.logs': 'read', 'host.preflight': 'read',
-  'triggers.configure': 'the whole rule set, or a delta its Walnut server checks against the set it holds, pushed again', 'hooks.configure': 'the whole rule set, pushed again',
-  'leader.configure': 'the whole setting, pushed again', 'net.configure': 'the whole setting, pushed again',
-  'turns.configure': 'the whole setting, pushed again', 'workspace.configure': 'the whole setting, pushed again',
-  'jobs.configure': 'the whole job list, pushed again', 'bridge.configure': 'the whole setting, pushed again',
-  'server.configure': 'the whole setting, pushed again', 'usage.budget.configure': 'the whole budget, pushed again',
-  'triggers.state.seed': 'never overwrites: a second seed of the same state finds its own file and answers seeded',
-}
+export const RESEND_AFTER_LOST = REPEATABLE_COMMANDS
 
 /** Whether `cmd` is sent again after `failure` (refused by a draining daemon, or its reply lost in a swap). */
 export function resendsAfter(cmd: string, failure: 'refused' | 'lost'): boolean {
