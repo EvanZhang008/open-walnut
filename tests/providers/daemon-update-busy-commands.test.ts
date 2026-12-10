@@ -208,12 +208,15 @@ describe('the Walnut server wires it', () => {
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
     expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
     // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.
-    expect(src).toContain('admitCommand(cmd, () => dispatchCommand(ws, id, cmd), (refusal) => cutReply(ws, id, cmd, refusal))')
+    expect(src).toContain("admitCommand(cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined)")
     expect(src).toContain('(refusal) => resolve(answerFrame(ws, id, cutAnswer(cmd, refusal))))')
-    // The shutdown cuts them before any socket closes.
+    // The shutdown cuts what is still open after its drain, just before its sockets close: a read
+    // that ends in the drain answers as usual, whatever the shutdown is for.
     const stop = src.slice(src.indexOf('const stopDaemon = (): Promise<number> => {'))
-    expect(stop.indexOf('daemonCommands.cutReads()')).toBeGreaterThan(0)
-    expect(stop.indexOf('daemonCommands.cutReads()')).toBeLessThan(stop.indexOf('daemonCommands.close()'))
+    const cutAt = stop.indexOf('daemonCommands.cutReads()')
+    expect(cutAt).toBeGreaterThan(stop.indexOf('daemonCommands.close()'))
+    expect(cutAt).toBeGreaterThan(stop.indexOf('releaseGatewayRelays()'))
+    expect(cutAt).toBeLessThan(stop.indexOf('server?.stop(true)'))
   })
 
   it('a cut read is answered once: its own answer, when it comes, goes nowhere (on a follower socket it would go out unscoped)', () => {
@@ -223,7 +226,7 @@ describe('the Walnut server wires it', () => {
       cutReplyIds: new WeakMap(), safeSend: (_ws: unknown, text: string) => { sent.push(JSON.parse(text)) },
       fail: (error: string, data?: Record<string, unknown>, level?: string) => ({ ok: false, error, data, level }),
     }
-    const text = `${fn('sendFrame')}\n${fn('cutAnswer')}\n${fn('cutReply')}\nfunction sendAnswer(ws, id, answer) { sendFrame(ws, { id, ok: answer.ok, error: answer.error, ...(answer.data ?? {}) }) }\nreturn { sendFrame, cutReply };`
+    const text = `const wasCut = ${src.match(/const wasCut = ([^\n]+)/)![1]}\n${fn('sendFrame')}\n${fn('cutAnswer')}\n${fn('cutReply')}\nfunction sendAnswer(ws, id, answer) { sendFrame(ws, { id, ok: answer.ok, error: answer.error, ...(answer.data ?? {}) }) }\nreturn { sendFrame, cutReply };`
     const run = compileExtracted<{ sendFrame: (ws: unknown, frame: Record<string, unknown>) => void; cutReply: (ws: unknown, id: number, cmd: Record<string, unknown>, e: Error) => void }>(text, env)
     const ws = { data: { origin: 'follower' } }
     const other = { data: {} }
@@ -231,15 +234,19 @@ describe('the Walnut server wires it', () => {
     run.sendFrame(ws, { id: 7, ok: true, matches: ['another Walnut\'s file'] })
     run.sendFrame(ws, { id: 8, ok: true })
     run.sendFrame(other, { id: 7, ok: true })
+    // An event whose data carries the same number is no answer: it goes.
+    run.sendFrame(ws, { ev: 'stream-data', id: 7 })
     expect(sent).toEqual([
-      { id: 7, ok: false, error: 'internal daemon error handling fs.grep: Daemon is shutting down; retry after reconnecting', errorKind: 'daemon_draining' },
-      { id: 8, ok: true }, { id: 7, ok: true },
+      { id: 7, ok: false, error: 'fs.grep: Daemon is shutting down; retry after reconnecting', errorKind: 'daemon_draining' },
+      { id: 8, ok: true }, { id: 7, ok: true }, { ev: 'stream-data', id: 7 },
     ])
     expect(isDaemonDrainRefusal(sent[0])).toBe(true)
   })
 
   it('a refused handover logs the commands that held it', () => {
     const handover = src.slice(src.indexOf('async function cmdServiceHandover('))
-    expect(handover.slice(0, handover.indexOf('\n}\n'))).toMatch(/holding: daemonCommands\.holdingCommands\(\)/)
+    const body = handover.slice(0, handover.indexOf('\n}\n'))
+    expect(body).toContain('const holding = daemonCommands.holdingCommands()')
+    expect(body).toMatch(/if \(holding\.length && !daemonCommands\.closed\) logMsg\('info', 'service\.handover: refused while requests are open', \{ updating, holding \}\)/)
   })
 })

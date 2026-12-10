@@ -1704,7 +1704,8 @@ function handleCommandFrame(ws: ServerWebSocket<WsData>, frame: unknown) {
   // an error reply to the caller. Async handlers (fs.*) return promises — a
   // rejection there would otherwise surface as unhandledRejection and trip
   // the fatal guard above, so it is caught here too.
-  const replyError = (err: unknown) => sendAnswer(ws, id, handlerThrew(cmd, err))
+  // A cut read's work that fails after its answer went out fails no one: not logged as a handler failure.
+  const replyError = (err: unknown) => { if (!wasCut(ws, id)) sendAnswer(ws, id, handlerThrew(cmd, err)) }
   // demo.quiesce runs outside the drain (it waits for the drain); once it fenced, only reads and stops.
   if (cmd.cmd === 'demo.quiesce') {
     void demoQuiesce.quiesce(ws.data?.origin, cmd).then((reply) => {
@@ -1714,7 +1715,8 @@ function handleCommandFrame(ws: ServerWebSocket<WsData>, frame: unknown) {
     return
   }
   try {
-    const out = admitCommand(cmd, () => dispatchCommand(ws, id, cmd), (refusal) => cutReply(ws, id, cmd, refusal)) as unknown
+    // Only a numbered request can be cut: its own answer is told apart by that number (cutReply).
+    const out = admitCommand(cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined) as unknown
     if (out && typeof (out as Promise<unknown>).then === 'function') {
       (out as Promise<unknown>).catch(replyError)
     }
@@ -1840,11 +1842,13 @@ function admitCommand<T>(cmd: Record<string, unknown>, work: () => T, cut?: (ref
  * leader sends again to the next Walnut server, at info (it is no handler failure).
  */
 function cutAnswer(cmd: Record<string, unknown>, refusal: Error): Answer {
-  return fail('internal daemon error handling ' + cmd.cmd + ': ' + refusal.message, { errorKind: 'daemon_draining' }, 'info')
+  return fail(String(cmd.cmd) + ': ' + refusal.message, { errorKind: 'daemon_draining' }, 'info')
 }
 
 /** The reply ids of each socket a cut read was answered on: the read's own answer, when it comes, goes nowhere. */
 const cutReplyIds = new WeakMap<ServerWebSocket<WsData>, Set<number>>()
+/** Whether `id` on `ws` was a cut read's: its own answer, and a late error of it, go nowhere. */
+const wasCut = (ws: ServerWebSocket<WsData>, id: unknown): boolean => typeof id === 'number' && cutReplyIds.get(ws)?.has(id) === true
 
 /**
  * Answer a cut read on its socket, and drop its own answer when it comes: that answer would reach
@@ -6683,8 +6687,8 @@ function sendEvent(ws: ServerWebSocket<WsData>, ev: string, data: Record<string,
  * takes the object itself; a socket gets its JSON text. `local` rides only the object.
  */
 function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, local?: Record<string, unknown>) {
-  // The own answer of a read the shutdown already answered (cutReply): nobody waits for it.
-  if (typeof frame.id === 'number' && cutReplyIds.get(ws)?.has(frame.id)) return
+  // The own answer of a read the shutdown already answered (cutReply): nobody waits for it. An event is never one.
+  if (frame.ev === undefined && wasCut(ws, frame.id)) return
   const deliver = ws.data?.deliverFrame
   if (deliver) { deliver(local ? { ...frame, ...local } : frame); return }
   safeSend(ws, JSON.stringify(frame))
@@ -7553,9 +7557,6 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       try { hostExec.endForUpdate(RESUMABLE_RUN_ENDED, 'resumable') } catch (error) { logMsg('warn', 'ending resumable host_exec runs failed', { error: String(error) }) }
       // Before any call is turned away: the mark is what tells it to wait for the successor.
       noteRestarting()
-      // The reads still open are told now, before their sockets close: their callers ask the successor.
-      const cutReads = daemonCommands.cutReads()
-      if (cutReads) logMsg('info', 'daemon shutdown: reads still open answered as refused, to be asked again', { cutReads })
       releaseGatewayWaiters()
       // And the successor holds the calls that need a leader linked here until it dials in again.
       noteLeaderLinks()
@@ -7573,6 +7574,10 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       if (failed?.status === 'rejected') logMsg('error', 'daemon shutdown drain failed', { error: String(failed.reason) })
       // Answers that came while it drained went out; the rest are told now.
       releaseGatewayRelays()
+      // The reads still open after the drain are told now, before their sockets close: a caller that
+      // saw no refusal would read the close as a failure. One that ended in the drain answered as usual.
+      const cutReads = daemonCommands.cutReads()
+      if (cutReads) logMsg('info', 'shutdown: reads still open answered as refused, to be asked again', { cutReads })
       // An isolated dir's CLIs end with it: waited for here without blocking (reapAllSessionGroups),
       // only while daemon.pid is ours or gone (ownsDaemonDir, cleanup()'s own rule: a successor's sessions are never touched).
       if (shouldReapOnExit() && ownsDaemonDir()) {
