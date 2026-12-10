@@ -48,8 +48,8 @@ const WRITES: Record<string, string> = {
     'his click folding a description back: its own box to its top (not the list\'s box)',
   'OrgTaskRail.tsx: if (el && bodyRef.current) bodyRef.current.scrollTop += el.getBoundingClientRect().top - bodyRef.current.getBoundingClientRect().top;':
     'his click on a count in the task rail\'s header: its section to the top of the rail',
-  'useThreadsViewSearch.ts: requestAnimationFrame(() => { scroller.scrollTop = top; });':
-    'his own clearing of the Threads view\'s search: the list comes back where he left it, once (no close is running then)',
+  'threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }':
+    'restorePlace, the Threads view search ending (cleared or closed): each card back at its y on screen, once, marked as the page\'s own (no close is running then)',
   'thread-card-boxes-sight.ts: ground.scrollTop = to;':
     'the boxes\' own box of the card above a chat brings its newest answer to its top, once per card, page or answer, never after his own scroll (not the list\'s box)',
 }

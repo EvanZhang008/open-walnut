@@ -28,7 +28,7 @@ export interface ListPlace {
   /** That card's top on screen (viewport y) when the place was read. */
   y: number;
   /** The box's scroll then: the place of a list with no card. */
-  scrollTop: number;
+  scrolled: number;
 }
 
 /** Where `scroller`'s list stands now: the first card whose top is in view, as the list's keeper picks it (firstWhole). */
@@ -36,9 +36,9 @@ export function placeOf(scroller: HTMLElement): ListPlace {
   const list = Array.from(scroller.querySelectorAll(THREAD_CARD_ROWS));
   const edge = scroller.getBoundingClientRect().top;
   const i = firstReaching(list, edge, 0);
-  if (i < 0) return { key: null, y: 0, scrollTop: scroller.scrollTop };
+  if (i < 0) return { key: null, y: 0, scrolled: scroller.scrollTop };
   const card = list[firstWhole(scroller, list, i, edge, scroller.clientHeight)]!;
-  return { key: threadRowKey(card), y: card.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
+  return { key: threadRowKey(card), y: card.getBoundingClientRect().top, scrolled: scroller.scrollTop };
 }
 
 function cardOf(scroller: HTMLElement, key: string): Element | null {
@@ -60,7 +60,7 @@ export function movedSince(scroller: HTMLElement, place: ListPlace): number {
  */
 export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0): void {
   const card = place.key ? cardOf(scroller, place.key) : null;
-  const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrollTop;
+  const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrolled;
   if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }
 }
 

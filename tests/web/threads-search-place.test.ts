@@ -53,9 +53,9 @@ describe('threads search place', () => {
 
   it('notes the first card whose top is in view, never one cut off at the top', () => {
     // Scrolled 200: thyme is gone, sage is cut (its top at 30), dill's top is in view at 160.
-    expect(placeOf(list(ROWS, 200))).toEqual({ key: 'th-dill|open', y: 160, scrollTop: 200 })
+    expect(placeOf(list(ROWS, 200))).toEqual({ key: 'th-dill|open', y: 160, scrolled: 200 })
     // Scrolled 130: sage's top sits on the edge, so sage.
-    expect(placeOf(list(ROWS, 130))).toEqual({ key: 'th-sage|open', y: 100, scrollTop: 130 })
+    expect(placeOf(list(ROWS, 130))).toEqual({ key: 'th-sage|open', y: 100, scrolled: 130 })
   })
 
   it('puts its card back at its y, moved by the shift asked, and marks the write as the page\'s own', () => {
