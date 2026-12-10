@@ -109,7 +109,7 @@ export function DocCommentCard({ docPath, comment: c, current, outdated, queued,
             <button type="button" className="btn btn-sm" data-testid="doc-comment-resolve" onClick={() => onResolve(!resolved)}>
               {resolved ? 'Reopen' : 'Resolve'}
             </button>
-            <button type="button" className="btn btn-sm btn-ghost doc-comment-end" data-testid="doc-comment-delete" onClick={onDelete}>Delete</button>
+            <button type="button" className="btn btn-sm btn-danger doc-comment-end" data-testid="doc-comment-delete" onClick={onDelete}>Delete</button>
           </div>
         </div>
       )}

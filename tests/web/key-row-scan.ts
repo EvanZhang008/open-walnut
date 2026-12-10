@@ -102,30 +102,32 @@ export const braceValues = (attrs: string): { at: number; text: string }[] => {
   return out
 }
 
-/** A key of the screen: a `<button>` or a Settings key with a parent and words of its own. `text` is the piece of
+/** A key of the screen: a `<button>` or a Settings key with words of its own, and a parent unless `keysOf` was asked for lone keys. `text` is the piece of
  *  markup it stands in (the source, or what a prop holds): positions of its element are positions in it. */
 export interface Key { el: El; text: string; line: number; words: string; inAskCard: boolean; inProp: boolean }
 
-/** Every key of a source, in the source and in the markup its props hold. */
-export function keysOf(src: string): Key[] {
+/** Every key of a source, in the source and in the markup its props hold. `lone` also gives a key that has no
+ *  parent element in its piece of markup (a prop's only element: `control={<SettingsButton>Remove</SettingsButton>}`),
+ *  for a guard that reads a key on its own; its `el.parent` is null. */
+export function keysOf(src: string, lone = false): Key[] {
   const out: Key[] = []
-  walk(stripComments(src), 0, false, false, out)
+  walk(stripComments(src), 0, false, false, out, lone)
   return out
 }
 
 /** One piece of markup: the source, or the markup a prop holds (`lineBase` lines above it, `askCard` when the
  *  element that holds it is in an ask card's answer row). */
-function walk(text: string, lineBase: number, askCard: boolean, inProp: boolean, out: Key[]): void {
+function walk(text: string, lineBase: number, askCard: boolean, inProp: boolean, out: Key[], lone: boolean): void {
   for (const el of elements(text)) {
     let inAskCard = askCard
     for (let p: El | null = el.parent; p; p = p.parent) if (p.attrs.includes('ask-card-answer')) inAskCard = true
     if (el.attrs.includes('<')) {
       const attrsAt = el.innerStart - 1 - el.attrs.length
       for (const v of braceValues(el.attrs)) {
-        if (v.text.includes('<')) walk(v.text, lineBase + text.slice(0, attrsAt + v.at).split('\n').length - 1, inAskCard || el.attrs.includes('ask-card-answer'), true, out)
+        if (v.text.includes('<')) walk(v.text, lineBase + text.slice(0, attrsAt + v.at).split('\n').length - 1, inAskCard || el.attrs.includes('ask-card-answer'), true, out, lone)
       }
     }
-    if (!(el.name === 'button' || el.name === SETTINGS_KEY) || el.innerEnd < 0 || !el.parent) continue
+    if (!(el.name === 'button' || el.name === SETTINGS_KEY) || el.innerEnd < 0 || (!el.parent && !lone)) continue
     out.push({ el, text, line: lineBase + el.line, words: text.slice(el.innerStart, el.innerEnd), inAskCard, inProp })
   }
 }

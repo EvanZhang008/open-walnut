@@ -103,7 +103,9 @@ at the left (a message's Save and Cancel, a failed send's Retry and Dismiss) kee
 **The confirm's key.** The first step of a destructive action is the red label (`.btn-danger`: a
 row's Delete); the key that confirms it, after the dismissal, is the solid red confirm
 (`.btn-primary.btn-danger`, a Settings key's `danger-confirm`). A confirm of a step that destroys
-nothing keeps the blue main key. `tests/web/confirm-key-look-guard.test.ts` holds it.
+nothing keeps the blue main key. `tests/web/confirm-key-look-guard.test.ts` holds it, and
+`tests/web/destructive-key-guard.test.ts` holds that a key that deletes, removes, revokes or
+disconnects is red, as is a shared confirm that discards, deletes, removes or clears.
 
 **The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
 every key, the family's and any other, and it is never translucent: its words (and icon) at full

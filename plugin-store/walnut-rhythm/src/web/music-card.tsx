@@ -58,7 +58,7 @@ function SpotifyPlaylists({ player, store, spotify }: { player: MusicPlayer; sto
         {spotify.playlists.map((one) => (
           <div key={one.uri} className="rhythm-option rhythm-option-row">
             <span className="rhythm-option-title">{one.name}</span>
-            <button type="button" className="btn btn-sm" disabled={busy} data-testid={`rhythm-spotify-remove-${one.uri}`} onClick={() => call('spotify_playlist_remove', { uri: one.uri })}>Remove</button>
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy} data-testid={`rhythm-spotify-remove-${one.uri}`} onClick={() => call('spotify_playlist_remove', { uri: one.uri })}>Remove</button>
           </div>
         ))}
         {spotify.playlists.length === 0 && <p className="rhythm-muted rhythm-pad">No playlists. Paste a playlist link below.</p>}

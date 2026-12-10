@@ -67,7 +67,7 @@ export function EngineApiKeyRow({ engine, set, host, onChanged, focusNonce }: {
           : <NoticeStatus tone="muted" title={`Only ${ui.name} uses it, on every machine.`}>Not set</NoticeStatus>}
         error={error}
         control={set
-          ? <SettingsButton onClick={() => void write('remove')} busy={busy === 'remove'} busyLabel="Removing..." data-testid="engine-sign-in-remove-key">Remove</SettingsButton>
+          ? <SettingsButton variant="danger" onClick={() => void write('remove')} busy={busy === 'remove'} busyLabel="Removing..." data-testid="engine-sign-in-remove-key">Remove</SettingsButton>
           : (
             <span className="settings-control-cluster">
               <input

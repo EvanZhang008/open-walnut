@@ -113,7 +113,7 @@ export function ConnectedRow({ state, store }: { state: PublicState; store: Impo
         {!confirming && (
           <div className="ni-row-actions">
             <button className="btn" disabled={busy || notion.checking} onClick={() => void run('notion_check')} data-testid="ni-check">Check again</button>
-            <button className="btn" disabled={busy || running} onClick={() => setConfirming(true)} data-testid="ni-disconnect">Disconnect</button>
+            <button className="btn btn-danger" disabled={busy || running} onClick={() => setConfirming(true)} data-testid="ni-disconnect">Disconnect</button>
           </div>
         )}
       </div>

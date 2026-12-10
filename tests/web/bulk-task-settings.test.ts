@@ -125,5 +125,9 @@ describe('bulkConfirmCopy', () => {
     expect(bulkConfirmCopy({ kind: 'tier', tierLabel: null }, 30)?.title).toBe('Unpin 30 tasks?')
     expect(bulkConfirmCopy({ kind: 'field', fieldLabel: 'Sprint', valueLabel: 'S7' }, 30)?.title).toBe('Set Sprint to S7 on 30 tasks?')
     expect(bulkConfirmCopy({ kind: 'field', fieldLabel: 'Sprint', valueLabel: null }, 30)?.title).toBe('Clear Sprint on 30 tasks?')
+    // Only the step that loses a value is the red confirm.
+    expect(bulkConfirmCopy({ kind: 'field', fieldLabel: 'Sprint', valueLabel: null }, 30)?.danger).toBe(true)
+    expect(bulkConfirmCopy({ kind: 'field', fieldLabel: 'Sprint', valueLabel: 'S7' }, 30)?.danger).toBeUndefined()
+    expect(bulkConfirmCopy({ kind: 'tier', tierLabel: null }, 30)?.danger).toBeUndefined()
   })
 })

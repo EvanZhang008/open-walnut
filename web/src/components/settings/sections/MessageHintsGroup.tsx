@@ -174,7 +174,7 @@ function HintEditor({ hint, onSave, onReset }: {
           <span className="btn-label">Save</span>
         </button>
         {(hint.overridden || !hint.built_in) && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void onReset()} data-testid={`hint-reset-${hint.kind}`}>
+          <button type="button" className={`btn btn-sm${hint.built_in ? '' : ' btn-danger'}`} disabled={busy} onClick={() => void onReset()} data-testid={`hint-reset-${hint.kind}`}>
             <span className="btn-label">{hint.built_in ? 'Reset to default' : 'Remove'}</span>
           </button>
         )}

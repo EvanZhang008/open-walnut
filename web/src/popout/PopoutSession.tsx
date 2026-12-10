@@ -64,7 +64,7 @@ function PopoutSessionPanel() {
     if (!fork || forking) return;
     const text = document.querySelector<HTMLTextAreaElement>('.popout-session-fork textarea')?.value ?? localStorage.getItem(draftComposerKey(fork.id));
     const hasImages = document.querySelector('.popout-session-fork .chat-image-preview') != null;
-    if ((text?.trim() || hasImages) && !await confirm({ title: 'Close fork draft?', message: 'The unsent fork message will be discarded.', confirmLabel: 'Discard and Close', cancelLabel: 'Keep Open' })) return;
+    if ((text?.trim() || hasImages) && !await confirm({ title: 'Close fork draft?', message: 'The unsent fork message will be discarded.', confirmLabel: 'Discard and Close', cancelLabel: 'Keep Open', danger: true })) return;
     discardDraft(draftComposerKey(fork.id));
     setFork(null);
   }, [fork, forking, confirm]);

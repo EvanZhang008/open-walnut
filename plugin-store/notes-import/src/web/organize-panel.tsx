@@ -306,11 +306,11 @@ export function OrganizePanel({ store, state, useView, openNote }: { store: Impo
                 <div className="ni-row-actions">
                   {discarding ? (
                     <>
-                      <button className="btn" onClick={() => setDiscarding(false)} data-testid="ni-discard-keep">Keep it</button>
-                      <button className="btn" disabled={busy} onClick={() => { setDiscarding(false); void run('organize_cancel') }} data-testid="ni-discard-yes">Discard</button>
+                      <button className="btn btn-ghost" onClick={() => setDiscarding(false)} data-testid="ni-discard-keep">Keep it</button>
+                      <button className="btn btn-primary btn-danger" disabled={busy} onClick={() => { setDiscarding(false); void run('organize_cancel') }} data-testid="ni-discard-yes">Discard</button>
                     </>
                   ) : (
-                    <button className="btn" disabled={busy} onClick={() => setDiscarding(true)} data-testid="ni-discard">Discard</button>
+                    <button className="btn btn-danger" disabled={busy} onClick={() => setDiscarding(true)} data-testid="ni-discard">Discard</button>
                   )}
                   {!discarding && <button className="btn btn-primary" disabled={busy || !chosenSteps.length} onClick={() => void run('organize_apply', { leaveOut: [...left], plan: o.plan?.madeAt })} data-testid="ni-apply">
                     {chosenSteps.length < okSteps.length ? `Apply ${plural(chosenSteps.length, 'step')}` : 'Apply plan'}

@@ -125,14 +125,16 @@ export function buildFieldRows(opts: {
 export function bulkConfirmCopy(
   action: { kind: 'tier'; tierLabel: string | null } | { kind: 'field'; fieldLabel: string; valueLabel: string | null },
   count: number,
-): { title: string; message: string; confirmLabel: string } | null {
+): { title: string; message: string; confirmLabel: string; danger?: boolean } | null {
   if (count < BULK_CONFIRM_AT) return null;
+  // Clear is the red confirm: every task loses a value it held. Unpin stays the main key: the tasks only leave the
+  // pinned area, and no field of theirs is lost.
   if (action.kind === 'tier') {
     return action.tierLabel === null
       ? { title: `Unpin ${count} tasks?`, message: 'Every open task here leaves the pinned area.', confirmLabel: 'Unpin' }
       : { title: `Pin ${count} tasks to ${action.tierLabel}?`, message: 'Every open task here moves to that tier.', confirmLabel: 'Pin' };
   }
   return action.valueLabel === null
-    ? { title: `Clear ${action.fieldLabel} on ${count} tasks?`, message: 'Every open task here loses its value.', confirmLabel: 'Clear' }
+    ? { title: `Clear ${action.fieldLabel} on ${count} tasks?`, message: 'Every open task here loses its value.', confirmLabel: 'Clear', danger: true }
     : { title: `Set ${action.fieldLabel} to ${action.valueLabel} on ${count} tasks?`, message: 'Every open task here gets that value.', confirmLabel: 'Set' };
 }

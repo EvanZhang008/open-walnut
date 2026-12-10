@@ -200,7 +200,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
             {busy === 'delete' ? 'Deleting…' : 'Confirm delete'}
           </button>
         ) : (
-          <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>Delete</button>
+          <button type="button" className="btn btn-sm btn-danger" disabled={busy !== null} onClick={() => setConfirmDelete(true)}>Delete</button>
         )}
       </div>
       {/* What it WILL inject: the prompt, before any fire has happened. */}
