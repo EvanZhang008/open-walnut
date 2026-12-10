@@ -2680,10 +2680,13 @@ if (outputFormat === 'stream-json') {
         return;
       }
 
-      if (mode.startsWith('say:')) {
+      // `stream-partial-sayfile:<path>` says the words of that file, so a long reply leaves his message
+      // short on the card (tests/e2e/browser/card-stream-onscreen.spec.ts).
+      if (mode.startsWith('say:') || mode.startsWith('sayfile:')) {
         (async () => {
           const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
-          const said = Buffer.from(/^say:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8') || 'Nothing to say.';
+          const fromFile = /^sayfile:(\S+)/.exec(mode)?.[1];
+          const said = (fromFile ? fs.readFileSync(fromFile, 'utf8') : Buffer.from(/^say:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8')) || 'Nothing to say.';
           const filed = /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0] ?? 'th-000000000000';
           const gate = (mode.match(/\sgate:(\S+)/) || [])[1];
           const [head, tail] = said.replaceAll('{thread}', filed).split('[[gate]]');

@@ -22,7 +22,7 @@ import { mainComposer } from './threads-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { gates as gateFiles, helperWithThreads, sayDirective } from './card-stream-helpers'
+import { gates as gateFiles, helperWithThreads, sayDirective, threadsOnlyView as threadsOnly } from './card-stream-helpers'
 import { threadsOf } from './thread-close-motion-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -52,20 +52,6 @@ test.afterAll(async ({ request }) => {
     await request.delete(`/api/tasks/${id}?force=true`)
   }
 })
-
-/** The page is the task's Threads (Threads only), picked from the composer's + menu. */
-async function threadsOnly(page: Page, panel: Locator): Promise<Locator> {
-  await panel.locator('.session-panel-input .chat-plus-btn').first().click()
-  await panel.locator('.session-panel-input .chat-plus-group > .chat-plus-menu').getByTestId('plus-choice-threads').click()
-  const flyout = page.getByRole('menu', { name: 'Threads' })
-  await expect(flyout).toBeVisible()
-  await flyout.getByRole('menuitemradio', { name: /^Threads only/ }).click()
-  const view = panel.getByTestId('threads-only-view')
-  await expect(view).toBeVisible({ timeout: 15_000 })
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  return view
-}
 
 /** The box that scrolls the list under `scope` (the nearest scrolling ancestor of its .org-threads): its room and where its rows start. */
 function measure(page: Page, scope: string) {

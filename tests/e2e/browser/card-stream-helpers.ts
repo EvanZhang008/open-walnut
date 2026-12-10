@@ -1,7 +1,8 @@
 /**
  * What the specs of a reply streamed onto its thread's card share (card-stream.spec.ts,
  * thread-room-lets-go.spec.ts): a mock session's task with Threads on, its Threads view open beside
- * the chat, the words its session says (the mock CLI's directive) and a gate file that pauses them.
+ * the chat, the words its session says (the mock CLI's directive), a gate file that pauses them, and
+ * the task's Threads only view (card-stream-onscreen.spec.ts).
  */
 import fs from 'node:fs'
 import { expect, type Locator, type Page } from '@playwright/test'
@@ -74,4 +75,18 @@ export async function helperWithThreads(page: Page, made: string[], title: strin
   const pane = page.getByTestId('session-threads-pane')
   await expect(pane).toBeVisible({ timeout: 15_000 })
   return { panel, pane, sessionId, taskId }
+}
+
+/** The page is the task's Threads (Threads only), picked from the composer's + menu. */
+export async function threadsOnlyView(page: Page, panel: Locator): Promise<Locator> {
+  await panel.locator('.session-panel-input .chat-plus-btn').first().click()
+  await panel.locator('.session-panel-input .chat-plus-group > .chat-plus-menu').getByTestId('plus-choice-threads').click()
+  const flyout = page.getByRole('menu', { name: 'Threads' })
+  await expect(flyout).toBeVisible()
+  await flyout.getByRole('menuitemradio', { name: /^Threads only/ }).click()
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 15_000 })
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  return view
 }

@@ -1,0 +1,201 @@
+/**
+ * The live thread card is on screen while it is written, and nothing moves when the stored card takes
+ * over (threads_card_stream; web/src/components/org/card-stream.ts). 2026-12-10, measured by QA with a
+ * real session at 1440 x 900: the card got its words in the DOM in the same sample as the chat, but on
+ * screen the reply grew below the visible part of the pane, the top card and Threads only; at the end
+ * of the turn the card left the list for a sample, came back 900 px lower, and its height jumped.
+ *
+ * A mock session's task with Threads on. He asks once and its answer lands (the card holds an older
+ * answer); two other threads come in; then he follows up on that card and the reply streams onto it.
+ * One rAF loop, from the first delta to 2 s after the end, reads: the card present, its top, the
+ * words' top, the card's height, the visible px of the live words (cut by every clipping parent and
+ * the window), the words' text length and the card's index in its list. For each surface (the Threads
+ * pane beside the chat, Threads only, the top card above the chat), a reply longer than the box and a
+ * short one:
+ *   1. the card is in the DOM in every frame, and the hand-over moves nothing: card top, words top
+ *      and height change 0 px across the end, the text length never drops;
+ *   2. from the first delta the live words are on screen, and their visible px grow;
+ *   3. the card keeps its index in the list across the end.
+ * The switches the server acts on are held (holdServerFlags); the ones that only choose what the page
+ * draws are pinned on its page (pinPageFlags). Invented garden data.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { mainComposer } from './threads-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { pinPageFlags } from './page-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { helperWithThreads, threadsOnlyView } from './card-stream-helpers'
+import { threadsOf } from './thread-close-motion-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const SERVER_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true }
+const PAGE_ON = ['threads_card_boxes', 'top_thread']
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const made: string[] = []
+let releaseServer: RestoreServerFlags | null = null
+
+test.describe.configure({ mode: 'default' })
+test.setTimeout(150_000)
+test.use({ viewport: { width: 1440, height: 900 } })
+
+test.beforeAll(async ({ request }) => {
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  releaseServer = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, SERVER_ON)
+})
+
+test.afterAll(async ({ request }) => {
+  for (const f of said) fs.rmSync(f, { force: true })
+  await releaseServer?.(request)
+  for (const id of [...made].reverse()) {
+    const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+    if (t?.session_id) await request.post(`/api/v1/sessions/${t.session_id}/terminate`, { data: { force: true } })
+    await request.delete(`/api/tasks/${id}?force=true`)
+  }
+})
+
+/** A reply of `n` lines, its first naming `mark`, each a list row of plain garden words. */
+function replyLines(mark: string, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => `- ${i === 0 ? mark : `Row ${i + 1}`} of the bed takes lettuce, spaced a hand apart, watered at dusk.`)
+}
+
+/**
+ * The words the session says for one turn on the thread his message went to (`{thread}`), read by the
+ * mock CLI from a file of the fixture's (its sayfile mode), so his message on the card stays one line.
+ */
+async function say(name: string, lines: readonly string[], latest: string, delayMs: number): Promise<string> {
+  const file = `${(await discoverBrowserFixture(TEST_PORT)).fixtureRoot}/card-onscreen-${STAMP}-${name}.txt`
+  fs.writeFileSync(file, ['<walnut-card open="{thread}"/>', ...lines, `<walnut-card thread="{thread}" state="answered" title="Lettuce bed ${STAMP}" latest="${latest}"/>`].join('\n'))
+  said.push(file)
+  return `chunk-delay:${delayMs} stream-partial-sayfile:${file}`
+}
+const said: string[] = []
+
+interface Frame { boxes: string; at: number; present: boolean; cardTop: number | null; wordsTop: number | null; height: number | null; visible: number; text: number; index: number; live: boolean }
+
+/** From now on, every frame: the card of thread `id` under `root` and the words holding `mark` in it. */
+async function watch(page: Page, root: string, id: string, mark: string): Promise<void> {
+  await page.evaluate(([root, id, mark]) => {
+    const w = window as unknown as { __frames: Frame[]; __stop?: boolean }
+    w.__frames = []
+    w.__stop = false
+    const visibleOf = (el: Element): number => {
+      const r = el.getBoundingClientRect()
+      let top = Math.max(r.top, 0)
+      let bottom = Math.min(r.bottom, window.innerHeight)
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p)
+        if (s.overflowY === 'visible' && s.overflow === 'visible') continue
+        const b = p.getBoundingClientRect()
+        top = Math.max(top, b.top)
+        bottom = Math.min(bottom, b.bottom)
+      }
+      return Math.max(0, bottom - top)
+    }
+    const frame = () => {
+      if (w.__stop) return
+      const scope = document.querySelector(root!)
+      const cards = scope ? Array.from(scope.querySelectorAll('[data-testid="org-thread"]:not([data-copy])')) : []
+      const card = cards.find((c) => c.getAttribute('data-thread-id') === id) ?? null
+      const words = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-reply"]')).find((r) => (r.textContent ?? '').includes(mark!)) ?? null : null
+      const cr = card?.getBoundingClientRect()
+      const boxes = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-thread-history"], [data-testid="org-thread-earlier-answers"]')).map((b) => `${b.getAttribute('data-entry') ?? b.getAttribute('data-testid')}@${Math.round(b.getBoundingClientRect().top - cr!.top)}+${Math.round(b.getBoundingClientRect().height)}`).join(' ') : ''
+      w.__frames.push({
+        boxes,
+        at: performance.now(), present: !!card && card.getClientRects().length > 0,
+        cardTop: cr ? Math.round(cr.top) : null, height: cr ? Math.round(cr.height) : null,
+        wordsTop: words ? Math.round(words.getBoundingClientRect().top) : null,
+        visible: words ? Math.round(visibleOf(words)) : 0, text: (words?.textContent ?? '').length,
+        index: card ? cards.indexOf(card) : -1, live: !!words?.closest('[data-testid="org-thread-live"]'),
+      })
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  }, [root, id, mark] as const)
+}
+
+const framesOf = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames)
+
+type Surface = 'pane' | 'threads-only' | 'top'
+const ROOT: Record<Surface, string> = { pane: '[data-testid="session-threads-pane"]', 'threads-only': '[data-testid="threads-only-view"]', top: '[data-testid="top-thread"]' }
+
+/** The surface's card of thread `id`, its Follow up field and send. */
+async function followUp(list: Locator, id: string, text: string): Promise<void> {
+  const own = list.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  const input = own.getByTestId('org-thread-follow-input')
+  await input.fill(text)
+  await own.getByTestId('org-thread-follow-send').click()
+  await expect(input).toHaveValue('', { timeout: 20_000 })
+}
+
+for (const surface of ['pane', 'threads-only', 'top'] as const) {
+  for (const lines of [60, 14]) {
+    test(`${surface}, a reply of ${lines} lines: on screen while it is written, and nothing moves at its end`, async ({ page, request }) => {
+      const pageErrors: string[] = []
+      page.on('pageerror', (e) => pageErrors.push(e.message))
+      await pinPageFlags(page, PAGE_ON)
+      const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Lettuce helper ${STAMP} ${surface} ${lines}`)
+      const list = surface === 'threads-only' ? await threadsOnlyView(page, panel) : pane
+
+      // He asks once; its answer lands on the card (the older answer the new reply follows).
+      const OLD = `The lettuce bed ${STAMP} was dug last week.`
+      await mainComposer(panel).fill(await say(`old-${surface}-${lines}`, [OLD, ...replyLines('Dug row', 12).slice(1)], 'Bed dug', 5))
+      await mainComposer(panel).press('Enter')
+      const card = list.locator('[data-testid="org-thread"]:not([data-copy])').filter({ hasText: OLD })
+      await expect(card).toHaveCount(1, { timeout: 60_000 })
+      await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
+      const id = (await card.getAttribute('data-thread-id'))!
+      // Two other threads come in.
+      const others = threadsOf({ task: taskId, sid: sessionId })
+      await others.answered(request, `fence ${surface} ${lines}`)
+      await others.answered(request, `shed ${surface} ${lines}`)
+      await expect(list.locator('[data-testid="org-thread"]:not([data-copy])')).toHaveCount(3, { timeout: 30_000 })
+      if (surface === 'top') await expect(page.locator(`${ROOT.top}[data-thread-id="${id}"]`)).toBeVisible({ timeout: 30_000 })
+
+      // He follows up on that card; the reply streams onto it.
+      const MARK = `Lettuce rows ${STAMP} ${lines}`
+      await watch(page, ROOT[surface], id, MARK)
+      await followUp(surface === 'top' ? page.locator(ROOT.top) : list, id, await say(`new-${surface}-${lines}`, replyLines(MARK, lines), 'Rows planted', 15))
+      const scope = page.locator(ROOT[surface])
+      await expect(scope.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
+      await expect(scope.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
+      await expect(scope.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)).toContainText(`Row ${lines}`, { timeout: 30_000 })
+      // 2 s after the end, in frames: count them, never a clock.
+      const ended = (await framesOf(page)).length
+      await expect.poll(async () => (await framesOf(page)).length, { timeout: 30_000 }).toBeGreaterThan(ended + 120)
+      await page.evaluate(() => { (window as unknown as { __stop: boolean }).__stop = true })
+      const frames = await framesOf(page)
+
+      const first = frames.findIndex((f) => f.live && f.text > 0)
+      expect(first, 'the live words came').toBeGreaterThanOrEqual(0)
+      const run = frames.slice(first)
+      const lastLive = run.map((f) => f.live).lastIndexOf(true)
+      const liveRun = run.slice(0, lastLive + 1)
+      const after = run.slice(lastLive + 1)
+      const endLive = liveRun[liveRun.length - 1]!
+      const endStored = after.find((f) => f.present && f.text > 0) ?? null
+      const summary = {
+        frames: run.length, live: liveRun.length,
+        absent: run.filter((f) => !f.present).length,
+        maxVisibleLive: Math.max(...liveRun.map((f) => f.visible)), zeroVisibleLive: liveRun.filter((f) => f.visible === 0).length,
+        end: { live: endLive, stored: endStored },
+        textDrops: run.filter((f, i) => i > 0 && f.present && f.text < run[i - 1]!.text).length,
+        indexes: [...new Set(run.map((f) => f.index))],
+      }
+      console.log(`[onscreen] ${surface} ${lines}: ${JSON.stringify(summary)}`)
+      // 1. Drawn where it will stay.
+      expect.soft(summary.absent, 'the card is in the DOM in every frame').toBe(0)
+      expect.soft(endStored, 'the stored card took over').not.toBeNull()
+      expect.soft(endStored!.cardTop! - endLive.cardTop!, 'the card top moves 0 px at the hand-over').toBe(0)
+      expect.soft(endStored!.wordsTop! - endLive.wordsTop!, 'the words top moves 0 px at the hand-over').toBe(0)
+      expect.soft(endStored!.height! - endLive.height!, 'the height changes 0 px for the same words').toBe(0)
+      expect.soft(summary.textDrops, 'the text length never drops').toBe(0)
+      // 2. On screen when the card is: above 0 from the first delta, and growing.
+      expect.soft(summary.zeroVisibleLive, 'the live words are on screen in every frame').toBe(0)
+      expect.soft(summary.maxVisibleLive, 'the live words grow on screen').toBeGreaterThan(liveRun[0]!.visible)
+      // 3. The list does not re-order under him at the end.
+      expect.soft(summary.indexes, 'the card keeps its place in the list').toHaveLength(1)
+      expect(pageErrors).toEqual([])
+    })
+  }
+}
