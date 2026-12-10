@@ -104,12 +104,8 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
   return (
     <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
       {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}
-      {m.ids
-        ? <span className="org-thread-move-to">{`${m.ids.length} moved to ${groupLabel(m.to)}`}</span>
-        : <>
-          <span className="org-thread-move-to">{`Moved to ${groupLabel(m.to)}`}</span>
-          <span className="org-thread-move-words">{`\u201c${m.title}\u201d`}</span>
-        </>}
+      <span className="org-thread-move-to">{m.ids ? `${m.ids.length} moved to ${groupLabel(m.to)}` : `Moved to ${groupLabel(m.to)}`}</span>
+      <span className="org-thread-move-words" hidden={!!m.ids}>{m.ids ? '' : `\u201c${m.title}\u201d`}</span>
       <button type="button" className="org-thread-link" data-testid="org-thread-move-show" onClick={() => onShow(m)}>Show</button>
       <NoticeClose onClose={leave} label="Remove this note" testId="org-thread-move-close" className="org-thread-move-close" />
     </li>
