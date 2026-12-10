@@ -44,6 +44,9 @@ const NOT_REACTIONS = [
   // A real question or ask after the thanks stays a request, in either language or both.
   'thanks, but what about 15 C', 'thanks again, now order the bulbs', 'ok thanks (but plant them 10 cm deep)', 'understood, use the oak instead',
   'right, now the hedge', 'much appreciated, one more: the gate',
+  // A filler that turns an approval into an ask (review r1, M1): "run it again", "done again", "so is it done",
+  // and "is it done" / "is it sorted" with the question particle and no question mark.
+  'yes, again', 'done again', 'ok again', 'so done', 'really done', 'really good', '\u5b8c\u6210\u4e86\u5462', '\u641e\u5b9a\u4e86\u5462', '\u597d\u4e86\u5462',
   // "thanks, and at 15 degrees" (no question mark) / "ok, check the pump again" / "understood, but it is too late" / "ok thanks, the fence?"
   '\u8c22\u8c22\uff0c\u90a315\u5ea6\u5462', '\u597d\u7684\uff0c\u518d\u67e5\u4e00\u4e0b\u6c34\u6cf5', '\u4e86\u89e3\u4e86\uff0c\u4f46\u662f\u592a\u665a\u4e86', 'ok \u8c22\u8c22\uff0c\u7bf1\u7b06\u5462\uff1f',
 ]

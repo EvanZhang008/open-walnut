@@ -27,7 +27,7 @@ const APPROVAL = [
   'well done', 'good job', 'great job', 'nice one', 'all right', 'i see', 'gotcha', 'understood', 'alright', 'cheers',
   'awesome', 'excellent', 'wonderful', 'brilliant', 'roger', 'right', 'okie', 'okey', 'np',
   'okay', 'ok', 'kk', 'k', 'yes', 'yep', 'yeah', 'sure', 'fine', 'good', 'great', 'nice', 'cool', 'perfect',
-  'lgtm', 'done', 'noted',
+  'lgtm', 'done', 'noted', 'thanks again', 'thank you again',
 ];
 /** The same in Chinese (as escapes: the repository keeps ASCII source). */
 const APPROVAL_ZH = [
@@ -41,11 +41,15 @@ const APPROVAL_ZH = [
   // "thanks" (one character) / "like" / "great"
   '\u8c22', '\u8d5e', '\u68d2',
   '\u597d', '\u884c', '\u5bf9', '\u55ef',
+  // "ok" with the soft particle: the particle alone asks ("done ne"), so only this whole form reads as one.
+  '\u597d\u7684\u5462',
 ];
 /** Words that carry nothing of their own beside an approval. */
-const FILLER = ['to me', 'for me', "that's", "it's", 'that', 'it', 'this', 'all', 'now', 'then', 'again', 'very', 'so', 'really'];
+// Never a word that turns an approval into an ask ("yes, again", "done again", "so done": review r1, M1).
+const FILLER = ['to me', 'for me', "that's", "it's", 'that', 'it', 'this', 'all', 'now', 'then', 'very'];
 /** Chinese particles that carry nothing of their own beside an approval. */
-const FILLER_ZH = ['\u4e86', '\u554a', '\u5440', '\u5427', '\u54c8', '\u5566', '\u54e6', '\u5462', '\u5662', '\u563f'];
+// Never the question particle ("done ne" asks whether it is done: review r1, M1); "ok ne" is a phrase of its own.
+const FILLER_ZH = ['\u4e86', '\u554a', '\u5440', '\u5427', '\u54c8', '\u5566', '\u54e6', '\u5662', '\u563f'];
 /**
  * The label a tester puts on his messages on a copy of data ("(test data)", "[test]", and the same in
  * Chinese, in either bracket form): it says nothing of the message.
