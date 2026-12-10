@@ -1133,8 +1133,10 @@ async function writeStore(store: TaskStore): Promise<void> {
   // rowid order keeps matching the snapshot's order and a shadow read from the table
   // (shadowFromStoredRows) agrees with the next snapshot. REPLACE gave every edited row the
   // highest rowid, so the table's order drifted from the store's after the first edit.
-  const upsertSql = insertSql.replace('INSERT OR REPLACE INTO', 'INSERT INTO') +
-    ' ON CONFLICT(id) DO UPDATE SET ' + INSERT_COLS.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
+  const upsertSql =
+    'INSERT INTO tasks (' + INSERT_COLS.join(', ') + ') VALUES (' +
+    INSERT_COLS.map((c) => '@' + c).join(', ') + ') ON CONFLICT(id) DO UPDATE SET ' +
+    INSERT_COLS.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
 
   // Clear any shadow staged by a transaction that rolled back — adopting it on a
   // later commit would describe rows that were never written.
@@ -1254,6 +1256,10 @@ async function writeStore(store: TaskStore): Promise<void> {
         // another unique key (a plugin's external id index) is resolved as REPLACE always did.
         try { upsertStmt.run(bound); } catch (err) {
           if (!/constraint/i.test(String((err as { code?: unknown })?.code ?? (err as Error)?.message))) throw err;
+          // REPLACE deletes the other row holding that key, as every write here always did.
+          log.task.warn('writeStore: a row clashed on another unique key; written with REPLACE', {
+            taskId: task.id, error: err instanceof Error ? err.message : String(err),
+          });
           insertStmt.run(bound);
         }
       } else {

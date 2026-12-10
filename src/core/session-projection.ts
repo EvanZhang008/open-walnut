@@ -92,7 +92,7 @@ import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } fr
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
-import { archiveHeadOf, confirmedAt, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
+import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS, withConfirmedAge, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
@@ -1227,7 +1227,7 @@ export async function exportSessionTranscripts(): Promise<number> {
       // A copy that looks older than the end may have been confirmed since its save (an
       // unchanged tail is not rewritten): its age is the later of the two, as readers serve it.
       if (archived && archivePredatesEnd(archived, s.last_active_at)
-        && archivePredatesEnd({ exportedAt: confirmedIso(await confirmedAt(s.id)) ?? archived.exportedAt }, s.last_active_at)) {
+        && archivePredatesEnd((await withConfirmedAge(s.id, async () => archived))!, s.last_active_at)) {
         staleStopped.push({ id: s.id, at: s.last_active_at })
       }
     }
@@ -1281,6 +1281,9 @@ export async function exportSessionTranscripts(): Promise<number> {
       }
       const source = alive ? sources.get(s.id) : undefined
       if (source !== undefined && await sourceUnchanged(s.id, source)) continue
+      // Taken before the build reads: a confirmation dates what was read, never a turn or a
+      // stop that landed while the build ran (the stopped-session check trusts it).
+      const readFrom = Date.now()
       try {
         const transcript = await buildSessionTranscript(s.id)
         // A live session's empty build never replaces a saved copy with rows in it: the
@@ -1294,10 +1297,11 @@ export async function exportSessionTranscripts(): Promise<number> {
         }
         // The same tail as this process last saved: no write. The build confirms the save
         // (transcript-export-memo.ts), and readers serve that as the copy's age; the cloud's
-        // copy hears it from the self-heal sweep (projection-cache.ts). Before 2026-12-10 the
+        // copy hears it from the self-heal sweep (projection-cache.ts; a push that only moves
+        // the age is held back while the cloud's copy is recent). Before 2026-12-10 the
         // confirmation was a rewrite of the whole file every UNCHANGED_TAIL_REWRITE_MS.
         const digest = tailDigest(transcript)
-        if (await tailUnchanged(s.id, digest, Date.now(), source)) {
+        if (await tailUnchanged(s.id, digest, readFrom, source)) {
           // The git-synced legacy file has no memo beside it: an older host reading it still
           // sees its age move, once per interval.
           if (legacy) await refreshLegacyTranscript(s.id, transcript)
@@ -1361,8 +1365,6 @@ export async function readSessionTranscript(sessionId: string): Promise<SessionT
     await readLegacyTranscriptFile(sessionId),
   )
 }
-
-const confirmedIso = (at: number | null): string | null => (at === null ? null : new Date(at).toISOString())
 
 /** Rewrite an unchanged tail's legacy file once its last write is UNCHANGED_TAIL_REWRITE_MS old. */
 async function refreshLegacyTranscript(sessionId: string, transcript: SessionTranscript): Promise<void> {

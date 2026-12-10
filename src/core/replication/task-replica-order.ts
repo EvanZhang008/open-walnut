@@ -5,8 +5,9 @@
  * rowid). So the rows kept where they are must be a prefix of the wanted order already in rowid
  * order, and every row after that prefix is inserted again, in order, at the end.
  *
- * Why: the leader's whole-store writes move each row they change to the end (INSERT OR REPLACE
- * gives it a new rowid) while the replica's row copies update rows in place, so nearly every
+ * Why: the leader's whole-store writes moved each row they changed to the end (INSERT OR REPLACE
+ * gave it a new rowid; since 2026-12-10 only a reorder does) while the replica's row copies update
+ * rows in place, so nearly every
  * manifest round found the orders apart. Each of them rewrote all ~8,500 rows of the copy
  * (2026-12-02/03 on a dev host: 40 of 62 rounds, each a 2 to 64 s hold of the host service's event
  * loop and about 50 MB of WAL), and every session read of that host waited behind it. Moving only
