@@ -159,39 +159,92 @@ export async function endTimer(page: Page, which: 'last' | 'first' = 'last', pas
   }, [which, past] as const)
 }
 
-export interface Fade { most: number; minOpacity: number; opacityAnimations: number; goneAt: number; frames: number; greyedLeft: number; mid: number; drawn: string[] }
 /**
- * Every frame for up to `ms`: the copies that leave (a card's, a box's), their lowest opacity, how
- * many opacity animations ran on them, the frame they were all gone, and the greyed parts left.
+ * What a sample saw of the copies that leave. `minOpacity`, `mid` and `drawn` are what the frames
+ * drew, so they depend on how many frames the machine draws: a loaded page draws a 230 ms fade in one
+ * or two frames. `fadedTo` and `ranOut` come from the fades themselves and do not: `fadedTo` is the
+ * lowest opacity a copy was drawn at OR the last keyframe of an opacity fade on it (on the copy or a
+ * box around it) that played to its end while the copy was still in the page; `ranOut` counts those
+ * fades (of at least FADE_SEEN_MS), `cut` the ones that were stopped or still playing when their copy went.
+ */
+export interface Fade {
+  most: number; minOpacity: number; fadedTo: number; opacityAnimations: number; ranOut: number; cut: number
+  goneAt: number; frames: number; greyedLeft: number; mid: number; drawn: string[]; fades: string[]
+}
+/** A fade at least this long counts as one he sees (the shortest the page plays, Reduce Motion's, is 120 ms). */
+const FADE_SEEN_MS = 100
+/**
+ * Every frame for up to `ms`: the copies that leave (a card's, a box's), their lowest opacity, the
+ * opacity fades on them (each one caught as it is made, `Element.prototype.animate`, and read again
+ * when its copy leaves the page), the frame they were all gone, and the greyed parts left.
  */
 export function sampleFade(page: Page, ms = 8_000): Promise<Fade> {
-  return page.evaluate((ms) => new Promise<Fade>((done) => {
+  return page.evaluate(([ms, FADE_SEEN_MS]) => new Promise<Fade>((done) => {
     const sel = '[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]'
     // `mid`: frames that drew a copy part faded (a fade seen, not a jump from whole to gone).
-    const r = { most: 0, minOpacity: 1, opacityAnimations: 0, goneAt: -1, frames: 0, greyedLeft: 0, mid: 0, drawn: [] as string[] }
-    const anims = new Set<Animation>()
-    const end = performance.now() + ms
+    const r: Fade = { most: 0, minOpacity: 1, fadedTo: 1, opacityAnimations: 0, ranOut: 0, cut: 0, goneAt: -1, frames: 0, greyedLeft: 0, mid: 0, drawn: [], fades: [] }
+    const since = performance.now()
+    const msNow = () => Math.round(performance.now() - since)
+    const lastOpacity = (a: Animation): number | null => {
+      const kf = (a.effect as KeyframeEffect | null)?.getKeyframes?.() ?? []
+      return kf.some((k) => 'opacity' in k) ? Number(kf.at(-1)?.opacity ?? NaN) : null
+    }
+    // Every opacity fade made while the sample runs, and each one already on a copy when a frame reads it.
+    const made = new Set<Animation>()
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+      const a = animate.apply(this, args)
+      if (lastOpacity(a) !== null) made.add(a)
+      return a
+    }
+    const onCopies = new Set<Animation>()
+    const judged = new Set<Animation>()
+    const fadesOf = (copy: Element) => [...made].filter((a) => { const t = (a.effect as KeyframeEffect | null)?.target; return !!t && (t === copy || t.contains(copy)) })
+    // A copy leaves the page: each fade on it played to its end (its last keyframe drawn), or it was cut.
+    const left = (records: MutationRecord[]) => {
+      for (const rec of records) rec.removedNodes.forEach((n) => {
+        if (!(n instanceof Element)) return
+        for (const copy of [...(n.matches(sel) ? [n] : []), ...Array.from(n.querySelectorAll(sel))]) {
+          for (const a of fadesOf(copy)) {
+            if (judged.has(a)) continue
+            judged.add(a)
+            onCopies.add(a)
+            const timing = (a.effect as KeyframeEffect).getComputedTiming()
+            const to = lastOpacity(a)!
+            const whole = a.playState === 'finished' && Number(timing.activeDuration) >= FADE_SEEN_MS
+            if (whole) { r.ranOut++; r.fadedTo = Math.min(r.fadedTo, to) } else r.cut++
+            if (r.fades.length < 12) r.fades.push(`${msNow()}:${(copy as HTMLElement).dataset.testid}:${Math.round(Number(timing.activeDuration))}ms->${to}:${a.playState}@${Math.round(Number(a.currentTime ?? -1))}`)
+          }
+        }
+      })
+    }
+    const mo = new MutationObserver(left)
+    mo.observe(document.documentElement, { childList: true, subtree: true })
     const tick = () => {
       r.frames++
       const els = Array.from(document.querySelectorAll<HTMLElement>(sel))
       r.most = Math.max(r.most, els.length)
       if (els.some((e) => { const o = Number(getComputedStyle(e).opacity); return o > 0.05 && o < 0.95 })) r.mid++
       // Each frame's copies as drawn (ms since the sample began, opacity), for a failure's message.
-      if (els.length && r.drawn.length < 60) r.drawn.push(`${Math.round(performance.now() - end + ms)}:${els.map((e) => Number(getComputedStyle(e).opacity).toFixed(2)).join('/')}`)
+      if (els.length && r.drawn.length < 60) r.drawn.push(`${msNow()}:${els.map((e) => Number(getComputedStyle(e).opacity).toFixed(2)).join('/')}`)
       for (const e of els) {
         r.minOpacity = Math.min(r.minOpacity, Number(getComputedStyle(e).opacity))
-        for (const a of e.getAnimations({ subtree: true })) {
-          const kf = (a.effect as KeyframeEffect | null)?.getKeyframes?.() ?? []
-          if (kf.some((k) => 'opacity' in k)) anims.add(a)
-        }
+        for (const a of e.getAnimations({ subtree: true })) if (lastOpacity(a) !== null) onCopies.add(a)
+        for (const a of fadesOf(e)) onCopies.add(a)
       }
+      r.fadedTo = Math.min(r.fadedTo, r.minOpacity)
       if (!els.length && r.most > 0 && r.goneAt < 0) r.goneAt = r.frames
       const over = r.goneAt >= 0 && r.frames > r.goneAt + 6
-      if (performance.now() < end && !over) requestAnimationFrame(tick)
-      else { r.opacityAnimations = anims.size; r.greyedLeft = document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]').length; done(r) }
+      if (performance.now() < since + ms && !over) { requestAnimationFrame(tick); return }
+      left(mo.takeRecords())
+      mo.disconnect()
+      Element.prototype.animate = animate
+      r.opacityAnimations = onCopies.size
+      r.greyedLeft = document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]').length
+      done(r)
     }
     requestAnimationFrame(tick)
-  }), ms)
+  }), [ms, FADE_SEEN_MS] as const)
 }
 
 /** Two boxes overlap (more than half a pixel each way). */

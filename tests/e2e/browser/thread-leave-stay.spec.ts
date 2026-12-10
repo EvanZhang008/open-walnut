@@ -236,7 +236,8 @@ async function stayEnds(page: Page): Promise<void> {
     if (f.opacityAnimations > 0) fades.push(f)
   }
   expect(fades.length, 'a copy leaves').toBeGreaterThan(0)
-  expect(Math.min(...fades.map((f) => f.minOpacity)), 'what leaves fades out').toBeLessThan(0.6)
+  // Read from the fades themselves (fadedTo), not from how many frames a loaded page drew of them.
+  expect(Math.min(...fades.map((f) => f.fadedTo)), `what leaves fades out: ${JSON.stringify(fades.map((f) => ({ drawn: f.drawn, fades: f.fades })))}`).toBeLessThan(0.6)
   await expect(page.locator('[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"], [data-ack-stay], [data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
   expect((await seen(page)).fill, 'no striped box').toBe(0)
 }
@@ -485,8 +486,9 @@ test('walk 10: the stay\'s end seen two seconds late on a busy page: the copy th
   const f = await fading
   console.log('leavestay late end fade', JSON.stringify(f))
   expect(f.opacityAnimations, 'it fades').toBeGreaterThan(0)
-  expect(f.mid, 'drawn part faded, not whole then gone').toBeGreaterThan(1)
-  expect(f.minOpacity).toBeLessThan(0.2)
+  // Its fade played to its end with the copy still in the page, not whole then gone (frames drawn: f.mid).
+  expect(f.ranOut, 'its fade ran out before the copy went').toBeGreaterThan(0)
+  expect(f.fadedTo).toBeLessThan(0.2)
   await expect(page.locator('[data-ack-stay], [data-ack-stay-box], [data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
 })
 
