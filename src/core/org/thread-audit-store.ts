@@ -399,13 +399,14 @@ let stopping = false;
 const FILE = 'file';
 /** Past this many changes waiting, the writes are failing: said once in the log each time it is passed. */
 const WAITING_MANY = 200;
-class HomeWritesStopped extends Error {}
+/** What a write held back by a leader switch's stop throws: its changes wait on, and nothing is logged (no class of its own: one value, told apart by identity). */
+const HELD_BY_SWITCH_STOP = new Error('home writes are stopped');
 const fileWrites = createSpacedWrites<typeof FILE>({
   gapMs: () => AUDIT_WRITE_GAP_MS,
   write: () => writeWaiting(),
   // The changes wait on and stay readable here; nothing else says the file is behind.
   onError: (_key, err) => {
-    if (err instanceof HomeWritesStopped) return;
+    if (err === HELD_BY_SWITCH_STOP) return;
     log.task.warn('thread audit: the record was not written; its changes wait for the next write', { waiting: waiting.length, error: err instanceof Error ? err.message : String(err) });
   },
 });
@@ -443,7 +444,7 @@ function withChanges(base: AuditFile): AuditFile {
 async function writeWaiting(): Promise<void> {
   if (!waiting.length) return;
   // A leader switch's stop began: nothing more is written until this server's own stop writes it.
-  if (!stopping && homeWritesStopped()) throw new HomeWritesStopped('home writes are stopped');
+  if (!stopping && homeWritesStopped()) throw HELD_BY_SWITCH_STOP;
   const base = await readFile();
   const changes = waiting;
   waiting = [];
