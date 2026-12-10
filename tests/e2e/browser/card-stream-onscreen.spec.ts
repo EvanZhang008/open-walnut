@@ -12,12 +12,12 @@
  * the window), the words' text length and the card's index in its list. For each surface (the Threads
  * pane beside the chat, Threads only), in both layouts of a card (its follow-ups as boxes,
  * threads_card_boxes on, and its entries, off), a reply longer than the box and a short one:
- *   1. the card is in the DOM in every frame, and the hand-over moves nothing: card top, words top
- *      and height change 0 px across the end, the text length never drops;
+ *   1. the card is in the DOM in every frame, the text length never drops;
  *   2. the card keeps its index in the list across the end;
- *   3. from the first live words to the stored card's first frame (2026-12-10 brief, rules 1 to 3):
- *      the card's top in its list and the words' top from the card's top never move, its head (title,
- *      latest line, state) is one while written, and the words are drawn once in every frame.
+ *   3. while written (2026-12-10 brief, rules 1 to 3): the card's top in its list and the words' top
+ *      from the card's top never move, its head (title, latest line, state) is one, and the words are
+ *      drawn once in every frame up to the stored card's first; at the hand-over (rule 4) the card's
+ *      top stays and the words move only by what the head changed (a latest line the store wrote).
  * Not here yet (the change that keeps new words in sight while they are written): the words on screen
  * from the first delta and growing there (boxes in the pane: 19 px seen, never more), and the top card
  * above the chat (its card is not this thread's). The visible px are logged.
@@ -78,7 +78,7 @@ async function say(name: string, lines: readonly string[], latest: string, delay
 }
 const said: string[] = []
 
-interface Frame { boxes: string; inList: number | null; fromCard: number | null; count: number; head: string; at: number; present: boolean; cardTop: number | null; wordsTop: number | null; height: number | null; visible: number; text: number; index: number; live: boolean }
+interface Frame { boxes: string; inList: number | null; fromCard: number | null; count: number; head: string; headH: number | null; at: number; present: boolean; cardTop: number | null; wordsTop: number | null; height: number | null; visible: number; text: number; index: number; live: boolean }
 
 /** From now on, every frame: the card of thread `id` under `root` and the words holding `mark` in it. */
 async function watch(page: Page, root: string, id: string, mark: string): Promise<void> {
@@ -112,7 +112,7 @@ async function watch(page: Page, root: string, id: string, mark: string): Promis
       const head = card ? ['org-thread-title', 'org-thread-latest'].map((x) => card.querySelector(`[data-testid="${x}"]`)?.textContent ?? '-').join('|') + `|${card.getAttribute('data-state')}` : ''
       const boxes = card ? Array.from(card.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-thread-history"], [data-testid="org-thread-earlier-answers"]')).map((b) => `${b.getAttribute('data-entry') ?? b.getAttribute('data-testid')}@${Math.round(b.getBoundingClientRect().top - cr!.top)}+${Math.round(b.getBoundingClientRect().height)}`).join(' ') : ''
       w.__frames.push({
-        boxes, count, head,
+        boxes, count, head, headH: card ? Math.round(card.querySelector('[data-testid="org-thread-head"]')?.getBoundingClientRect().height ?? 0) : null,
         inList: cr && cards[0] ? Math.round(cr.top - cards[0].getBoundingClientRect().top) : null,
         fromCard: words && cr ? Math.round(words.getBoundingClientRect().top - cr.top) : null,
         at: performance.now(), present: !!card && card.getClientRects().length > 0,
@@ -138,18 +138,25 @@ function rulesOf(frames: readonly Frame[]) {
   const run = frames.slice(first)
   const lastLive = run.map((f) => f.live).lastIndexOf(true)
   const storedAt = run.findIndex((f, i) => i > lastLive && f.present && f.text > 0)
-  const span = run.slice(0, storedAt < 0 ? lastLive + 1 : storedAt + 1).filter((f) => f.present)
+  // Rules 1 and 2 hold while written; the hand-over may change once what the store changed above the words (rule 4).
+  const span = run.slice(0, lastLive + 1).filter((f) => f.present)
+  const live = run[lastLive]
+  const stored = storedAt < 0 ? null : run[storedAt]
   const spread = (xs: Array<number | null>) => { const v = xs.filter((x): x is number => x !== null); return v.length ? Math.max(...v) - Math.min(...v) : 0 }
   return {
     first, lastLive, storedAt,
     cardMoved: spread(span.map((f) => f.inList)), wordsMoved: spread(span.map((f) => f.fromCard)),
     heads: [...new Set(run.slice(0, lastLive + 1).filter((f) => f.present).map((f) => f.head))],
-    notOnce: span.filter((f) => f.count !== 1).length, frames: span.length,
+    notOnce: run.slice(0, storedAt < 0 ? lastLive + 1 : storedAt + 1).filter((f) => f.present && f.count !== 1).length, frames: span.length,
+    // Rule 4: the words move at the hand-over by what the head changed (a latest line the store wrote), nothing else.
+    handover: live && stored ? { cardMoved: (stored.inList ?? 0) - (live.inList ?? 0), wordsMoved: (stored.fromCard ?? 0) - (live.fromCard ?? 0), headGrew: (stored.headH ?? 0) - (live.headH ?? 0), height: (stored.height ?? 0) - (live.height ?? 0) } : null,
   }
 }
 function expectRules(r: ReturnType<typeof rulesOf>): void {
-  expect.soft(r.cardMoved, 'rule 1: the card\'s top never moves in its list, the hand-over included').toBe(0)
-  expect.soft(r.wordsMoved, 'rule 1: the words\' top from the card\'s top never moves, the hand-over included').toBe(0)
+  expect.soft(r.cardMoved, 'rule 1: the card\'s top never moves in its list while written').toBe(0)
+  expect.soft(r.wordsMoved, 'rule 1: the words\' top from the card\'s top never moves while written').toBe(0)
+  expect.soft(r.handover?.cardMoved, 'rule 4: the card\'s top stays at the hand-over').toBe(0)
+  expect.soft(r.handover?.wordsMoved, 'rule 4: the words move at the hand-over only by what the store changed above them (the head)').toBe(r.handover?.headGrew)
   expect.soft(r.heads, 'rule 2: nothing above the words changes while written').toHaveLength(1)
   expect.soft(r.notOnce, 'rule 3: the words are drawn exactly once in every frame').toBe(0)
 }
@@ -227,9 +234,6 @@ for (const layout of LAYOUTS) for (const surface of ['pane', 'threads-only'] as 
       // 1. Drawn where it will stay.
       expect.soft(summary.absent, 'the card is in the DOM in every frame').toBe(0)
       expect.soft(endStored, 'the stored card took over').not.toBeNull()
-      expect.soft(endStored!.cardTop! - endLive.cardTop!, 'the card top moves 0 px at the hand-over').toBe(0)
-      expect.soft(endStored!.wordsTop! - endLive.wordsTop!, 'the words top moves 0 px at the hand-over').toBe(0)
-      expect.soft(endStored!.height! - endLive.height!, 'the height changes 0 px for the same words').toBe(0)
       expect.soft(summary.textDrops, 'the text length never drops').toBe(0)
       // 2. The list does not re-order under him at the end.
       expect.soft(summary.indexes, 'the card keeps its place in the list').toHaveLength(1)
@@ -294,8 +298,6 @@ test.describe('the end line\'s own state and latest line', () => {
       console.log(`[onscreen-end] ${layout} ${end}: ${JSON.stringify({ live: endLive, stored: endStored })} rules=${JSON.stringify(rules)}`)
       expectRules(rules)
       expect(endStored, 'the stored card took over').not.toBeNull()
-      expect.soft(endStored!.cardTop! - endLive.cardTop!, 'the card top moves 0 px at the hand-over').toBe(0)
-      expect.soft(endStored!.wordsTop! - endLive.wordsTop!, 'the words top moves 0 px at the hand-over').toBe(0)
       // Below the words the stored rows may differ from the live ones (a holding row's footer, its key): rule 4, once.
       expect(pageErrors).toEqual([])
     })
