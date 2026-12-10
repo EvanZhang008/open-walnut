@@ -354,13 +354,20 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     expect(liveBoxes(t, SID).open.find((b) => !!b.live)?.messages.map((m) => m.id)).toEqual([q1.id])
   })
 
-  it('his first question on holding words, his second still queued: the words in the first\'s box, never the second\'s', () => {
+  it('his first question on holding words, his second still queued: never the second\'s box, and the first\'s only as the store files it', () => {
     const SID = 'sess-live-1'
     const q1 = msg('tm-0000000000h1', 8, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 7, interim: true })
     const q2 = msg('tm-0000000000h2', 3, 'And is the ladder long enough?')
     const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
     expect(boxes(t).open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'holding'], [q2.id, 'waiting']])
-    expect(liveBoxes(t, SID).open.map((b) => [b.key, b.kind, !!b.live])).toEqual([[q1.id, 'answer', true], [q2.id, 'waiting', false]])
+    // The store's one rule (reply-part.ts partMessageIds; 2026-12-10 review 2, F2): a result never fills
+    // the first's holding words while a newer message of his there still waits (mayFillHeld), so the
+    // words are the node's own update, the first keeping its holding words and the second waiting.
+    const known = liveBoxes(t, SID)
+    expect(shape(known)).toEqual(shape(boxes(filed(t, []))))
+    expect(known.open.filter((b) => !!b.live).map((b) => b.key)).toHaveLength(1)
+    expect(known.open.filter((b) => !!b.live).map((b) => b.key)).not.toContain(q1.id)
+    expect(known.open.filter((b) => !!b.live).map((b) => b.key)).not.toContain(q2.id)
     // Today's rule picked the newest: the second question's box, the first keeping its holding words.
     expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, [q2.id]))))
     expect(liveBoxes(t).open.find((b) => !!b.live)?.key).toBe(q2.id)

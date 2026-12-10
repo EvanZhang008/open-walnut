@@ -36,21 +36,6 @@ function StreamWords({ t }: { t: OrgThread }) {
   );
 }
 
-/**
- * The answer being written on a card none of whose drawn rows holds it (card-live-thread.ts
- * liveInRows): one live row of its own where the card's words go, its words StreamWords' alone.
- */
-export function LiveOwnRow({ t }: { t: OrgThread }) {
-  return (
-    <ol className="org-thread-entries" data-testid="org-thread-live-entries">
-      <li className="org-thread-entry is-live">
-        <RowWords t={t} text="" source={threadAnswerSource({ text: '', at: '' })} live />
-        <div className="org-thread-entry-meta"><LiveWhen t={t} live>{null}</LiveWhen></div>
-      </li>
-    </ol>
-  );
-}
-
 /** A row's time line: "Writing" while its answer is written (`live`), else its own words. */
 export function LiveWhen({ t, live, children }: { t: OrgThread; live: boolean; children: ReactNode }) {
   return live ? <LiveWriting t={t}>{children}</LiveWriting> : <>{children}</>;

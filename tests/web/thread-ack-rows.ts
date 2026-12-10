@@ -40,6 +40,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),
     LiveRoom: card('the room of the card\'s Acknowledge while a reply is written onto it (threads_card_stream, card-live-words.tsx): drawn by the stream, never by his acknowledge'),
+    LiveOwnRow: card('the reply being written on a card none of whose rows holds it, an asked, held or acknowledged one (threads_card_stream, thread-reply-entries.tsx): drawn by the stream, never by his acknowledge'),
     'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     WatchGrip: card('a Watching copy\'s grip'),

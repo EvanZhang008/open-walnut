@@ -52,6 +52,8 @@ const CARD: Record<string, Kind> = {
   'org-thread-reply': never('the card without boxes: its summary or Walnut\'s own line'),
   'org-thread-summary-stale': never('the card without boxes: under its summary'),
   'org-thread-stand-in': never('the card without boxes: under Walnut\'s own line'),
+  // The reply being written on a card none of whose boxes holds it (held or acknowledged, thread-reply-entries.tsx): a row of words, measured as one.
+  LiveOwnRow: as('banner'),
   TaskChips: as('chips'),
   ThreadApprovals: as('banner'),
   'org-thread-unread-toggle': never('drawn only off the boxed card (!boxed)'),

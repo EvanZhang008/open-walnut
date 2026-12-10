@@ -136,7 +136,8 @@ import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
-import { LiveOwnRow, LiveRoom } from './card-live-words';
+import { LiveRoom } from './card-live-words';
+import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
 import { RequestWatchRow } from './request-view-watching';
@@ -335,8 +336,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
   const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
   const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
-  // The tasks the summary already shows as pills get no second chip (the renderer resolves them
-  // from the task labels, so it is read again when one arrives, with the summary itself).
+  // The tasks the summary already shows as pills get no second chip (the renderer resolves them from the task labels, so it is read again when one arrives, with the summary itself).
   const labels = useEntityLabelsVersion();
   const chips = useMemo(() => {
     if (!t.tasks?.length) return [];

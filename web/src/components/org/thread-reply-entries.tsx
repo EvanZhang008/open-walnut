@@ -219,3 +219,18 @@ function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; 
   const stay = useBoxStay(threadId, ackId);
   return <li {...rest} {...stay.attrs}><BoxStayLabelContext.Provider value={stay.label}>{children}</BoxStayLabelContext.Provider></li>;
 }
+
+/**
+ * The answer being written on a card none of whose drawn rows holds it (card-live-thread.ts
+ * liveInRows): one live row of its own where the card's words go, its words StreamWords' alone.
+ */
+export function LiveOwnRow({ t }: { t: OrgThread }) {
+  return (
+    <ol className="org-thread-entries" data-testid="org-thread-live-entries">
+      <li className="org-thread-entry is-live">
+        <RowWords t={t} text="" source={threadAnswerSource({ text: '', at: '' })} live />
+        <div className="org-thread-entry-meta"><LiveWhen t={t} live>{null}</LiveWhen></div>
+      </li>
+    </ol>
+  );
+}
