@@ -175,7 +175,7 @@ export function FallbackEngineRow({ config, save }: { config: Config; save: Seri
             ? <span className="settings-help-warning" data-testid="fallback-model-needed">Pick a model: {pickedName} on its own default model is the engine that is out of usage.</span>
             : models.error ? <span data-testid="fallback-model-error">{pickedName} did not list its models ({models.error}). Its default model is used.</span>
             : sameClaude
-              ? <span data-testid="fallback-model-same-help">Claude models share the 5-hour and weekly limits: one helps only under another model's own weekly limit. A model behind a proxy helps under any limit{otherRows.length ? '' : ' (none is set up here)'}.</span>
+              ? <span data-testid="fallback-model-same-help" title={`A model behind a proxy helps under any limit${otherRows.length ? '' : ' (none is set up here)'}.`}>Claude models share the 5-hour and weekly limits: one helps only under another model's own weekly limit.</span>
             : `The model a task started on ${pickedName} uses.`}
           error={model.error}
           data-testid="fallback-model-row"

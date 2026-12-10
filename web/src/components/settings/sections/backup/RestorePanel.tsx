@@ -379,9 +379,10 @@ export function RestorePanel({ dest, restore, dataDir, blocked, blockedWhy, dest
             state="warning"
             wide
             data-testid="backup-restore-use-confirm"
-            help={canRestart
-              ? <>Walnut restarts with the restored copy in <code>{restore.targetDir}</code> as its data folder: tasks, notes and settings as they were in that backup. Your current data is moved beside it and renamed; nothing is deleted.</>
-              : <>From its next start (quit Walnut and open it again) the restored copy in <code>{restore.targetDir}</code> becomes Walnut's data folder: tasks, notes and settings as they were in that backup. Your current data is moved beside it and renamed; nothing is deleted.</>}
+            // One short line (120 characters); what the copy holds and that nothing is deleted are on its hover.
+            help={<span title="Tasks, notes and settings will be as they were in that backup. Your current data is renamed, not deleted.">{canRestart
+              ? <>Walnut restarts with the restored copy in <code>{restore.targetDir}</code> as its data folder. Your current data is kept beside it, renamed.</>
+              : <>After you quit and reopen it, Walnut uses the restored copy in <code>{restore.targetDir}</code> as its data folder. Your current data is kept beside it.</>}</span>}
             error={useError ?? undefined}
             control={
               <span className="settings-inline-pair">
