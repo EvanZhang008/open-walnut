@@ -9,6 +9,9 @@
  *     no Acknowledge.
  *  2. The lead's close of the decision card and of the card with his open question are refused, and
  *     both stay where they were.
+ *  3. With the Done group not drawn (threads_done_group off on the page), a card the lead closes
+ *     leaves For your information for Closed with its reason, never back in the list it left.
+ *  4. Five cards closed at once leave one "5 moved to Done" line with its Show, not five lines.
  * Pictured at 1280x800. This file makes its own project and tasks and puts its switches back.
  */
 import fs from 'node:fs'
@@ -37,6 +40,8 @@ const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const th = (n: number) => `th-f${String(n).padStart(9, '0')}`
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const REASON = 'The canes arrived and all six beds are staked.'
+/** Answered cards closed in tests 3 (the first) and 4 (the other five, at once). */
+const BEDS: ReadonlyArray<readonly [number, string]> = [[4, 'mint bed'], [5, 'sage bed'], [6, 'basil bed'], [7, 'chive bed'], [8, 'dill bed'], [9, 'parsley bed']]
 
 function writeThreads(home: string): void {
   const dir = `${home}/org/threads`
@@ -53,6 +58,8 @@ function writeThreads(home: string): void {
       messages: [asked(2, 1, 30, 'Where should the rosemary go?')] },
     { id: th(3), title: 'Watering the thyme', titled: true, state: 'answered', createdAt: ago(25), updatedAt: ago(10), reply: 'Water once a week; less in winter.', replyAt: ago(20),
       messages: [asked(3, 1, 25, 'How often should the thyme be watered?', 'Water once a week; less in winter.'), asked(3, 2, 10, 'And how much water each time?')] },
+    ...BEDS.map(([n, bed]) => ({ id: th(n), title: `Mulch for the ${bed}`, titled: true, state: 'answered', createdAt: ago(50 + n), updatedAt: ago(45 + n), reply: `The ${bed} is mulched with straw.`, replyAt: ago(45 + n),
+      messages: [asked(n, 1, 50 + n, `Should the ${bed} get mulch?`, `The ${bed} is mulched with straw.`)] })),
   ] }))
 }
 
@@ -159,4 +166,57 @@ test('a decision card and a card with his open question are refused and stay', a
   expect(listed.threads.find((t) => t.id === th(2))?.closed).toBeUndefined()
   expect(listed.threads.find((t) => t.id === th(3))?.closed).toBeUndefined()
   await shot(page, '3-refused-stay', cardOf(page, 2))
+})
+
+test('with the Done group not drawn, the closed card goes to Closed with its reason, never back in For your information', async ({ page, request }) => {
+  await pinPageFlags(page, { ...FLAGS, threads_done_group: false })
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const read = group(page, 'read')
+  await expect(read.locator(`[data-thread-id="${th(4)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  const closed = await nodeClose(request, 4, { close: 'acked', close_why: 'The mint bed is mulched and watered in.' })
+  expect(closed.status(), await closed.text()).toBe(200)
+  await expect(read.locator(`[data-thread-id="${th(4)}"]`)).toHaveCount(0, { timeout: 20_000 })
+  // No Done group is drawn: the card is in Closed (a folded group), its closed line saying why.
+  await expect(group(page, 'finished')).toHaveCount(0)
+  const shut = group(page, 'done')
+  if ((await shut.getAttribute('data-open')) !== 'true') await shut.getByTestId('org-thread-group-head').click()
+  const card = shut.locator(`[data-testid="org-thread"][data-thread-id="${th(4)}"]`)
+  await expect(card).toHaveCount(1)
+  await expect(card.getByTestId('org-thread-closed')).toContainText('The mint bed is mulched and watered in.')
+  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
+  await shot(page, '4-no-done-group-closed', shut)
+})
+
+test('five cards closed at once leave one "5 moved to Done" line with its Show', async ({ page, request }) => {
+  await pinPageFlags(page, FLAGS)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const read = group(page, 'read')
+  const five = BEDS.slice(1).map(([n]) => n)
+  for (const n of five) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  // The page's next read of these Threads waits until all five are closed: one read brings them all.
+  let open: () => void = () => {}
+  const gate = new Promise<void>((r) => { open = r })
+  await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route) => {
+    if (route.request().method() === 'GET') await gate
+    await route.continue()
+  })
+  for (const n of five) {
+    const r = await nodeClose(request, n, { close: 'acked', close_why: `Bed ${n} is mulched.` })
+    expect(r.status(), await r.text()).toBe(200)
+  }
+  open()
+  for (const n of five) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 20_000 })
+  const notes = read.getByTestId('org-thread-move-note')
+  await expect(notes).toHaveCount(1)
+  await expect(notes).toHaveAttribute('data-count', '5')
+  await expect(notes).toContainText('5 moved to Done')
+  await shot(page, '5-folded-moves', read)
+  await notes.getByTestId('org-thread-move-show').click()
+  await expect(group(page, 'finished')).toHaveAttribute('data-open', 'true')
+  await expect(group(page, 'finished').locator(`[data-testid="org-thread"][data-thread-id="${th(five[0]!)}"]`)).toHaveCount(1)
+  await page.unroute(`**/api/v1/tasks/${ids.lead}/threads**`)
 })
