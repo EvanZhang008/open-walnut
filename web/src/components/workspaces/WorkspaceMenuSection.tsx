@@ -260,7 +260,7 @@ export function WorkspaceMenuSection({ task, afterAction }: {
         <span className="task-kebab-project-label">Workspace</span>
         <button
           ref={btnRef}
-          className={`task-kebab-project-current${open ? ' open' : ''}`}
+          className="task-kebab-project-current" data-active={open ? 'true' : undefined}
           aria-haspopup="menu"
           aria-expanded={open}
           data-testid="workspace-menu-row"

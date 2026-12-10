@@ -133,7 +133,7 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
         <Item icon={START_ICON} onClick={act(p.onStartSession)}>Start Session</Item>
       )}
       {p.detail && (
-        <Item icon={ICONS.ICON_INFO} onClick={act(p.detail.onToggle)} className={p.detail.open ? 'task-kebab-item-active' : undefined}>
+        <Item icon={ICONS.ICON_INFO} onClick={act(p.detail.onToggle)}>
           {p.detail.open ? 'Close task details' : 'Task details'}
         </Item>
       )}

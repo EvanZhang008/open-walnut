@@ -119,8 +119,9 @@ export function TopicComposer({ topic, actions }: { topic: Topic; actions: Pick<
             const key = c.kind === 'member' ? c.member.id : refKey(ref);
             const name = c.kind === 'member' ? c.member.name : c.name;
             return (
+              // The row the arrows are on: the shared keyboard highlight of a browse list, never the picked look.
               <button key={key} type="button" role="option" aria-selected={i === hi}
-                className={`task-kebab-item topic-mention-row${i === hi ? ' task-kebab-item-active' : ''}`}
+                className="task-kebab-item wn-pick-row topic-mention-row" data-pick="browse" data-active={i === hi ? 'true' : undefined}
                 data-testid="topic-mention-row" data-kind={c.kind}
                 onMouseEnter={() => setHi(i)} onClick={() => void pick(c)}>
                 <MemberAvatar who={{ name, ref }} size={20} />

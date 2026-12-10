@@ -197,8 +197,9 @@ test('a letter opens in the session Inbox tab beside the live chat, and answerin
 
   // ── The tab is a peer of the other views: menu entry on, pane in the split ──
   const openedMenu = await openMoreActions(panel)
-  await expect(inboxItem(openedMenu)).toHaveClass(/task-kebab-item-active/, { timeout: 15_000 })
-  await expect(inboxItem(openedMenu)).toHaveAttribute('aria-pressed', 'true')
+  await expect(inboxItem(openedMenu)).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
+  // The on row is the shared Picked row (pick-and-nav.css): its words at weight 500, as in every picker.
+  await expect(inboxItem(openedMenu)).toHaveCSS('font-weight', '500')
   await closeMoreActions(panel)
   const pane = panel.locator('.session-inbox-pane')
   await expect(pane).toBeVisible({ timeout: 20_000 })
@@ -426,7 +427,6 @@ test('the tab lists only this session letters and the menu badge counts them whi
   await expect(menu).toHaveCount(0)
   await expect(panel.locator('.session-inbox-pane')).toHaveCount(0, { timeout: 15_000 })
   await openMoreActions(panel)
-  await expect(inboxItem(menu)).not.toHaveClass(/task-kebab-item-active/)
   await expect(inboxItem(menu)).toHaveAttribute('aria-pressed', 'false')
   expect(await inboxBadge(menu)).toBe(1)
   await shot(page, 'tab-07-badge-with-tab-closed')
@@ -522,9 +522,9 @@ test('a pasted /sessions?tab=inbox&letter= URL lands on the letter in the sessio
   // opened from another page, and that used to close it (DEEP_LINK_SETTLE_MS in
   // SessionPanel). A one-shot assertion would have passed on the way past.
   const menu = await openMoreActions(panel)
-  await expect(inboxItem(menu)).toHaveClass(/task-kebab-item-active/, { timeout: 20_000 })
+  await expect(inboxItem(menu)).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 })
   await page.waitForTimeout(3_000)
-  await expect(inboxItem(menu)).toHaveClass(/task-kebab-item-active/)
+  await expect(inboxItem(menu)).toHaveAttribute('aria-pressed', 'true')
   await closeMoreActions(panel)
   expect(pageErrors, `uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([])
   const pane = panel.locator('.session-inbox-pane')

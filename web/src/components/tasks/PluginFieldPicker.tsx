@@ -161,7 +161,8 @@ export function PluginFieldFlyout({ open, anchorRef, anchorPoint, field, current
     return (
     <button
       key={value ?? '·none·'}
-      className={`task-kebab-project-opt${isCurrent ? ' active' : ''}`}
+      className="task-kebab-project-opt wn-pick-row"
+      aria-current={isCurrent ? 'true' : undefined}
       onClick={(e) => { e.stopPropagation(); onPick(value); onClose(); }}
     >
       <span className="task-kebab-project-opt-name wn-title">
@@ -230,7 +231,7 @@ function PluginFieldRow({ task, field, afterAction }: {
         <span className="task-kebab-project-label">{field.label}</span>
         <button
           ref={btnRef}
-          className={`task-kebab-project-current${open ? ' open' : ''}`}
+          className="task-kebab-project-current" data-active={open ? 'true' : undefined}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={(e) => { e.stopPropagation(); setOpen(!open); }}

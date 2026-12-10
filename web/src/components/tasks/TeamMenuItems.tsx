@@ -112,7 +112,8 @@ export function TeamMenuItems({ task, afterAction }: {
             <button
               ref={adoptRef}
               type="button"
-              className={`task-kebab-item${picker === 'adopt' ? ' task-kebab-item-active' : ''}`}
+              className="task-kebab-item wn-pick-row"
+              data-active={picker === 'adopt' ? 'true' : undefined}
               data-testid="kebab-adopt-worker"
               aria-haspopup="dialog"
               aria-expanded={picker === 'adopt'}
@@ -127,7 +128,8 @@ export function TeamMenuItems({ task, afterAction }: {
               <button
                 ref={releaseRef}
                 type="button"
-                className={`task-kebab-item${picker === 'release' ? ' task-kebab-item-active' : ''}`}
+                className="task-kebab-item wn-pick-row"
+                data-active={picker === 'release' ? 'true' : undefined}
                 data-testid="kebab-release-worker"
                 aria-haspopup="dialog"
                 aria-expanded={picker === 'release'}

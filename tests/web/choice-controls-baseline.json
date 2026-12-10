@@ -13,10 +13,7 @@
     "components/org/OrgNodeDetail.tsx": 1,
     "components/passwords/VaultBrowser.tsx": 1,
     "components/sessions/BackgroundTasksPanel.tsx": 2,
-    "components/sessions/DraftTaskMenu.tsx": 1,
     "components/sessions/SessionDiffView.tsx": 1,
-    "components/sessions/SessionKebabSection.tsx": 3,
-    "components/tasks/PinShortcutChoices.tsx": 2,
     "components/tasks/TaskKebabMenu.tsx": 1,
     "components/tasks/ViewDropdown.tsx": 2
   },
@@ -32,10 +29,8 @@
     "components/sessions/SessionTurnsView.tsx": 1,
     "components/tasks/AdoptWorkerFlyout.tsx": 1,
     "components/tasks/DisplayMenu.tsx": 1,
-    "components/tasks/PluginFieldPicker.tsx": 1,
     "components/tasks/ReleaseWorkerFlyout.tsx": 1,
     "components/tasks/TagEditor.tsx": 1,
-    "components/tasks/TaskKebabMenu.tsx": 1,
     "components/tasks/TasksPageTable.tsx": 4
   },
   "ownLook": {

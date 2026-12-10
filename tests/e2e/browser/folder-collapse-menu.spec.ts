@@ -578,11 +578,11 @@ test('re-picking the folder’s current project is a dismiss, not a move (no PAT
   await page.waitForLoadState('networkidle')
 
   await expect(listHeader(page, groupId)).toBeVisible({ timeout: 15_000 })
-  await pickFolderProject(page, listHeader(page, groupId), (f) => f.locator('.task-kebab-project-opt.active'), {
+  await pickFolderProject(page, listHeader(page, groupId), (f) => f.locator('.task-kebab-project-opt[aria-current="true"]'), {
     // The folder's own project is the TICKED row, which is itself the assertion
     // that the panel resolved the owning project at all.
     beforePick: async (f) => {
-      const current = f.locator('.task-kebab-project-opt.active')
+      const current = f.locator('.task-kebab-project-opt[aria-current="true"]')
       await expect(current).toHaveCount(1)
       await expect(current).toContainText(project)
     },

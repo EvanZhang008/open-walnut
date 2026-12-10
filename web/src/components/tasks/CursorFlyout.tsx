@@ -184,7 +184,7 @@ export function OptionPickerFlyout<V extends string>({ anchorPoint, anchorRef, o
           role="option"
           aria-selected={current === option.value}
           data-option={option.value}
-          className={`task-kebab-project-opt${current === option.value ? ' active' : ''}`}
+          className="task-kebab-project-opt wn-pick-row"
           onClick={(e) => { e.stopPropagation(); pick(option); }}
         >
           <span className="task-kebab-project-opt-name wn-title">{option.label}</span>

@@ -191,7 +191,7 @@ function PinMoreFlyout({ open, anchorRef, customizing, setCustomizing, more, all
           <button
             key={c.value}
             type="button"
-            className={`task-kebab-project-opt task-pin-opt${shown ? ' active' : ''}`}
+            className="task-kebab-project-opt wn-pick-row task-pin-opt"
             data-testid={`kebab-pin-show-${c.value}`}
             aria-pressed={shown}
             title={shown ? `Hide ${c.label} from the menu` : `Show ${c.label} on the menu`}
@@ -221,7 +221,7 @@ function PinMoreFlyout({ open, anchorRef, customizing, setCustomizing, more, all
           <button
             key={c.value}
             type="button"
-            className={`task-kebab-project-opt task-pin-opt${isCurrent ? ' active' : ''}`}
+            className="task-kebab-project-opt wn-pick-row task-pin-opt"
             data-testid={`kebab-pin-option-${c.value}`}
             aria-pressed={isCurrent || undefined}
             title={isCurrent ? `Unpin from ${c.label}` : c.label}

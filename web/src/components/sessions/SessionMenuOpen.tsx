@@ -156,7 +156,7 @@ export function SessionMenuOpen(p: SessionMenuOpenProps) {
             onClick={() => { close(); if (p.onBoard) p.onBoard(); else views.onToggleView('board'); }} testId="session-menu-board" />
         )}
         {p.threads?.only && (
-          <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'} active={p.threads.only.chatShown}
+          <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'}
             onClick={() => { close(); p.threads!.only!.onShowChat(); }} testId="session-menu-show-chat" />
         )}
         {p.threads && !p.threads.only && (

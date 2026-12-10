@@ -12438,10 +12438,6 @@ body.walnut-dragging {
   white-space: nowrap;
 }
 
-.task-kebab-item-active {
-  color: var(--accent);
-}
-
 /* A row whose action cannot work on this host (VS Code desktop with no SSH route): muted,
    with one line saying why and what it does instead. */
 .task-kebab-item-unavailable { color: var(--fg-muted); align-items: flex-start; }
@@ -12643,8 +12639,11 @@ html .task-kebab-section-label.wn-menu-heading {
   cursor: pointer;
   transition: background 0.1s;
 }
+/* A row whose flyout is open, or that the arrows are on, keeps the menu's hover fill (data-active, never a class). */
 .task-kebab-project-current:hover,
-.task-kebab-project-current.open { background: var(--accent-subtle); }
+.task-kebab-project-current[data-active='true'],
+.task-kebab-item[data-active='true'],
+.task-kebab-item.wn-pick-row[data-active='true'] { background: var(--accent-subtle); }
 .task-kebab-project-current-name {
   overflow: hidden;
   text-overflow: ellipsis; /* meta: the current value on a one-line picker button, like a select's */
@@ -12691,7 +12690,7 @@ html .task-kebab-section-label.wn-menu-heading {
 /* A row keeps its own height in the scrolling flyout (a long name wraps; a shrunk row overprinted its neighbours). */
 .task-kebab-project-flyout > .task-kebab-project-opt { flex: none; }
 .task-kebab-project-opt:hover { background: var(--accent-subtle); }
-.task-kebab-project-opt.active { font-weight: 600; color: var(--accent); }
+/* The current value and an on row are the shared Picked row (.wn-pick-row, pick-and-nav.css), by ARIA alone. */
 /* An option's name wraps, never cut (.wn-title on the element, text-fit.css). */
 
 /* ── Plugin-declared task fields (manifest taskFields) ── */

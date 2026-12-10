@@ -99,6 +99,12 @@ function writtenClasses(cls: string): string {
   return parts.length ? parts.join(' ') : cls;
 }
 
+/** The class names an element's className writes (never the JS around them), for the guards that read one family of rows. */
+export function classesWritten(attrs: string): string[] {
+  const cls = [...attrs.matchAll(CLASS_ATTR)].map((m) => m[1] ?? m[2] ?? '').join(' ');
+  return writtenClasses(cls).split(/\s+/).filter(Boolean);
+}
+
 /** Kinds one element is a hand-built member of (empty for a shared component or anything else). */
 export function kindsOf(tag: string, attrs: string): Array<{ kind: Kind; what: string }> {
   if (!/^[a-z]/.test(tag)) return [];

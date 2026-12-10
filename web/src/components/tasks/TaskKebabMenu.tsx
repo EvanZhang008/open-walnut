@@ -465,7 +465,8 @@ export function ProjectPickerFlyout({ open, anchorRef, anchorPoint, align, curre
   const optionRow = (name: string, label?: string) => (
     <button
       key={name || '·inbox·'}
-      className={`task-kebab-project-opt${current === name ? ' active' : ''}`}
+      className="task-kebab-project-opt wn-pick-row"
+      aria-current={current === name ? 'true' : undefined}
       onClick={(e) => { e.stopPropagation(); onPick(name); onClose(); }}
     >
       <span className="task-kebab-project-opt-name wn-title">{label ?? projectDisplayName(name)}</span>
@@ -520,7 +521,7 @@ export function MoveToProjectSection({ current, onMove, afterAction }: {
         <span className="task-kebab-project-label">Project</span>
         <button
           ref={btnRef}
-          className={`task-kebab-project-current${open ? ' open' : ''}`}
+          className="task-kebab-project-current" data-active={open ? 'true' : undefined}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={(e) => { e.stopPropagation(); setOpen(!open); }}

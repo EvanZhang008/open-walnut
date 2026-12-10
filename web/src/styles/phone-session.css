@@ -99,10 +99,6 @@
     padding: 0 10px;
   }
 
-  .phone-session-row.task-kebab-item-active {
-    font-weight: 600;
-  }
-
   /* Composer: clear of the home indicator with the keyboard down, close to
      the keyboard with it up (spec 4.4). */
   .app-shell-navigation .session-panel-input,

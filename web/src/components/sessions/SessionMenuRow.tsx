@@ -28,12 +28,16 @@ export function SessionMenuRow({ icon, label, active, disabled, why, onClick, te
   className?: string;
   role?: 'menuitem';
 }) {
+  // A row that can be on is the shared Picked row (pick-and-nav.css) and says off too; a row that never is says
+  // nothing. In a menu (the phone's) it is a menuitemcheckbox: aria-pressed belongs to a plain button only.
+  const canBeOn = active !== undefined;
   return (
     <button
       type="button"
-      role={role}
-      className={`task-kebab-item${active ? ' task-kebab-item-active' : ''}${className ? ` ${className}` : ''}`}
-      aria-pressed={active || undefined}
+      role={role && canBeOn ? 'menuitemcheckbox' : role}
+      className={`task-kebab-item${canBeOn ? ' wn-pick-row' : ''}${className ? ` ${className}` : ''}`}
+      aria-checked={role && canBeOn ? active : undefined}
+      aria-pressed={!role && canBeOn ? active : undefined}
       disabled={disabled}
       title={disabled ? why : undefined}
       data-testid={testId}

@@ -215,7 +215,7 @@ test('the kebab opens an empty Web view to type an address, and toggles it close
 
   // Toggle closed, then back: the last page comes back.
   const item = await openMenu()
-  await expect(item).toHaveClass(/task-kebab-item-active/)
+  await expect(item).toHaveAttribute('aria-pressed', 'true')
   await item.click()
   await expect(webView(panel)).toHaveCount(0)
   await (await openMenu()).click()

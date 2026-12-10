@@ -225,7 +225,7 @@ export function DraftTaskMenuPopover({
           <div className="task-kebab-divider" />
           <button
             type="button"
-            className="task-kebab-item draft-task-menu-unread task-kebab-item-active"
+            className="task-kebab-item wn-pick-row draft-task-menu-unread"
             aria-pressed
             title="This task starts marked unread. Click to start it read."
             // The row goes away with the value, so the menu goes too.
@@ -270,7 +270,7 @@ function ProjectSection({ project, onDone }: { project: DraftMenuProject; onDone
         <button
           ref={btnRef}
           type="button"
-          className={`task-kebab-project-current${open ? ' open' : ''}`}
+          className="task-kebab-project-current" data-active={open ? 'true' : undefined}
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}

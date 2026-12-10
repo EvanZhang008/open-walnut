@@ -257,7 +257,7 @@ export function SessionViewItems({
   return (
     <>
       <button
-        className={`task-kebab-item${activeView === 'inbox' ? ' task-kebab-item-active' : ''}`}
+        className="task-kebab-item wn-pick-row"
         aria-pressed={activeView === 'inbox'}
         onClick={(e) => { e.stopPropagation(); onToggleView('inbox'); onAfterAction?.(); }}
         title={inboxChipTitle(attentionCount, unreadCount, decisionCount)}
@@ -273,7 +273,7 @@ export function SessionViewItems({
       </button>
 
       <button
-        className={`task-kebab-item${activeView === 'code' ? ' task-kebab-item-active' : ''}`}
+        className="task-kebab-item wn-pick-row"
         aria-pressed={activeView === 'code'}
         onClick={(e) => { e.stopPropagation(); onToggleView('code'); onAfterAction?.(); }}
         onMouseEnter={() => {
@@ -288,7 +288,7 @@ export function SessionViewItems({
       </button>
 
       <button
-        className={`task-kebab-item${activeView === 'web' ? ' task-kebab-item-active' : ''}`}
+        className="task-kebab-item wn-pick-row"
         aria-pressed={activeView === 'web'}
         onClick={(e) => { e.stopPropagation(); onToggleView('web'); onAfterAction?.(); }}
         title="Open a localhost or host:port service this session started, next to the chat"
@@ -298,7 +298,8 @@ export function SessionViewItems({
       </button>
 
       <button
-        className={`task-kebab-item${notesOpen ? ' task-kebab-item-active' : ''}`}
+        className="task-kebab-item wn-pick-row"
+        aria-pressed={notesOpen}
         onClick={(e) => { e.stopPropagation(); onToggleNotes(); onAfterAction?.(); }}
       >
         <span className="task-kebab-icon">{ICON_NOTE}</span>
@@ -306,7 +307,8 @@ export function SessionViewItems({
       </button>
 
       <button
-        className={`task-kebab-item${messagesOpen ? ' task-kebab-item-active' : ''}`}
+        className="task-kebab-item wn-pick-row"
+        aria-pressed={messagesOpen}
         onClick={(e) => { e.stopPropagation(); onToggleMessages(); onAfterAction?.(); }}
       >
         <span className="task-kebab-icon">{ICON_CHAT}</span>

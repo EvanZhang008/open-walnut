@@ -62,7 +62,7 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
           why={p.board === 'waiting' ? 'Not written yet' : undefined} />
       )}
       {p.threads?.only && (
-        <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'} active={p.threads.only.chatShown}
+        <Row icon={THREADS_ICON} label={p.threads.only.chatShown ? 'Hide chat' : 'Show chat'}
           onClick={() => { p.close(); p.threads!.only!.onShowChat(); }} testId="phone-row-show-chat" />
       )}
       {p.threads && !p.threads.only && (

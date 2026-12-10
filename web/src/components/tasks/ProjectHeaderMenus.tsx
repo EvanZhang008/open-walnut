@@ -318,7 +318,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
           )}
           {onToggleFavorite && (
             <button
-              className={`task-kebab-item${isFavorite ? ' task-kebab-item-active' : ''}`}
+              className="task-kebab-item"
               onClick={(e) => { e.stopPropagation(); closeMenu(); onToggleFavorite(project); }}
             >
               <span className="task-kebab-icon">{isFavorite ? ICONS.ICON_STAR_FILLED : ICONS.ICON_STAR_EMPTY}</span>
