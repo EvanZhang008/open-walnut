@@ -7,7 +7,8 @@
 import fs from 'node:fs'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
+import { REAL_PANEL } from './draft-helpers'
+import { press } from './real-press'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -51,20 +52,23 @@ export function gates(stamp: string) {
   }
 }
 
-/** A mock session's task with Threads on, its Threads view open beside the chat (`made` takes the task to clean up). */
+/**
+ * A mock session's task with Threads on, its Threads view open beside the chat (`made` takes the task to clean up).
+ * The session is started through the API and opened from Home's search, as a person finds a task: the
+ * spec measures the card, not the draft, and the draft's folder picker re-rendered under its click late in a
+ * long file (2026-12-10: five cases of card-stream-onscreen.spec.ts timed out on its host tab).
+ */
 export async function helperWithThreads(page: Page, made: string[], title: string): Promise<{ panel: Locator; pane: Locator; sessionId: string; taskId: string }> {
   await isolateUiPrefs(page)
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
-  const started = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await draftComposer(page).fill('snapshot-clean-turn:Garden helper ready')
-  await draftComposer(page).press('Enter')
-  const { taskId, sessionId } = (await (await started).json()) as { taskId: string; sessionId: string }
+  const taskId = (await api<{ task: { id: string } }>('POST', '/api/tasks', { title, source: 'local' })).task.id
   made.push(taskId)
-  await api('PATCH', `/api/tasks/${taskId}`, { title })
-  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await api('POST', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Garden helper ready', taskId })
+  await expect.poll(async () => (await api<{ task?: { session_id?: string } }>('GET', `/api/tasks/${taskId}`)).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
+  const sessionId = (await api<{ task: { session_id: string } }>('GET', `/api/tasks/${taskId}`)).task.session_id
+  const panel = await openFromSearch(page, title, taskId, sessionId)
   await expect(panel.getByText('Garden helper ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
 
   // Threads on for the task (his switch), then its chip opens the view beside the chat.
@@ -79,6 +83,21 @@ export async function helperWithThreads(page: Page, made: string[], title: strin
     await expect(pane).toBeVisible({ timeout: 5_000 })
   }).toPass({ timeout: 30_000 })
   return { panel, pane, sessionId, taskId }
+}
+
+/** A task's conversation opened on Home from the search box, then its row's title. */
+async function openFromSearch(page: Page, title: string, id: string, sid: string): Promise<Locator> {
+  const results = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/search' && new URL(r.url()).searchParams.get('q') === title.trim())
+  await press(page, page.locator('.todo-search-input'))
+  await page.keyboard.type(title, { delay: 15 })
+  await (await results).finished()
+  await expect(page.getByTestId('agent-search-panel').filter({ has: page.locator('[aria-busy="true"]') })).toHaveCount(0)
+  const row = page.locator(`.todo-panel-item[data-task-id="${id}"]`)
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  await press(page, row.locator('.todo-item-title'))
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 20_000 })
+  return panel
 }
 
 /** The page is the task's Threads (Threads only), picked from the composer's + menu. */
