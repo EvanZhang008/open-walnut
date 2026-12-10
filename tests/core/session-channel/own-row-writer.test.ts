@@ -146,4 +146,20 @@ describe('the own-row writer of a host replica', () => {
       expect(patch).not.toHaveProperty('profile')
     } finally { setOwnRowListener(null) }
   })
+  it('a write that would store the row as it is: an own row is left alone, another row is still refused', async () => {
+    // 2026-12-09: a row stored as a write would leave it is not written again (putSessionRow). The
+    // refusal of a row that is not this host's must not depend on what the write holds.
+    sessionDb.allowOwnRowWrites(KEY)
+    const h = sessionDb.sessionWriteHandle()!
+    await tracker.createSessionRecord('same-own', '', 'p', '/tmp', own('same-own') as never)
+    const stored = (sid: string) => sessionDb.rowToSessionIn(h, h.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(sid) as Record<string, unknown>)
+    const rowid = (sid: string) => h.prepare('SELECT rowid FROM sessions WHERE claude_session_id = ?').pluck().get(sid)
+    const first = rowid('same-own')
+    const same = sessionDb.sessionRowWriteStats().rowsSame
+    h.transaction(() => sessionDb.putSessionRow(h, stored('same-own')))()
+    expect(rowid('same-own')).toBe(first)
+    expect(sessionDb.sessionRowWriteStats().rowsSame).toBe(same + 1)
+    // The leader's row, written back exactly as it is stored.
+    expect(() => h.transaction(() => sessionDb.putSessionRow(h, stored('leader-row')))()).toThrow(sessionDb.NOT_OWN_ROW)
+  })
 })

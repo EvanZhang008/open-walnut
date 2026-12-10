@@ -78,9 +78,11 @@ export function forgetDelivery(key: string | null): void {
  * Serialize a `{which|sid, data}` payload ONCE, and hash it without
  * `data.exportedAt`. The wire string is built by splicing the stamp back in, so a
  * 1.6MB list is stringified one time, not twice. The wire parses back to the
- * payload (pinned in tests).
+ * payload (pinned in tests). `data` is the envelope's own JSON (stamp included),
+ * for the writer of its cache file (projection-cache.ts writeProjectionCache);
+ * absent for a payload with no stamped envelope.
  */
-export function preparePush(payload: unknown): { wire: string; hash: string } | null {
+export function preparePush(payload: unknown): { wire: string; hash: string; data?: string } | null {
   const sha1 = (s: string): string => crypto.createHash('sha1').update(s).digest('hex')
   const p = payload as Record<string, unknown> | null
   const data = p && typeof p === 'object' ? p.data : undefined
@@ -96,7 +98,7 @@ export function preparePush(payload: unknown): { wire: string; hash: string } | 
   const dataJson = stamp === undefined ? restJson
     : `{"exportedAt":${stamp}${restJson === '{}' ? '}' : `,${restJson.slice(1)}`}`
   const wire = headJson === '{}' ? `{"data":${dataJson}}` : `${headJson.slice(0, -1)},"data":${dataJson}}`
-  return { wire, hash: sha1(`${headJson}\n${restJson}`) }
+  return { wire, hash: sha1(`${headJson}\n${restJson}`), data: dataJson }
 }
 
 // -- Payloads the replica does not read ------------------------------------------

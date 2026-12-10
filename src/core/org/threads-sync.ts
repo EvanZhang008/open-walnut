@@ -3,7 +3,7 @@
  * node in the database, each node written back to its file, and a file changed outside read back in.
  *
  *  - Written back: a node that changed is written to `org/threads/<taskId>.json` in the old format
- *    (all the threads it holds), at most once a minute per node, and every waiting node at shutdown
+ *    (all the threads it holds), at most once every ten minutes per node, and every waiting node at shutdown
  *    and when the experiment is turned off. The text's hash, mtime and size are kept (thread_nodes),
  *    and a node stays marked dirty until its file holds it, so a crash writes it at the next start.
  *  - Read back in: before a node is used, its file's stat is compared with what was kept; a file whose
@@ -53,7 +53,17 @@ export function parseThreadsText(text: string, node: string): ThreadsFile {
 }
 
 const TEST_PROCESS = !!(process.env.VITEST || process.env.VITEST_WORKER_ID || process.env.NODE_ENV === 'test')
-const EXPORT_EVERY_MS = 60_000
+/**
+ * The least time between two writes of one node's file. Nothing reads these files while the
+ * database is on (a replica holds no Threads, threads-store.ts; git-sync only carries them): they
+ * are for an older build and for the experiment turned off, and both are served by the write at
+ * shutdown, the write when the experiment goes off, and the dirty marks a crash leaves for the next
+ * start. One minute until 2026-12-09, when these files took 14 MiB in 36 writes in ten minutes
+ * on the Mac (each the node's every thread, written whole), on a day the server wrote 89 GiB.
+ * What ten minutes costs: an older build started right after a crash reads files up to ten
+ * minutes behind, and the database's later changes are merged in when this build runs again.
+ */
+const EXPORT_EVERY_MS = 10 * 60_000
 let exportEveryOverride: number | undefined
 let stopping = false
 function exportEveryMs(): number {
@@ -193,7 +203,7 @@ async function saveConflictCopy(node: string, file: ThreadsFile): Promise<string
   return p
 }
 
-/** Write a node to its file soon: at once when it was not written this last minute, else when the minute is up. */
+/** Write a node to its file soon: at once when it was not written in the last EXPORT_EVERY_MS, else when that time is up. */
 export function scheduleExport(node: string, minWait = 0): void {
   fresh()
   if (timers.has(node)) return
@@ -273,7 +283,7 @@ export async function flushThreadsExports(): Promise<void> {
 }
 
 /**
- * The server stops: every write from now on goes to its file before its call returns (no minute's
+ * The server stops: every write from now on goes to its file before its call returns (no
  * wait a timer at exit would never end), and every waiting node is written now. stopServer calls it
  * before the HTTP close, and flushThreadsExports after it.
  */
@@ -282,7 +292,7 @@ export async function stopThreadsExports(): Promise<void> {
   await flushThreadsExports()
 }
 
-/** A server starts in this process (a test's restart): writes go back to waiting their minute. */
+/** A server starts in this process (a test's restart): writes go back to waiting their turn. */
 export function noteThreadsRunning(): void {
   stopping = false
 }

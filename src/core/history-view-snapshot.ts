@@ -32,11 +32,19 @@
  * transcript held then. A save whose read began before the kept view's did is dropped, so a host's
  * answer that arrives late (a slow link, a background build) never puts back a picture the history
  * route already moved past, and the refresher knows which turns a kept view already covers.
+ *
+ * A save of the rows the file already holds rewrites only the `.meta` (2026-12-09: the live server
+ * wrote 89 GiB to disk in a day; these views were 118 MiB of every 10 minutes in 181 writes, a
+ * 1 to 2 MB file written again for each answer of the history route, an empty delta too). The view
+ * file then keeps the `savedAt`, `contentAt` and ready key of its last rewrite, and the `.meta`
+ * holds the current ones: a view read from disk takes them from its `.meta` (readHistoryView).
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HISTORY_CACHE_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
+import { textDigest } from '../utils/fs.js';
+import { noteDiskWrite, noteDiskWriteSkipped } from './observability/disk-writes.js';
 import { HISTORY_CACHE_SCHEMA } from './history-disk-cache.js';
 import type { SessionHistoryMessage } from './session-history.js';
 
@@ -64,6 +72,12 @@ export interface HistoryViewMeta {
   savedAt: string;
   readyKey?: string;
   contentAt?: number;
+  /**
+   * Which view file this describes (its inode and size). A save of the same rows moves only the
+   * `.meta`, so a reader takes a `.meta` over its view's own stamps only when it names the file
+   * that was read: one read between a new view's rename and its `.meta` is never mixed with the other's.
+   */
+  view?: string;
 }
 
 /** Taken before a read whose result may be saved: a rewind meanwhile, or a newer save, drops it. */
@@ -95,8 +109,23 @@ const pending = new Map<string, ReturnType<typeof setTimeout>>();
 const generations = new Map<string, number>();
 /** One file write per session at a time. */
 const writing = new Map<string, Promise<void>>();
+/**
+ * The rows this process last wrote to each view file (a digest of the view without what its
+ * `.meta` carries) and the file as that write left it (inode and size): a save of the same rows
+ * to a file nobody replaced since writes no view. Bounded: the oldest entry goes first. Kept here
+ * and not by the shared write helper (utils/fs.ts lastWritten): this write has a rewind check
+ * between its temp file and its rename, and a `.meta` that moves when the view does not.
+ */
+const written = new Map<string, { digest: string; file: string }>();
+const WRITTEN_MAX = 4_000;
 let lastPruneAt = 0;
 let tmpSeq = 0;
+
+/** A view file's inode and size, null when it is gone. */
+async function viewFileId(file: string): Promise<string | null> {
+  const st = await fsp.stat(file).catch(() => null);
+  return st ? `${st.ino}:${st.size}` : null;
+}
 
 /** The session's rewind generation (bumped by every delete). */
 export function historyViewGeneration(sessionId: string): number {
@@ -165,6 +194,7 @@ async function readMetaFile(sessionId: string): Promise<HistoryViewMeta | null> 
       savedAt: parsed.savedAt,
       ...(typeof parsed.readyKey === 'string' ? { readyKey: parsed.readyKey } : {}),
       ...(typeof parsed.contentAt === 'number' && Number.isFinite(parsed.contentAt) ? { contentAt: parsed.contentAt } : {}),
+      ...(typeof parsed.view === 'string' ? { view: parsed.view } : {}),
     };
   } catch {
     return null;
@@ -177,11 +207,27 @@ const metaOf = (view: HistoryViewSnapshot): HistoryViewMeta => ({
   ...(view.contentAt !== undefined ? { contentAt: view.contentAt } : {}),
 });
 
+/**
+ * The `.meta` whole or not at all (a temp file, then a rename): after a save of the same rows it
+ * alone holds the view's newest stamps, so a reader must never meet half of one. Never throws.
+ */
+async function writeMeta(sessionId: string, meta: HistoryViewMeta): Promise<void> {
+  const file = metaPath(sessionId);
+  const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+  try {
+    await fsp.writeFile(tmp, JSON.stringify(meta), 'utf-8');
+    await fsp.rename(tmp, file);
+  } catch {
+    await fsp.unlink(tmp).catch(() => {});
+  }
+}
+
 async function flush(sessionId: string): Promise<void> {
   const view = memory.get(sessionId);
   if (!view) return;
   const generation = historyViewGeneration(sessionId);
-  const tmp = `${viewPath(sessionId)}.${process.pid}.${++tmpSeq}.tmp`;
+  const file = viewPath(sessionId);
+  const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
   // Memory may have lost the newer view (evicted, a restart): the disk copy decides then.
   const onDisk = view.contentAt !== undefined ? await readMetaFile(sessionId) : null;
   if (onDisk && olderThanKept(onDisk.contentAt, view.contentAt!)) {
@@ -189,24 +235,64 @@ async function flush(sessionId: string): Promise<void> {
     return;
   }
   try {
-    const payload = JSON.stringify({ schema: HISTORY_CACHE_SCHEMA, ...view });
+    // The rows first, what the `.meta` also carries last: the digest is of the rows alone.
+    const { savedAt, contentAt, readyKey, origin, ...rows } = view;
+    const body = JSON.stringify({ schema: HISTORY_CACHE_SCHEMA, ...rows });
+    const payload = `${body.slice(0, -1)},${JSON.stringify({ ...(readyKey ? { readyKey } : {}), ...(origin ? { origin } : {}), ...(contentAt !== undefined ? { contentAt } : {}), savedAt }).slice(1)}`;
     if (payload.length > VIEW_MAX_BYTES) {
       memory.delete(sessionId);
       log.session.debug('history view too large to keep', { sessionId, bytes: payload.length });
       return;
     }
-    await fsp.mkdir(viewsDir(), { recursive: true });
-    await fsp.writeFile(tmp, payload, 'utf-8');
-    // A rewind while this was written: its delete already ran, so this must not bring the rows back.
-    if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(tmp).catch(() => {}); return; }
-    await fsp.rename(tmp, viewPath(sessionId));
-    // The meta follows its view: a route view clears a ready key the daemon gave an older one.
-    await fsp.writeFile(metaPath(sessionId), JSON.stringify(metaOf(view)), 'utf-8').catch(() => {});
+    const digest = textDigest(body);
+    const kept = written.get(sessionId);
+    if (kept && kept.digest === digest && kept.file === await viewFileId(file)) {
+      // The file holds these rows: only its `.meta` moves, and its mtime (a prune ranks by it).
+      const at = new Date();
+      await fsp.utimes(file, at, at).catch(() => {});
+      // A rewind meanwhile removed the view and its `.meta`: no `.meta` comes back without its view.
+      if (generation !== historyViewGeneration(sessionId)) return;
+      await writeMeta(sessionId, { ...metaOf(view), view: kept.file });
+      noteDiskWriteSkipped(Buffer.byteLength(payload));
+    } else {
+      written.delete(sessionId);
+      await fsp.mkdir(viewsDir(), { recursive: true });
+      await fsp.writeFile(tmp, payload, 'utf-8');
+      // Which file this write makes, read before the check below: nothing may wait between that check and the rename.
+      const id = await viewFileId(tmp);
+      // A rewind while this was written: its delete already ran, so this must not bring the rows back.
+      if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(tmp).catch(() => {}); return; }
+      await fsp.rename(tmp, file);
+      noteDiskWrite(file, Buffer.byteLength(payload));
+      if (id) {
+        written.set(sessionId, { digest, file: id });
+        if (written.size > WRITTEN_MAX) written.delete(written.keys().next().value as string);
+      }
+      // The meta follows its view: a route view clears a ready key the daemon gave an older one.
+      await writeMeta(sessionId, { ...metaOf(view), ...(id ? { view: id } : {}) });
+    }
   } catch (err) {
     await fsp.unlink(tmp).catch(() => {});
     log.session.debug('history view write failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }
   if (Date.now() - lastPruneAt > PRUNE_EVERY_MS) { lastPruneAt = Date.now(); void pruneHistoryViews(); }
+}
+
+/**
+ * A view read from disk with what its `.meta` says now: a save of the same rows moved only the
+ * `.meta` (flush), so the file's own `savedAt`, `contentAt` and ready key are those of its last
+ * rewrite. A view with no `.meta`, with one older than itself, or with one that names another
+ * file than the one read (`file`: its inode and size) is taken as it is.
+ */
+function withMeta(view: HistoryViewSnapshot, meta: HistoryViewMeta | null, file: string): HistoryViewSnapshot {
+  if (!meta || meta.view !== file || !(meta.savedAt >= view.savedAt)) return view;
+  const { readyKey: _readyKey, origin: _origin, contentAt: _contentAt, ...rest } = view;
+  return {
+    ...rest,
+    ...(meta.readyKey ? { readyKey: meta.readyKey, origin: 'ready' as const } : {}),
+    ...(meta.contentAt !== undefined ? { contentAt: meta.contentAt } : {}),
+    savedAt: meta.savedAt,
+  };
 }
 
 /**
@@ -229,10 +315,20 @@ export async function readHistoryView(sessionId: string): Promise<HistoryViewSna
   const hot = memory.get(sessionId);
   if (hot) { touchView(sessionId); return hot; }
   try {
-    const parsed = JSON.parse(await fsp.readFile(viewPath(sessionId), 'utf-8'));
+    // The file's identity from the handle its text is read through: the `.meta` must name this file.
+    const handle = await fsp.open(viewPath(sessionId), 'r');
+    let text: string;
+    let file: string;
+    try {
+      const st = await handle.stat();
+      file = `${st.ino}:${st.size}`;
+      text = await handle.readFile('utf-8');
+    } finally { await handle.close(); }
+    const parsed = JSON.parse(text);
     if (!firstPaintShape(parsed?.schema) || !Array.isArray(parsed.messages) || parsed.messages.length === 0) return null;
-    const { schema: _schema, ...view } = parsed as HistoryViewSnapshot & { schema: number };
-    if (typeof view.total !== 'number') return null;
+    const { schema: _schema, ...fromFile } = parsed as HistoryViewSnapshot & { schema: number };
+    if (typeof fromFile.total !== 'number') return null;
+    const view = withMeta(fromFile, await readMetaFile(sessionId), file);
     // An older shape is shown, never kept in memory: flush() would write it back as this one.
     if (parsed.schema === HISTORY_CACHE_SCHEMA) remember(sessionId, view);
     touchView(sessionId);
@@ -274,6 +370,7 @@ export async function readHistoryViewMeta(sessionId: string): Promise<HistoryVie
 export async function deleteHistoryView(sessionId: string): Promise<void> {
   generations.set(sessionId, historyViewGeneration(sessionId) + 1);
   memory.delete(sessionId);
+  written.delete(sessionId);
   const timer = pending.get(sessionId);
   if (timer) { clearTimeout(timer); pending.delete(sessionId); }
   try { await fsp.unlink(viewPath(sessionId)); } catch { /* already gone */ }
@@ -323,6 +420,7 @@ export function _resetHistoryViewsForTesting(): void {
   pending.clear();
   generations.clear();
   writing.clear();
+  written.clear();
   lastPruneAt = 0;
 }
 

@@ -239,6 +239,8 @@ async function writeNotes(taskId: string, patch: (n: NodeAudit) => NodeAudit): P
     const n = cur.nodes[taskId];
     if (!n) return cur;
     after = patch(n);
+    // A patch that changed nothing hands back the file as read: nothing to write.
+    if (after === n) return cur;
     return { ...cur, nodes: { ...cur.nodes, [taskId]: after } };
   });
   noteState(taskId, after);

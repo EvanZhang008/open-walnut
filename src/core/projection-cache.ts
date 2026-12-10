@@ -30,13 +30,13 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { PROJECTION_CACHE_DIR, TRANSCRIPT_CACHE_DIR, WALNUT_HOME } from '../constants.js';
-import { writeJsonFile } from '../utils/fs.js';
+import { writeJsonFile, writeJsonText } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import { isFollower } from './server-role.js';
 import { accountDoorsGuarded, onOutwardDoorsOpened, outwardDoorRefusal } from './leader/switch/doors.js';
 import * as ingest from './cloud-ingest.js';
 import {
-  INGEST_LANE, SELF_HEAL_INTERVAL_MS, alreadyHeld, forgetDelivery, noteUnread, preparePush, rememberDelivery, unreadResting,
+  DELIVERY_BOUND_MS, INGEST_LANE, SELF_HEAL_INTERVAL_MS, alreadyHeld, forgetDelivery, noteUnread, preparePush, rememberDelivery, unreadResting,
   _resetProjectionPushStateForTesting,
 } from './projection-push-state.js';
 
@@ -92,17 +92,69 @@ export function transcriptCachePath(sessionId: string): string {
   return path.join(TRANSCRIPT_CACHE_DIR, `${sessionId}.json`);
 }
 
+/**
+ * What this process last wrote to each projection file, so an export whose rows did not move
+ * leaves the file alone.
+ *
+ * Why (2026-12-09): the live server wrote 89 GiB to disk in a day. The task list (1.4 MB) was
+ * written 53 times in 10 minutes and the session list (0.8 MB) 43 times, most of them the same
+ * rows under a fresh `exportedAt` (the push side has skipped those since 2026-09-27,
+ * projection-push-state.ts). `hash` is that push's hash of the envelope without its stamp.
+ *
+ * `fileStamp` is the `exportedAt` the file holds and `latestStamp` the newest envelope's with the
+ * same rows: readProjectionCache hands out the newest, so a reader in this process (the phone's
+ * "Synced X ago", the sweep's re-push) sees the stamp it would have read from a rewritten file.
+ * The file itself is written again once it is PROJECTION_FILE_REFRESH_MS old, so another reader
+ * of it never finds a stamp further behind than that.
+ */
+interface HeldProjectionFile { hash: string; at: number; fileStamp: unknown; latestStamp: unknown }
+const heldFiles = new Map<ProjectionKind, HeldProjectionFile>();
+
+/** The longest a projection file keeps an older `exportedAt` while exports bring the same rows. */
+export const PROJECTION_FILE_REFRESH_MS = DELIVERY_BOUND_MS['projection-upsert'];
+
 /** Atomic write of a projection envelope. Throws on I/O failure (callers on
- *  the export path treat a failed cache write as a failed export). */
-export async function writeProjectionCache(which: ProjectionKind, payload: unknown): Promise<void> {
-  await writeJsonFile(projectionCachePath(which), payload);
+ *  the export path treat a failed cache write as a failed export). An envelope
+ *  whose rows are the ones the file holds is not written again: the shared
+ *  write helper leaves a file alone when it holds the content this process
+ *  last wrote to it (utils/fs.ts lastWritten), named here by the rows' hash,
+ *  and moves its mtime as a write would (the companion's import is gated on it).
+ *  Compact JSON: every reader parses it, and the indent was a third of the bytes. */
+export async function writeProjectionCache(which: ProjectionKind, payload: unknown, now = Date.now()): Promise<void> {
+  const file = projectionCachePath(which);
+  const prep = preparePush({ which, data: payload });
+  if (!prep || prep.data === undefined) {
+    // Not a stamped envelope: nothing to compare it by.
+    heldFiles.delete(which);
+    await writeJsonFile(file, payload);
+    return;
+  }
+  const stamp = (payload as { exportedAt?: unknown }).exportedAt;
+  const kept = heldFiles.get(which);
+  // Written whatever the file holds when its stamp is not known here, or is due its refresh.
+  const always = !kept || kept.hash !== prep.hash || now - kept.at >= PROJECTION_FILE_REFRESH_MS;
+  const wrote = await writeJsonText(file, `${prep.data}\n`, { contentKey: prep.hash, always });
+  if (wrote) heldFiles.set(which, { hash: prep.hash, at: now, fileStamp: stamp, latestStamp: stamp });
+  else {
+    // Left out: `kept` is still this file (the same rows, never `always`); another export may have replaced the entry meanwhile.
+    const now2 = heldFiles.get(which);
+    if (now2 && now2.hash === prep.hash) now2.latestStamp = stamp;
+  }
 }
 
 /** Parsed cache content or null (missing/corrupt/empty). Validation of the
- *  envelope (version gate etc.) stays with the seam functions. */
+ *  envelope (version gate etc.) stays with the seam functions. A file this
+ *  process left alone for an export of the same rows reads with that export's
+ *  `exportedAt` (heldFiles). */
 export async function readProjectionCache(which: ProjectionKind): Promise<unknown | null> {
   try {
-    return JSON.parse(await fsp.readFile(projectionCachePath(which), 'utf-8')) as unknown;
+    const parsed = JSON.parse(await fsp.readFile(projectionCachePath(which), 'utf-8')) as unknown;
+    const kept = heldFiles.get(which);
+    if (kept && kept.latestStamp !== kept.fileStamp && parsed && typeof parsed === 'object'
+      && (parsed as { exportedAt?: unknown }).exportedAt === kept.fileStamp) {
+      (parsed as { exportedAt?: unknown }).exportedAt = kept.latestStamp;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -176,6 +228,7 @@ export async function legacyProjectionFilesEnabled(): Promise<boolean> {
 export function _resetProjectionCacheForTesting(): void {
   legacyFlagCache = null;
   pendingTranscriptPushSids.clear();
+  heldFiles.clear();
   _resetProjectionPushStateForTesting();
 }
 

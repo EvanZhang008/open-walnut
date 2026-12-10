@@ -7,7 +7,7 @@
  * file is imported in one transaction, and each node is read back and compared with its file; any
  * difference rolls the import back and leaves Threads in their files (warned, tried again on the
  * next boot). After that the files stay current (threads-sync.ts): a changed node is written back
- * to its file at most once a minute and at shutdown, and a file changed outside (an older build, a
+ * to its file at most once every ten minutes and at shutdown, and a file changed outside (an older build, a
  * sync pull) is read back in before its node is used: the file wins. So an older build reads the
  * files as before, and coming back reads what it wrote.
  *

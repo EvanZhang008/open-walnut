@@ -1473,7 +1473,7 @@ export function readSessionPrompts(handle: DatabaseType, sid: string): SessionPr
 }
 
 /** What the writes of this process cost since it started (the `memory sample` line's sessionStore note). */
-const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0 };
+const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0 };
 export function sessionRowWriteStats(): Readonly<typeof writeStats> { return { ...writeStats }; }
 export function _resetSessionRowWriteStatsForTesting(): void { for (const k of Object.keys(writeStats) as (keyof typeof writeStats)[]) writeStats[k] = 0; }
 
@@ -1482,7 +1482,8 @@ export function _resetSessionRowWriteStatsForTesting(): void { for (const k of O
  * prompt rows, in the caller's transaction on `handle`. `changes` names the prompts the caller sets
  * or clears; every other prompt stays as stored (`from`: the row to read it from, a rename's or a
  * copy's old id). A prompt row is written only when its text differs from the stored one. A
- * persona needs a profile: a record without one has none.
+ * persona needs a profile: a record without one has none. A row stored as this write would leave
+ * it is not written again (rowStoredAs).
  */
 export function putSessionRow(
   handle: DatabaseType, session: SessionRecord, changes: PromptChanges = {},
@@ -1541,24 +1542,61 @@ export function putSessionRow(
   for (const c of cols) bound[c] = row[c] === undefined ? null : row[c];
   const names = cols.join(', ');
   const values = cols.map((c) => '@' + c).join(', ');
-  handle.prepare(opts.insert ? `INSERT INTO sessions (${names}) VALUES (${values})` : `INSERT OR REPLACE INTO sessions (${names}) VALUES (${values})`).run(bound);
+  // A row stored as this write would leave it is left alone (rowStoredAs).
+  const same = !opts.insert && rowStoredAs(handle, cols, bound, session);
+  if (!same) handle.prepare(opts.insert ? `INSERT INTO sessions (${names}) VALUES (${values})` : `INSERT OR REPLACE INTO sessions (${names}) VALUES (${values})`).run(bound);
   // After the row: a host's own-row triggers on the prompt table ask that the row is its own.
+  let promptRows = 0;
   for (const k of clears) {
-    writeStats.promptRowsWritten += Number(prepared(handle, 'DELETE FROM session_prompts WHERE claude_session_id = ? AND field = ?').run(sid, FIELD_OF[k]).changes ?? 0);
+    promptRows += Number(prepared(handle, 'DELETE FROM session_prompts WHERE claude_session_id = ? AND field = ?').run(sid, FIELD_OF[k]).changes ?? 0);
   }
   for (const k of PROMPT_KEYS) {
     const text = sets[k];
     if (text === undefined) continue;
     if (!writePromptRow(handle, sid, k, text)) continue;
-    writeStats.promptRowsWritten += 1;
+    promptRows += 1;
     if (kept.includes(k)) shadowCheck(handle, sid, k);
   }
+  writeStats.promptRowsWritten += promptRows;
+  // A write that changed nothing is not one: counted apart, with none of the payload's bytes.
+  if (same && promptRows === 0) { writeStats.rowsSame += 1; return; }
   const ms = performance.now() - t0;
   writeStats.writes += 1;
   writeStats.writeMs += ms;
   if (ms > writeStats.writeMaxMs) writeStats.writeMaxMs = ms;
-  writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
+  if (!same) writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
 }
+
+/**
+ * Is `sid`'s row stored with exactly the values this write binds (every explicit column, the
+ * payload's text, the stubs column)? Then the write would put the same row back.
+ *
+ * Why (2026-12-09): the live server wrote 89 GiB to disk in a day, its files no larger.
+ * sessions.sqlite took 50 MiB of it in ten minutes: 2,087 row writes of a 27 KB payload each, most
+ * of them a host's facts merged into a row they did not change (1,430 facts in those ten minutes).
+ * A REPLACE deletes the row and inserts it again, so each one rewrote the payload's overflow
+ * pages and every index entry of the row for nothing.
+ *
+ * One primary-key seek that compares inside SQLite (the stored payload never becomes a JS string:
+ * the store's reads are bounded, tests/core/session-store-prompt-readers.test.ts), against the row
+ * as it is NOW on `handle`, never a row the caller read earlier: two writes of one id in a
+ * transaction (A to B, then back to A) must both be made. On a host's own-row writer only a row of
+ * that host is left alone: a write of any other row still reaches the statement, whose triggers
+ * refuse it as before.
+ */
+function rowStoredAs(handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord): boolean {
+  if (ownRows?.handle === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return false;
+  const key = cols.join(',');
+  let sql = sameRowSql.get(key);
+  if (!sql) {
+    // `IS`: a NULL equals a NULL. The id by `=`, so the seek is the primary key's.
+    sql = `SELECT 1 FROM sessions WHERE claude_session_id = @claude_session_id AND ${cols.filter((c) => c !== 'claude_session_id').map((c) => `${c} IS @${c}`).join(' AND ')}`;
+    sameRowSql.set(key, sql);
+  }
+  return prepared(handle, sql, 'pluck').get(bound) === 1;
+}
+/** rowStoredAs's statement text per column list (two at most: with the stubs column, and a fixture's table without it). */
+const sameRowSql = new Map<string, string>();
 
 /** Keep `text` as `sid`'s prompt `k`, unless the table holds it already (its hash). True: written. */
 function writePromptRow(handle: DatabaseType, sid: string, k: PromptKey, text: string): boolean {

@@ -37,8 +37,15 @@ export interface UsageReader {
   all(sql: string, args: readonly unknown[]): Promise<Record<string, unknown>[]>;
 }
 
+/** The columns importHost's upsert sets: a stored row equal to the new one in all of them is left as it is. */
+const UPSERT_COLUMNS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_5m', 'cache_write_1h', 'cache_creation_tokens',
+  'estimate_usd', 'verification', 'pricing_version', 'timestamp', 'date', 'source', 'session_id', 'task_id', 'project', 'title', 'agent_id'] as const;
+
 /** The aggregates of getOverview a caller can ask for alone. */
 export type OverviewPart = 'daily' | 'bySource' | 'byModel' | 'byAgent' | 'recent' | 'sessions';
+
+/** How many days back a file from before `usage_pairs_owed` has its pairs' sums built once (createOwedPairs). */
+const OWED_SEED_DAYS = 2;
 
 export class ResponseUsageStore {
   private db: DatabaseType;
@@ -59,9 +66,27 @@ export class ResponseUsageStore {
       CREATE INDEX IF NOT EXISTS idx_response_usage_session_date ON response_usage(session_id, date);
       CREATE TABLE IF NOT EXISTS usage_checks (host TEXT PRIMARY KEY, until TEXT NOT NULL, checks TEXT NOT NULL);
     `);
+    this.createOwedPairs();
     const columns = this.db.prepare('PRAGMA table_info(response_usage)').all() as { name: string }[];
     if (!columns.some(c => c.name === 'cache_creation_tokens')) this.db.exec('ALTER TABLE response_usage ADD COLUMN cache_creation_tokens INTEGER');
     this.rollup = new CostRollup(this.db);
+  }
+
+  /**
+   * The (session, day) pairs whose sums are owed (importHost), in the order they came to be owed.
+   *
+   * A file from a build without this table gets the pairs of its last days owed once, in the
+   * transaction that makes the table: that build put an import cut off before its sums right by
+   * writing the same rows again at the next import, which this one no longer does.
+   */
+  private createOwedPairs(): void {
+    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_pairs_owed'").get()) return;
+    const from = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
+      .format(new Date(Date.now() - OWED_SEED_DAYS * 86_400_000));
+    this.db.transaction(() => {
+      this.db.exec('CREATE TABLE usage_pairs_owed (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, date TEXT NOT NULL)');
+      this.db.prepare('INSERT INTO usage_pairs_owed (session_id, date) SELECT DISTINCT session_id, date FROM response_usage WHERE date >= ?').run(from);
+    })();
   }
 
   /** True when any response is stored for the session. */
@@ -82,7 +107,8 @@ export class ResponseUsageStore {
       cache_write_1h=excluded.cache_write_1h, cache_creation_tokens=excluded.cache_creation_tokens, estimate_usd=excluded.estimate_usd,
       verification=excluded.verification, pricing_version=excluded.pricing_version,
       timestamp=excluded.timestamp, date=excluded.date, source=excluded.source, session_id=excluded.session_id,
-      task_id=excluded.task_id, project=excluded.project, title=excluded.title, agent_id=excluded.agent_id`);
+      task_id=excluded.task_id, project=excluded.project, title=excluded.title, agent_id=excluded.agent_id
+      WHERE ${UPSERT_COLUMNS.map(c => `${c} IS NOT excluded.${c}`).join(' OR ')}`);
     const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
     const rows: StoredResponse[] = [];
     for (const r of evidence.reconciliation.records) {
@@ -158,19 +184,43 @@ export class ResponseUsageStore {
     // A re-import may move a response to another day or session: its old pair is
     // re-summed too, or the per-day sums would still count it there.
     const before = this.db.prepare('SELECT session_id sessionId, date FROM response_usage WHERE id=?');
-    const moved: { sessionId: string; date: string }[] = [];
+    // The pairs whose rows this import inserted or changed: only their sums are built again. An
+    // import reads from two hours before the last one ended, every half hour, so most of its rows
+    // are stored already with the same values; written again, each took its page and its pair's
+    // sums with it (2026-12-09: this file took 34 MiB of writes in ten minutes, its size unchanged).
+    // Each such pair is owed its sums from the transaction that wrote its row until they are
+    // built: an import cut off between the two (a deploy, a crash) used to be put right by the
+    // next import writing the same rows again, which it no longer does.
+    const oweRow = this.db.prepare('INSERT INTO usage_pairs_owed (session_id, date) VALUES (?,?)');
     const writeBatch = this.db.transaction((batch: typeof rows) => {
+      // Once a batch (its rows of one pair are many), never once an import: another import may
+      // pay a pair between two batches, and the later batch's rows are owed again.
+      const owedHere = new Set<string>();
+      const owe = (sessionId: string, date: string) => {
+        const pair = `${sessionId}\0${date}`;
+        if (owedHere.has(pair)) return;
+        oweRow.run(sessionId, date);
+        owedHere.add(pair);
+      };
       for (const row of batch) {
         const old = before.get(row.id) as { sessionId: string; date: string } | undefined;
-        if (old && (old.sessionId !== row.sessionId || old.date !== row.date)) moved.push(old);
-        insert.run(row);
+        if (Number(insert.run(row).changes) === 0) continue;
+        if (old && (old.sessionId !== row.sessionId || old.date !== row.date)) owe(old.sessionId, old.date);
+        owe(row.sessionId, row.date);
       }
     });
     for (let index = 0; index < rows.length; index += 100) {
       writeBatch(rows.slice(index, index + 100));
       await setImmediate();
     }
-    await this.rollup.refreshPairs([...moved, ...rows.map(r => ({ sessionId: r.sessionId, date: r.date }))]);
+    // With the pairs an earlier import left owed. Paid up to the last one read here: a pair another
+    // host's import owes while these sums are built (its rows may not be in them) stays owed.
+    const owed = this.db.prepare('SELECT seq, session_id sessionId, date FROM usage_pairs_owed ORDER BY seq').all() as { seq: number; sessionId: string; date: string }[];
+    if (owed.length) {
+      const pairs = new Map(owed.map(p => [`${p.sessionId}\0${p.date}`, { sessionId: p.sessionId, date: p.date }]));
+      await this.rollup.refreshPairs([...pairs.values()]);
+      this.db.prepare('DELETE FROM usage_pairs_owed WHERE seq <= ?').run(owed[owed.length - 1]!.seq);
+    }
     return { host, responses: rows.length, verified: matched, unverified: rows.length - matched, checks };
   }
 

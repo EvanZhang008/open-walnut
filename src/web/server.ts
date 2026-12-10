@@ -9075,6 +9075,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // Sends the close drained may have left a Threads filing (core/org/thread-filings.ts): written before the last export.
     await shutdownStep('thread filings, last', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 800, afterClose: true })
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
+    // The Done check's reads gathered since the thread check's file was last written (core/org/thread-audit-store.ts).
+    await shutdownStep('thread check counts', async () => (await import('../core/org/thread-audit-store.js')).flushDoneReads(true), { budgetMs: 800, afterClose: true })
     // Held notes and notices the requests the close drained wrote (core/sessions/held-notices-store.ts).
     await shutdownStep('held notices, last', async () => (await import('../core/sessions/held-notices-sweep.js')).stopHeldNotices(), { budgetMs: 800, afterClose: true })
     // A switch's stop: every store and door is closed now, and this server's long-running writers of the home (stopped

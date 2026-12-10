@@ -14,7 +14,7 @@
  * background AI off: no verdict, the line is written as given, and it may be read again the next time
  * it is written, at most DONE_READ_TRIES times. The call is `callFastModel`, with
  * a test seam (setDoneJudgeOverride) as the thread check has (thread-audit.ts). Every read is logged
- * and counted on the thread check's day rows (thread-audit-store.ts recordDoneReads).
+ * and counted on the thread check's day rows (thread-audit-store.ts noteDoneReads).
  */
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
@@ -223,7 +223,8 @@ export function noteDoneRead(taskId: string, cards: readonly DoneCard[], keys: R
       if (v && asksTheNode(v.kind)) out.set(c.id, v);
     });
     if (r.called) {
-      void import('./thread-audit-store.js').then(({ recordDoneReads, updateAudit }) => updateAudit((f) => recordDoneReads(f, taskId, kinds, r.ms, Date.now(), { late: isLate, timedOut: !!r.timedOut }))).catch(() => undefined);
+      // Counted now, written with the store's next flush (thread-audit-store.ts DONE_FLUSH_MS): never a write of the whole file per read.
+      void import('./thread-audit-store.js').then(({ noteDoneReads }) => noteDoneReads(taskId, kinds, r.ms, Date.now(), { late: isLate, timedOut: !!r.timedOut })).catch(() => undefined);
     }
   } catch (err) {
     log.task.debug('thread done check: not read', { taskId, error: err instanceof Error ? err.message : String(err) });

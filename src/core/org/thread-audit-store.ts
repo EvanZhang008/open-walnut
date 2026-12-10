@@ -12,10 +12,13 @@
  *           turn's end (done-has-result.ts: `done` per class, `doneMs`). Kept DAYS_KEPT days. These
  *           counts are how the other parts of the Threads plan are judged (2026-11-25).
  * A lost file only means findings told once more and a day's counts gone.
+ *
+ * The Done check's reads are gathered in memory and written at most every DONE_FLUSH_MS (below).
  */
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { updateJsonFile } from '../../utils/fs.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
 import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
@@ -260,19 +263,100 @@ export function recordPass(file: AuditFile, taskId: string, node: NodeAudit, cou
   }, now);
 }
 
+/** One read of the Done check: its lines' classes, its milliseconds, and how it ended. */
+interface DoneRead { kinds: readonly string[]; ms: number; late?: boolean; timedOut?: boolean }
+
+/** `row` with one more read of the Done check counted. Pure. */
+function withDoneRead(row: DayCounts | undefined, r: DoneRead): DayCounts {
+  const base: DayCounts = { ...zeroDay(), ...row };
+  const done = { ...base.done };
+  for (const k of r.kinds) done[k] = (done[k] ?? 0) + 1;
+  const next: DayCounts = { ...base, done, doneMs: (base.doneMs ?? 0) + r.ms };
+  if (r.late) next.doneLate = (base.doneLate ?? 0) + 1;
+  if (r.timedOut) next.doneTimedOut = (base.doneTimedOut ?? 0) + 1;
+  return next;
+}
+
 /**
  * The file with one read of the Done check on its node's day row: one count per line by its class,
  * and the read counted as late (its verdict after the Stop check) or timed out (no answer by its cap). Pure.
  */
 export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number, how: { late?: boolean; timedOut?: boolean } = {}): AuditFile {
-  const day = dayOf(now);
-  const row: DayCounts = { ...zeroDay(), ...file.days[day]?.[taskId] };
-  const done = { ...row.done };
-  for (const k of kinds) done[k] = (done[k] ?? 0) + 1;
-  const next: DayCounts = { ...row, done, doneMs: (row.doneMs ?? 0) + ms };
-  if (how.late) next.doneLate = (row.doneLate ?? 0) + 1;
-  if (how.timedOut) next.doneTimedOut = (row.doneTimedOut ?? 0) + 1;
-  return trimAudit({ ...file, days: { ...file.days, [day]: { ...file.days[day], [taskId]: next } } }, now);
+  return trimAudit(withDoneReads(file, new Map([[doneKey(dayOf(now), taskId), [{ kinds, ms, ...how }]]])), now);
+}
+
+// ── The Done check's reads, gathered between writes ──
+//
+// Each read at a turn's end bumped a counter on its node's day row by writing the whole file again
+// (2026-12-09 on the Mac: 3.3 MB a write, 15 writes and 49 MiB in ten minutes, on a day the server
+// wrote 89 GiB to disk). The reads are gathered here and go into the file in one write, at most
+// every DONE_FLUSH_MS and when the server stops. A crash loses at most that long of these counts,
+// well inside the day's counts a lost file already costs (the header). readAudit adds the reads
+// not yet written to what it returns, so the counts a person reads are whole (but for a read
+// made while a flush is being written: its batch is in neither until the write lands).
+
+export const DONE_FLUSH_MS = 5 * 60_000;
+/** The reads not yet in the file, per day and node (day first: a day is 10 characters). */
+let doneWaiting = new Map<string, DoneRead[]>();
+let doneTimer: ReturnType<typeof setTimeout> | undefined;
+const doneKey = (day: string, taskId: string) => `${day}${taskId}`;
+
+/** `file` with `reads` on their day rows (the nodes shared, untrimmed). Pure. */
+function withDoneReads(file: AuditFile, reads: ReadonlyMap<string, readonly DoneRead[]>): AuditFile {
+  const days = { ...file.days };
+  for (const [key, list] of reads) {
+    const day = key.slice(0, 10);
+    const taskId = key.slice(10);
+    days[day] = { ...days[day], [taskId]: list.reduce<DayCounts>(withDoneRead, { ...zeroDay(), ...days[day]?.[taskId] }) };
+  }
+  return { ...file, days };
+}
+
+/** One read of the Done check (done-has-result.ts), counted now and written with the next flush. */
+export function noteDoneReads(taskId: string, kinds: readonly string[], ms: number, now: number, how: { late?: boolean; timedOut?: boolean } = {}): void {
+  const key = doneKey(dayOf(now), taskId);
+  doneWaiting.set(key, [...(doneWaiting.get(key) ?? []), { kinds, ms, ...how }]);
+  armDoneFlush();
+}
+
+function armDoneFlush(): void {
+  if (doneTimer) return;
+  doneTimer = setTimeout(() => { void flushDoneReads(); }, DONE_FLUSH_MS);
+  doneTimer.unref?.();
+}
+
+/** The write of gathered reads on its way, so a second flush (the server's stop) waits for it. */
+let doneFlushing: Promise<void> | undefined;
+
+/**
+ * The gathered reads go into the file in one write (the timer, and the server's stop), after any
+ * such write already on its way. Never throws: a write that failed keeps them for the next.
+ * `atStop`: the server's own stop, which writes them under a leader switch too (as the threads'
+ * files are, before the final batch); the timer's write is not made once a switch's stop began.
+ */
+export async function flushDoneReads(atStop = false): Promise<void> {
+  if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
+  // No wait when none is on its way: the reads are taken in the same turn the flush was asked in.
+  while (doneFlushing) await doneFlushing;
+  if (!doneWaiting.size) return;
+  // A leader switch's stop began: the timer writes nothing more, the stop's own step writes them.
+  if (!atStop && homeWritesStopped()) return;
+  const batch = doneWaiting;
+  doneWaiting = new Map();
+  const write = updateAudit((cur) => trimAudit(withDoneReads(cur, batch), Date.now())).catch(() => {
+    // Back in front of what came meanwhile, for the next flush.
+    for (const [key, list] of doneWaiting) batch.set(key, [...(batch.get(key) ?? []), ...list]);
+    doneWaiting = batch;
+    armDoneFlush();
+  });
+  doneFlushing = write;
+  try { await write; } finally { if (doneFlushing === write) doneFlushing = undefined; }
+}
+
+/** Tests: forget the reads not yet written. */
+export function _forgetDoneReadsForTesting(): void {
+  if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
+  doneWaiting = new Map();
 }
 
 /**
@@ -282,7 +366,9 @@ export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly
  * minutes on the Mac (2026-12-05), half of them reads of a file nobody had written since.
  */
 export async function readAudit(): Promise<AuditFile> {
-  return readJsonFileShaped(auditFilePath(), null, normalizeAudit).catch(() => normalizeAudit(null));
+  const file = await readJsonFileShaped(auditFilePath(), null, normalizeAudit).catch(() => normalizeAudit(null));
+  // With the Done check's reads not yet written (above): a copy of the day rows only, the nodes shared.
+  return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
 }
 
 /** Locked read-modify-write of the file. */
