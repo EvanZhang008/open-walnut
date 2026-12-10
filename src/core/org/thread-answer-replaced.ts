@@ -23,9 +23,11 @@
  *  - a reply names it in `replaces`, written AFTER the slot's words (a slot rewritten back to words a
  *    replaced reply holds is the node's current word again: the revert A, B, A);
  *  - and that correction is the node's word on this message's request (stored under it or naming it
- *    in `for`), or is held by no answer slot of another request: a correction filed only because a
- *    sibling's slot was rewritten (one answer filed for two messages, the later one rewritten) is that
- *    sibling's new answer, never this message's.
+ *    in `for`), or a line's correction (`from: 'summary'`: a said place or a restatement), which counts
+ *    for every request the reply it replaces answers. A correction filed from an answer slot
+ *    (`from: 'answer'`: one answer filed for two messages, the later slot rewritten, once or more) is
+ *    that sibling's new answer, never this message's. Decided by where it came from, never by words:
+ *    a sibling rewritten twice leaves no slot holding the middle words (review r2, M1-r2).
  *
  * Read from the raw records (the replies on his messages and on the first post), so this file imports
  * nothing of the requests layer (thread-requests.ts imports thread-view.ts). Pure but for the reader.
@@ -42,7 +44,7 @@ export function setAnswerReplacedRead(fn: () => boolean): void {
 /** Shorter words are held only when they are the same words, never inside another reply. */
 const HOLDS_MIN = 40;
 
-interface RawReply { name: string; text: string; at?: string; kind?: string; replaces?: string; for?: number[] }
+interface RawReply { name: string; text: string; at?: string; kind?: string; from?: string; replaces?: string; for?: number[] }
 interface RawReq { req?: number; reqNode?: string }
 interface RawSlot extends RawReq { answer?: { text: string; at: string }; answerFiled?: string; reactsTo?: RawReq }
 interface Holder { r: RawReply; rs: RawReply[]; head: RawReq }
@@ -88,7 +90,7 @@ export function answerReplacedInRequests(t: { messages?: readonly object[]; open
   const exact = holders.filter((h) => h.r.at === a.at);
   return (exact.length ? exact : holders).every((h) => h.rs.some((x) => x !== h.r && x.replaces === h.r.name
     && typeof x.at === 'string' && x.at > a.at
-    && (answersRequest(x, h.head, own) || !heldElsewhere(x, own, msgs))));
+    && (answersRequest(x, h.head, own) || correctsEvery(x, own, msgs))));
 }
 
 /** Reply `x`, stored under `head`, is the node's word on request `own`: stored under it, or naming it in `for`. */
@@ -97,10 +99,16 @@ function answersRequest(x: RawReply, head: RawReq, own: RawReq): boolean {
   return (head.reqNode ?? '') === (own.reqNode ?? '') && own.req !== undefined && !!x.for?.includes(own.req);
 }
 
-/** Reply `x`'s words are an answer slot of a request other than `own` (a sibling's rewrite filed it). */
-function heldElsewhere(x: RawReply, own: RawReq, msgs: readonly RawSlot[]): boolean {
+/**
+ * Correction `x` counts for every request the reply it replaces answers: a line's correction does; a
+ * slot rewrite counts only for its own request (answersRequest). A record with no source (none is
+ * written today) is read by its words: held by another request's slot, it is that one's answer.
+ */
+function correctsEvery(x: RawReply, own: RawReq, msgs: readonly RawSlot[]): boolean {
+  if (x.from === 'answer') return false;
+  if (x.from) return true;
   const xw = norm(x.text);
-  return msgs.some((m) => {
+  return !msgs.some((m) => {
     const r = requestOf(m);
     return !!m.answer?.text?.trim() && !!r && !sameReq(r, own) && holdsWords(xw, norm(m.answer.text));
   });

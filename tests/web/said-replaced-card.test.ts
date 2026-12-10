@@ -30,7 +30,7 @@ import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { namesOf, requestCards } from '../../web/src/components/org/request-view-model'
-import { AGAIN, BARK, FIRST, FIXED, MULCH, NOW, ask, at, corrected, file, get, put, revert, said, saidAgain, turn, twoForOne, withoutReplaces, write } from '../helpers/said-replaced-shapes'
+import { AGAIN, BARK, FIRST, FIXED, LEAVES, MULCH, NOW, ask, at, corrected, file, get, put, revert, said, saidAgain, turn, twoForOne, twoForOneTwice, withoutReplaces, write } from '../helpers/said-replaced-shapes'
 
 /** threads_reply_said in force, as the server's reader hands it in (reply-said-switch.ts). */
 let saidOn = true
@@ -118,7 +118,7 @@ describe('the switch off reads `replaces` nowhere on the card; on, the reply eac
   // The records they carry hold their `replaces` as stored: left out of the compare, every field drawn from them kept.
   const views = (t: OrgThread) => JSON.stringify({ ex: exchangesOf(t as never), card: cardView(t as never, new Set(), { reply: true }) }, (k, v) => (k === 'replaces' ? undefined : v))
   const off = <X>(fn: () => X): X => { saidOn = false; try { return fn() } finally { saidOn = true } }
-  const shapes: Record<string, () => ThreadsFile> = { corrected, saidAgain: () => saidAgain(), revert, twoForOne }
+  const shapes: Record<string, () => ThreadsFile> = { corrected, saidAgain: () => saidAgain(), revert, twoForOne, twoForOneTwice }
 
   for (const [name, build] of Object.entries(shapes)) {
     it(`${name}: switch off, exchangesOf and the card are byte-identical to the thread with no \`replaces\``, () => {
@@ -153,6 +153,18 @@ describe('the switch off reads `replaces` nowhere on the card; on, the reply eac
       } finally { saidOn = true }
     }
   })
+
+  it('the later slot rewritten twice: the earlier message still keeps its answer, unread, switch on or off (review r2, M1-r2)', () => {
+    const f = twoForOneTwice()
+    expect(shape(f)).toEqual([{ no: 1, replies: ['A1'] }, { no: 2, replies: ['B1>A1', 'B2>B1', 'B3>B2'] }])
+    for (const on of [true, false]) {
+      saidOn = on
+      try {
+        expect(exchangesOf(get(f) as never).map((x) => ({ words: x.answer?.text, known: x.known }))).toEqual([{ words: MULCH, known: false }, { words: LEAVES, known: false }])
+        expect(boxes(f)).toEqual([MULCH, LEAVES])
+      } finally { saidOn = true }
+    }
+  })
 })
 
 /** A box draws these words: whole, or cut to a head (a capped or prefixed box still counts). */
@@ -168,6 +180,7 @@ describe('guard: the node\'s current word is always drawn, and a reply corrected
     'corrected twice': () => turn(corrected(), 'Corrected again: every day in summer, at dawn; every 2 to 3 days otherwise.', 300, said({ replaces: { req: 1 } })),
     revert,
     twoForOne,
+    twoForOneTwice,
   }
   for (const [name, build] of Object.entries(scenarios)) {
     it(name, () => {
@@ -187,7 +200,7 @@ describe('guard: the node\'s current word is always drawn, and a reply corrected
       // A reply corrected in the one request it answers, whose words no slot wrote after the correction
       // holds, is never drawn: only under the newer reply's Earlier.
       const replaced = all.filter((x) => !x.for?.length && all.some((y) => y.replaces === x.name))
-      if (name !== 'twoForOne') expect(replaced.length).toBeGreaterThan(0)
+      if (!name.startsWith('twoForOne')) expect(replaced.length).toBeGreaterThan(0)
       for (const x of replaced) {
         const by = all.find((y) => y.replaces === x.name)!
         if (slots.some((a) => a.at > by.at && x.text.includes(a.text))) continue

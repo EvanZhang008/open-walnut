@@ -86,6 +86,13 @@ export function twoForOne(): ThreadsFile {
   return write(f, part('tm-e00052', BARK, 30), 30)
 }
 
+export const LEAVES = 'Use shredded leaves on the tomato bed, a layer about 5 centimetres deep, before the heat comes.'
+
+/** twoForOne, then #2's slot rewritten once more (review r2, M1-r2): no slot holds BARK any more. */
+export function twoForOneTwice(): ThreadsFile {
+  return write(twoForOne(), part('tm-e00052', LEAVES, 45), 45)
+}
+
 /** The thread with every `replaces` taken out: what the card read before any reader of it existed. */
 export function withoutReplaces(t: OrgThread): OrgThread {
   const strip = <X extends object>(x: X): X => {
