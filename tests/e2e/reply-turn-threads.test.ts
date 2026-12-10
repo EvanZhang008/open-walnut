@@ -16,6 +16,9 @@
  *   5. a card line read at a real turn end (the runner's result on the bus), with the messages the
  *      turn streamed and with none (a stream read again, a settle no stream reached): linked, the
  *      change names the session, and the held rows' read carries the line;
+ *      and a turn his message sent on one thread opened, whose card line answers another, ending on
+ *      its reply or on a message of card lines alone (no row of its own): its reply keeps its own
+ *      line and gains the other;
  *   6. a server restart between the op and the turn's end: still linked;
  *   7. a delta read: a reply whose call came in an earlier read, a write heard after the reply, a
  *      line that moves from a reply of a running turn to its last words, a turn of 1,000 rows;
@@ -67,10 +70,10 @@ async function boot(): Promise<void> {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
-/** His words typed into the chat (routes/session-chat.ts' own steps): Walnut files them as a thread. */
-async function typeIntoChat(text: string): Promise<string> {
+/** His words typed into the chat (routes/session-chat.ts' own steps): Walnut files them as a thread; `threadId`: sent on that thread (its card). */
+async function typeIntoChat(text: string, threadId?: string): Promise<string> {
   const record = await getSessionByClaudeId(SID)
-  const prepared = await prepareHintedSend(SID, record, text, { sentBy: 'person' })
+  const prepared = await prepareHintedSend(SID, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}) })
   await sendMessageToSession(SID, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
   return prepared.enqueueText
@@ -288,6 +291,52 @@ describe('a reply linked to the threads its turn wrote', () => {
       const replyId = rowOf(rows, words)?.msgId
       expect(late.rowLines?.find((l) => l.msgId === replyId)?.wrote?.map((t) => t.id), `streamed: ${streamed}`).toEqual([shed])
     }
+  })
+
+  it('his message sent on one thread, a streamed reply whose card line answers another: the reply keeps its own line and carries the other, live and after a fresh read', async () => {
+    // The shape a real session showed: the turn opens on his message sent on a thread (its card), so
+    // the reply carries that thread's own line; the reply streams under the message id its transcript
+    // row keeps (the API's message.id rides both: providers/claude-code-session.ts message_start,
+    // history-parse.ts msgId); and a card line answers ANOTHER thread. `cardAlone`: the turn ends on a
+    // message of card lines alone (what a session writes when Walnut sent a missing line back), which
+    // the history folds into the reply before it, so the last message streamed has no row of its own.
+    const endsOn = async (cardAlone: boolean, words: string, summary: string): Promise<void> => {
+      await writeChat([{ type: 'user', text: await typeIntoChat(cardAlone ? 'and the tomato stakes, how tall?' : 'and when do the tomatoes need staking?', tomatoes) }])
+      const line = `<walnut-card thread="${shed}" state="answered" summary="${summary}"/>`
+      const messages = cardAlone ? [words, `${line}\n<walnut-card thread="${tomatoes}" state="answered"/>`] : [`${words}\n${line}`]
+      const ids = await writeChat(messages.map((text) => ({ type: 'assistant' as const, text })))
+      const heard: Array<{ taskId?: string; wroteBy?: string }> = []
+      bus.subscribe('test-card-other', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { taskId?: string; wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
+      try {
+        messages.forEach((delta, i) => bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: SID, taskId: leadId, delta, msgId: ids[i] }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' }))
+        bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: leadId, turnGen: ++turnGen, result: messages.at(-1), isError: false, totalCost: 0.01, costDelta: 0.01, duration: 1000 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+        const deadline = Date.now() + 15_000
+        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
+        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
+        // Live: the change names the session, so its open chat reads its rows again.
+        expect(heard.some((d) => d.taskId === leadId && d.wroteBy === SID), `cardAlone: ${cardAlone}`).toBe(true)
+      } finally {
+        bus.unsubscribe('test-card-other')
+      }
+      const marks = (await threads()).find((t) => t.id === shed)!.turnWrites ?? []
+      const rows = await webRows()
+      const row = rowOf(rows, words)
+      // The mark names the reply's own row, the first message: the history keeps no row of a second one.
+      expect(row?.msgId).toBe(ids[0])
+      if (cardAlone) expect(rows.some((r) => r.msgId === ids[1])).toBe(false)
+      // Its own line (the thread his message was sent on), and the other thread its card line wrote.
+      expect(row?.thread?.id, `cardAlone: ${cardAlone}`).toBe(tomatoes)
+      expect(wroteOf(rows, words), `cardAlone: ${cardAlone} ${JSON.stringify(marks)}`).toEqual([shed])
+      expect(marks.at(-1)?.row, `cardAlone: ${cardAlone}`).toBe(ids[0])
+      // The held rows' read the change causes gives the reply its lines too.
+      const before = rows.slice(0, rows.findIndex((r) => (r.text ?? '').includes(words)) + 1)
+      const late = await deltaRows(before, { lines: true })
+      const held = late.rowLines?.find((l) => l.msgId === ids[0] && !l.tools)
+      expect(held?.thread?.id, `cardAlone: ${cardAlone}`).toBe(tomatoes)
+      expect(held?.wrote?.map((t) => t.id), `cardAlone: ${cardAlone}`).toEqual([shed])
+    }
+    await endsOn(false, 'Stake the tomatoes a week after planting; the shed door is planed too.', 'Planed and oiled, it closes.')
+    await endsOn(true, 'Stakes of a metre and a half; the shed door got a new latch.', 'A new latch holds it shut.')
   })
 
   it('a server restart between the op and the turn\'s end: the reply is still linked', async () => {

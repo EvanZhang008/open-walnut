@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { parseSessionMessages } from '../../../src/core/session-history.js'
-import { turnRows } from '../../../src/core/org/turn-lines-durable.js'
+import { endRowId, turnRows } from '../../../src/core/org/turn-lines-durable.js'
 
 const at = (min: number, s = 0) => new Date(Date.UTC(2026, 11, 8, 1, min) + s * 1000).toISOString()
 const ms = (min: number, s = 0) => Date.parse(at(min, s))
@@ -133,5 +133,31 @@ describe('a late turn\'s rows: from the row that opens it to its own end, never 
     ])
     expect(turnRows(rows, { ids: ['msg-gone', 'msg-e1b'], words: 'Compost next week.', untilMs: ms(35) }).whole).toBe(false)
     expect(turnRows(parse([user('hello', at(24))]), { ids: ['msg-x'], untilMs: ms(35) })).toEqual({ texts: [], ids: [], whole: false })
+  })
+})
+
+describe('a turn end\'s reply row: the row the history keeps, whatever message the turn streamed last', () => {
+  it('a turn that ends on a message of card lines alone names the reply before it, the row that message folds into', () => {
+    const rows = parse([
+      user('how tall should the bean poles be?', at(40)),
+      reply('msg-f1', `Two metres, tied at the top.\n\n${LINE_B}`, at(41)),
+      // Walnut sent a missing line back: the session's next message is that line alone.
+      reply('msg-f2', LINE_A, at(42)),
+    ])
+    // The history keeps no row of the card-only message: its line went to the reply before it.
+    expect(rows.some((r) => r.msgId === 'msg-f2')).toBe(false)
+    expect(endRowId(rows, { ids: ['msg-f1', 'msg-f2'], words: LINE_A, untilMs: ms(42) })).toBe('msg-f1')
+  })
+
+  it('the newest streamed message that has a row; by the end\'s words when none streamed; never by time alone', () => {
+    const rows = parse([
+      user('and the peas?', at(50)),
+      tool('msg-g0', at(50, 10)),
+      toolResult(at(50, 20)),
+      reply('msg-g1', `Peas go in next week.\n\n${LINE_A}`, at(51)),
+    ])
+    expect(endRowId(rows, { ids: ['msg-g0', 'msg-g1'], untilMs: ms(51) })).toBe('msg-g1')
+    expect(endRowId(rows, { words: 'Peas go in next week.', untilMs: ms(51) })).toBe('msg-g1')
+    expect(endRowId(rows, { ids: ['msg-elsewhere'], words: 'Words no row holds.', untilMs: ms(51) })).toBeUndefined()
   })
 })

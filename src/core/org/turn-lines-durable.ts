@@ -129,34 +129,48 @@ export async function turnFromTranscript(sessionId: string, end: TurnEndKnown): 
   }
 }
 
-/** The session's transcript tail as rows, within TURN_READ_MS; null when the read failed or ran out of time. */
-async function transcriptRows(sessionId: string): Promise<readonly SessionHistoryMessage[] | null> {
+/** The session's transcript tail as rows, within `withinMs`; null when the read failed or ran out of time. */
+async function transcriptRows(sessionId: string, withinMs = TURN_READ_MS): Promise<readonly SessionHistoryMessage[] | null> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const rec = await getSessionByClaudeId(sessionId).catch(() => null);
   const { readSessionHistoryTail } = await import('../session-history.js');
-  return withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), TURN_READ_MS, () => null);
+  return withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), withinMs, () => null);
+}
+
+/** The longest a turn end waits for its reply's row (endReplyRow): past it the last streamed message is named, as before the read. */
+export const END_ROW_READ_MS = 2_000;
+
+/**
+ * The message id of the row that is this end's reply among `rows` (the transcript as read): the
+ * newest row of a message the leader streamed for the turn, else the row of the end's own words;
+ * never one found by its time alone (a wrong line is worse than none). Undefined: none. Pure.
+ */
+export function endRowId(rows: readonly TurnRow[], end: TurnEndKnown): string | undefined {
+  const e = endRow(rows, end);
+  return e.at >= 0 && !e.byTime ? rows[e.at]!.msgId : undefined;
 }
 
 /**
  * The chat row of a turn end's reply (its message id), for the mark its card lines leave on the threads
- * they write (experiment reply_turn_threads, turn-wrote.ts): the last message the leader streamed for
- * the turn, else the transcript's row of the end's own words (endRow by its words, never by its time
- * alone: a wrong line is worse than none). An end with no streamed message (a stream read again after a
- * reconnect, a settle no stream reached, a host's end) placed its mark by time, and a turn within
- * seconds of it, or an end heard late, left the reply with no line (2026-12-10). Undefined when neither
- * is known: the mark is placed by its time then. Never throws.
+ * they write (experiment reply_turn_threads, turn-wrote.ts): the transcript's row of the newest message
+ * the leader streamed for the turn, else of the end's own words (endRowId). A mark names a row the
+ * history keeps, or it is placed nowhere (turn-wrote.ts turnOfMark), and the last streamed message is
+ * not always one: a message of card lines alone (what a session writes when Walnut sent a missing line
+ * back) is folded into the reply before it and has no row (history-parse.ts), so the reply of a turn
+ * that ended on one showed none of its lines (2026-12-10). An end with no streamed message (a stream
+ * read again after a reconnect, a settle no stream reached, a host's end) is found by its words.
+ * Read within END_ROW_READ_MS: a read that fails or runs out names the last streamed message, as
+ * before; one that finds neither leaves the mark to its time. Never throws.
  */
 export async function endReplyRow(sessionId: string, end: { replyIds?: readonly string[]; words?: string; untilMs: number }): Promise<string | undefined> {
   const streamed = end.replyIds?.at(-1);
-  if (streamed) return streamed;
-  if (!end.words?.trim()) return undefined;
+  if (!streamed && !end.words?.trim()) return undefined;
   try {
-    const rows = await transcriptRows(sessionId);
-    if (!rows) return undefined;
-    const e = endRow(rows, { words: end.words, untilMs: end.untilMs });
-    return e.at >= 0 && !e.byTime ? rows[e.at]!.msgId : undefined;
+    const rows = await transcriptRows(sessionId, END_ROW_READ_MS);
+    if (!rows) return streamed;
+    return endRowId(rows, { ...(end.replyIds ? { ids: end.replyIds } : {}), ...(end.words?.trim() ? { words: end.words } : {}), untilMs: end.untilMs });
   } catch {
-    return undefined;
+    return streamed;
   }
 }
 

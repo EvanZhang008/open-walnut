@@ -102,7 +102,14 @@ describe('every way a turn writes a thread is seen by the link', () => {
     }
     expect(calls.length).toBeGreaterThan(5)
     for (const c of calls) {
-      if (/^\s*opTurn\(/.test(c.door) || /\brow\b/.test(c.door)) continue
+      if (/^\s*opTurn\(/.test(c.door)) continue
+      if (/\brow\b/.test(c.door)) {
+        // The row is the one the history keeps (endReplyRow reads it from the transcript): the last
+        // streamed message may have none (a message of card lines alone folds into the reply before it).
+        expect(read(c.file), `${c.file}: a mark's row comes from turn-lines-durable.ts endReplyRow, never a streamed id as it is`).toMatch(/\bendReplyRow\(/)
+        expect(read(c.file), `${c.file}: a mark's row comes from turn-lines-durable.ts endReplyRow, never a streamed id as it is`).not.toMatch(/row:\s*input\.replyIds/)
+        continue
+      }
       expect(TIME_ONLY[c.file], `${c.file}: writtenByTurn(${c.door.slice(0, 80)}) names no op call and no reply row: pass row (turn-lines-durable.ts endReplyRow), or list it in TIME_ONLY with why its time places it`).toBeDefined()
     }
   })
