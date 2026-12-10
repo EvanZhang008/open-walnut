@@ -84,25 +84,29 @@ pub fn plan(cfg: &Config) -> Result<Plan> {
     })
 }
 
-/// How each path's congestion controller is made: BBR, which keeps what is in flight near the
-/// measured bandwidth times the path's least round trip, never Cubic (QUIC's default), which
-/// grows until a packet is lost. A relayed path is QUIC inside one TCP connection to the relay,
-/// and TCP hides every loss: Cubic never backs off there and fills that connection's send buffer,
-/// which the kernel lets grow to megabytes, and every member's packets wait behind it. On a slow
-/// uplink (2026-12-09, a public network after a wake) the Mac's relay socket held 1.2 MB waiting,
-/// each relayed machine read 9 to 13 s round trips at a few KB/s, and a relay write that could
-/// not finish in 15 s dropped the relay connection itself (iroh's relay send timeout).
+/// How each path's congestion controller is made: Cubic, QUIC's default, unless
+/// `WALNUT_NET_CC=bbr` is in walnut-net's environment (the Walnut server that starts it passes
+/// `cubic` unless its own environment names one: net-config-core.ts netChildEnv).
 ///
-/// `WALNUT_NET_CC=cubic` in walnut-net's environment puts QUIC's default back (an off switch while
-/// BBR is new here); anything else, or nothing, is BBR.
+/// 0.3.1 made BBR the default (2026-12-09: on a slow public network Cubic filled the Mac's relay
+/// socket with 1.2 MB, since a relayed path is QUIC inside one TCP connection that hides every
+/// loss). BBR caps what it has in flight near twice its bandwidth estimate times the least round
+/// trip it saw, and a relayed path's round trip grows with whatever waits in the TCP queues on
+/// the way, the reverse direction's too: the window runs out, what it delivers falls, the
+/// estimate follows it down and the window shrinks again. On 12-10 the Mac's reads of a dev
+/// host's history fell from 0.35 to 3.2 MB/s to 130 to 290 KB/s over the same relay. In the
+/// network simulator (scripts/net-sim/cc-ab; relay at 50 ms, the leader's uplink shared with a
+/// plain TCP upload) a BBR sender read 77 KB/s and uploaded 30 KB/s where Cubic moved 374 and
+/// 326 KB/s. BBR does keep small calls quick when walnut-net's own traffic is all that fills
+/// the link (143 ms against 1.5 s at the median there), which is why it stays one variable away.
 pub(crate) fn congestion() -> Arc<dyn ControllerFactory + Send + Sync> {
     congestion_for(std::env::var("WALNUT_NET_CC").ok().as_deref())
 }
 
 pub(crate) fn congestion_for(choice: Option<&str>) -> Arc<dyn ControllerFactory + Send + Sync> {
     match choice.map(str::trim) {
-        Some(c) if c.eq_ignore_ascii_case("cubic") => Arc::new(CubicConfig::default()),
-        _ => Arc::new(Bbr3Config::default()),
+        Some(c) if c.eq_ignore_ascii_case("bbr") => Arc::new(Bbr3Config::default()),
+        _ => Arc::new(CubicConfig::default()),
     }
 }
 
@@ -670,6 +674,22 @@ fn path_json(p: &iroh::endpoint::Path<'_>) -> Value {
         "local": format!("{:?}", p.local_addr()),
         "selected": p.is_selected(),
         "rttMs": ms(p.rtt()),
+        "cc": cc_json(&p.stats()),
+    })
+}
+
+/// What this end's congestion controller holds on a path and what it lost: the window, its bandwidth
+/// estimate (BBR only), the packets it declared lost and its congestion events, and the bytes each
+/// way. A link that is slow on the wire shows here which end holds the bytes back.
+fn cc_json(s: &iroh::endpoint::PathStats) -> Value {
+    json!({
+        "cwnd": s.cwnd,
+        "bwKbps": s.bandwidth_estimate.map(|b| b / 1000),
+        "lost": s.lost_packets,
+        "congestionEvents": s.congestion_events,
+        "sentPackets": s.sent_packets,
+        "txBytes": s.udp_tx.bytes,
+        "rxBytes": s.udp_rx.bytes,
     })
 }
 
@@ -688,6 +708,7 @@ pub(crate) fn link_json(conn: &Connection) -> Value {
 /// One log line each time a connection's open paths or its selected path change, on both
 /// sides: what is needed to see from the two machines' logs which path each end sends on.
 fn log_paths(conn: Connection, peer: EndpointId, side: &'static str) {
+    log_stats(conn.clone(), peer, side);
     tokio::spawn(async move {
         use n0_future::StreamExt;
         let id = conn.stable_id();
@@ -704,6 +725,21 @@ fn log_paths(conn: Connection, peer: EndpointId, side: &'static str) {
             if s != last {
                 log::info("paths", json!({"peer": peer.to_string(), "side": side, "conn": id, "paths": v}));
                 last = s;
+            }
+        }
+    });
+}
+
+/// With `WALNUT_NET_STATS_SECS=<n>`, one line every n seconds per connection with its selected
+/// path's congestion state (cc_json), while it is open: for a network simulation or a slow link.
+fn log_stats(conn: Connection, peer: EndpointId, side: &'static str) {
+    let Some(every) = std::env::var("WALNUT_NET_STATS_SECS").ok().and_then(|s| s.trim().parse::<u64>().ok()).filter(|n| *n > 0) else { return };
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(every));
+        while conn.close_reason().is_none() {
+            tick.tick().await;
+            if let Some(p) = conn.paths().iter().find(|p| p.is_selected()) {
+                log::info("path stats", json!({"peer": peer.to_string(), "side": side, "conn": conn.stable_id(), "kind": if p.is_relay() { "relay" } else { "direct" }, "rttMs": ms(p.rtt()), "cc": cc_json(&p.stats())}));
             }
         }
     });
@@ -768,19 +804,23 @@ mod tests {
         assert_eq!(plan(&cfg(json!({"relayMode": "public"}))).unwrap(), Plan { n0: true, relay: None });
     }
 
-    /// A relayed path runs inside one TCP connection, which hides every loss: a controller that
-    /// waits for loss (Cubic, NewReno) fills that connection's send buffer and every member waits
-    /// behind it (2026-12-09: 1.2 MB unsent on the Mac's relay socket, 9 to 13 s round trips).
+    /// 2026-12-10: with BBR on every path (0.3.1) the Mac's reads of a dev host over the relay fell
+    /// from 0.35 to 3.2 MB/s to 130 to 290 KB/s. BBR's window follows its bandwidth estimate times the
+    /// least round trip, and on a relayed path the round trip grows with the relay's TCP queues
+    /// (the reverse direction's too), so the window runs out and the estimate falls with it. Cubic
+    /// is the default; BBR only when asked for.
     #[test]
-    fn each_path_bounds_its_flight_by_bandwidth_and_round_trip_not_by_loss() {
+    fn a_path_runs_cubic_unless_bbr_is_asked_for() {
         // Built the way noq builds each path's controller.
-        let c = congestion_for(None).build(std::time::Instant::now(), 1200);
-        assert!(c.into_any().downcast::<noq_proto::congestion::Bbr3>().is_ok(), "the congestion controller must be BBR");
-        // The off switch, and only it, puts Cubic back.
-        let off = congestion_for(Some("cubic")).build(std::time::Instant::now(), 1200);
-        assert!(off.into_any().downcast::<noq_proto::congestion::Cubic>().is_ok(), "WALNUT_NET_CC=cubic is Cubic");
-        let other = congestion_for(Some("bogus")).build(std::time::Instant::now(), 1200);
-        assert!(other.into_any().downcast::<noq_proto::congestion::Bbr3>().is_ok(), "an unknown choice is BBR");
+        let is_cubic = |c: Option<&str>| congestion_for(c).build(std::time::Instant::now(), 1200).into_any().downcast::<noq_proto::congestion::Cubic>().is_ok();
+        let is_bbr = |c: Option<&str>| congestion_for(c).build(std::time::Instant::now(), 1200).into_any().downcast::<noq_proto::congestion::Bbr3>().is_ok();
+        assert!(is_cubic(None), "no choice is Cubic");
+        for c in ["cubic", "", "bogus", "bbr2", "newreno"] {
+            assert!(is_cubic(Some(c)), "WALNUT_NET_CC={c:?} is Cubic");
+        }
+        for c in ["bbr", " BBR ", "Bbr"] {
+            assert!(is_bbr(Some(c)), "WALNUT_NET_CC={c:?} is BBR");
+        }
         // And it is the one the endpoint runs: endpoint() gives transport_config() to the builder.
         let src = include_str!("node.rs");
         let body = &src[src.find("async fn endpoint(").unwrap()..];

@@ -25,7 +25,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { fetchNetBinary } from './net-binary.js'
-import { netConfigFileText, parseNetConfig, previousNetBinary, pruneNetBinaries, type NetConfigureRequest } from './net-config-core.js'
+import { netChildEnv, netConfigFileText, parseNetConfig, previousNetBinary, pruneNetBinaries, type NetConfigureRequest } from './net-config-core.js'
 import {
   endpointArg, ensurePrivateDir, inviteList, JOIN_PROTOCOL, joinRequest, NetConfigRefused, netControlCall, netControlPath, netKeyId,
   OLD_NET, OLD_NET_RELAY, OLD_NET_RELAY_RETRY, writeFileAtomic, type JoinAsk, type NetStatus,
@@ -237,7 +237,7 @@ export function createNetSupervisor(deps: NetDeps) {
     childStartedAt = now()
     let proc: ChildProcess
     try {
-      proc = deps.spawn(bin, ['run', '--config', configFile, '--exit-on-stdin-eof'], { stdio: ['pipe', 'pipe', 'pipe'], detached: false })
+      proc = deps.spawn(bin, ['run', '--config', configFile, '--exit-on-stdin-eof'], { stdio: ['pipe', 'pipe', 'pipe'], detached: false, env: netChildEnv() })
     } catch (err) {
       lastError = `walnut-net did not start: ${(err as Error).message}`
       scheduleRestart()

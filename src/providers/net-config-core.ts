@@ -179,6 +179,18 @@ export function netStateDirOf(opts: { serviceStateDir?: string | null; prodDaemo
   return opts.join(opts.daemonDir, 'net')
 }
 
+/**
+ * walnut-net's environment: this server's own, with `WALNUT_NET_CC=cubic` when it names no
+ * congestion controller. walnut-net 0.3.1 ran BBR on every path unless told otherwise, and BBR
+ * collapses on a relayed path whose round trip grows with the relay's queues (host-network.md,
+ * "A slow or changing network"); this keeps Cubic on a host that still runs 0.3.1, the older
+ * download it runs while a newer one comes in. A controller the user named is passed on as it is.
+ * Cubic is also walnut-net's own default from 0.3.2: this can go once no host runs 0.3.1.
+ */
+export function netChildEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return env.WALNUT_NET_CC?.trim() ? env : { ...env, WALNUT_NET_CC: 'cubic' }
+}
+
 /** The walnut-net executable for this install: $WALNUT_NET_BIN, else beside the daemon, else none. */
 export function resolveNetBinary(opts: { env?: NodeJS.ProcessEnv; dirs: string[] }): string | null {
   const env = opts.env ?? process.env

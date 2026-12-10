@@ -466,11 +466,28 @@ when it is removed is not told, but it can no longer reach anything.
 
 ## A slow or changing network
 
-- Every path's congestion control is BBR (`node.rs` `congestion`), not QUIC's default Cubic. A
-  relayed path is QUIC inside one TCP connection to the relay, which hides every loss, so Cubic
-  never backed off there: it filled that connection's send buffer (megabytes on macOS) and
-  every machine's packets waited behind it. 2026-12-09, a public network after a wake: 1.2 MB
-  unsent on the Mac's relay socket, 9 to 13 s round trips at a few KB/s, relay drops.
+- Every path's congestion control is Cubic, QUIC's default (`node.rs` `congestion`);
+  `WALNUT_NET_CC=bbr` picks BBR. The Walnut server passes `WALNUT_NET_CC=cubic` to the walnut-net
+  it starts unless its own environment names one (`net-config-core.ts` `netChildEnv`), so a host
+  still on 0.3.1, which ran BBR unless told otherwise, runs Cubic too. 0.3.1 ran BBR because on a
+  slow public network (2026-12-09) Cubic had filled the Mac's relay socket: a relayed path is QUIC
+  inside one TCP connection, which hides every loss, so Cubic grows until QUIC's flow control
+  stops it (1.2 MB unsent, 9 to 13 s round trips). BBR collapsed instead: it keeps what is in
+  flight near twice its bandwidth estimate times the least round trip it saw, and a relayed path's
+  round trip grows with whatever waits in the relay's TCP queues, the other direction's too; the
+  window runs out, what it delivers falls, the estimate follows it and the window shrinks again.
+  On 12-10 the Mac's reads of a dev host's history moved 0.35 to 3.2 MB/s before 0.3.1 and 130
+  to 290 KB/s after it, on the same relay path, and small copies from the Mac to that host went
+  from 0.2 s to 0.4 to 1.5 s at the median: worse at 05:44Z, when the Mac took 0.3.1, and again at
+  06:44Z, when the host did. `scripts/net-sim/cc-ab` (relay at 50 ms, the leader's uplink shared
+  with a plain TCP upload): BBR read 77 KB/s and uploaded 30 KB/s, Cubic 374 and 326 KB/s; with
+  only walnut-net on the link BBR kept small calls at 143 ms where Cubic's took 1.5 s, the gain
+  0.3.1 was for, and the one this gives back. Until a host's own Walnut server has updated it
+  keeps BBR on what it sends, whatever the Mac runs.
+- Each path in `walnut net status` carries `cc`: this end's congestion window, BBR's bandwidth
+  estimate (`bwKbps`, null on Cubic), the packets it declared lost, its congestion events and the
+  bytes each way, so a slow link shows which end holds the bytes back.
+  `WALNUT_NET_STATS_SECS=<n>` logs the same for each connection every n seconds.
 - A sleep makes walnut-net tell iroh the network may have changed and dial every machine it
   had dialled again (`node.rs` `watch_sleep`, `refresh_outgoing`). A sleep is a clock that runs
   while asleep (Linux `CLOCK_BOOTTIME`, macOS `CLOCK_MONOTONIC`) running 5 s past one that stops
@@ -595,7 +612,8 @@ Compare a change by running the same profiles from its tree (`NETSIM_REPO=<tree>
 | Env | Meaning |
 |---|---|
 | `WALNUT_NET_BIN` | Use this walnut-net |
-| `WALNUT_NET_CC=cubic` | walnut-net's QUIC paths use Cubic, QUIC's default, instead of BBR (an off switch; walnut-net inherits it from the environment of the Walnut server that starts it) |
+| `WALNUT_NET_CC=bbr` | walnut-net's QUIC paths use BBR instead of Cubic (walnut-net reads it from its environment; the Walnut server that starts it passes `cubic` when its own environment names none) |
+| `WALNUT_NET_STATS_SECS=<n>` | walnut-net logs each connection's congestion state (`path stats`) every n seconds |
 | `WALNUT_NET_NO_DOWNLOAD=1` | Never download it |
 | `WALNUT_NET_RELEASE_BASE_URL` | Where releases are downloaded from |
 | `WALNUT_NET_ALLOW_HTTP_RELAY=1` | Let walnut-net use a plain-HTTP relay (tests) |
