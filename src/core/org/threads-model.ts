@@ -53,7 +53,7 @@
  * store (threads-store.ts) runs them under the file lock.
  */
 import type { ThreadVia } from './thread-row-words.js';
-import { normalizeTurnWrites, type TurnWrite } from './turn-write-mark.js';
+import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
@@ -2327,6 +2327,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
   const turn = mergedState(from, into, opts.replyTurn);
+  // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
+  const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
@@ -2338,6 +2340,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(handQuoted.length ? { handQuoted } : {}),
     ...(quoteKept ? { quoteKept } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
+    ...(turnWrites ? { turnWrites } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
     ...turn,
   };

@@ -131,8 +131,8 @@ describe('a merge leaves a closed record', () => {
     const marked = { ...f, threads: f.threads.map((t) => (t.id === b ? { ...t, turnWrites: marks } : t)) }
     const merged = mergeThreads(marked, b, a, NODE, at(250)).file
     expect(merged.threads.find((t) => t.id === b)!.turnWrites).toEqual(marks)
-    // The thread it went into keeps its own marks only: the record's are read through the record.
-    expect(merged.threads.find((t) => t.id === a)!.turnWrites).toBeUndefined()
+    // The thread it went into holds them too (threads-model.ts mergeThreads): its line outlives the record.
+    expect(merged.threads.find((t) => t.id === a)!.turnWrites).toEqual(marks)
     // From disk: the valid marks, a broken one dropped; a record with none has no field.
     const raw = JSON.parse(JSON.stringify(merged)) as { threads: Array<{ id: string; turnWrites?: unknown[] }> }
     raw.threads.find((t) => t.id === b)!.turnWrites!.push({ sid: 7, at: 'never' })

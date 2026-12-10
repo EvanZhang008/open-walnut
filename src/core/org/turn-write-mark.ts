@@ -22,6 +22,24 @@ export interface TurnWrite { sid: string; at: string; op?: string; row?: string;
  */
 export const TURN_WRITES_MAX = 30;
 
+/**
+ * The marks of the thread a merge keeps: its own with those of the thread merged into it, each once,
+ * oldest first, the newest TURN_WRITES_MAX kept. The replies that listed the merged thread then list
+ * the kept one for as long as it lives, whether or not the merge leaves a record (2026-12-10: a merge
+ * dropped them and those replies lost their line). Pure.
+ */
+export function mergedTurnWrites(into: readonly TurnWrite[] | undefined, from: readonly TurnWrite[] | undefined): TurnWrite[] | undefined {
+  if (!from?.length) return into?.length ? [...into] : undefined;
+  const seen = new Set<string>();
+  const all = [...(into ?? []), ...from].filter((w) => {
+    const key = JSON.stringify([w.sid, w.at, w.row ?? '', w.op ?? '', w.call ?? '']);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return all.sort((a, b) => a.at.localeCompare(b.at)).slice(-TURN_WRITES_MAX);
+}
+
 /** A stored `turnWrites` as read back: valid marks only, or none. Pure. */
 export function normalizeTurnWrites(v: unknown): TurnWrite[] | undefined {
   if (!Array.isArray(v)) return undefined;

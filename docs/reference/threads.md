@@ -780,12 +780,13 @@ wrote, the same line and the same click (`src/core/org/turn-wrote.ts`).
 - **Every caller of a store writer** runs inside `writtenByTurn` on its own line or is listed with why
   it links nothing (`tests/core/org/turn-wrote-callers.test.ts`); a decision letter's or Board choice's
   held thread is listed as not linked yet.
-- **A merge keeps the line**: a merged thread's record keeps its marks (`thread-merged-record.ts`
-  `mergedRecord`), and the read follows every merge to the thread kept in the end, so a reply that
-  listed the merged thread lists that one (2026-12-10: the record dropped the marks and the reply lost
-  its line). Every place that builds a thread with no message is listed with where its marks are
-  (`tests/core/org/thread-stub-marks-guard.test.ts`). A record is swept after its week like every
-  closed thread; its replies then list nothing for it.
+- **A merge keeps the line**: the marks of a merged thread go to the thread the merge keeps
+  (`threads-model.ts` `mergeThreads`, `mergedTurnWrites`: each once, the newest 30), with or without a
+  record, and stay on the record too; the read follows every merge on a node and a merge made where a
+  thread moved to (`movedTo.merged`), so a reply that listed the merged thread lists the kept one for
+  as long as that one lives (2026-12-10: the merge dropped the marks and the reply lost its line).
+  Every exported way the model takes a thread out of its place is listed with where its marks go
+  (`tests/core/org/thread-stub-marks-guard.test.ts`).
 - **Not covered**: a lead's write on a thread of a task below that was never on the lead's own
   Threads (no record there to follow): its mark is on that task's thread, which the lead's chat read
   does not open.

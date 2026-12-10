@@ -40,7 +40,7 @@ export interface ReplyRow {
 
 /** A filed message of his, with its time read once. */
 interface Kept { m: ThreadMessage; atMs: number }
-interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string; call?: string }> }
+interface Entry { id: string; title: string; closed: boolean; movedTo?: string; movedAtMs?: number; /** Merged where it moved to, into this thread there (thread-tree-merge.ts leaves no record of it there). */ mergedThere?: string; into?: string; messages: readonly Kept[]; writes?: ReadonlyArray<{ sid: string; atMs: number; op?: string; row?: string; call?: string }> }
 /** An answer a thread keeps, by the time of its row: two rows of one moment are told apart by their words. */
 interface KeptAnswer { thread: string; head: string; askedAt: number }
 interface NodeIndex {
@@ -89,7 +89,7 @@ async function readIndex(node: string): Promise<NodeIndex> {
   for (const t of file.threads) {
     const messages = t.messages.map((m) => ({ m, atMs: Date.parse(m.at) }));
     const writes = t.turnWrites?.map((w) => ({ sid: w.sid, atMs: Date.parse(w.at), ...(w.op ? { op: w.op } : {}), ...(w.row ? { row: w.row } : {}), ...(w.call ? { call: w.call } : {}) }));
-    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task, movedAtMs: Date.parse(t.movedTo.at) } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages, ...(writes?.length ? { writes } : {}) };
+    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task, movedAtMs: Date.parse(t.movedTo.at), ...(t.movedTo.merged ? { mergedThere: t.movedTo.merged } : {}) } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages, ...(writes?.length ? { writes } : {}) };
     byId.set(t.id, entry);
     for (const k of messages) {
       if (Number.isFinite(k.atMs)) timeline.push({ ...k, entry });
@@ -161,15 +161,24 @@ function mergedTo(index: NodeIndex, entry: Entry, passed?: Set<Entry>): Entry {
   return at;
 }
 
-/** The entry followed through its moves to the node that holds it. */
+/** The entry followed through its moves to the node that holds it: the thread itself, or the one it was merged into there. */
 async function holderOf(node: string, entry: Entry): Promise<{ node: string; entry: Entry }> {
   let at = { node, entry };
   for (let hop = 0; hop < MAX_HOPS && at.entry.movedTo; hop++) {
-    const next = (await indexOf(at.entry.movedTo)).byId.get(at.entry.id);
+    const there = (await indexOf(at.entry.movedTo)).byId;
+    const next = there.get(at.entry.id) ?? (at.entry.mergedThere ? there.get(at.entry.mergedThere) : undefined);
     if (!next) break;
     at = { node: at.entry.movedTo, entry: next };
   }
   return at;
+}
+
+/** Where the thread is now: through its moves to the node that holds it, then through the merges there. `passed` gains each entry reached. */
+async function landedAt(node: string, entry: Entry, passed?: Set<Entry>): Promise<{ node: string; entry: Entry }> {
+  if (!entry.movedTo) return { node, entry };
+  const at = await holderOf(node, entry);
+  passed?.add(at.entry);
+  return at.entry.into ? { node: at.node, entry: mergedTo(await indexOf(at.node), at.entry, passed) } : at;
 }
 
 function lineOf(at: { node: string; entry: Entry }, chat: string): ReplyThread {
@@ -191,7 +200,7 @@ async function userThread(row: ReplyRow | null, told: ReplyThread, chat: string,
   // A merged thread's record: his message is in the thread it went into (thread-merged-record.ts).
   if (entry?.into) entry = mergedTo(index, entry);
   if (!entry) return { id: told.id, ...(told.title ? { title: told.title } : {}), ...(home !== chat ? { node: home } : {}), gone: true };
-  return lineOf(await holderOf(home, entry), chat);
+  return lineOf(await landedAt(home, entry), chat);
 }
 
 async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: { chat: string; sid?: string }): Promise<R[]> {
@@ -223,7 +232,7 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
     // One row answering two of his messages: the one the carry names (the later message), else the latest asked.
     const pick = kept.find((a) => a.thread === carried.get(i)?.id) ?? kept.reduce<KeptAnswer | undefined>((b, a) => (!b || a.askedAt > b.askedAt ? a : b), undefined);
     const entry = pick ? own.byId.get(pick.thread) : undefined;
-    const thread = entry ? lineOf(await holderOf(ctx.chat, entry), ctx.chat) : carried.get(i);
+    const thread = entry ? lineOf(await landedAt(ctx.chat, entry), ctx.chat) : carried.get(i);
     if (thread) out[i] = { ...row, thread };
   }
   return out;
@@ -250,12 +259,7 @@ async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string
     let at = { node: ctx.chat, entry: mergedTo(own, entry, passed) };
     const movedLater = !!at.entry.movedTo && !(Number.isFinite(firstMs) && (at.entry.movedAtMs ?? Number.NaN) < firstMs);
     if (![...passed].some((e) => marksOf(e).length) && !movedLater) continue;
-    if (at.entry.movedTo) {
-      at = await holderOf(ctx.chat, at.entry);
-      passed.add(at.entry);
-      // Merged where it moved to: the thread it went into there.
-      if (at.entry.into) at = { node: at.node, entry: mergedTo(await indexOf(at.node), at.entry, passed) };
-    }
+    at = await landedAt(ctx.chat, at.entry, passed);
     // Marked where it is now (a moved thread's marks went with it), here before it moved, or on the record a merge left of it.
     const writes = [...passed].flatMap(marksOf);
     if (!writes.length) continue;

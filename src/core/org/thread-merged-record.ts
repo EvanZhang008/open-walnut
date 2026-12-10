@@ -22,10 +22,11 @@
  * that message came, never its words (an `opener` with text would make an older release read the
  * record as an open thread); `apart` is kept as the thread had it.
  *
- * The marks of the turns that wrote the thread stay on the record as well (`turnWrites`,
- * turn-wrote.ts; 2026-12-10: a merge dropped them, and every reply that had listed the thread lost
- * its line): the chat reads them through the record and lists the thread it went into
- * (reply-thread-index.ts). Pure; no store import.
+ * The marks of the turns that wrote the thread (`turnWrites`, turn-wrote.ts) go to the thread it
+ * went into (threads-model.ts mergeThreads), so the replies that listed it list that one for as long
+ * as it lives (2026-12-10: a merge dropped them, and every such reply lost its line). They stay on
+ * the record as well, for the marks the kept thread's cap pushed out: the chat reads them through
+ * the record until its week is over (reply-thread-index.ts). Pure; no store import.
  */
 import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
 import { normalizeTurnWrites } from './turn-write-mark.js';
