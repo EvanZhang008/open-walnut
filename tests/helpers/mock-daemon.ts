@@ -34,6 +34,8 @@ import { scanSessionCost } from '../../src/providers/session-cost-core.js'
 import { createWorkspaceCore, type WorkspaceCoreDeps } from '../../src/providers/workspace-core.js'
 import { createDaemonPorts } from '../../src/providers/port-scan-core.js'
 import { applyTriggersDelta } from '../../src/providers/trigger-check-core.js'
+import { applyHostSliceDelta, type SliceShape } from '../../src/providers/host-slice-delta-core.js'
+import zlib from 'node:zlib'
 import { expandHome } from '../../src/providers/daemon-module-deps.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
@@ -485,6 +487,28 @@ export class MockDaemon {
     }
   }
 
+  /** The host copies this daemon holds, by home: a probe, a whole copy and a delta (host-slice-delta-v1) read them as the real one does. */
+  readonly heldSlices = new Map<string, SliceShape>()
+
+  private cmdHostSlice(ws: WebSocket, id: number, cmd: Record<string, unknown>): void {
+    if (cmd.slice === undefined && cmd.sliceGz === undefined && cmd.delta === undefined && cmd.deltaGz === undefined) {
+      const held = typeof cmd.home === 'string' ? this.heldSlices.get(cmd.home) : undefined
+      return this.sendOk(ws, id, held && held.hash === cmd.hash ? { have: true, changed: false, pendingHandover: false } : { have: false })
+    }
+    const gunzip = (b64: unknown) => JSON.parse(zlib.gunzipSync(Buffer.from(String(b64), 'base64')).toString('utf8')) as unknown
+    if (cmd.delta !== undefined || cmd.deltaGz !== undefined) {
+      const delta = cmd.deltaGz !== undefined ? gunzip(cmd.deltaGz) : cmd.delta
+      const home = (delta as { home?: unknown } | null)?.home
+      const made = applyHostSliceDelta(typeof home === 'string' ? this.heldSlices.get(home) : undefined, delta)
+      if ('refused' in made) return this.sendOk(ws, id, { applied: false, why: made.refused })
+      this.heldSlices.set(made.slice.home, made.slice)
+      return this.sendOk(ws, id, { applied: true, changed: true, pendingHandover: false })
+    }
+    const slice = (cmd.sliceGz !== undefined ? gunzip(cmd.sliceGz) : cmd.slice) as SliceShape | null
+    if (slice && typeof slice.home === 'string') this.heldSlices.set(slice.home, slice)
+    return this.sendOk(ws, id, { changed: true, pendingHandover: false })
+  }
+
   /** stream.open is accepted and its data acked (a sink), instead of finding nobody there. */
   acceptStreams = false
   /** Stream bytes this sink took (acceptStreams). */
@@ -685,7 +709,7 @@ export class MockDaemon {
           (err: Error) => this.sendError(ws, id, `${cmd.cmd} failed: ${err.message}`),
         )
       }
-      case 'host.slice': return this.sendOk(ws, id, { changed: true, pendingHandover: false })
+      case 'host.slice': return this.cmdHostSlice(ws, id, cmd)
       case 'offline.drain': return this.sendOk(ws, id, { records: [], more: false })
       case 'offline.ack': return this.sendOk(ws, id, { remaining: 0 })
       default: return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)

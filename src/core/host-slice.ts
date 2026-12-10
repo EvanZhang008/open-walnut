@@ -14,11 +14,11 @@
  * task runs on this host (its CLI and transcript are there anyway).
  */
 
-import { createHash } from 'node:crypto';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import { cutEnd } from './text-cut.js';
 import type { HostSlice, OfflineSliceTask } from '../providers/offline-host-core.js';
+import { sliceBodyHash } from '../providers/host-slice-delta-core.js';
 import type { OfflineSliceBoard } from '../providers/offline-board-core.js';
 import type { SessionRecord, Task } from './types.js';
 import { isInfraSessionError } from './session-error-kind.js';
@@ -363,7 +363,8 @@ async function buildHostSliceNow(hostKey: string | readonly string[], now: numbe
     boardOf,
   };
   const bodyJson = JSON.stringify(body);
-  const hash = createHash('sha1').update(bodyJson).digest('hex').slice(0, 16);
+  // The one hash both sides read: a daemon makes a copy from what changed and checks it by this (host-slice-delta-core.ts).
+  const hash = sliceBodyHash(bodyJson);
   const slice: HostSlice = { v: 1, ...body, hash, asOf: now };
   // The wire text of this very object, from the text the hash already read (key order: v, the
   // body's keys, hash, asOf, as JSON.stringify(slice) writes them).

@@ -1,0 +1,133 @@
+/**
+ * DaemonConnection.pushHostSlice sends a host's copy as what changed ('host-slice-delta-v1',
+ * host-slice-delta-core.ts) once the daemon took one, and the whole copy when the daemon cannot
+ * make it (2026-12-09, the network drill: whole copies of about 0.9 MB for every new session were
+ * half of what a busy Walnut sent its host). The daemon here is a fake `send` that keeps the copy
+ * and makes the next one from a delta as the real daemon does.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import zlib from 'node:zlib'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants())
+
+const slices = vi.hoisted(() => ({ next: null as null | (() => Record<string, unknown>) }))
+vi.mock('../../src/core/host-slice.js', () => ({
+  ensureHostSliceSync: () => {},
+  hostSliceJson: (slice: unknown) => JSON.stringify(slice),
+  buildHostSlice: async () => slices.next!(),
+}))
+vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
+  recordedSameDaemon: async () => [], rememberSameDaemon: async () => {}, forgetSameDaemon: async () => {},
+  targetIdentityOf: async () => null, configuredIdentityOf: async () => null,
+}))
+vi.mock('../../src/core/offline-handover.js', () => ({ runOfflineHandover: async () => {} }))
+
+import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { applyHostSliceDelta, sliceBodyHash, type SliceShape } from '../../src/providers/host-slice-delta-core.js'
+
+/** A copy as buildHostSlice writes it (its hash its body's), with 200 tasks, one of them `edited`. */
+function copyWith(edited: string, asOf: number): SliceShape {
+  const body = {
+    home: '/home', host: 'devbox',
+    sessions: [{ sid: 'sid-a', taskId: 't-0' }],
+    tasks: Array.from({ length: 200 }, (_, i) => ({ id: `t-${i}`, description: (i === 7 ? edited : `plan ${i} `).repeat(40) })),
+    requests: [], boards: [{ taskId: 't-0', html: '<p>board</p>'.repeat(500) }], boardOf: {},
+  }
+  return { v: 1, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf } as SliceShape
+}
+
+interface FakeDaemon { held: SliceShape | null; sent: Array<Record<string, unknown>>; loseNextAnswer: boolean }
+
+function connected(host: string, caps: string[]): { conn: DaemonConnection; d: FakeDaemon } {
+  const conn = new DaemonConnection(host, { hostname: host })
+  const c = conn as unknown as Record<string, unknown>
+  c._capabilities = caps
+  c._connected = true
+  const d: FakeDaemon = { held: null, sent: [], loseNextAnswer: false }
+  ;(conn as unknown as { send: unknown }).send = vi.fn(async (cmd: string, params: Record<string, unknown> = {}) => {
+    if (cmd !== 'host.slice') return { ok: true }
+    d.sent.push(params)
+    const gunzip = (b64: unknown) => JSON.parse(zlib.gunzipSync(Buffer.from(String(b64), 'base64')).toString('utf8'))
+    let answer: Record<string, unknown>
+    if (params.delta !== undefined || params.deltaGz !== undefined) {
+      const made = applyHostSliceDelta(d.held ?? undefined, params.deltaGz !== undefined ? gunzip(params.deltaGz) : params.delta)
+      if ('refused' in made) answer = { ok: true, applied: false, why: made.refused }
+      else { d.held = made.slice; answer = { ok: true, applied: true, changed: true } }
+    } else if (params.slice !== undefined || params.sliceGz !== undefined) {
+      d.held = (params.sliceGz !== undefined ? gunzip(params.sliceGz) : params.slice) as SliceShape
+      answer = { ok: true, changed: true }
+    } else answer = { ok: true, have: d.held?.hash === params.hash }
+    if (d.loseNextAnswer) { d.loseNextAnswer = false; throw new Error('daemon command timeout: host.slice') }
+    return answer
+  })
+  return { conn, d }
+}
+
+/** Until the push in flight ended: its gzip runs off the loop, so the fake clock alone never brings it. */
+async function settle(conn: DaemonConnection): Promise<void> {
+  const inFlight = () => (conn as unknown as { hostSlicePushInFlight: boolean }).hostSlicePushInFlight
+  for (let i = 0; i < 5_000 && inFlight(); i++) await new Promise((r) => setImmediate(r))
+  expect(inFlight()).toBe(false)
+}
+
+/** Push `copy` and let it go, past the size pace of the copy before it (and any retry that was due). */
+async function push(conn: DaemonConnection, copy: SliceShape): Promise<void> {
+  slices.next = () => copy
+  await vi.advanceTimersByTimeAsync(200_000)
+  await settle(conn)
+  conn.pushHostSlice()
+  await settle(conn)
+}
+
+const kinds = (d: FakeDaemon) => d.sent.map((p) => (p.delta !== undefined || p.deltaGz !== undefined ? 'delta' : p.slice !== undefined || p.sliceGz !== undefined ? 'whole' : 'probe'))
+const CAPS = ['offline-host-v1', 'host-slice-gz-v1', 'host-slice-delta-v1']
+
+describe('a host copy after the first', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('goes as what changed, a small part of the whole, and the daemon holds exactly the new copy', async () => {
+    const { conn, d } = connected('devbox', CAPS)
+    await push(conn, copyWith('first ', 1))
+    const second = copyWith('second ', 2)
+    await push(conn, second)
+    expect(kinds(d)).toEqual(['whole', 'delta'])
+    expect(String(d.sent[1].deltaGz).length).toBeLessThan(String(d.sent[0].sliceGz).length / 5)
+    expect(d.held).toEqual(second)
+    await push(conn, copyWith('third ', 3))
+    expect(kinds(d)).toEqual(['whole', 'delta', 'delta'])
+  })
+
+  it('goes whole, in the same push, when the daemon holds another copy', async () => {
+    const { conn, d } = connected('devbox', CAPS)
+    await push(conn, copyWith('first ', 1))
+    d.held = copyWith('changed on the host ', 9)
+    const next = copyWith('second ', 2)
+    await push(conn, next)
+    expect(kinds(d)).toEqual(['whole', 'delta', 'whole'])
+    expect(d.held).toEqual(next)
+  })
+
+  it('whose answer was lost is the base the next delta tries: no whole copy for a lost answer', async () => {
+    const { conn, d } = connected('devbox', CAPS)
+    await push(conn, copyWith('first ', 1))
+    d.loseNextAnswer = true
+    await push(conn, copyWith('second ', 2))
+    expect(kinds(d)).toEqual(['whole', 'delta'])
+    // The daemon took the lost one: the next delta against the old copy is refused, then the one against it goes.
+    const third = copyWith('third ', 3)
+    await push(conn, third)
+    expect(kinds(d)).toEqual(['whole', 'delta', 'delta', 'delta'])
+    expect(d.held).toEqual(third)
+  })
+
+  it('goes whole on a daemon without host-slice-delta-v1, and on this machine\'s own daemon', async () => {
+    for (const [host, caps] of [['devbox', ['offline-host-v1', 'host-slice-gz-v1']], ['__local__', CAPS]] as const) {
+      const { conn, d } = connected(host, [...caps])
+      await push(conn, copyWith('first ', 1))
+      await push(conn, copyWith('second ', 2))
+      expect(kinds(d)).toEqual(['whole', 'whole'])
+    }
+  })
+})

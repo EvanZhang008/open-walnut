@@ -384,7 +384,7 @@ class Endpoint implements StreamEndpoint {
   }
 
   open(to: StreamPeer, opts: { purpose?: string } = {}): Promise<Duplex> {
-    return this.openFrame({ to, ...(opts.purpose ? { purpose: opts.purpose } : {}) }, `the ${to}`, opts.purpose ?? '')
+    return this.openFrame({ to, ...(opts.purpose ? { purpose: opts.purpose } : {}) }, `the ${to}`, opts.purpose ?? '', true)
   }
 
   openPort(port: number, host: string): Promise<Duplex> {
@@ -396,7 +396,12 @@ class Endpoint implements StreamEndpoint {
     return this.openFrame(fields, 'the terminal on the host', '') as Promise<LinkStream>
   }
 
-  private openFrame(fields: Record<string, unknown>, what: string, purpose: string): Promise<LinkStream> {
+  /**
+   * `whileBusy`: the open may wait past its window while the link is busy (openWhileHearingMs). A
+   * stream to another server only: a terminal or a port on the host is opened by the daemon itself,
+   * and one that is stuck there would hold its caller up to the ceiling while sessions print.
+   */
+  private openFrame(fields: Record<string, unknown>, what: string, purpose: string, whileBusy = false): Promise<LinkStream> {
     const sid = `o${++this.counter}`
     const kind = purpose || (fields.to === 'port' ? `port:${String(fields.port)}` : String(fields.to ?? ''))
     const stream = new LinkStream(this, sid, purpose, kind)
@@ -413,7 +418,7 @@ class Endpoint implements StreamEndpoint {
         // The link is busy bringing other bytes: the answer waits in line on a thin link. One more
         // window, up to the ceiling. A link that only keeps alive (pongs) gets no more.
         const waited = Date.now() - startedAt
-        const ceiling = this.opts.openWhileHearingMs ?? 0
+        const ceiling = whileBusy ? this.opts.openWhileHearingMs ?? 0 : 0
         const bytesNow = this.heardBytesNow()
         const busy = bytesMark !== null && bytesNow !== null && bytesNow - bytesMark >= OPEN_BUSY_BYTES
         if (busy && heard !== null && heard < HEARING_MS && waited < ceiling) {

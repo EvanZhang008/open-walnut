@@ -45,17 +45,15 @@ describe('a stream open on a link that still hears frames', () => {
 
   it('gives up at one window on a link that only keeps alive: a wedged far side is not waited on', async () => {
     const ep = endpoint({ windowMs: 30, whileHearingMs: 5_000, heardAgoMs: 0, answerMs: 2_000, bytesPerRead: 40 })
-    const started = Date.now()
+    // The answer comes at 2 s, inside the 5 s ceiling: a timeout says the open did not wait for it.
     expect(await ep.open('follower').catch((e: unknown) => e)).toBeInstanceOf(StreamOpenTimeoutError)
-    expect(Date.now() - started).toBeLessThan(1_000)
   })
 
   it('gives up at one window on a link that heard nothing: a quiet transport is not waited on', async () => {
-    const started = Date.now()
     const ep = endpoint({ windowMs: 30, whileHearingMs: 5_000, heardAgoMs: 12_000, answerMs: 2_000 })
+    // As above: a timeout, not the answer at 2 s, says the open did not wait.
     const err = await ep.open('follower').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(StreamOpenTimeoutError)
-    expect(Date.now() - started).toBeLessThan(1_000)
   })
 
   it('without a ceiling keeps the one window it always had', async () => {

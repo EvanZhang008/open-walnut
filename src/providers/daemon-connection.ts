@@ -1079,6 +1079,10 @@ export class DaemonConnection {
    * copy says so, and that copy goes whole.
    */
   private sliceKeysHeld: SliceKeys | null = null
+  /** The walnut-net port a host network machine's session socket was dialled on (dialNetHost). */
+  private _netPort: number | null = null
+  /** A delta's copy whose answer never came (a timeout, a drop): the daemon may hold it. */
+  private sliceKeysMaybe: SliceKeys | null = null
   /** The sessions the copy last pushed here names (host-slice.ts pushes a session it lacks at once). */
   private hostSliceSids: ReadonlySet<string> = new Set()
   /** The daemon's offline journal may hold records: set on connect and on its offline-journal event. */
@@ -3083,7 +3087,7 @@ export class DaemonConnection {
             const probe = await this.send('host.slice', { home: slice.home, hash: slice.hash, asOf: slice.asOf }) as Record<string, unknown>
             if (probe.ok === true && probe.have === true) {
               this.lastHostSlicePushHash = slice.hash
-              this.sliceKeysHeld = sliceKeys(slice)
+              if (this.takesSliceDeltas()) this.sliceKeysHeld = sliceKeys(slice)
               this.copyAckedInstance = this._daemonInstanceId
               this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
               // Paced like a copy sent now: the next change waits behind it.
@@ -3122,22 +3126,38 @@ export class DaemonConnection {
           // make this copy from it (it holds another, or changed a row while this Mac was away) answers
           // applied: false, and the whole copy goes below.
           let reply: DaemonCommandResult | null = null
-          const delta = this.sliceDeltaFor(slice, hostSliceJson(slice).length)
-          if (delta) {
+          const wholeChars = hostSliceJson(slice).length
+          let delta = this.sliceDeltaFor(slice, wholeChars, this.sliceKeysHeld)
+          for (let tries = 0; delta && tries < 2; tries++) {
             const deltaGz = this.hasCapability('host-slice-gz-v1') ? (await gzipAsync(Buffer.from(delta.text))).toString('base64') : null
             const bytes = deltaGz ? deltaGz.length : delta.text.length
-            const unbound = this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch(() => false)
-            const answer = await this.send('host.slice', { ...(deltaGz ? { deltaGz } : { delta: delta.delta as unknown as Record<string, unknown> }), ...(unbound ? { bind: false } : {}) }, DaemonConnection.copyTimeoutMs(bytes))
+            const unbound = this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
+              log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
+              return false
+            })
+            let answer: DaemonCommandResult
+            try {
+              answer = await this.send('host.slice', { ...(deltaGz ? { deltaGz } : { delta: delta.delta as unknown as Record<string, unknown> }), ...(unbound ? { bind: false } : {}) }, DaemonConnection.copyTimeoutMs(bytes))
+            } catch (err) {
+              // No answer: the daemon may have taken it. The next delta is tried against this copy too.
+              this.sliceKeysMaybe = delta.keys
+              throw err
+            }
             this.hostSliceSentAt = Date.now()
             this.hostSliceSentBytes = bytes
             if (answer.ok === true && answer.applied === true) {
               reply = answer
               this.sliceKeysHeld = delta.keys
-            } else {
-              log.session.info('DaemonConnection: the host could not make the copy from what changed; it goes whole', {
-                host: this.hostKey, why: typeof answer.why === 'string' ? answer.why : typeof answer.error === 'string' ? answer.error : undefined,
-              })
+              this.sliceKeysMaybe = null
+              break
             }
+            log.session.info('DaemonConnection: the host could not make the copy from what changed', {
+              host: this.hostKey, why: typeof answer.why === 'string' ? answer.why : typeof answer.error === 'string' ? answer.error : undefined,
+            })
+            // The copy it holds may be the one a delta whose answer was lost made: once more against that.
+            const maybe = answer.why === 'not_held' ? this.sliceKeysMaybe : null
+            this.sliceKeysMaybe = null
+            delta = maybe ? this.sliceDeltaFor(slice, wholeChars, maybe) : null
           }
           if (!reply) {
             // Gzipped where the daemon reads it (host-slice-gz-v1): the bytes on the shared link
@@ -3175,7 +3195,8 @@ export class DaemonConnection {
               })
               continue
             }
-            this.sliceKeysHeld = this.hostKey === '__local__' ? null : sliceKeys(slice)
+            this.sliceKeysHeld = this.takesSliceDeltas() ? delta?.keys ?? sliceKeys(slice) : null
+            this.sliceKeysMaybe = null
           }
           this.lastHostSlicePushHash = slice.hash
           this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
@@ -3229,13 +3250,17 @@ export class DaemonConnection {
    * a daemon without it, no copy taken yet, this machine's own daemon (it shares the disk), or a copy
    * that changed through and through (more than half its text new), which goes whole.
    */
-  private sliceDeltaFor(slice: HostSlice, wholeChars: number): { delta: HostSliceDelta; text: string; keys: SliceKeys } | null {
-    const held = this.sliceKeysHeld
-    if (!held || this.hostKey === '__local__' || !this.hasCapability('host-slice-delta-v1')) return null
+  private sliceDeltaFor(slice: HostSlice, wholeChars: number, held: SliceKeys | null): { delta: HostSliceDelta; text: string; keys: SliceKeys } | null {
+    if (!held || !this.takesSliceDeltas()) return null
     const { delta, keys } = diffHostSlice(held, slice)
     const text = JSON.stringify(delta)
     if (text.length * 2 > wholeChars) return null
     return { delta, text, keys }
+  }
+
+  /** This daemon makes a copy from what changed (host-slice-delta-v1); this machine's own daemon shares the disk and takes none. */
+  private takesSliceDeltas(): boolean {
+    return this.hostKey !== '__local__' && this.hasCapability('host-slice-delta-v1')
   }
 
   /**
@@ -3901,6 +3926,12 @@ export class DaemonConnection {
     // each time their own channel dropped, and took the session link down after it). Read
     // here, after every wait, so a channel that dropped meanwhile counts. Nothing was sent;
     // the caller's retry finds the channel back.
+    // A host network machine's whole copy was sent unbound for its bulk socket (bulkOnOwnNetStream):
+    // that socket dropped meanwhile, and the copy never takes the session socket's stream instead.
+    // Nothing was sent; the push's retry goes bound or on the bulk socket back.
+    if (cmd === 'host.slice' && params.bind === false && this.isNetHost && !bulkSocket) {
+      throw markLinkFailure(new Error(`host.slice: the bulk socket to ${this.hostKey} dropped; nothing was sent, try again`), 'no-link')
+    }
     const ownUp = !!bulkSocket && this.bulkSocketOwn
     if (background && (this.bulkOwnLink ? !bulkSocket : this.bulkOwnWanted && !ownUp)) {
       const refused = !this.bulkOwnLink && this.bulkOwnRefusal ? ` (its own SSH connection will not open: ${this.bulkOwnRefusal})` : ''
@@ -5053,8 +5084,9 @@ export class DaemonConnection {
     if (lane && await lane.waitReady(DaemonConnection.LANE_WAIT_MS)) return lane.open(to, purpose)
     // A background stream (a copy's round) never takes the session link of a host that
     // keeps a lane: its upload is what a relay ends that link on (ssh-upload-budget.ts).
-    // It fails with nothing sent, and its round runs again once the lane is back.
-    if (lane && purpose && PACED_STREAM_PURPOSES.has(purpose)) {
+    // It fails with nothing sent, and its round runs again once the lane is back. A host
+    // network machine's session socket has no such relay: there it goes on that socket.
+    if (lane && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
       throw new Error(`the stream lane to ${this.hostKey} is not up; a background copy waits for it`)
     }
     return this.streamEndpoint().open(to, purpose ? { purpose } : {})
@@ -5135,6 +5167,8 @@ export class DaemonConnection {
    */
   private netSessionPort(): number | null {
     if (!this.isNetHost) return null
+    // The port dialNetHost dialled, while the session socket's URL is still that port's.
+    if (this._netPort !== null && this._lastWsUrl === `ws://127.0.0.1:${this._netPort}`) return this._netPort
     const m = /^ws:\/\/127\.0\.0\.1:(\d+)$/.exec(this._lastWsUrl ?? '')
     const port = m ? Number(m[1]) : 0
     return port > 0 && port < 65536 ? port : null
@@ -9307,6 +9341,7 @@ export class DaemonConnection {
     this.setPhase('tunnel')
     const { netForwardPort, explainNetDialFailure } = await import('../core/hosts/net-link.js')
     const port = await netForwardPort(endpoint, this.hostKey)
+    this._netPort = port
     try {
       await this.connectWebSocket(port, { timeoutMs: DaemonConnection.NET_UPGRADE_TIMEOUT_MS })
     } catch (err) {

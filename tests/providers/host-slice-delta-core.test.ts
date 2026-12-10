@@ -83,9 +83,9 @@ describe('a host copy sent as what changed', () => {
     expect(applyHostSliceDelta(held, { ...delta, hash: 'f'.repeat(16) })).toEqual({ refused: 'mismatch' })
   })
 
-  it('keeps text it does not understand as it came: CJK, emoji and lone escapes give the same hash', () => {
+  it('keeps text as it came: CJK, an emoji and control characters give the same hash', () => {
     const held = copy({ home: '/h', host: 'devbox', sessions: [], tasks: [task(1)], requests: [], boards: [], boardOf: {} })
-    const next = copy({ ...held, tasks: [task(1), { id: 't-2', title: '中文 🌰   "quoted"' }] }, 2)
+    const next = copy({ ...held, tasks: [task(1), { id: 't-2', title: '\u4e2d\u6587 \ud83c\udf30 \u0000 "quoted"' }] }, 2)
     const made = applyHostSliceDelta(held, JSON.parse(JSON.stringify(diffHostSlice(sliceKeys(held), next).delta)))
     expect('slice' in made && made.slice.hash).toBe(next.hash)
   })

@@ -17,6 +17,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Duplex } from 'node:stream'
+import { randomBytes } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { netForwardModel, type NetForwardModel } from '../helpers/net-forward-model.js'
@@ -66,11 +68,17 @@ async function netHost(o: { omit?: string[] } = {}): Promise<DaemonConnection> {
   return conn
 }
 
-/** One ping's round trip on the session socket. */
-async function pingMs(c: DaemonConnection): Promise<number> {
-  const t0 = Date.now()
+/**
+ * Whether a ping on the session socket comes back while `bulk` is still going up: the path a ping
+ * took, not a number of milliseconds. Behind the megabyte on one connection it comes back only
+ * after the megabyte went (five seconds of the model's uplink); on a connection of its own, in its turn.
+ */
+async function pingBeats(c: DaemonConnection, bulk: Promise<unknown>): Promise<boolean> {
+  let bulkDone = false
+  void bulk.then(() => { bulkDone = true }, () => { bulkDone = true })
+  await sleep(300)
   await c.send('ping', {}, 20_000)
-  return Date.now() - t0
+  return !bulkDone
 }
 
 /** Write `bytes` up a stream, resolving once all of it was written (taken by the far side's acks). */
@@ -94,10 +102,8 @@ describe('a host network machine', () => {
     const stream = await c.openStream('follower', 'web')
     expect(daemon.getCommandHistoryFor('stream.open').map((x) => x.connIndex)).toEqual([lane[0].connIndex])
     const sent = writeAll(stream, MB)
-    await sleep(300)
     // The megabyte is five seconds of the uplink; the ping rides another connection and takes its turn.
-    const ms = await pingMs(c)
-    expect(ms).toBeLessThan(1_500)
+    expect(await pingBeats(c, sent)).toBe(true)
     await sent
     stream.destroy()
   }, 30_000)
@@ -105,10 +111,10 @@ describe('a host network machine', () => {
   it('sends its whole host copy unbound on the bulk socket, a connection of its own', async () => {
     const c = await netHost()
     expect((c as unknown as Priv).sliceRidesOwnBulk()).toBe(true)
-    const copy = c.send('host.slice', { sliceGz: 'A'.repeat(MB), bind: false }, 60_000)
-    await sleep(300)
-    const ms = await pingMs(c)
-    expect(ms).toBeLessThan(1_500)
+    // About a megabyte that gzip cannot shrink, as a copy's text.
+    const sliceGz = gzipSync(Buffer.from(JSON.stringify({ v: 1, home: '/h', hash: 'h1', asOf: 1, host: 'netbox', sessions: [], tasks: [], requests: [], pad: randomBytes(700 * 1024).toString('base64') }))).toString('base64')
+    const copy = c.send('host.slice', { sliceGz, bind: false }, 60_000)
+    expect(await pingBeats(c, copy)).toBe(true)
     await copy
     const sent = daemon.getCommandHistoryFor('host.slice').filter((x) => x.payload.bind === false)
     expect(sent.map((x) => x.connIndex)).toEqual([1])
@@ -132,8 +138,7 @@ describe('a host network machine', () => {
     expect(daemon.getCommandHistoryFor('stream.open').map((x) => x.connIndex)).toEqual([0])
     // What the lane is for: on the one connection a ping waits for the megabyte ahead of it.
     const sent = writeAll(stream, MB)
-    await sleep(300)
-    expect(await pingMs(c)).toBeGreaterThan(2_000)
+    expect(await pingBeats(c, sent)).toBe(false)
     await sent
     stream.destroy()
   }, 30_000)
