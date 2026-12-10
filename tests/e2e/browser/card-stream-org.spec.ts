@@ -18,8 +18,10 @@
  *      height did not change at the hand-over. Before 2026-12-10 the live card drew his message as one
  *      "You asked" line and the stored card drew it as an entry above the answer: at the hand-over the
  *      words' top went 230 to 510.7 px and the height 296.5 to 619.2 px. The live words are now the
- *      newest entry, in the stored one's form (thread-reply-entries.tsx ThreadReplyLive). The frames are
- *      saved to frames.json.
+ *      stored entry, built and drawn by its own code (card-live-thread.ts, card-live-words.tsx). A new
+ *      thread's subject is his first words until the stored card brings the one its end line gives
+ *      (the store's own title rules; the live card does not guess them): the words' top and the height
+ *      are read below the subject. The frames are saved to frames.json.
  *
  * The switches the server acts on are held in one holdServerFlags call (card-stream.spec.ts says why).
  * Invented garden data.
@@ -194,8 +196,8 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(frames.every((f) => Number.isFinite(f.top) && Number.isFinite(f.words)), 'the card and its words are drawn in every frame').toBe(true)
   const moved = (pick: (f: (typeof frames)[number]) => number) => Math.max(...frames.map((f) => Math.abs(pick(f) - pick(frames[0]!))))
   expect(moved((f) => f.top), 'the card\'s top did not move from its live words to the stored card').toBe(0)
-  // The subject is the thread's first words (his message here, two lines) until the end line gives it one (one
-  // line): new words, not a move. The words' place and the card's height are read below the subject.
+  // The subject is the thread's first words (his message here, two lines) until the stored card brings the one its
+  // end line gave (one line): new words, not a move. The words' place and the card's height are read below the subject.
   expect(moved((f) => f.words - f.title), 'the words\' top did not move from its live words to the stored card').toBe(0)
   expect((frames[handOver]!.height - frames[handOver]!.title) - (frames[handOver - 1]!.height - frames[handOver - 1]!.title), 'the card\'s height did not change at the hand-over').toBe(0)
   await own.screenshot({ path: `${SHOTS}/2-stored-card.png` })

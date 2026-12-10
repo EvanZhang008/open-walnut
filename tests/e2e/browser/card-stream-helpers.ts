@@ -71,7 +71,8 @@ export async function helperWithThreads(page: Page, made: string[], title: strin
   await api('PATCH', `/api/tasks/${taskId}`, { threads_on: true })
   const chip = panel.getByTestId('session-threads-chip')
   await expect(chip).toBeVisible({ timeout: 30_000 })
-  await chip.click()
+  // Open already (the panel may open it as Threads come on): a click would close it.
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
   const pane = page.getByTestId('session-threads-pane')
   await expect(pane).toBeVisible({ timeout: 15_000 })
   return { panel, pane, sessionId, taskId }
