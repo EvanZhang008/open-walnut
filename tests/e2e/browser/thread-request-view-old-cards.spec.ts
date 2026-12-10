@@ -123,7 +123,7 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
 }
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
-async function serve(page: Page, kind: Kind): Promise<{ writes: () => number }> {
+async function serve(page: Page, kind: Kind, opts: { refuse?: number } = {}): Promise<{ writes: () => number }> {
   const approves = kind === 'approval' || kind === 'approval-only'
   let pressed = approves ? waitsOnApproval(PRESSED, 'Basil seedlings', 4, kind === 'approval-only') : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
@@ -136,6 +136,8 @@ async function serve(page: Page, kind: Kind): Promise<{ writes: () => number }> 
       if (req.method() === 'GET') return route.fulfill({ json: { approvals: answered ? [] : [approval()], askMe: true } })
       if (req.method() === 'POST' && req.url().includes(`/${APPROVAL_ID}/`)) {
         writes++
+        // His first answers refused (`refuse`), as a server refuses one whose request changed meanwhile.
+        if (writes <= (opts.refuse ?? 0)) return route.fulfill({ status: 409, json: { error: 'The seed order changed since it was shown.' } })
         const decision = (req.postDataJSON() as { decision: 'approve' | 'deny' }).decision
         answered = decision
         return route.fulfill({ json: { approval: { ...approval(), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
@@ -310,6 +312,47 @@ for (const width of [800, 390]) {
     await still(page, `${width}-approve-then-option`)
   })
 
+  test(`on, ${width} px: an Approve the server refuses says so on the card, which can be pressed again (review M-B)`, async ({ page }) => {
+    const served = await serve(page, 'approval-only', { refuse: 1 })
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    const was = await placeOf(card)
+    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    // Refused: never "Approved"; the card is live in its place, the refusal said on it, its keys live.
+    await expect(card.getByTestId('thread-approval').locator('.approval-error')).toContainText('changed since it was shown', { timeout: 5_000 })
+    await expect(card).not.toHaveAttribute('data-ack-stay', '')
+    await expect(card.getByTestId('thread-ack-stay-label')).toHaveCount(0)
+    expect((await placeOf(card)).top).toBe(was.top)
+    await still(page, `${width}-refused-1-error`)
+    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Approved')
+    expect(served.writes()).toBe(2)
+    expect((await placeOf(card)).top).toBe(was.top)
+    await still(page, `${width}-refused-2-approved`)
+  })
+
+  test(`on, ${width} px: "Approve, and stop asking me" whose switch cannot be turned off says so on the greyed card (review M-B)`, async ({ page }) => {
+    const served = await serve(page, 'approval-only')
+    await page.route('**/api/config', async (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: 'The settings file is read only.' } }) : route.fallback()))
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    await card.getByTestId('thread-approval').getByTestId('approval-stop-asking').click()
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    // Approved (true), greyed whole in place; the switch's failure is read on it, never hidden under the picture.
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Approved')
+    await expect(card.getByTestId('thread-approval').locator('.approval-error')).toContainText('could not be turned off', { timeout: 5_000 })
+    // The keys of the approval drawn as at his press are hidden under the grey (review L-d).
+    await expect(card.getByTestId('thread-approval').getByTestId('approval-approve')).toBeHidden()
+    await still(page, `${width}-stop-asking-failed`)
+  })
+
   test(`on, ${width} px, the real server: his Approve greys the card in place; the node's words after it end the grey, never its place`, async ({ page, request }) => {
     test.skip(width !== 800, 'one walk: the server paths are the same at every width')
     // A real approval from the task below's own session (no route answered in the page).
@@ -330,6 +373,23 @@ for (const width of [800, 390]) {
     await page.waitForTimeout(3_000)
     await expect(card).toHaveAttribute('data-ack-stay', '')
     await still(page, `${width}-real-2-stay`)
+    // A second approval comes on the card greyed whole: news for him (review M-C). Its grey ends, the card
+    // keeps its place, and the new approval is drawn live and answered there.
+    const placed = await placeOf(card)
+    const again = await request.post('/api/v1/approvals', { data: { what: `Pay for the seed order ${STAMP}`, why: 'The garden centre wants it before Friday.' }, headers: { 'x-walnut-caller-sid': sessionId } })
+    expect(again.ok(), await again.text()).toBe(true)
+    const againId = ((await again.json()) as { approval: { id: string } }).approval.id
+    await expect(card, 'the new approval ends its grey').not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+    const fresh = card.locator(`[data-testid="thread-approval"][data-approval-id="${againId}"]`)
+    await expect(fresh).toContainText('Pay for the seed order')
+    expect((await placeOf(card)).top, 'in its place').toBe(placed.top)
+    await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${REAL}"]`)).toHaveCount(0)
+    await still(page, `${width}-real-2b-new-approval`)
+    await fresh.getByTestId('approval-approve').click()
+    await expect(card, 'his Approve of it greys the card again').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect.poll(async () => ((await (await request.get('/api/v1/approvals')).json()) as { approvals?: Array<{ id: string }> }).approvals?.some((a) => a.id === againId) ?? false, { timeout: 15_000 }).toBe(false)
+    expect((await placeOf(card)).top).toBe(placed.top)
+    await still(page, `${width}-real-2c-approved-again`)
     // When the stay ends, read while the card still says it (a card live in its place carries no grey to read it from).
     const until = Number(await card.getAttribute('data-ack-until'))
     expect(until).toBeGreaterThan(Date.now())

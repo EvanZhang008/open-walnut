@@ -190,6 +190,16 @@ export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalI
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [box]), deadline) };
 }
 
+/**
+ * A live approval came on the card of `row` (the list's row now) while it is greyed whole: news for him,
+ * as news on the thread is on a list that holds every press: its grey ends, its place stays till the
+ * timer (placeOf), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
+ */
+export function approvalNews(m: AckStays, row: OrgThread): AckStays {
+  const s = m.stays.get(row.id);
+  return s?.whole ? { ...m, stays: new Map(m.stays).set(row.id, placeOf(row, s)) } : m;
+}
+
 /** The approvals of the card `id` greyed on their own (stayApproved with `owed`), by approval id; none on a card greyed whole. Pure. */
 export function approvalsGreyed(m: AckStays, id: string): string[] {
   const s = m.stays.get(id);

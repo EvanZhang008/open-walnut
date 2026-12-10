@@ -33,7 +33,7 @@ import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { APPROVALS_SWITCH_LABEL, type Approval } from '@/api/approvals';
 import {
-  applyApprovalEvent, approveAndStopAsking, wasSettled, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
+  applyApprovalEvent, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
   useApprovals, type ApprovalsState,
 } from './approvals-store';
 import { askNoticePermission, nativeNoticeStatus, noticeAccess, openNoticeSettings, OPEN_APPROVAL_EVENT, takeClickedApproval, type NoticeAccess } from './approval-notify';
@@ -43,6 +43,7 @@ import { useModalOverlay } from '@/hooks/useModalOverlay';
 import './approvals.css';
 import { useSnoozedApprovalIds } from './snoozed-approvals';
 import { ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_MINUS, ICON_PLUS } from '../common/Icons';
+import { log } from '@/utils/log';
 
 export function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -124,8 +125,11 @@ export type ApprovalPress = 'approve' | 'deny' | 'stop-asking';
 /** What he answered, over the keys of an approval greyed on its own in a thread card (ThreadApprovals.tsx HeldApproval). */
 export const ApprovalStayLabelContext = createContext<ReactNode>(null);
 
-/** A card's way of taking his answer to an approval drawn on it: `send` writes it and resolves whether it was taken. */
-export type CardPress = (a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>;
+/**
+ * A card's way of hearing his answer to an approval drawn on it, as he gives it: what it returns is told
+ * whether this answer was taken once the store has written it. A card never writes the answer itself.
+ */
+export type CardPress = (a: Approval, how: ApprovalPress) => ((taken: boolean) => void) | undefined;
 
 /**
  * Where an approval is drawn inside a thread card (ThreadApprovals.tsx): his answer goes through the
@@ -140,24 +144,35 @@ export const ApprovalPressContext = createContext<CardPress | null>(null);
  * Home's list, all mounted under App) goes through that card's path too (2026-12-10 review M3: an Approve
  * in the dialog took an approval-only card out of its section at once).
  */
-const cardPresses = new Map<string, CardPress>();
+const cardPresses = new Map<string, readonly CardPress[]>();
 
-/** `press` takes the answers to the approval `id` given outside its card, until the returned undo. */
+/**
+ * `press` hears the answers to the approval `id` given outside its card, until the returned undo. The
+ * last one taken hears them; its undo hands them back to the one before (2026-12-10 review L-a).
+ */
 export function takeCardPress(id: string, press: CardPress): () => void {
-  cardPresses.set(id, press);
-  return () => { if (cardPresses.get(id) === press) cardPresses.delete(id); };
+  cardPresses.set(id, [...(cardPresses.get(id) ?? []), press]);
+  return () => {
+    const rest = (cardPresses.get(id) ?? []).filter((p) => p !== press);
+    if (rest.length) cardPresses.set(id, rest); else cardPresses.delete(id);
+  };
 }
 
 /**
- * Every answer key of an approval calls this with its write (`answer`, the store's own): written
- * through the card's path, the one drawn around the key or else the one the approval is drawn on
- * (takeCardPress); taken when the store holds it answered (wasSettled: never on the 2.5 s `done`
- * alone, which an "Approve, and stop asking me" outlives: 2026-12-10 review L3).
+ * Every answer key of an approval calls this with its write (`answer`, the store's own). The card
+ * around the key, or else the one the approval is drawn on (takeCardPress), is told first, then the
+ * answer is written here, exactly once, whatever the card does (a card that throws never stops an
+ * Approve or a Deny: 2026-12-10 review M-A). Taken: the server filed THIS answer as he gave it, never
+ * read from a settle heard meanwhile (an expiry, a Deny from another device: review M-B). Resolves it.
  */
-export function pressApproval(press: CardPress | null, a: Approval, how: ApprovalPress, answer: () => Promise<void>): Promise<unknown> {
-  const send = async (): Promise<boolean> => { await answer(); return wasSettled(a.id); };
-  const card = press ?? cardPresses.get(a.id);
-  return card ? card(a, how, send) : send();
+export async function pressApproval(press: CardPress | null, a: Approval, how: ApprovalPress, answer: () => Promise<Approval | null>): Promise<boolean> {
+  const card = press ?? cardPresses.get(a.id)?.at(-1);
+  let told: ((taken: boolean) => void) | undefined;
+  try { told = card?.(a, how); } catch (err) { log.warn('approvals', 'a card could not hold an answer', { approvalId: a.id, error: err instanceof Error ? err.message : String(err) }); }
+  const filed = await answer().catch(() => null);
+  const taken = filed?.status === (how === 'deny' ? 'denied' : 'approved');
+  try { told?.(taken); } catch (err) { log.warn('approvals', 'a card could not hear an answer', { approvalId: a.id, error: err instanceof Error ? err.message : String(err) }); }
+  return taken;
 }
 
 /**

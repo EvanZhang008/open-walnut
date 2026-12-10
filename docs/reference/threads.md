@@ -488,8 +488,12 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   pressed here (the asking session's words after his Approve, say) ends its grey but not its place: it
   is drawn live where it was and leaves with the rest at the stay's end (`settleStays` `every`); a
   card whose stay greys only boxes, closed or moved meanwhile by someone else, keeps its place the
-  same way. On the other lists Follow up and Snooze still leave at once and an approval's answer
-  greys nothing. Guard `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind
+  same way. A live approval that comes on a card greyed whole is news too (`approvalNews`): its grey
+  ends, its place kept, so it is drawn and answered there. The answer key writes the answer itself,
+  once (`pressApproval`); the card is only told, and whether it was taken is read from that answer's
+  own result, never from a settle heard meanwhile (an expiry, a Deny from another device): a refused
+  answer says so on the card, live again. On the other lists Follow up and Snooze still leave at once
+  and an approval's answer greys nothing. Guard `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind
   from the source, and every call of an approval's answer from its call site. Its head wraps rather than cut its count; a card's
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never

@@ -48,10 +48,10 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   // told whether another approval on the card still waits (then only this one greys).
   const latest = useRef({ mine, items, leave });
   latest.current = { mine, items, leave };
-  const press = useRef<CardPress>((a, how, send) => {
+  const press = useRef<CardPress>((a, how) => {
     const { mine: list, items: open, leave } = latest.current;
     const others = list.some((x) => x.id !== a.id && open.has(x.id) && Date.parse(x.expiresAt) > Date.now());
-    return leave.approval(how, a.id, others, send);
+    return leave.approval(how, a.id, others);
   }).current;
   // Only a list that greys his answer takes it from outside the card (ApprovalPrompts takeCardPress).
   const takes = !!state.approved;
@@ -61,6 +61,16 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
     const undo = waiting.split('\n').map((id) => takeCardPress(id, press));
     return () => { for (const u of undo) u(); };
   }, [takes, waiting, press]);
+  // A live approval that comes on the card while it is greyed whole (by an answer, an Acknowledge, a
+  // Snooze, a choice) is news for him: its grey ends, its place kept, so it is drawn and answered here
+  // (2026-12-10 review M-C). The ones live before the grey (or when the card was first drawn greyed) are not.
+  const greyedWhole = cardGreyed(m, t.id);
+  const liveIds = mine.filter((a) => items.has(a.id) && Date.parse(a.expiresAt) > Date.now()).map((a) => a.id);
+  const before = useRef<ReadonlySet<string> | null>(null);
+  if (!greyedWhole || !before.current) before.current = new Set(liveIds);
+  const came = greyedWhole && liveIds.some((id) => !before.current!.has(id));
+  const approvalCame = state.approvalCame;
+  useEffect(() => { if (came) approvalCame?.(t.id); }, [came, approvalCame, t.id]);
   if (!mine.length && !held) return null;
   return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} /></ApprovalPressContext.Provider>;
 }
@@ -118,13 +128,15 @@ function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: rea
       {ids.map((id) => {
         const kept = drawn.current.get(id);
         // As at his press: the card greyed whole, or this approval greyed on its own.
-        if (kept && (atPress.length || greyed.has(id))) return <HeldApproval key={id} t={t} d={kept} own={!whole} />;
+        if (kept && (atPress.length || greyed.has(id))) return <HeldApproval key={id} t={t} d={kept} own={!whole} errors={s.errors} />;
         const a = live.get(id);
         if (!a) return null;
         const done = s.done[a.id];
+        // Settled by another device or by its time while his own answer failed: his failure is said here too (review M-B).
         return done ? (
           <div key={a.id} className={`approval-thread-box approval-thread-settled approval-${done.status}`} data-testid="thread-approval-settled" data-approval-id={a.id} role="status">
             <div className="approval-settled-line">{settledWord(done)}<span className="approval-settled-what">{done.what}</span></div>
+            {s.errors[a.id] ? <div className="approval-error">{s.errors[a.id]}</div> : null}
           </div>
         ) : (
           <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id}>
@@ -141,10 +153,12 @@ function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: rea
  * rest of the card is still his), with what he answered where its keys were and its keys quiet; else
  * the card's grey covers it and the card's label says what he answered.
  */
-function HeldApproval({ t, d, own }: { t: OrgThread; d: Drawn; own: boolean }) {
+function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: boolean; errors: ApprovalsState['errors'] }) {
   const m = useContext(AckStayContext);
   const scope = `[data-approval-held="${d.a.id}"]`;
-  const body = <ApprovalBody a={d.a} s={d.s} now={d.now} onOpen={() => openApproval(d.a.id)} />;
+  // Its words as at his press, its failure as it is now (an "Approve, and stop asking me" whose switch
+  // could not be turned off says so here: 2026-12-10 review M-B), never a failure from before his press.
+  const body = <ApprovalBody a={d.a} s={{ ...d.s, errors }} now={d.now} onOpen={() => openApproval(d.a.id)} />;
   if (!own) return <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id}>{body}</div>;
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (

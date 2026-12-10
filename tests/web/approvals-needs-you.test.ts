@@ -19,6 +19,7 @@ import type { Approval } from '../../web/src/api/approvals';
 const api = vi.hoisted(() => ({
   list: vi.fn(async () => ({ approvals: [] as Approval[] })),
   answer: vi.fn(),
+  askMe: vi.fn(async () => undefined),
   label: null as string | null,
   quiet: { active: false, allowPermissions: true, holds: [] } as Record<string, unknown>,
   allows: vi.fn(() => true),
@@ -29,6 +30,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/api/approvals', () => ({
   listApprovals: api.list,
   answerApproval: api.answer,
+  setApprovalsAskMe: api.askMe,
 }));
 vi.mock('@/api/test-run', () => ({ testRunLabel: () => api.label }));
 vi.mock('@/utils/log', () => ({ log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -209,6 +211,39 @@ describe('approvals store: one list for the cards, the rows and the dialog', () 
     expect(snapshot().errors[a.id]).toBe('This request changed since it was shown.');
     await vi.waitFor(() => expect(api.list).toHaveBeenCalled());
     await vi.waitFor(() => expect(snapshot().items.has(a.id)).toBe(false));
+  });
+
+  it('an answer resolves what the server filed for it, never a settle heard meanwhile (2026-12-10 review M-B)', async () => {
+    const a = approval();
+    store.applyApprovalEvent(a);
+    api.answer.mockResolvedValueOnce({ approval: { ...a, status: 'approved' } });
+    expect((await store.decideApproval(a, 'approve'))?.status).toBe('approved');
+    // Denied on the phone first, heard here, then his Approve is refused: null, and the error is kept.
+    const b = approval();
+    store.applyApprovalEvent(b);
+    api.answer.mockImplementationOnce(async () => {
+      store.applyApprovalEvent({ ...b, status: 'denied' });
+      throw Object.assign(new Error('This request was answered elsewhere.'), { status: 409 });
+    });
+    expect(await store.decideApproval(b, 'approve')).toBeNull();
+    expect(snapshot().done[b.id]?.status).toBe('denied');
+    expect(snapshot().errors[b.id]).toBe('This request was answered elsewhere.');
+  });
+
+  it('"Approve, and stop asking me" whose switch cannot be turned off: approved, and the card says the switch failed', async () => {
+    const a = approval();
+    store.applyApprovalEvent(a);
+    api.answer.mockResolvedValueOnce({ approval: { ...a, status: 'approved' } });
+    api.askMe.mockRejectedValueOnce(new Error('settings are read only'));
+    expect((await store.approveAndStopAsking(a))?.status).toBe('approved');
+    expect(snapshot().errors[a.id]).toMatch(/could not be turned off/);
+    // Its approve refused: nothing filed, the switch never written.
+    const b = approval();
+    store.applyApprovalEvent(b);
+    api.askMe.mockClear();
+    api.answer.mockRejectedValueOnce(new Error('The shed is locked.'));
+    expect(await store.approveAndStopAsking(b)).toBeNull();
+    expect(api.askMe).not.toHaveBeenCalled();
   });
 });
 

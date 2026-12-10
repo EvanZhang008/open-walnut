@@ -46,11 +46,11 @@ export interface CardLeave {
   answer: (said?: string) => AnswerSettle;
   /**
    * His answer to the approval `approvalId` drawn on the card (ThreadApprovals.tsx; `others`: another
-   * one drawn on it still waits): `send` writes it and resolves whether it was taken. A list that holds
-   * every press greys the card, or that approval, for its stay (state.approved); anywhere else only the
-   * answer is written. Resolves whether it was taken.
+   * one drawn on it still waits), as he gives it: a list that holds every press greys the card, or that
+   * approval, for its stay (state.approved); anywhere else nothing. Never writes: the answer key does
+   * (ApprovalPrompts pressApproval). Returns what to tell once the answer was written, whether it was taken.
    */
-  approval: (how: ApprovalPress, approvalId: string, others: boolean, send: () => Promise<boolean>) => Promise<boolean>;
+  approval: (how: ApprovalPress, approvalId: string, others: boolean) => ((taken: boolean) => void) | undefined;
   /** His last action here failed, while the card is back: which control, and why. */
   failure: LeftFailure | null;
 }
@@ -111,11 +111,9 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
     },
-    approval: async (how, approvalId, others, send) => {
+    approval: (how, approvalId, others) => {
       const undo = state.approved?.(threadId, how, approvalId, others);
-      const ok = await send().catch(() => false);
-      if (!ok) undo?.();
-      return ok;
+      return undo ? (taken) => { if (!taken) undo(); } : undefined;
     },
     // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
     failure,

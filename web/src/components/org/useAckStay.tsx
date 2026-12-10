@@ -25,7 +25,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { dropStay, drawStays, releaseBoxes, releaseIds, settleStays } from './ack-stay-draw';
 import { noteReleased } from './ack-stay-release';
 import { undoGone } from './thread-write-failure';
@@ -229,6 +229,12 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     return () => setHeld((h) => ({ key: h.key, m: owed ? refusePress(h.m, threadId, [box]) : refuseChoice(h.m, threadId, s, false) }));
   }, [given.threads]);
 
+  // A live approval came on a card greyed whole (ThreadApprovals.tsx): news, its grey ends, its place kept (approvalNews).
+  const approvalCame = useLeanCallback((threadId: string): void => {
+    const row = given.threads?.find((t) => t.id === threadId);
+    if (row) setHeld((h) => ({ key: h.key, m: approvalNews(h.m, row) }));
+  }, [given.threads]);
+
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
   const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string): LeaveSettle => {
@@ -267,7 +273,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved]);
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved, approvalCame } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved, approvalCame]);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }

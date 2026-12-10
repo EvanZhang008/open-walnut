@@ -560,3 +560,7 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
    what he answered standing over its hidden keys, their room kept. */
 .approval-thread-box[data-ack-stay-box] .approval-actions { position: relative; }
 .approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
+/* The same on a card greyed whole by his answer: the keys of the approval drawn as at his press are
+   hidden, their room kept, so it never reads as not taken yet; the card's label says what he answered
+   (2026-12-10 review L-d). */
+[data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }

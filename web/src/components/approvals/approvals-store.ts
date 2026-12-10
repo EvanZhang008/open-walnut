@@ -63,9 +63,6 @@ function subscribe(fn: () => void): () => void {
   return () => { subs.delete(fn); };
 }
 
-/** The approval `id` was answered (or ended) here or elsewhere a short while ago (the store's own memory of it). */
-export const wasSettled = (id: string): boolean => settledAt.has(id);
-
 /** The state now, outside React. */
 export function approvalsSnapshot(): ApprovalsState {
   return state;
@@ -174,9 +171,12 @@ function thisDevice(): { name: string; kind: 'mac-app' | 'web' } {
 /**
  * Answer one with a tap. The answer names the digest of the request this window shows, so a
  * request that changed since is refused (409) and read again rather than approved unseen.
+ * Resolves the approval as the server filed this answer, or null when it did not go (refused,
+ * failed, the password sheet cancelled or busy): what a card says he answered is read from this,
+ * never from a settle heard meanwhile (an expiry, a Deny from another device: 2026-12-10 review M-B).
  */
-export async function decideApproval(a: Approval, decision: 'approve' | 'deny'): Promise<void> {
-  if (state.busy[a.id]) return;
+export async function decideApproval(a: Approval, decision: 'approve' | 'deny'): Promise<Approval | null> {
+  if (state.busy[a.id]) return null;
   const { [a.id]: _old, ...errors } = state.errors;
   set({ busy: { ...state.busy, [a.id]: decision }, errors });
   try {
@@ -186,13 +186,15 @@ export async function decideApproval(a: Approval, decision: 'approve' | 'deny'):
     const r = a.needsPasswords && decision === 'approve'
       ? await withMasterPassword(passwordsSubFor(a), () => vaultCall<{ approval: Approval }>('POST', `/approvals/${encodeURIComponent(a.id)}/answer`, body), APPROVE_WORDS)
       : await answerApproval(a.id, body);
-    if (r) settle(r.approval);
+    if (r) { settle(r.approval); return r.approval; }
     // No sheet came up: another step's sheet is open. Said on the card, never a silent no.
-    else if (unlockSheetBusy()) set({ errors: { ...state.errors, [a.id]: SHEET_BUSY_WORDS } });
+    if (unlockSheetBusy()) set({ errors: { ...state.errors, [a.id]: SHEET_BUSY_WORDS } });
+    return null;
   } catch (err) {
     set({ errors: { ...state.errors, [a.id]: err instanceof Error ? err.message : String(err) } });
     // Changed, answered elsewhere or gone meanwhile: read the list so the card shows what is true now.
     if ((err as { status?: unknown })?.status === 409) void refreshApprovals();
+    return null;
   } finally {
     const { [a.id]: _done, ...busy } = state.busy;
     set({ busy });
@@ -204,11 +206,12 @@ export async function decideApproval(a: Approval, decision: 'approve' | 'deny'):
  * request is approved (2026-11-12, the user: "don't need my approval for anything"). Only for a
  * request the switch covers (not a single-use one, not an explicit `walnut approve`).
  */
-export async function approveAndStopAsking(a: Approval): Promise<void> {
-  if (a.singleUse || a.outsideSwitch || state.busy[a.id]) return;
+export async function approveAndStopAsking(a: Approval): Promise<Approval | null> {
+  if (a.singleUse || a.outsideSwitch || state.busy[a.id]) return null;
   set({ stoppingId: a.id });
-  await decideApproval(a, 'approve');
-  if (state.done[a.id]?.status !== 'approved') { set({ stoppingId: null }); return; }
+  // As decideApproval resolves: the approval as approved, also when the switch could not be turned off (said on the card).
+  const r = await decideApproval(a, 'approve');
+  if (r?.status !== 'approved') { set({ stoppingId: null }); return r; }
   try {
     await setApprovalsAskMe(false);
     log.info('approvals', 'the person turned approvals off from a card', { approvalId: a.id });
@@ -217,6 +220,7 @@ export async function approveAndStopAsking(a: Approval): Promise<void> {
     log.warn('approvals', 'turning approvals off from a card failed', { approvalId: a.id, error: err instanceof Error ? err.message : String(err) });
     set({ stoppingId: null, errors: { ...state.errors, [a.id]: 'Approved, but approvals could not be turned off. Try again in Settings › General.' } });
   }
+  return r;
 }
 
 /** How long the "won't ask you any more" note stays in the corner. */

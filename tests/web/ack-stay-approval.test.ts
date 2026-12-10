@@ -6,7 +6,7 @@
  * mid-stay. Pure. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, approvalBox, approvalsGreyed, boxGreyed, cardGreyed, choseWordOf, stayApproved } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, approvalBox, approvalNews, approvalsGreyed, boxGreyed, cardGreyed, choseWordOf, stayAcked, stayApproved } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -64,5 +64,23 @@ describe('news on a card he pressed', () => {
   it('on any other list, it ends the stay as before', () => {
     const m = stayApproved(NO_STAYS, BEANS, T0, TRELLIS, 'Approved', false)
     expect(settleStays(m, [wrote(BEANS)], listed([wrote(BEANS)]))).toBe(NO_STAYS)
+  })
+})
+
+describe('an approval that comes on a card greyed whole (review M-C)', () => {
+  it('ends its grey, whatever greyed it, and keeps its place till the timer', () => {
+    for (const m of [stayApproved(NO_STAYS, BEANS, T0, TRELLIS, 'Approved', false), stayAcked(NO_STAYS, BEANS, T0)]) {
+      const after = approvalNews(m, BEANS)
+      expect(cardGreyed(after, BEANS.id), 'its grey ends').toBe(false)
+      expect(after.stays.has(BEANS.id), 'its place is held').toBe(true)
+      expect(after.deadline).toBe(m.deadline)
+      expect(drawStays([BEANS], after)![0]).toEqual(BEANS)
+      expect(releaseIds(after)).toEqual([BEANS.id])
+    }
+  })
+  it('changes nothing on a card drawn live (only an approval of it greyed)', () => {
+    const m = stayApproved(NO_STAYS, BEANS, T0, TRELLIS, 'Denied', true)
+    expect(approvalNews(m, BEANS)).toBe(m)
+    expect(approvalNews(NO_STAYS, BEANS)).toBe(NO_STAYS)
   })
 })

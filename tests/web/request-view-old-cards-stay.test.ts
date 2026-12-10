@@ -170,7 +170,8 @@ describe('every press an old card makes is played here', () => {
     const union = /export type ApprovalPress =([^;]+);/.exec(prompts)?.[1] ?? ''
     const kinds = new Set([...union.matchAll(/'([\w-]+)'/g)].map((m) => m[1]!))
     // Each key hands its write to pressApproval: `pressApproval(press, a, '<how>', () => <the store's answer>(`.
-    const ANSWER = /\b(decideApproval|approveAndStopAsking)\(/g
+    // The API's own answer too (web/src/api/approvals.ts): a surface calling it directly would skip the card (review L-c).
+    const ANSWER = /\b(decideApproval|approveAndStopAsking|answerApproval)\(/g
     const keyed = [...prompts.matchAll(/\bpressApproval\(\s*press,\s*\w+,\s*'([\w-]+)',\s*\(\)\s*=>\s*(?:decideApproval|approveAndStopAsking)\(/g)]
     const keys = keyed.map((m) => m[1]!)
     expect(kinds.size).toBeGreaterThan(1)
@@ -178,7 +179,7 @@ describe('every press an old card makes is played here', () => {
     for (const k of kinds) expect(covered.has(k), `the approval key '${k}': add a case to PRESSES`).toBe(true)
     // The store's answer is called only as the write a key hands to pressApproval (and inside the store
     // itself), read call by call in every file: a key anywhere that calls it directly would skip the card.
-    for (const f of files('web/src').filter((x) => !x.endsWith('/approvals-store.ts'))) {
+    for (const f of files('web/src').filter((x) => !x.endsWith('/approvals-store.ts') && !x.endsWith('/api/approvals.ts'))) {
       const src = blankComments(fs.readFileSync(f, 'utf8'))
       for (const m of src.matchAll(ANSWER)) {
         const before = src.slice(0, m.index)
@@ -190,23 +191,75 @@ describe('every press an old card makes is played here', () => {
   it('an answer given outside the card (the dialog, the corner card) goes through the card it is drawn on', async () => {
     const { pressApproval, takeCardPress } = await import('../../web/src/components/approvals/ApprovalPrompts')
     const a = { id: APPROVAL } as never
-    const answer = vi.fn(async () => {})
-    const card = vi.fn(async () => true)
+    const answer = vi.fn(async () => ({ id: APPROVAL, status: 'approved' }) as never)
+    const told = vi.fn()
+    const card = vi.fn(() => told)
     // No card holds it: the answer is only written.
-    await pressApproval(null, a, 'approve', answer)
+    expect(await pressApproval(null, a, 'approve', answer)).toBe(true)
     expect(answer).toHaveBeenCalledTimes(1)
     const undo = takeCardPress(APPROVAL, card)
-    await pressApproval(null, a, 'deny', answer)
-    expect(card).toHaveBeenCalledWith(a, 'deny', expect.any(Function))
+    await pressApproval(null, a, 'approve', answer)
+    expect(card).toHaveBeenCalledWith(a, 'approve')
+    expect(told).toHaveBeenCalledWith(true)
     // A key drawn inside a card uses that card's own path.
-    const own = vi.fn(async () => true)
+    const own = vi.fn(() => undefined)
     await pressApproval(own, a, 'approve', answer)
     expect(own).toHaveBeenCalledTimes(1)
     expect(card).toHaveBeenCalledTimes(1)
     undo()
     await pressApproval(null, a, 'approve', answer)
     expect(card).toHaveBeenCalledTimes(1)
+    expect(answer).toHaveBeenCalledTimes(4)
+  })
+  it('the answer is written exactly once by the key itself, whatever the card does (review M-A)', async () => {
+    const { pressApproval, takeCardPress } = await import('../../web/src/components/approvals/ApprovalPrompts')
+    const a = { id: APPROVAL } as never
+    const answer = vi.fn(async () => ({ id: APPROVAL, status: 'denied' }) as never)
+    // A card whose hold throws: the Deny goes all the same, once.
+    const undo = takeCardPress(APPROVAL, () => { throw new Error('the trellis fell') })
+    expect(await pressApproval(null, a, 'deny', answer)).toBe(true)
+    expect(answer).toHaveBeenCalledTimes(1)
+    undo()
+    // One whose hearing of the result throws: once too, and resolved.
+    expect(await pressApproval(() => () => { throw new Error('the hose split') }, a, 'deny', answer)).toBe(true)
     expect(answer).toHaveBeenCalledTimes(2)
+    // A card never writes it: nothing it is given can send it a second time.
+    const card = vi.fn(() => undefined)
+    await pressApproval(card, a, 'deny', answer)
+    expect(card.mock.calls[0]).toEqual([a, 'deny'])
+    expect(answer).toHaveBeenCalledTimes(3)
+  })
+  it('taken is read from this answer\'s own result, never from a settle heard meanwhile (review M-B)', async () => {
+    const { pressApproval } = await import('../../web/src/components/approvals/ApprovalPrompts')
+    const a = { id: APPROVAL } as never
+    const told = vi.fn()
+    const card = () => told
+    // His Approve failed (the store resolves null: refused, a 409 after the phone's Deny, the sheet cancelled).
+    expect(await pressApproval(card, a, 'approve', async () => null)).toBe(false)
+    expect(told).toHaveBeenLastCalledWith(false)
+    // The write threw: not taken either.
+    expect(await pressApproval(card, a, 'approve', async () => { throw new Error('offline') })).toBe(false)
+    expect(told).toHaveBeenLastCalledWith(false)
+    // The server holds it denied, not as he answered: not his Approve.
+    expect(await pressApproval(card, a, 'approve', async () => ({ id: APPROVAL, status: 'denied' }) as never)).toBe(false)
+    expect(told).toHaveBeenLastCalledWith(false)
+    expect(await pressApproval(card, a, 'stop-asking', async () => ({ id: APPROVAL, status: 'approved' }) as never)).toBe(true)
+    expect(told).toHaveBeenLastCalledWith(true)
+  })
+  it('two cards that draw the same approval: the one left hears it when the other goes (review L-a)', async () => {
+    const { pressApproval, takeCardPress } = await import('../../web/src/components/approvals/ApprovalPrompts')
+    const a = { id: APPROVAL } as never
+    const answer = async () => ({ id: APPROVAL, status: 'approved' }) as never
+    const first = vi.fn(() => undefined)
+    const second = vi.fn(() => undefined)
+    const undoFirst = takeCardPress(APPROVAL, first)
+    const undoSecond = takeCardPress(APPROVAL, second)
+    await pressApproval(null, a, 'approve', answer)
+    expect(second).toHaveBeenCalledTimes(1)
+    undoSecond()
+    await pressApproval(null, a, 'approve', answer)
+    expect(first).toHaveBeenCalledTimes(1)
+    undoFirst()
   })
   it('every way of leaving the store knows (thread-left.ts LeaveHow)', () => {
     const src = fs.readFileSync('web/src/components/org/thread-left.ts', 'utf8')
@@ -314,5 +367,30 @@ describe('news on a card he pressed here ends its grey, never its place (review 
     expect(section(), 'kept in the section, in its place').toEqual(before)
     await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
     expect([...section()].sort(), 'gone when the stay ends').toEqual([rows[0]!.id, rows[2]!.id].sort())
+  })
+})
+
+describe('an approval that comes on a card greyed whole is news (review M-C)', () => {
+  it('its grey ends, the card keeps its place in the section, and the stay still ends it', async () => {
+    const quiet = (id: string, title: string, min: number) => ({ ...card(id, title, false, min), state: 'working', options: undefined, ask: undefined, needsAt: undefined, messages: [] }) as unknown as Thread
+    const rows = [quiet('th-pots0000001', 'pots', -5), quiet('th-bean0000001', 'bean canes', -10), quiet('th-hose0000001', 'hose', -20)]
+    waitingNow = new Map(rows.map((t) => [t.id, 1]))
+    await draw(rows, false)
+    const before = section()
+    await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', APPROVAL, false) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    // The first one settles; the server files the thread as no card of the section.
+    waitingNow = new Map([[rows[0]!.id, 1], [rows[2]!.id, 1]])
+    await draw([rows[0]!, filed(rows[1]!, 'approve'), rows[2]!], false)
+    expect(section()).toEqual(before)
+    // A second approval comes on it (ThreadApprovals.tsx tells the list).
+    waitingNow = new Map(rows.map((t) => [t.id, 1]))
+    await act(async () => { out!.stay.state.approvalCame?.(rows[1]!.id) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'its grey ends: the new approval is drawn live').toBe(false)
+    expect(section(), 'kept in the section, in its place').toEqual(before)
+    // His Approve of the new one greys it again, in the same place.
+    await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', 'ap-trellis0002', false) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    expect(section()).toEqual(before)
   })
 })
