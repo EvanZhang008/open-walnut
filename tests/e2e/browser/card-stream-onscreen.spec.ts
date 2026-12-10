@@ -236,7 +236,8 @@ test.describe('the end line\'s own state and latest line', () => {
       await expect(card).toHaveCount(1, { timeout: 60_000 })
       await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
       const id = (await card.getAttribute('data-thread-id'))!
-      const MARK = `Lettuce end ${STAMP}`
+      // Words no other part of the page holds (the task's name starts "Lettuce end").
+      const MARK = `Radish rows ${STAMP} ${slug}`
       await watch(page, ROOT.pane, id, MARK)
       await followUp(pane, id, await sayLine(`end-new-${slug}`, replyLines(MARK, 14), attrs, 15))
       await expect(pane.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
