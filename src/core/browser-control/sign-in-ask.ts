@@ -21,7 +21,7 @@
  */
 import crypto from 'node:crypto'
 import { keptMap } from '../kept-asks.js'
-import { onHoldingEnded, onTabsReported, tabOwner } from './hub.js'
+import { onHoldingEnded, onTabsReported, personHasTab, tabOwner } from './hub.js'
 
 /**
  * How an ask ends. `ready`: the person said yes after the page had stopped waiting for them
@@ -68,6 +68,8 @@ export const ASK_MS = 60 * 60_000
  * later (the tab closed, Stop and Done end it sooner).
  */
 export const TAKEN_KEEP_MS = 7 * 24 * 60 * 60_000
+/** A browser's report made as the tab went to them can still say it is the agent's: only a later one counts. */
+const TAKEN_SETTLE_MS = 60_000
 /** An answered ask stays readable this long, for the agent's next call. */
 const ENDED_KEEP_MS = 10 * 60_000
 
@@ -160,11 +162,19 @@ export function markTaken(device: string, tab: number, owner: string, now = Date
   return a
 }
 
-/** The person was reminded that the tab still waits for them. */
-export function markStill(id: string): void {
+/** The person was reminded that the tab still waits for them: for the time it went to them at `takenAt` (false: it went to them anew meanwhile). */
+export function markStill(id: string, takenAt: number | undefined): boolean {
   const a = asks.get(id)
-  if (!a || a.end || a.still) return
-  a.still = Date.now()
+  if (!a || a.end || a.takenAt !== takenAt) return false
+  if (!a.still) { a.still = Date.now(); asks.changed() }
+  return true
+}
+
+/** The reminder is not there any more (its card ran out unanswered): the agent is not told of a card that is gone. */
+export function markNotStill(id: string): void {
+  const a = asks.get(id)
+  if (!a || !a.still) return
+  delete a.still
   asks.changed()
 }
 
@@ -237,7 +247,17 @@ onHoldingEnded((device, tab) => { endSignIn(device, tab, 'gone') })
 // The browser reported its tabs (after a restart, the first report rebuilds the holdings): an
 // open ask on a tab it no longer gives to the ask's owner is over (closed, or handed on, meanwhile).
 onTabsReported((device) => {
-  for (const a of [...asks.values()]) if (a.device === device && !a.end && tabOwner(device, a.tab) !== a.owner) endSignIn(device, a.tab, 'gone', a.owner)
+  for (const a of [...asks.values()]) {
+    if (a.device !== device || a.end) continue
+    if (tabOwner(device, a.tab) !== a.owner) { endSignIn(device, a.tab, 'gone', a.owner); continue }
+    // The person no longer has the tab, with no Done (the extension started again, say): no hand-back
+    // will come, so the ask is not kept for it (a report from the moment of the take-over itself aside).
+    if (a.takenAt && Date.now() - a.takenAt > TAKEN_SETTLE_MS && !personHasTab(device, a.tab)) {
+      delete a.takenAt
+      delete a.still
+      asks.changed()
+    }
+  }
 })
 
 export function _resetSignInAsksForTesting(): void {

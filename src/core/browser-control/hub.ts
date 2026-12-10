@@ -232,6 +232,11 @@ export function tabBusy(device: string, tabId: number): boolean {
   return false
 }
 
+/** Whether the person has the tab now (they took it over), as the browser last said. */
+export function personHasTab(device: string, tabId: number): boolean {
+  return tabFacts.get(`${device}:${tabId}`)?.driving === true
+}
+
 /** Every tab some owner holds, with when it was taken and last used, for the tidy-up. */
 export function heldTabs(): Array<{ device: string; tab: number; owner: string; usedAt: number; driving: boolean; personAt?: number }> {
   const out: Array<{ device: string; tab: number; owner: string; usedAt: number; driving: boolean; personAt?: number }> = []

@@ -32,7 +32,7 @@ import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
-import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markRung, markStill, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markNotStill, markRung, markStill, markTaken, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
 import { endNote, grantReady, idleAsks, lapsedAsks, lateWords, readyNote, stillWords, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
@@ -140,6 +140,9 @@ export function askPerson(input: AskInput): { ask: SignInAsk; rang: Promise<bool
     owner: input.owner, device: input.device, tab: input.tab,
     ...(input.kind ? { kind: input.kind } : {}), ...(site ? { site } : {}), ...(input.note ? { note: input.note } : {}), ...(page ? { page } : {}),
   })
+  // Asked on a tab the person has already (they took it over before the agent asked): it waits on
+  // them at that computer from now, as an ask whose tab went to them does.
+  if (!ask.takenAt && deps?.driving(input)) markTaken(input.device, input.tab, input.owner)
   return { ask, rang: ring(input, ask, had?.id !== ask.id) }
 }
 
@@ -261,7 +264,7 @@ async function lapse(a: SignInAsk, d: RingDeps): Promise<void> {
     // The page asked again, or the ask ended, while that was read: the next ask rings as any other.
     if (!openAsk(a.device, a.tab, a.owner)?.lapsed) return
     const made = await card(lateWords({ site: first.site, taskTitle: requester.taskTitle, browser: first.browser }), requester, first.testRun)
-    const { ended: _ended, took: _took, ...kept } = first
+    const { ended: _ended, took: _took, still: _still, ...kept } = first
     prompts.set(made.approval.id, { ...kept, at: Date.now(), late: true, kind: 'passkey' })
     log.web.info('browser sign-in ask: the page stopped waiting, the person is asked to say when they are ready', { device: a.device, owner: a.owner, tab: a.tab, site: first.site, approvalId: made.approval.id })
     if (!openAsk(a.device, a.tab, a.owner)) { withdraw(a, 'The tab is past that step'); return }
@@ -293,22 +296,29 @@ const reminding = new Map<string, number>()
 async function remind(a: SignInAsk, d: RingDeps, now: number): Promise<void> {
   if (reminding.get(a.id) === a.takenAt) return
   reminding.set(a.id, a.takenAt ?? 0)
-  // The site and browser as the tab's last card named them: the tab's own address, never the agent's name for it.
-  const last = [...prompts.values()].filter((p) => sameTab(p, a)).sort((x, y) => y.at - x.at)[0]
+  const takenAt = a.takenAt
+  // The site and browser as this ask's last card named them: the tab's own address, never the
+  // agent's name for it. A card of an earlier ask on the tab counts only for the same site (the ask
+  // made as the tab went to them after their "ready" has no card of its own).
+  const cards = [...prompts.values()].filter((p) => sameTab(p, a)).sort((x, y) => y.at - x.at)
+  const last = cards.find((p) => p.at >= a.at) ?? cards.find((p) => !!a.page && !!p.site && siteKey(`https://${p.site}`)?.domain === a.page)
   const site = last?.site ?? a.page
+  // Done, or the tab went to them anew, meanwhile: this reminder is for a time that is over.
+  const current = () => {
+    const cur = openAsk(a.device, a.tab, a.owner)
+    return !!cur && cur.id === a.id && cur.takenAt === takenAt && d.driving(a)
+  }
   try {
     const requester = await d.requester(a.owner)
-    const cur = openAsk(a.device, a.tab, a.owner)
-    // Done, or the tab went to them anew, while that was read.
-    if (!cur || cur.id !== a.id || cur.takenAt !== a.takenAt || !d.driving(a)) return
-    const made = await card(stillWords({ site, taskTitle: requester.taskTitle, browser: last?.browser, kind: a.kind, sinceMs: now - (a.takenAt ?? now) }), requester, last?.testRun)
+    if (!current()) return
+    const made = await card(stillWords({ site, taskTitle: requester.taskTitle, browser: last?.browser, kind: a.kind, sinceMs: now - (takenAt ?? now) }), requester, last?.testRun)
     prompts.set(made.approval.id, {
       owner: a.owner, device: a.device, tab: a.tab, at: Date.now(), still: true, took: true,
       ...(site ? { site } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(last?.browser ? { browser: last.browser } : {}), ...(last?.testRun ? { testRun: last.testRun } : {}),
     })
-    log.web.info('browser sign-in ask: the tab is with the person and nothing was finished, they are reminded where it waits', { device: a.device, owner: a.owner, tab: a.tab, site, approvalId: made.approval.id, sinceSec: Math.round((now - (a.takenAt ?? now)) / 1000) })
-    if (!openAsk(a.device, a.tab, a.owner)) { withdraw(a, 'The tab is past that step', true); return }
-    markStill(a.id)
+    log.web.info('browser sign-in ask: the tab is with the person and nothing was finished, they are reminded where it waits', { device: a.device, owner: a.owner, tab: a.tab, site, approvalId: made.approval.id, sinceSec: Math.round((now - (takenAt ?? now)) / 1000) })
+    // (Their Take over while the card was made withdrew the tab's cards before this one was there.)
+    if (!current() || !markStill(a.id, takenAt)) { withdraw(a, 'The tab is past that step', true); return }
     markRung(a.id, await cardOnly(requester.taskId))
     ownerChanged(a.owner)
   } catch (err) {
@@ -389,10 +399,13 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   p.ended = Date.now()
   prompts.changed()
   if (a.status === 'denied') {
-    // Their no on the reminder of a tab left with them: the agent gets the tab back with the answer.
-    const theirs = deps.driving(p)
+    // Their no on the reminder of a tab left with them: the agent gets the tab back first, then the
+    // answer, so its next step there is not refused as theirs. (A browser that does not answer keeps
+    // the tab theirs: the agent's step there says so, and their Done or Stop on the tab still works.)
+    if (deps.driving(p) && openAsk(p.device, p.tab, p.owner)) {
+      await deps.handBack(p).catch((err) => log.web.warn('browser sign-in ask: handing the tab back after their no failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) }))
+    }
     if (endSignIn(p.device, p.tab, 'stopped', p.owner)) {
-      if (theirs) await deps.handBack(p).catch((err) => log.web.warn('browser sign-in ask: handing the tab back after their no failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) }))
       ownerChanged(p.owner)
       // The ask's own end tells the agent (its waiting call, or its task: tellIfUnheard), in the
       // words of a sign-in: not a second time as "your approval request", which it never made.
@@ -400,7 +413,14 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
     }
     return
   }
-  if (a.status !== 'approved') return
+  if (a.status !== 'approved') {
+    // The reminder ran out unanswered: the agent is not told of a card that is gone.
+    if (p.still) {
+      const open = openAsk(p.device, p.tab, p.owner)
+      if (open) { markNotStill(open.id); markUnrung(open.id); ownerChanged(p.owner) }
+    }
+    return
+  }
   if (tabOwner(p.device, p.tab) !== p.owner) {
     log.web.info('browser sign-in ask: approved, but the tab is no longer the task\'s', { device: p.device, owner: p.owner, tab: p.tab })
     return
@@ -451,6 +471,7 @@ export function initSignInRing(d: RingDeps): void {
     const why = ask.end?.why
     withdraw(ask, why === 'done' ? 'You signed in' : why === 'ready' ? 'You said you are ready' : why === 'stopped' ? 'You stopped the agent in that tab' : 'The tab is past that step', why === 'done' || why === 'ready')
     tellUnheard(ask)
+    reminding.delete(ask.id)
   })
   // An answer of theirs from the moment before a restart, whose tell was still to come: told now.
   // (An older end was told, or read, before the restart; one kept by a version before `heard` too.)

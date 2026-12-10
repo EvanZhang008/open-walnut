@@ -92,6 +92,8 @@ const afterIdle = () => Date.now() + TAKEN_IDLE_MS + 1000
 const stillCards = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /^Still waiting at your computer/.test(a.what))
 /** Whether the person has the tab, as the fake browser reports it. */
 let theirs = false
+/** What the fake browser saw of an ask at the moment it was told to hand the tab back. */
+let endAtHandBack: unknown = 'no hand-back'
 /** The page stopped waiting: the first card is gone and the late one asks. */
 async function lapsed(): Promise<{ request: string; card: string }> {
   const asked = await pageAsks()
@@ -134,6 +136,7 @@ beforeEach(async () => {
   quiet.on = false
   seen = []
   theirs = false
+  endAtHandBack = 'no hand-back'
   await h.poll(A, 0)
   h.ownTab(A.device, TAB, 'agent', { url: PAGE, title: 'Sign in' })
   timer = setInterval(async () => {
@@ -141,7 +144,7 @@ beforeEach(async () => {
       seen.push({ action: cmd.action, args: cmd.args })
       if (cmd.action === 'tabs') h.answer(A.device, cmd.id, true, { tabs: [{ id: TAB, owner: 'agent', url: PAGE, ...(theirs ? { driving: true } : {}) }] })
       else if (cmd.action === 'view_takeover') { theirs = true; h.answer(A.device, cmd.id, true, { tab: cmd.args.tab, driving: true }) }
-      else if (cmd.action === 'view_handback') { theirs = false; h.answer(A.device, cmd.id, true, { tab: cmd.args.tab, driving: false }) }
+      else if (cmd.action === 'view_handback') { theirs = false; endAtHandBack = openAsk(A.device, TAB, 'agent') ? 'open' : 'ended'; h.answer(A.device, cmd.id, true, { tab: cmd.args.tab, driving: false }) }
       else h.answer(A.device, cmd.id, true, { tab: TAB, url: PAGE, title: 'Sign in' })
     }
   }, 10)
@@ -498,7 +501,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(card.detail).toMatch(/It can only be finished at that computer/)
     // 2026-12-09, real use: they signed in within the minute and never pressed Done; the agent waited 22 minutes.
     expect(card.detail).toMatch(/Signed in already\? Press Done on the tab's pill or in the task's Browser view: that is all that is left\. If not, press the page's "Try again" if no passkey prompt shows, and use your passkey first/)
-    expect(card.detail).toMatch(/Approve on that computer brings the tab to the front again/)
+    expect(card.detail).toMatch(/Approve brings the tab to the front on that computer\./)
     expect(card.detail).toMatch(/Deny, and the task is told you did not sign in and gets the tab back\./)
     expect(card).toMatchObject({ outsideSwitch: true, detailRole: 'summary' })
     expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ id, rung: true })
@@ -543,7 +546,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(wait.body.error).toMatch(/they have not pressed Done: they may not be at that computer \(a yes on Walnut's card can come from their phone\), or they signed in and left the tab/)
     expect(wait.body.error).toMatch(/Walnut reminded them with a card that says where the tab waits and a notification/)
     expect(wait.body.error).toMatch(/Do not act in this tab \(it is theirs until Done\) and make no second request/)
-    expect(wait.body.how).toMatch(/Approve on Walnut's card that starts "Still waiting at your computer" brings it to the front there/)
+    expect(wait.body.how).toMatch(/Approve on Walnut's card that starts "Still waiting at your computer", when one is open, brings it to the front there/)
     // The ask is kept for days from the moment the tab went to them, not its first hour.
     expect(Date.parse(wait.body.expiresAt) - Date.now()).toBeGreaterThan(TAKEN_KEEP_MS - 60_000)
     quiet.on = true
@@ -572,8 +575,65 @@ describe('a tab that went to the person and was left unfinished', () => {
     await vi.waitFor(() => expect(getAsk(id)?.end?.why).toBe('stopped'))
     await vi.waitFor(() => expect(seen.filter((c) => c.action === 'view_handback').map((c) => c.args)).toEqual([{ tab: TAB, owner: 'agent' }]))
     await vi.waitFor(() => expect(h.viewOf('agent').tabs.find((t) => t.tab === TAB)?.driving).toBe(false))
+    // The tab was the agent's again before it heard the no: its next step there is not refused as theirs.
+    expect(endAtHandBack).toBe('open')
     expect(await tellIfUnheard(id)).toBe(true)
     expect(task.told[0]).toMatchObject({ outcome: 'stopped' })
+  })
+
+  it('they took the tab first and the agent asked after: the same clock, the same reminder, the same late Done', async () => {
+    // 2026-12-09 by another route: Take over in the Browser view with no ask open, then the agent asks.
+    h.noteTab(A.device, TAB, { driving: true })
+    const asked = await act('request_sign_in', { text: 'a code goes to your phone' })
+    expect(asked.body).toMatchObject({ driving: true, rung: false })
+    const id = asked.body.request
+    expect(openAsk(A.device, TAB, 'agent')?.takenAt).toBeGreaterThan(0)
+    expect(await remindDue(afterIdle())).toEqual([id])
+    await vi.waitFor(async () => expect(await stillCards()).toHaveLength(1))
+    getAsk(id)!.at -= 3 * ASK_MS
+    expect(openAsk(A.device, TAB, 'agent')?.id).toBe(id)
+    await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    expect(getAsk(id)?.end?.why).toBe('done')
+  })
+
+  it('the tab went to them anew while the reminder was being made: no stale card, and the new time gets its own', async () => {
+    const id = await takenByCard()
+    const was = _setRingDepsForTesting(undefined)!
+    // Their Take over in the Browser view lands while the reminder reads who asks.
+    _setRingDepsForTesting({ ...was, requester: async (owner) => { await request('POST', '/browser/view/takeover', { task: 'agent', tab: TAB }); getAsk(id)!.takenAt = Date.now() + 1; return was.requester(owner) } })
+    try {
+      await remindDue(afterIdle())
+    } finally { _setRingDepsForTesting(was) }
+    expect(await stillCards()).toHaveLength(0)
+    expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined()
+    expect(await remindDue(Date.now() + 2 * TAKEN_IDLE_MS)).toEqual([id])
+    await vi.waitFor(async () => expect(await stillCards()).toHaveLength(1))
+  })
+
+  it('the reminder ran out unanswered: the agent is not told of a card that is gone', async () => {
+    const id = await takenByCard()
+    await remindDue(afterIdle())
+    const [card] = await stillCards()
+    await store.cancelInternal(card.id, 'ran out')
+    await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined())
+    const wait = await act('request_sign_in', { request: id })
+    expect(wait.body).toMatchObject({ driving: true, rung: false })
+    expect(wait.body.still).toBeUndefined()
+    expect(wait.body.how).toMatch(/^finish in the tab that is in front of them/)
+  })
+
+  it('the browser says the tab is no longer theirs, with no Done: the ask is not kept for days', async () => {
+    const id = await takenByCard()
+    const ask = getAsk(id)!
+    // A report from the moment of the take-over itself does not count.
+    await h.poll({ ...A, tabs: [{ id: TAB, owner: 'agent', url: PAGE }] }, 0)
+    expect(getAsk(id)?.takenAt).toBeGreaterThan(0)
+    ask.takenAt! -= 2 * 60_000
+    await h.poll({ ...A, tabs: [{ id: TAB, owner: 'agent', url: PAGE }] }, 0)
+    expect(getAsk(id)?.takenAt).toBeUndefined()
+    expect(await remindDue(afterIdle())).toEqual([])
+    ask.at -= ASK_MS + 1000
+    expect(openAsk(A.device, TAB, 'agent')).toBeUndefined()
   })
 
   it('their Done, hours later, still ends the ask, takes the reminder away and reaches the task', async () => {
@@ -619,7 +679,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     // The one function that sends the take-over marks the ask taken; nothing else in src/ sends it.
     const fn = view.slice(view.indexOf('const takeOver = async'), view.indexOf('r.post(\'/browser/view/takeover\''))
     expect(fn).toMatch(/'view_takeover'/)
-    expect(fn).toMatch(/markTaken\(at\.device, at\.tab, at\.owner\)/)
+    expect(fn).toMatch(/if \(TAKEN_REMINDS\[from\] === true\) markTaken\(at\.device, at\.tab, at\.owner\)/)
     const senders: string[] = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

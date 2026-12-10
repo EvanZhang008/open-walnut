@@ -100,7 +100,7 @@ export function stillWords(o: { site?: string; taskTitle?: string; browser?: str
     what: `Still waiting at your computer: ${o.kind === 'passkey' ? 'your passkey' : 'your sign-in'} on ${site} for ${who}`.slice(0, 300),
     detail: [
       `${o.site ? `The ${o.site} tab` : 'A tab'} came up ${where} ${ago(o.sinceMs)} ago (you said yes, or took it over), and Done was not pressed there since. ${task} waits for it: the agent cannot use the tab while it is yours. It can only be finished at that computer.`,
-      `Signed in already? Press Done on the tab's pill or in the task's Browser view: that is all that is left. If not, ${step} first. Approve on that computer brings the tab to the front again.`,
+      `Signed in already? Press Done on the tab's pill or in the task's Browser view: that is all that is left. If not, ${step} first. Approve brings the tab to the front on that computer.`,
       'Deny, and the task is told you did not sign in and gets the tab back.',
     ].join('\n'),
   }
@@ -175,7 +175,7 @@ export function whereAsked(a: { rung?: boolean; quiet?: boolean; driving?: boole
 
 /** What the agent tells the person to press, by the words on their screen. `lapsed`: the page stopped waiting for their passkey. */
 export function howToAct(a: { rung?: boolean; driving?: boolean; lapsed?: boolean; still?: boolean }): string {
-  if (a.driving && a.still) return 'go to the computer the tab is on (Approve on Walnut\'s card that starts "Still waiting at your computer" brings it to the front there), finish in the tab, then press Done on the tab\'s pill or in this task\'s Browser view'
+  if (a.driving && a.still) return 'go to the computer the tab is on (Approve on Walnut\'s card that starts "Still waiting at your computer", when one is open, brings it to the front there), finish in the tab, then press Done on the tab\'s pill or in this task\'s Browser view'
   if (a.driving) return 'finish in the tab that is in front of them, then press Done on the tab\'s pill or in this task\'s Browser view'
   const view = 'open this task\'s Browser view (the browser chip at the top of this task\'s chat) and press Take over'
   if (a.lapsed) {

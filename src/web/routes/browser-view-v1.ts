@@ -36,6 +36,7 @@ import { bus, EventNames } from '../../core/event-bus.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { endStream, streamFrame, streamPush, _resetBrowserStreamsForTesting } from './browser-view-stream.js'
 import { endSignIn, markTaken, openAsk } from '../../core/browser-control/sign-in-ask.js'
+import { TAKEN_REMINDS } from '../../core/browser-control/sign-in-late.js'
 import { siteKey } from '../../core/vault/url-match.js'
 
 const hub = () => import('../../core/browser-control/hub.js')
@@ -256,8 +257,8 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     h.noteTab(at.device, at.tab, { driving: true })
     h.noteActed(at.device, at.tab)
     // A sign-in asked of them there waits on them at that computer from now: left unfinished, they
-    // are reminded where the tab is (sign-in-late.ts TAKEN_REMINDS: every `from`).
-    markTaken(at.device, at.tab, at.owner)
+    // are reminded where the tab is (sign-in-late.ts TAKEN_REMINDS says which `from`).
+    if (TAKEN_REMINDS[from] === true) markTaken(at.device, at.tab, at.owner)
     log.web.info('browser view take over', { device: at.device, owner: at.owner, tab: at.tab, by: 'person', from })
     return out
   }

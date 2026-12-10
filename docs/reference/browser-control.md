@@ -266,7 +266,8 @@ extension's Settings, reached from the key's popover in the side panel or the to
   the tab that follows your "ready"; `TAKEN_REMINDS`) starts a clock: with the sign-in not
   finished after 5 minutes you get one card, "Still waiting at your computer: ...", saying where
   the tab is and what to press there (once per time the tab went to you). **Approve** on it
-  brings the tab to the front again; **Deny** ends the ask and gives the tab back to the agent.
+  brings the tab to the front on that computer; **Deny** gives the tab back to the agent and
+  ends the ask.
   The agent's waiting call says you may be away and to leave the tab alone (`still: true`). An
   ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
   whenever it comes, ends it and wakes the task.
