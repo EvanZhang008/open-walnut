@@ -20,7 +20,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason } from '../../../src/core/org/reply-card-stop.js'
+import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -173,7 +173,12 @@ describe('the card line check sends back only lines to write', () => {
 
   it('a place the turn end would refuse (threads_reply_said) holds a turn once; a stop that follows a hold runs no card check', () => {
     expect(SAID_NUDGES).toBe(1)
-    expect(src).toContain('placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${refusal.said(r).key}`) ?? 0) < SAID_NUDGES)')
+    expect(src).toContain('placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${saidNudgeKey(r)}`) ?? 0) < SAID_NUDGES)')
+    // Keyed on the value written, as every other hold: the same wrong value is held once, a new one once more.
+    expect(saidNudgeKey({ thread: 'th-a', what: 'continues', attr: 'continues="#9"' })).not.toBe(saidNudgeKey({ thread: 'th-a', what: 'continues', attr: 'continues="#8"' }))
+    // A held line is still held for the turn's end, at both spots: an end that cannot see it writes it all the same.
+    expect(src.match(/if \(placeHeld\(c\)\) \{ good\.push\(c\); continue; \}/g)?.length).toBe(2)
+    expect(src).not.toMatch(/if \(placeHeld\(c\)\) continue;/)
     // The check is validateSaid itself, on the threads as they stand (thread-requests-said.ts saidRefusedNow), never a copy.
     expect(src).toContain('saidRefusedNow(file.threads, said)')
     expect(src).not.toMatch(/\bvalidateSaid\(/)

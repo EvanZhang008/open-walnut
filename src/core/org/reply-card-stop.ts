@@ -21,10 +21,12 @@
  *    decision line, so a session never needs a thread_update to close what he asked to close;
  *  - with threads_reply_said in force (and threads_requests), a line's continues or replaces the turn
  *    end's write would refuse (thread-requests-said.ts validateSaid, the same check on the threads as
- *    they stand: saidRefusedNow): held ONCE for that place, whatever turn names it again, with the
- *    thread's numbers or where the request is now; nothing of the line is written here. Its next stop
- *    is never checked (the hook's `stop_hook_active`), so the turn end's brake takes a line still wrong:
- *    its state written, its reply filed by today's rule, told once (reply-card-told.ts refusal.said). A
+ *    they stand: saidRefusedNow): held ONCE for that attribute as written (a new wrong value on a later
+ *    turn is held again), with the thread's numbers or where the request is now. Nothing of the line is
+ *    written here: it is held as written for the turn's end (holdCards), so an end that cannot see this
+ *    message (wordless, or only the last message) still writes it, a close on his words too. The
+ *    turn's next stop is never checked (the hook's `stop_hook_active`), so the turn end's brake takes a
+ *    line still wrong: its state written, its reply filed by today's rule, told once (reply-card-told.ts refusal.said). A
  *    decision line is not held for it: its ask stays under his newest request whatever it names, and
  *    it is written here as before, its refused place handed to the turn's end (holdCards `said`);
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
@@ -73,7 +75,7 @@ import { turnBound } from './reply-card-op.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
-/** A place a line names (threads_reply_said) holds a turn once: after that the turn end's brake tells it. */
+/** A place a line names (threads_reply_said) holds once per value written; a turn's own next stop is never checked (stop_hook_active), so a turn is held once: after that the turn end's brake tells it. */
 export const SAID_NUDGES = 1;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
 const OWED_MS = 6 * 3600_000;
@@ -209,6 +211,9 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
   log.task.info('reply card lines: a decision line was not read, the status question names it', { taskId, threads: ids });
 }
 
+/** One hold per place as the line wrote it (`attr`), as every other hold keys on its value: a new wrong value is held anew. */
+export const saidNudgeKey = (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr'>): string => `said:${r.thread}:${r.what}:${r.attr}`;
+
 /**
  * The places a line names that the turn end's write would refuse, on the file as it stands: none with
  * threads_reply_said or threads_requests off (the line is read and held as before), and none for a
@@ -261,10 +266,11 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // threads_reply_said: the places of the lines it writes that the store refused, handed on for the turn's end to tell.
   const saidOut: SaidRefusal[] = [];
   const named = new Set<string>();
-  // threads_reply_said: a place the turn end's write would refuse holds the turn once (SAID_NUDGES), nothing of its line written here.
+  // threads_reply_said: a place the turn end's write would refuse holds the turn once per value written (SAID_NUDGES); its
+  // line is held as written for the turn's end, which writes it (the caller pushes it to `good`), nothing of it written here.
   const placeHeld = (c: CardTag): boolean => {
-    const rs = placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${refusal.said(r).key}`) ?? 0) < SAID_NUDGES);
-    for (const r of rs) things.push({ key: refusal.said(r).key, kind: 'said', thread: c.thread, line: CARD_STOP_LINES.said(r) });
+    const rs = placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${saidNudgeKey(r)}`) ?? 0) < SAID_NUDGES);
+    for (const r of rs) things.push({ key: saidNudgeKey(r), kind: 'said', thread: c.thread, line: CARD_STOP_LINES.said(r) });
     return rs.length > 0;
   };
   const now = cardsNow(file, read.cards);
@@ -277,7 +283,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
     // He asked to close it, in his own words on the line: closed here, by the store's own rules.
     if (closesNow(c)) {
-      if (placeHeld(c)) continue;
+      // Held for its place: written at the turn's end (its closeKey stays out of `asked`), which refuses the place and tells it.
+      if (placeHeld(c)) { good.push(c); continue; }
       // The turn's end stopped waiting for this check: it writes nothing more (reply-card.ts stopCheckLive).
       if (!stopCheckLive(sid, turn)) continue;
       noteStopWrite(sid, turn, closeKey(c), true);
@@ -309,7 +316,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
-    if (placeHeld(c)) continue;
+    if (placeHeld(c)) { good.push(c); continue; }
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
     // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
     if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }
