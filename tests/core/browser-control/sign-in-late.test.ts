@@ -693,6 +693,29 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(view.match(/'view_takeover'/g)).toHaveLength(1)
   })
 
+  it('a passkey watch that went in late is kept on record: the one trace of a request that was not held', async () => {
+    // The extension says so as the watch goes in (agent-passkey.ts); a slipped request itself shows nowhere.
+    const late = await request('POST', '/browser/passkey-watch', { tab: TAB, late: true, at: 'load' }, EXT)
+    expect(late.body).toEqual({ ok: true, noted: true, signIn: true })
+    h.ownTab(A.device, 46, 'agent', { url: 'https://news.example.test/today' })
+    expect((await request('POST', '/browser/passkey-watch', { tab: 46, late: true, at: 'open' }, EXT)).body).toMatchObject({ noted: true, signIn: false })
+    // Not an agent's tab, or one the person has: nothing to record.
+    expect((await request('POST', '/browser/passkey-watch', { tab: 999, late: true }, EXT)).body).toEqual({ ok: true, noted: false })
+    h.noteTab(A.device, TAB, { driving: true })
+    expect((await request('POST', '/browser/passkey-watch', { tab: TAB, late: true }, EXT)).body).toEqual({ ok: true, noted: false })
+    // The record is one line the watch on real hand-offs reads: its words are pinned where they are written.
+    const route = fs.readFileSync(path.join(ROOT, 'src/web/routes/browser-view-v1.ts'), 'utf8')
+    expect(route).toContain('browser passkey watch: put in after the page\\\'s scripts began')
+    // And each way the person can be left waiting with no card says so in a line of its own.
+    const ring = fs.readFileSync(path.join(ROOT, 'src/core/browser-control/sign-in-ring.ts'), 'utf8')
+    for (const line of [
+      'browser sign-in ask: rang often enough, the Browser view still asks',
+      'browser sign-in ask: the approval was not made',
+      'browser sign-in ask: the reminder was not made',
+      'browser sign-in ask: the reminder of a tab left with the person was not made',
+    ]) expect(ring).toContain(`'${line}'`)
+  })
+
   it('the card names no button that is not on it, and says what Approve and Deny do', () => {
     const card = stillWords({ site: 'example.test', taskTitle: 'Tidy the passwords', browser: 'Chrome on the Mac', kind: 'passkey', sinceMs: 2 * 60 * 60_000 })
     expect(card.what).toBe('Still waiting at your computer: your passkey on example.test for "Tidy the passwords"')

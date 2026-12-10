@@ -257,7 +257,30 @@ describe('the watch is where an agent holds a tab', () => {
     // Not only in the agent window: a tab the person handed over is watched too.
     expect(step.indexOf('watchPasskeys(tabId)')).toBeLessThan(step.indexOf('agentsOwnHere(tabId)'))
     const loading = /function watchPageOpened\(\)[\s\S]*?\n}\n/.exec(src('agent-opened.ts'))?.[0] ?? ''
-    expect(loading).toMatch(/change\.status === 'loading' \|\| change\.url\) void agentTabs\.get\(tabId\)\.then\(\(rec\) => rec && typeof rec\.driving !== 'number' \? watchPasskeys\(tabId\)/)
+    expect(loading).toMatch(/change\.status === 'loading' \|\| change\.url\) void agentTabs\.get\(tabId\)\.then\(\(rec\) => rec && typeof rec\.driving !== 'number' \? watchPasskeys\(tabId, 'load'\)/)
+  })
+
+  it('a watch that goes in after the page\'s scripts began says so once, and Walnut is told for a load or an open', () => {
+    // Before any script of the page's: nothing it asks can have gone unheard.
+    const early = fakePage()
+    Object.assign(early.doc, { readyState: 'loading', scripts: [] })
+    expect(inPage(early, () => _inPageForTesting(Date.now() + 60_000))).toBe(true)
+    // A script is in the document already, or the document is past loading: a request before now was not held.
+    const ran = fakePage()
+    Object.assign(ran.doc, { readyState: 'loading', scripts: [{}] })
+    expect(inPage(ran, () => _inPageForTesting(Date.now() + 60_000))).toBe('late')
+    // Said once: the watch is in from then on.
+    expect(inPage(ran, () => _inPageForTesting(Date.now() + 60_000))).toBe(true)
+    const done = fakePage()
+    Object.assign(done.doc, { readyState: 'complete', scripts: [] })
+    expect(inPage(done, () => _inPageForTesting(Date.now() + 60_000))).toBe('late')
+    // Late or not, the watch holds what the page asks from now on.
+    const watch = /export async function watchPasskeys\([\s\S]*?\n}\n/.exec(src('agent-passkey.ts'))?.[0] ?? ''
+    expect(watch).toMatch(/return top === true \|\| top === 'late'/)
+    // Told for a page that starts loading and for a tab the agent opens; before a step the page may
+    // have been there long before the agent had the tab, which says nothing.
+    expect(watch).toMatch(/if \(top === 'late' && at !== 'step'\) void call\('POST', '\/browser\/passkey-watch', \{ tab: tabId, late: true, at \}/)
+    expect(watch).toMatch(/watchPasskeys\(tabId: number, at: WatchAt = 'step'\)/)
   })
 
   it('a take-over lets the held requests go, after the tab came up; a release turns the watch off', () => {
@@ -270,7 +293,7 @@ describe('the watch is where an agent holds a tab', () => {
 
   it('a tab the agent opens is watched from its first load, before the open is answered', () => {
     const open = src('agent.ts')
-    const at = open.indexOf('void watchPasskeys(t.id)')
+    const at = open.indexOf('void watchPasskeys(t.id, \'open\')')
     expect(at).toBeGreaterThan(0)
     // After the tab is this task's, before its page is waited for.
     expect(at).toBeGreaterThan(open.indexOf('const ours = await agentTabs.setIf(t.id'))

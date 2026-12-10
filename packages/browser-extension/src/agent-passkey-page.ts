@@ -46,8 +46,13 @@ export const CREDENTIAL_KINDS = {
 /** The longest a request waits for the person: a site's sign-in challenge is seldom good for longer. */
 export const HOLD_MS = 4 * 60_000
 
-/** Runs in the page's world. `until`: until when the tab is an agent's (0: let go, or the person has it). */
-export function inPage(until: number): boolean {
+/**
+ * Runs in the page's world. `until`: until when the tab is an agent's (0: let go, or the person has it).
+ * 'late': the watch is in, put in after the page's own scripts had begun (said once, as it goes in):
+ * a request the page made before that went to the browser unheard, and nothing else can tell
+ * (agent-passkey.ts tells Walnut, which keeps the record).
+ */
+export function inPage(until: number): boolean | 'late' {
   const mark = Symbol.for('walnut.passkey-watch')
   const live = Symbol.for('walnut.passkey-live')
   const w = window as unknown as Record<symbol, unknown>
@@ -118,7 +123,7 @@ export function inPage(until: number): boolean {
     })
     try { Object.defineProperty(home, name, { ...d, value: wrapped }) } catch { /* a page that froze it keeps the browser's own */ }
   }
-  return true
+  return doc.readyState === 'interactive' || doc.readyState === 'complete' || (doc.scripts ? doc.scripts.length > 0 : false) ? 'late' : true
 }
 
 /** Runs in the extension's own world in the page: the page's ask to the background, and its answer back. */

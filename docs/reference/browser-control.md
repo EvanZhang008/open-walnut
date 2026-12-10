@@ -271,6 +271,15 @@ extension's Settings, reached from the key's popover in the side panel or the to
   The agent's waiting call says you may be away and to leave the tab alone (`still: true`). An
   ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
   whenever it comes, ends it and wakes the task.
+- **A passkey request that was not held leaves a record.** The watch goes into an agent's page as
+  it starts loading; on a busy machine a page that asks for a passkey as it loads can ask before
+  the watch is in, and that request goes to the browser unheard, in a tab nobody looks at. The
+  browser shows nothing of it, so the extension says when its watch went in after the page's own
+  scripts had begun (`inPage` answers `'late'`; POST `/browser/passkey-watch`), and Walnut logs
+  `browser passkey watch: put in after the page's scripts began ...` with the site, whether the
+  address reads as a sign-in step (`signIn`) and whether an ask was open (`asked`). The line is
+  every time a request could have slipped, not proof that one did. The watch is not put into every
+  page of the browser ahead of time: that would change how passkeys work in the person's own tabs.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
   sign-in on a site you have open, a saved login's fill) is kept in `WALNUT_HOME/kept-asks/`

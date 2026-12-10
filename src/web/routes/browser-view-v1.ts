@@ -330,6 +330,36 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     })
   })
 
+  /** An address that reads as a sign-in step. */
+  const SIGN_IN_ADDRESS = /sign-?in|log-?in|logon|auth|challenge|passkey|webauthn|sso|accounts?\./i
+  // The extension: its passkey watch went into an agent's page after the page's own scripts had
+  // begun (a busy machine, a page that runs at once). A passkey the page asked for in that moment
+  // went to the browser unheard, in a tab nobody looks at, and nothing else can tell: this line is
+  // the record of every time it could have happened (docs/reference/browser-control.md).
+  r.post('/browser/passkey-watch', (req, res, next) => {
+    const device = d.extensionOf(req, res)
+    if (!device) return
+    void d.run(res, next, async () => {
+      const h = await hub()
+      const b = (req.body ?? {}) as { tab?: unknown; late?: unknown; at?: unknown }
+      const tab = tabOf(b.tab)
+      const owner = tab === undefined ? undefined : h.tabOwner(device, tab)
+      if (tab === undefined || !owner || b.late !== true) return { ok: true, noted: false }
+      const facts = h.viewOf(owner).tabs.find((t) => t.device === device && t.tab === tab)
+      // Theirs already: its requests are the browser's own.
+      if (facts?.driving) return { ok: true, noted: false }
+      const host = facts?.url ? siteKey(facts.url)?.host : undefined
+      // `signIn`: the address reads as a sign-in step, where a page may ask for a passkey as it loads
+      // (most late pages never ask for one). `asked`: an ask is open on the tab, so its request was heard.
+      let signIn = false
+      try { const u = new URL(facts?.url ?? ''); signIn = SIGN_IN_ADDRESS.test(`${u.hostname}${u.pathname}`) } catch { /* no address read yet */ }
+      log.web.info('browser passkey watch: put in after the page\'s scripts began, a passkey it asked for before that was not held', {
+        device, owner, tab, ...(host ? { site: host } : {}), at: b.at === 'open' ? 'open' : 'load', signIn, asked: !!openAsk(device, tab, owner),
+      })
+      return { ok: true, noted: true, signIn }
+    })
+  })
+
   r.post('/browser/view/handback', (req, res, next) => {
     void d.run(res, next, async () => {
       const h = await hub()

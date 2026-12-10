@@ -201,7 +201,7 @@ async function act(cmd: WireCommand): Promise<unknown> {
       if (!ours) { await stopRecording(t.id); throw taken() }
       // A page that asks for a passkey as it loads: the watch goes in now, the tab's first load may
       // have started before the tab was this task's (agent-opened.ts puts it into each later one).
-      void watchPasskeys(t.id).catch(() => false)
+      void watchPasskeys(t.id, 'open').catch(() => false)
       await sleep(100)
       await loaded(t.id)
       // What loaded may be Walnut itself under another address (its tunnel, a host's own server).
