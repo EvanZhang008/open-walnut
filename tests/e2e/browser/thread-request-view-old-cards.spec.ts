@@ -94,7 +94,7 @@ function waitsOnApproval(id: string, title: string, minAgo: number, only = false
   const ask = `${title}: clay pots or wooden crates?`
   if (only) {
     return { id, title: `${title} ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(minAgo), tasks: [ids.below],
-      messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `Order the seeds for the ${title.toLowerCase()}.`, via: 'chat', answer: { text: 'Ordering them now.', at: at(minAgo), readAt: at(minAgo) } }] }
+      messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `Order the seeds for the ${title.toLowerCase()}.`, via: 'chat', readAt: at(minAgo), answer: { text: 'Ordering them now.', at: at(minAgo), readAt: at(minAgo) } }] }
   }
   return { id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(60), updatedAt: at(minAgo), needsAt: at(minAgo), tasks: [ids.below], reply: ask, ask,
     options: [{ id: 'o-clay', label: 'Clay pots', recommended: true }, { id: 'o-wood', label: 'Wooden crates' }],
@@ -303,8 +303,8 @@ for (const width of [800, 390]) {
     await expect(heldApproval(card)).toBeVisible({ timeout: 2_000 })
     await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
     const was = await placeOf(card)
+    // The lead's own thread: his choice goes to the lead's session as his words (the test server's own path, not the mocked route).
     await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click()
-    await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
     await expect(card.locator('[data-testid="thread-ack-stay-label"]').filter({ hasText: 'Chose' })).toBeVisible({ timeout: 5_000 })
     expect((await placeOf(card)).top).toBe(was.top)
     await still(page, `${width}-approve-then-option`)
@@ -330,6 +330,9 @@ for (const width of [800, 390]) {
     await page.waitForTimeout(3_000)
     await expect(card).toHaveAttribute('data-ack-stay', '')
     await still(page, `${width}-real-2-stay`)
+    // When the stay ends, read while the card still says it (a card live in its place carries no grey to read it from).
+    const until = Number(await card.getAttribute('data-ack-until'))
+    expect(until).toBeGreaterThan(Date.now())
     // The node writes on the thread (as the session that asked does once told the answer): news for him.
     const lead = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id as string
     const wrote = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${REAL}`, { data: { reply: `Seed order sent ${STAMP}: basil and coriander, here Friday.` }, headers: { 'x-walnut-caller-sid': lead } })
@@ -338,9 +341,18 @@ for (const width of [800, 390]) {
     await expect(card, 'drawn live, in its place in the section').toContainText('Seed order sent')
     await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${REAL}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
     await still(page, `${width}-real-3-news`)
-    expect(await endTimer(page)).toBeGreaterThan(0)
+    // The page's clock moved past the stay's end (as endTimer does).
+    await page.evaluate((end) => {
+      const w = window as unknown as { __ackReal?: () => number; __ackShift?: number }
+      if (!w.__ackReal) { const real = Date.now.bind(Date); w.__ackReal = real; w.__ackShift = 0; Date.now = () => real() + w.__ackShift! }
+      w.__ackShift! += Math.max(0, end + 50 - Date.now())
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, until)
     await expect(card, 'gone from the section once the stay ends').toHaveCount(0, { timeout: 10_000 })
     await still(page, `${width}-real-4-after`)
+    // Closed, so the invented approvals of the cases after it go to their own thread (one card per approval: the newest thread).
+    const closed = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${REAL}`, { data: { close: 'acked' } })
+    expect(closed.ok(), await closed.text()).toBe(true)
   })
 
   test(`on, ${width} px: the old card's x folds it to one line in its place, and his Undo of a Snooze brings it back live`, async ({ page }) => {

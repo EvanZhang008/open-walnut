@@ -11,7 +11,7 @@
  */
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { AckStayContext, StayLabel } from '@/components/org/useAckStay';
-import { approvalBox, approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
+import { approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { useLeaveCard } from '@/components/org/useLeaveCard';
@@ -48,9 +48,9 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   const latest = useRef({ mine, items, leave });
   latest.current = { mine, items, leave };
   const press = useRef<CardPress>((a, how, send) => {
-    const { mine: list, items: open, leave: l } = latest.current;
+    const { mine: list, items: open, leave } = latest.current;
     const others = list.some((x) => x.id !== a.id && open.has(x.id) && Date.parse(x.expiresAt) > Date.now());
-    return l.approval(how, a.id, others, send);
+    return leave.approval(how, a.id, others, send);
   }).current;
   // Only a list that greys his answer takes it from outside the card (ApprovalPrompts takeCardPress).
   const takes = !!state.approved;
@@ -118,15 +118,16 @@ function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: rea
         const kept = drawn.current.get(id);
         // As at his press: the card greyed whole, or this approval greyed on its own.
         if (kept && (atPress.length || greyed.has(id))) return <HeldApproval key={id} t={t} d={kept} own={!whole} />;
-        if (!live.has(id)) return null;
-        const done = s.done[id];
+        const a = live.get(id);
+        if (!a) return null;
+        const done = s.done[a.id];
         return done ? (
-          <div key={id} className={`approval-thread-box approval-thread-settled approval-${done.status}`} data-testid="thread-approval-settled" data-approval-id={id} role="status">
+          <div key={a.id} className={`approval-thread-box approval-thread-settled approval-${done.status}`} data-testid="thread-approval-settled" data-approval-id={a.id} role="status">
             <div className="approval-settled-line">{settledWord(done)}<span className="approval-settled-what">{done.what}</span></div>
           </div>
         ) : (
-          <div key={id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={id}>
-            <ApprovalBody a={s.items.get(id)!} s={s} now={now} onOpen={() => openApproval(id)} />
+          <div key={a.id} className="approval-thread-box" data-testid="thread-approval" data-approval-id={a.id}>
+            <ApprovalBody a={s.items.get(a.id)!} s={s} now={now} onOpen={() => openApproval(a.id)} />
           </div>
         );
       })}
@@ -141,13 +142,13 @@ function ThreadApprovalList({ t, list, whole, boxed }: { t: OrgThread; list: rea
  */
 function HeldApproval({ t, d, own }: { t: OrgThread; d: Drawn; own: boolean }) {
   const m = useContext(AckStayContext);
-  const box = approvalBox(d.a.id);
+  const scope = `[data-approval-held="${d.a.id}"]`;
   const body = <ApprovalBody a={d.a} s={d.s} now={d.now} onOpen={() => openApproval(d.a.id)} />;
-  if (!own) return <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held="">{body}</div>;
+  if (!own) return <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id}>{body}</div>;
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (
-    <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held="" data-entry={box} data-ack-id={box} data-ack-stay-box="" data-ack-until={String(m.deadline)}>
-      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={`[data-ack-id="${box}"]`} place="end" word={word} />}>{body}</ApprovalStayLabelContext.Provider>
+    <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} data-ack-stay-box="" data-ack-until={String(m.deadline)}>
+      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} />}>{body}</ApprovalStayLabelContext.Provider>
     </div>
   );
 }

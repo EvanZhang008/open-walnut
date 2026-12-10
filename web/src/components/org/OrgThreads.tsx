@@ -580,7 +580,8 @@ function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => vo
   // Which threads the section holds is its stay keeper's: a card he pressed there stays there, greyed, for the stay.
   const old = useOldCards(state, owner?.id ?? name, tasks, now);
   const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
-  const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) }} />;
+  // A card he pressed keeps the fold it had for the stay: an approval it showed answered never folds it to a line meanwhile.
+  const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) || old.stay.greyed.stays.has(t.id) }} />;
   const oldCards = old.threads.length ? { ids, needs: old.threads.some((t) => t.state === 'needs' || old.waiting.has(t.id)), node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
   // Its thread headers and pages keep the cards' Move under... and Take out (the shared ThreadLayerMenu reads these).
   const layers = useThreadLayersValue(state.threads, state);
