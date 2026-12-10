@@ -1084,7 +1084,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const sessionAreaShown = sessionAreaShownPct(usersSessionWidth(sessionPanel), colCount, askSlot);
   sessionAreaShownRef.current = sessionAreaShown;
   // Every column keeps a floor; a short row takes the room from the session area's share, then
-  // from the side bars (columnSizing.ts homeRowFloorVars).
+  // from the side bars (columnSizing.ts homeRowFloorVars). The numbers are set on each box whose
+  // rule reads them (the row, Quick question, the session area, every column), never inherited
+  // (globals.css "Floors"): inherited, a new column restyled every box of every chat.
   const homeRowFloor = homeRowFloorVars({
     columns: colCount, chatShown: askSlot !== 'closed', phone: phoneLayout,
     sideBars: (calendarVisible ? 1 : 0) + (scratchpadVisible ? 1 : 0), todoWidth: todoShown ? todoWidth : null,
@@ -3959,7 +3961,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           (its history fetch, its WS subscriptions, its streaming re-renders)
           running behind a zero-width invisible box. The selection lives in
           the layout record, so the remount restores the same ask. */}
-      <div className={`main-page-chat${chatVisible ? '' : ' collapsed'}`}>
+      <div className={`main-page-chat${chatVisible ? '' : ' collapsed'}`} style={homeRowFloor}>
         {chatVisible && (
         <AskWalnutSlot
           phoneOpen={phoneLayout && chatVisible}
@@ -4020,13 +4022,13 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       <div
         ref={sessionsAreaCombinedRef}
         className={`main-page-sessions-area${sessionColumns.length === 0 && !triagePanelOpen ? ' collapsed' : ''}`}
-        style={sessionColumns.length > 0 || triagePanelOpen ? { width: `${sessionAreaShown}%` } : undefined}
+        style={sessionColumns.length > 0 || triagePanelOpen ? { ...homeRowFloor, width: `${sessionAreaShown}%` } : homeRowFloor}
       >
         {triagePanelOpen && (
           <div
             className="main-page-session-column"
             key="__triage__"
-            style={colCount >= 2 ? { flex: `0 1 ${renderWeights[0] ?? 0}%` } : undefined}
+            style={colCount >= 2 ? { ...homeRowFloor, flex: `0 1 ${renderWeights[0] ?? 0}%` } : homeRowFloor}
           >
             <TriagePanel
               onClose={handleCloseTriage}
@@ -4058,8 +4060,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
           // a column dragged under its floor (globals.css) takes the room from the others.
           const colIdx = idx + (triagePanelOpen ? 1 : 0);
           const colStyle: React.CSSProperties = colCount >= 2
-            ? { flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
-            : {};
+            ? { ...homeRowFloor, flex: `0 1 ${renderWeights[colIdx] ?? 0}%` }
+            : { ...homeRowFloor };
           // Phone: only the open column is on screen, so only it mounts (and fetches).
           if (phoneLayout && idx !== mobileActiveIdx) {
             return <div key={colKey} className="main-page-session-column" data-column-id={sid} data-phone-parked="true" />;

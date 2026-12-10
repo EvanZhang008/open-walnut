@@ -72,7 +72,8 @@ describe("Home's panes go by content", () => {
     expect(main).toMatch(/if \(shareSample\.key !== shareKey\) setShareSample\(\{ key: shareKey, has: askSlotHasContent \}\)/)
     expect(main).toMatch(/onContentChange=\{handleAskSlotContent\}/)
     expect(read('components/chat/AskWalnutSlot.tsx')).toMatch(/onHistoryShown=\{onHistoryShown\}/)
-    expect(main).toMatch(/style=\{sessionColumns\.length > 0 \|\| triagePanelOpen \? \{ width: `\$\{sessionAreaShown\}%` \} : undefined\}/)
+    // The area also carries Home's floor numbers (not inherited: each box that reads them gets them).
+    expect(main).toMatch(/style=\{sessionColumns\.length > 0 \|\| triagePanelOpen \? \{ \.\.\.homeRowFloor, width: `\$\{sessionAreaShown\}%` \} : homeRowFloor\}/)
     // Nothing writes the session area's width but a drag: no effect sizes it in turn.
     expect(main).not.toMatch(/sessionPanel\.setPct\(/)
     expect(main).not.toMatch(/sessionPanel\.width\b/)

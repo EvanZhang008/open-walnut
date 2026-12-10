@@ -272,7 +272,8 @@ export function homeColumnFloorPx(columns: number, chatShown: boolean): number {
 }
 
 /**
- * The custom properties `.main-page-right` carries for the floors (globals.css, "Floors"), or none on a
+ * The custom properties Home's row and the boxes in it carry for the floors (globals.css, "Floors";
+ * not inherited, so MainPage sets them on each box whose rule reads them), or none on a
  * phone, which shows one pane at a time. Who gives way when the row is short, in order: the session
  * area's share (Quick question keeps its floor), then the side bars (down to
  * globals.css --home-side-bar-floor); the task panel keeps the width the user gave it. A row that still

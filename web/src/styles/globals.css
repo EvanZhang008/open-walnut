@@ -7891,13 +7891,24 @@ body.walnut-dragging {
 }
 
 /* Floors: every column on Home's row keeps a readable width (columnSizing.ts homeRowFloorVars sets
-   the numbers on .main-page-right, none on a phone). A short row takes the room from the session
+   the numbers on the row and the boxes below that read them, none on a phone). A short row takes the room from the session
    area's share first (Quick question keeps its floor), then from the side bars right of the task
    panel, which shrink down to --home-side-bar-floor; the right side asks for no more than the row
    leaves after the task panel and those floors. Past that the session columns split what is left
    evenly, never one cut off at the window's edge (2026-11-22: an empty Quick question got 145px at
    1280 beside the Scratchpad and a session). */
 .main-page { --home-side-bar-floor: 200px; }
+/* The numbers are not inherited: MainPage sets them on each box whose rule below reads them (the
+   row, Quick question, the session area, every column). Inherited, every box under the row carried
+   them, so a new column changing --home-columns restyled every box of every chat on Home (57,556
+   elements, 600 ms of one Cmd+N's style pass on a heavy Home, 2026-12-10). Passed down with
+   `inherit` instead, WebKit kept a column's old value after the parent's changed. */
+@property --home-column-min { syntax: '*'; inherits: false; }
+@property --home-chat-min { syntax: '*'; inherits: false; }
+@property --home-columns { syntax: '*'; inherits: false; }
+@property --home-row-floor { syntax: '*'; inherits: false; }
+@property --home-side-bars { syntax: '*'; inherits: false; }
+@property --home-todo-w { syntax: '*'; inherits: false; }
 .main-page-right {
   min-width: min(var(--home-row-floor, 0px), calc(100% - var(--home-todo-w, 0px) - var(--home-side-bars, 0) * var(--home-side-bar-floor)));
 }
