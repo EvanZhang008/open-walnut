@@ -76,34 +76,23 @@
 .health-when { color: var(--fg-muted); margin-right: 8px; }
 .health-failed { color: var(--warning); }
 
-.health-fix-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin: 0 0 12px;
-}
-
-.health-fix-label {
-  font-size: var(--font-size-md);
-  color: var(--fg-secondary);
-}
-
-.health-fix-row > .health-count { font-size: var(--font-size-sm); }
-.health-fix-note {
-  font-size: var(--font-size-sm);
-  color: var(--fg-muted);
-}
+/* The fix choice's card and the alarm table's card stand 12 px apart (the group's own 24 px parts
+   two subjects; these two are one). */
+.health-monitor > .settings-group:not(:last-child) { margin-bottom: 12px; }
+/* Why the choice is off stands on a line of its own under today's count. */
+.health-fix-note { display: block; }
 
 /* Background errors (HealthErrorLog.tsx): Walnut's own errors, grouped by category. */
 .health-errors { display: flex; flex-direction: column; gap: 8px; font-size: var(--font-size-sm); }
-.health-errors-group { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+/* Each category is a Settings group (the white card of every group of rows; 2026-12-10 audit: it was a bordered
+   box on the grey ground with a grey head). The list's own gap parts the cards. */
+.health-errors > .settings-group { margin: 0; }
 .health-errors-group-head, .health-errors-row-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 7px var(--settings-row-pad-x);
   border: 0;
   background: transparent;
   color: var(--fg);
@@ -111,7 +100,6 @@
   text-align: left;
   cursor: pointer;
 }
-.health-errors-group-head { background: var(--bg-secondary); }
 .health-errors-group-head:hover, .health-errors-row-head:hover { background: var(--accent-subtle); }
 .health-errors-cat { font-weight: 600; }
 .health-errors-meta { margin-left: auto; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
@@ -119,7 +107,7 @@
 .health-errors-row { border-top: 1px solid var(--border); }
 .health-errors-title { flex: 1; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
 .health-errors-times { color: var(--fg-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.health-errors-detail { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 10px 70px; color: var(--fg-secondary); }
+.health-errors-detail { display: flex; flex-direction: column; gap: 6px; padding: 4px var(--settings-row-pad-x) 10px 74px; color: var(--fg-secondary); }
 .health-errors-detail p { margin: 0; }
 .health-sample {
   margin: 0;

@@ -23,6 +23,8 @@
 .page-use-table th:nth-child(2),
 .page-use-table td:nth-child(2) { text-align: left; }
 .page-use-table td:first-child { color: var(--fg); }
+/* The first column starts at the row's own text edge, like every label of the group. */
+.page-use-table :is(th, td):first-child { padding-left: 0; }
 .page-use-never {
   margin: 0;
   padding: 0;

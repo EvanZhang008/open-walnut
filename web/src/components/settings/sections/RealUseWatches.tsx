@@ -10,6 +10,8 @@ import { taskPath } from '@/utils/task-path';
 import { lineStart, pointInTime } from '@/utils/time';
 import { DEFAULT_WATCH_CHECKS, checksText, noteRecipientName, noteStatus, targetResultText, watchStatus, watchWhen } from './real-use-model';
 import { EmptyState } from '@/components/common/EmptyState';
+import { SettingsDataCard } from '../SettingsDataCard';
+import { SettingsGroup } from '../SettingsSection';
 import { ICON_CHECK } from '@/components/common/Icons';
 
 /** Task id to title, from the watches (the only titles the report carries). */
@@ -58,6 +60,7 @@ export function WatchesBlock({ watches, now }: { watches: UsageWatch[]; now: num
     <section className="ru-block" data-testid="real-use-watches">
       <h4 className="ru-h">Watches</h4>
       <p className="ru-caption">What each shipped change is watched for in real use, and how it went</p>
+      <SettingsDataCard>
       <table className="ru-table ru-watch-table">
         <thead>
           <tr><th>Task</th><th>Targets and results</th><th>Checks</th><th className="ru-w-who">Who, when</th><th className="ru-w-state">State</th></tr>
@@ -68,6 +71,7 @@ export function WatchesBlock({ watches, now }: { watches: UsageWatch[]; now: num
             : watches.map((w) => <WatchRow key={w.id} w={w} now={now} titles={titles} />)}
         </tbody>
       </table>
+      </SettingsDataCard>
       <p className="ru-legend">
         A watch ends at its check time: <b>Passed</b> (each target had enough use and met every check), <b>Failed</b> (names the
         check), <b>Too little use</b> (fewer than {DEFAULT_WATCH_CHECKS.min_uses} calls on a target: checked again once), <b>Unknown</b> (some
@@ -99,8 +103,8 @@ export function NotesBlock({ notes, now, watches, alarmsOn }: { notes: UsageNote
       <h4 className="ru-h">Notes sent</h4>
       <p className="ru-caption">What rang, told to the task that shipped it or to its project's lead: at most one note every 4 hours</p>
       {notes.length === 0
-        ? <EmptyState size="row" title="No notes yet" hint={alarmsOn ? undefined : 'Real-use watch is off, so nobody is told.'} />
-        : <ul className="ru-notes">{notes.map((n) => <NoteRow key={n.id} n={n} now={now} titles={titles} />)}</ul>}
+        ? <SettingsGroup><EmptyState size="row" title="No notes yet" hint={alarmsOn ? undefined : 'Real-use watch is off, so nobody is told.'} /></SettingsGroup>
+        : <SettingsDataCard><ul className="ru-notes">{notes.map((n) => <NoteRow key={n.id} n={n} now={now} titles={titles} />)}</ul></SettingsDataCard>}
     </section>
   );
 }

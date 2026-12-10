@@ -19,6 +19,7 @@ import { NoticeStatus } from '@/components/common/NoticeCard';
 import { SectionCard } from '../inputs/SectionCard';
 import { EmptyState, LoadingState } from '../../common/EmptyState';
 import { SettingsButton } from '../inputs/SettingsButton';
+import { SettingsGroup } from '../SettingsSection';
 import { groupHealthErrors, type HealthErrorGroup, type HealthErrorRow } from './health-error-log-model';
 import { HealthHostProblems, useHealthProblemHosts } from './HealthHostProblems';
 import '@/styles/health-monitor.css';
@@ -52,9 +53,9 @@ export function HealthErrorLog() {
       <div className="health-errors" data-testid="health-errors">
         <HealthHostProblems hosts={hosts} />
         {groups.length === 0 && hosts.length === 0
-          ? loaded
+          ? <SettingsGroup>{loaded
             ? <EmptyState title="No background errors" testId="health-errors-empty" />
-            : <LoadingState title="Reading background errors…" testId="health-errors-empty" />
+            : <LoadingState title="Reading background errors…" testId="health-errors-empty" />}</SettingsGroup>
           : groups.map(g => <ErrorGroup key={g.category} group={g} canFix={canFix} onClear={(key) => dismissFeed([key])} />)}
       </div>
     </SectionCard>
@@ -67,7 +68,7 @@ function ErrorGroup({ group, canFix, onClear }: { group: HealthErrorGroup; canFi
   const happening = group.open > 0;
   useEffect(() => { if (happening) setOpen(true); }, [happening]);
   return (
-    <div className="health-errors-group" data-testid="health-errors-group" data-category={group.category}>
+    <div className="health-errors-group settings-group" data-testid="health-errors-group" data-category={group.category}>
       <button type="button" className="health-errors-group-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
         <span className="health-errors-cat">{group.category}</span>
         <span className="health-errors-meta">

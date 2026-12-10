@@ -17312,7 +17312,7 @@ a.tag-chip:hover .tag-chip-value,
   border-bottom: 1px solid var(--border);
 }
 .suggest-accuracy-table th:first-child,
-.suggest-accuracy-table td:first-child { text-align: left; }
+.suggest-accuracy-table td:first-child { text-align: left; padding-left: 0; }
 .suggest-accuracy-table td {
   text-align: right;
   padding: 3px 8px;

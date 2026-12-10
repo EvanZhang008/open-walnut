@@ -9,7 +9,8 @@ import { Link } from 'react-router-dom';
 import { changeAlarm, fetchAlarm, fetchHealth, setFixTasks, type AlarmDetail, type AlarmRow, type AlarmState, type FixTasksMode, type HealthView } from '@/api/health-monitor';
 import { useEvent } from '@/hooks/useWebSocket';
 import { taskPath } from '@/utils/task-path';
-import { SettingsNotice } from '../SettingsSection';
+import { SettingsGroup, SettingsNotice, SettingsRow } from '../SettingsSection';
+import { SettingsDataCard } from '../SettingsDataCard';
 import { EmptyState, LoadingState } from '../../common/EmptyState';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SectionCard } from '../inputs/SectionCard';
@@ -189,6 +190,7 @@ export function HealthMonitorSection() {
             {/* What Walnut may do sits with the control that sets it, apart from the counts (2026-11-22 audit). */}
             <FixTasksRow mode={view.fixTasks ?? 'record'} onChanged={() => void load()}
               fixesToday={view.fixesToday} fixesPerDay={view.fixesPerDay} actionsOn={view.actions} />
+            <SettingsDataCard>
             <table className="health-table">
               <thead>
                 <tr><th>State</th><th>Alarm</th><th>Now</th><th>Last 24 h</th><th>Last action</th></tr>
@@ -200,6 +202,7 @@ export function HealthMonitorSection() {
                 ))}
               </tbody>
             </table>
+            </SettingsDataCard>
           </>
         )}
       </div>
@@ -225,15 +228,22 @@ function FixTasksRow({ mode, actionsOn, onChanged, fixesToday, fixesPerDay }: {
     setShown(next);
     try { await setFixTasks(next); setError(null); onChanged(); } catch (err) { setShown(before); setError(err instanceof Error ? err.message : String(err)); }
   };
+  // A saved choice is a row in a card, like every setting (2026-12-10 audit: it stood on the grey ground).
   return (
-    <div className="health-fix-row" data-testid="health-fix-tasks">
-      <span className="health-fix-label">When an alarm needs a fix</span>
-      <SegmentedControl<FixTasksMode> value={shown} options={FIX_OPTIONS} onChange={(v) => void pick(v)}
-        aria-label="When an alarm needs a fix" disabled={!actionsOn} />
-      <span className="health-count health-dim" data-testid="health-fixes-today">Fix tasks today: {fixesToday} of {fixesPerDay}</span>
-      {!actionsOn && <span className="health-fix-note" data-testid="health-fix-actions-off">Actions are off on this server, so nothing new is filed or started. Last action shows what was done before.</span>}
-      {error && <SettingsNotice kind="error" role="alert">{`Couldn't change it: ${error}`}</SettingsNotice>}
-    </div>
+    <SettingsGroup data-testid="health-fix-tasks">
+      <SettingsRow
+        label="When an alarm needs a fix"
+        help={<>
+          <span className="health-count" data-testid="health-fixes-today">Fix tasks today: {fixesToday} of {fixesPerDay}</span>
+          {!actionsOn && <span className="health-fix-note" data-testid="health-fix-actions-off">Actions are off on this server, so nothing new is filed or started. Last action shows what was done before.</span>}
+        </>}
+        wide
+        disabled={!actionsOn}
+        error={error ? `Couldn't change it: ${error}` : undefined}
+        control={<SegmentedControl<FixTasksMode> value={shown} options={FIX_OPTIONS} onChange={(v) => void pick(v)}
+          aria-label="When an alarm needs a fix" disabled={!actionsOn} />}
+      />
+    </SettingsGroup>
   );
 }
 

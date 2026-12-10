@@ -15,6 +15,7 @@ import { isBoolean, usePageView } from '@/utils/view-memory';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { sparkPaths } from './host-fleet-dashboard-model';
 import { EmptyState } from '@/components/common/EmptyState';
+import { SettingsDataCard } from '../SettingsDataCard';
 import {
   ROWS_SHOWN, alarmLine, alarmStatus, failuresText, isToolSort, matchesFind, msText, pageKindParts, pctText, rangeWord,
   realErrors, rowKey, seriesTitle, sizeText, sizesText, slowText, slowIsHigh, sortRows, spilledText, stepWord, type ToolSort,
@@ -137,6 +138,7 @@ function UsageTable({ kind, rows, cols, range, now, empty }: { kind: UsageKind; 
   const shown = all ? rows : rows.slice(0, ROWS_SHOWN);
   const span = cols.length + 1;
   return (
+    <SettingsDataCard>
     <table className="ru-table" data-testid={`real-use-table-${kind}`}>
       <thead>
         <tr>
@@ -165,6 +167,7 @@ function UsageTable({ kind, rows, cols, range, now, empty }: { kind: UsageKind; 
         )}
       </tbody>
     </table>
+    </SettingsDataCard>
   );
 }
 

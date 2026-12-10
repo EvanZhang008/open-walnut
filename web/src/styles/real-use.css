@@ -52,9 +52,11 @@
 .app-shell-navigation .settings-container .settings-layout[data-phone-settings] .real-use .ru-find { margin: 0; }
 
 /* ── Tables ── */
+/* Each table and the notes list sit in a card (SettingsDataCard); the legend follows 8 px under it. */
+.real-use .settings-group { margin: 0 0 8px; }
 .ru-table {
   width: 100%;
-  margin: 0 0 8px;
+  margin: 0;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: var(--font-size-sm);
@@ -70,6 +72,9 @@
 }
 .ru-table .health-row td { padding: 6px; vertical-align: middle; }
 .ru-table .ru-num { text-align: right; }
+/* A table with no rows says so from the first column's edge, like a row's words: the state inside brings 12 px
+   of its own, so its cell gives up that much of the card's side padding. */
+.real-use .settings-data-row > table td.ru-state-cell { padding-left: calc(var(--settings-row-pad-x) - 12px); padding-right: calc(var(--settings-row-pad-x) - 12px); }
 /* Wide enough for each head's longest word ("(confirmed)", "Largest"), so no head runs into the next. */
 .ru-w-num { width: 56px; }
 .ru-w-err { width: 84px; }
@@ -130,7 +135,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
-  padding: 8px;
+  padding: 8px var(--settings-row-pad-x);
   border-bottom: 1px solid var(--border);
   font-size: var(--font-size-sm);
 }
@@ -154,5 +159,6 @@
   .ru-watch-table, .ru-watch-table tbody { display: block; }
   .ru-watch-table thead { display: none; }
   .ru-watch-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); }
-  .ru-watch-table td { display: block; padding: 2px 8px; border-bottom: 0; }
+  /* The card's own side padding on every line of the stack (the card's rule pads only a row's first and last cell). */
+  .settings-data-row > .ru-watch-table td { display: block; padding: 2px var(--settings-row-pad-x); border-bottom: 0; }
 }

@@ -299,6 +299,21 @@
   gap: 8px;
 }
 
+/* A table or list of data in a card of its own (SettingsDataCard.tsx): it reaches the card's edges, so
+   a row's line and its hover fill run the card's whole width; the first and last cell keep the rows'
+   side padding, and the last row draws no line against the card's edge. */
+.settings-row.settings-data-row {
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+}
+.settings-data-row > table :is(th, td):first-child { padding-left: var(--settings-row-pad-x); }
+.settings-data-row > table :is(th, td):last-child { padding-right: var(--settings-row-pad-x); }
+.settings-data-row > table > thead th { padding-top: 8px; }
+.settings-data-row > table > tbody > tr:last-child,
+.settings-data-row > table > tbody > tr:last-child > td,
+.settings-data-row > ul > li:last-child { border-bottom: 0; }
+
 /* A stacked row's control sits under its copy, from the left edge (F18): the
    label and help keep the full width instead of a 155px column. */
 .settings-row.settings-row-stacked > .settings-row-actions {

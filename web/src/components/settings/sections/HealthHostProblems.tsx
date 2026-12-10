@@ -25,7 +25,7 @@ export function HealthHostProblems({ hosts }: { hosts: ProblemHost[] }) {
   const navigate = useNavigate();
   if (hosts.length === 0) return null;
   return (
-    <div className="health-errors-group" data-testid="health-errors-group" data-category="Remote hosts">
+    <div className="health-errors-group settings-group" data-testid="health-errors-group" data-category="Remote hosts">
       <div className="health-errors-group-head" role="heading" aria-level={4}>
         <span className="health-errors-cat">Remote hosts</span>
         <span className="health-errors-meta">

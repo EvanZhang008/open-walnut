@@ -12,7 +12,7 @@ import { fetchUsageWatch, type UsageRange, type UsageWatchView } from '@/api/usa
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
 import { usePageView } from '@/utils/view-memory';
-import { SettingsLoadingRow, SettingsNotice } from '../SettingsSection';
+import { SettingsGroup, SettingsLoadingRow, SettingsNotice } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SectionCard } from '../inputs/SectionCard';
 import { SegmentedControl } from '../inputs/SegmentedControl';
@@ -72,11 +72,13 @@ function Body({ view }: { view: UsageWatchView }) {
         </SettingsNotice>
       )}
       {view.rows.length === 0 ? (
-        <EmptyState
-          testId="real-use-empty"
-          title="No real use recorded yet"
-          hint="Walnut records every tool call, request and page error from now on; the first hour shows when it ends."
-        />
+        <SettingsGroup>
+          <EmptyState
+            testId="real-use-empty"
+            title="No real use recorded yet"
+            hint="Walnut records every tool call, request and page error from now on; the first hour shows when it ends."
+          />
+        </SettingsGroup>
       ) : (
         <>
           <ToolsBlock rows={view.rows} range={view.range} now={now} />
