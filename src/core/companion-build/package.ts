@@ -15,15 +15,16 @@
  * step on the box. Built once per build id and kept in the data dir's cache.
  */
 
-import { execFile } from '../../lib/spawn-off-thread.js'
 import { thisMachine } from '../own-machine.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { WALNUT_HOME } from '../../constants.js'
+import { tarChunks } from '../../lib/tar.js'
 import type { HostFileSource } from '../host-server/host-file.js'
 import type { HostFileTarget } from '../host-server/host-target.js'
 import { COMPANION_FILE_NAME, COMPANION_SHIM_JS } from './shim.js'
@@ -99,20 +100,39 @@ export async function companionBuildId(source?: HostFileSource): Promise<string>
   return (await (source ?? await defaultSource()).buildId()).id
 }
 
-function tar(args: string[], cwd: string): Promise<void> {
-  // COPYFILE_DISABLE: bsdtar on macOS would add an AppleDouble `._` member for every
-  // file with extended attributes, and a box unpacks them beside the build.
-  const env = { ...process.env, COPYFILE_DISABLE: '1' }
-  return new Promise((resolve, reject) => {
-    execFile('tar', args, { cwd, env, timeout: 300_000, maxBuffer: 1024 * 1024 }, (err, _out, stderr) => {
-      if (err) reject(new Error(`tar failed: ${String(stderr || err.message).trim().slice(-300)}`))
-      else resolve()
-    })
-  })
+/**
+ * The package, gzipped, written to `file` as it is packed, and its bytes. Nothing else reaches the
+ * disk: until 2026-12-10 every new build wrote the unpacked walnut file to a work dir, the archive
+ * beside it and the archive again into the cache (325 MB for an 87 MB package, at each deploy).
+ * The entries carry the time they were packed, as `tar` gave them the files' own: the box ages a
+ * build's directory by its mtime (host-server/install.ts removes a `.partial` older than an hour).
+ */
+async function packInto(file: string, walnut: Buffer): Promise<Buffer> {
+  const mtime = Math.floor(Date.now() / 1000)
+  const chunks = tarChunks([
+    { path: 'package', type: 'dir', mtime },
+    { path: `package/${COMPANION_FILE_NAME}`, type: 'file', mode: 0o755, data: walnut, mtime },
+    { path: 'package/dist', type: 'dir', mtime },
+    { path: 'package/dist/cli.js', type: 'file', mode: 0o755, data: Buffer.from(COMPANION_SHIM_JS), mtime },
+  ])
+  // Off the event loop (zlib's thread pool): the file is over 100 MB unpacked.
+  await pipeline(Readable.from(chunks, { objectMode: false }), zlib.createGzip(), fs.createWriteStream(file))
+  // Read back, not gathered on the way: one copy of the archive in memory, not two.
+  return fs.promises.readFile(file)
 }
 
+/** A pack a stopped server left half written is this old before it goes. */
+const PART_KEEP_MS = 60 * 60_000
+
 async function pruneCache(dir: string, keep: readonly string[] = []): Promise<void> {
-  const names = (await fs.promises.readdir(dir)).filter((n) => PACKAGE_FILE.test(n))
+  const all = await fs.promises.readdir(dir)
+  // A server stopped while packing leaves `<package>.tmp` (up to the package's size), under a build
+  // id no later pack writes over.
+  for (const n of all.filter((name) => PACKAGE_FILE.test(name.replace(/\.tmp$/, '')) && name.endsWith('.tmp'))) {
+    const at = (await fs.promises.stat(path.join(dir, n)).catch(() => null))?.mtimeMs
+    if (at !== undefined && Date.now() - at > PART_KEEP_MS) await fs.promises.rm(path.join(dir, n), { force: true })
+  }
+  const names = all.filter((n) => PACKAGE_FILE.test(n))
   const aged = await Promise.all(names.map(async (n) => {
     try { return { n, t: (await fs.promises.stat(path.join(dir, n))).mtimeMs } } catch { return null }
   }))
@@ -215,25 +235,14 @@ export async function buildCompanionPackage(
   } catch { /* pack it */ }
 
   await fs.promises.mkdir(dir, { recursive: true })
-  const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'walnut-companion-pack-'))
   try {
-    const pkg = path.join(work, 'package')
-    await fs.promises.mkdir(path.join(pkg, 'dist'), { recursive: true })
-    const walnut = path.join(pkg, COMPANION_FILE_NAME)
-    // Off the event loop (zlib's thread pool): the file is over 100 MB unpacked.
-    await fs.promises.writeFile(walnut, await gunzip(file.gz), { mode: 0o755 })
-    await fs.promises.chmod(walnut, 0o755)
-    await fs.promises.writeFile(path.join(pkg, 'dist', 'cli.js'), COMPANION_SHIM_JS, { mode: 0o755 })
-    const out = path.join(work, 'app.tgz')
-    await tar(['-czf', out, 'package'], work)
-    const tgz = await fs.promises.readFile(out)
-    await fs.promises.writeFile(`${cached}.tmp`, tgz)
+    const tgz = await packInto(`${cached}.tmp`, await gunzip(file.gz))
     await fs.promises.rename(`${cached}.tmp`, cached)
     await fs.promises.writeFile(`${metaFile}.tmp`, JSON.stringify({ fileSha256: file.sha256, version: file.version, commit: file.commit }))
     await fs.promises.rename(`${metaFile}.tmp`, metaFile)
     await pruneCache(dir, opts.keep)
     return { ...facts, tgz }
   } finally {
-    await fs.promises.rm(work, { recursive: true, force: true })
+    await fs.promises.rm(`${cached}.tmp`, { force: true })
   }
 }

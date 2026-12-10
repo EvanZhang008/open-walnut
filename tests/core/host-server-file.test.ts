@@ -309,6 +309,47 @@ describe('the files beside the running build', () => {
     expect(calls.map((c) => c.targets)).toEqual([['linux-arm64']])
   })
 
+  it('the gzipped file reaches the disk once: it moves from its work dir into the cache', async () => {
+    // 2026-12-10: each new build wrote its 90 MB gz to a work dir, then read it and wrote it again.
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const writeFile = vi.spyOn(fs.promises, 'writeFile')
+    try {
+      const f = await source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build }).file('linux-x64')
+      const names = writeFile.mock.calls.map((c) => path.basename(String(c[0])))
+      // The spy sees this module's writes (the file's facts), and none of them is the gz.
+      expect(names.some((n) => n.startsWith('walnut-linux-x64.json'))).toBe(true)
+      expect(names.filter((n) => n.includes('.gz'))).toEqual([])
+      const kept = path.join(cacheDir, 'files', f.id, 'walnut-linux-x64.gz')
+      expect(fs.readFileSync(kept).equals(f.gz)).toBe(true)
+      expect(fs.readdirSync(path.dirname(kept)).sort()).toEqual(['walnut-linux-x64.gz', 'walnut-linux-x64.json'])
+    } finally {
+      writeFile.mockRestore()
+    }
+  })
+
+  it('a work dir on another file system: the gz is written beside its place instead', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const real = fs.promises.rename.bind(fs.promises)
+    const rename = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('walnut-linux-x64.gz') && !String(from).endsWith('.tmp')) throw Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' })
+      return real(from, to)
+    })
+    try {
+      const f = await source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build }).file('linux-x64')
+      const kept = path.join(cacheDir, 'files', f.id, 'walnut-linux-x64.gz')
+      expect(fs.readFileSync(kept).equals(f.gz)).toBe(true)
+      expect(zlib.gunzipSync(fs.readFileSync(kept)).equals(fs.readFileSync(path.join(bin, 'walnut-linux-x64')))).toBe(true)
+      expect(fs.readdirSync(path.dirname(kept)).sort()).toEqual(['walnut-linux-x64.gz', 'walnut-linux-x64.json'])
+      // The move was refused, and the copy written beside its place took over.
+      const moves = rename.mock.calls.filter((c) => String(c[1]) === kept).map((c) => path.basename(String(c[0])))
+      expect(moves).toHaveLength(2)
+      expect(moves[0]).toBe('walnut-linux-x64.gz')
+      expect(moves[1]).toMatch(/^walnut-linux-x64\.gz\.\d+\.tmp$/)
+    } finally {
+      rename.mockRestore()
+    }
+  })
+
   it('a file of another run (another asset archive) is not this build: it is built instead', async () => {
     const { calls, build } = fakeBuild()
     const bin = distBin(path.join(dir, 'stage'), ['linux-x64'], '0.6.14-000000000000')

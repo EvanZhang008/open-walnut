@@ -7,8 +7,6 @@
  * WALNUT_PLUGIN_JOBS_IN_TEST=1 turns them on there.
  */
 
-import crypto from 'node:crypto'
-import fs from 'node:fs/promises'
 import path from 'node:path'
 import { IS_DEMO, IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { EXTERNAL_CALLER_SID } from '../../providers/gateway-core.js'
@@ -18,7 +16,7 @@ import { bootPolicy } from '../boot-policy.js'
 import { dataCopyReason } from '../remote-sync-isolation.js'
 import { isSecretKey } from '../config-secret-shape.js'
 import { semanticLaneDecision } from '../search/semantic-default.js'
-import { createJobBundler } from './bundle.js'
+import { createJobBundler, placeBundle } from './bundle.js'
 import { createPluginJobsManager, jobsVerdict, LOCAL_HOST, type JobPlugin, type JobsHost, type PluginJobsManager } from './manager.js'
 import { forwardJobRoute, JobRouteError, type JobRouteRequest, type JobRouteResponse } from './serve.js'
 import { asLocalIfOwn } from '../hosts/this-machine-row.js'
@@ -79,8 +77,9 @@ async function jobsConfigFingerprint(): Promise<string> {
 export function getPluginJobsManager(): PluginJobsManager | null {
   if (pluginJobsOffReason()) return null
   if (manager) return manager
+  const bundleCacheDir = path.join(WALNUT_HOME, 'cache', 'plugin-jobs')
   const bundler = createJobBundler({
-    cacheDir: path.join(WALNUT_HOME, 'cache', 'plugin-jobs'),
+    cacheDir: bundleCacheDir,
     bundle: async (dir, entry, outfile) => (await import('../integration-loader.js')).bundlePluginForJobs(dir, entry, outfile),
     now: () => Date.now(),
   })
@@ -95,14 +94,7 @@ export function getPluginJobsManager(): PluginJobsManager | null {
       if (!src) return { error: 'the plugin is not on this computer' }
       return bundler.bundle(src)
     },
-    writeLocal: async (file, data, sha256) => {
-      const have = await fs.readFile(file).catch(() => null)
-      if (have && crypto.createHash('sha256').update(have).digest('hex') === sha256) return
-      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-      const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
-      await fs.writeFile(tmp, data, { mode: 0o600 })
-      await fs.rename(tmp, file)
-    },
+    writeLocal: (file, data, sha256) => placeBundle(file, data, sha256, path.join(bundleCacheDir, `${sha256}.mjs`)),
     localSecretsFile: (pluginId) => path.join(WALNUT_HOME, 'secrets', 'plugins', `${pluginId}.json`),
     isSecretKey,
     // Every host, whatever its link: the cloud box takes a job's code over its tunnel as a

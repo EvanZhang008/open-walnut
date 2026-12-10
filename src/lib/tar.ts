@@ -349,6 +349,11 @@ export interface TarEntry {
   data?: Uint8Array;
   /** A symlink's target: a sibling name. */
   link?: string;
+  /**
+   * Seconds since the epoch (default 0, so the same files always give the same bytes). An
+   * archive unpacked where files are aged by their mtime passes the time it was packed.
+   */
+  mtime?: number;
 }
 
 function putString(h: Buffer, value: string, start: number, len: number): void {
@@ -361,14 +366,14 @@ function putOctal(h: Buffer, value: number, start: number, len: number): void {
   putString(h, `${value.toString(8).padStart(len - 1, '0')}\0`, start, len);
 }
 
-function header(name: string, prefix: string, type: string, size: number, mode: number, link = ''): Buffer {
+function header(name: string, prefix: string, type: string, size: number, mode: number, link = '', mtime = 0): Buffer {
   const h = Buffer.alloc(BLOCK);
   putString(h, name, 0, 100);
   putOctal(h, mode, 100, 8);
   putOctal(h, 0, 108, 8); // uid
   putOctal(h, 0, 116, 8); // gid
   putOctal(h, size, 124, 12);
-  putOctal(h, 0, 136, 12); // mtime: fixed, so the bytes do not depend on when
+  putOctal(h, mtime, 136, 12); // 0 unless the entry names one: the bytes then do not depend on when
   h.write(type, 156, 'latin1');
   putString(h, link, 157, 100);
   h.write('ustar\0', 257, 'latin1');
@@ -381,9 +386,11 @@ function header(name: string, prefix: string, type: string, size: number, mode: 
   return h;
 }
 
+/** `data` and its padding to a whole block. The data is not copied (an entry may be 150 MB). */
 function padded(data: Uint8Array): Buffer[] {
   const pad = (BLOCK - (data.length % BLOCK)) % BLOCK;
-  return pad ? [Buffer.from(data), Buffer.alloc(pad)] : [Buffer.from(data)];
+  const own = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  return pad ? [own, Buffer.alloc(pad)] : [own];
 }
 
 /** ustar's name split: a prefix of up to 155 bytes and a name of up to 100, at a '/'. */
@@ -410,6 +417,14 @@ function paxRecord(key: string, value: string): string {
 
 /** A tar of `entries` in the order given (sort them for reproducible bytes). */
 export function packTar(entries: TarEntry[]): Buffer {
+  return Buffer.concat(tarChunks(entries));
+}
+
+/**
+ * packTar's bytes as the pieces they are made of, each entry's data as it was given (no copy): for
+ * a writer that streams them (a gzip into a file) and never holds the archive whole.
+ */
+export function tarChunks(entries: TarEntry[]): Buffer[] {
   const out: Buffer[] = [];
   for (const e of entries) {
     if (e.path.startsWith('/') || e.path.split('/').includes('..')) throw new Error(`tar entry escapes: ${e.path}`);
@@ -428,11 +443,13 @@ export function packTar(entries: TarEntry[]): Buffer {
       // The plain name field only matters to a reader without pax: give it the tail, in ASCII.
       split = split ?? { name: full.replace(/[^\x20-\x7e]/g, '_').slice(-100), prefix: '' };
     }
-    out.push(header(split.name, split.prefix, type, data.length, mode, Buffer.byteLength(link) > 100 ? '' : link));
+    const mtime = e.mtime ?? 0;
+    if (!Number.isSafeInteger(mtime) || mtime < 0) throw new Error(`tar entry mtime is not whole seconds: ${e.path}`);
+    out.push(header(split.name, split.prefix, type, data.length, mode, Buffer.byteLength(link) > 100 ? '' : link, mtime));
     if (data.length) out.push(...padded(data));
   }
   out.push(Buffer.alloc(BLOCK * 2));
-  return Buffer.concat(out);
+  return out;
 }
 
 /** Read a whole (decompressed) tar held in memory: the build reads npm tarballs with it. */

@@ -9,7 +9,7 @@
  * source starts from on a Mac that runs a built checkout.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { execFile, execFileSync, spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -135,21 +135,58 @@ describe('the companion package', () => {
     expect(installRequestProblem(req)).toBeNull()
   })
 
-  it('packs with COPYFILE_DISABLE, so a Mac adds no AppleDouble `._` member for a file with extended attributes', async () => {
-    // A tar in front of the real one notes the variable it was given. (A v0.6.17
-    // box unpacked `._walnut` and `._dist` beside the build before this.)
+  it('is packed by the server itself, straight into the cache: no tar is run and no other copy reaches the disk', async () => {
+    // 2026-12-10: every new build wrote the unpacked walnut file to a work dir, the archive beside
+    // it and the archive again into the cache (325 MB for an 87 MB package, at each deploy). And a
+    // Mac's own tar added an AppleDouble `._` member for a file with extended attributes.
     const bin = fs.mkdtempSync(path.join(root, 'bin-'))
     const seen = path.join(bin, 'seen')
-    const realTar = execFileSync('/bin/sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim()
-    fs.writeFileSync(path.join(bin, 'tar'), `#!/bin/sh\nprintf '%s\\n' "\${COPYFILE_DISABLE:-unset}" >> '${seen}'\nexec '${realTar}' "$@"\n`, { mode: 0o755 })
+    fs.writeFileSync(path.join(bin, 'tar'), `#!/bin/sh\nprintf 'run\\n' >> '${seen}'\nexit 1\n`, { mode: 0o755 })
     const saved = process.env.PATH
     process.env.PATH = `${bin}${path.delimiter}${saved ?? ''}`
+    const written: string[] = []
+    const writeFile = vi.spyOn(fs.promises, 'writeFile')
+    const stream = vi.spyOn(fs, 'createWriteStream')
+    const workDir = vi.spyOn(fs.promises, 'mkdtemp')
+    const before = Math.floor(Date.now() / 1000)
+    let pkg: Awaited<ReturnType<typeof buildCompanionPackage>>
     try {
-      await buildCompanionPackage({ platform: 'linux', arch: 'arm64' }, { source: fakeSource({ id: '0.7.0-ccc0001', commit: 'ccc0001' }) })
+      pkg = await buildCompanionPackage({ platform: 'linux', arch: 'arm64' }, { source: fakeSource({ id: '0.7.0-ccc0001', commit: 'ccc0001' }) })
+      written.push(...writeFile.mock.calls.map((c) => path.basename(String(c[0]))), ...stream.mock.calls.map((c) => path.basename(String(c[0]))))
+      expect(workDir).not.toHaveBeenCalled()
     } finally {
       process.env.PATH = saved
+      writeFile.mockRestore(); stream.mockRestore(); workDir.mockRestore()
     }
-    expect(fs.readFileSync(seen, 'utf8').trim().split('\n')).toEqual(['1'])
+    expect(fs.existsSync(seen)).toBe(false)
+    const name = '0.7.0-ccc0001-companion-linux-arm64.tgz'
+    // The archive once, and its facts: nothing else.
+    expect(written.sort()).toEqual([`${name}.json.tmp`, `${name}.tmp`])
+    expect(fs.readdirSync(cacheDir()).sort()).toEqual([name, `${name}.json`])
+    expect(fs.readFileSync(path.join(cacheDir(), name)).equals(pkg.tgz)).toBe(true)
+    expect(await listTgz(pkg.tgz)).toEqual(['package/dist/cli.js', 'package/walnut'])
+    // Its entries carry the time it was packed: a box ages a build's directory by its mtime.
+    const dir = await untar(pkg.tgz)
+    for (const entry of ['package', 'package/walnut', 'package/dist', 'package/dist/cli.js']) {
+      const at = Math.floor(fs.statSync(path.join(dir, entry)).mtimeMs / 1000)
+      expect(at, entry).toBeGreaterThanOrEqual(before - 1)
+      expect(at, entry).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 1)
+    }
+    expect(fs.statSync(path.join(dir, 'package', 'dist', 'cli.js')).mode & 0o777).toBe(0o755)
+    expect(fs.statSync(path.join(dir, 'package', 'walnut')).mode & 0o777).toBe(0o755)
+  })
+
+  it('a pack a stopped server left half written goes once it is an hour old, a fresh one stays', async () => {
+    fs.mkdirSync(cacheDir(), { recursive: true })
+    const old = path.join(cacheDir(), '0.6.9-aaa0001-companion-linux-arm64.tgz.tmp')
+    const fresh = path.join(cacheDir(), '0.6.9-bbb0002-companion-linux-arm64.tgz.tmp')
+    fs.writeFileSync(old, 'half a package')
+    fs.writeFileSync(fresh, 'a pack still running')
+    const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000)
+    fs.utimesSync(old, twoHoursAgo, twoHoursAgo)
+    await buildCompanionPackage({ platform: 'linux', arch: 'arm64' }, { source: fakeSource({ id: '0.7.0-ddd0003', commit: 'ddd0003' }) })
+    expect(fs.existsSync(old)).toBe(false)
+    expect(fs.existsSync(fresh)).toBe(true)
   })
 
   it('names the target the box runs: glibc Linux or a Mac, x64 or arm64; refuses anything else', () => {

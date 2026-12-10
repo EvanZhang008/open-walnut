@@ -26,6 +26,40 @@ export interface JobBundlerDeps {
 const REUSE_MS = 20_000
 const KEEP_FILES = 20
 
+const sha256Of = (data: Buffer): string => crypto.createHash('sha256').update(data).digest('hex')
+
+/**
+ * Put a bundle at `file` on this computer (its process manager's bundle dir), if it is not there
+ * yet. `cached` is the bundler's own file of it: the copy is made from that, which a file system
+ * that clones (APFS, and btrfs or xfs with reflinks) does without writing the data again
+ * (2026-12-10: each new build wrote its 32 MB bundle twice). Where the copy is not the bundle
+ * (the cache file gone or changed), `data` is written as before.
+ */
+export async function placeBundle(file: string, data: Buffer, sha256: string, cached?: string): Promise<void> {
+  const have = await fs.readFile(file).catch(() => null)
+  if (have && sha256Of(have) === sha256) return
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
+  try {
+    let copied = false
+    if (cached) {
+      try {
+        await fs.copyFile(cached, tmp)
+        await fs.chmod(tmp, 0o600)
+        copied = sha256Of(await fs.readFile(tmp)) === sha256
+      } catch { /* written below */ }
+    }
+    if (!copied) {
+      // A copy that was made and is not the bundle (or kept the cache file's mode) goes first.
+      await fs.rm(tmp, { force: true })
+      await fs.writeFile(tmp, data, { mode: 0o600 })
+    }
+    await fs.rename(tmp, file)
+  } finally {
+    await fs.unlink(tmp).catch(() => undefined)
+  }
+}
+
 export function createJobBundler(deps: JobBundlerDeps) {
   const inflight = new Map<string, Promise<JobBundle>>()
   const recent = new Map<string, { at: number; key: string; result: JobBundle }>()
@@ -37,7 +71,7 @@ export function createJobBundler(deps: JobBundlerDeps) {
       const r = await deps.bundle(src.dir, src.entry, tmp)
       if (r.error) return { error: r.error }
       const data = await fs.readFile(tmp)
-      const sha256 = crypto.createHash('sha256').update(data).digest('hex')
+      const sha256 = sha256Of(data)
       const file = path.join(deps.cacheDir, `${sha256}.mjs`)
       await fs.rename(tmp, file)
       void prune(file)

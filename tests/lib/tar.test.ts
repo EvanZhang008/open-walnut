@@ -9,7 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { extractTarGz, packTar, readTar, tarGzDigest, type TarEntry } from '../../src/lib/tar.js';
+import { extractTarGz, packTar, readTar, tarChunks, tarGzDigest, type TarEntry } from '../../src/lib/tar.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-tar-'));
 
@@ -64,6 +64,31 @@ describe('packTar', () => {
     const got = [...readTar(packTar(entries))];
     expect(got.map((e) => e.path)).toEqual(entries.map((e) => e.path));
     expect(got.find((e) => e.path === LONG)?.data.toString()).toBe('long');
+  });
+});
+
+describe('tarChunks', () => {
+  it('is packTar in pieces, each entry\'s data as it was given: a 150 MB file is never copied to be packed', () => {
+    const chunks = tarChunks(entries);
+    expect(Buffer.concat(chunks).equals(packTar(entries))).toBe(true);
+    const big = entries[3].data as Buffer;
+    expect(chunks.some((c) => c.buffer === big.buffer && c.byteOffset === big.byteOffset && c.length === big.length)).toBe(true);
+  });
+
+  it('an entry may name its mtime; without one it stays 0, so the bytes never depend on when', () => {
+    const at = 1_796_000_000;
+    const dated = tarChunks([{ path: 'a/', type: 'dir', mtime: at }, { path: 'a/f', type: 'file', data: Buffer.from('x'), mtime: at }]);
+    const mtimeOf = (h: Buffer) => parseInt(h.subarray(136, 147).toString('latin1'), 8);
+    expect(mtimeOf(dated[0])).toBe(at);
+    expect(mtimeOf(dated[1])).toBe(at);
+    expect(mtimeOf(tarChunks([{ path: 'a/f', type: 'file', data: Buffer.from('x') }])[0])).toBe(0);
+    // Milliseconds, a fraction or a negative would write a header no tar reads.
+    for (const bad of [1.5, -1, Number.NaN]) expect(() => tarChunks([{ path: 'a/f', type: 'file', mtime: bad }])).toThrow(/whole seconds/);
+    // The system tar restores it.
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'a.tar'), Buffer.concat(dated));
+    execFileSync('tar', ['-xf', path.join(dir, 'a.tar'), '-C', dir]);
+    expect(Math.floor(fs.statSync(path.join(dir, 'a', 'f')).mtimeMs / 1000)).toBe(at);
   });
 });
 

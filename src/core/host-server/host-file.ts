@@ -317,10 +317,17 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
     const gzSha = await hashFile(gzTmp)
     const gz = await fs.promises.readFile(gzTmp)
     await fs.promises.mkdir(p.dir, { recursive: true })
-    // Written beside its place (the build's own dir may be on another file system), then renamed.
-    const gzPart = `${p.gz}.${process.pid}.tmp`
-    await fs.promises.writeFile(gzPart, gz)
-    await fs.promises.rename(gzPart, p.gz)
+    // Moved into place: the work dir of a download or a sibling file is under the cache dir, so the
+    // 90 MB are written once (2026-12-10: every new build wrote them twice). A clone build's dir may
+    // be on another file system: then written beside its place and renamed.
+    try {
+      await fs.promises.rename(gzTmp, p.gz)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
+      const gzPart = `${p.gz}.${process.pid}.tmp`
+      await fs.promises.writeFile(gzPart, gz)
+      await fs.promises.rename(gzPart, p.gz)
+    }
     const metaTmp = `${p.meta}.${process.pid}.tmp`
     await fs.promises.writeFile(metaTmp, JSON.stringify({ version, commit, sha256: fileSha, gzSha256: gzSha, gzBytes: gz.length }))
     await fs.promises.rename(metaTmp, p.meta)
