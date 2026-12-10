@@ -61,24 +61,28 @@ describe('the catch-up replay on attach', () => {
       logMsg: () => {},
       parsedFor: () => undefined,
       sendEvent: (_ws: unknown, ev: string, data: Record<string, unknown>) => sock.take({ ev, ...data }),
-      socketBuffered: () => sock.unwritten,
+      socketBuffered: () => { polls++; return sock.unwritten },
       closeClient: () => {},
     } as never)
 
+    let polls = 0
     const answered = vi.fn()
     const done = Promise.resolve(tailer.addSubscriber(sock.ws as never, sid, 0)).then((end) => { answered(end) })
-    await new Promise((r) => setTimeout(r, 100))
-    // Before: all ~2 MB went at once. Now: it waits while the socket holds 256 KB unwritten.
+    // Before: all ~2 MB went at once. Now: it stops once the socket holds 256 KB unwritten, and
+    // keeps asking the socket (polls) without sending more while it stays full.
+    await vi.waitFor(() => expect(sock.unwritten).toBeGreaterThanOrEqual(256 * KB))
+    const framesAtWindow = sock.frames.length
+    const pollsAtWindow = polls
+    await vi.waitFor(() => expect(polls).toBeGreaterThan(pollsAtWindow + 3))
+    expect(sock.frames.length).toBe(framesAtWindow)
     expect(sock.unwritten).toBeLessThan(256 * KB + 100 * KB)
     expect(sock.frames.length).toBeLessThan(lines.length)
     expect(answered).not.toHaveBeenCalled()
 
     // The socket drains: the rest goes, then the answer.
-    for (let i = 0; i < 400 && !answered.mock.calls.length; i++) {
-      sock.unwritten = 0
-      await new Promise((r) => setTimeout(r, 15))
-    }
+    const drain = setInterval(() => { sock.unwritten = 0 }, 5)
     await done
+    clearInterval(drain)
     expect(answered).toHaveBeenCalledWith(ends[ends.length - 1])
     expect(sock.frames.map((f) => f.line)).toEqual(lines)
     expect(sock.frames.map((f) => f.v)).toEqual(ends)
@@ -180,12 +184,16 @@ describe('the replay\'s edge cases', () => {
     const tailer = createDaemonSessionTailer({
       sessions: new Map([[sid, session]]), wsId: () => 1, logMsg: () => {}, parsedFor: () => undefined,
       sendEvent: (_ws: unknown, ev: string, data: Record<string, unknown>) => sock.take({ ev, ...data }),
-      socketBuffered: () => sock.unwritten, closeClient: () => {},
+      socketBuffered: () => { polls++; return sock.unwritten }, closeClient: () => {},
     } as never)
+    let polls = 0
     const order: string[] = []
     const first = tailer.addSubscriber(sock.ws as never, sid, 0).then(() => order.push('first'))
     const second = tailer.addSubscriber(sock.ws as never, sid, Number.MAX_SAFE_INTEGER).then(() => order.push('second'))
-    await new Promise((r) => setTimeout(r, 50))
+    // The first replay is paused on a full socket (it keeps polling): the second still waits.
+    await vi.waitFor(() => expect(sock.unwritten).toBeGreaterThanOrEqual(256 * KB))
+    const pollsAtWindow = polls
+    await vi.waitFor(() => expect(polls).toBeGreaterThan(pollsAtWindow + 3))
     expect(order).toEqual([])
     const drain = setInterval(() => { sock.unwritten = 0 }, 5)
     await Promise.all([first, second])

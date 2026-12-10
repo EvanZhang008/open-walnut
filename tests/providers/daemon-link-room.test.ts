@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { createStreamRelay, type PortSocket } from '../../src/providers/stream-relay-core.js'
 import { createPtyStreams, type PtyChild, type PtyTerminal } from '../../src/providers/pty-stream-core.js'
 import { LinkWindow, type LinkRooms } from '../../src/lib/link-window.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const KB = 1024
 
@@ -47,7 +48,7 @@ function harness() {
     log: () => {},
     rooms: linkRooms,
     user: () => ({ shell: '/bin/sh', home: '/home/u', name: 'u' }),
-    env: { PATH: '/usr/bin:/bin' },
+    env: { PATH: guardedPath() },
     spawn: (_argv, opts) => {
       const terminal: PtyTerminal = { write: (d) => d.length, resize: () => {}, close: () => {} }
       outs.push((b) => opts.terminal.data(terminal, b))
