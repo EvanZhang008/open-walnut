@@ -1958,6 +1958,17 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   settle, no request recorded) links a result to a hand-off. The result fills the holding words of the questions it answers where they are
   in a row, so they share one answer and one box. An older client ignores these fields and draws the
   held question waiting, as before.
+  Additive, 2026-12-10: a message of his that the record still holds waiting (no answer, or holding
+  words that `hold_replaced` does not cover) but that the node has since answered past carries
+  `result_since: true`, judged on the whole thread (`src/core/org/still-waits.ts` stillWaits: a result
+  filed under that message or a later message of his, newer than its holding words or than when it
+  reached the thread, or the node's own summary on a card it calls answered, newer than that; a result
+  filed for an earlier message never counts, nor a status line's summary; a hand-off row never carries
+  it), in the list read, its cut read and the single read, and on the threads of tasks below. It is a
+  read's mark, never stored. Its box foot or holding row says none of "Still working", "Still
+  waiting", "No answer yet": its time alone. It changes nothing else: which boxes are drawn, what is
+  read, the card's group and its count stay as the record says. An older client ignores it and draws
+  the message waiting, as before.
   2026-12-06, the same experiment, a change of meaning (not only a new field): a client's read (no
   `x-walnut-caller-sid`, and no `x-walnut-caller-kind` other than `person`) of these routes sends
   `reply` without the earlier note a write carried into its end ("**Earlier on this card:** ...")
