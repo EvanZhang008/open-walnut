@@ -35,6 +35,8 @@ export interface DeltaResultLike {
   revisedMessages?: SessionHistoryMessage[];
   /** The thread lines of held rows (reply_turn_threads, src/core/org/row-lines.ts): folded in by msgId. */
   rowLines?: RowLine[];
+  /** The first held row whose turn the delta placed whole: from it on, a row no line names has no `wrote`. */
+  rowLinesFrom?: string;
   cursor?: number;
 }
 
@@ -62,7 +64,7 @@ export function planDeltaMerge(
   // on the corrected array (a late bgTaskFinished / tool result — the frozen-
   // prefix bug, inc-1785965937858).
   // Then the held rows' thread lines (a reply whose turn's write came in another read).
-  const withRevisions = applyRowLines(applyRevisedMessages(base, result.revisedMessages) as SessionHistoryMessage[], result.rowLines) as SessionHistoryMessage[];
+  const withRevisions = applyRowLines(applyRevisedMessages(base, result.revisedMessages) as SessionHistoryMessage[], result.rowLines, result.rowLinesFrom) as SessionHistoryMessage[];
   const revisedApplied = withRevisions !== base;
 
   if (result.messages.length === 0) {

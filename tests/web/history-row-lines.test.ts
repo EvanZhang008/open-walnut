@@ -64,4 +64,33 @@ describe('row lines', () => {
     // No lines: today's merge, untouched.
     expect(planDeltaMerge(base, { messages: [], cursor: 2 }, 2)).toEqual({ kind: 'unchanged', cursor: 2 })
   })
+
+  it('a tool row sharing the reply\'s message id never takes its line', () => {
+    const tool = { name: 'Bash', input: { command: 'walnut tools call thread_update' } }
+    const placed = [{ msgId: 'm1', tools: [tool] }, { msgId: 'm1', wrote: [{ id: 'th-pond', title: 'Pond' }] }]
+    const lines = rowLinesOf(placed)
+    expect(lines).toEqual([{ msgId: 'm1', wrote: [{ id: 'th-pond', title: 'Pond' }] }])
+    const held = [{ msgId: 'm1', tools: [tool] }, { msgId: 'm1', text: 'The pond is clear.' }]
+    const out = applyRowLines(held, lines)
+    expect(out[0]).toBe(held[0])
+    expect(out[1]).toEqual({ msgId: 'm1', text: 'The pond is clear.', wrote: [{ id: 'th-pond', title: 'Pond' }] })
+    // A line placed on a tool row (its own thread) goes to that row only.
+    const onTool = rowLinesOf([{ msgId: 'm1', tools: [tool], thread: { id: 'th-x' } }])
+    expect(onTool).toEqual([{ msgId: 'm1', tools: true, thread: { id: 'th-x' } }])
+    expect(applyRowLines(held, onTool).map((r) => (r as { thread?: unknown }).thread)).toEqual([{ id: 'th-x' }, undefined])
+  })
+
+  it('from the turn\'s first row on, a held row no line names loses its wrote: a line moved to the turn\'s last words shows once', () => {
+    const msg = (id: string, over: Partial<SessionHistoryMessage> = {}): SessionHistoryMessage => ({ role: 'assistant', text: `text-${id}`, timestamp: '', msgId: id, ...over })
+    const beds = [{ id: 'th-beds', title: 'Beds' }]
+    // An earlier turn's reply (before `from`), the turn's opening, its interim reply that held the line mid-turn.
+    const base = [msg('old', { wrote: [{ id: 'th-old' }] }), msg('open', { role: 'user' }), msg('interim', { wrote: beds })]
+    const end = planDeltaMerge(base, { messages: [msg('final', { wrote: beds })], cursor: 4, rowLinesFrom: 'open' }, 3)
+    if (end.kind !== 'merged') throw new Error(end.kind)
+    expect(end.messages.map((m) => [m.msgId, m.wrote?.map((t) => t.id) ?? []])).toEqual([['old', ['th-old']], ['open', []], ['interim', []], ['final', ['th-beds']]])
+    expect('wrote' in end.messages[2]!).toBe(false)
+    // A line the delta names in that span stays; with no `from`, nothing is cleared (a read that fell back, or a turn too long to see whole).
+    expect(applyRowLines(base, [{ msgId: 'interim', wrote: beds }], 'open')).toBe(base)
+    expect(applyRowLines(base, [], undefined)).toBe(base)
+  })
 })

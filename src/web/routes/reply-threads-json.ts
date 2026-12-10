@@ -4,18 +4,24 @@
  * first, within withReplyThreads' own deadline, else serves them as they are (a route touching the
  * threads store answers on time). One wrap per response; the first body with rows is the one resolved.
  *
- * A delta (reply_turn_threads): the route names the rows its slice was cut from (replyRowsBehind),
- * and the lines are placed over the slice and up to LINE_REACH_ROWS rows before it, so a turn whose
- * write and reply came in different reads still finds its reply, and the held rows of that span go
- * back as `rowLines` (ids and titles, src/core/org/row-lines.ts) for the client to fold in.
+ * A delta (reply_turn_threads): the route names the rows its slice was cut from (replyRowsBehind)
+ * when the delta brings rows, or when the client asks for its held rows' lines (`?lines=1`, the read a
+ * turn's thread write causes); an empty delta that does not ask answers at once, as it always did.
+ * The lines are then placed from the opening of the turn the client is in (turn-wrote.ts lineReach,
+ * at most LINE_REACH_ROWS rows behind the slice), so a turn whose write and reply came in different
+ * reads, however long, still finds its reply. The held rows of that span go back as `rowLines` (ids
+ * and titles, src/core/org/row-lines.ts), and `rowLinesFrom` names the turn's first row: from it on,
+ * a held row no line names lost its `wrote` (a line on a reply of a turn then still running moved to
+ * its last words). Work of one read: the rows behind the slice, at most LINE_REACH_ROWS, walked once
+ * by role to find the opening, then placed as a full read places them.
  */
 import type { Response } from 'express';
-import { withReplyThreads, type ReplyRow } from '../../core/org/reply-thread-index.js';
-import { turnThreadsOn } from '../../core/org/turn-wrote.js';
-import { rowLinesOf } from '../../core/org/row-lines.js';
+import { placeReplyThreads, withReplyThreads, type ReplyRow } from '../../core/org/reply-thread-index.js';
+import { lineReach, turnThreadsOn, type TurnRow } from '../../core/org/turn-wrote.js';
+import { firstRowId, rowLinesOf } from '../../core/org/row-lines.js';
 
-/** How many rows before a delta's slice its lines are placed over: a turn's call row and its reply. */
-export const LINE_REACH_ROWS = 400;
+/** At most how many rows before a delta's slice its lines are placed over: a long turn's write and its reply. */
+export const LINE_REACH_ROWS = 3_000;
 
 /** The rows a delta was cut from, and where its slice begins. */
 interface Behind { rows: readonly unknown[]; start: number; fromStart: boolean }
@@ -38,17 +44,20 @@ type Ctx = { chat: string; sid?: string; turnThreads?: true };
 /** A delta's body with its lines placed over the span behind it; null to place the slice alone. */
 async function linedDelta(body: Record<string, unknown>, rows: ReplyRow[], behind: Behind, ctx: Ctx): Promise<Record<string, unknown> | null> {
   if (!ctx.turnThreads || !ctx.sid || !(await turnThreadsOn())) return null;
-  const lo = Math.max(0, behind.start - LINE_REACH_ROWS);
+  const { lo, whole } = lineReach(behind.rows as readonly TurnRow[], behind.start, LINE_REACH_ROWS);
   const span = behind.rows.slice(lo) as ReplyRow[];
   const held = behind.start - lo;
   if (span.length - held !== rows.length) return null;
-  const placed = await withReplyThreads(span, { ...ctx, ...(lo === 0 && behind.fromStart ? { fromStart: true as const } : {}) });
+  const { rows: placed, turnPlaced } = await placeReplyThreads(span, { ...ctx, ...(lo === 0 && behind.fromStart ? { fromStart: true as const } : {}) });
   const messages = rows.map((r, i) => {
     const p = placed[held + i]!;
     return p.thread || p.wrote ? { ...r, ...(p.thread ? { thread: p.thread } : {}), ...(p.wrote ? { wrote: p.wrote } : {}) } : r;
   });
-  const rowLines = rowLinesOf(placed.slice(0, held));
-  return { ...body, messages, ...(rowLines.length ? { rowLines } : {}) };
+  // Rows before the turn's opening are read only so its first marks can be placed: their own turn is not whole here.
+  const ownTurn = placed.slice(whole === undefined ? 0 : whole - lo, held);
+  const rowLines = rowLinesOf(ownTurn);
+  const from = whole !== undefined && turnPlaced ? firstRowId(ownTurn) : undefined;
+  return { ...body, messages, ...(rowLines.length ? { rowLines } : {}), ...(from ? { rowLinesFrom: from } : {}) };
 }
 
 export function replyThreadsOnJson(res: Response, ctx: Ctx): void {

@@ -277,19 +277,27 @@ async function within<T>(work: Promise<T>, ms: number, fallback: () => T, what: 
  * `withinMs`: a failure or a slow store serves the rows as they are.
  */
 export async function withReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: { chat: string; sid?: string; turnThreads?: true; fromStart?: true }, withinMs = DEADLINE_MS): Promise<R[]> {
+  return (await placeReplyThreads(rows, ctx, withinMs)).rows;
+}
+
+/**
+ * withReplyThreads, and whether every row's `wrote` was placed (`turnPlaced`: the turn step ran to
+ * its end in time), so a caller may treat a row with none as having none (reply-threads-json.ts).
+ */
+export async function placeReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: { chat: string; sid?: string; turnThreads?: true; fromStart?: true }, withinMs = DEADLINE_MS): Promise<{ rows: R[]; turnPlaced: boolean }> {
   const t0 = Date.now();
   const lined = await within(resolveReplyThreads(rows, ctx), withinMs, () => [...rows], 'threads', ctx);
   // reply_turn_threads, only where the rows are served with it (`turnThreads`): its own step, in the
   // time left, so running out of it keeps every row's `thread` and only drops `wrote`.
-  if (!ctx.turnThreads || !ctx.sid) return lined;
+  if (!ctx.turnThreads || !ctx.sid) return { rows: lined, turnPlaced: false };
   const sid = ctx.sid;
-  const step = async (): Promise<R[]> => {
-    if (!(await turnThreadsOn())) return lined;
+  const step = async (): Promise<{ rows: R[]; turnPlaced: boolean }> => {
+    if (!(await turnThreadsOn())) return { rows: lined, turnPlaced: false };
     const out = [...lined];
     await withTurnThreads(out, { chat: ctx.chat, sid, ...(ctx.fromStart ? { fromStart: true as const } : {}) });
-    return out;
+    return { rows: out, turnPlaced: true };
   };
-  return within(step(), withinMs - (Date.now() - t0), () => lined, 'turn threads', ctx);
+  return within(step(), withinMs - (Date.now() - t0), () => ({ rows: lined, turnPlaced: false }), 'turn threads', ctx);
 }
 
 /**

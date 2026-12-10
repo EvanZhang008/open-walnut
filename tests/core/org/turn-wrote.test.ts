@@ -4,7 +4,7 @@
  * (lib/turn-end-marker.ts): a message that came while a turn worked is inside it.
  */
 import { describe, it, expect } from 'vitest'
-import { noteTurnMarked, normalizeTurnWrites, opTurn, turnMarkedBy, turnReplyRows, withTurnWrites, writtenByTurn, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
+import { lineReach, noteTurnMarked, normalizeTurnWrites, opTurn, turnMarkedBy, turnReplyRows, withTurnWrites, writtenByTurn, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 // Seconds after 09:00, fractions kept (Date.UTC would drop them).
@@ -172,6 +172,38 @@ describe('the op door', () => {
     expect(opTurn({ sid: 's1' }, 'thread_update', 'web-click-42')).toEqual({ sid: 's1', op: 'thread_update' })
     expect(opTurn({ sid: 's1' }, 'thread_update')).toEqual({ sid: 's1', op: 'thread_update' })
     expect(opTurn({}, 'thread_update', 'oc-0123456789abcdef-1a2b3c4d-0')).toBeNull()
+  })
+})
+
+describe('lineReach (the rows a delta places)', () => {
+  // An earlier turn, then a turn of 1,000 rows whose write is in its first rows; its reply comes last.
+  const call = 'oc-hedgerow0000001'
+  const long: TurnRow[] = [
+    { role: 'user', text: 'his question', timestamp: at(0) },
+    { role: 'assistant', text: 'An earlier answer.', timestamp: at(1) },
+    { role: 'user', text: 'a peer note', timestamp: at(100) },
+    { role: 'assistant', text: '', timestamp: at(101), tools: [{ name: 'Bash', input: { command: `walnut tools call thread_update '{"_call_id":"${call}"}'` } }] },
+    ...Array.from({ length: 1_000 }, (_, i): TurnRow => (i % 2
+      ? { role: 'assistant', text: `Step ${i}.`, timestamp: at(102 + i / 100) }
+      : { role: 'assistant', text: '', timestamp: at(102 + i / 100), tools: [{ name: 'Read', input: { file_path: `bed-${i}.txt` } }] })),
+    { role: 'assistant', text: 'The hedge is trimmed.', timestamp: at(120) },
+  ]
+  const reply = long.length - 1
+
+  it('a turn of 1,000 rows whose write is in its first rows: the delta bringing its reply reads from the turn\'s opening and places the line', () => {
+    const { lo, whole } = lineReach(long, reply, 3_000)
+    expect(whole).toBe(2)
+    // The rows of the few seconds before the opening are read too, so a mark just after it is placed.
+    expect(lo).toBe(1)
+    const placed = turnReplyRows(long.slice(lo), [{ atMs: ms(101.5), value: 'a', op: 'thread_update', call }])
+    expect([...placed]).toEqual([[reply - lo, ['a']]])
+  })
+
+  it('walks back at most its bound, and says when the opening lies further back', () => {
+    expect(lineReach(long, reply, 500)).toEqual({ lo: reply - 500 })
+    expect(lineReach(long, 0, 3_000)).toEqual({ lo: 0 })
+    // A delta that opens a new turn reads from the opening of the turn the client was in.
+    expect(lineReach(long, 2, 3_000)).toEqual({ lo: 0, whole: 0 })
   })
 })
 

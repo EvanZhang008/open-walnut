@@ -215,6 +215,38 @@ export function wholeTurns(rows: readonly TurnRow[]): Turn[] {
   });
 }
 
+/** Does row `i` open a turn by the turn rule (wholeTurns): sent after an answer, or the CLI began one on a hidden line? */
+function opensTurnAt(rows: readonly TurnRow[], i: number): boolean {
+  const r = rows[i]!;
+  if (isSent(r)) {
+    if (i === 0) return true;
+    const view = rows as unknown as readonly MarkerTurnMessage[];
+    return spanEndsInAnswer(view, -1, i);
+  }
+  return !!r.opensTurn && !(i > 0 && isSent(rows[i - 1]!));
+}
+
+/**
+ * Which rows a delta read places its lines over (reply-threads-json.ts): from the opening of the
+ * turn that holds the last row the client has (row `start - 1`), so a turn's write early in it and
+ * its reply at its end are read together however many rows apart, plus the rows of the few seconds
+ * before that opening (a mark is placed only MARK_SLACK_MS after the first row read, turnOfMark).
+ * The opening is found by the turn rule alone, walking back over roles, never over tool inputs, at
+ * most `maxBack` rows. `lo`: the first row placed; `whole`: that turn's opening, from which the
+ * placed lines are the held rows' whole answer (undefined when it lies further back than `maxBack`).
+ * Pure; O(start - lo).
+ */
+export function lineReach(rows: readonly TurnRow[], start: number, maxBack: number): { lo: number; whole?: number } {
+  const floor = Math.max(0, start - maxBack);
+  let open = -1;
+  for (let i = start - 1; i >= floor; i--) if (opensTurnAt(rows, i)) { open = i; break; }
+  if (open < 0) return { lo: floor };
+  const openMs = msOf(rows[open]);
+  let lo = open;
+  while (lo > floor && !(msOf(rows[lo]) <= openMs - MARK_SLACK_MS)) lo--;
+  return { lo, whole: open };
+}
+
 /** Does this tool call run `op` (a `walnut tools call <op>` Bash command, or the op as an MCP tool)? Pure. */
 function callsOp(tool: { name: string; input?: unknown }, op: string): boolean {
   if (tool.name === op || tool.name.endsWith(`__${op}`)) return true;
