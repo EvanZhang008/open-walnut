@@ -52,7 +52,19 @@ export interface StreamEndpointOptions {
   window?: number
   /** Bytes all streams of this link together may have in flight (DEFAULT_LINK_WINDOW). */
   linkWindow?: number
-  openTimeoutMs?: number
+  /** How long an open waits for its answer (a function: read at each open, e.g. scaled to the link's round trip). */
+  openTimeoutMs?: number | (() => number)
+  /**
+   * The longest an open goes on waiting while the link is busy bringing other bytes (heardBytes
+   * moved at least OPEN_BUSY_BYTES in the last window, more than pongs and keepalives): its answer
+   * is in line behind them on a thin link, not lost. Absent, or without heardBytes: an open gives
+   * up at openTimeoutMs, as before. 2026-12-09: after a wake onto a slow network every open to a dev
+   * host gave up at 10 s with "the link was still hearing frames (last 0s ago)", and history reads
+   * and task starts there failed while the link was up.
+   */
+  openWhileHearingMs?: number
+  /** Bytes heard on this link so far (a counter that only grows): what tells a busy link from one that only keeps alive. */
+  heardBytes?: () => number
   /**
    * How long ago anything last arrived on this link (ms), or null when nothing has. An open that
    * times out says it in its words: a link still hearing frames means the far side was silent, a
@@ -143,7 +155,7 @@ export class StreamOpenTimeoutError extends Error {
 export function heardNote(heardAgoMs: number | null): string {
   if (heardAgoMs === null) return ''
   const s = Math.round(heardAgoMs / 1000)
-  return heardAgoMs >= 5000 ? `; the link had heard nothing for ${s}s` : `; the link was still hearing frames (last ${s}s ago)`
+  return heardAgoMs >= HEARING_MS ? `; the link had heard nothing for ${s}s` : `; the link was still hearing frames (last ${s}s ago)`
 }
 
 const CHUNK = 48 * 1024
@@ -159,6 +171,10 @@ const DEFAULT_WINDOW = 256 * 1024
  */
 const DEFAULT_LINK_WINDOW = 1024 * 1024
 const DEFAULT_OPEN_TIMEOUT_MS = 10_000
+/** A link that heard a frame this recently is still hearing frames (heardNote says so in the same words). */
+const HEARING_MS = 5_000
+/** What one window must bring for the link to count as busy, not just keeping alive (a pong is a few bytes). */
+const OPEN_BUSY_BYTES = 2_048
 /** A data frame's bytes on the wire: the base64 of the piece and its JSON around it. */
 const frameBytes = (n: number) => Math.ceil(n / 3) * 4 + 48
 
@@ -314,7 +330,7 @@ class LinkStream extends Duplex {
 class Endpoint implements StreamEndpoint {
   /** What each stream and the whole link have in flight (link-window.ts). */
   readonly room: LinkWindow
-  private readonly openTimeoutMs: number
+  private readonly openTimeoutMs: number | (() => number)
   private readonly streams = new Map<string, LinkStream>()
   private readonly opening = new Map<string, { resolve: (s: LinkStream) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; stream: LinkStream }>()
   private counter = 0
@@ -333,6 +349,17 @@ class Endpoint implements StreamEndpoint {
 
   send(frame: Record<string, unknown>): void {
     this.opts.send(frame)
+  }
+
+  /** Bytes the link has heard so far, or null when the endpoint cannot tell. */
+  private heardBytesNow(): number | null {
+    try { const n = this.opts.heardBytes?.(); return typeof n === 'number' && Number.isFinite(n) ? n : null } catch { return null }
+  }
+
+  /** One window of an open's wait: the option as given, or read now when it is a function. */
+  private openWindowMs(): number {
+    const ms = typeof this.openTimeoutMs === 'function' ? this.openTimeoutMs() : this.openTimeoutMs
+    return Number.isFinite(ms) && ms > 0 ? ms : DEFAULT_OPEN_TIMEOUT_MS
   }
 
   paceFor(purpose: string): UploadPacer | null { return this.opts.pace?.(purpose) ?? null }
@@ -374,14 +401,32 @@ class Endpoint implements StreamEndpoint {
     const kind = purpose || (fields.to === 'port' ? `port:${String(fields.port)}` : String(fields.to ?? ''))
     const stream = new LinkStream(this, sid, purpose, kind)
     this.streams.set(sid, stream)
+    const windowMs = this.openWindowMs()
+    const startedAt = Date.now()
+    let bytesMark = this.heardBytesNow()
     return new Promise<LinkStream>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.opening.delete(sid)
-        stream.destroy()
+      const giveUp = () => {
+        const pending = this.opening.get(sid)
+        if (!pending) return
         let heard: number | null = null
         try { heard = this.opts.heardAgoMs?.() ?? null } catch { /* a diagnostic never fails the open */ }
-        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(this.openTimeoutMs / 1000)}s${heardNote(heard)}`, heard))
-      }, this.openTimeoutMs)
+        // The link is busy bringing other bytes: the answer waits in line on a thin link. One more
+        // window, up to the ceiling. A link that only keeps alive (pongs) gets no more.
+        const waited = Date.now() - startedAt
+        const ceiling = this.opts.openWhileHearingMs ?? 0
+        const bytesNow = this.heardBytesNow()
+        const busy = bytesMark !== null && bytesNow !== null && bytesNow - bytesMark >= OPEN_BUSY_BYTES
+        if (busy && heard !== null && heard < HEARING_MS && waited < ceiling) {
+          bytesMark = bytesNow
+          pending.timer = setTimeout(giveUp, Math.min(windowMs, ceiling - waited))
+          pending.timer.unref?.()
+          return
+        }
+        this.opening.delete(sid)
+        stream.destroy()
+        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(Math.max(waited, windowMs) / 1000)}s${heardNote(heard)}`, heard))
+      }
+      const timer = setTimeout(giveUp, windowMs)
       timer.unref?.()
       this.opening.set(sid, { resolve, reject, timer, stream })
       try {
