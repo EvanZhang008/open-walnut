@@ -97,14 +97,22 @@ export class BudgetLru<V> {
   /**
    * Drop the least recently read until the entry cap holds and `chars + reserved` fits `budget`
    * (`reserved`: what another holder sharing the budget keeps). `spare` stays (default: the newest).
-   * Returns how many were dropped.
+   * `first`: entries that go before any other, least recently read first (an answer read once and
+   * not again before one a poll reads every few seconds). Returns how many were dropped.
    */
-  fit(budget: number, reserved = 0, why: 'budget' | 'shed' = 'budget', spare?: string): number {
+  fit(budget: number, reserved = 0, why: 'budget' | 'shed' = 'budget', spare?: string, first?: (value: V, key: string) => boolean): number {
     const max = this.opts.maxEntries ?? Infinity;
     // The common case (it already fits) costs no copy of the keys.
     if (this.map.size <= max && this.held + reserved <= budget) return 0;
     spare ??= this.newestKey();
     let dropped = 0;
+    if (first) {
+      for (const key of this.keys()) {
+        if (this.map.size <= max && this.held + reserved <= budget) return dropped;
+        if (key === spare || !first(this.map.get(key)!.value, key)) continue;
+        dropped += this.drop(key, why);
+      }
+    }
     for (const key of this.keys()) {
       if (this.map.size <= max && this.held + reserved <= budget) break;
       if (key === spare) continue;

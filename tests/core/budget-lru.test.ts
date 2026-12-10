@@ -141,3 +141,38 @@ describe('accounting and counters', () => {
     expect([...lru.tally((v) => v)]).toEqual([['x', { entries: 2, chars: 30 }], ['y', { entries: 1, chars: 5 }]])
   })
 })
+
+describe('fit drops the entries `first` names before any other', () => {
+  // 2026-12-10 on the Mac: one-off range answers of a thread read pushed out the tails a poll reads
+  // every few seconds (293 drops in 11 minutes, each tail pulled whole from its host again).
+  it('a one-off goes before an older polled entry; the rest still go least recently read first', () => {
+    let t = 0
+    const lru = new BudgetLru<{ oneOff: boolean }>({ now: () => t })
+    lru.set('tail-a', { oneOff: false }, 10); t += 1
+    lru.set('range-1', { oneOff: true }, 10); t += 1
+    lru.set('tail-b', { oneOff: false }, 10); t += 1
+    lru.set('range-2', { oneOff: true }, 10); t += 1
+    lru.set('tail-c', { oneOff: false }, 10)
+    expect(lru.fit(30, 0, 'budget', undefined, (v) => v.oneOff)).toBe(2)
+    expect(lru.keys()).toEqual(['tail-a', 'tail-b', 'tail-c'])
+    // Past the one-offs, the least recently read goes next, as before.
+    expect(lru.fit(20, 0, 'budget', undefined, (v) => v.oneOff)).toBe(1)
+    expect(lru.keys()).toEqual(['tail-b', 'tail-c'])
+  })
+
+  it('the spare stays even when it is a one-off', () => {
+    const lru = new BudgetLru<{ oneOff: boolean }>()
+    lru.set('tail-a', { oneOff: false }, 10)
+    lru.set('range-1', { oneOff: true }, 10)
+    expect(lru.fit(10, 0, 'budget', 'range-1', (v) => v.oneOff)).toBe(1)
+    expect(lru.keys()).toEqual(['range-1'])
+  })
+
+  it('the host history reads evict their one-off answers first', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const src = fs.readFileSync(path.join(__dirname, '../../src/core/sessions/host-history-reads.ts'), 'utf8')
+    const body = src.slice(src.indexOf('function evict('), src.indexOf('function evict(') + 300)
+    expect(body).toMatch(/kept\.fit\([^)]*isOneOff\)/)
+  })
+})

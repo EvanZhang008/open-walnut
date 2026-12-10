@@ -332,11 +332,18 @@ function keep(key: string, entry: KeptAnswer, chars: number): void {
   evict('budget', key)
 }
 
-/** Drop the least recently read kept answers (never `spare`) until this and the parse cache fit their one budget. */
+/**
+ * Drop the least recently read kept answers (never `spare`) until this and the parse cache fit their
+ * one budget, the one-off reads first (ONE_OFF_READS: a byte range, a tool result, an anchor: asked
+ * once per argument list). 2026-12-10 on the Mac: a thread read paging back through a lead's chat
+ * filled the budget with range answers and pushed out the tails the transcript sweep polls, 293
+ * drops in 11 minutes, each dropped tail pulled whole from its host again (176 MB of tail answers).
+ */
 function evict(why: 'budget' | 'shed', spare?: string): void {
   const { budget, other } = budgetNow()
-  kept.fit(budget, other, why, spare)
+  kept.fit(budget, other, why, spare, isOneOff)
 }
+const isOneOff = (e: KeptAnswer): boolean => ONE_OFF_READS.has(e.member)
 
 /** session-history.ts: the budget its parse cache and these answers share, and what its cache holds. */
 export function shareHistoryBudget(read: () => { budget: number; other: number }): void {
