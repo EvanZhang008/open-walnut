@@ -118,6 +118,11 @@
    above leave it out by name, and here it only takes the pointer back from the label that holds it
    (the new Threads screen's held "Acknowledge n replies" row too: its receipt's Undo). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-undo { pointer-events: auto; }
+/* A card its node closed (node-close-stay.ts): who closed it, why and where it went, over the hidden
+   row of its controls, up to three lines (that row's room), so the card keeps its height; Reopen beside it. */
+.org-thread[data-ack-stay] .thread-ack-stay-label.is-went { min-width: 0; max-width: 100%; white-space: normal; border-radius: var(--radius-md); padding-block: 4px; }
+.org-thread[data-ack-stay] .thread-ack-stay-label.is-slot.is-went { right: 0; align-items: flex-start; padding-block: 0; }
+.org-thread[data-ack-stay] .thread-ack-stay-label.is-went > .thread-ack-stay-word { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
 /* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
 

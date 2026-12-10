@@ -11,12 +11,19 @@
  *     both stay where they were.
  *  3. With the Done group not drawn (threads_done_group off on the page), a card the lead closes
  *     leaves For your information for Closed with its reason, never back in the list it left.
- *  4. Five cards closed at once leave one "5 moved to Done" line with its Show, not five lines.
- * Pictured at 1280x800. This file makes its own project and tasks and puts its switches back.
+ *  4. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
+ *     in its place saying who closed it, why and where it went, with Reopen, and no other card moves;
+ *     at the stay's end (the list's one timer) they leave one "5 moved to Done" line with its Show.
+ *  5. Reopen on such a greyed card brings it back open where it stood.
+ *  6. Three such closes leave three "Moved to Done" lines.
+ *  7. With threads_ack_stays off, five closes back to back leave their lines at once, folded to one.
+ * The page's reads are never held back. Pictured at 1280x800. This file makes its own project and
+ * tasks and puts its switches back.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
+import { RING_AFTER_CLOSE } from '../../../web/src/components/org/stay-words'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -28,6 +35,9 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Herb beds ${STAMP}`
 const SHOTS = process.env.NODE_CLOSES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/node-closes`
 const FLAGS = { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true, threads_node_closes_finished: true }
+/** The page's switches: the stays off unless a test turns them on (STAYS), whatever another spec left on the server. */
+const PAGE = { ...FLAGS, threads_ack_stays: false }
+const STAYS = { ...FLAGS, threads_ack_stays: true, threads_close_motion: true }
 const made: string[] = []
 const ids = { lead: '', sid: '' }
 let release: RestoreServerFlags | null = null
@@ -41,7 +51,9 @@ const th = (n: number) => `th-f${String(n).padStart(9, '0')}`
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const REASON = 'The canes arrived and all six beds are staked.'
 /** Answered cards closed in tests 3 (the first) and 4 (the other five, at once). */
-const BEDS: ReadonlyArray<readonly [number, string]> = [[4, 'mint bed'], [5, 'sage bed'], [6, 'basil bed'], [7, 'chive bed'], [8, 'dill bed'], [9, 'parsley bed']]
+const BEDS: ReadonlyArray<readonly [number, string]> = [[4, 'mint bed'], [5, 'sage bed'], [6, 'basil bed'], [7, 'chive bed'], [8, 'dill bed'], [9, 'parsley bed'],
+  // Closed with the stays on: 10 to 14 five at a time, 15 reopened, 16 to 18 three at a time.
+  [10, 'leek row'], [11, 'onion row'], [12, 'garlic row'], [13, 'carrot row'], [14, 'beet row'], [15, 'pea row'], [16, 'radish row'], [17, 'turnip row'], [18, 'kale row']]
 
 function writeThreads(home: string): void {
   const dir = `${home}/org/threads`
@@ -118,7 +130,7 @@ test.afterAll(async ({ request }) => {
 })
 
 test('the lead closes its finished card: it leaves For your information for Done with its reason, no Acknowledge, no click of his', async ({ page, request }) => {
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, PAGE)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -148,7 +160,7 @@ test('the lead closes its finished card: it leaves For your information for Done
 })
 
 test('a decision card and a card with his open question are refused and stay', async ({ page, request }) => {
-  await pinPageFlags(page, FLAGS)
+  await pinPageFlags(page, PAGE)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -169,7 +181,7 @@ test('a decision card and a card with his open question are refused and stay', a
 })
 
 test('with the Done group not drawn, the closed card goes to Closed with its reason, never back in For your information', async ({ page, request }) => {
-  await pinPageFlags(page, { ...FLAGS, threads_done_group: false })
+  await pinPageFlags(page, { ...PAGE, threads_done_group: false })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -189,27 +201,161 @@ test('with the Done group not drawn, the closed card goes to Closed with its rea
   await shot(page, '4-no-done-group-closed', shut)
 })
 
-test('five cards closed at once leave one "5 moved to Done" line with its Show', async ({ page, request }) => {
-  await pinPageFlags(page, FLAGS)
+/** Where each card of For your information stands in the list (its top less the list's), by thread id. */
+async function tops(page: Page): Promise<Record<string, { top: number; height: number }>> {
+  return page.evaluate(() => {
+    const root = document.querySelector('[data-testid="org-thread-groups"]')!.getBoundingClientRect().top
+    const out: Record<string, { top: number; height: number }> = {}
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])'))) {
+      const box = el.getBoundingClientRect()
+      out[el.dataset.threadId!] = { top: box.top - root, height: box.height }
+    }
+    return out
+  })
+}
+
+/** The largest move of a card listed in both, in px. */
+const moved = (prior: Record<string, { top: number }>, later: Record<string, { top: number }>, ids: readonly string[]): number =>
+  Math.max(0, ...ids.filter((id) => prior[id] && later[id]).map((id) => Math.abs(later[id]!.top - prior[id]!.top)))
+
+/**
+ * The list's timer runs out now: the page's clock (Date.now) moves past the latest end its greyed cards
+ * carry, and the page hears visibilitychange, as when it is shown again (stay-clock.ts armDeadline).
+ */
+async function endStay(page: Page): Promise<void> {
+  const count = await page.evaluate(() => {
+    const ends = Array.from(document.querySelectorAll<HTMLElement>('[data-ack-until]')).map((e) => Number(e.dataset.ackUntil))
+    if (!ends.length) return 0
+    const w = window as unknown as { __stayReal?: () => number; __stayShift?: number }
+    if (!w.__stayReal) { const real = Date.now.bind(Date); w.__stayReal = real; w.__stayShift = 0; Date.now = () => real() + w.__stayShift! }
+    w.__stayShift! += Math.max(0, Math.max(...ends) + 50 - Date.now())
+    document.dispatchEvent(new Event('visibilitychange'))
+    return ends.length
+  })
+  expect(count).toBeGreaterThan(0)
+}
+
+const greyed = (page: Page, n: number) => group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"][data-ack-stay]`)
+
+/** The lead closes `n` while the page reads on: the card stays greyed in For your information with its words and Reopen. */
+async function closeAndSeeGreyed(page: Page, request: APIRequestContext, n: number, why = `Row ${n} is thinned and weeded.`): Promise<void> {
+  const r = await nodeClose(request, n, { close: 'acked', close_why: why })
+  expect(r.status(), await r.text()).toBe(200)
+  const card = greyed(page, n)
+  await expect(card).toHaveCount(1, { timeout: 20_000 })
+  const label = card.getByTestId('thread-ack-stay-label')
+  await expect(label).toContainText('Closed by ')
+  await expect(label).toContainText(why.slice(0, 40))
+  await expect(label).toContainText('Moved to Done')
+  // Cut at three lines, the whole reason is its hover text.
+  expect(await label.getAttribute('title'), 'the label\'s hover text').toMatch(/^Closed by .+: /)
+  expect((await label.getAttribute('title'))!.endsWith(`${why} Moved to Done`), 'the whole reason on hover').toBe(true)
+  await expect(card.getByTestId('thread-stay-reopen')).toBeEnabled()
+}
+
+test('with the stays on, five closes 2 s apart stay greyed with their reasons, then leave one "5 moved to Done" line', async ({ page, request }) => {
+  await pinPageFlags(page, STAYS)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
   const read = group(page, 'read')
-  const five = BEDS.slice(1).map(([n]) => n)
+  const five = [10, 11, 12, 13, 14]
+  for (const n of [...five, 15]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  let greyMove = 0
+  for (const n of five) {
+    const prior = await tops(page)
+    await closeAndSeeGreyed(page, request, n)
+    const later = await tops(page)
+    // Nothing moves as a card greys: not the others, not the card itself.
+    greyMove = Math.max(greyMove, moved(prior, later, Object.keys(prior)), Math.abs(later[th(n)]!.height - prior[th(n)]!.height))
+    if (n !== five.at(-1)) await page.waitForTimeout(2_000)
+  }
+  console.log(`[node-closes] largest move as a card greyed: ${greyMove}px`)
+  expect(greyMove).toBeLessThan(0.5)
+  await expect(read.getByTestId('org-thread-move-note')).toHaveCount(0)
+  await expect(read.getByTestId('thread-ack-stay-head')).toContainText('5 closed')
+  await expect(read.getByTestId('thread-ack-stay-head')).not.toContainText('acknowledged')
+  // No Acknowledge of his greyed any: the ring's hover times them from the first close.
+  await expect(read.getByTestId('thread-ack-stay-head')).toHaveAttribute('title', new RegExp(`${RING_AFTER_CLOSE}$`))
+  await shot(page, '10-ring-hover', read.getByTestId('org-thread-group-head'))
+  await shot(page, '6-five-greyed', greyed(page, 14))
+  const before = await tops(page)
+  await endStay(page)
+  for (const n of five) await expect(read.locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 20_000 })
+  const notes = read.getByTestId('org-thread-move-note')
+  await expect(notes).toHaveCount(1)
+  await expect(notes).toHaveAttribute('data-count', '5')
+  await expect(notes).toContainText('5 moved to Done')
+  const after = await tops(page)
+  const rest = Object.keys(after)
+  const rowHeight = await notes.evaluate((e) => e.getBoundingClientRect().height)
+  const left = five.reduce((h, n) => h + before[th(n)]!.height, 0)
+  console.log(`[node-closes] at the stay's end: cards below moved ${moved(before, after, rest)}px (five cards ${left}px, the line ${rowHeight}px)`)
+  await shot(page, '7-five-folded', notes)
+  await notes.getByTestId('org-thread-move-show').click()
+  await expect(group(page, 'finished')).toHaveAttribute('data-open', 'true')
+  const card = group(page, 'finished').locator(`[data-testid="org-thread"][data-thread-id="${th(10)}"]`)
+  await expect(card).toHaveCount(1)
+  await expect(card.getByTestId('org-thread-closed')).toContainText('Row 10 is thinned and weeded.')
+})
+
+test('with the stays on, Reopen on a greyed card brings it back open', async ({ page, request }) => {
+  await pinPageFlags(page, STAYS)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  await expect(group(page, 'read').locator(`[data-thread-id="${th(15)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  // A reason too long for the label's three lines: it is cut there and read whole on hover.
+  await closeAndSeeGreyed(page, request, 15, 'Row 15 is thinned to one seedling every ten centimetres, weeded by hand along both edges, watered in from the rain barrel, mulched with straw against slugs, and netted against the pigeons.')
+  await shot(page, '8-greyed-reopen', greyed(page, 15))
+  await greyed(page, 15).getByTestId('thread-stay-reopen').click()
+  const card = group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${th(15)}"]`)
+  await expect(card).toHaveCount(1)
+  await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  await expect(card.getByTestId('thread-ack-stay-label')).toHaveCount(0)
+  // The page draws the reopen before the server answers (thread-drawn-now.ts), so the server is read until it took it.
+  await expect.poll(async () => {
+    const listed = await ok<{ threads: Array<{ id: string; closed?: unknown }> }>(await request.get(`/api/v1/tasks/${ids.lead}/threads`), 'threads')
+    return listed.threads.find((t) => t.id === th(15))?.closed
+  }, { timeout: 10_000 }).toBeUndefined()
+})
+
+test('with the stays on, three closes leave three "Moved to Done" lines', async ({ page, request }) => {
+  await pinPageFlags(page, STAYS)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const read = group(page, 'read')
+  for (const n of [16, 17, 18]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  for (const n of [16, 17, 18]) await closeAndSeeGreyed(page, request, n)
+  const before = await tops(page)
+  await endStay(page)
+  for (const n of [16, 17, 18]) await expect(read.locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 20_000 })
+  const notes = read.getByTestId('org-thread-move-note')
+  await expect(notes).toHaveCount(3)
+  for (let i = 0; i < 3; i++) await expect(notes.nth(i)).toContainText('Moved to Done')
+  await expect(read.locator('[data-testid="org-thread-move-note"][data-count]')).toHaveCount(0)
+  const after = await tops(page)
+  console.log(`[node-closes] three lines at the stay's end: cards moved ${moved(before, after, Object.keys(after))}px`)
+  await shot(page, '9-three-lines', notes.first())
+})
+
+test('with the stays off, five closes 2 s apart leave their lines at once, folded to one "5 moved to Done"', async ({ page, request }) => {
+  await pinPageFlags(page, PAGE)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const read = group(page, 'read')
+  const five = BEDS.slice(1, 6).map(([n]) => n)
   for (const n of five) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
-  // The page's next read of these Threads waits until all five are closed: one read brings them all.
-  let open: () => void = () => {}
-  const gate = new Promise<void>((r) => { open = r })
-  await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route) => {
-    if (route.request().method() === 'GET') await gate
-    await route.continue()
-  })
+  // The page reads on as each close comes, 2 s apart as in the test above, so each comes in a read of
+  // its own: the lines fold by what stands, not by the read that brought them.
   for (const n of five) {
     const r = await nodeClose(request, n, { close: 'acked', close_why: `Bed ${n} is mulched.` })
     expect(r.status(), await r.text()).toBe(200)
+    await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 20_000 })
+    if (n !== five.at(-1)) await page.waitForTimeout(2_000)
   }
-  open()
-  for (const n of five) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(0, { timeout: 20_000 })
   const notes = read.getByTestId('org-thread-move-note')
   await expect(notes).toHaveCount(1)
   await expect(notes).toHaveAttribute('data-count', '5')
@@ -218,5 +364,4 @@ test('five cards closed at once leave one "5 moved to Done" line with its Show',
   await notes.getByTestId('org-thread-move-show').click()
   await expect(group(page, 'finished')).toHaveAttribute('data-open', 'true')
   await expect(group(page, 'finished').locator(`[data-testid="org-thread"][data-thread-id="${th(five[0]!)}"]`)).toHaveCount(1)
-  await page.unroute(`**/api/v1/tasks/${ids.lead}/threads**`)
 })

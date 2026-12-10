@@ -18,8 +18,9 @@
  * Many closes at once fold to one line (2026-12-10, threads_node_closes_finished: a node may close a
  * batch of its finished cards in one go, and twenty lines in For your information then went together
  * a few seconds later): more than MOVES_FOLD_OVER cards its node closed as finished that left one
- * group for one other in the same read are drawn as one "N moved to Done" line with its Show
- * (foldMoves). Three or fewer keep a line each, as before.
+ * group for one other are drawn as one "N moved to Done" line with its Show, in the same read
+ * (foldMoves) or in lines standing together however they came (foldStanding). Three or fewer keep a
+ * line each, as before.
  */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -49,7 +50,8 @@ export function ackedBetween(was: ThreadPlace | undefined, now: ThreadPlace | un
 export type ThreadPlaces = ReadonlyMap<string, ThreadPlace>;
 
 /** A card that left a group he was looking at, and where to. `ids`: a folded line's cards (foldMoves); its `id` is the line's own. */
-export interface ThreadMove { id: string; title: string; from: ThreadGroup; to: ThreadGroup; index: number; ids?: readonly string[] }
+/** `batch`: the cards of the finished closes standing with it, from one group to one other (foldStanding): its clock starts again as it grows. */
+export interface ThreadMove { id: string; title: string; from: ThreadGroup; to: ThreadGroup; index: number; ids?: readonly string[]; batch?: number }
 
 /** The cards a line stands for: its own, or a folded line's. Pure. */
 export const cardsOf = (m: ThreadMove): readonly string[] => m.ids ?? [m.id];
@@ -143,7 +145,36 @@ export function stepMoves(was: MoveBase | null, now: MoveBase, lines: ThreadMove
     return [at.group === m.to && at.title === m.title ? m : { ...m, to: at.group, title: at.title }];
   });
   const same = kept.length === lines.length && kept.every((m, i) => m === lines[i]);
-  return same && !found.length ? lines : [...kept, ...found];
+  return same && !found.length ? lines : foldStanding([...kept, ...found], now.places);
+}
+
+/**
+ * The lines standing, with the finished closes folded by what stands now, never by the read that
+ * brought them (2026-12-10, QA: closes 2 s apart, or back to back, each left its own line, and a
+ * sweep of fifty stood as fifty): more than MOVES_FOLD_OVER cards its node closed as finished, from
+ * one group to one other, in lines standing together draw as one line. A fold standing keeps its id
+ * and takes the new cards in; it stands at the highest place of its cards. Lines of such closes that
+ * do not fold yet carry their batch's count (`batch`), so a new close starts every line's clock again
+ * and closes 2 s apart stand together until they fold (each line alone goes after MOVE_NOTE_MS, before
+ * a fourth came). A copy of `lines` with nothing to change. Pure.
+ */
+export function foldStanding(lines: readonly ThreadMove[], places: ThreadPlaces): ThreadMove[] {
+  const batches = new Map<string, ThreadMove[]>();
+  for (const m of lines) {
+    if (!cardsOf(m).every((id) => places.get(id)?.finished)) continue;
+    const k = `${m.from}>${m.to}`;
+    batches.set(k, [...(batches.get(k) ?? []), m]);
+  }
+  const merge = [...batches.values()].filter((b) => b.length > 1 && b.reduce((n, m) => n + cardsOf(m).length, 0) > MOVES_FOLD_OVER);
+  if (!merge.length) return withBatch(lines, batches);
+  const gone = new Set(merge.flat());
+  const folds = merge.map((b): ThreadMove => {
+    const kept = b.find((m) => m.ids) ?? null;
+    const first = b.reduce((a, m) => (m.index < a.index ? m : a));
+    const ids = b.flatMap(cardsOf);
+    return { id: kept?.id ?? `fold-${first.from}-${first.to}-${first.id}`, title: '', from: first.from, to: first.to, index: first.index, ids };
+  });
+  return withBatch([...lines.filter((m) => !gone.has(m)), ...folds], batches);
 }
 
 /**
@@ -170,4 +201,11 @@ export function useThreadMoves(groups: Readonly<Record<ThreadGroup, ReadonlyArra
   }, [groups, shown, epoch]);
   const dismiss = useLeanCallback((id: string) => setMoves((xs) => xs.filter((m) => m.id !== id)), []);
   return { moves, dismiss };
+}
+
+/** Each line of a batch of finished closes that does not fold, with its batch's count (`m` itself when it says it already). Pure. */
+function withBatch(lines: readonly ThreadMove[], batches: ReadonlyMap<string, ThreadMove[]>): ThreadMove[] {
+  const count = new Map<ThreadMove, number>();
+  for (const b of batches.values()) if (b.length > 1) { const n = b.reduce((k, m) => k + cardsOf(m).length, 0); for (const m of b) count.set(m, n); }
+  return lines.map((m) => { const n = count.get(m); return n === undefined || m.batch === n ? m : { ...m, batch: n }; });
 }

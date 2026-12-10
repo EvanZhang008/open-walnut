@@ -97,10 +97,12 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
     if (li?.contains(document.activeElement)) focusUnlessTyping(headOf(li.closest('[data-testid="org-thread-groups"]'), m.from), { preventScroll: true });
     onDone(m.id);
   }, [m.id, m.from, onDone]);
+  // A fold that takes in another card, or a batch of closes that grows (thread-moves.ts foldStanding), starts its clock again.
+  const count = m.batch ?? cardsOf(m).length;
   useEffect(() => {
     const id = window.setTimeout(leave, MOVE_NOTE_MS);
     return () => window.clearTimeout(id);
-  }, [m.id, leave]);
+  }, [m.id, count, leave]);
   return (
     <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
       {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}

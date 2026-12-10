@@ -5,10 +5,12 @@
  */
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
+import { ACK_WORD, FOLLOWED_WORD, REOPEN_WORD, UNDO_WORD } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, choseWordOf, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
-import { AckStayContext, AckUndoContext } from './useAckStay';
+import { AckReopenContext, AckStayContext, AckUndoContext } from './useAckStay';
+import { nodeCloseWords } from './node-close-stay';
+import type { Writers } from './closed-reason';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -67,8 +69,12 @@ function quietControls(card: HTMLElement): () => void {
  * the row's start. A screen reader hears it once, as a status. While it is drawn the card's controls
  * take no focus and no click (quietControls). Null for any other card.
  */
-export function AckStayLabel({ m, threadId }: { m: AckStays; threadId: string }) {
+export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: string; writers?: Writers }) {
   const undo = useContext(AckUndoContext);
+  const reopen = useContext(AckReopenContext);
+  // Its node closed it: who and why, where it went, and Reopen (node-close-stay.ts).
+  const closer = m.stays.get(threadId)?.closer;
+  if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
@@ -91,19 +97,21 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile.
  * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
  */
-export function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void }) {
+export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const host = ref.current?.closest<HTMLElement>(scope);
     return host ? quietControls(host) : undefined;
   }, [on, scope]);
   if (!on) return null;
-  const label = <span ref={undo ? undefined : ref} className={`thread-ack-stay-label is-${place}`} data-testid="thread-ack-stay-label" role="status">{ICON_CHECK}{word}</span>;
-  if (!undo) return label;
-  // His Undo of the press that greyed it, beside the word, on the side away from the row's edge: the one
-  // key in it that works (quietControls lets the label's own through). The word keeps its place.
-  const key = <button type="button" className="btn btn-sm thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
-  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
+  const label = <span ref={undo || reopen ? undefined : ref} className={`thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}{word}</>}</span>;
+  if (!undo && !reopen) return label;
+  // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, on the side
+  // away from the row's edge: the one key in it that works (quietControls lets the label's own through).
+  const key = reopen
+    ? <button type="button" className="btn btn-sm thread-ack-stay-undo" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
+    : <button type="button" className="btn btn-sm thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
+  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
 }
 
 /** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */

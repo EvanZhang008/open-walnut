@@ -213,6 +213,7 @@ const NOT_DECIDING: Record<string, string> = {
   'web/src/components/org/hold-order.ts > usePointerHold': 'the rows held in place under the pointer: its `shown` is its own list, not his sight',
   'web/src/components/org/thread-went.ts > wentOf': 'the words "Moved to <group>" a card the node moved says while it stays: the group it went to, from the groups the list draws',
   'web/src/components/org/OrgThreadsByState.tsx > MoveNote': 'the line "Moved to <group>": the group a card went to, from the groups it is given',
+  'web/src/components/org/node-close-stay.ts > nodeCloseWords': 'the words of a card its node already closed, while it stays greyed: where it went (Done, or Closed while Done is not drawn), by the same doneGroupShown reading the grouping uses (nodeCloseGroup)',
   'web/src/components/org/OrgThreadsByState.tsx > OrgThreadsByState': 'the fold heads name the groups of the lists it is given (groupThreads, which asks the rule)',
 }
 /** Readers of the Acknowledged gate that rightly do not ask it, each with why. */

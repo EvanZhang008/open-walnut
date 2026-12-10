@@ -71,9 +71,10 @@ export const ACK_STAY_MS = 300_000;
  * the card is drawn as it stood at that press (`pending.row`: the list's own row already reads his press
  * as taken, and `row` is the card at his first press on it; `pending.kept`: kept before this press).
  * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
- * own), oldest first: what its Undo names (undoOf).
+ * own), oldest first: what its Undo names (undoOf). `closer`: no press of his; its node closed it as
+ * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen.
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true; place?: true; answered?: ReadonlyMap<string, string> }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.

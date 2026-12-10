@@ -32,6 +32,12 @@ export const BRANCHED_WORD = 'Branched out';
 export const BRANCHING_WORD = 'Branching out';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
+/** The key beside the words of a card its node closed while it stays greyed: it opens the thread again. */
+export const REOPEN_WORD = 'Reopen';
+/** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */
+export const RING_AFTER_ACK = 'after your last Acknowledge';
+/** or, with no press of his in the list, from the first close (a node's close joins a running clock: node-close-stay.ts). */
+export const RING_AFTER_CLOSE = 'after the first close';
 
 /** The longest option label a stay says whole; a longer one is cut. */
 export const CHOSE_LABEL_MAX = 40;

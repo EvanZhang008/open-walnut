@@ -28,6 +28,7 @@ import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { dropStay, drawStays, releaseBoxes, releaseIds, settleStays } from './ack-stay-draw';
 import { noteReleased } from './ack-stay-release';
+import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
@@ -55,6 +56,9 @@ export const AckStayDrawnOfContext = createContext<((threadId: string) => readon
 /** His Undo of the press that greyed a card (`ackId` none) or one of its boxes, in a list that greys (none outside one). */
 export const AckUndoContext = createContext<((threadId: string, ackId?: string) => void) | null>(null);
 
+/** Reopen of a card its node closed while it stays greyed (node-close-stay.ts), in a list that greys (none outside one). */
+export const AckReopenContext = createContext<((threadId: string) => void) | null>(null);
+
 export { LATE_MS, armDeadline } from './stay-clock';
 
 export interface AckStayList {
@@ -70,12 +74,15 @@ export interface AckStayList {
  * How a list holds his presses. `every`: every press of his on a card greys it in place for the stay,
  * his Follow up and his Snooze too (which leave at once on the other lists): the new Threads screen's
  * old cards (request-view-old-cards.tsx), where the screen's rule is that nothing he does takes a card away.
+ * `seen`: a card the list drew open for him in its last read; a node's close of one of them stays greyed
+ * in its place (node-close-stay.ts). None given: every card counts as seen.
  */
-export interface AckStayOpts { every?: boolean }
+export interface AckStayOpts { every?: boolean; seen?: (t: OrgThread) => boolean }
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
   const every = !!opts?.every;
+  const seen = opts?.seen;
   const on = useExperimental('threads_ack_stays');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
@@ -83,9 +90,17 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const live = given.threads;
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.
   const minute = useMinuteNow(base.stays.size > 0);
+  // The rows of the list's last read: a card its node closed as finished since stays greyed in its place (node-close-stay.ts).
+  const lastRead = useRef<{ key: string; rows: OrgThread[] | null }>({ key, rows: null });
+  const was = on && lastRead.current.key === key ? lastRead.current.rows : null;
   // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays).
-  const m = useMemo(() => (base.stays.size && live ? settleStays(base, live, new Set(listedForHim(live, minute).map((t) => t.id)), every) : base), [base, live, minute, every]);
+  const m = useMemo(() => {
+    const closes = nodeClosesBetween(was, live, seen);
+    const b = closes.length ? stayNodeClosed(base, closes, Date.now()) : base;
+    return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every) : b;
+  }, [base, live, minute, every]);
   if (m !== base) setHeld({ key, m });
+  useLayoutEffect(() => { lastRead.current = { key, rows: live }; });
   const latest = useRef(m);
   useLayoutEffect(() => { latest.current = m; });
   // His Snooze writes still out, by card (its Undo waits for one).
@@ -277,9 +292,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     } finally { undoing.current.delete(key); }
   }, [given.update]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
+  // Reopen on a card its node closed while it stays greyed: the card is live again once the server took it.
+  const reopen = useLeanCallback((threadId: string) => {
+    void given.update(threadId, { reopen: true }).then((ok) => { if (ok) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); });
+  }, [given.update]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved, approvalsLive]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}>{tree}</AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
 

@@ -492,7 +492,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           under them, Snooze and the Watch eye at the right of the box's line. */}
       {needs || choice ? null : (
         <div className="ask-card-answer org-thread-actions">
-          <AckStayLabel m={use(AckStayContext)} threadId={t.id} />
+          <AckStayLabel m={use(AckStayContext)} threadId={t.id} writers={{ name, node: owner?.id, tasks }} />
           {/* A write of his on this card that did not go, and why, beside the control he pressed (thread-write-failure.tsx). */}
           <CardWriteFailure failure={leave.failure} />
           {closed ? (<>
@@ -608,7 +608,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   countRender('OrgThreads');
   // In their state's groups or one plain list: the place's rule, never its caller's (thread-list-place.ts).
   const byState = useGroupsByState(place, owner);
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name);
+  // The cards drawn open for him in the last read: only a node's close of one of them stays greyed in
+  // place (node-close-stay.ts); a card in a folded group or a closed list just moves, with its line.
+  const drawnOpen = useRef<ReadonlySet<string>>(new Set());
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { seen: (t) => drawnOpen.current.has(t.id) });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;
@@ -657,6 +660,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
+  useEffect(() => { drawnOpen.current = new Set((groups ? THREAD_GROUPS.filter((g) => shown.has(g)).flatMap((g) => groups[g]) : [...open, ...(folds.hidden.open ? hidden : [])]).map((t) => t.id)); });
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with
   // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts).
   const staysOn = useExperimental('threads_ack_stays');

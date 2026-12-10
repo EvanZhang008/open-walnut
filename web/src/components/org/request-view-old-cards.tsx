@@ -30,6 +30,9 @@ export type OldCard = (t: OrgThread, ctx: OldCardContext) => ReactNode;
 /** The section's head: what its cards are. */
 export const OLD_CARDS_LABEL = 'From tasks below and approvals';
 
+/** No card of the section counts as seen for a node's close (useAckStay `seen`, node-close-stay.ts). */
+const NONE_SEEN = (): boolean => false;
+
 /** The section's threads, how many approvals wait on each, and the stay keeper its cards are drawn and pressed through. */
 export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, number>; stay: AckStayList }
 
@@ -39,7 +42,9 @@ export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, n
  * runs (request-view-model.ts oldCardThreads); read again when the threads, the approvals or the stay change.
  */
 export function useOldCards(given: OrgThreadsState, node: string, tasks: readonly Task[], now: number): OldCards {
-  const stay = useAckStay(given, `${node}|old-cards`, { every: true });
+  // A node's close of a thread never stays here (NONE_SEEN): the stay decides which threads the section
+  // holds, so any thread of the node it closed would come into it; the section's cards leave as they did.
+  const stay = useAckStay(given, `${node}|old-cards`, { every: true, seen: NONE_SEEN });
   const rows = stay.state.threads;
   const waiting = useWaitingApprovals(rows, tasks);
   const held = stay.greyed.stays;

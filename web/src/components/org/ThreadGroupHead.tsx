@@ -15,6 +15,7 @@ import { DisclosureButton } from '@/components/controls';
 import { ACK_STAY_MS } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
 import { AckStayContext } from './useAckStay';
+import { RING_AFTER_ACK, RING_AFTER_CLOSE } from './stay-words';
 import { fullMotion } from '@/utils/motion';
 
 export const GROUP_NEWS_LABEL = 'Something here is new for you';
@@ -49,7 +50,18 @@ export function GroupCount({ count, cards = [] }: Counted) {
   const greyed = stayedIn(cards, m);
   const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{count - greyed}</span>;
   if (!greyed) return shown;
-  return <>{shown}<AckStayRing n={greyed} deadline={m.deadline} /></>;
+  // Cards its node closed stay greyed on the same clock (node-close-stay.ts): they are said apart, never as acknowledged.
+  const closed = cards.filter((t) => !!m.stays.get(t.id)?.closer).length;
+  const pressed = [...m.stays.values()].some((s) => !s.closer);
+  return <>{shown}<AckStayRing n={greyed - closed} closed={closed} title={ringTitle(pressed)} deadline={m.deadline} /></>;
+}
+
+/** The ring's hover text: when the greyed cards leave, from his last Acknowledge, or from the first close while none of his is greyed in the list. Pure. */
+export const ringTitle = (pressed: boolean): string => `They leave together ${MINUTES} minutes ${pressed ? RING_AFTER_ACK : RING_AFTER_CLOSE}`;
+
+/** What the head says of its greyed cards: "· 2 acknowledged", "· 3 closed", "· 2 acknowledged, 3 closed". Pure. */
+export function stayedWords(acked: number, closed: number): string {
+  return `\u00b7 ${[acked ? `${acked} acknowledged` : '', closed ? `${closed} closed` : ''].filter(Boolean).join(', ')}`;
 }
 
 /**
@@ -73,7 +85,7 @@ export const ringSteps = (left: number): number => Math.max(0, Math.min(RING_STE
  * timeout to the next step, never per frame. With less motion (Reduce Motion, styles/motion.css's
  * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed.
  */
-function AckStayRing({ n, deadline }: { n: number; deadline: number | null }) {
+function AckStayRing({ n, closed = 0, title, deadline }: { n: number; closed?: number; title: string; deadline: number | null }) {
   const left = useRef<SVGCircleElement>(null);
   useLayoutEffect(() => {
     const c = left.current;
@@ -90,8 +102,8 @@ function AckStayRing({ n, deadline }: { n: number; deadline: number | null }) {
     return () => clearTimeout(id);
   }, [deadline]);
   return (
-    <span className="thread-ack-stay-head" data-testid="thread-ack-stay-head" data-ack-until={deadline ?? undefined} title={`They leave together ${MINUTES} minutes after your last Acknowledge`}>
-      {`\u00b7 ${n} acknowledged`}
+    <span className="thread-ack-stay-head" data-testid="thread-ack-stay-head" data-ack-until={deadline ?? undefined} title={title}>
+      {stayedWords(n, closed)}
       <svg className="thread-ack-stay-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle className="thread-ack-stay-ring-track" cx="8" cy="8" r="4" />
         <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" strokeDasharray={RING} />
