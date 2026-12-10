@@ -392,7 +392,7 @@ export const QUIET_WAITS = {
    */
   stopped: {
     cause: 'its target\'s session is stopped, and a note that asked for no reply does not start it',
-    then: 'it rides that session\'s next message (the task\'s next run); send it again without wake=false to have it read now',
+    then: 'it rides that session\'s next message (the task\'s next run), and nobody reads it until then',
     tellAfter: 1,
   },
   /** With the org off, CEO and the VPs take no background message (org/org-enabled.ts). */

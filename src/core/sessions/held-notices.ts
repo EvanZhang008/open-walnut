@@ -111,6 +111,17 @@ export function dropParts(sid: string, parts: readonly unknown[], why: string, n
   forgetWaitingTells(parts.map((p) => metaOf(p).mid).filter((x): x is string => !!x));
 }
 
+/**
+ * What a sender must do once told its note or message did not reach its reader: one of two, never
+ * "not a request" (2026-12-10: a Slack watcher's wake=false "tomorrow 9am offsite" sat for an idle
+ * task, its sender read the tell as a status notice and did nothing; the user heard an hour before
+ * the meeting). Every tell ends with it (tests/core/sessions/held-tell-choice.test.ts).
+ */
+export const TELL_CHOICE = 'Choose one now: send it again with task_send wake=true so its reader gets it at once, '
+  + 'or hand it to your own lead (task_send to the task above you) if someone must act on it. Doing nothing leaves it unread.';
+/** The envelope's note on every tell: it asks the sender to act. */
+export const TELL_NOTE = 'your words did not reach their reader: a request to you, choose what happens to them';
+
 /** The rider outcome of each kind of tell (wake-policy.ts NOTICE_RIDES, history-walnut-riders.ts, iOS). */
 export const TELL_OUTCOME: Record<TellKind, string> = { dropped: 'note-dropped', waiting: 'note-held' };
 
@@ -125,8 +136,8 @@ type ToldItem = NonNullable<PartMeta['told']>[number];
 export function renderTell(list: readonly ToldItem[], holdMinutes: number): string {
   const notice = (kind: TellKind, lines: string[]) => buildWalnutMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut', outcome: TELL_OUTCOME[kind], note: 'automated Walnut status notice: not a request' },
-    body: lines.join('\n'),
+    attrs: { from: 'Walnut', outcome: TELL_OUTCOME[kind], note: TELL_NOTE },
+    body: [...lines, TELL_CHOICE].join('\n'),
   });
   const line = (t: ToldItem) => callerItemLine({ callerSid: t.callerSid, op: t.op ?? 'task_send', taskId: t.taskId, reason: t.reason });
   const notes = list.filter((t) => t.subject !== 'message');
@@ -141,7 +152,7 @@ export function renderTell(list: readonly ToldItem[], holdMinutes: number): stri
     out.push(notice('dropped', [
       `${one ? 'A message' : `${voided.length} messages`} you sent ${one ? 'was' : 'were'} NOT delivered, and ${one ? 'it' : 'they'} will not be:`,
       ...voided.map(line),
-      'If one still matters, send it again (to that task once it is open again, or to whoever does that work now), and correct anything you said on the belief that it arrived.',
+      'Correct anything you said on the belief that it arrived; a task that is closed now takes it once it is open again, else send it to whoever does that work now.',
     ]));
   }
   if (aside.length) {
@@ -157,7 +168,6 @@ export function renderTell(list: readonly ToldItem[], holdMinutes: number): stri
     out.push(notice('dropped', [
       `${one ? 'A note' : `${dropped.length} notes`} you sent with wake=false waited to ride the target's next message and ${one ? 'was' : 'were'} dropped before reaching it, so ${one ? 'it was' : 'they were'} NOT delivered:`,
       ...dropped.map(line),
-      'If one still matters, send it again with task_send (without wake=false it starts a turn), or task_start that task.',
     ]));
   }
   if (waiting.length) {
@@ -268,8 +278,7 @@ export function tellStillWaiting(
 
 /** The words a sender reads about a note of its that still waits past its max hold. */
 export function stillWaitingWords(cause: string, target: string): string {
-  return `not delivered yet: ${clause(cause)}. It stays held and rides ${target}'s next message; `
-    + 'send it again without wake=false (or task_start that task) to have it read now.';
+  return `not delivered yet: ${clause(cause)}. It stays held and rides ${target}'s next message, and nobody reads it until then`;
 }
 
 /**

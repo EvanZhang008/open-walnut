@@ -92,7 +92,7 @@ import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { readDeliveryLines } from '../../../src/core/sessions/delivery-ledger.js';
 import path from 'node:path';
 import { log } from '../../../src/logging/index.js';
-import { DROP_WHY, _clearHeldNotices, heldNoteState, heldNoticeKeys, holdFoldedNotice } from '../../../src/core/sessions/held-notices.js';
+import { DROP_WHY, TELL_CHOICE, _clearHeldNotices, heldNoteState, heldNoticeKeys, holdFoldedNotice } from '../../../src/core/sessions/held-notices.js';
 import { _resetHeldStoreForTesting, held, persist } from '../../../src/core/sessions/held-notices-store.js';
 import {
   DROP_TELL_KEY, HELD_NOTES_SOURCE, IDLE_WAIT_WHY, deliverDueQuietNotes, sweepHeldNotices, NEED_ACTION_WAIT_WHY, QUIET_DELIVERIES_PER_LAP, QUIET_WAITS, SNOOZED_WAIT_WHY, STOPPED_WAIT_WHY, _resetQuietDelivery,
@@ -221,7 +221,8 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(tells).toHaveLength(1);
     expect(tells[0].told.map((t) => t.mid).sort()).toEqual(['qm-a', 'qm-b']);
     expect(tells[0].text).toContain(`not delivered yet: ${QUIET_WAITS.idle.cause}.`);
-    expect(tells[0].text).toContain('send it again without wake=false (or task_start that task) to have it read now');
+    expect(tells[0].text).toContain('nobody reads it until then');
+    expect(tells[0].text).toContain(TELL_CHOICE);
 
     const row = await sendMessageToSession(TARGET, 'what is next?', { source: 'ui' });
     for (const words of ['The deploy is done.', 'CI is green too.', 'Paused your job.']) expect(row.message).toContain(words);
@@ -398,7 +399,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await toldInLedger('qm-st')).toEqual([expect.objectContaining({ via: 'note-wait', told: SENDER, sessionId: TARGET })]);
     expect(tells[0].text).toContain('outcome="note-held"');
     expect(tells[0].text).toContain(`"note qm-st", sent ${new Date(t0).toISOString().slice(0, 16).replace('T', ' ')} UTC: not delivered yet: ${QUIET_WAITS.stopped.cause}. `
-      + 'It stays held and rides task t-target\'s next message; send it again without wake=false (or task_start that task) to have it read now.');
+      + 'It stays held and rides task t-target\'s next message, and nobody reads it until then');
     // The note itself still waits for its target, and op_result says its sender's notice is on its way.
     expect(await heldNoteState('qm-st')).toMatchObject({ state: 'waiting', why: STOPPED_WAIT_WHY, sender_told: expect.stringContaining('is not delivered yet') });
 
