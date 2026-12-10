@@ -4,7 +4,7 @@
  * (lib/turn-end-marker.ts): a message that came while a turn worked is inside it.
  */
 import { describe, it, expect } from 'vitest'
-import { normalizeTurnWrites, opTurn, turnReplyRows, withTurnWrites, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
+import { noteTurnMarked, normalizeTurnWrites, opTurn, turnMarkedBy, turnReplyRows, withTurnWrites, writtenByTurn, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 // Seconds after 09:00, fractions kept (Date.UTC would drop them).
@@ -172,6 +172,23 @@ describe('the op door', () => {
     expect(opTurn({ sid: 's1' }, 'thread_update', 'web-click-42')).toEqual({ sid: 's1', op: 'thread_update' })
     expect(opTurn({ sid: 's1' }, 'thread_update')).toEqual({ sid: 's1', op: 'thread_update' })
     expect(opTurn({}, 'thread_update', 'oc-0123456789abcdef-1a2b3c4d-0')).toBeNull()
+  })
+})
+
+describe('the session a change names (turnMarkedBy)', () => {
+  it('a change event emitted from a timer started inside a marked write carries no wroteBy', async () => {
+    let later: Promise<string | undefined> | undefined
+    const inside = await writtenByTurn({ sid: 's1', op: 'thread_update' }, async () => {
+      noteTurnMarked()
+      // A bus subscriber's timer (thread-follow, turn-queued) started inside the write keeps its store.
+      later = new Promise((resolve) => setTimeout(() => resolve(turnMarkedBy()), 5))
+      return turnMarkedBy()
+    })
+    expect(inside).toBe('s1')
+    expect(await later).toBeUndefined()
+    // A door that marked nothing names no session, nor does code outside any door.
+    expect(await writtenByTurn({ sid: 's1' }, async () => turnMarkedBy())).toBeUndefined()
+    expect(turnMarkedBy()).toBeUndefined()
   })
 })
 

@@ -120,10 +120,12 @@ export function noteTurnMarked(): void {
  * The session whose turn marked a thread in the current door, else undefined: its change event says
  * so (`wroteBy`, OrgThreadsChangedEvent), and that session's open chat reads its rows again, so a
  * reply already on screen gets the line of a write heard after it (useTurnWroteRefresh.ts).
+ * Only while the door is live: a timer a bus subscriber started inside the write (thread-follow,
+ * turn-queued) keeps this store, and its later change is not this turn's.
  */
 export function turnMarkedBy(): string | undefined {
   const ctx = writing.getStore();
-  return ctx?.marked ? ctx.turn.sid : undefined;
+  return ctx?.live && ctx.marked ? ctx.turn.sid : undefined;
 }
 
 const SHOWS: ReadonlySet<string> = new Set(['answered', 'needs']);
