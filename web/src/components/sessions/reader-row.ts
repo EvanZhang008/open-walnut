@@ -53,6 +53,30 @@ export function placeUnderTop(el: HTMLElement): ReaderPlace {
   return { row, top: row ? row.getBoundingClientRect().top - box.top : 0, marks: [], dist: el.scrollHeight - el.scrollTop, scrollTop: el.scrollTop, moved: 0 };
 }
 
+/**
+ * The place a window pass read in its render, as it stands in the commit: a box the reader scrolled
+ * since (a render that yielded) moved by that much, as a held place's scrolls do; a box the commit
+ * pinned at its end, where rows dropped below clamp it, keeps the place as read.
+ */
+export function passPlaceIn(el: HTMLElement, taken: ReaderPlace): ReaderPlace {
+  const top = el.scrollTop;
+  const pinned = top >= el.scrollHeight - el.clientHeight - 1;
+  return pinned ? taken : { ...taken, moved: top - taken.scrollTop };
+}
+
+/**
+ * The place a chat's window restore puts back in this commit: the one it holds (a growth step,
+ * "Load earlier turns", an older page) before the one its pass read, or none. The box is read only
+ * for a pass's place: the restore runs on every growth step and window change of a chat, and a read
+ * with nothing to put back laid the page out for nothing (2026-12-10, 131 ms of one Home to Org on
+ * the user's data). `fromPass`: the pass's place is the one put back.
+ */
+export function placeToPut<H extends ReaderPlace>(el: HTMLElement | null, held: H | null, taken: ReaderPlace | null): { place: H | ReaderPlace; fromPass: boolean } | null {
+  if (!el) return null;
+  if (held) return { place: held, fromPass: false };
+  return taken ? { place: passPlaceIn(el, taken), fromPass: true } : null;
+}
+
 /** The reader's place as the experiment has it: by rows (`placeIn`) when on, today's when off. */
 export function takePlace(el: HTMLElement, bound: boolean): ReaderPlace {
   return bound ? placeIn(el) : placeUnderTop(el);

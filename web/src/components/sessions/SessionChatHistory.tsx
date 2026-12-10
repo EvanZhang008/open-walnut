@@ -60,7 +60,7 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
-import { placeAfterScroll, placeIn, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
+import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -3931,13 +3931,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // Taken in this commit for the pass it asks next (an older page's widening): left for that pass.
     if (held?.waits) { held.waits = false; return; }
     const taken = windowBoundOn && windowEvents.place !== placeApplied.current ? windowEvents.place : null;
-    // The pass's place was read in its render; a box the reader scrolled before the commit (a
-    // render that yielded) moved by that much since, as a held place's scrolls do. Not a box the
-    // commit pinned at its end, where rows dropped below clamp it.
-    const pinned = !!el && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
-    const passPlace = taken && el && !pinned ? { ...taken, moved: el.scrollTop - taken.scrollTop } : taken;
-    const p = held ?? passPlace;
-    if (!p || !el) return;
+    // Nothing is read before there is a place to put back (reader-row.ts placeToPut): the held one
+    // goes before the pass's, and a commit with neither reads nothing.
+    const put = placeToPut(el, held, taken);
+    if (!put || !el) return;
+    const p = put.place;
     if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {
       // The reader is at the top of what was drawn: the rows the growth step opened above are theirs
       // to read on, and the box stays where it is. Not a place held for "Load earlier turns" or an
@@ -3954,7 +3952,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
       el.scrollTop = el.scrollHeight - p.dist;
     }
-    if (taken && p === passPlace) placeApplied.current = taken;
+    if (put.fromPass) placeApplied.current = taken;
     ignoreScrollUntil.current = Date.now() + 100;
     if (held && windowGrowth >= held.step) stepPlace.current = null;
     // Not on a change below the reader alone (rows drawn again or dropped there): nothing on screen

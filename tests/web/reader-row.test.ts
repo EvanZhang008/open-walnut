@@ -9,7 +9,7 @@
  * attributes and its box on screen.
  */
 import { describe, expect, it } from 'vitest'
-import { focusElement, placeAfterScroll, readerRowIndex, stepFromTopOfAll, type ReaderPlace } from '../../web/src/components/sessions/reader-row'
+import { focusElement, passPlaceIn, placeAfterScroll, placeToPut, readerRowIndex, stepFromTopOfAll, type ReaderPlace } from '../../web/src/components/sessions/reader-row'
 
 type Box = { top: number; bottom: number }
 interface FakeRow { attrs: Record<string, string>; box: Box; inner: FakeRow[] }
@@ -140,5 +140,50 @@ describe('stepFromTopOfAll', () => {
   it('a box that scrolls keeps its place: the top of a long transcript, or its end', () => {
     expect(stepFromTopOfAll(place(0, 1675), 690, false), 'at the top of a box that scrolls').toBe(false)
     expect(stepFromTopOfAll(place(985, 690), 690, false), 'at the end of a box that scrolls').toBe(false)
+  })
+})
+
+/**
+ * The window's place restore (SessionChatHistory's layout effect) runs on every growth step and
+ * window change of a chat; on the user's data it read the box's scroll on each one, a page layout
+ * for nothing when there was no place to put back (2026-12-10, 131 ms of one Home to Org).
+ */
+describe('the place restore reads the box only for a place to put back', () => {
+  /** A box whose scroll sizes count their reads. */
+  function box(scrollTop: number, scrollHeight: number, clientHeight: number) {
+    let reads = 0
+    const el = {
+      get scrollTop() { reads += 1; return scrollTop },
+      get scrollHeight() { reads += 1; return scrollHeight },
+      get clientHeight() { reads += 1; return clientHeight },
+    } as unknown as HTMLElement
+    return { el, reads: () => reads }
+  }
+  const taken = { row: null, top: 0, marks: [], dist: 400, scrollTop: 100, moved: 0 } as ReaderPlace
+
+  it('takes a scroll the reader made since the pass, either way, and none at the end', () => {
+    expect(passPlaceIn(box(130, 1000, 300).el, taken).moved).toBe(30)
+    expect(passPlaceIn(box(60, 1000, 300).el, taken).moved).toBe(-40)
+    expect(passPlaceIn(box(698, 1000, 300).el, taken).moved).toBe(598)
+    expect(passPlaceIn(box(699, 1000, 300).el, taken)).toBe(taken) // within a pixel of the end: pinned
+    expect(passPlaceIn(box(700, 1000, 300).el, taken)).toBe(taken)
+  })
+
+  it('reads nothing of the box when there is no place to put back', () => {
+    const b = box(130, 1000, 300)
+    expect(placeToPut(b.el, null, null)).toBeNull()
+    expect(placeToPut(null, null, taken)).toBeNull()
+    expect(b.reads()).toBe(0)
+  })
+
+  it('puts back the held place before the pass\'s, reading nothing for it', () => {
+    const b = box(130, 1000, 300)
+    const held = { ...taken, dist: 900 }
+    expect(placeToPut(b.el, held, taken)).toEqual({ place: held, fromPass: false })
+    expect(b.reads()).toBe(0)
+    const put = placeToPut(b.el, null, taken)
+    expect(put?.fromPass).toBe(true)
+    expect(put?.place.moved).toBe(30)
+    expect(b.reads()).toBeGreaterThan(0)
   })
 })
