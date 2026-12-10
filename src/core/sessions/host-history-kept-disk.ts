@@ -21,7 +21,10 @@
  * the byte ranges of older pages are kept (KEPT_ON_DISK): a one-off read is never asked again.
  *
  * Writes are coalesced per file (the first soon, then at most every KEPT_DISK_WRITE_EVERY_MS; a copy
- * read back from its file counts as written then), and the server's stop writes what is due
+ * read back from its file counts as written then). A copy of the version its file already holds is
+ * never written again (2026-12-10: the same windows of a long session, answered whole again after
+ * the leader let go of them, replaced 35 files in five minutes with what they held, or a version
+ * that differed only by the file's size). The server's stop writes what is due
  * (flushKeptAnswers), so a restart finds the version it last held. A copy whose answer the leader let
  * go of is written within KEPT_DISK_DROPPED_WRITE_MS, so a waiting write never holds rows for long. A
  * file's mtime is its last use (a write, a load, the host's `same`), so the copies that save the most
@@ -33,7 +36,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
-import { noteDiskWrite } from '../observability/disk-writes.js'
+import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-writes.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
@@ -104,6 +107,14 @@ const loadedAt = new Map<string, number>()
 /** When the file's content was last known to be on disk: written, else read back. */
 const onDiskSince = (file: string): number => lastWriteAt.get(file) ?? loadedAt.get(file) ?? -Infinity
 const lastTouchAt = new Map<string, number>()
+/** The version each file holds, as this process last wrote or read it back: a copy of it is not written again. */
+const versionOnDisk = new Map<string, string>()
+function noteVersionOnDisk(file: string, version: string): void {
+  versionOnDisk.delete(file)
+  versionOnDisk.set(file, version)
+  // The oldest go first: forgetting one costs at most one write of what the file holds.
+  if (versionOnDisk.size > CLOCKS_MAX) versionOnDisk.delete(versionOnDisk.keys().next().value!)
+}
 /** Writes in flight, so a load of the same file (and the stop) can wait for them. */
 const writing = new Map<string, Promise<void>>()
 /** Loads in flight: two reads of the same file share one parse and hash. */
@@ -117,6 +128,14 @@ export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): voi
   let file: string
   try { file = fileOf(host, key) } catch { return }
   const queued = pending.get(file)
+  // The file holds this answer already: nothing to write, and a newer copy waiting is not the answer any more.
+  if (versionOnDisk.get(file) === copy.version) {
+    if (queued) { clearTimeout(queued.timer); pending.delete(file) }
+    noteDiskWriteSkipped(copy.chars)
+    // The host answered it again: a use of the file, as its `same` is.
+    if (!writing.has(file)) touch(file)
+    return
+  }
   if (queued) { queued.copy = copy; return }
   const now = Date.now()
   const wait = Math.max(KEPT_DISK_FIRST_WRITE_MS, onDiskSince(file) + KEPT_DISK_WRITE_EVERY_MS - now)
@@ -182,6 +201,7 @@ async function loadFile(file: string, host: string, key: string): Promise<Loaded
     if (copy) {
       // The file holds this copy: its next write is due an interval from now, as after a write
       // (the stop before a restart wrote it, and the first poll after the start changes it).
+      noteVersionOnDisk(file, copy.version)
       if (!lastWriteAt.has(file)) {
         const now = Date.now()
         loadedAt.set(file, now)
@@ -222,13 +242,15 @@ export function forgetKeptAnswer(host: string, key: string): void {
   const queued = pending.get(file)
   if (queued) { clearTimeout(queued.timer); pending.delete(file) }
   forgetClocks(file)
-  void (writing.get(file) ?? Promise.resolve()).then(() => fsp.unlink(file)).catch(() => {})
+  // After the write in flight, whose end notes its version: the file it wrote goes, and so does that note.
+  void (writing.get(file) ?? Promise.resolve()).then(() => { versionOnDisk.delete(file); return fsp.unlink(file) }).catch(() => {})
 }
 
 /** The file is going: nothing was written or read back that a next write could wait on. */
 function forgetClocks(file: string): void {
   lastWriteAt.delete(file)
   loadedAt.delete(file)
+  versionOnDisk.delete(file)
 }
 
 async function decode(text: string, host: string, key: string): Promise<KeptOnDisk | null> {
@@ -291,6 +313,7 @@ function flush(file: string): Promise<void> {
       const text = await encode(entry.host, entry.key, entry.copy)
       await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
       await writeFileAtomic(file, text, 0o600)
+      noteVersionOnDisk(file, entry.copy.version)
       noteDiskWrite(file, Buffer.byteLength(text))
     } catch (err) {
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
@@ -322,6 +345,8 @@ export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: num
       maxAgeMs: opts.maxAgeMs ?? KEPT_DISK_MAX_AGE_MS, maxBytes: opts.maxBytes ?? KEPT_DISK_MAX_BYTES, now,
       entry: (name) => name.endsWith('.jsonl'),
       live: (file) => pending.has(file) || writing.has(file),
+      // Gone: the next answer of it is written again.
+      removed: (file) => versionOnDisk.delete(file),
     })
     // A write cut by a crash leaves its temporary file: gone once it is surely not being written.
     for (const name of await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])) {
@@ -347,6 +372,7 @@ export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): 
   lastWriteAt.clear()
   loadedAt.clear()
   lastTouchAt.clear()
+  versionOnDisk.clear()
   lastPruneAt = 0
   if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }
 }

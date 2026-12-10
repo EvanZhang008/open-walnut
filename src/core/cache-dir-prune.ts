@@ -17,6 +17,8 @@ export async function pruneCacheDir(dir: string, opts: {
   /** Which names are entries (others are left alone). */
   entry: (name: string) => boolean
   live?: (file: string) => boolean
+  /** Told of each entry removed. */
+  removed?: (file: string) => void
 }): Promise<PruneResult> {
   const now = opts.now ?? Date.now()
   const live = opts.live ?? (() => false)
@@ -50,6 +52,7 @@ export async function pruneCacheDir(dir: string, opts: {
     if (!victims.has(e.file)) continue
     try {
       await fsp.unlink(e.file)
+      opts.removed?.(e.file)
       out.removed++
       out.freedBytes += e.size
     } catch { /* already gone */ }
