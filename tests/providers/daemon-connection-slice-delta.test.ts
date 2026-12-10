@@ -26,6 +26,7 @@ vi.mock('../../src/core/offline-handover.js', () => ({ runOfflineHandover: async
 
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { applyHostSliceDelta, sliceBodyHash, type SliceShape } from '../../src/providers/host-slice-delta-core.js'
+import { HOST_SLICE_UPLOAD_BYTES_PER_SEC } from '../../src/providers/host-slice-pace.js'
 
 /** A copy as buildHostSlice writes it (its hash its body's), with 200 tasks, one of them `edited`. */
 function copyWith(edited: string, asOf: number): SliceShape {
@@ -106,9 +107,31 @@ describe('a host copy after the first', () => {
     // sooner than after a whole copy (2026-12-10: paced by the delta, copies were built 2.7 times as often).
     const paced = (conn as unknown as { hostSliceSentBytes: number }).hostSliceSentBytes
     expect(paced).toBeGreaterThan(String(d.sent[1].deltaGz).length * 5)
+    // The three copies are nearly the same size, so the delta counts about as the first whole one did.
     expect(paced).toBeGreaterThanOrEqual(Math.floor(String(d.sent[0].sliceGz).length * 0.9))
-    await push(conn, copyWith('third ', 3))
+    // The next change (no new session) waits that pace, then goes.
+    slices.next = () => copyWith('third ', 3)
+    conn.pushHostSlice()
+    await settle(conn)
+    expect(kinds(d), 'held back by the pace').toEqual(['whole', 'delta'])
+    await vi.advanceTimersByTimeAsync(Math.ceil((paced / HOST_SLICE_UPLOAD_BYTES_PER_SEC) * 1000) + 50)
+    await settle(conn)
     expect(kinds(d)).toEqual(['whole', 'delta', 'delta'])
+  })
+
+  it('after a restart whose probe found the copy held, paces a delta at its own gzip ratio, not the copy\'s plain size', async () => {
+    const { conn, d } = connected('devbox', [...CAPS, 'host-slice-probe-v1'])
+    const first = copyWith('first ', 1)
+    d.held = first
+    await push(conn, first)
+    expect(kinds(d)).toEqual(['probe'])
+    await push(conn, copyWith('second ', 2))
+    expect(kinds(d)).toEqual(['probe', 'delta'])
+    const paced = (conn as unknown as { hostSliceSentBytes: number }).hostSliceSentBytes
+    const wholeChars = JSON.stringify(copyWith('second ', 2)).length
+    expect(paced).toBeGreaterThan(String(d.sent[1].deltaGz).length * 5)
+    // A small delta gzips worse than its whole copy, but well under its plain size (the ratio of 1 it was).
+    expect(paced, 'counted in gzip bytes, as a whole copy would be').toBeLessThan(wholeChars * 0.75)
   })
 
   it('goes whole, in the same push, when the daemon holds another copy', async () => {

@@ -1096,8 +1096,11 @@ export class DaemonConnection {
    * builds and diffs a copy of that size, not only how many bytes went: paced by the delta's few
    * hundred bytes, a busy host's copy was built 2.7 times as often (19 pushes a run became 51 to
    * 54), and on a clean link host_exec's p95 grew by 70 to 160 ms (2026-12-10 network drill).
+   * Null until a whole copy went in this process (a restart whose probe found the copy held sends
+   * none): a delta then counts at its own gzip ratio, in the same units. Kept across reconnects:
+   * the copy compresses the same on the next link.
    */
-  private hostSlicePaceRatio = 1
+  private hostSlicePaceRatio: number | null = null
   /** When this link's copy was last built: task churn builds a remote host's no sooner than its size pace from it. */
   private hostSliceBuiltAt = 0
   /** The push a changed copy waits for behind the last one. */
@@ -3098,7 +3101,7 @@ export class DaemonConnection {
               this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
               // Paced like a copy sent now: the next change waits behind it.
               this.hostSliceSentAt = Date.now()
-              this.hostSliceSentBytes = hostSliceJson(slice).length
+              this.hostSliceSentBytes = Math.round(hostSliceJson(slice).length * (this.hostSlicePaceRatio ?? 1))
               log.session.info('DaemonConnection: host slice already held, not sent', { host: this.hostKey, hash: slice.hash })
               if (probe.pendingHandover === true) { this.offlineDrainDue = true; this.hostSlicePushRerun = true }
               continue
@@ -3153,7 +3156,9 @@ export class DaemonConnection {
               throw err
             }
             this.hostSliceSentAt = Date.now()
-            this.hostSliceSentBytes = Math.max(bytes, Math.round(wholeChars * this.hostSlicePaceRatio))
+            // The whole copy's bytes at the ratio a whole copy took; a delta sent plain counts plain.
+            const ratio = deltaGz ? this.hostSlicePaceRatio ?? bytes / Math.max(1, delta.text.length) : 1
+            this.hostSliceSentBytes = Math.max(bytes, Math.round(wholeChars * ratio))
             if (answer.ok === true && answer.applied === true) {
               reply = answer
               this.sliceKeysHeld = delta.keys
