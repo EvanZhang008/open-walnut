@@ -61,6 +61,7 @@ import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../pr
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
+import { POLLED_HOST_READ_MS, POLLED_JOIN_SLOW_READ_MS } from '../hosts/polled-read-wait.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
 
@@ -147,6 +148,8 @@ const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => { staleLoad(key); kept
 const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
 const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
 const inflight = new Map<string, Promise<unknown>>()
+/** When each host read in flight began, by its promise (joinRead). */
+const inflightAt = new Map<Promise<unknown>, number>()
 
 /** Installed by the leader side (session-channel/leader-boot.ts); null when it stops. */
 export function setHostHistoryCaller(fn: Caller | null): void {
@@ -269,16 +272,42 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   const shared = inflight.get(key)
-  if (shared) return await shared as T
+  if (shared) {
+    const got = await joinRead(shared, host)
+    return (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T
+  }
   const run = readOnHost(sid, host, member, extra, key)
   inflight.set(key, run)
+  inflightAt.set(run, Date.now())
   try {
     const got = await run
     return (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T
   } finally {
+    inflightAt.delete(run)
     if (inflight.get(key) === run) inflight.delete(key)
   }
 }
+
+/**
+ * A page's read (ReadAsk preferCopy, with a ceiling) that joins a host read already running longer
+ * than a whole request ceiling (POLLED_HOST_READ_MS) answers "still loading" by POLLED_JOIN_SLOW_READ_MS
+ * (polled-read-wait.ts), and the read goes on for whoever asks next. This is the host-judged half of
+ * remote-read-bound.ts joinCeiling: a page's delta poll is no shared bound read, but its host read is
+ * the same one the full polls join. Any other read waits for the run as before.
+ */
+async function joinRead(run: Promise<unknown>, host: string): Promise<unknown> {
+  const ask = currentReadAsk()
+  const at = inflightAt.get(run)
+  if (!ask?.preferCopy || !Number.isFinite(ask.answerByAt) || at === undefined || Date.now() - at < POLLED_HOST_READ_MS) return run
+  const waitMs = Math.max(0, Math.min(ask.answerByAt, Date.now() + POLLED_JOIN_SLOW_READ_MS) - Date.now())
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof LATE>((resolve) => { timer = setTimeout(() => resolve(LATE), waitMs) })
+  const got = await Promise.race([run, late]).finally(() => clearTimeout(timer))
+  if (got !== LATE) return got
+  const [{ HostStillLoadingError }, { hostDisplayNameFor }] = await Promise.all([import('../hosts/remote-read-bound.js'), import('../hosts/host-display-name.js')])
+  throw new HostStillLoadingError(host, await hostDisplayNameFor(host))
+}
+const LATE = Symbol('late')
 
 const READ_HERE_MARK = Symbol('read here')
 
@@ -626,6 +655,7 @@ export async function _resetHostHistoryReadsForTesting(o: { restartOnly?: boolea
   await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })
   kept.clear()
   inflight.clear()
+  inflightAt.clear()
   answering.clear()
   reportedSince.clear()
   episodes.clear()

@@ -678,12 +678,13 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
 }
 
 /**
- * A request with a ceiling that joins a read an earlier request already gave up waiting on answers by
- * POLLED_JOIN_SLOW_READ_MS at most (polled-read-wait.ts): the read is known slow, and it goes on for
- * the next request either way. Any other request keeps its own ceiling.
+ * A page's request (preferCopy, with a ceiling) that joins a read an earlier request already gave up
+ * waiting on answers by POLLED_JOIN_SLOW_READ_MS at most (polled-read-wait.ts): the read is known slow,
+ * and it goes on for the next request either way. Any other request keeps its own ceiling. (A host-judged
+ * read's half, for the reads that are no shared bound read: sessions/host-history-reads.ts joinRead.)
  */
 function joinCeiling(entry: SharedRead, deps: Partial<BoundDeps>): Partial<BoundDeps> {
-  if (!entry.started || !entry.outlived || deps.answerByAt === undefined || !Number.isFinite(deps.answerByAt)) return {}
+  if (!entry.started || !entry.outlived || deps.preferCopy !== true || deps.answerByAt === undefined || !Number.isFinite(deps.answerByAt)) return {}
   const answerByAt = Math.min(deps.answerByAt, Date.now() + POLLED_JOIN_SLOW_READ_MS)
   return { answerByAt, answerByMs: Math.max(0, answerByAt - Date.now()) }
 }

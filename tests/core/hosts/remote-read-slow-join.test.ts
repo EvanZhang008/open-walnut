@@ -32,11 +32,11 @@ describe('a polled request joining a read known slow answers by the shorter ceil
     resetSharedHostReadsForTest()
     let reads = 0
     const read = () => { reads++; return never<string>() }
-    const first = await boundSharedHostRead('devbox', 'history:slow', read, { ...connected, answerByMs: 200 }).catch((e) => e)
+    const first = await boundSharedHostRead('devbox', 'history:slow', read, { ...connected, answerByMs: 200, preferCopy: true }).catch((e) => e)
     expect(first).toBeInstanceOf(HostStillLoadingError)
     const info = vi.spyOn(log.web, 'info')
     try {
-      const second = await boundSharedHostRead('devbox', 'history:slow', read, { ...connected, answerByMs: FOREVER_MS }).catch((e) => e)
+      const second = await boundSharedHostRead('devbox', 'history:slow', read, { ...connected, answerByMs: FOREVER_MS, preferCopy: true }).catch((e) => e)
       expect(second).toBeInstanceOf(HostStillLoadingError)
       const cut = info.mock.calls.find(([m]) => typeof m === 'string' && m.startsWith('host read answered at its request ceiling'))
       expect((cut?.[1] as { answerByMs: number }).answerByMs).toBeLessThanOrEqual(POLLED_JOIN_SLOW_READ_MS)
@@ -50,8 +50,8 @@ describe('a polled request joining a read known slow answers by the shorter ceil
     resetSharedHostReadsForTest()
     let end: (v: string) => void = () => {}
     const read = () => new Promise<string>((r) => { end = r })
-    const a = boundSharedHostRead('devbox', 'history:fresh', read, { ...connected, answerByMs: FOREVER_MS })
-    const b = boundSharedHostRead('devbox', 'history:fresh', read, { ...connected, answerByMs: FOREVER_MS })
+    const a = boundSharedHostRead('devbox', 'history:fresh', read, { ...connected, answerByMs: FOREVER_MS, preferCopy: true })
+    const b = boundSharedHostRead('devbox', 'history:fresh', read, { ...connected, answerByMs: FOREVER_MS, preferCopy: true })
     // Neither is cut early: both get the rows when the read lands, however long it took.
     setTimeout(() => end('rows'), POLLED_JOIN_SLOW_READ_MS + 300)
     expect(await a).toBe('rows')
@@ -62,9 +62,9 @@ describe('a polled request joining a read known slow answers by the shorter ceil
     resetSharedHostReadsForTest()
     let end: (v: string) => void = () => {}
     const read = () => new Promise<string>((r) => { end = r })
-    const first = await boundSharedHostRead('devbox', 'history:old', read, { ...connected, answerByMs: 200 }).catch((e) => e)
+    const first = await boundSharedHostRead('devbox', 'history:old', read, { ...connected, answerByMs: 200, preferCopy: true }).catch((e) => e)
     expect(first).toBeInstanceOf(HostStillLoadingError)
-    const older = boundSharedHostRead('devbox', 'history:old', read, { ...connected })
+    const older = boundSharedHostRead('devbox', 'history:old', read, { ...connected, preferCopy: true })
     setTimeout(() => end('rows'), POLLED_JOIN_SLOW_READ_MS + 300)
     expect(await older).toBe('rows')
   })
