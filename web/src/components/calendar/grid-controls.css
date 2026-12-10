@@ -2,49 +2,18 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 1px;
-  color: var(--fg-muted);
+  gap: 2px;
 }
-.cal-grid-controls button {
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: inherit;
-  min-width: 22px;
-  height: 26px;
-  padding: 0 3px;
-  font-size: 14px;
-  cursor: pointer;
-}
-.cal-grid-controls button:hover:not(:disabled) { background: var(--bg-secondary); color: var(--fg); }
-.cal-grid-controls button:disabled { color: var(--btn-off-text); cursor: default; }
-.cal-grid-controls .cal-zoom-value { font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; min-width: 35px; }
-.cal-grid-controls .cal-hours-toggle { border-left: 1px solid var(--border); border-radius: 0; margin-left: 2px; padding-left: 6px; font-size: var(--font-size-xs); }
+/* The keys are the family's (CalendarGridControls.tsx); the zoom keeps its width as its digits
+   change, and the hours key stands a little apart from the zoom's three (placement only). */
+.cal-grid-controls .cal-zoom-value { font-variant-numeric: tabular-nums; min-width: 35px; }
+.cal-grid-controls .cal-hours-toggle { margin-left: 6px; }
 .cal-side-header { flex-wrap: wrap; }
 .cal-side-header .cal-grid-controls { margin-left: auto; }
 .cal-side-header .cal-side-title { margin-right: 0; min-width: 40px; }
-/* The Agenda header: its own buttons are the family's quiet 24 px squares (btn btn-ghost btn-icon
-   btn-sm), and the time scale's buttons are drawn to match, in three groups: the day, the time
-   scale, the panel. */
+/* The Agenda header, in three groups: the day, the time scale, the panel. Every key is the
+   family's quiet key (24 px icon keys, CalendarGridControls `dense`). */
 .cal-side-tools { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.cal-side-header .cal-grid-controls button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.cal-side-header .cal-grid-controls button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
-.cal-side-header .cal-grid-controls .cal-zoom-value { font-size: var(--font-size-xs); }
-.cal-side-header .cal-grid-controls .cal-hours-toggle { font-size: var(--font-size-xs); }
-.cal-side-header .cal-grid-controls .cal-hours-toggle[aria-pressed='true'] { color: var(--accent); }
 /* Its end clears the notice stack while one shows (--corner-stack-room, corner-stack.css). */
 .cal-grid-scroll { padding: 6px 0 6px; padding-bottom: max(6px, var(--corner-stack-room, 0px)); scrollbar-gutter: stable; }
 .cal-grid .cal-grid-cols {

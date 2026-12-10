@@ -173,7 +173,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
             {ICON_CHEVRON_LEFT}
           </button>
           {!isToday && (
-            <button type="button" className="btn btn-ghost btn-sm cal-side-today" onClick={() => setDay(formatDateOnly(new Date()))}>
+            <button type="button" className="btn btn-ghost btn-sm btn-dense cal-side-today" onClick={() => setDay(formatDateOnly(new Date()))}>
               Today
             </button>
           )}
@@ -181,7 +181,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
             {ICON_CHEVRON_RIGHT}
           </button>
         </div>
-        <CalendarGridControls />
+        <CalendarGridControls dense />
         <div className="cal-side-tools" role="group" aria-label="Panel">
           <button
             type="button"

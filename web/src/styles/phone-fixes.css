@@ -463,12 +463,6 @@
   .app-shell-navigation .cal-toolbar .cal-grid-controls > button:not(.cal-hours-toggle) {
     display: none;
   }
-  .app-shell-navigation .cal-toolbar .cal-grid-controls .cal-hours-toggle {
-    margin-left: 0;
-    padding: 0 8px;
-    border-left: 0;
-    border-radius: var(--radius-full);
-  }
   .app-shell-navigation .cal-toolbar-right {
     flex-wrap: nowrap;
     gap: 8px;

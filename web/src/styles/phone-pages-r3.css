@@ -29,12 +29,8 @@
     }
   }
 
-  /* N2-18: the hours toggle reads "24h" on a phone and lights while all 24
-     hours show (its range label "7-1" meant nothing on its own). */
-  .app-shell-navigation .cal-grid-controls .cal-hours-toggle[aria-pressed='true'] {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    color: var(--accent);
-  }
+  /* N2-18: the hours toggle reads "24h" on a phone; while all 24 hours show it is on, the
+     family's way (an on/off .btn, buttons.css). */
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
