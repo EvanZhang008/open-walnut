@@ -31,7 +31,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { readCardTurn, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
-import { turnLinesNow } from './reply-card-decision.js';
+import { cardsNow, turnLinesNow } from './reply-card-decision.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import type { ThreadsFile } from './threads-model.js';
 
@@ -65,4 +65,12 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
 /** The turn's cards, each with no words of its own given the words the turn's messages gave its thread (see the header). Pure. */
 export function withEarlierParts(cards: CardTag[], replies: readonly string[], file?: ThreadsFile): CardTag[] {
   return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file) : cards;
+}
+
+/** The lines of the turn's earlier messages (`blocks`, oldest first), as they name threads now: the newest for a thread two name (reply-card.ts). Pure. */
+export function earlierLines(file: ThreadsFile, blocks: readonly (readonly CardTag[])[]): CardTag[] {
+  const seen = new Set<string>();
+  const newest: CardTag[] = [];
+  for (const b of [...blocks].reverse()) for (const c of [...b].reverse()) if (!seen.has(c.thread)) { seen.add(c.thread); newest.unshift(c); }
+  return cardsNow(file, newest);
 }

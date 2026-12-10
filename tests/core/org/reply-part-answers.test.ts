@@ -189,7 +189,7 @@ describe('a later turn\'s part never replaces an earlier turn\'s answer', () => 
     const q = msgs(f, fence)[0].id
     // Read first: the chat read kept the turn's last message under the fence question.
     const read = setAnswers(f, new Map([[q, { text: SEEDS, at: at(9), msgId: 'msg-b' }]])).file
-    // The turn's lines, as its end reads them from both messages (reply-card.ts earlierLines).
+    // The turn's lines, as its end reads them from both messages (reply-card-earlier.ts earlierLines).
     const both = `${first}\n${last}`
     const blocks = [cardsOf(first), cardsOf(last)]
     const after = filed(read, both, own, blocks)

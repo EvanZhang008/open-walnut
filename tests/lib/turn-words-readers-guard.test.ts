@@ -29,7 +29,7 @@ const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnPairsRow': { why: 'the log row: thread ids and counts, no words' },
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
   'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
-  'src/core/org/reply-card.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (applyReplyCards: joined(earlierLines(...)))' },
+  'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card.ts applyReplyCards: joined(earlierLines(...)))' },
   'src/core/org/reply-card.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },
   'src/core/org/reply-card.ts:writeCards': { handsTo: 'src/core/org/reply-part-answers.ts:filePartAnswers', why: 'hands the turn\'s lines to the per-question split; the cards it writes come joined (withTurnParts)' },
   'src/core/org/reply-part-answers.ts:filePartAnswers': { handsTo: 'src/core/org/reply-part-answers.ts:partAnswers', why: 'files what partAnswers gives' },

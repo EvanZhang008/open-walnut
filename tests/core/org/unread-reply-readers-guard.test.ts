@@ -75,6 +75,7 @@ const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FA
 /** Readers of the holding fact whose decision is not his sight, each with why. */
 const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-requests.ts > answerKind': 'threads_requests storage: the kind a reply is stored with (holding words or the result); what he sees is the request status rule, which reads acts, never this fact',
+  'src/core/org/thread-requests-replies.ts > fileReplies': 'threads_reply_said storage: holding words a result line could not place keep the rule\'s kind (answerKind); the kind a reply is stored with, as answerKind',
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part-answers.ts > partAnswers': 'the writer: which messages a turn\'s part is filed under',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',

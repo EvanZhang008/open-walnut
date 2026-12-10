@@ -17,6 +17,7 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyKind } from './thread-requests.js';
 import { replySaidNow } from './reply-said-switch.js';
+export { replySaidNow } from './reply-said-switch.js';
 
 /** One line's word on its reply. */
 export interface SaidLine {

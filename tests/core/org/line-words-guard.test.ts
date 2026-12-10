@@ -215,7 +215,7 @@ describe('(c) the planner always says what became of a line', () => {
     expect(rule).not.toMatch(/\breturn null\b/)
     const card = fs.readFileSync('src/core/org/reply-card.ts', 'utf8')
     const write = card.slice(card.indexOf('async function writeCards('))
-    expect(write).toMatch(/applyThreadLines\([^\n]*'reply card lines'[^\n]*\bsaid\)/)
+    expect(write).toMatch(/applyThreadLines\([^\n]*'reply card lines', undefined, undefined, said[,)]/)
     expect(write).toMatch(/refuse\(\.\.\.unwrittenRefusals\(said\.outcomes/)
     // cardLines' own silent case (a working or waiting line on a card that waits on him) is counted and told.
     const lines = card.slice(card.indexOf('export function cardLines('), card.indexOf('\n}\n', card.indexOf('export function cardLines(')))

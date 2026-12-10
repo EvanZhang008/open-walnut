@@ -22,6 +22,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
   openNodeThread: 'opens a new decision as its own thread: a decision is always the rule\'s kind (reply-said.ts kindSaid)',
   openNodeThreadChecks: 'the checks of that open: it writes nothing',
 }
+/** How a call hands the word: the lines' words (reply-card.ts), a line's own ({ said }), the caller's (x.said). Never a bare `said`: reply-card.ts names its line outcomes so. */
+const HANDS_SAID = /\bsaidLines\b|\{\s*said\s*\}|\bx\.said\b/
 /** Doors into the store that are no `store.` call. */
 const DOORS = ['applyThreadLines', 'filePartAnswers', 'setThreadAnswers', 'writeOwnThreads', 'patchThread'] as const
 
@@ -62,7 +64,7 @@ describe('every write a card line makes hands the store its word', () => {
   })
 
   it.each(FILES)('%s: each call passes said, is a read, or is an exception with its reason', (file) => {
-    const bad = all.filter((c) => c.file === file && !READS.has(c.name) && !(c.name in EXEMPT) && !/\bsaid(?:Lines)?\b/.test(c.args))
+    const bad = all.filter((c) => c.file === file && !READS.has(c.name) && !(c.name in EXEMPT) && !HANDS_SAID.test(c.args))
     expect(bad.map((c) => `${c.name}(${c.args.replace(/\s+/g, ' ').slice(0, 120)})`)).toEqual([])
   })
 
