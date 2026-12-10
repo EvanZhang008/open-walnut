@@ -15,7 +15,10 @@ const MODE_NAMES_THAT_NEED_A_NOUN: ReadonlySet<SessionMode> = new Set<SessionMod
  * Plan mode until the session was already up (2026-10-01).
  */
 export function DraftModePill({ mode, onPick, nextMode, source }: {
-  mode: SessionMode;
+  /** Absent: Claude Code's settings for this folder are still being read; null: they could not
+   *  be. The pill says so and never names a mode they may not hold (2026-12-10: "Default mode" on
+   *  a Mac set to Bypass). */
+  mode: SessionMode | null | undefined;
   nextMode: SessionMode;
   onPick: (mode: SessionMode) => void;
   /** Where the mode comes from (its project's default, the global one): said in the title, and a
@@ -23,6 +26,23 @@ export function DraftModePill({ mode, onPick, nextMode, source }: {
   source?: LaunchSourceRow;
 }) {
   const labels = SESSION_MODE_LABELS as Record<string, string>;
+  if (!mode) {
+    return (
+      <PermissionModeMenu
+        mode={undefined}
+        onPick={onPick}
+        className="draft-mode-pill"
+        heading="This task starts in"
+        data-source={source?.source}
+        label={mode === null ? 'Mode' : 'Mode…'}
+        aria-busy={mode === undefined}
+        aria-label={mode === null ? "Permission mode: Claude Code's own default" : "Permission mode: reading Claude Code's settings"}
+        title={mode === null
+          ? "Claude Code's settings for this folder could not be read: the task starts in their default. Click to choose a mode"
+          : "Reading Claude Code's settings for this folder. Click to choose a mode"}
+      />
+    );
+  }
   const label = labels[mode] ?? mode;
   const description = SESSION_MODES.find((m) => m.id === mode)?.description;
   // Default and Auto are also words for a model or an effort: beside the model pill they say they

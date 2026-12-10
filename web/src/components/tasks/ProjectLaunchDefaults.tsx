@@ -58,7 +58,8 @@ export function ProjectLaunchDefaults({ project, row }: { project: string; row: 
   const startsClaude = (engine ?? globalEngine) === 'claude' || missing;
   const claudeMode = useClaudeLaunchMode(row?.defaultHost, row?.defaultCwd, startsClaude);
   const globalMode = startsClaude ? claudeMode : DEFAULT_SESSION_MODE;
-  const globalModeLabel = (SESSION_MODE_LABELS as Record<string, string>)[globalMode] ?? globalMode;
+  const globalModeLabel = globalMode ? (SESSION_MODE_LABELS as Record<string, string>)[globalMode] ?? globalMode
+    : globalMode === null ? "Claude Code's own" : 'Loading…'; // empty-state-ok: option label
   // A saved model the list does not carry (still loading, an older catalog) stays shown and selected.
   const modelRows = useMemo(() => (model && !models.options.some((o) => o.value === model)
     ? [{ value: model, label: model }, ...models.options] : models.options), [model, models.options]);

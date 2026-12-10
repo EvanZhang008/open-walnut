@@ -622,8 +622,8 @@ export function DraftSessionPanel({
   const enabledModes = useEnabledModes();
   const defaultClaudeMode = useClaudeLaunchMode(draft.host, draft.cwd, claudeModes);
   // No one picked a mode: Claude Code starts in its own default (claude-launch-mode.ts), another
-  // engine in Walnut's.
-  const draftMode: SessionMode = choice && choice.from.mode !== 'global' ? choice.mode
+  // engine in Walnut's. Absent while that default is read, null when it could not be (never a guess).
+  const draftMode: SessionMode | null | undefined = choice && choice.from.mode !== 'global' ? choice.mode
     : draft.meta.mode ?? (claudeModes ? defaultClaudeMode : DEFAULT_SESSION_MODE);
   // Where each value comes from, for the model picker's note and the mode pill's title.
   const shownModel = onFallback ? onFallback.model : shownMeta.model;
@@ -639,7 +639,7 @@ export function DraftSessionPanel({
     ...(noteEngine === 'claude' ? { defaultModelName: 'Auto' } : {}),
     // Every engine starts in the mode the chain decided (an ACP engine maps it to its own),
     // so the note names it even where no mode pill is drawn.
-    mode: draftMode, showMode: !isFork, project: choice.project, onFallback: !!onFallback,
+    mode: draftMode ?? 'auto', ...(draftMode ? {} : { modeLabel: draftMode === null ? "Claude Code's own default" : 'Reading Claude Code settings…' }), showMode: !isFork, project: choice.project, onFallback: !!onFallback,
   }) : null;
   // The picker's note: the rows, what a pick here does or why the project's engine gave way, and
   // the way back to the project's values after a pick of this task's own.
@@ -659,7 +659,7 @@ export function DraftSessionPanel({
         : sourceRows.some((r) => r.source === 'project') ? 'A pick here is this task\'s own; the project keeps its defaults.' : undefined}
       {...(ownOverProject ? { action: { label: 'Use project defaults', onClick: resetToProject } } : {})} />
   ) : undefined;
-  const nextDraftMode = nextSessionMode(draftMode, enabledModes);
+  const nextDraftMode = draftMode ? nextSessionMode(draftMode, enabledModes) : enabledModes[0] ?? 'auto';
   const pickDraftMode = useCallback((next: SessionMode) => {
     if (showModePill) onModeChange?.(draft.id, next);
   }, [showModePill, onModeChange, draft.id]);

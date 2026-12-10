@@ -14,7 +14,8 @@ import { MenuCaret } from '@/components/controls';
  * through the enabled cycle; the pill no longer prints that hint.
  */
 export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission mode', className = '', label, ...attrs }: {
-  mode: SessionMode;
+  /** Absent: not known yet (a draft whose engine settings are still being read); no row is picked. */
+  mode: SessionMode | undefined;
   onPick: (mode: SessionMode) => void;
   title: string;
   /** The menu's first line. */
@@ -26,6 +27,7 @@ export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission 
   'data-mode'?: string;
   'data-source'?: string;
   'aria-label'?: string;
+  'aria-busy'?: boolean;
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,7 +78,7 @@ export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission 
       {...attrs}
       onClick={(event) => { byKeyRef.current = event.detail === 0; setOpen((value) => !value); }}
     >
-      <span className="mode-toggle-pill-label">{label ?? entry?.label ?? mode}</span>
+      <span className="mode-toggle-pill-label">{label ?? entry?.label ?? mode ?? 'Mode'}</span>
       {/* A menu, like the model key beside it: the family's caret (turns over while open). */}
       <MenuCaret />
     </button>

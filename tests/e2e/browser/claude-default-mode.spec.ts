@@ -158,3 +158,62 @@ test('a draft previews the saved engine mode and still allows a session choice',
     await request.patch('/api/engines/claude/settings', { data: originalMode === undefined ? { unset: ['permissions.defaultMode'] } : { set: { 'permissions.defaultMode': originalMode } } })
   }
 })
+
+// 2026-12-10: a Mac whose Claude Code settings say Bypass showed a new task's draft as "Default
+// mode" while its busy page waited for the answer, and again on each refocus, which reads it again.
+// Until the first answer the pill names no mode; after it, a re-read keeps the mode it has, and a
+// new page knows the folder's mode before its read comes back.
+test('a draft names no mode before Claude Code settings are read, and keeps it while they are read again', async ({ page, request }) => {
+  test.setTimeout(120000)
+  await request.patch('/api/engines/claude/settings', { data: { set: { 'permissions.defaultMode': 'bypassPermissions' } } })
+  try {
+    const gate = () => { let open!: () => void; const wait = new Promise<void>(resolve => { open = resolve }); return { open, wait } }
+    let held = gate()
+    const reads: string[] = []
+    await page.route('**/api/engines/claude/launch-mode**', async route => {
+      reads.push(route.request().url())
+      const current = held
+      await current.wait
+      await route.fallback()
+    })
+    await page.goto('/')
+    await page.evaluate(() => localStorage.removeItem('walnut:claude-launch-modes'))
+    await page.reload()
+    const panel = await openDraftOnCwd(page, '/tmp')
+    const pill = panel.locator('.draft-mode-pill').first()
+    await expect.poll(() => reads.some(url => url.includes('cwd=%2Ftmp'))).toBe(true)
+    await expect(pill).toHaveAttribute('aria-busy', 'true')
+    await expect(pill).toHaveText(/Mode…/)
+    expect(await pill.getAttribute('data-mode')).toBeNull()
+    held.open()
+    await expect(pill).toHaveAttribute('data-mode', 'bypass')
+    await expect(pill).toHaveText(/Bypass/)
+
+    held = gate()
+    reads.length = 0
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => reads.length).toBeGreaterThan(0)
+    await expect(pill).toHaveAttribute('data-mode', 'bypass')
+    held.open()
+
+    held = gate()
+    reads.length = 0
+    await page.reload()
+    const again = (await openDraftOnCwd(page, '/tmp')).locator('.draft-mode-pill').first()
+    await expect.poll(() => reads.length).toBeGreaterThan(0)
+    await expect(again).toHaveAttribute('data-mode', 'bypass')
+    held.open()
+
+    // A read that fails names no mode either, and stops saying it is reading.
+    await page.unroute('**/api/engines/claude/launch-mode**')
+    await page.route('**/api/engines/claude/launch-mode**', route => route.fulfill({ status: 500, json: { error: 'settings unreadable' } }))
+    await page.evaluate(() => localStorage.removeItem('walnut:claude-launch-modes'))
+    await page.reload()
+    const failed = (await openDraftOnCwd(page, '/tmp')).locator('.draft-mode-pill').first()
+    await expect(failed).toHaveAttribute('aria-busy', 'false', { timeout: 15000 })
+    await expect(failed.locator('.mode-toggle-pill-label')).toHaveText('Mode')
+    expect(await failed.getAttribute('data-mode')).toBeNull()
+  } finally {
+    await request.patch('/api/engines/claude/settings', { data: originalMode === undefined ? { unset: ['permissions.defaultMode'] } : { set: { 'permissions.defaultMode': originalMode } } })
+  }
+})
