@@ -290,6 +290,9 @@ describe('the watch is where an agent holds a tab', () => {
     vi.doMock('../../../packages/browser-extension/src/walnut-api', () => ({ call: (_m: string, p: string, body: Record<string, unknown>) => { calls.push({ path: p, body }); return Promise.resolve({}) } }))
     vi.doMock('../../../packages/browser-extension/src/agent-api', () => ({ more: { scripting: { executeScript: (o: { world?: string }) => Promise.resolve([{ frameId: 0, result: o.world === 'MAIN' ? top : true }]) } } }))
     vi.doMock('../../../packages/browser-extension/src/ext', () => ({ ext: { tabs: { get: () => Promise.resolve({ url: 'https://login.example.test/start' }), sendMessage: () => Promise.resolve() } } }))
+    // The clock is set by hand: when a page began is compared with since when the tab is watched.
+    const began = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(began)
     try {
       const { watchPasskeys, passkeysOff } = await import('../../../packages/browser-extension/src/agent-passkey')
       // In time: nothing is told.
@@ -304,7 +307,7 @@ describe('the watch is where an agent holds a tab', () => {
       // Before a step, a page that began while the tab was watched: the watch of its load missed it.
       calls.length = 0
       top = { lateMs: 0 }
-      await new Promise((r) => setTimeout(r, 5))
+      clock.mockReturnValue(began + 1000)
       expect(await watchPasskeys(7)).toBe(true)
       await tick(); await tick()
       expect(calls.map((c) => c.body)).toEqual([{ tab: 7, late: true, at: 'step', ms: 0, url: 'https://login.example.test/start' }])
@@ -323,6 +326,7 @@ describe('the watch is where an agent holds a tab', () => {
       expect(await watchPasskeys(7, { at: 'load', owner: 'task:t-1' })).toBe(false)
       expect(calls).toEqual([])
     } finally {
+      clock.mockRestore()
       vi.doUnmock('../../../packages/browser-extension/src/walnut-api'); vi.doUnmock('../../../packages/browser-extension/src/agent-api'); vi.doUnmock('../../../packages/browser-extension/src/ext')
       vi.resetModules()
     }
