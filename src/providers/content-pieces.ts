@@ -99,6 +99,47 @@ export async function namePiece(raw: Buffer): Promise<NamedPiece> {
 }
 
 /**
+ * Names pieces in the order they are added, `concurrency` gzips at a time on the thread pool (1100
+ * at once held hundreds of deflate states and the whole pool, which every file read of the process
+ * shares). `backlogBytes`: raw bytes added and not gzipped yet, for the producer to pause on;
+ * `onLow` runs whenever the backlog falls to `lowBytes`. `done()` answers every piece once all are named.
+ * `cancel()` drops the pieces not started yet (a plan given up): `done()` then waits only for those
+ * already gzipping. The first failure stops it the same way.
+ */
+export function createPieceNamer(o: { concurrency?: number; lowBytes?: number; onLow?: () => void } = {}): {
+  add(raw: Buffer): void; readonly backlogBytes: number; done(): Promise<NamedPiece[]>; cancel(): void
+} {
+  const out: Array<NamedPiece | undefined> = []
+  const queue: Array<{ at: number; raw: Buffer }> = []
+  let backlog = 0, running = 0, failed: unknown = null
+  let finish: (() => void) | null = null
+  const pump = (): void => {
+    while (running < (o.concurrency ?? 2) && queue.length > 0) {
+      const { at, raw } = queue.shift()!
+      running++
+      void namePiece(raw).then((p) => { out[at] = p }, (e: unknown) => { failed ??= e; drop() }).finally(() => {
+        running--
+        backlog -= raw.length
+        if (backlog <= (o.lowBytes ?? 0)) o.onLow?.()
+        pump()
+        if (running === 0 && queue.length === 0) finish?.()
+      })
+    }
+  }
+  const drop = (): void => { for (const q of queue.splice(0)) backlog -= q.raw.length }
+  return {
+    add(raw) { out.push(undefined); queue.push({ at: out.length - 1, raw }); backlog += raw.length; if (failed) drop(); else pump() },
+    cancel() { failed ??= new Error('the pieces were given up'); drop() },
+    get backlogBytes() { return backlog },
+    async done() {
+      if (running > 0 || queue.length > 0) await new Promise<void>((resolve) => { finish = resolve })
+      if (failed) throw failed
+      return out as NamedPiece[]
+    },
+  }
+}
+
+/**
  * The sha256 of the pieces' gzip members one after another: what the host's concatenation must
  * hash to. A turn every few pieces, so a 36 MB delta never holds the event loop.
  */

@@ -88,30 +88,97 @@ function partBytes(params: Record<string, unknown>): Buffer | null {
   return null
 }
 
+/** One slice on its way: its answer or its error, caught the moment it was sent (never an unhandled rejection). */
+type InFlight = { readonly out: Promise<{ reply: Reply } | { error: unknown }> }
+
+/** How many times one part goes on from where the host stands after a slice overtook the one before it. */
+export const LINK_SLICE_RESUMES = 4
+
 /**
- * Write one fs.writePart part as paced slices through `send` (one try of the command each). A
- * private write (one shape only, transfer-core.ts) or a part of any other shape goes whole, after
- * its bytes were let through.
+ * Write one fs.writePart part as paced slices through `send` (one try of the command each), two in
+ * flight at most, so a far link still carries about its pace (one slice waits for its answer while
+ * the next goes). `wireFactor`: what one byte of the part costs on the wire for the slice going now
+ * (4/3 as base64), so the pace counts what the link carries. A private write (one shape only,
+ * transfer-core.ts) or a part of any other shape goes whole, after its bytes were let through.
+ *
+ * Nothing makes two slices in flight arrive in order (each picks its socket when it goes, and a
+ * dropped link resends each on its own), so a slice may find the one before it not yet staged: a
+ * `gap` whose `have` lies inside this part. That is never handed to the caller, who knows only whole
+ * parts: the part goes on from `have` one slice at a time, up to LINK_SLICE_RESUMES times, and then
+ * whole from its own offset as before slicing (the host takes a part over bytes it staged already).
+ * When a slice fails, the one still in flight is waited for first, so nothing of the part is on its
+ * way once the caller sees the answer.
+ *
+ * A last part sent again after its answer was lost finds the file already renamed into place: its
+ * first slice, not final, answers `gap` with nothing staged, where the part whole would have been
+ * answered done (transfer-core.ts finishedAlready; part-retry.ts counts on it). So such a gap on a
+ * final part with a sha256 asks once more with no bytes at the part's end, final: done when the file
+ * there is the one this part ends; else the gap stands.
  */
-export async function sendWritePartPaced(params: Record<string, unknown>, send: (params: Record<string, unknown>) => Promise<Reply>, pace: LinkPace): Promise<Reply> {
+export async function sendWritePartPaced(
+  params: Record<string, unknown>, send: (params: Record<string, unknown>) => Promise<Reply>, pace: LinkPace,
+  wireFactor: () => number = () => 1,
+): Promise<Reply> {
   const data = partBytes(params)
   const offset = params.offset
-  if (!data || params.private === true || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
-    await pace.pacer.take(Math.max(1, data?.length ?? (typeof params.data === 'string' ? params.data.length : 1)))
+  const take = (n: number) => pace.pacer.take(Math.max(1, Math.ceil(n * wireFactor())))
+  if (!data || data.length === 0 || params.private === true || typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
+    await take(data?.length ?? (typeof params.data === 'string' ? params.data.length : 1))
     return send(params)
   }
   const { final: _final, sha256: _sha, ...middle } = params
-  let at = 0
-  let reply: Reply = {}
-  do {
-    const n = Math.min(linkSliceBytes(pace.rate), data.length - at)
+  const go = (at: number, n: number): InFlight => {
     const last = at + n >= data.length
     const slice = data.subarray(at, at + n)
-    await pace.pacer.take(Math.max(1, slice.length))
     // Only the last slice ends the part: its `final`, size and sha256 are the part's own.
-    reply = await send(last ? { ...params, offset: offset + at, data: slice } : { ...middle, offset: offset + at, data: slice, final: false })
-    if (reply.ok !== true) return reply
-    at += n
-  } while (at < data.length)
-  return reply
+    const p = send(last ? { ...params, offset: offset + at, data: slice } : { ...middle, offset: offset + at, data: slice, final: false })
+    return { out: p.then((reply) => ({ reply }), (error: unknown) => ({ error })) }
+  }
+  /** A gap that says the host holds part of this part: where to go on from, else null. */
+  const inPart = (r: Reply): number | null => {
+    const have = Number(r.have)
+    return r.code === 'gap' && Number.isSafeInteger(have) && have >= offset && have < offset + data.length ? have - offset : null
+  }
+  const settle = async (failed: Reply): Promise<Reply> => {
+    const have = Number(failed.have ?? 0)
+    if (failed.code !== 'gap' || have !== 0 || params.final !== true || typeof params.sha256 !== 'string') return failed
+    const done = await send({ ...params, offset: offset + data.length, data: Buffer.alloc(0) }).catch(() => null)
+    return done?.ok === true && done.done === true ? done : failed
+  }
+  let at = 0
+  let resumes = 0
+  let prev: InFlight | null = null
+  let last: Reply | null = null
+  while (at < data.length || prev) {
+    let cur: InFlight | null = null
+    // Two in flight; after a slice overtook another, one at a time (each waits for its own answer).
+    if (at < data.length && (!prev || resumes === 0)) {
+      const n = Math.min(linkSliceBytes(pace.rate), data.length - at)
+      await take(n).catch(async (error: unknown) => { if (prev) await prev.out; throw error })
+      cur = go(at, n)
+      at += n
+    }
+    if (!prev) { prev = cur; continue }
+    const answered = await prev.out
+    if ('error' in answered || answered.reply.ok !== true) {
+      const after = cur ? await cur.out : null
+      // The last slice may have finished the part already (an earlier one only lost its answer).
+      if (after && 'reply' in after && after.reply.ok === true && after.reply.done === true) return after.reply
+      if ('error' in answered) throw answered.error
+      const from = inPart(answered.reply)
+      if (from === null) return settle(answered.reply)
+      if (++resumes > LINK_SLICE_RESUMES) break
+      at = from
+      prev = null
+      continue
+    }
+    last = answered.reply
+    prev = cur
+  }
+  if (resumes > LINK_SLICE_RESUMES) {
+    // Slices kept overtaking each other: the part whole, from its own offset, as before slicing.
+    await take(data.length)
+    return send(params)
+  }
+  return last ?? { ok: false, code: 'no_answer' }
 }

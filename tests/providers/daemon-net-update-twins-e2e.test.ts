@@ -91,7 +91,9 @@ function rpc(cmd: Record<string, unknown>, timeoutMs = 60_000): Promise<Record<s
       if (msg.id === id) { clearTimeout(timer); sock.off('message', onMessage); resolve(msg) }
     }
     sock.on('message', onMessage)
-    sock.send(JSON.stringify({ id, ...cmd }))
+    // A part's bytes go as base64 in a JSON frame, as DaemonConnection sends them to a daemon it gives no binary frame (partEncoding).
+    const data = cmd.data instanceof Uint8Array ? { data: Buffer.from(cmd.data).toString('base64') } : {}
+    sock.send(JSON.stringify({ id, ...cmd, ...data }))
   })
 }
 

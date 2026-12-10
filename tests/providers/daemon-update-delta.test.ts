@@ -216,22 +216,42 @@ describe('a daemon update sent as the blocks that differ from the installed file
     expect(sentB.length).toBeGreaterThan(0)
     expect(sentB.length).toBeLessThan(heldFromA.size / 2)
     for (const p of sentB) expect(heldFromA.has(p)).toBe(false)
-    expect(left()).toEqual([])
+    // Applied: B's pieces are gone; only A's pieces B did not share stay (minutes old: another upload may need them).
+    const stays = fs.existsSync(PIECE_STORE) ? fs.readdirSync(PIECE_STORE).map((f) => path.join(PIECE_STORE, f)) : []
+    for (const p of stays) expect(heldFromA.has(p)).toBe(true)
+    expect(stays.length).toBeLessThan(heldFromA.size)
   }, 90_000)
 
-  it('the store keeps only the pieces of the last join', async () => {
+  it('the join prunes old pieces no list names, and never what another upload is sending', async () => {
     const { base, gz } = pair({ changeAt: [0.3, 0.6] })
-    // An older build's piece the new one does not share, left in the store.
     fs.mkdirSync(PIECE_STORE, { recursive: true, mode: 0o700 })
     made.add(PIECE_STORE)
+    // An older build's piece the new one does not share, an hour old: pruned.
     const stale = path.join(PIECE_STORE, `p_${'a'.repeat(64)}`)
     fs.writeFileSync(stale, 'an older build')
+    const hourAgo = new Date(Date.now() - 3_600_000)
+    fs.utimesSync(stale, hourAgo, hourAgo)
+    // Another upload's piece just sent, and its part still staging (old too): both kept.
+    const fresh = path.join(PIECE_STORE, `p_${'b'.repeat(64)}`)
+    fs.writeFileSync(fresh, 'another upload, just now')
+    const staging = path.join(PIECE_STORE, `p_${'c'.repeat(64)}.walnut-part`)
+    fs.writeFileSync(staging, 'half of a piece')
+    fs.utimesSync(staging, hourAgo, hourAgo)
     const h = host()
-    // Held after the build: the store stays, pruned to this build's pieces.
+    // Held after the build: the store stays.
     await updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(h, fast()), 'user', { onStaged: () => false })
     expect(fs.existsSync(stale)).toBe(false)
     const kept = fs.readdirSync(PIECE_STORE).map((f) => path.join(PIECE_STORE, f)).sort()
-    expect(kept).toEqual([...new Set(pieceWrites(h))].sort())
+    expect(kept).toEqual([...new Set([...pieceWrites(h), fresh, staging])].sort())
+  }, 60_000)
+
+  it('a delta whose blocks are all the installed ones still builds (one empty piece)', async () => {
+    const { base } = pair()
+    const same = fs.readFileSync(base)
+    const h = host()
+    await updateRemoteDaemonService({ binary: null, gz: zlib.gzipSync(same), base }, 'walnut-daemon-0ld000000000', createNetUpdateIo(h, fast()), 'user')
+    expect(deltaLines(h)).toHaveLength(1)
+    expect(pieceWrites(h)).toHaveLength(1)
   }, 60_000)
 
   // 2026-11-19: `$((sha256sum f || shasum f) | awk ..)` passed on a Mac (bash) and failed on CI's dash.

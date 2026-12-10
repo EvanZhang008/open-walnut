@@ -23,10 +23,12 @@ import zlib from 'node:zlib'
 import { shq } from './remote-sh.js'
 import { sha256Hex } from './upload-resume.js'
 import { log } from '../logging/index.js'
-import { createPieceCutter, namePiece, piecesSha256, type NamedPiece } from './content-pieces.js'
+import { createPieceCutter, createPieceNamer, namePiece, piecesSha256, type NamedPiece } from './content-pieces.js'
 
 /** One block, the unit compared and sent. */
 export const DELTA_BLOCK_BYTES = 262_144
+/** Raw bytes cut into pieces and waiting for their gzip past which the unpacking pauses. */
+const PIECE_BACKLOG_BYTES = 8 * 1024 * 1024
 /** More than this share of blocks changed: the whole file is sent (a delta saves too little). */
 export const DELTA_MAX_CHANGED_SHARE = 0.6
 
@@ -106,9 +108,11 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
   const limit = Math.ceil(rawSize / DELTA_BLOCK_BYTES) * DELTA_MAX_CHANGED_SHARE
   const changed: number[] = []
   const out: Buffer[] = []
-  // Pieces: each gzipped on the thread pool as it is cut, kept in order. Else one gzip stream.
+  // Pieces: gzipped on the thread pool a few at a time as they are cut, kept in order; the unpacking
+  // pauses while PIECE_BACKLOG_BYTES wait for it. Else one gzip stream.
   const cutter = opts.pieces ? createPieceCutter() : null
-  const named: Array<Promise<NamedPiece>> = []
+  let gunzip: zlib.Gunzip | null = null
+  const namer = cutter ? createPieceNamer({ lowBytes: PIECE_BACKLOG_BYTES / 4, onLow: () => { if (gunzip?.isPaused()) gunzip.resume() } }) : null
   const zip = cutter ? null : zlib.createGzip()
   zip?.on('data', (c: Buffer) => out.push(c))
   const zipped = zip ? new Promise<void>((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject) }) : Promise.resolve()
@@ -126,12 +130,13 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
     if (baseHashes[i] === sum) return
     changed.push(i)
     if (changed.length > limit) tooMany = true
-    else if (cutter) for (const piece of cutter.push(block)) named.push(namePiece(piece))
+    else if (cutter) for (const piece of cutter.push(block)) namer!.add(piece)
     else zip!.write(block)
   }
   await new Promise<void>((resolve, reject) => {
-    const gunzip = zlib.createGunzip()
-    gunzip.on('data', (chunk: Buffer) => {
+    const unpack = zlib.createGunzip()
+    gunzip = unpack
+    unpack.on('data', (chunk: Buffer) => {
       if (tooMany) return
       pending.push(chunk)
       pendingBytes += chunk.length
@@ -142,24 +147,28 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
         pending = rest.length ? [rest] : []
         pendingBytes = rest.length
       }
-      if (tooMany) { gunzip.destroy(); resolve() }
+      if (tooMany) { unpack.destroy(); resolve(); return }
+      if (namer && namer.backlogBytes > PIECE_BACKLOG_BYTES) unpack.pause()
     })
-    gunzip.on('end', () => {
+    unpack.on('end', () => {
       if (pendingBytes > 0 && !tooMany) take(Buffer.concat(pending))
       resolve()
     })
-    gunzip.on('error', reject)
-    gunzip.end(gz)
+    unpack.on('error', reject)
+    unpack.end(gz)
   })
   zip?.end()
   await zipped
-  if (cutter && !tooMany) for (const piece of cutter.end()) named.push(namePiece(piece))
+  if (cutter && !tooMany) for (const piece of cutter.end()) namer!.add(piece)
   if (tooMany || blocks === 0 || changed.length > blocks * DELTA_MAX_CHANGED_SHARE) {
-    // Pieces gzipped before the count ran over: settled, never read.
-    await Promise.allSettled(named)
+    // Pieces not gzipped yet when the count ran over are dropped; those gzipping settle, never read.
+    namer?.cancel()
+    await namer?.done().catch(() => {})
     return null
   }
-  const pieces = cutter ? await Promise.all(named) : null
+  const pieces = namer ? await namer.done() : null
+  // No block changed: one empty member, so the host still unpacks a gzip (an empty file is none).
+  if (pieces && pieces.length === 0) pieces.push(await namePiece(Buffer.alloc(0)))
   if (pieces) return { blocks, changed, payload: null, pieces, payloadSha256: await piecesSha256(pieces), size, sha256: whole.digest('hex') }
   const payload = Buffer.concat(out)
   const payloadSha256 = await sha256Hex(payload)

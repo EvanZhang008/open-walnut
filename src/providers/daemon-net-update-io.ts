@@ -44,6 +44,7 @@ import { STAGING } from './daemon-update-staging.js'
 import { PIECE_WINDOW } from './daemon-update-pieces.js'
 
 export interface NetUpdateConn {
+  /** fs.writePart's `data` is the part's bytes (a Buffer): the link encodes them for its daemon (DaemonConnection partEncoding). */
   send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
 }
 

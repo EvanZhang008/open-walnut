@@ -801,6 +801,11 @@ function partEncoding(cmd: string, params: Record<string, unknown>, binaryOk: bo
   return { raw: null, text: { data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64') } }
 }
 
+/** What one byte of a part costs on the wire to `daemon` (partEncoding): 1 as a binary frame, 4/3 as base64. */
+function partWireFactor(daemon: DaemonConnection, params: Record<string, unknown>): number {
+  return daemon.hasCapability(WRITE_PART_RAW_CAPABILITY) && params.private !== true ? 1 : 4 / 3
+}
+
 /** A write-part frame's header: the command without its bytes (write-part-frame.ts). */
 function withoutData(payload: Record<string, unknown>): Record<string, unknown> {
   const { data: _data, ...head } = payload
@@ -3853,7 +3858,9 @@ export class DaemonConnection {
     const paced = cmd === 'fs.writePart' ? this.holdLinkPace() : null
     if (paced) {
       try {
-        return await sendWritePartPaced(traced, (p) => this.sendResending(cmd, p, timeoutMs, current), paced.pace) as DaemonCommandResult
+        // Each slice counts what it costs on the wire to the instance it goes to (a swap may change it).
+        return await sendWritePartPaced(traced, (p) => this.sendResending(cmd, p, timeoutMs, current), paced.pace,
+          () => partWireFactor(current(), traced)) as DaemonCommandResult
       } finally { paced.release() }
     }
     return this.sendResending(cmd, traced, timeoutMs, current)

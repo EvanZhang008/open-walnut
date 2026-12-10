@@ -363,6 +363,7 @@ export const REARMING: Record<string, Clock[]> = {
   'src/providers/host-exec-watch.ts': [['not-server', 'Prompt watcher of the host daemon\'s host-exec runs (created in host-exec-core.ts for daemon-standalone); polls running jobs for a macOS dialog.']],
   'src/providers/paced-stdin.ts': [['none', 'The own-time deadline of one SSH upload connection (ownTimeDeadline): waits again for what its pace held; kills only its own ssh child, writes no file.']],
   'src/providers/upload-yield.ts': [['none', 'The pace of the SSH uploads (startUploadYield): pings every host link about every 2 s while an upload runs and sets its pacer; network only, writes no file, ends with the last upload.']],
+  'src/providers/link-upload-pace.ts': [['none', 'The linger of the shared upload pace for file parts written over a host link (holdLinkPace): lets the pace go 15 s after the last part; in memory only, writes no file.']],
   'src/providers/remote-boot-start-keeper.ts': [['none', 'Probes a remote host over SSH and sets up its boot start (6 h recheck, 10 min retry); acts on the host, writes no leader data here.']],
   'src/providers/fs-ls-core.ts': [['not-server', 'Stat slot wait inside the daemon\'s directory listing (daemon-fs-read.ts); in-memory only.']],
   'src/providers/daemon-line-checks.ts': [['not-server', 'Daemon-side retry of a session turn after an error (daemon-standalone); the daemon process is not the leader\'s web server.']],

@@ -104,17 +104,119 @@ describe('a file part written over a host link goes as paced slices', () => {
     expect(fs.readFileSync(target).equals(whole)).toBe(true)
   })
 
-  it('a slice the host refuses ends the part with that answer, and nothing after it goes', async () => {
+  it('a slice the host refuses ends the part with that answer, and at most the one slice already in flight follows it', async () => {
     const g = heldPace(64 * 1024)
     g.allow(1 << 30)
     const frames: Array<Record<string, unknown>> = []
     const send = async (p: Record<string, unknown>) => {
       frames.push(p)
-      return frames.length === 2 ? { ok: false, code: 'gap', have: 0 } : { ok: true, staged: 0 }
+      return frames.length === 2 ? { ok: false, code: 'denied' } : { ok: true, staged: 0 }
     }
     const reply = await sendWritePartPaced({ path: '/x/y', offset: 0, data: crypto.randomBytes(100_000), final: true }, send, g.pace)
-    expect(reply).toEqual({ ok: false, code: 'gap', have: 0 })
-    expect(frames).toHaveLength(2)
+    expect(reply).toEqual({ ok: false, code: 'denied' })
+    expect(frames).toHaveLength(3)
+  })
+
+  it('a last part sent again after its answer was lost is answered done, not sent again from the start', async () => {
+    // part-retry.ts sends a final part again when its answer was lost; the host renamed the file already.
+    const data = crypto.randomBytes(120_000)
+    const target = path.join(root, 'renamed')
+    const t = core()
+    const g = heldPace(64 * 1024)
+    g.allow(1 << 30)
+    const frames: Array<Record<string, unknown>> = []
+    const send = async (p: Record<string, unknown>) => {
+      frames.push(p)
+      try { return { ok: true, ...(await t.writePart(p)) } as Record<string, unknown> } catch (e) { return { ok: false, code: (e as { code?: string }).code, ...((e as { data?: object }).data ?? {}) } }
+    }
+    const part = { path: target, offset: 0, data, final: true, size: data.length, sha256: sha(data) }
+    expect(await sendWritePartPaced(part, send, g.pace)).toMatchObject({ ok: true, done: true })
+    // A last part of a file in parts: its offset is past 0, so its first slice finds nothing staged.
+    const whole = Buffer.concat([crypto.randomBytes(50_000), data])
+    const two = path.join(root, 'two')
+    await sendWritePartPaced({ path: two, offset: 0, data: whole.subarray(0, 50_000), final: false }, send, g.pace)
+    const last = { path: two, offset: 50_000, data: whole.subarray(50_000), final: true, size: whole.length, sha256: sha(whole) }
+    expect(await sendWritePartPaced(last, send, g.pace)).toMatchObject({ ok: true, done: true })
+    frames.length = 0
+    const again = await sendWritePartPaced(last, send, g.pace)
+    expect(again).toMatchObject({ ok: true, done: true, sha256: sha(whole) })
+    expect(fs.readFileSync(two).equals(whole)).toBe(true)
+    // The probe: no bytes, at the part's end, final.
+    expect(frames.at(-1)).toMatchObject({ offset: whole.length, final: true })
+    expect((frames.at(-1)!.data as Buffer).length).toBe(0)
+  })
+
+  it('a part going as base64 counts a third more against the pace', async () => {
+    const g = heldPace(null)
+    g.allow(1 << 30)
+    const data = crypto.randomBytes(30_000)
+    await sendWritePartPaced({ path: '/x/y', offset: 0, data, final: true }, async () => ({ ok: true }), g.pace, () => 4 / 3)
+    expect(g.takes).toEqual([40_000])
+  })
+
+  it('a slice that overtakes the one before it never hands the caller a gap inside its part: the part goes on from where the host stands', async () => {
+    // Each slice picks its socket when it goes, so slice 1 may reach the host before slice 0 (2026-12-10 review).
+    const head = crypto.randomBytes(40_000)
+    const tail = crypto.randomBytes(100_000)
+    const whole = Buffer.concat([head, tail])
+    const target = path.join(root, 'overtaken')
+    const t = core()
+    const g = heldPace(64 * 1024)
+    g.allow(1 << 30)
+    const answers: Array<Record<string, unknown>> = []
+    let held: (() => void) | null = null
+    let overtaken = false
+    const call = async (p: Record<string, unknown>) => {
+      try { return { ok: true, ...(await t.writePart(p)) } as Record<string, unknown> } catch (e) { return { ok: false, code: (e as { code?: string }).code, ...((e as { data?: object }).data ?? {}) } }
+    }
+    const send = async (p: Record<string, unknown>) => {
+      // The tail part's first slice waits until its second one was answered.
+      if (p.offset === head.length && !overtaken) { overtaken = true; await new Promise<void>((go) => { held = go }) }
+      const r = await call(p)
+      answers.push(r)
+      if (held && p.offset === head.length + LINK_SLICE_MIN_BYTES) { const go = held; held = null; go() }
+      return r
+    }
+    await sendWritePartPaced({ path: target, offset: 0, data: head, final: false }, send, g.pace)
+    const reply = await sendWritePartPaced({ path: target, offset: head.length, data: tail, final: true, size: whole.length, sha256: sha(whole) }, send, g.pace)
+    // The host did answer a gap inside the part, once; the caller sees the part done.
+    expect(answers.filter((a) => a.code === 'gap' && a.have === head.length)).toHaveLength(1)
+    expect(reply).toMatchObject({ ok: true, done: true, sha256: sha(whole) })
+    expect(fs.readFileSync(target).equals(whole)).toBe(true)
+  })
+
+  it('slices that keep overtaking each other end in the part sent whole from its own offset', async () => {
+    const g = heldPace(64 * 1024)
+    g.allow(1 << 30)
+    const data = crypto.randomBytes(100_000)
+    const frames: Array<Record<string, unknown>> = []
+    // A host that takes only a part from its own offset, and answers every later slice a gap there.
+    const send = async (p: Record<string, unknown>) => {
+      frames.push(p)
+      if (p.offset !== 1000) return { ok: false, code: 'gap', have: 1000 }
+      return (p.data as Buffer).length === data.length ? { ok: true, done: true } : { ok: true, staged: 1000 + (p.data as Buffer).length }
+    }
+    const reply = await sendWritePartPaced({ path: '/x/y', offset: 1000, data, final: true }, send, g.pace)
+    expect(reply).toEqual({ ok: true, done: true })
+    expect((frames.at(-1)!.data as Buffer).length).toBe(data.length)
+    expect(frames.at(-1)!.final).toBe(true)
+  })
+
+  it('a slice whose answer fails while the pace holds the next is never an unhandled rejection', async () => {
+    const g = heldPace(64 * 1024)
+    g.allow(LINK_SLICE_MIN_BYTES)
+    const unhandled: unknown[] = []
+    const onUnhandled = (e: unknown) => { unhandled.push(e) }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const done = sendWritePartPaced({ path: '/x/y', offset: 0, data: crypto.randomBytes(100_000), final: true },
+        async () => { throw new Error('link dropped') }, g.pace).then(() => null, (e: unknown) => e)
+      await flush()
+      g.allow(1 << 30)
+      expect(String(await done)).toMatch(/link dropped/)
+      await flush()
+      expect(unhandled).toEqual([])
+    } finally { process.off('unhandledRejection', onUnhandled) }
   })
 
   it('a private write goes whole, after its bytes were let through', async () => {
@@ -149,7 +251,8 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
     const done = conn.send('fs.writePart', { path: '/tmp/x', offset: 0, data, final: true, size: data.length })
     await flush()
     expect(frames).toHaveLength(0)
-    g.allow(data.length)
+    // This host takes no binary part: base64 on the wire, a third more against the pace.
+    g.allow(Math.ceil(data.length * 4 / 3) + 16)
     await done
     expect(frames.length).toBe(Math.ceil(data.length / LINK_SLICE_MIN_BYTES))
     expect(frames.every((f) => f.cmd === 'fs.writePart')).toBe(true)
