@@ -8,11 +8,18 @@
  *   Threads only a task's session page drawn as its Threads view
  *   the lead     a lead's Threads view on the Org page
  *
- * each at 1440 and 800 wide.
+ * each at 1440 and 800 wide, Threads only at 390 too.
  *
  * The ways: Esc in the field (clears, then closes), the field's clear key (clears, then closes),
- * the magnifier pressed again, a hit opened and Results, All agents on and off. One Esc that
- * closes the search leaves the pane open (the pane's own Esc is the next press's).
+ * the magnifier pressed again (with words it only puts the focus back in the field: the words stay;
+ * cleared, it closes), a hit opened and Results, All agents on and off. In the lead's view and on
+ * Threads only at 1440, Esc with the pointer resting on a card, read once every slide has ended (the
+ * list's keeper makes room under a resting pointer and slides it away later). One Esc that closes the
+ * search leaves the pane open (the pane's own Esc is the next press's).
+ *
+ * His own scrolling while the field is open is never thrown away: scrolled far with no words (or
+ * after the words were cleared), Esc leaves each card on screen where it stood, moved up only by what
+ * opening the field moved the list down. The magnifier's focus ring on Threads only is whole.
  *
  * Real: server, tasks, threads, the page. Stubbed: the search answer's thread lane
  * (threads-view-search-helpers.ts), as the shared fixture runs with its index off.
@@ -23,6 +30,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { PHONE } from './phone-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { FLAGS, TEST_PORT, answered, call, removeMade, stubThreadLane, taskWithThreads, type Doc } from './threads-view-search-helpers'
 
@@ -127,6 +135,20 @@ const yNow = (scroller: Locator, keys: string[]) => scroller.evaluate((el, ks) =
   return c ? Math.round(c.getBoundingClientRect().top) : null
 }), keys)
 
+/** Waits until the cards on screen stand still for three reads (a card growing, a slide ending). */
+async function settled(page: Page, v: View): Promise<void> {
+  const reads: string[] = []
+  await expect.poll(async () => { await frames(page); reads.push(JSON.stringify(await cardsOnScreen(v.scroller))); return reads.slice(-3).every((r) => r === reads.at(-1)) && reads.length >= 3 }, { timeout: 30_000, intervals: [500] }).toBe(true)
+}
+
+/** The middle of the card in the middle of the scroller's view, a little below its top. */
+const middleCard = (scroller: Locator) => scroller.evaluate((el) => {
+  const box = el.getBoundingClientRect()
+  const seen = Array.from(el.querySelectorAll('[data-testid="org-thread"]')).map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0 && r.top >= box.top && r.bottom <= box.bottom)
+  const r = seen[Math.floor(seen.length / 2)]!
+  return { x: r.left + r.width / 2, y: r.top + Math.min(24, r.height / 2) }
+})
+
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))
 
 type Ending = (v: View, page: Page) => Promise<void>
@@ -174,20 +196,30 @@ const ENDINGS: Record<string, Ending> = {
   },
   'the magnifier again': async (v) => {
     await typeWord(v)
+    // With words it only puts the focus back in the field: one stray press never loses them.
+    await v.key.click()
+    await expect(field(v)).toBeFocused()
+    await expect(field(v)).toHaveValue(WORD)
+    await expect(hits(v).first()).toBeVisible()
+    await field(v).fill('')
     await v.key.click()
   },
 }
 
-/** Scrolled to its middle, opened, ended `end`'s way: every card on screen stands where it stood. */
-async function holdsItsPlace(page: Page, v: View, end: Ending, label: string): Promise<void> {
+/**
+ * Scrolled to its middle, opened, ended `end`'s way: every card on screen stands where it stood.
+ * `rest`: the pointer rests on a card in the middle of the list the whole time (the key opened from
+ * the keyboard), and the cards are read once every slide has ended.
+ */
+async function holdsItsPlace(page: Page, v: View, end: Ending, label: string, rest = false): Promise<void> {
   const room = await v.scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
   expect(room, 'the list scrolls').toBeGreaterThan(200)
   await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
   await page.mouse.move(0, 0)
+  if (rest) { const spot = await middleCard(v.scroller); await page.mouse.move(spot.x, spot.y) }
   // The cards drawn to their full height first (a new lead's cards gain their Acknowledge row a
   // moment after its list): what moves after this is the search's doing. Still for three reads.
-  const reads: string[] = []
-  await expect.poll(async () => { await frames(page); reads.push(JSON.stringify(await cardsOnScreen(v.scroller))); return reads.slice(-3).every((r) => r === reads.at(-1)) && reads.length >= 3 }, { timeout: 30_000, intervals: [500] }).toBe(true)
+  await settled(page, v)
   const before = await cardsOnScreen(v.scroller)
   const shot = async (at: string) => {
     if (!SHOTS || !label.endsWith('Esc in the field')) return
@@ -197,21 +229,105 @@ async function holdsItsPlace(page: Page, v: View, end: Ending, label: string): P
   await shot('1-before')
   const keys = Object.keys(before)
   expect(keys.length).toBeGreaterThan(1)
-  await v.key.click()
+  if (rest) { await v.key.focus(); await page.keyboard.press('Enter') } else await v.key.click()
   await expect(field(v)).toBeFocused()
   await end(v, page)
-  const row = v.scope.getByTestId('threads-search-row')
-  await expect.soft(row, 'the search closed').toHaveCount(0, { timeout: 3_000 })
-  // Not closed (a failure said above): closed by Esc, so the next way starts from a closed field.
-  if (await row.count()) { await field(v).fill(''); await field(v).press('Escape'); await expect(row).toHaveCount(0) }
+  await closed(v)
   await frames(page)
-  await page.mouse.move(0, 0)
-  await frames(page)
+  if (rest) await settled(page, v)
+  else { await page.mouse.move(0, 0); await frames(page) }
   const after = await yNow(v.scroller, keys)
   await shot('2-after')
   const moved = keys.map((k, i) => (after[i] === null ? 9999 : Math.abs(after[i]! - before[k]!)))
   console.log(`place: ${label}: ${JSON.stringify(moved)}`)
   expect.soft(Math.max(...moved), `cards moved ${JSON.stringify(moved)}`).toBeLessThanOrEqual(1)
+}
+
+/** The search closed by the way under test; else (a failure said) closed by Esc, so the next way starts from a closed field. */
+async function closed(v: View): Promise<void> {
+  const row = v.scope.getByTestId('threads-search-row')
+  await expect.soft(row, 'the search closed').toHaveCount(0, { timeout: 3_000 })
+  if (await row.count()) { await field(v).fill(''); await field(v).press('Escape'); await expect(row).toHaveCount(0) }
+}
+
+/**
+ * Opened, scrolled far by him (after words typed and cleared when `typed`), then Esc: each card on
+ * screen stands where it stood before Esc, moved up only by what opening the field moved it down.
+ */
+async function keepsHisScroll(page: Page, v: View, label: string, typed: boolean): Promise<void> {
+  await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 4) })
+  await page.mouse.move(0, 0)
+  await settled(page, v)
+  const shut = await cardsOnScreen(v.scroller)
+  const probe = Object.keys(shut)[0]!
+  await v.key.click()
+  await expect(field(v)).toBeFocused()
+  await frames(page)
+  const opening = (await yNow(v.scroller, [probe]))[0]! - shut[probe]!
+  if (typed) { await typeWord(v); await field(v).fill(''); await expect(hits(v)).toHaveCount(0) }
+  await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * 3 / 4) })
+  await page.mouse.move(0, 0)
+  await settled(page, v)
+  const before = await cardsOnScreen(v.scroller)
+  const keys = Object.keys(before)
+  expect(keys.length).toBeGreaterThan(1)
+  await field(v).press('Escape')
+  await closed(v)
+  await frames(page)
+  await settled(page, v)
+  const after = await yNow(v.scroller, keys)
+  const moved = keys.map((k, i) => (after[i] === null ? 9999 : Math.abs(after[i]! - (before[k]! - opening))))
+  console.log(`place: ${label}: opening moved ${opening}, then ${JSON.stringify(moved)}`)
+  expect.soft(Math.max(...moved), `cards moved ${JSON.stringify(moved)} beyond the field's row (${opening})`).toBeLessThanOrEqual(1)
+}
+
+/** Both ways his own scrolling meets Esc. */
+async function keepsHisScrolls(page: Page, v: View, name: string): Promise<void> {
+  await test.step('scrolled with no words, then Esc', () => keepsHisScroll(page, v, `${name}, scrolled with no words`, false))
+  await test.step('words typed and cleared, scrolled, then Esc', () => keepsHisScroll(page, v, `${name}, scrolled after clearing`, true))
+}
+
+/** Esc with the pointer resting on a card in the middle of the list (QA's case). */
+const restingEsc = (page: Page, v: View, name: string) =>
+  test.step('Esc with the pointer resting on a card', () => holdsItsPlace(page, v, ENDINGS['Esc in the field']!, `${name}, Esc with the pointer resting`, true))
+
+/** The magnifier's focus ring, keyboard focused, is drawn whole: inside every box that clips it, and under nothing. */
+async function ringIsWhole(page: Page, v: View, name: string): Promise<void> {
+  await v.key.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await expect(v.key).toBeFocused()
+  const ring = await v.key.evaluate((el) => {
+    const s = getComputedStyle(el)
+    const out = s.outlineStyle === 'none' ? 0 : parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset)
+    const r = el.getBoundingClientRect()
+    const box = { top: r.top - out, bottom: r.bottom + out, left: r.left - out, right: r.right + out }
+    const cut: string[] = []
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const o = getComputedStyle(p)
+      if (o.overflowX === 'visible' && o.overflowY === 'visible' && o.clipPath === 'none') continue
+      const b = p.getBoundingClientRect()
+      if (box.top < b.top - 0.5 || box.bottom > b.bottom + 0.5 || box.left < b.left - 0.5 || box.right > b.right + 0.5) cut.push(p.className || p.tagName)
+    }
+    // Just outside the key, on the ring: nothing from outside its tool row is drawn there (a ring
+    // paints over the keys beside it, so they do not count).
+    const row = el.closest('.session-meta-row-2') ?? el.parentElement!
+    const mid = (r.left + r.right) / 2
+    for (const [x, y] of [[mid, box.top + 1], [mid, box.bottom - 1], [box.left + 1, (r.top + r.bottom) / 2], [box.right - 1, (r.top + r.bottom) / 2]] as const) {
+      const at = document.elementFromPoint(x, y)
+      if (at && !at.contains(el) && !row.contains(at)) cut.push(`covered at ${Math.round(x)},${Math.round(y)} by ${at.className || at.tagName}`)
+    }
+    return { visible: el.matches(':focus-visible'), out, cut }
+  })
+  expect(ring.visible, 'the key shows its keyboard focus').toBe(true)
+  expect(ring.out, 'the standard ring').toBeGreaterThan(0)
+  if (SHOTS) {
+    fs.mkdirSync(SHOTS, { recursive: true })
+    const k = (await v.key.boundingBox())!
+    await page.screenshot({ path: `${SHOTS}/${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-key-focus.png`, clip: { x: Math.max(0, k.x - 160), y: Math.max(0, k.y - 40), width: k.width + 320, height: k.height + 80 } })
+  }
+  expect.soft(ring.cut, 'nothing cuts or covers the focus ring').toEqual([])
+  await page.mouse.move(0, 0)
 }
 
 const VIEWS: Array<[string, (page: Page) => Promise<View>]> = [
@@ -228,6 +344,8 @@ for (const [name, open] of VIEWS) {
     for (const [way, end] of Object.entries(ENDINGS)) {
       await test.step(way, () => holdsItsPlace(page, v, end, `${name}, ${way}`))
     }
+    await keepsHisScrolls(page, v, name)
+    if (name === 'the lead at 1440') await restingEsc(page, v, name)
     // One Esc that closes the search leaves the pane (or the rail) open: its own Esc is the next one.
     await v.key.click()
     await field(v).press('Escape')
@@ -246,8 +364,39 @@ for (const width of [1440, 800]) {
       for (const [way, end] of Object.entries(ENDINGS)) {
         await test.step(way, () => holdsItsPlace(page, v, end, `Threads only at ${width}, ${way}`))
       }
+      await keepsHisScrolls(page, v, `Threads only at ${width}`)
+      if (width === 1440) await restingEsc(page, v, `Threads only at ${width}`)
+      await test.step('the focus ring is whole', () => ringIsWhole(page, v, `Threads only at ${width}`))
     } finally {
       await call(request, 'patch', `/api/tasks/${bed.id}`, { threads_only: false })
     }
   })
 }
+
+test.describe('Threads only at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent, deviceScaleFactor: PHONE.deviceScaleFactor })
+
+  test('every way the search ends leaves the list where it was', async ({ page, request }) => {
+    await call(request, 'patch', `/api/tasks/${bed.id}`, { threads_only: true })
+    try {
+      await stubThreadLane(page, docs)
+      await isolateUiPrefs(page)
+      await pinPageFlags(page, FLAGS)
+      await loadHome(page)
+      const row = page.getByRole('button', { name: new RegExp(`^${bed.title}`) }).first()
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      await row.click()
+      const view = page.getByTestId('threads-only-view')
+      await expect(view.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+      // On a phone the key sits in the top bar, before its menu.
+      const v: View = { scope: page.locator('body'), scroller: view, key: page.locator('.phone-topbar').getByTestId('threads-search-key') }
+      await expect(v.key).toBeVisible({ timeout: 15_000 })
+      for (const [way, end] of Object.entries(ENDINGS)) {
+        await test.step(way, () => holdsItsPlace(page, v, end, `Threads only at 390, ${way}`))
+      }
+      await keepsHisScrolls(page, v, 'Threads only at 390')
+    } finally {
+      await call(request, 'patch', `/api/tasks/${bed.id}`, { threads_only: false })
+    }
+  })
+})
