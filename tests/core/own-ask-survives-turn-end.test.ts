@@ -20,6 +20,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { applyStatusAnswer } from '../../src/core/sessions/status-question.js'
 import { setTaskReport } from '../../src/core/sessions/report-set.js'
 import { keepOwnAskWrite } from '../../src/core/sessions/own-ask-write.js'
+import { noteTurnEnd, resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import type { StatusReport } from '../../src/core/user-status.js'
@@ -44,13 +45,20 @@ describe('an ask the session wrote itself survives its turn end', () => {
   })
   afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
 
-  const ownWriteInTurn = async (turnEnd: number) => {
+  // The turn that writes began when the one before it ended (60 s before its end); its end is noted
+  // as the turn-end hook notes it, unless the test asks mid-turn first (`ended: false`).
+  const ownWriteInTurn = async (turnEnd: number, o: { ended?: boolean } = {}) => {
+    resetTurnEnds()
+    noteTurnEnd(SID, turnEnd - 60_000)
     await updateTaskRaw(id, { phase: 'IN_PROGRESS', status_report: undefined }, { source: 'test' })
     await updateSessionRecord(SID, { process_status: 'running' })
     await setTaskReport(id, OWN, { taskId: id, sessionId: SID, title: 'Order the club flyers' } as never, turnEnd - 20_000)
     await updateSessionRecord(SID, { process_status: 'idle' })
     expect((await getTask(id)).status_report?.ask_more).toBe(MESSAGE)
+    if (o.ended !== false) noteTurnEnd(SID, turnEnd)
   }
+  /** A later turn of the session ended at `ms`. */
+  const endTurn = (ms: number) => { noteTurnEnd(SID, ms) }
 
   const summary = (end: number, extra: Partial<StatusReport> = {}): StatusReport => ({
     state: 'needs', ask: 'Approve the order to the print shop?', ask_more: '\u628a\u8ba2\u5355\u53d1\u7ed9\u5370\u5237\u5e97',
@@ -75,23 +83,30 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await ownWriteInTurn(end)
     await applyStatusAnswer(id, SID, summary(end), end)
     const later = end + 20_000
+    endTurn(later)
     expect(await applyStatusAnswer(id, SID, summary(later, { now: 'Answered his question about the paper' }), later)).toBe(true)
     expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, now: 'Answered his question about the paper' })
   })
 
   it('a watch asked mid-turn, then the turn end: both keep it', async () => {
     const end = Date.now() - 60_000
-    await ownWriteInTurn(end)
+    await ownWriteInTurn(end, { ended: false })
     expect(await applyStatusAnswer(id, SID, summary(end - 10_000), end, { midTurn: true, askedAtMs: end - 10_000 })).toBe(true)
+    endTurn(end)
     expect(await applyStatusAnswer(id, SID, summary(end), end)).toBe(true)
     expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE })
   })
 
-  it('an answer that says its ask is another decision replaces it, and the mark goes', async () => {
+  it('a later turn\'s answer that says its ask is another decision replaces it, and the mark goes', async () => {
     const end = Date.now() - 40_000
     await ownWriteInTurn(end)
-    const other = summary(end, { ask: 'Which pickup day suits the club?', ask_more: undefined, ask_id: 'new' })
-    expect(await applyStatusAnswer(id, SID, other, end)).toBe(true)
+    // The turn that wrote it keeps it as written, whatever its answer says (own-ask-write.ts ownWriteOfTurn).
+    const other = (at: number) => summary(at, { ask: 'Which pickup day suits the club?', ask_more: undefined, ask_id: 'new' })
+    expect(await applyStatusAnswer(id, SID, other(end), end)).toBe(true)
+    expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, ask_by_self: true })
+    const later = end + 10_000
+    endTurn(later)
+    expect(await applyStatusAnswer(id, SID, other(later), later)).toBe(true)
     const r = await asked()
     expect(r.ask).toBe('Which pickup day suits the club?')
     expect(r.ask_more).toBeUndefined()
@@ -106,6 +121,7 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await applyStatusAnswer(id, SID, summary(end), end)
     const shown = Date.parse((await asked()).at)
     const later = Math.max(end, shown) + 20_000
+    endTurn(later)
     await updateSessionRecord(SID, { humanInputAt: iso(later - 10_000) })
     const read: StatusReport = { state: 'needs', now: 'Noted his answer; nothing for him to do', at: iso(later + 1_000) }
     expect(await applyStatusAnswer(id, SID, read, later)).toBe(true)
@@ -123,6 +139,7 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await ownWriteInTurn(end)
     await applyStatusAnswer(id, SID, summary(end), end)
     const later = Math.max(end, Date.parse((await asked()).at)) + 20_000
+    endTurn(later)
     await updateSessionRecord(SID, { humanInputAt: iso(later - 10_000) })
     expect(await applyStatusAnswer(id, SID, summary(later, { now: 'Answered his question about the paper' }), later)).toBe(true)
     expect(await asked()).toMatchObject({ ask: OWN.ask, ask_more: MESSAGE, ask_by_self: true })
@@ -137,6 +154,7 @@ describe('an ask the session wrote itself survives its turn end', () => {
     expect(await applyStatusAnswer(id, SID, summary(end + 15_000), end)).toBe(true)
     expect((await asked()).ask).toBe(OWN.ask)
     const later = end + 60_000
+    endTurn(later)
     expect(await applyStatusAnswer(id, SID, { state: 'needs', now: 'Noted his answer', at: iso(later + 1_000) }, later)).toBe(true)
     const r = await asked()
     expect(r.ask).toBeUndefined()
@@ -153,6 +171,7 @@ describe('an ask the session wrote itself survives its turn end', () => {
     expect(await applyStatusAnswer(id, SID, summary(said + 10_000), end, { midTurn: true, askedAtMs: said + 9_000 })).toBe(true)
     expect((await asked()).ask).toBe(OWN.ask)
     const later = said + 30_000
+    endTurn(later)
     expect(await applyStatusAnswer(id, SID, { state: 'needs', now: 'Noted his answer', at: iso(later + 1_000) }, later)).toBe(true)
     const r = await asked()
     expect(r.ask).toBeUndefined()
@@ -161,10 +180,13 @@ describe('an ask the session wrote itself survives its turn end', () => {
     await updateSessionRecord(SID, { humanInputAt: undefined })
   })
 
-  it('a turn that ends no longer asking says so: its answer wins', async () => {
+  it('a later turn that ends no longer asking says so: its answer wins', async () => {
     const end = Date.now() - 20_000
     await ownWriteInTurn(end)
-    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'Sending it after his yes in chat', at: iso(end + 5_000) }, end)).toBe(true)
+    await applyStatusAnswer(id, SID, summary(end), end)
+    const later = end + 10_000
+    endTurn(later)
+    expect(await applyStatusAnswer(id, SID, { state: 'working', now: 'Sending it after his yes in chat', at: iso(later + 5_000) }, later)).toBe(true)
     const r = await asked()
     expect(r.state).toBe('working')
     expect(r.ask_more).toBeUndefined()

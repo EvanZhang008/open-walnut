@@ -18,7 +18,7 @@
  * (report-pending.ts). A stale answer is asked again by the reconcile loop (status-reconcile.ts).
  */
 import { log } from '../../logging/index.js';
-import type { Task } from '../types.js';
+import type { SessionRecord, Task } from '../types.js';
 import { STATUS_RULE_VERSION, type StatusReport } from '../user-status.js';
 import { setReportPending } from './report-pending.js';
 import { withFileLock } from '../../utils/file-lock.js';
@@ -119,6 +119,60 @@ export async function applyStatusAnswer(
   return saveStatusAnswer(taskId, sessionId, report, turnEndedMs, opts);
 }
 
+/**
+ * The answer as the report a turn end stores, when the session wrote none itself this turn: the ask
+ * it wrote itself earlier kept while it still asks it, a handed or thread-carried ask read as such,
+ * stamped, its decision kept across rewordings, and admitted only if this turn asked it. Null: kept out.
+ */
+async function turnEndReport(
+  current: Task, sessionId: string, settled: StatusReport, prev: StatusReport | undefined, rec: SessionRecord | null,
+  stamp: (r: StatusReport) => StatusReport, o: { taskId: string; holdsAsk: boolean; midTurn?: boolean },
+): Promise<StatusReport | null> {
+  const { taskId } = o;
+  let report = settled;
+  // The ask the session wrote itself in an earlier turn (task_report_set) stays its ask (own-ask-write.ts).
+  const { keepOwnAskWrite } = await import('./own-ask-write.js');
+  report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
+  // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
+  // has it before the user, never a second ask on his Needs you (handed-asks.ts).
+  if (report.same_as_request) {
+    const { handedAsksOf, handedReport } = await import('../handed-asks.js');
+    report = handedReport(report, await handedAsksOf(taskId));
+  }
+  // A decision one of its threads already carries in needs (its card line put it up) is that
+  // thread's: said again here, it is no second ask (org/thread-report-ask.ts askOnNeedsThread).
+  if (o.holdsAsk) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
+  report = stamp(report);
+  // When it began asking, kept across asks in a row: a caller settling the ask reads the user's words since (user-spoke.ts).
+  const { needsSinceOf } = await import('./user-spoke.js');
+  const needsSince = needsSinceOf(report, prev);
+  if (needsSince) report = { ...report, needs_since: needsSince };
+  // The decision it asks keeps its id across rewordings (ask-decision.ts).
+  const { stampSaidDecision } = await import('../ask-decision.js');
+  report = stampSaidDecision(report, prev);
+  // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
+  const { askSinceStamp } = await import('./user-spoke.js');
+  const askSince = askSinceStamp(report, prev);
+  if (askSince) report = { ...report, ask_since: askSince };
+  // It asks only what this turn asked: never an older ask a quiet turn brings back (turn-end-ask.ts).
+  const { admitTurnEndAsk } = await import('./turn-end-ask.js');
+  const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: o.midTurn });
+  if (!admitted) return null;
+  report = admitted;
+  if (report.same_as) {
+    const { bindDecisionOwnerNow } = await import('../decision-owner.js');
+    const { listTasks } = await import('../task-manager.js');
+    const bound = await bindDecisionOwnerNow(current, report, await listTasks());
+    if (bound) report = bound;
+    else {
+      // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
+      const { same_as: _same, decision_owner: _owner, ...local } = report;
+      report = local;
+    }
+  }
+  return report;
+}
+
 async function saveStatusAnswer(
   taskId: string, sessionId: string, report: StatusReport, turnEndedMs: number, opts: { midTurn?: boolean; askedAtMs?: number; turn?: EndedTurn; bound?: TurnBound },
 ): Promise<boolean> {
@@ -156,48 +210,21 @@ async function saveStatusAnswer(
   if (!taskLike) delete threadFields.threads_new;
   // Whether its ask lives on a thread: with ask_threads on, a task with Threads off too (org/ask-threads.ts).
   const holdsAsk = placesAskOnThread(current);
-  report = settled;
-  // The ask the session wrote itself this turn (task_report_set) stays its ask (own-ask-write.ts).
-  const { keepOwnAskWrite } = await import('./own-ask-write.js');
-  report = keepOwnAskWrite(report, prev, sessionId, rec?.humanInputAt);
-  // An ask it said it handed a node above it (FOR_USER_ASK_SAME: rq-…) is a wait on that node, which
-  // has it before the user, never a second ask on his Needs you (handed-asks.ts).
-  if (report.same_as_request) {
-    const { handedAsksOf, handedReport } = await import('../handed-asks.js');
-    report = handedReport(report, await handedAsksOf(taskId));
-  }
-  // A decision one of its threads already carries in needs (its card line put it up) is that
-  // thread's: said again here, it is no second ask (org/thread-report-ask.ts askOnNeedsThread).
-  if (holdsAsk) report = await (await import('../org/thread-report-ask.js')).askOnNeedsThread(taskId, report);
+  // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound:
+  // the turn ends in memory and on the session record, never the stored report).
+  const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, !!opts.midTurn);
   const endedAt = opts.midTurn ? prev?.turn_ended_at : new Date(turnEndedMs).toISOString();
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
-  report = { ...report, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId };
-  // When it began asking, kept across asks in a row: a caller settling the ask reads the user's words since (user-spoke.ts).
-  const { needsSinceOf } = await import('./user-spoke.js');
-  const needsSince = needsSinceOf(report, prev);
-  if (needsSince) report = { ...report, needs_since: needsSince };
-  // The decision it asks keeps its id across rewordings (ask-decision.ts).
-  const { stampSaidDecision } = await import('../ask-decision.js');
-  report = stampSaidDecision(report, prev);
-  // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
-  const { askSinceStamp } = await import('./user-spoke.js');
-  const askSince = askSinceStamp(report, prev);
-  if (askSince) report = { ...report, ask_since: askSince };
-  // It asks only what this turn asked: never an older ask a quiet turn brings back (turn-end-ask.ts).
-  const { admitTurnEndAsk } = await import('./turn-end-ask.js');
-  const admitted = await admitTurnEndAsk(report, prev, { taskId, sessionId, compactedAt: rec?.lastCompactAt, midTurn: opts.midTurn });
-  if (!admitted) return false;
-  report = admitted;
-  if (report.same_as) {
-    const { bindDecisionOwnerNow } = await import('../decision-owner.js');
-    const { listTasks } = await import('../task-manager.js');
-    const bound = await bindDecisionOwnerNow(current, report, await listTasks());
-    if (bound) report = bound;
-    else {
-      // An invalid pointer cannot hide an ask. Keep the task's words without the reference.
-      const { same_as: _same, decision_owner: _owner, ...local } = report;
-      report = local;
-    }
+  const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId });
+  // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
+  const { ownWriteOfTurn, keepOwnTurnWrite } = await import('./own-ask-write.js');
+  if (ownWriteOfTurn(prev, sessionId, bound, turnEndedMs)) {
+    log.session.info('status answer kept the session\'s own write of this turn', { taskId, sessionId, state: prev.state, answerState: settled.state });
+    report = stamp(keepOwnTurnWrite(prev, settled));
+  } else {
+    const derived = await turnEndReport(current, sessionId, settled, prev, rec, stamp, { taskId, holdsAsk, midTurn: opts.midTurn });
+    if (!derived) return false;
+    report = derived;
   }
   let newerMeanwhile = false;
   await updateTaskRaw(taskId, { status_report: report }, {
@@ -213,9 +240,6 @@ async function saveStatusAnswer(
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');
-  // Its lines yield to the session's own op of the turn it is about (org/reply-card-op.ts answerBound:
-  // the turn ends in memory and on the session record, never the stored report).
-  const bound = opts.bound ?? (await import('../org/reply-card-op.js')).answerBound(sessionId, rec, turnEndedMs, !!opts.midTurn);
   await applyThreadLines(taskId, threadFields, holdsAsk ? report : null, undefined, sessionId, askScopeOf(current, report.at), undefined, bound);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for

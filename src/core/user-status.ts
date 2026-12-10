@@ -200,6 +200,9 @@ export interface StatusReport {
   /** The ask is the session's own write (task_report_set), kept over its turn-end summaries while it
    *  asks the same decision (sessions/own-ask-write.ts). */
   ask_by_self?: true;
+  /** When the task's own session wrote this report itself (task_report_set), any state: the status
+   *  answer of that same turn keeps it as written (sessions/own-ask-write.ts ownWriteOfTurn). */
+  own_write_at?: string;
   /** The read its card got at task_report_set or later (org/ask-read-mark.ts, org/card-owed.ts):
    *  none for its words now, an ask a call set is owed one. Walnut's own; kept with the ask. */
   ask_read?: AskReadMark;

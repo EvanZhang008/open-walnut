@@ -19,9 +19,45 @@
  * kept report carries), never the stored report's own time: that one moves to each turn-end answer,
  * so an answer he gave before the writing turn's status was stored, or before a watch's mid-turn
  * answer, read as written before the ask (review 2026-11-26).
+ *
+ * Inside the turn that wrote it, the own write of any state is the turn's report, as written
+ * (2026-12-09, twice: a task set waiting with task_report_set, and the status answer of that turn
+ * stored a needs ask it read from a reminder in the turn's chat, so the card asked the user a
+ * question the task had decided was no ask). Its words, state and ask stay; the answer adds only
+ * where the work stands now (`now`, which a write never gives) and the turn-end stamps, and its
+ * thread lines still go to the threads. To change it within the turn the session writes again; the
+ * next turn's answer replaces it (needs: under keepOwnAskWrite above). The turn is the answer's
+ * bound (org/reply-card-op.ts answerBound): a write after the turn before it ended. No bound known
+ * (a session's first turn): the write stands, as a thread op does.
  */
 import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
+import type { TurnBound } from '../org/reply-card-op.js';
+
+/** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
+const SAME_TURN_MS = 5_000;
+
+/**
+ * Whether the stored report is the session's own write (task_report_set) in the turn `bound` covers,
+ * the turn that ended at `endedMs`. Besides the bound, the write is either not yet answered by a turn
+ * end (its turn_ended_at is still its own time, which a mid-turn watch answer keeps), or answered for
+ * this same turn (a re-ask): a bound read too wide (a reconcile's end a moment before the hook's, a
+ * restart that lost the turn ends) never keeps a write past the turn it was written in (review
+ * 2026-12-10). Pure.
+ */
+export function ownWriteOfTurn(prev: StatusReport | null | undefined, sessionId: string, bound: TurnBound, endedMs: number): prev is StatusReport {
+  const wrote = Date.parse(prev?.own_write_at ?? '');
+  if (!prev || !Number.isFinite(wrote) || prev.session_id !== sessionId) return false;
+  const since = Date.parse(bound.since ?? '');
+  if (Number.isFinite(since) && wrote <= since) return false;
+  const answeredFor = Date.parse(prev.turn_ended_at ?? '');
+  return !Number.isFinite(answeredFor) || answeredFor === wrote || Math.abs(answeredFor - endedMs) <= SAME_TURN_MS;
+}
+
+/** The turn-end answer stored as the turn's own write: the write as written, with the answer's `now` and time. Pure. */
+export function keepOwnTurnWrite(own: StatusReport, answer: StatusReport): StatusReport {
+  return { ...own, ...(answer.now ? { now: answer.now } : {}), at: answer.at };
+}
 
 /** The fields that make the ask: its words, how he answers, its detail, its kind, its decision, the mark, its card's read. */
 export const OWN_ASK_FIELDS = [
