@@ -202,3 +202,58 @@ for (const layout of LAYOUTS) for (const surface of ['pane', 'threads-only', 'to
     })
   }
 }
+
+/**
+ * The end line decides what the card draws, and the live card reads it from that line (2026-12-10 live
+ * slot review, M3 and M4: the kept rooms bet on an answer that ends answered with a fresh latest line).
+ * The Threads pane, a reply of 14 lines, each end: the hand-over moves nothing.
+ */
+test.describe('the end line\'s own state and latest line', () => {
+  /** The words of one turn with the end line's attributes given (`attrs`, after its thread). */
+  async function sayLine(name: string, lines: readonly string[], attrs: string, delayMs: number): Promise<string> {
+    const file = `${(await discoverBrowserFixture(TEST_PORT)).fixtureRoot}/card-onscreen-${STAMP}-${name}.txt`
+    fs.writeFileSync(file, ['<walnut-card open="{thread}"/>', ...lines, `<walnut-card thread="{thread}" ${attrs}/>`].join('\n'))
+    said.push(file)
+    return `chunk-delay:${delayMs} stream-partial-sayfile:${file}`
+  }
+  const ENDS = {
+    'ends working': 'state="working"',
+    'the same latest line again': 'state="answered" latest="Bed dug"',
+    'no latest line': 'state="answered"',
+  } as const
+  for (const layout of LAYOUTS) for (const [end, attrs] of Object.entries(ENDS)) {
+    test(`${layout}, pane, a reply that ${end}: nothing moves at its end`, async ({ page }) => {
+      const pageErrors: string[] = []
+      page.on('pageerror', (e) => pageErrors.push(e.message))
+      await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? [] : ['threads_card_boxes'])
+      const { panel, pane } = await helperWithThreads(page, made, `Lettuce end ${STAMP} ${layout} ${end}`)
+      const OLD = `The lettuce bed ${STAMP} ${layout} ${end} was dug last week.`
+      await mainComposer(panel).fill(await say(`end-old-${layout}-${end}`, [OLD], 'Bed dug', 5))
+      await mainComposer(panel).press('Enter')
+      const card = pane.locator('[data-testid="org-thread"]:not([data-copy])').filter({ hasText: OLD })
+      await expect(card).toHaveCount(1, { timeout: 60_000 })
+      await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
+      const id = (await card.getAttribute('data-thread-id'))!
+      const MARK = `Lettuce end ${STAMP}`
+      await watch(page, ROOT.pane, id, MARK)
+      await followUp(pane, id, await sayLine(`end-new-${layout}-${end}`, replyLines(MARK, 14), attrs, 15))
+      await expect(pane.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
+      await expect(pane.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
+      const ended = (await framesOf(page)).length
+      await expect.poll(async () => (await framesOf(page)).length, { timeout: 30_000 }).toBeGreaterThan(ended + 120)
+      await page.evaluate(() => { (window as unknown as { __stop: boolean }).__stop = true })
+      const frames = await framesOf(page)
+      const run = frames.slice(frames.findIndex((f) => f.live && f.text > 0))
+      const lastLive = run.map((f) => f.live).lastIndexOf(true)
+      const endLive = run[lastLive]!
+      const endStored = run.slice(lastLive + 1).find((f) => f.present && f.text > 0) ?? null
+      console.log(`[onscreen-end] ${layout} ${end}: ${JSON.stringify({ live: endLive, stored: endStored })}`)
+      expect(endStored, 'the stored card took over').not.toBeNull()
+      expect.soft(endStored!.cardTop! - endLive.cardTop!, 'the card top moves 0 px at the hand-over').toBe(0)
+      expect.soft(endStored!.wordsTop! - endLive.wordsTop!, 'the words top moves 0 px at the hand-over').toBe(0)
+      expect.soft(endStored!.height! - endLive.height!, 'the height changes 0 px at the hand-over').toBe(0)
+      expect.soft(endStored!.boxes, 'the same rows, in the same place').toBe(endLive.boxes)
+      expect(pageErrors).toEqual([])
+    })
+  }
+})
