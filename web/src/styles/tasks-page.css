@@ -289,7 +289,8 @@
   user-select: none;
 }
 .tp-th:hover { color: var(--fg); }
-.tp-th.on { color: var(--accent); }
+/* The sorted column: the key's own state (aria-pressed), in the colour of a picked name. */
+.tp-th[aria-pressed='true'] { color: var(--accent-text); }
 /* The sort direction: one chevron, pointing up for ascending. */
 .tp-th-arrow { display: inline-flex; }
 .tp-th-arrow svg { width: 10px; height: 10px; }
@@ -506,7 +507,8 @@ html .tp-cols-head.wn-menu-heading {
   text-align: left;
 }
 .tp-pri-opt:hover { background: var(--bg-hover); }
-.tp-pri-opt.active { color: var(--accent); font-weight: 600; }
+/* The project picker's options, under its filter field: the same column as the popover's own. */
+.tp-opt-list { display: flex; flex-direction: column; }
 .tp-pri-opt .tp-p-dot.none {
   background: none;
   border: 1px dashed var(--border-strong);

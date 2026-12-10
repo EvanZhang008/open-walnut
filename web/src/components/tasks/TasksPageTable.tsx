@@ -126,6 +126,8 @@ function PriorityCell({ task, onUpdate }: { task: Task; onUpdate: TasksPageTable
         <div
           ref={menuRef}
           className="tp-pri-popover wn-overlay wn-menu"
+          role="listbox"
+          aria-label="Priority"
           style={menuPlacementStyle(placement)}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
@@ -134,7 +136,9 @@ function PriorityCell({ task, onUpdate }: { task: Task; onUpdate: TasksPageTable
             <button
               key={p.value}
               type="button"
-              className={`tp-pri-opt${task.priority === p.value ? ' active' : ''}`}
+              role="option"
+              aria-selected={task.priority === p.value}
+              className="tp-pri-opt wn-pick-row"
               onClick={() => { onUpdate(task.id, { priority: p.value }); setOpen(false); }}
             >
               {p.dot ? <span className={`tp-p-dot ${p.dot}`} /> : <span className="tp-p-dot none" />}
@@ -218,21 +222,26 @@ function ProjectCell({ task, sourceByName, projectNames, onUpdate }: {
               autoFocus
             />
           )}
-          {(!q || 'inbox'.includes(q)) && (
-            <button type="button" className={`tp-pri-opt${project === '' ? ' active' : ''}`} onClick={() => pick('')}>
-              <span className="wn-glyph">{ICONS.ICON_INBOX}</span> Inbox
-            </button>
-          )}
-          {shown.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className={`tp-pri-opt${project === name ? ' active' : ''}`}
-              onClick={() => pick(name)}
-            >
-              <span className="wn-glyph">{ICONS.ICON_FOLDER}</span> {projectDisplayName(name)}
-            </button>
-          ))}
+          {/* The options are a listbox of their own: the filter field above is not one of them. */}
+          <div className="tp-opt-list" role="listbox" aria-label="Project">
+            {(!q || 'inbox'.includes(q)) && (
+              <button type="button" role="option" aria-selected={project === ''} className="tp-pri-opt wn-pick-row" onClick={() => pick('')}>
+                <span className="wn-glyph">{ICONS.ICON_INBOX}</span> Inbox
+              </button>
+            )}
+            {shown.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="option"
+                aria-selected={project === name}
+                className="tp-pri-opt wn-pick-row"
+                onClick={() => pick(name)}
+              >
+                <span className="wn-glyph">{ICONS.ICON_FOLDER}</span> {projectDisplayName(name)}
+              </button>
+            ))}
+          </div>
           {q && shown.length === 0 && <EmptyState size="row" title="No matching project" />}
         </div>,
         document.body,
@@ -291,7 +300,14 @@ function Th({ label, k, sort, onSortChange }: {
     else onSortChange(null);
   };
   return (
-    <button type="button" className={`tp-th${active ? ' on' : ''}`} onClick={cycle} title={`Sort by ${label}`}>
+    <button
+      type="button"
+      className="tp-th"
+      aria-pressed={active}
+      aria-label={active ? `${label}, sorted ${sort!.dir === 'asc' ? 'ascending' : 'descending'}` : undefined}
+      onClick={cycle}
+      title={`Sort by ${label}`}
+    >
       {label}
       {active && <span className="tp-th-arrow" data-dir={sort!.dir} aria-hidden="true">{ICONS.ICON_CHEVRON_DOWN}</span>}
     </button>

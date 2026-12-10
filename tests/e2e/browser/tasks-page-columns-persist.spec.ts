@@ -86,8 +86,8 @@ test('column chooser adds Created / Session / Phase, drops Updated, stays aligne
   expect(before).not.toContain('Due')
   expect(before).not.toContain('Session')
   expect(before).not.toContain('Created')
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on`)).toContainText('Updated')
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on .tp-th-arrow`)).toHaveAttribute('data-dir', 'desc')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`)).toContainText('Updated')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"] .tp-th-arrow`)).toHaveAttribute('data-dir', 'desc')
   // The table windows its rows (tasks-table-helpers.ts): scroll to the one under test.
   await revealInTasksTable(page, row(page, OPEN_RECENT))
   await expect(row(page, OPEN_RECENT)).toBeVisible({ timeout: 15_000 })
@@ -127,8 +127,8 @@ test('column chooser adds Created / Session / Phase, drops Updated, stays aligne
 
   // New columns sort: one click on Created = ascending.
   await headers(page).filter({ hasText: 'Created' }).click()
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on`)).toContainText('Created')
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on .tp-th-arrow`)).toHaveAttribute('data-dir', 'asc')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`)).toContainText('Created')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"] .tp-th-arrow`)).toHaveAttribute('data-dir', 'asc')
   // Tags has no sort key: it is a plain label, not a button.
   await openColumns(page)
   await setColumn(page, 'tags', true)
@@ -149,8 +149,8 @@ test('column chooser adds Created / Session / Phase, drops Updated, stays aligne
   await expectAligned(page, OPEN_RECENT)
   // The table was sorted by Created, which the reset just hid: the sort falls back
   // to the shipped order (Updated, newest first) instead of lingering invisibly.
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on`)).toContainText('Updated')
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on .tp-th-arrow`)).toHaveAttribute('data-dir', 'desc')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`)).toContainText('Updated')
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"] .tp-th-arrow`)).toHaveAttribute('data-dir', 'desc')
 })
 
 test('project, filter, search and columns survive leaving the page and a reload', async ({ page, baseURL }) => {
@@ -161,7 +161,7 @@ test('project, filter, search and columns survive leaving the page and a reload'
   // Make four distinct choices. Sort first: "off" must be remembered, not snap
   // back to Updated — and its header goes away in the next step.
   await headers(page).filter({ hasText: 'Updated' }).click()   // desc → off
-  await expect(page.locator(`${TABLE} .tp-thead .tp-th.on`)).toHaveCount(0)
+  await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`)).toHaveCount(0)
   await openColumns(page)
   await setColumn(page, 'created', true)
   await setColumn(page, 'project', true)
@@ -186,7 +186,7 @@ test('project, filter, search and columns survive leaving the page and a reload'
     expect(labels, label).not.toContain('Updated')
     // A per-project board has no Project column, chosen or not.
     expect(labels, label).not.toContain('Project')
-    await expect(page.locator(`${TABLE} .tp-thead .tp-th.on`), label).toHaveCount(0)
+    await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`), label).toHaveCount(0)
     await expect(row(page, OPEN_RECENT), label).toBeVisible()
     expect(await page.locator(`${TABLE} .tp-row`).count(), label).toBe(hitsBefore)
     await expect(page.locator('[data-testid="tasks-rail"] .tp-rail-item.active'), label).toHaveText(/Lantern/)
