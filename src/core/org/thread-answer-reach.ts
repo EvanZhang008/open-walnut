@@ -39,7 +39,7 @@ const REACH_FILE = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json');
 const TRIES_KEY = '#tries';
 
 /** A message read for this many times without its row found is not looked for again (until REACH_KEEP_MS after the read that got there). */
-const TRIES_MAX = 6;
+export const TRIES_MAX = 6;
 const TRIES_KEPT_MAX = 2000;
 /**
  * Which pass reads: `turn` at a turn's end (session:result: new rows), `page` for a read of the
@@ -47,12 +47,15 @@ const TRIES_KEPT_MAX = 2000;
  */
 export type PassKind = 'turn' | 'page';
 /**
- * message id -> its two give-up counts and when each was last bumped. `n`: turn-end reads of a chat
- * at rest that held its row and found no answer. `p`: page reads that found none (absent: 0; a
- * build one version older keeps `n` and `atMs` only).
+ * message id -> its two give-up counts and when each was last bumped. `n`: turn-end reads that held
+ * its row with its own turn over (the chat at rest, or a later turn started: thread-answer-rows.ts
+ * turnsOver) and found no answer. `p`: page reads that found none (absent: 0; a build one version
+ * older keeps `n` and `atMs` only).
  *
  * 2026-12-10 review, B1: one count for both gave a message up after six page reads while the
- * session was still writing its reply, and the reply stayed off its thread for six hours.
+ * session was still writing its reply, and the reply stayed off its thread for six hours. The same
+ * day, the live server: counting a turn's end only for a chat at rest counted none for a lead, which
+ * takes its next queued message as a turn ends, and every turn end read back for old messages again.
  */
 type Tries = { n: number; atMs: number; p?: number; pAtMs?: number };
 const tries = new Map<string, Tries>();
@@ -95,7 +98,7 @@ const liveCount = (n: number, atMs: number, nowMs: number): number => (nowMs - a
 
 /**
  * Whether message `id` is not looked for again now by a pass of this kind: a turn's end only when
- * TRIES_MAX turn-end reads at rest held its row without its answer (a turn's end means new rows, so
+ * TRIES_MAX turn-end reads held its row, its turn over, without its answer (a turn's end means new rows, so
  * page reads never stop it); a page read when that count or the page reads' own one got there.
  */
 export function gaveUp(id: string, kind: PassKind, nowMs = Date.now()): boolean {

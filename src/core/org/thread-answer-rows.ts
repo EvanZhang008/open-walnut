@@ -95,6 +95,48 @@ export function answerOfRow(rows: readonly AnswerRow[], at: number): ThreadAnswe
 }
 
 /**
+ * Each message's own row in these rows, oldest message first: the first row of its words in its span
+ * not taken by an older one ("yes" twice is two rows, each answered on its own). A message whose row
+ * the rows do not hold is left out. Pure.
+ */
+function rowsOfMessages<M extends ThreadMessage>(messages: readonly M[], rows: readonly AnswerRow[]): Array<[M, number]> {
+  const out: Array<[M, number]> = [];
+  const used = new Set<number>();
+  for (const m of [...messages].sort((a, b) => a.at.localeCompare(b.at))) {
+    const at = Date.parse(m.at);
+    for (let k = 0; k < rows.length; k++) {
+      const ts = Date.parse(rows[k].timestamp);
+      if (ts < at - ROW_BEFORE_MS || used.has(k)) continue;
+      if (ts > at + ROW_AFTER_MS) break;
+      if (rowMatches(rows[k], m)) { used.add(k); out.push([m, k]); break; }
+    }
+  }
+  return out;
+}
+
+/**
+ * The messages whose own turn these rows show over: a row that opens a later turn (startsTurn)
+ * stands after the message's row, or, when the rows hold no row of it, after the span its row may
+ * sit in (ROW_AFTER_MS past its filing). A message whose turn is the one still running never is: its
+ * reply may yet be written (2026-12-10 review, B1). A lead takes its next queued message the moment a
+ * turn ends, so its chat is never at rest at a turn's end, and only this tells that an older
+ * message's turn is done. Pure.
+ */
+export function turnsOver(messages: readonly ThreadMessage[], rows: readonly AnswerRow[]): Set<string> {
+  let last = -1;
+  for (let k = rows.length - 1; k > 0 && last < 0; k--) if (startsTurn(rows, k)) last = k;
+  const out = new Set<string>();
+  if (last < 0) return out;
+  const own = new Map(rowsOfMessages(messages, rows).map(([m, i]) => [m.id, i]));
+  const lastAt = Date.parse(rows[last].timestamp);
+  for (const m of messages) {
+    const i = own.get(m.id);
+    if (i !== undefined ? last > i : lastAt > Date.parse(m.at) + ROW_AFTER_MS) out.add(m.id);
+  }
+  return out;
+}
+
+/**
  * Pure: the answers these transcript rows hold for the messages that have none yet. Messages
  * already answered are matched too, only to hold their rows ("yes" again is not the earlier yes).
  * `wholeUntil`: the time up to which the chat is finished (its turn ended, or it runs none); a
@@ -112,20 +154,7 @@ export function answersFromRows(
 ): Map<string, ThreadAnswer> {
   const source = verifiedSource(opts.source);
   const out = new Map<string, ThreadAnswer>();
-  const used = new Set<number>();
-  const sorted = [...messages].sort((a, b) => a.at.localeCompare(b.at));
-  for (const m of sorted) {
-    const at = Date.parse(m.at);
-    let i = -1;
-    for (let k = 0; k < rows.length; k++) {
-      const ts = Date.parse(rows[k].timestamp);
-      if (ts < at - ROW_BEFORE_MS || used.has(k)) continue;
-      if (ts > at + ROW_AFTER_MS) break;
-      if (rowMatches(rows[k], m)) { i = k; break; }
-    }
-    if (i < 0) continue;
-    // One row is one message: "yes" twice is two rows, each answered on its own.
-    used.add(i);
+  for (const [m, i] of rowsOfMessages(messages, rows)) {
     // A letter answer is answered in the letter's own thread (letterAnswerOf), never by the chat:
     // the node's next chat words may be about anything else (2026-11-03: both of his letter notes
     // in one thread wore a reply about a task menu).

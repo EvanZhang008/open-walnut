@@ -246,7 +246,7 @@ describe('every match of a thread message against a chat row goes through the on
 
   /** Who compares a filed message of his with a chat row (rowMatches), and why. */
   const ROW_MATCHERS: Record<string, string> = {
-    'src/core/org/thread-answer-rows.ts answersFromRows': 'the answers job: which row is his message',
+    'src/core/org/thread-answer-rows.ts rowsOfMessages': 'the answers job and its turn-over count (answersFromRows, turnsOver): which row is his message',
     'src/core/org/thread-answer-rows.ts resendsMessage': 'a resend note\'s item, as a row of its own',
     'src/core/org/thread-answered-check.ts readByNode': 'the answered check: the node had read his question',
     'src/core/org/reply-thread-index.ts holds': 'a served row carries the thread of the message it is',

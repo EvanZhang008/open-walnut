@@ -21,8 +21,8 @@ vi.mock('../../../src/constants.js', async () => {
   return g.__threadAnswerReadsHome
 })
 
-type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; sentBy?: 'person' }
-type Msg = { id: string; at: string; text: string; via: 'chat'; sid: string; answer?: { text: string; at: string } }
+type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; sentBy?: 'person'; kind?: 'tool' }
+type Msg = { id: string; at: string; text: string; via: 'chat'; sid: string; answer?: { text: string; at: string }; answerOff?: { at: string; by: string; replyAt: string; sig: string } }
 
 const fake = vi.hoisted(() => ({
   rows: [] as Row[],
@@ -311,6 +311,85 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     hoseAnswer()
     await pass(mod)
     expect(hose()).toBe('Yes, the hose reel turns freely now.')
+  })
+})
+
+// 2026-12-10, the live server: a lead takes its next queued message the moment a turn ends, so its
+// chat ran at every turn's end, no turn end counted, and every one read the chat back for messages
+// whose turns were long over. A turn's end counts a message once its own turn is over.
+describe('a turn\'s end in a chat that is always running counts a message whose own turn is over', () => {
+  beforeEach(async () => {
+    fake.rows = chat()
+    fake.olderPages = []
+    fake.status = 'running'
+    await new Promise((r) => setTimeout(r, 150))
+    fs.rmSync(await REACH_FILE(), { force: true })
+  })
+
+  const done = (): Msg => messages()[0]
+  /** The reply the node took off a message (thread-answer-off.ts): its turn answered it with no answer kept. */
+  const takenOff = async (reply: Row) => ({ at: iso(NOW), by: 'agent', replyAt: reply.timestamp, sig: (await import('../../../src/core/org/thread-answer-off.js')).answerSig(reply.text) })
+  const t = (k: number) => iso(NOW - 60_000 + k * 1000)
+  const reach = () => import('../../../src/core/org/thread-answer-reach.js')
+
+  it('an old message followed by later turns gives up after TRIES_MAX turn ends, and the next reads no older page for it', async () => {
+    // Its row is in the chat and its reply was taken off; another one's row never reached this chat.
+    const row = fake.rows[1000]
+    fake.msgs = [
+      done(),
+      { id: 'tm-seed', at: row.timestamp, text: row.text, via: 'chat', sid: SID, answerOff: await takenOff(fake.rows[1001]) },
+      { id: 'tm-trays', at: iso(NOW - 13 * 60 * MIN), text: 'Where do the seed trays go?', via: 'chat', sid: SID },
+    ]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    for (let i = 0; i < TRIES_MAX; i++) expect(await pass(mod)).toBeGreaterThan(0)
+    expect([gaveUp('tm-seed', 'turn'), gaveUp('tm-trays', 'turn')]).toEqual([true, true])
+    expect(await pass(mod)).toBe(0)
+  })
+
+  it('the message whose turn is the running one is never counted, however many turn ends pass', async () => {
+    // His message opened the running turn; another came in after its tool call, into that same turn.
+    fake.rows.push(
+      { role: 'user', sentBy: 'person', text: 'Is the hose reel fixed yet?', timestamp: t(0), msgId: 'h1' },
+      { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(1), msgId: 'h2' },
+      { role: 'user', sentBy: 'person', text: 'Where did the rake go?', timestamp: t(2), msgId: 'h3' },
+      { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(3), msgId: 'h4' },
+    )
+    fake.msgs = [
+      done(),
+      { id: 'tm-hose', at: t(0), text: 'Is the hose reel fixed yet?', via: 'chat', sid: SID },
+      { id: 'tm-rake', at: t(2), text: 'Where did the rake go?', via: 'chat', sid: SID },
+    ]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    for (let i = 0; i < TRIES_MAX + 2; i++) expect(await pass(mod)).toBeGreaterThan(0)
+    expect([gaveUp('tm-hose', 'turn'), gaveUp('tm-rake', 'turn')]).toEqual([false, false])
+    // The reply is written and the chat comes to rest: the turn's end finds it.
+    fake.rows.push({ role: 'assistant', text: 'Yes, the hose reel turns freely now.', timestamp: t(4), msgId: 'h5' })
+    fake.status = 'idle'
+    await pass(mod, iso(Date.now() + 1000))
+    expect(fake.msgs.find((m) => m.id === 'tm-hose')?.answer?.text).toBe('Yes, the hose reel turns freely now.')
+  })
+
+  it('a message taken mid-turn is counted once that turn ends and another opens; the new turn\'s own is not', async () => {
+    const reply: Row = { role: 'assistant', text: 'The garlic goes in next week.', timestamp: t(3), msgId: 'g4' }
+    fake.rows.push(
+      { role: 'user', sentBy: 'person', text: 'Plant the garlic now?', timestamp: t(0), msgId: 'g1' },
+      { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(1), msgId: 'g2' },
+      { role: 'user', sentBy: 'person', text: 'Is the hose reel fixed yet?', timestamp: t(2), msgId: 'g3' },
+      reply,
+      { role: 'user', sentBy: 'person', text: 'Turn the compost too.', timestamp: t(4), msgId: 'g5' },
+      { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(5), msgId: 'g6' },
+    )
+    fake.msgs = [
+      done(),
+      { id: 'tm-hose', at: t(2), text: 'Is the hose reel fixed yet?', via: 'chat', sid: SID, answerOff: await takenOff(reply) },
+      { id: 'tm-compost', at: t(4), text: 'Turn the compost too.', via: 'chat', sid: SID },
+    ]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    for (let i = 0; i < TRIES_MAX; i++) await pass(mod)
+    expect([gaveUp('tm-hose', 'turn'), gaveUp('tm-compost', 'turn')]).toEqual([true, false])
   })
 })
 
