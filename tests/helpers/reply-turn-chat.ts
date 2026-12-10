@@ -14,6 +14,7 @@ import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { applyRowLines, type RowLine } from '../../src/core/org/row-lines.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { ReplyThread } from '../../src/core/org/reply-thread.js'
 
@@ -60,7 +61,8 @@ export async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: 
   return lines.flatMap((l) => ('id' in l.message ? [l.message.id] : []))
 }
 
-export const peerNote = (text: string) => `<walnut-message from-task="peer-1" kind="message">${text}</walnut-message>`
+/** A peer's note in the envelope Walnut really frames it in (a delivery, never a person's turn). */
+export const peerNote = (text: string) => buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Seed trays [0000beef]' }, body: text })
 
 let turnGen = 0
 /** The runner streams a message of the turn to the turn-end hook's record, under its row's message id. */
