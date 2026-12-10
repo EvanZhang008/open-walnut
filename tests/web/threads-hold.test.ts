@@ -222,7 +222,10 @@ describe('a pull at the end of the range that no input made', () => {
     expect(hook).toMatch(/const pickRead = \(\) => \{[\s\S]{0,80}keep\(box, 'repick'\);/)
     expect(hook).toContain('box.addEventListener(SCROLL_REPICK_EVENT, pickRead);')
     expect(hook).toContain(': since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;')
-    expect(hook.match(/keep\(box, 'commit'\)/g)).toHaveLength(1)
+    // Two keeps as a commit: the render's own, and the page shown again (hidden Home, 2026-12-10), which
+    // reads no pull: it clears the scroll read before the render first, so `since` is null there.
+    expect(hook.match(/keep\(box, 'commit'\)/g)).toHaveLength(2)
+    expect(hook.match(/before\.current = null;\s*keep\(box, 'commit'\);/g)).toHaveLength(1)
     expect(hook).toContain("new ResizeObserver(() => keep(box, 'mark'))")
   })
 })
