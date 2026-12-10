@@ -4,8 +4,10 @@
  *
  * 2026-12-09, on a day the server wrote 89 GiB to disk: each read at a turn's end bumped a counter
  * by writing the whole 3.3 MB file again, 15 writes and 49 MiB in ten minutes. A read now writes
- * nothing; the counts a person reads still hold it; one write every DONE_FLUSH_MS and one at the
- * server's stop put the gathered reads in the file.
+ * nothing; the counts a person reads still hold it; the gathered reads go into the file with its
+ * next change (a pass), else in one write DONE_FLUSH_MS after the first of them, and at the
+ * server's stop. 2026-12-10: a write of their own every five minutes was still two of the file's
+ * three writes (3.4 MB each) in ten minutes, so they ride the pass's write and wait 30 minutes.
  */
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,21 +76,50 @@ describe('the Done check\'s reads between writes', () => {
     } finally {
       timers.mockRestore()
     }
-    expect(DONE_FLUSH_MS).toBe(5 * 60_000)
+    expect(DONE_FLUSH_MS).toBe(30 * 60_000)
     expect(armed).toHaveLength(1)
     armed[0][0]()
     await vi.waitFor(() => expect(onDisk().days[dayOf(NOW)]?.nA?.done).toEqual({ result: 2 }))
     expect(onDisk().days[dayOf(NOW)].nB.done).toEqual({ none: 1 })
   })
 
-  it('a pass written while reads wait keeps its own counts, and the flush adds the reads to them', async () => {
-    noteDoneReads('nA', ['result'], 700, NOW)
+  it('a pass written while reads wait takes them along: one write holds both, and none of their own follows', async () => {
+    for (let n = 0; n < 20; n++) noteDoneReads('nA', ['result'], 35, NOW)
+    noteDoneReads('nB', ['none'], 300, NOW)
+    const before = inode()
     await updateAudit((cur) => recordPass(cur, 'nA', emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls: 2, callMs: 900 }, NOW))
-    expect(onDisk().days[dayOf(NOW)].nA).toMatchObject({ passes: 1, calls: 2 })
-    expect(onDisk().days[dayOf(NOW)].nA.done).toBeUndefined()
-    expect(await totals('nA')).toMatchObject({ passes: 1, calls: 2, done: { result: 1 }, doneMs: 700 })
+    const written = inode()
+    expect(written).not.toBe(before)
+    expect(onDisk().days[dayOf(NOW)].nA).toMatchObject({ passes: 1, calls: 2, callMs: 900, done: { result: 20 }, doneMs: 700 })
+    expect(onDisk().days[dayOf(NOW)].nB).toMatchObject({ done: { none: 1 }, doneMs: 300 })
+    // Counted once, in the file and in what a person reads.
+    expect(await totals('nA')).toMatchObject({ passes: 1, calls: 2, done: { result: 20 }, doneMs: 700 })
+    // Nothing waits: the flush (the timer's, the stop's) writes nothing.
+    await flushDoneReads(true)
+    expect(inode()).toBe(written)
+  })
+
+  it('a change that leaves the file as read writes nothing, and the reads wait for the next write', async () => {
+    noteDoneReads('nA', ['result'], 700, NOW)
+    const before = inode()
+    await updateAudit((cur) => cur)
+    expect(inode()).toBe(before)
+    expect(onDisk().days).toEqual({})
+    expect(await totals('nA')).toMatchObject({ done: { result: 1 }, doneMs: 700 })
     await flushDoneReads()
-    expect(onDisk().days[dayOf(NOW)].nA).toMatchObject({ passes: 1, calls: 2, callMs: 900, done: { result: 1 }, doneMs: 700 })
+    expect(onDisk().days[dayOf(NOW)].nA).toMatchObject({ done: { result: 1 }, doneMs: 700 })
+  })
+
+  it('a pass whose write fails keeps the reads it took, in front of the ones noted meanwhile', async () => {
+    noteDoneReads('nA', ['result'], 700, NOW)
+    fs.rmSync(auditFilePath())
+    fs.mkdirSync(auditFilePath())
+    fs.writeFileSync(`${auditFilePath()}/in-the-way`, 'x')
+    await expect(updateAudit((cur) => recordPass(cur, 'nA', emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls: 0, callMs: 0 }, NOW))).rejects.toThrow()
+    noteDoneReads('nA', ['none'], 300, NOW)
+    fs.rmSync(auditFilePath(), { recursive: true })
+    await flushDoneReads()
+    expect(onDisk().days[dayOf(NOW)].nA).toMatchObject({ done: { result: 1, none: 1 }, doneMs: 1_000 })
   })
 
   it('a flush whose write fails keeps the reads for the next one', async () => {

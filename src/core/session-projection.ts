@@ -445,14 +445,15 @@ export async function buildSessionProjection(from: {
 }
 
 /**
- * Export the current session list: write the projection cache (always), push
+ * Export the current session list: keep it as the projection cache (its file is
+ * written at most once every PROJECTION_FILE_GAP_MS, projection-cache.ts), push
  * it to the cloud over the bridge (fire-and-forget), and — while the
  * `sync.legacy_projection_files` knob is on — also rewrite the legacy
  * git-synced file (atomic writes throughout).
  */
 export async function exportSessionProjection(): Promise<number> {
   const projection = await buildSessionProjection()
-  await writeProjectionCache('sessions', projection)
+  await writeProjectionCache('sessions', projection, Date.now(), { spaced: true })
   if (await legacyProjectionFilesEnabled()) {
     await writeJsonFile(SESSION_PROJECTION_FILE, projection)
   }

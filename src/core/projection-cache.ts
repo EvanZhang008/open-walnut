@@ -25,12 +25,17 @@
  * Modeled on history-disk-cache.ts: local-disk persistence (survives restarts —
  * the pushed data is authoritative on the cloud box), null on missing/corrupt.
  * Writes are atomic via writeJsonFile (which also mkdir -p's the parent).
+ *
+ * The leader's own exports reach their file at most once every PROJECTION_FILE_GAP_MS
+ * (writeProjectionCache `spaced`); its readers get the newest export from memory
+ * (readProjectionCache), and the push to the companion is not held back.
  */
 
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { PROJECTION_CACHE_DIR, TRANSCRIPT_CACHE_DIR, WALNUT_HOME } from '../constants.js';
 import { writeJsonFile, writeJsonText } from '../utils/fs.js';
+import { createSpacedWrites } from '../utils/spaced-writes.js';
 import { log } from '../logging/index.js';
 import { isFollower } from './server-role.js';
 import { accountDoorsGuarded, onOutwardDoorsOpened, outwardDoorRefusal } from './leader/switch/doors.js';
@@ -115,41 +120,99 @@ const writeChains = new Map<ProjectionKind, Promise<void>>();
 /** The longest a projection file keeps an older `exportedAt` while exports bring the same rows. */
 export const PROJECTION_FILE_REFRESH_MS = DELIVERY_BOUND_MS['projection-upsert'];
 
+/**
+ * The least time between two writes of a projection file by the exporter of this process
+ * (`spaced`). The first export after a quiet stretch is written at once; the ones after it wait
+ * here, the newest replacing the one before, and go to the file when the gap is up or the server
+ * stops (flushProjectionFiles).
+ *
+ * Why (2026-12-10): the leader wrote its task list (1.2 MB) 15 to 29 times in ten minutes and its
+ * session list (0.7 MB) 18 times, one whole file for each small change, and nothing but this
+ * process reads those files while it runs: every reader goes through readProjectionCache, which
+ * hands out the export that waits. What a crash costs: the file is up to this far behind until the
+ * exporters' first export of the next start (a few seconds after it), which builds it anew from
+ * the stores. The receiving side (a pushed frame, events-v1.ts) is never spaced: its import reads
+ * the file it was just given.
+ */
+export const PROJECTION_FILE_GAP_MS = 5 * 60_000;
+
+/** An envelope as its file holds it: its JSON, the hash of its rows (preparePush) and its `exportedAt`. */
+interface EnvelopeText { data: string; hash: string; stamp: unknown }
+/** The newest export of each kind not yet in its file. */
+const waitingFiles = new Map<ProjectionKind, EnvelopeText>();
+const fileWrites = createSpacedWrites<ProjectionKind>({
+  gapMs: PROJECTION_FILE_GAP_MS,
+  write: (which) => writeWaitingProjection(which),
+  onError: (which, err) => log.session.warn('projection-cache: a projection file was not written; the next export writes it', {
+    which, error: err instanceof Error ? err.message : String(err),
+  }),
+});
+
+/** The export that waits goes to its file, in the kind's order of writes; it stops waiting once the file holds it. */
+async function writeWaitingProjection(which: ProjectionKind): Promise<void> {
+  const waiting = waitingFiles.get(which);
+  if (!waiting) return;
+  await inKindOrder(which, () => writeEnvelopeNow(which, waiting, Date.now()));
+  if (waitingFiles.get(which) === waiting) waitingFiles.delete(which);
+}
+
+/** The server stops: every export that waits is written now. Never throws. */
+export async function flushProjectionFiles(): Promise<void> {
+  await fileWrites.flush();
+}
+
 /** Atomic write of a projection envelope. Throws on I/O failure (callers on
  *  the export path treat a failed cache write as a failed export). An envelope
  *  whose rows are the ones the file holds is not written again: the shared
  *  write helper leaves a file alone when it holds the content this process
  *  last wrote to it (utils/fs.ts lastWritten), named here by the rows' hash,
  *  and moves its mtime as a write would (the companion's import is gated on it).
- *  Compact JSON: every reader parses it, and the indent was a third of the bytes. */
-export function writeProjectionCache(which: ProjectionKind, payload: unknown, now = Date.now()): Promise<void> {
+ *  Compact JSON: every reader parses it, and the indent was a third of the bytes.
+ *  `spaced` (the exporters of this process): the envelope is kept for this process's readers at
+ *  once and written at most once every PROJECTION_FILE_GAP_MS (above). An export the gap does not
+ *  hold back is in the file when the promise resolves; one it holds back resolves at once. A
+ *  failed write is logged, not thrown. */
+export function writeProjectionCache(which: ProjectionKind, payload: unknown, now = Date.now(), opts: { spaced?: boolean } = {}): Promise<void> {
   // Serialized here, in the caller's turn: the payload is the caller's to change afterwards.
   const prep = preparePush({ which, data: payload });
   const stamp = (payload as { exportedAt?: unknown } | null)?.exportedAt;
-  // The writes of one kind's file run one after another, in the order they were asked. Each
-  // decides what the file holds only once the one before it is done: two exports of the same rows
-  // at once (a route's read beside the debounced export of one change) write the file once, and
-  // an export of older rows never lands after one of newer rows.
-  const run = (writeChains.get(which) ?? Promise.resolve()).then(() => writeProjectionNow(which, payload, prep, stamp, now));
+  const envelope: EnvelopeText | null = prep && prep.data !== undefined ? { data: prep.data, hash: prep.hash, stamp } : null;
+  if (opts.spaced && envelope) {
+    waitingFiles.set(which, envelope);
+    return fileWrites.ask(which) === 0 ? fileWrites.flush(which) : Promise.resolve();
+  }
+  // Written now: an export that waits is older than this one.
+  waitingFiles.delete(which);
+  fileWrites.drop(which);
+  return inKindOrder(which, async () => {
+    if (envelope) return writeEnvelopeNow(which, envelope, now);
+    // Not a stamped envelope: nothing to compare it by.
+    heldFiles.delete(which);
+    await writeJsonFile(projectionCachePath(which), payload);
+  });
+}
+
+/**
+ * The writes of one kind's file run one after another, in the order they were asked. Each decides
+ * what the file holds only once the one before it is done: two exports of the same rows at once (a
+ * route's read beside the debounced export of one change) write the file once, and an export of
+ * older rows never lands after one of newer rows.
+ */
+function inKindOrder(which: ProjectionKind, write: () => Promise<void>): Promise<void> {
+  const run = (writeChains.get(which) ?? Promise.resolve()).then(write);
   const tail = run.then(() => {}, () => {});
   writeChains.set(which, tail);
   void tail.then(() => { if (writeChains.get(which) === tail) writeChains.delete(which); });
   return run;
 }
 
-async function writeProjectionNow(which: ProjectionKind, payload: unknown, prep: ReturnType<typeof preparePush>, stamp: unknown, now: number): Promise<void> {
+async function writeEnvelopeNow(which: ProjectionKind, { data, hash, stamp }: EnvelopeText, now: number): Promise<void> {
   const file = projectionCachePath(which);
-  if (!prep || prep.data === undefined) {
-    // Not a stamped envelope: nothing to compare it by.
-    heldFiles.delete(which);
-    await writeJsonFile(file, payload);
-    return;
-  }
   const kept = heldFiles.get(which);
   // Written whatever the file holds when its stamp is not known here, or is due its refresh.
-  const always = !kept || kept.hash !== prep.hash || now - kept.at >= PROJECTION_FILE_REFRESH_MS;
-  const wrote = await writeJsonText(file, `${prep.data}\n`, { contentKey: prep.hash, always });
-  if (wrote) heldFiles.set(which, { hash: prep.hash, at: now, fileStamp: stamp, latestStamp: stamp });
+  const always = !kept || kept.hash !== hash || now - kept.at >= PROJECTION_FILE_REFRESH_MS;
+  const wrote = await writeJsonText(file, `${data}\n`, { contentKey: hash, always });
+  if (wrote) heldFiles.set(which, { hash, at: now, fileStamp: stamp, latestStamp: stamp });
   // Left out: `kept` is still this file (the same rows, never `always`).
   else if (kept) kept.latestStamp = stamp;
 }
@@ -157,8 +220,11 @@ async function writeProjectionNow(which: ProjectionKind, payload: unknown, prep:
 /** Parsed cache content or null (missing/corrupt/empty). Validation of the
  *  envelope (version gate etc.) stays with the seam functions. A file this
  *  process left alone for an export of the same rows reads with that export's
- *  `exportedAt` (heldFiles). */
+ *  `exportedAt` (heldFiles), and an export that waits for its write (`spaced`)
+ *  is what is read, not the older file. */
 export async function readProjectionCache(which: ProjectionKind): Promise<unknown | null> {
+  const waiting = waitingFiles.get(which);
+  if (waiting) return JSON.parse(waiting.data) as unknown;
   try {
     const parsed = JSON.parse(await fsp.readFile(projectionCachePath(which), 'utf-8')) as unknown;
     const kept = heldFiles.get(which);
@@ -242,6 +308,8 @@ export function _resetProjectionCacheForTesting(): void {
   pendingTranscriptPushSids.clear();
   heldFiles.clear();
   writeChains.clear();
+  waitingFiles.clear();
+  fileWrites.clear();
   _resetProjectionPushStateForTesting();
 }
 

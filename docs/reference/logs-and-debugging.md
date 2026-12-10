@@ -207,7 +207,12 @@ the SSD and feeds the file system's event log. 2026-12-09: the live server wrote
   (`src/utils/fs.ts`), which leave a file alone when it already holds the text. A store that changes
   many times a minute keeps its small hot part apart from its large cold part, or gathers its changes
   and writes them together; an export compares its rows without its timestamp before it writes.
-  Guards: `tests/utils/write-unchanged-skip.test.ts`, `tests/e2e/disk-write-budget.test.ts`.
+  A file that only this process reads while it runs (the task and session lists under
+  `cache/projections/`, a session's first-paint view) is asked for through `createSpacedWrites`
+  (`src/utils/spaced-writes.ts`): written at once the first time, then at most once per gap with
+  the newest content, and at the server's stop; its readers get the newest from memory meanwhile.
+  Guards: `tests/utils/write-unchanged-skip.test.ts`, `tests/e2e/disk-write-budget.test.ts`,
+  `tests/utils/spaced-writes.test.ts`.
 
 ## Debugging the Claude Code CLI (stuck or silent sessions)
 

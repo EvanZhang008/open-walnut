@@ -5,7 +5,9 @@
  * Both routes export the list inline and read it back. Since 2026-12-09 (89 GiB written to disk in
  * a day, the 1.4 MB task list 53 times in 10 minutes) an export of the same rows writes no file
  * (src/core/projection-cache.ts). The phone shows `syncedAt` as "Synced X ago": it must be the
- * time of this request's export, not of the file's last rewrite.
+ * time of this request's export, not of the file's last rewrite. Since 2026-12-10 an export of new
+ * rows inside PROJECTION_FILE_GAP_MS of the file's last write is served from memory at once and
+ * reaches the file when the gap is up or the server stops.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -20,7 +22,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-syn
 import { WALNUT_HOME, CONFIG_FILE } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { resetIndexBootstrap } from '../../../src/web/routes/notes-v2.js'
-import { projectionCachePath } from '../../../src/core/projection-cache.js'
+import { flushProjectionFiles, projectionCachePath } from '../../../src/core/projection-cache.js'
 
 let server: HttpServer
 let port: number
@@ -55,7 +57,7 @@ async function get(route: string): Promise<{ syncedAt: string; rows: unknown[] }
 }
 
 describe('syncedAt while the list does not change', () => {
-  it('GET /api/v1/tasks: a second read of the same list writes no file and still moves syncedAt; a new task writes', async () => {
+  it('GET /api/v1/tasks: a second read of the same list writes no file and still moves syncedAt; a new task is served at once and written at the flush', async () => {
     const tm = await import('../../../src/core/task-manager.js')
     await tm.ensureProject('General', 'local')
     await tm.addTask({ title: 'Buy milk', project: 'General', priority: 'none', description: '', status: 'todo' } as Parameters<typeof tm.addTask>[0])
@@ -73,7 +75,12 @@ describe('syncedAt while the list does not change', () => {
     await tm.addTask({ title: 'Ship v1', project: 'General', priority: 'none', description: '', status: 'todo' } as Parameters<typeof tm.addTask>[0])
     const third = await get('/api/v1/tasks')
     expect(third.rows.length).toBe(first.rows.length + 1)
+    // Inside the gap of the file's last write: the route answered from the export that waits.
+    expect(inode('tasks')).toBe(file)
+    await flushProjectionFiles()
     expect(inode('tasks')).not.toBe(file)
+    const onDisk = JSON.parse(fsSync.readFileSync(projectionCachePath('tasks'), 'utf-8')) as { tasks: Array<{ title: string }> }
+    expect(onDisk.tasks.map((t) => t.title)).toContain('Ship v1')
   }, 30_000)
 
   it('GET /api/v1/sessions: a second read of the same list writes no file and still moves syncedAt', async () => {

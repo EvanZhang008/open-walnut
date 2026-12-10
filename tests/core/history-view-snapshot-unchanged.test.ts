@@ -17,7 +17,7 @@ vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { WALNUT_HOME, HISTORY_CACHE_DIR } from '../../src/constants.js';
 import {
-  _resetHistoryViewsForTesting, flushHistoryViewsForTesting, readHistoryView, readHistoryViewMeta, saveHistoryView,
+  _resetHistoryViewsForTesting, flushHistoryViews, readHistoryView, readHistoryViewMeta, saveHistoryView,
   deleteHistoryView, pruneHistoryViews,
 } from '../../src/core/history-view-snapshot.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
@@ -34,7 +34,7 @@ async function save(sid: string, texts: string[], at: number, ready?: string): P
   const took = saveHistoryView(sid, {
     messages: texts.map(row), total: texts.length, ...(ready ? { readyKey: ready, origin: 'ready' as const } : {}),
   }, { generation: 0, at });
-  await flushHistoryViewsForTesting();
+  await flushHistoryViews();
   return took;
 }
 
@@ -80,7 +80,7 @@ describe('a view whose rows the file already holds', () => {
     _resetHistoryViewsForTesting();
     // The same rows with another total: the file's text differs past the messages.
     saveHistoryView('s1', { messages: ['a', 'b'].map(row), total: 9 }, { generation: 0, at: 2_000 });
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     expect(inode('s1')).not.toBe(first);
     expect(onDisk('s1').total).toBe(9);
   });
@@ -146,7 +146,7 @@ describe('a view whose rows the file already holds', () => {
     await save('s1', ['a'], 1_000);
     await deleteHistoryView('s1');
     expect(saveHistoryView('s1', { messages: [row('a')], total: 1 }, { generation: 1, at: 2_000 })).toBe(true);
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     expect(fs.existsSync(file('s1'))).toBe(true);
 
     await save('s2', ['a'], 1_000);

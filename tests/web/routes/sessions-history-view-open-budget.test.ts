@@ -65,7 +65,7 @@ import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
-import { _resetHistoryViewsForTesting, flushHistoryViewsForTesting } from '../../../src/core/history-view-snapshot.js';
+import { _resetHistoryViewsForTesting, flushHistoryViews } from '../../../src/core/history-view-snapshot.js';
 
 function createApp() {
   const app = express();
@@ -101,7 +101,7 @@ describe("Walnut's own share of opening a remote session", () => {
       expect(full.body.messages).toHaveLength(200);
       // Only calls after the host went down belong to the first-paint budget.
       hostCalls.length = 0;
-      if (kept !== 'in memory') { await flushHistoryViewsForTesting(); _resetHistoryViewsForTesting(); }
+      if (kept !== 'in memory') { await flushHistoryViews(); _resetHistoryViewsForTesting(); }
 
       // The host stops answering: every read of it now hangs forever.
       hostHung = true;

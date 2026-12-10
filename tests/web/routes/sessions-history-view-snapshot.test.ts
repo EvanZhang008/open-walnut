@@ -44,7 +44,7 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { invalidateSessionHistoryCaches } from '../../../src/core/session-history.js';
-import { _resetHistoryViewsForTesting, flushHistoryViewsForTesting, readHistoryView, saveHistoryView, deleteHistoryView, beginHistoryViewRead, VIEW_MAX_MESSAGES } from '../../../src/core/history-view-snapshot.js';
+import { _resetHistoryViewsForTesting, flushHistoryViews, readHistoryView, saveHistoryView, deleteHistoryView, beginHistoryViewRead, VIEW_MAX_MESSAGES } from '../../../src/core/history-view-snapshot.js';
 
 function createApp() {
   const app = express();
@@ -95,7 +95,7 @@ describe('remote first paint from the last served view', () => {
     await createSessionRecord(sid, '', 'p', '/w', { host: 'clouddev' });
     historyBySid.set(sid, Array.from({ length: 5 }, (_, i) => msg(i)));
     await request(createApp()).get(`/api/sessions/${sid}/history?tail=400`);
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     _resetHistoryViewsForTesting();
     reads.length = 0;
     const p1 = await request(createApp()).get(`/api/sessions/${sid}/history?source=streams&tail=400`);
@@ -108,7 +108,7 @@ describe('remote first paint from the last served view', () => {
     await createSessionRecord(sid, '', 'p', '/w', { host: 'clouddev' });
     historyBySid.set(sid, Array.from({ length: 5 }, (_, i) => msg(i)));
     await request(createApp()).get(`/api/sessions/${sid}/history?tail=400`);
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     await invalidateSessionHistoryCaches(sid, 'clouddev');
     expect(await readHistoryView(sid)).toBeNull();
     const p1 = await request(createApp()).get(`/api/sessions/${sid}/history?source=streams&tail=400`);
@@ -166,7 +166,7 @@ describe('remote first paint from the last served view', () => {
     saveHistoryView(sid, { messages: [msg(0) as never], total: 1 }, gen);
     await deleteHistoryView(sid);
     saveHistoryView(sid, { messages: [msg(1) as never], total: 1 }, gen);
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     _resetHistoryViewsForTesting();
     expect(await readHistoryView(sid)).toBeNull();
   });

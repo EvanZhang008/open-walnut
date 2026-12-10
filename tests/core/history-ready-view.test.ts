@@ -40,7 +40,7 @@ import {
   type ReadyViewConnection, type ReadyViewFetchDeps,
 } from '../../src/core/history-ready-view.js';
 import {
-  _resetHistoryViewsForTesting, flushHistoryViewsForTesting, readHistoryView, readHistoryViewMeta,
+  _resetHistoryViewsForTesting, flushHistoryViews, readHistoryView, readHistoryViewMeta,
   saveHistoryView, deleteHistoryView, historyViewGeneration, beginHistoryViewRead, pruneHistoryViews, FIRST_PAINT_SHAPE_GRACE,
 } from '../../src/core/history-view-snapshot.js';
 import { HISTORY_PARSER_VERSION } from '../../src/core/history-parser-version.js';
@@ -227,7 +227,7 @@ describe('an answer', () => {
     }
     const far = await fetchReadyView(record(), { interactive: true, deps: deps(fakeConn(() => readyAnswer([row(0)], { schema: HISTORY_CACHE_SCHEMA - FIRST_PAINT_SHAPE_GRACE - 1 }))) });
     expect(far).toEqual({ kind: 'unavailable', reason: 'schema' });
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     expect(await readHistoryView('rv-session')).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe('an answer', () => {
     put('rv-shape-new', HISTORY_CACHE_SCHEMA + 1);
     expect((await readHistoryView('rv-shape-1'))?.messages).toHaveLength(1);
     // Shown, never kept: a pending write of this session cannot stamp it with the new schema.
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     expect(JSON.parse(fs.readFileSync(path.join(viewsDir, 'rv-shape-1.json'), 'utf8')).schema).toBe(HISTORY_CACHE_SCHEMA - 1);
     expect(await readHistoryView('rv-shape-far')).toBeNull();
     expect(await readHistoryView('rv-shape-new')).toBeNull();
@@ -374,11 +374,11 @@ describe('readyViewWithin', () => {
         interactive: false, read: beginHistoryViewRead('rv-session', 1_000), deps: deps(conn),
       });
       expect(saveHistoryView('rv-session', { messages: [row(0), row(1), row(2)], total: 3 }, beginHistoryViewRead('rv-session', 2_000))).toBe(true);
-      await flushHistoryViewsForTesting();
+      await flushHistoryViews();
       if (restart) _resetHistoryViewsForTesting(); // memory gone: only the disk meta knows
       release();
       expect((await pending).kind).toBe('rows');
-      await flushHistoryViewsForTesting();
+      await flushHistoryViews();
       _resetHistoryViewsForTesting();
       const kept = await readHistoryView('rv-session');
       expect(kept?.messages, `restart=${restart}`).toHaveLength(3);
@@ -435,7 +435,7 @@ describe('the view meta', () => {
   it('is written beside its view, and a route view clears the ready key', async () => {
     const sid = 'rv-meta';
     saveHistoryView(sid, { messages: [row(0)], total: 1, readyKey: 'k1', origin: 'ready' }, beginHistoryViewRead(sid));
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     expect(JSON.parse(fs.readFileSync(path.join(viewsDir, `${sid}.meta`), 'utf8'))).toMatchObject({ readyKey: 'k1', contentAt: expect.any(Number) });
     _resetHistoryViewsForTesting();
     expect(await readHistoryViewMeta(sid)).toMatchObject({ readyKey: 'k1' });
@@ -443,7 +443,7 @@ describe('the view meta', () => {
     // A key without the ready origin is not kept: only the daemon's own view carries one.
     saveHistoryView(sid, { messages: [row(0), row(1)], total: 2, readyKey: 'forged' }, beginHistoryViewRead(sid));
     expect((await readHistoryViewMeta(sid))?.readyKey).toBeUndefined();
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     _resetHistoryViewsForTesting();
     expect((await readHistoryViewMeta(sid))?.readyKey).toBeUndefined();
     expect((await readHistoryView(sid))?.messages).toHaveLength(2);
@@ -452,13 +452,13 @@ describe('the view meta', () => {
   it('goes with its view: deleted, pruned, and never read for a view that is gone', async () => {
     const sid = 'rv-meta-gone';
     saveHistoryView(sid, { messages: [row(0)], total: 1, readyKey: 'k1', origin: 'ready' }, beginHistoryViewRead(sid));
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     await deleteHistoryView(sid);
     expect(fs.existsSync(path.join(viewsDir, `${sid}.meta`))).toBe(false);
 
     const old = 'rv-meta-old';
     saveHistoryView(old, { messages: [row(0)], total: 1, readyKey: 'k2', origin: 'ready' }, beginHistoryViewRead(old));
-    await flushHistoryViewsForTesting();
+    await flushHistoryViews();
     await pruneHistoryViews({ maxAgeMs: -1 });
     expect(fs.existsSync(path.join(viewsDir, `${old}.json`))).toBe(false);
     expect(fs.existsSync(path.join(viewsDir, `${old}.meta`))).toBe(false);

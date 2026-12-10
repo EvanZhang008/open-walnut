@@ -44,6 +44,8 @@ async function readRaw(): Promise<Record<string, unknown>> {
 async function wipe(): Promise<void> {
   closeDb();
   _resetForTesting();
+  // A wiped home is another process's: no export of the last test waits for its file.
+  _resetProjectionCacheForTesting();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
 }
 

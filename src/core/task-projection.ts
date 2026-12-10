@@ -427,14 +427,15 @@ export async function buildTaskProjection(): Promise<TaskProjection> {
 }
 
 /**
- * Export the current task list: write the projection cache (always), push it
+ * Export the current task list: keep it as the projection cache (its file is
+ * written at most once every PROJECTION_FILE_GAP_MS, projection-cache.ts), push it
  * to the cloud over the bridge (fire-and-forget), and — while the
  * `sync.legacy_projection_files` knob is on — also rewrite the legacy
  * git-synced file (atomic writes throughout).
  */
 export async function exportTaskProjection(): Promise<number> {
   const projection = await withBoardOrderInputs(await buildTaskProjection())
-  await writeProjectionCache('tasks', projection)
+  await writeProjectionCache('tasks', projection, Date.now(), { spaced: true })
   if (await legacyProjectionFilesEnabled()) {
     await writeJsonFile(PROJECTION_FILE, projection)
   }

@@ -38,12 +38,16 @@
  * 1 to 2 MB file written again for each answer of the history route, an empty delta too). The view
  * file then keeps the `savedAt`, `contentAt` and ready key of its last rewrite, and the `.meta`
  * holds the current ones: a view read from disk takes them from its `.meta` (readHistoryView).
+ *
+ * A session's view file is written at most once every VIEW_WRITE_GAP_MS (below): while it waits,
+ * the newest view is in memory, where every open of this process reads it first.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HISTORY_CACHE_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
 import { textDigest } from '../utils/fs.js';
+import { createSpacedWrites } from '../utils/spaced-writes.js';
 import { noteDiskWrite, noteDiskWriteSkipped } from './observability/disk-writes.js';
 import { HISTORY_CACHE_SCHEMA } from './history-disk-cache.js';
 import type { SessionHistoryMessage } from './session-history.js';
@@ -103,12 +107,31 @@ const PRUNE_EVERY_MS = 60 * 60 * 1000;
 /** A view written as JSON past this is not kept: its first paint would cost what it saves. */
 export const VIEW_MAX_BYTES = 8 * 1024 * 1024;
 
+/**
+ * The least time between two writes of one session's view file. The first save after a quiet
+ * stretch is written WRITE_COALESCE_MS later, as before; the saves after it stay in memory and the
+ * newest goes to the file when the gap is up, when memory lets the view go (remember), or when the
+ * server stops (flushHistoryViews).
+ *
+ * Why (2026-12-10): a session at work got its whole view (about 1 MB) written again for each turn:
+ * 28 to 71 writes and 33 to 71 MB in ten minutes on the live server, for about ten sessions. A view
+ * is the picture of an open's first paint, and while this process runs that picture comes from
+ * memory. What a crash costs: a session's file is up to this far behind, so its first open after
+ * the restart paints that older tail until the full read replaces it, as it does after any save.
+ */
+export const VIEW_WRITE_GAP_MS = 10 * 60_000;
+
 const memory = new Map<string, HistoryViewSnapshot>();
-const pending = new Map<string, ReturnType<typeof setTimeout>>();
+/** Views memory let go while their write waited: kept, and read, until that write has run. */
+const leaving = new Map<string, HistoryViewSnapshot>();
 /** Bumped by every delete: a read that began before a rewind must not save the rows it cut. */
 const generations = new Map<string, number>();
-/** One file write per session at a time. */
-const writing = new Map<string, Promise<void>>();
+/** Which sessions' files wait to be written, and when; one file write per session at a time. */
+const viewWrites = createSpacedWrites<string>({
+  gapMs: VIEW_WRITE_GAP_MS,
+  settleMs: WRITE_COALESCE_MS,
+  write: (sessionId) => flush(sessionId),
+});
 /**
  * The rows this process last wrote to each view file (a digest of the view without what its
  * `.meta` carries) and the file as that write left it (inode and size): a save of the same rows
@@ -175,7 +198,15 @@ export const olderThanKept = (keptAt: number | undefined, at: number): boolean =
 function remember(sessionId: string, view: HistoryViewSnapshot): void {
   memory.delete(sessionId);
   memory.set(sessionId, view);
-  while (memory.size > MEMORY_MAX) memory.delete(memory.keys().next().value as string);
+  leaving.delete(sessionId);
+  while (memory.size > MEMORY_MAX) {
+    const oldest = memory.keys().next().value as string;
+    const gone = memory.get(oldest)!;
+    memory.delete(oldest);
+    // Its file still waits for it, or a write of the session is under way (it may have taken an
+    // older view): written now, from here, after that one, or the save would be lost with it.
+    if (viewWrites.busy(oldest)) { leaving.set(oldest, gone); viewWrites.ask(oldest, 0); void viewWrites.flush(oldest); }
+  }
 }
 
 function viewsDir(): string { return path.join(HISTORY_CACHE_DIR, 'views'); }
@@ -189,7 +220,8 @@ function metaPath(sessionId: string): string { return path.join(viewsDir(), `${s
  */
 export function saveHistoryView(sessionId: string, view: Omit<HistoryViewSnapshot, 'savedAt' | 'contentAt'>, read: HistoryViewRead): boolean {
   if (view.messages.length === 0 || read.generation !== historyViewGeneration(sessionId)) return false;
-  if (olderThanKept(memory.get(sessionId)?.contentAt, read.at)) return false;
+  // A view on its way out of memory still is the kept one until its file holds it.
+  if (olderThanKept((memory.get(sessionId) ?? leaving.get(sessionId))?.contentAt, read.at)) return false;
   const drop = Math.max(0, view.messages.length - VIEW_MAX_MESSAGES);
   const boundary = view.forkBoundaryIndex != null && view.forkBoundaryIndex >= drop ? view.forkBoundaryIndex - drop : undefined;
   const kept: HistoryViewSnapshot = {
@@ -205,15 +237,7 @@ export function saveHistoryView(sessionId: string, view: Omit<HistoryViewSnapsho
     savedAt: new Date().toISOString(),
   };
   remember(sessionId, kept);
-  if (pending.has(sessionId)) return true;
-  const timer = setTimeout(() => {
-    pending.delete(sessionId);
-    const prev = writing.get(sessionId) ?? Promise.resolve();
-    const next = prev.then(() => flush(sessionId)).finally(() => { if (writing.get(sessionId) === next) writing.delete(sessionId); });
-    writing.set(sessionId, next);
-  }, WRITE_COALESCE_MS);
-  timer.unref?.();
-  pending.set(sessionId, timer);
+  viewWrites.ask(sessionId);
   return true;
 }
 
@@ -254,8 +278,18 @@ async function writeMeta(sessionId: string, meta: HistoryViewMeta): Promise<void
   }
 }
 
+/** The session's newest view goes to its file: the one in memory, else the one memory let go while this write waited. */
 async function flush(sessionId: string): Promise<void> {
-  const view = memory.get(sessionId);
+  const left = leaving.get(sessionId);
+  try {
+    await writeView(sessionId, memory.get(sessionId) ?? left);
+  } finally {
+    // Kept until here: an open meanwhile reads it, never the older file.
+    if (left && leaving.get(sessionId) === left) leaving.delete(sessionId);
+  }
+}
+
+async function writeView(sessionId: string, view: HistoryViewSnapshot | undefined): Promise<void> {
   if (!view) return;
   const generation = historyViewGeneration(sessionId);
   const file = viewPath(sessionId);
@@ -345,7 +379,7 @@ export function firstPaintShape(schema: unknown): boolean {
 /** The session's kept view: memory, else disk; null when none or written by a parse shape a first
  *  paint does not show (firstPaintShape). */
 export async function readHistoryView(sessionId: string): Promise<HistoryViewSnapshot | null> {
-  const hot = memory.get(sessionId);
+  const hot = memory.get(sessionId) ?? leaving.get(sessionId);
   if (hot) { touchView(sessionId); return hot; }
   try {
     // The file's identity from the handle its text is read through: the `.meta` must name this file.
@@ -390,7 +424,7 @@ function touchView(sessionId: string): void {
  * the `.meta` beside it. null when there is no view, or only one an older Walnut wrote (no meta).
  */
 export async function readHistoryViewMeta(sessionId: string): Promise<HistoryViewMeta | null> {
-  const hot = memory.get(sessionId);
+  const hot = memory.get(sessionId) ?? leaving.get(sessionId);
   if (hot) return metaOf(hot);
   const meta = await readMetaFile(sessionId);
   if (!meta) return null;
@@ -404,8 +438,8 @@ export async function deleteHistoryView(sessionId: string): Promise<void> {
   generations.set(sessionId, historyViewGeneration(sessionId) + 1);
   memory.delete(sessionId);
   written.delete(sessionId);
-  const timer = pending.get(sessionId);
-  if (timer) { clearTimeout(timer); pending.delete(sessionId); }
+  leaving.delete(sessionId);
+  viewWrites.drop(sessionId);
   try { await fsp.unlink(viewPath(sessionId)); } catch { /* already gone */ }
   try { await fsp.unlink(metaPath(sessionId)); } catch { /* already gone */ }
 }
@@ -448,17 +482,15 @@ export async function pruneHistoryViews(opts: { maxAgeMs?: number; maxFiles?: nu
 /** Tests: drop memory and pending writes. */
 export function _resetHistoryViewsForTesting(): void {
   memory.clear();
+  leaving.clear();
   touchedAt.clear();
-  for (const t of pending.values()) clearTimeout(t);
-  pending.clear();
+  viewWrites.clear();
   generations.clear();
-  writing.clear();
   written.clear();
   lastPruneAt = 0;
 }
 
-/** Tests: write every pending view now. */
-export async function flushHistoryViewsForTesting(): Promise<void> {
-  const ids = [...pending.keys()];
-  for (const id of ids) { clearTimeout(pending.get(id)!); pending.delete(id); await flush(id); }
+/** Every view that waits for its file is written now (the server's stop, and tests). Never throws. */
+export async function flushHistoryViews(): Promise<void> {
+  await viewWrites.flush();
 }

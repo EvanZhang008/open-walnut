@@ -13,7 +13,8 @@
  *           counts are how the other parts of the Threads plan are judged (2026-11-25).
  * A lost file only means findings told once more and a day's counts gone.
  *
- * The Done check's reads are gathered in memory and written at most every DONE_FLUSH_MS (below).
+ * The Done check's reads are gathered in memory and written with the file's next change, at the
+ * latest DONE_FLUSH_MS after the first of them (below).
  */
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
@@ -289,13 +290,16 @@ export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly
 //
 // Each read at a turn's end bumped a counter on its node's day row by writing the whole file again
 // (2026-12-09 on the Mac: 3.3 MB a write, 15 writes and 49 MiB in ten minutes, on a day the server
-// wrote 89 GiB to disk). The reads are gathered here and go into the file in one write, at most
-// every DONE_FLUSH_MS and when the server stops. A crash loses at most that long of these counts,
-// well inside the day's counts a lost file already costs (the header). readAudit adds the reads
-// not yet written to what it returns, so the counts a person reads are whole (but for a read
-// made while a flush is being written: its batch is in neither until the write lands).
+// wrote 89 GiB to disk). The reads are gathered here and go into the file with the next write that
+// changes it anyway (a pass, a note taken back: updateAudit), else in a write of their own
+// DONE_FLUSH_MS after the first of them, and when the server stops. A write of their own every
+// five minutes was still two of the file's three writes in ten minutes (2026-12-10, 3.4 MB each).
+// A crash loses at most that long of these counts, well inside the day's counts a lost file
+// already costs (the header). readAudit adds the reads not yet written to what it returns, so the
+// counts a person reads are whole (but for a read made while its write is under way: its batch is
+// in neither until the write lands).
 
-export const DONE_FLUSH_MS = 5 * 60_000;
+export const DONE_FLUSH_MS = 30 * 60_000;
 /** The reads not yet in the file, per day and node (day first: a day is 10 characters). */
 let doneWaiting = new Map<string, DoneRead[]>();
 let doneTimer: ReturnType<typeof setTimeout> | undefined;
@@ -336,18 +340,15 @@ let doneFlushing: Promise<void> | undefined;
  */
 export async function flushDoneReads(atStop = false): Promise<void> {
   if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
-  // No wait when none is on its way: the reads are taken in the same turn the flush was asked in.
   while (doneFlushing) await doneFlushing;
   if (!doneWaiting.size) return;
   // A leader switch's stop began: the timer writes nothing more, the stop's own step writes them.
   if (!atStop && homeWritesStopped()) return;
-  const batch = doneWaiting;
-  doneWaiting = new Map();
-  const write = updateAudit((cur) => trimAudit(withDoneReads(cur, batch), Date.now())).catch(() => {
-    // Back in front of what came meanwhile, for the next flush.
-    for (const [key, list] of doneWaiting) batch.set(key, [...(batch.get(key) ?? []), ...list]);
-    doneWaiting = batch;
-    armDoneFlush();
+  // Another file than the one read, so updateAudit takes the reads along (below): every read
+  // noted before the file is read under its lock is in this write.
+  const write = updateAudit((cur) => trimAudit(cur, Date.now())).catch(() => {
+    // Not written (the lock, the read or the write failed): they wait for the next write.
+    if (doneWaiting.size) armDoneFlush();
   });
   doneFlushing = write;
   try { await write; } finally { if (doneFlushing === write) doneFlushing = undefined; }
@@ -371,9 +372,33 @@ export async function readAudit(): Promise<AuditFile> {
   return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
 }
 
-/** Locked read-modify-write of the file. */
+/**
+ * Locked read-modify-write of the file. A mutation that hands back another file than it was given
+ * takes the Done check's gathered reads along (above); one that hands back the file as read writes
+ * nothing, and the reads wait on. A write that failed keeps them for the next.
+ */
 export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promise<void> {
-  await updateJsonFile<unknown>(auditFilePath(), null, (raw) => mutate(normalizeAudit(raw)));
+  let taken: Map<string, DoneRead[]> | undefined;
+  try {
+    await updateJsonFile<unknown>(auditFilePath(), null, (raw) => {
+      const cur = normalizeAudit(raw);
+      const next = mutate(cur);
+      if (next === cur || !doneWaiting.size) return next;
+      taken = doneWaiting;
+      doneWaiting = new Map();
+      return withDoneReads(next, taken);
+    });
+    // Nothing waits any more: the next read arms its own write, DONE_FLUSH_MS after it.
+    if (taken && !doneWaiting.size && doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
+  } catch (err) {
+    if (taken) {
+      // Back in front of what came meanwhile, for the next write.
+      for (const [key, list] of doneWaiting) taken.set(key, [...(taken.get(key) ?? []), ...list]);
+      doneWaiting = taken;
+      armDoneFlush();
+    }
+    throw err;
+  }
 }
 
 export interface AuditCountsView {

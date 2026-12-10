@@ -17,7 +17,7 @@ vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { WALNUT_HOME, HISTORY_CACHE_DIR } from '../../src/constants.js';
 import {
-  _resetHistoryViewsForTesting, flushHistoryViewsForTesting, readHistoryView, saveHistoryView, beginHistoryViewRead,
+  _resetHistoryViewsForTesting, flushHistoryViews, readHistoryView, saveHistoryView, beginHistoryViewRead,
   pruneHistoryViews, VIEW_MAX_FILES, VIEW_MAX_TOTAL_BYTES,
 } from '../../src/core/history-view-snapshot.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
@@ -29,7 +29,7 @@ const ageBy = (sid: string, hours: number) => { const t = new Date(Date.now() - 
 
 async function keep(sid: string, text = `row of ${sid}`): Promise<void> {
   saveHistoryView(sid, { messages: [row(text)], total: 1 }, beginHistoryViewRead(sid));
-  await flushHistoryViewsForTesting();
+  await flushHistoryViews();
 }
 
 beforeEach(async () => { await fsp.mkdir(WALNUT_HOME as string, { recursive: true }); _resetHistoryViewsForTesting(); });
