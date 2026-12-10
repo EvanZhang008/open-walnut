@@ -17,11 +17,13 @@ const socket = psSocketOf(root)
 const b = await startPsBroker({ root, socket, ps, log: (s) => console.log(s) }).catch((err: Error) => { console.error(`ps-broker: ${err.message}`); process.exit(1) })
 const pidFile = psBrokerPidFile(root)
 fs.writeFileSync(pidFile, `${process.pid}\n`, { mode: 0o600 })
-console.log(`ps-broker: listening on ${socket} (runs ${ps}, pid ${process.pid} in ${pidFile})`)
 // The first signal closes (every open connection destroyed, the socket removed); a second one exits at once. On any exit both files go.
+// Armed before the listening line: whoever reads that line may stop the broker at once (a signal before the handlers would kill it
+// with both files left behind).
 process.on('exit', () => { removeSocket(socket); removeSocket(pidFile) })
 let signalled = false
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => { if (signalled) process.exit(1); signalled = true; void b.close() })
+console.log(`ps-broker: listening on ${socket} (runs ${ps}, pid ${process.pid} in ${pidFile})`)
 await b.closed
 console.log('ps-broker: ended')
 process.exit(0)

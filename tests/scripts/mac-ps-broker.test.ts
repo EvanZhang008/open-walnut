@@ -403,6 +403,13 @@ describe('the broker and its client (Linux, a stand-in ps)', () => {
     expect(await run(['SIGTERM'])).toBe(0)
     expect([0, 1]).toContain(await run(['SIGTERM', 'SIGTERM']))
   })
+  it('ratchet: the broker arms its signal and exit handlers before it prints the line its starter waits for', () => {
+    const src = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real/mac/ps-broker.ts'), 'utf8')
+    const listening = src.indexOf('ps-broker: listening on')
+    expect(listening).toBeGreaterThan(0)
+    expect(src.indexOf("process.on('exit'")).toBeLessThan(listening)
+    expect(src.indexOf("for (const sig of ['SIGTERM'")).toBeLessThan(listening)
+  })
   it('installPsClient (ps-client.ts --install) writes psClientScript to <root>/psbin/ps (0755) and links <root>/bin/ps to it, again over an old one', () => {
     const root = path.join(tmp(), 'b2b-real')
     fs.mkdirSync(path.join(root, 'bin'), { recursive: true })
