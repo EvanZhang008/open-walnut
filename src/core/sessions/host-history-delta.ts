@@ -114,7 +114,8 @@ export function findRowDelta(held: Uint32Array, now: Uint32Array, rowChars: Arra
 export const HOST_READ_SLOW_MS = 2_000
 
 /** The steps of one read on its host (logSlowRead): its calls and their time, what the host spent, what kind of answer, its pages. */
-export interface ReadSteps { calls: number; callsMs: number; lastMs: number; host?: HostAnswerTiming; kind?: string; delta?: number; pages: number; pagesMs: number; again?: string }
+/** `known`: the read asked with a version it holds (a `full` answer to one is a base the host lacked, or a changed one-off read). */
+export interface ReadSteps { calls: number; callsMs: number; lastMs: number; host?: HostAnswerTiming; kind?: string; delta?: number; pages: number; pagesMs: number; again?: string; known?: boolean }
 export const newReadSteps = (): ReadSteps => ({ calls: 0, callsMs: 0, lastMs: 0, pages: 0, pagesMs: 0 })
 
 /** The rows of a kept answer (a reader's rows, or a value with `messages`), or null for a value that has none. */
@@ -177,6 +178,7 @@ export async function askHostRead(o: HostAsk, steps: ReadSteps): Promise<History
     }
   }
   const whole = () => ask({ id: o.id, ...o.asides })
+  steps.known = o.held !== undefined
   let answer = await ask({ id: o.id, ...(o.held ? { known: o.held.version, deltas: true } : {}), ...o.asides })
   if (answer.k === 'same' && !o.stillKept()) { steps.again = 'same-not-kept'; answer = await whole() }
   if (answer.k === 'delta') {
@@ -254,7 +256,7 @@ export function logSlowRead(host: string, sid: string, member: string, ms: numbe
   if (!lines) return
   const hostMs = steps.host ? steps.host.readMs + steps.host.encodeMs : undefined
   log.session.info(error ? 'host history read failed slowly' : 'host history read slow', {
-    host, sessionId: sid, member, ms, calls: steps.calls, callsMs: steps.callsMs, ...(steps.kind ? { answer: steps.kind } : {}),
+    host, sessionId: sid, member, ms, calls: steps.calls, callsMs: steps.callsMs, ...(steps.kind ? { answer: steps.kind } : {}), ...(steps.known !== undefined ? { known: steps.known } : {}),
     ...(steps.host ? { hostReadMs: steps.host.readMs, hostEncodeMs: steps.host.encodeMs, linkMs: Math.max(0, steps.lastMs - hostMs!) } : {}),
     ...(lines > 1 ? { slowLines: lines } : {}),
     ...(steps.pages ? { pages: steps.pages, pagesMs: steps.pagesMs } : {}),

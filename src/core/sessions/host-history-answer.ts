@@ -30,7 +30,8 @@
  *             (`read.deltas`) gets only what changed: the run of rows its held answer already has
  *             (`from`, `keep`: a slice of the rows it holds) and the rows around it that it does not
  *             (`lead` before, `rows` after). The host keeps each answered version's row hashes
- *             (ROW_HASH_MAX_VERSIONS, ROW_HASH_MAX_TOTAL), never the rows, to find that run. A live
+ *             (host-history-bases.ts, on its disk too, so a restart of this server still answers
+ *             a held version as a delta), never the rows, to find that run. A live
  *             session's poll used to move its whole answer again for each new or growing row: 5 MB
  *             for a 44 MB transcript, several MB for each 4 MiB tail window, and on a busy link one
  *             such read took past the leader's 4.5 s request ceiling (2026-12-08). A delta larger
@@ -55,6 +56,7 @@ import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
 import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
+import { _forgetAnswerBasesForTesting, answeredRowsOf, noteAnswered } from './host-history-bases.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -230,34 +232,9 @@ async function encode(value: unknown): Promise<Encoded> {
   return { ...out, head, rows }
 }
 
-/**
- * The row hashes of the versions answered lately, newest last: what a delta is found against.
- * Bounded by versions and by rows (8 bytes each, typed arrays the memo already holds): under 2 MB.
- */
-const ROW_HASH_MAX_VERSIONS = 256
-const ROW_HASH_MAX_TOTAL = 200_000
-const answeredRows = new Map<string, Uint32Array>()
-let answeredRowsTotal = 0
-registerMemoryHolder({ name: 'host-history.row-hashes', budgetBytes: ROW_HASH_MAX_TOTAL * ROW_HASH_WORDS * 4, read: () => ({ entries: answeredRows.size, chars: answeredRowsTotal * ROW_HASH_WORDS * 4 }) })
-
-function noteAnswered(version: string, hashes: Uint32Array | undefined): void {
-  const rows = hashes ? hashes.length / ROW_HASH_WORDS : 0
-  if (!hashes || rows === 0 || rows > ROW_HASH_MAX_TOTAL) return
-  const had = answeredRows.get(version)
-  if (had) { answeredRows.delete(version); answeredRows.set(version, had); return }
-  answeredRows.set(version, hashes)
-  answeredRowsTotal += rows
-  for (const [v, h] of answeredRows) {
-    if (answeredRows.size <= ROW_HASH_MAX_VERSIONS && answeredRowsTotal <= ROW_HASH_MAX_TOTAL) break
-    answeredRows.delete(v)
-    answeredRowsTotal -= h.length / ROW_HASH_WORDS
-  }
-}
-
-/** Tests: forget the answered versions' row hashes. */
+/** Tests: forget the answered versions' row hashes (a host that never kept them). */
 export function _forgetAnsweredRowsForTesting(): void {
-  answeredRows.clear()
-  answeredRowsTotal = 0
+  _forgetAnswerBasesForTesting()
 }
 
 /** An answer this slow is logged here, its steps named. */
@@ -349,8 +326,10 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     encodeAt += Date.now() - tailAt
     e = await encode(asked(tail ?? []))
   }
+  // The leader's version as a delta base: this run's, or the one before this server's restart (host-history-bases.ts).
+  const base = tag?.deltas === true && tag.known && tag.known !== e.version && e.rows && !ONE_OFF_READS.has(member) ? await answeredRowsOf(tag.known) : undefined
   const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
-  const answer = answerOf(e, value, tag, now, t)
+  const answer = answerOf(e, value, tag, now, t, base)
   // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
   if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes)
   // How long ago the leader asked, by its clock (so only a hint: the clocks of two machines differ):
@@ -371,12 +350,11 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
 }
 
 /** The answer for encoded `e`: cancelled, same, too large, a delta of the leader's version, whole, or parked in pages. */
-function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, now: number, t: HostAnswerTiming): HistoryAnswer {
+function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, now: number, t: HostAnswerTiming, held: Uint32Array | undefined): HistoryAnswer {
   if (tag?.id && cancelled.delete(tag.id)) return { k: 'cancelled' }
   if (tag?.known && tag.known === e.version) return { k: 'same', version: e.version, t }
   // Past the ceiling with no window to fall back to (a value is parked as text, so its own smaller cap).
   if (e.chars > (e.rows ? MAX_CHARS : PARK_MAX_TEXT_CHARS)) return { k: 'too_large', chars: e.chars }
-  const held = tag?.deltas === true && tag.known ? answeredRows.get(tag.known) : undefined
   if (held && e.rows && e.rowHashes && e.rowChars) {
     const d = findRowDelta(held, e.rowHashes, e.rowChars, PAGE_CHARS)
     if (d && d.sent < e.chars) {

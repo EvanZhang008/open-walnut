@@ -37,6 +37,7 @@ import {
 } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers, keptOnDisk } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
+import { _forgetAnswerBasesForTesting, flushAnswerBases } from '../../../src/core/sessions/host-history-bases.js'
 import { SLOW_LOG_EVERY_MS, _resetSlowLinesForTesting, findRowDelta, slowLineDue } from '../../../src/core/sessions/host-history-delta.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
@@ -179,7 +180,7 @@ describe('a live session\'s poll moves only what changed', () => {
     expect(got).toEqual(await local())
   })
 
-  it('a host that forgot the version the leader holds (it restarted) answers whole; so does a leader that asks for no delta', async () => {
+  it('a host that lost the bases of the version the leader holds (none on its disk either) answers whole; so does a leader that asks for no delta', async () => {
     await writeTurns(10, 500)
     await whole()
     await append(turn(10, 500))
@@ -195,6 +196,30 @@ describe('a live session\'s poll moves only what changed', () => {
     expect(older.ok && older.value.k).toBe('full')
     const newer = await answerHistoryRead(SID, 'readSessionHistory', [{ skipSubagents: true }], { id: 'newer', known: held, deltas: true })
     expect(newer.ok && newer.value.k).toBe('delta')
+  })
+
+  // 2026-12-10: after clouddev's server updated at 15:49Z every page's read of a session that had moved
+  // on answered whole (616 KB to 1 MB each), and took 19 to 27 s to come back over the busy link.
+  it('a host whose server restarted still answers the leader\'s held version as a delta: its bases come back from its disk', async () => {
+    await writeTurns(60, 2_000)
+    const first = await whole()
+    // The host's server stops (its stop writes the bases) and starts again: its memory and parse caches are gone.
+    await flushAnswerBases()
+    _forgetAnswerBasesForTesting({ restartOnly: true })
+    _resetHistoryCacheForTesting()
+    await append(turn(60, 2_000))
+    const second = await whole()
+    const [a, b] = reads()
+    expect(a!.kind).toBe('full')
+    expect(b!.kind).toBe('delta')
+    expect(b!.chars).toBeLessThan(a!.chars * 0.1)
+    expect(second.length).toBe(first.length + 2)
+    _resetHistoryCacheForTesting()
+    expect(second).toEqual(await local())
+    // And the version rebuilt from it is current: the next poll moves no body.
+    _resetHistoryCacheForTesting()
+    await whole()
+    expect(reads()[2]!.kind).toBe('same')
   })
 
   it('kept rows that are not the ones the host hashed (edited in place) are never the base: the read is asked again whole', async () => {
@@ -428,7 +453,8 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
     const slow = infos.find(([m]) => m === 'host history read slow')
     expect(slow).toBeTruthy()
     const d = slow![1]
-    expect(d).toMatchObject({ host: HOST, sessionId: SID, member: 'readSessionHistory', answer: 'full', calls: 1 })
+    // `known`: whether it asked with a version it held (a first read holds none).
+    expect(d).toMatchObject({ host: HOST, sessionId: SID, member: 'readSessionHistory', answer: 'full', calls: 1, known: false })
     expect(typeof d.hostReadMs).toBe('number')
     expect(typeof d.hostEncodeMs).toBe('number')
     expect(d.linkMs as number).toBeGreaterThanOrEqual(HOST_READ_SLOW_MS)

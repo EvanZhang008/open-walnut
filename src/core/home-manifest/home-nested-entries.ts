@@ -79,6 +79,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.session-costs', 'cache/session-costs.json', 'file', 'Each session\'s last cost report; lost, the first cost read after a restart reads the transcript again'),
   rebuild('cache.history-dead-sets', 'cache/history-dead-sets.json', 'file', 'Which lines of rewound transcripts too big to read whole are abandoned; lost, the first read after a restart asks the host again'),
   rebuild('cache.host-answers', 'cache/host-answers', 'dir', 'Copies of host history answers with their versions; lost, the first read after a restart pulls each answer whole again'),
+  rebuild('cache.host-history-bases', 'cache/host-history-bases.bin', 'file', 'On a host: the row hashes of the history answers it gave lately; lost, the first read of a changed session after its restart is sent whole instead of as a delta'),
   rebuild('cache.history-tail-windows', 'cache/history-tail-windows', 'dir', 'Tail windows of remote sessions\' transcripts; lost, the first read after a restart moves the whole window again'),
   rebuild('cache.transcript-export-memo', 'cache/transcript-export-memo.json', 'file', 'What each saved transcript tail was built from (its host key and row); lost, the next sweep rebuilds every alive tail once'),
   rebuild('cache.transcript-archive-heads', 'cache/transcript-archive-heads.json', 'file', 'When each stopped session\'s saved transcript was exported, by its file\'s stamp; lost, the next sweep reads every saved copy once'),
