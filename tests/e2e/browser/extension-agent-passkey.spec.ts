@@ -604,10 +604,13 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   expect(await pending(page)).toHaveLength(0)
   expect(await stillCards(page)).toHaveLength(0)
 
-  const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1&away=1` })
+  // The agent opens the site in its window behind theirs and clicks the sign-in that asks for the passkey.
+  const opened = await act(page, { action: 'open', url: `${site.url()}?away=1` })
   expect(opened.status, JSON.stringify(opened.body)).toBe(200)
   const tab = opened.body.tab as number
   const away = (): Page => ctx.pages().filter((p) => p.url().includes('away=1')).at(-1)!
+  const clicked = await act(page, { action: 'click', tab, text: 'Sign in with a passkey' })
+  expect(clicked.status, JSON.stringify(clicked.body)).toBe(200)
   let off: Record<string, any> | undefined
   await expect.poll(async () => {
     off = (await act(page, { action: 'snapshot', tab })).body.hand_off
@@ -665,9 +668,12 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   await page.getByTestId('approval-approve').first().click()
   await expect.poll(() => frontOf(tab), { timeout: 20_000 }).toEqual({ active: true, focused: true })
   await expect.poll(async () => (await stillCards(page)).length, { timeout: 20_000 }).toBe(0)
-  // The page's own "Try again", and their passkey (a test key stands in for Touch ID).
+  // The prompt that came up with nobody there is long gone: they load the page again (its "Try
+  // again") and use their passkey (a test key stands in for Touch ID).
+  await away().reload()
   await personPasskey(away())
-  await tabProof.caption('You press the page\'s sign-in button again and use your passkey (a test key stands in for Touch ID)')
+  if (tabProof.on) await top(away(), 300)
+  await tabProof.caption('The old prompt is gone. You try again on the page and use your passkey (a test key stands in for Touch ID)')
   await away().locator('#signin').click()
   await expect(status(away())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
   await away().screenshot({ path: path.join(SHOTS, 'still-signed-in.png') })
