@@ -54,7 +54,8 @@ import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { useExperimental } from './hooks/useExperimental';
 import { homeAwayClass } from './utils/home-away';
 import { censusWanted, startScrollerCensus } from './utils/scroller-census';
-import { isWebKitEngine } from './utils/webkit-engine';
+import { isMacDesktopWebKit } from './utils/webkit-engine';
+import { hidePeek } from './utils/truncation-peek';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
 ensureCoreAppsRegistered();
@@ -181,13 +182,17 @@ export function App() {
   // the previous render"). tests/web/hook-order-ratchet.test.ts pins this.
   const navigateRef = useRef<NavigateFunction>(navigate);
   navigateRef.current = navigate;
-  // Experiment stable_chat_scrollers: in WebKit (the Mac app; the one engine that keeps a scroll
-  // box's node after it goes) hidden Home keeps its scroll boxes (homeAwayClass), and the scroller
-  // census (diagnostic) runs in the Mac app's main window.
+  // Experiment stable_chat_scrollers: in Mac desktop WebKit (the Mac app; the one engine that keeps
+  // a scroll box's node after it goes) hidden Home keeps its scroll boxes (homeAwayClass), and the
+  // scroller census (diagnostic) runs in the Mac app's main window.
   const keepScrollers = useExperimental('stable_chat_scrollers');
-  const keepHomeScrollers = keepScrollers && isWebKitEngine();
+  const keepHomeScrollers = keepScrollers && isMacDesktopWebKit();
   const mainWindow = !isPopoutPath(location.pathname) && location.pathname !== '/quickbar';
   useEffect(() => (mainWindow && censusWanted(keepScrollers) ? startScrollerCensus() : undefined), [keepScrollers, mainWindow]);
+  // A hover peek open in Home is in the top layer, which Home's opacity does not reach: it ends
+  // when Home goes away (globals.css also takes it out while it is away).
+  const homeNow = isHomePath(location.pathname);
+  useEffect(() => { if (!homeNow && keepHomeScrollers) hidePeek(); }, [homeNow, keepHomeScrollers]);
   // Home stays mounted under visibility: hidden off its route; its chats' marks must not paint on this page.
   useHidesHighlights(!isHomePath(location.pathname));
   // Home's shown or away, read without a render (RouteShownContext.ts); moved by its setter below.

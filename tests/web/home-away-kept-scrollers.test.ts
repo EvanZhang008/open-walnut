@@ -32,11 +32,12 @@ describe('hidden Home, the kept way', () => {
     expect(kept).toEqual({ visibility: 'visible !important', opacity: '0 !important' });
   });
 
-  it('App sets the class and inert only while Home is away, the experiment on, in WebKit', () => {
-    // Chromium never kept a node, so it keeps hiding Home by visibility (no layers kept for nothing).
+  it('App sets the class and inert only while Home is away, the experiment on, in the Mac app', () => {
+    // Only Mac desktop WebKit keeps a node (its scroll-end timer is Mac code): every other engine
+    // keeps hiding Home by visibility, with no layers kept for nothing.
     const app = read('App.tsx');
     expect(app).toContain("const keepScrollers = useExperimental('stable_chat_scrollers');");
-    expect(app).toContain('const keepHomeScrollers = keepScrollers && isWebKitEngine();');
+    expect(app).toContain('const keepHomeScrollers = keepScrollers && isMacDesktopWebKit();');
     expect(app).toMatch(/className=\{isHome \? 'main-page-wrapper' : homeAwayClass\(keepHomeScrollers\)\} inert=\{!isHome && keepHomeScrollers \? true : undefined\}/);
   });
 
@@ -83,22 +84,27 @@ describe('hidden Home, the kept way', () => {
   });
 
   it('every comparison of a computed visibility leaves kept hidden Home out, or says why it need not', () => {
-    const NEED_NOT: Record<string, string> = {
-      'utils/scroller-census.ts': 'reads boxes the reader scrolled, to say how each was lost',
-      'utils/overlay-exit.ts': 'reads the inline style of the overlay it is closing',
-      'components/board/kanban/KanbanCard.tsx': 'looks for a focus target inside the card the reader is on',
-      'components/sessions/SheetWidthEdges.tsx': 'an away sheet is hidden by its own class, which it reads first',
-      'components/notes/NotesBubbleMenu.tsx': 'reads the editor the reader is selecting in',
+    // Each comparison has insideAwayHome within the 8 lines before it, or is counted here with why
+    // it cannot meet Home while it is away (inert: no pointer, no focus, no selection in it).
+    const NEED_NOT: Record<string, [number, string]> = {
+      'utils/scroller-census.ts': [1, 'reads boxes the reader scrolled, to say how each was lost'],
+      'utils/overlay-exit.ts': [1, 'reads the inline style of the overlay it is closing'],
+      'utils/session-open-latency.ts': [2, 'the style fallback after the class check, and the bodies of a panel already in the viewport'],
+      'utils/truncation-peek-find.ts': [2, 'the text under the pointer, and the cut texts of the row under it'],
+      'components/board/kanban/KanbanCard.tsx': [1, 'looks for a focus target inside the card the reader is on'],
+      'components/sessions/SheetWidthEdges.tsx': [1, 'an away sheet is hidden by its own class, which it reads first'],
+      'components/notes/NotesBubbleMenu.tsx': [1, 'reads the editor the reader is selecting in'],
     };
-    const misses: string[] = [];
+    const COMPARE = /\.visibility\s*[!=]==\s*['"](hidden|visible)['"]/;
+    const now: Record<string, number> = {};
     for (const file of walk(WEB, ['.ts', '.tsx'])) {
-      const src = fs.readFileSync(file, 'utf8');
-      if (!/\.visibility\s*[!=]==\s*['"](hidden|visible)['"]/.test(src)) continue;
-      const rel = path.relative(WEB, file);
-      if (/insideAwayHome\(/.test(src) || NEED_NOT[rel]) continue;
-      misses.push(rel);
+      const lines = fs.readFileSync(file, 'utf8').split('\n');
+      let n = 0;
+      lines.forEach((l, i) => { if (COMPARE.test(l) && !lines.slice(Math.max(0, i - 8), i + 1).join('\n').includes('insideAwayHome(')) n++; });
+      if (n) now[path.relative(WEB, file)] = n;
     }
-    expect(misses, 'Read hidden Home by its class (utils/home-away.ts insideAwayHome), or say here why it cannot be in Home while away').toEqual([]);
+    expect(now, 'Read hidden Home by its class (utils/home-away.ts insideAwayHome) beside the comparison, or count it in NEED_NOT with why')
+      .toEqual(Object.fromEntries(Object.entries(NEED_NOT).map(([f, [n]]) => [f, n])));
   });
 
   it('the experiment says what it does to Home', () => {

@@ -93,15 +93,15 @@ export function wasWheelScrolled(box: Element): boolean {
  * the page let go of for good is dropped.
  */
 export function holdsWheelScrolled(el: Element): boolean {
-  if (live.length === 0) return false;
-  let found = false;
-  live = live.filter((ref) => {
+  let dead = 0;
+  for (const ref of live) {
     const box = ref.deref();
-    if (!box) return false;
-    if (!found && box.isConnected && el.contains(box)) found = true;
-    return true;
-  });
-  return found;
+    if (!box) { dead++; continue; }
+    if (box.isConnected && el.contains(box)) return true;
+  }
+  // Dropped in one go once a quarter of the list is gone, not on every read.
+  if (dead > 0 && dead * 4 >= live.length) live = live.filter((ref) => ref.deref() !== undefined);
+  return false;
 }
 
 /** Tests: forget the window, the boxes and the last wheel. */

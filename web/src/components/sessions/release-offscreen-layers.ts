@@ -32,7 +32,7 @@ import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite } from '@/uti
 import { isTimelineRow, selectionInside } from './timeline-rows';
 import { KEPT_ATTR } from '@/utils/kept-element';
 import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
-import { useExperimental } from '@/hooks/useExperimental';
+import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -85,7 +85,7 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
   const active = document.activeElement;
   if (active && active !== document.body && row.contains(active)) return true;
   if (selectionInside(row)) return true;
-  if (holdsWheelScrolled(row)) return true;
+  if (experimentalOn('stable_chat_scrollers') && holdsWheelScrolled(row)) return true;
   return !!row.querySelector('iframe');
 }
 

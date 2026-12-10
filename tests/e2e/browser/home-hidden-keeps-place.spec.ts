@@ -78,7 +78,13 @@ const awayState = (page: Page) => page.evaluate((box) => {
   }
 }, BOX)
 
-test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a visit to Org in WebKit, unseen and inert', async ({ page, browserName }) => {
+/** The Mac app's engine names itself so: the kept way runs on Mac desktop WebKit only (App.tsx). */
+const MAC_SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+
+test.describe('as the Mac app', () => {
+test.use({ userAgent: MAC_SAFARI })
+test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a visit to Org, unseen and inert', async ({ page, browserName }) => {
+  test.skip(browserName !== 'webkit', 'the kept way is the Mac app engine\'s (WebKit)')
   await keepScrollers(page)
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
@@ -100,11 +106,9 @@ test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a v
   await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(1_500)
   const away = await awayState(page)
-  // WebKit (the Mac app) keeps the boxes; Chromium never kept a node, so it hides Home as before.
-  const webkit = browserName === 'webkit'
-  expect(away, 'Home behind Org: see-through and inert in WebKit, its box still a scroll box').toEqual({
-    wrapperVisibility: webkit ? 'visible' : 'hidden', wrapperOpacity: webkit ? '0' : '1', inert: webkit,
-    boxVisibility: webkit ? 'visible' : 'hidden', boxOverflows: true, sameBox: true, homeHit: false,
+  expect(away, 'Home behind Org: see-through and inert, its box still a scroll box').toEqual({
+    wrapperVisibility: 'visible', wrapperOpacity: '0', inert: true,
+    boxVisibility: 'visible', boxOverflows: true, sameBox: true, homeHit: false,
   })
   // The keyboard never lands in hidden Home.
   for (let i = 0; i < 8; i++) {
@@ -121,4 +125,5 @@ test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a v
   }, BOX)
   expect(back).toEqual({ inert: false, opacity: '1', sameBox: true })
   expect(await placeOf(page), `before: ${JSON.stringify(before)}`).toEqual(before)
+})
 })
