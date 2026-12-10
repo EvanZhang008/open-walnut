@@ -67,9 +67,10 @@ export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads
     return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} waits on his decision. His answer, or his own words asking to close it (user_words), closes it; a decision no longer wanted is taken off its card first (state answered or pending, with what changed).` };
   }
   const held = t.messages.find((m) => heldOpen(t, m));
-  const owed = held ?? (owesHim(cardView(t, sharedAnswers(file.threads), { reply: true })) ? t.messages.find((m) => !m.answer) : undefined);
-  if (held || owed) {
-    const words = (held ?? owed)?.text ?? '';
+  const card = held ? null : cardView(t, sharedAnswers(file.threads), { reply: true });
+  if (held || (card && owesHim(card))) {
+    // His question as the card draws it owed (thread-answer-ack.ts owesHim), or the one on holding words.
+    const words = held?.text ?? (card!.asks ?? card!.waiting)[0]?.messages.at(-1)?.text ?? '';
     return { code: 'no_answer', status: 409, message: `Not closed: his question ${JSON.stringify(words.length > 120 ? `${words.slice(0, 119)}\u2026` : words)} on thread ${t.id} has no answer yet: give him its answer first (a closed card must not hide a question of his).` };
   }
   return null;
