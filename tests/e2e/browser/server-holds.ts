@@ -5,7 +5,8 @@
  * file puts back while another still needs it is taken from the other mid-test. A hold records, per
  * setting, the value the holders want, the value the server had before the first holder (`was`, null
  * for none) and who holds it; the last holder to let go puts `was` back. The record is a file per
- * fixture server and kind under a lock, and a holder whose process is gone is dropped.
+ * fixture server and kind under a lock, and a holder whose process is gone is dropped. A call that
+ * wants a setting held the other way waits in line for it (holdWhenFree), all of its settings or none.
  *
  * Used by server-flags.ts (experimental flags) and board-kanban-ticket-link.ts (a tag link rule).
  * No @playwright/test import at runtime: test-server.ts reaches this file through the kanban fixture.
@@ -15,7 +16,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-export interface Hold<V> { value: V; was: V | null; holders: string[] }
+/**
+ * `waiting` is the line of calls that want the setting another way (or stand behind one that does),
+ * in the order they first asked; a hold with no holders left but a line stays, `was` kept, for them.
+ */
+export interface Hold<V> { value: V; was: V | null; holders: string[]; waiting?: { id: string; value: V }[] }
 
 /** A holder id: its worker's pid first, so a hold of a process that is gone is dropped. */
 export const holderId = (tag: string) => `${process.pid}:${tag}`
@@ -38,7 +43,11 @@ export async function withServerHolds<V, T>(kind: string, fixtureKey: string, fn
   try {
     let holds: Record<string, Hold<V>> = {}
     try { holds = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) as Record<string, Hold<V>> } catch { /* none yet */ }
-    for (const held of Object.values(holds)) held.holders = held.holders.filter((h) => alive(Number(h.split(':')[0])))
+    for (const held of Object.values(holds)) {
+      held.holders = held.holders.filter((h) => alive(pidOf(h)))
+      if (held.waiting) held.waiting = held.waiting.filter((w) => alive(pidOf(w.id)))
+      if (!held.waiting?.length) delete held.waiting
+    }
     const out = await fn(holds)
     fs.writeFileSync(`${base}.json`, JSON.stringify(holds))
     return out
@@ -47,6 +56,139 @@ export async function withServerHolds<V, T>(kind: string, fixtureKey: string, fn
   }
 }
 
+export const pidOf = (holder: string) => Number(holder.split(':')[0])
+
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+/** A setting a call cannot take yet: the value it is held at (or wanted at, ahead in line), by whom. */
+export interface Blocker<V> { key: string; value: V; want: V; by: string[] }
+
+/**
+ * Takes every setting of `want` for `me`, or none of them. A setting is free for `me` when no live
+ * holder holds it another way and no call ahead of `me` in its line wants it another way. When one is
+ * not free, `me` joins the line of EVERY setting of the call in the same write, so all lines keep one
+ * order of arrival and two calls never each stand ahead of the other (the deadlock of two files that
+ * each took one switch and wait for the other's). `was(key)` is the server's value now, null for unset.
+ */
+export function claimHolds<V>(holds: Record<string, Hold<V>>, want: Record<string, V>, me: string, was: (key: string) => V | null): Blocker<V>[] {
+  const blockers: Blocker<V>[] = []
+  for (const [key, value] of Object.entries(want)) {
+    const held = holds[key]
+    if (!held) continue
+    if (held.holders.length && held.value !== value) { blockers.push({ key, value: held.value, want: value, by: held.holders }); continue }
+    const line = held.waiting ?? []
+    const at = line.findIndex((w) => w.id === me)
+    const ahead = (at < 0 ? line : line.slice(0, at)).filter((w) => w.value !== value)
+    if (ahead.length) blockers.push({ key, value: ahead[0].value, want: value, by: ahead.map((w) => w.id) })
+  }
+  if (blockers.length) {
+    for (const [key, value] of Object.entries(want)) {
+      const held = holds[key] ?? (holds[key] = { value, was: was(key), holders: [] })
+      const line = held.waiting ?? (held.waiting = [])
+      if (!line.some((w) => w.id === me)) line.push({ id: me, value })
+    }
+    return blockers
+  }
+  for (const [key, value] of Object.entries(want)) {
+    const held = holds[key]
+    const line = held?.waiting?.filter((w) => w.id !== me) ?? []
+    // A hold whose holders all died keeps the value it recorded: the server's now is theirs.
+    holds[key] = { value, was: held ? held.was : was(key), holders: [...(held?.holders ?? []), me], ...(line.length ? { waiting: line } : {}) }
+  }
+  return []
+}
+
+/** `me` lets go of `keys`: the value each must go back to, for each that `me` was the last to hold. */
+export function releaseHolds<V>(holds: Record<string, Hold<V>>, keys: string[], me: string): Record<string, V | null> {
+  const back: Record<string, V | null> = {}
+  for (const key of keys) {
+    const held = holds[key]
+    if (!held) continue
+    held.holders = held.holders.filter((h) => h !== me)
+    if (held.holders.length) continue
+    back[key] = held.was
+    // A line stays with `was` for the call at its head; with none, the hold is gone.
+    if (!held.waiting?.length) delete holds[key]
+  }
+  return back
+}
+
+/** `me` gives up waiting: it leaves every line. */
+export function leaveLines<V>(holds: Record<string, Hold<V>>, me: string): void {
+  for (const held of Object.values(holds)) {
+    if (held.waiting) held.waiting = held.waiting.filter((w) => w.id !== me)
+    if (!held.waiting?.length) delete held.waiting
+  }
+}
+
+export interface HoldWait<V> {
+  /** The server's values now (a setting never set is absent). */
+  read: () => Promise<Record<string, V>>
+  /** Sets `want` on the server; runs under the lock, right after the call took its holds. */
+  write: () => Promise<void>
+  /** How long a call may wait for another spec's hold to end, and where that number comes from. */
+  bound: () => { ms: number; why: string }
+  pollMs?: number
+  /** Said once, when the wait begins. */
+  say?: (line: string) => void
+  /** Called once, when the wait begins, with the longest it may last: the caller's hook gets that much more time. */
+  willWait?: (ms: number) => void
+}
+
+/**
+ * Takes the holds of `want` for `me` as soon as no other live spec holds one of them another way:
+ * polls under the lock, says once what it waits for and since when, and gives up with the error a
+ * conflict always gave ("<key> is held at <value> by another spec") after `bound`. A holder whose
+ * process is gone never blocks (withServerHolds drops it). A conflicting hold of this same worker
+ * process fails at once: a worker runs one hook at a time, so that hold was never let go.
+ */
+export async function holdWhenFree<V>(kind: string, fixtureKey: string, me: string, want: Record<string, V>, wait: HoldWait<V>): Promise<void> {
+  const pollMs = wait.pollMs ?? 1000
+  let waitingSince: number | null = null
+  let limit = { ms: 0, why: '' }
+  for (;;) {
+    const blockers = await withServerHolds<V, Blocker<V>[]>(kind, fixtureKey, async (holds) => {
+      const now = await wait.read()
+      const found = claimHolds(holds, want, me, (key) => (key in now ? now[key] : null))
+      if (!found.length) await wait.write()
+      return found
+    })
+    if (!blockers.length) return
+    const [first] = blockers
+    const conflict = `${first.key} is held at ${first.value} by another spec; this one wants ${first.want}`
+    const leaked = blockers.find((b) => b.by.every((h) => pidOf(h) === process.pid))
+    if (leaked) {
+      await withServerHolds<V, void>(kind, fixtureKey, async (holds) => leaveLines(holds, me))
+      throw new Error(`${leaked.key} is held at ${leaked.value} by an earlier hold of this same worker that was never let go; this one wants ${leaked.want}`)
+    }
+    if (waitingSince === null) {
+      waitingSince = Date.now()
+      limit = wait.bound()
+      wait.willWait?.(limit.ms + 2 * pollMs)
+      wait.say?.(`[server-holds] waiting since ${new Date(waitingSince).toISOString()}: ${conflict} (gives up after ${Math.round(limit.ms / 1000)} s: ${limit.why})`)
+    } else if (Date.now() - waitingSince >= limit.ms) {
+      await withServerHolds<V, void>(kind, fixtureKey, async (holds) => leaveLines(holds, me))
+      throw new Error(`${conflict} (waited ${Math.round((Date.now() - waitingSince) / 1000)} s, the bound: ${limit.why})`)
+    }
+    await new Promise((r) => setTimeout(r, pollMs))
+  }
+}
+
+/**
+ * The longest a hold can last: the most seconds any spec file whose text matches `uses` took on CI
+ * (`timesFile`, ci-spec-times.json: worker seconds per file, retries included), with that file's name.
+ */
+export function longestHolder(specDir: string, timesFile: string, uses: RegExp): { file: string; seconds: number } | null {
+  let times: Record<string, number> = {}
+  try { times = (JSON.parse(fs.readFileSync(timesFile, 'utf8')) as { files?: Record<string, number> }).files ?? {} } catch { return null }
+  let best: { file: string; seconds: number } | null = null
+  for (const [file, seconds] of Object.entries(times)) {
+    if (best && seconds <= best.seconds) continue
+    let text = ''
+    try { text = fs.readFileSync(path.join(specDir, file), 'utf8') } catch { continue }
+    if (uses.test(text)) best = { file, seconds }
+  }
+  return best
 }

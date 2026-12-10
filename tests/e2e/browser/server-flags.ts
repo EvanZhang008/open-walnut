@@ -10,8 +10,10 @@
  *
  * A flag that only chooses what the page draws belongs on the page instead (page-flags.ts).
  */
-import { expect, type APIRequestContext } from '@playwright/test'
-import { withServerHolds, type Hold } from './server-holds'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type APIRequestContext } from '@playwright/test'
+import { holderId, holdWhenFree, longestHolder, releaseHolds, withServerHolds, type Hold } from './server-holds'
 
 /** The server's experimental flags as stored (a flag never set is absent). */
 export async function readServerFlags(request: APIRequestContext): Promise<Record<string, boolean>> {
@@ -70,36 +72,52 @@ export async function setServerFlags(request: APIRequestContext, flags: Record<s
  * another still needed it took the other's switch away mid-test (2026-12-02: thread-layers-auto's
  * afterAll turned threads_layers and brief_off off under thread-layers' 800-wide walk). The holders
  * are worker processes on one machine, so the count is a file per fixture server under a lock
- * (server-holds.ts); a holder whose process is gone is dropped. Two holders that want one flag
- * different ways is an error.
+ * (server-holds.ts); a holder whose process is gone is dropped.
+ *
+ * A spec that wants a flag another running spec holds the other way waits for that hold to end, then
+ * takes all of its flags at once (server-holds.ts holdWhenFree); it threw at once before, and on CI,
+ * where which files overlap is chance, that failed tests that had no defect (2026-12-10: 8 on one run
+ * of main). The wait gives up after the longest CI time of a spec file that holds flags (HOLD_BOUND),
+ * and lengthens the calling hook's own time by as much, so no caller needs a timeout of its own.
  */
 export async function holdServerFlags(request: APIRequestContext, walnutHome: string, flags: Record<string, boolean>): Promise<RestoreServerFlags> {
-  const me = `${process.pid}:${Math.random().toString(36).slice(2, 10)}`
+  const me = holderId(Math.random().toString(36).slice(2, 10))
   // Each write happens under the lock, so a holder arriving meanwhile never records a value on its way.
-  await withFlagHolds(walnutHome, async (holds) => {
-    const now = await readServerFlags(request)
-    for (const [k, value] of Object.entries(flags)) {
-      const held = holds[k]
-      if (held && held.holders.length && held.value !== value) throw new Error(`${k} is held at ${held.value} by another spec; this one wants ${value}`)
-      holds[k] = held ? { ...held, value, holders: [...held.holders, me] } : { value, was: k in now ? now[k] : null, holders: [me] }
-    }
-    const res = await request.put('/api/config', { data: { experimental: flags } })
-    expect(res.ok(), await res.text()).toBe(true)
+  await holdWhenFree<boolean>('flag', walnutHome, me, flags, {
+    read: () => readServerFlags(request),
+    write: async () => {
+      const res = await request.put('/api/config', { data: { experimental: flags } })
+      expect(res.ok(), await res.text()).toBe(true)
+    },
+    bound: holdBound,
+    say: (line) => console.log(line),
+    willWait: lengthenHook,
   })
   return (later) => withFlagHolds(walnutHome, async (holds) => {
-    const back: Record<string, boolean | null> = {}
-    for (const k of Object.keys(flags)) {
-      const held = holds[k]
-      if (!held) continue
-      held.holders = held.holders.filter((h) => h !== me)
-      if (held.holders.length) continue
-      back[k] = held.was
-      delete holds[k]
-    }
+    const back = releaseHolds(holds, Object.keys(flags), me)
     if (!Object.keys(back).length) return
     const put = await later.put('/api/config', { data: { experimental: back } })
     expect(put.ok(), await put.text()).toBe(true)
   })
+}
+
+/** Used when ci-spec-times.json names no spec file that holds flags: half an hour. */
+const HOLD_BOUND_FALLBACK_MS = 30 * 60_000
+
+/** The longest a hold can last: the longest CI time of a spec file that calls holdServerFlags. */
+function holdBound(): { ms: number; why: string } {
+  const dir = path.dirname(fileURLToPath(import.meta.url))
+  const found = longestHolder(dir, path.join(dir, 'ci-spec-times.json'), /\bholdServerFlags\(/)
+  if (!found) return { ms: HOLD_BOUND_FALLBACK_MS, why: 'ci-spec-times.json names no spec file that holds flags' }
+  return { ms: found.seconds * 1000, why: `the longest CI time of a spec file that holds flags, ${found.file} (${found.seconds} s in ci-spec-times.json)` }
+}
+
+/** The hook (or test) that waits gets `ms` more of its own time; outside a test there is none to lengthen. */
+function lengthenHook(ms: number): void {
+  try {
+    const info = test.info()
+    if (info.timeout > 0) info.setTimeout(info.timeout + ms)
+  } catch { /* not inside a test or hook */ }
 }
 
 /** This fixture server's flag holds (server-holds.ts). */

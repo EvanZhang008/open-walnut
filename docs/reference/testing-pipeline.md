@@ -297,6 +297,13 @@ scripts/pw-cleanup.sh status   # browsers / fixture server / isolated daemons / 
 scripts/pw-cleanup.sh clean    # reap orphans + stale leases (skips live runs, never :3456)
 ```
 
+**Experiment switches on the shared fixture server are held, not set** (`tests/e2e/browser/server-flags.ts`
+`holdServerFlags`): a spec that wants a switch another running spec holds the other way waits for that hold to end
+(it says `[server-holds] waiting since ...` once), then takes all of its switches at once or none, in order of
+arrival. It gives up with "held at ... by another spec" only after the longest CI time of a spec file that holds
+switches (`ci-spec-times.json`), and lengthens the calling hook's own time by as much. A holder whose process is
+gone never blocks; a hold the other way of the same worker fails at once (it was never let go).
+
 **When a Playwright run fails on timeouts, check the load first** (`scripts/pw-cleanup.sh
 status`). At load 486 every spec failed on `page.waitForLoadState`: those are starvation
 artifacts, not product bugs. Fixture cold boot is ~20 s idle but ~70 s at load 133, so
