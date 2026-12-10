@@ -25,13 +25,13 @@ import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
-import { setThreadsRequests } from '../org/thread-requests-switch.js'
-import { setReplySaid } from '../org/reply-said-switch.js'
+import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
+import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { setThreadsBelow } from '../org/thread-below-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
-import { setNodeCloses } from '../org/thread-node-close.js'
+import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
 
@@ -102,7 +102,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

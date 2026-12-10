@@ -582,7 +582,10 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   const only = threadsOnlyFor(task)
   const R = replyIsCardNow() ? (cardStreamNow() ? TASK_LINES_STREAM : TASK_LINES_REPLY) : null
   const lines = (settleNow() ? (only ? R?.onlyKinds ?? TASK_ONLY_LINES_KINDS : R?.kinds ?? TASK_LINES_KINDS) : (only ? R?.only ?? TASK_ONLY_LINES : R?.lines ?? TASK_LINES))[modeNow()]
-  if (keepsThreads(task)) return [['org-role', withNodeCloses(withLayers(replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain, replyTagNow()))]]
+  if (keepsThreads(task)) {
+    const block = replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain
+    return [['org-role', reversioned(block, withNodeCloses(withLayers(block, replyTagNow())))]]
+  }
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
   return []
@@ -650,6 +653,19 @@ export const withLayers = (text: string, tag: boolean): string => {
   // A function, never a replacement string: a `$` in a rule's words would be read as a pattern (tests/unit/literal-replacement-ratchet.test.ts).
   const folded = text.replace(ONE_MATTER_TAG_RULE, () => ONE_MATTER_TAG_RULE_UNDER).replace(ONE_MATTER_OP_RULE, () => ONE_MATTER_OP_RULE_UNDER)
   return folded !== text ? folded : text + (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE)
+}
+
+/**
+ * A versioned block (a task's Threads: instruction-diff.ts versionedBlock) a switch reworded after it
+ * was built (withLayers, withNodeCloses) under a version of its own words, so a running
+ * session is told the reworded lines: dueChanges skips a block whose version the session holds.
+ * `block` as built; the same text when nothing was reworded, or when it is no versioned block.
+ */
+export function reversioned(block: string, text: string): string {
+  if (text === block) return text
+  const was = /\((v[0-9a-f]{8})\)/.exec(block.slice(0, block.indexOf('\n')))?.[1]
+  if (!was) return text
+  return text.split(was).join(`v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`)
 }
 
 /** Main's or a lead's role lines, a task's Threads rules when it keeps them ('' for any other task). */
