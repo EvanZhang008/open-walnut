@@ -8,18 +8,18 @@
  * A hidden tab reads once when shown (runWhenVisible), a column off screen when it shows (the
  * history's own hold). One read per change, coalesced with the turn's own bumps; nothing on a timer.
  */
-import { useRef, type MutableRefObject } from 'react';
+import { useRef } from 'react';
 import { useEvent } from '@/hooks/useWebSocket';
 import { runWhenVisible } from '@/utils/page-visibility';
 import type { RowLinesAsk } from '@/hooks/useSessionHistory';
 
 /** This chat's ask for the held rows' lines, kept for its life. */
-export function useRowLinesAsk(): MutableRefObject<RowLinesAsk> {
+export function useRowLinesAsk(): { current: RowLinesAsk } {
   return useRef<RowLinesAsk>({ asked: 0, served: 0 });
 }
 
 /** `key`: this mount's own (two chats of one session each read). */
-export function useTurnWroteRefresh(sessionId: string | null | undefined, bump: () => void, ask: MutableRefObject<RowLinesAsk>, key: string): void {
+export function useTurnWroteRefresh(sessionId: string | null | undefined, bump: () => void, ask: { current: RowLinesAsk }, key: string): void {
   useEvent('org-threads:changed', (data) => {
     const by = (data as { wroteBy?: unknown } | null)?.wroteBy;
     if (!sessionId || by !== sessionId) return;
