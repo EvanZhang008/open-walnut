@@ -61,16 +61,11 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
     const undo = waiting.split('\n').map((id) => takeCardPress(id, press));
     return () => { for (const u of undo) u(); };
   }, [takes, waiting, press]);
-  // A live approval that comes on the card while it is greyed whole (by an answer, an Acknowledge, a
-  // Snooze, a choice) is news for him: its grey ends, its place kept, so it is drawn and answered here
-  // (2026-12-10 review M-C). The ones live before the grey (or when the card was first drawn greyed) are not.
-  const greyedWhole = cardGreyed(m, t.id);
-  const liveIds = mine.filter((a) => items.has(a.id) && Date.parse(a.expiresAt) > Date.now()).map((a) => a.id);
-  const before = useRef<ReadonlySet<string> | null>(null);
-  if (!greyedWhole || !before.current) before.current = new Set(liveIds);
-  const came = greyedWhole && liveIds.some((id) => !before.current!.has(id));
-  const approvalCame = state.approvalCame;
-  useEffect(() => { if (came) approvalCame?.(t.id); }, [came, approvalCame, t.id]);
+  // The approvals live on the card, told to the list (it keeps them across a card drawn anew): one that
+  // comes while the card is greyed whole is news for him there (2026-12-10 review M-C).
+  const live = mine.filter((a) => items.has(a.id) && Date.parse(a.expiresAt) > Date.now()).map((a) => a.id).join('\n');
+  const approvalsLive = state.approvalsLive;
+  useEffect(() => { approvalsLive?.(t.id, live ? live.split('\n') : []); }, [approvalsLive, t.id, live]);
   if (!mine.length && !held) return null;
   return <ApprovalPressContext.Provider value={press}><ThreadApprovalList t={t} list={mine} whole={whole} boxed={boxed} /></ApprovalPressContext.Provider>;
 }

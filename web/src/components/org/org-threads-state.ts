@@ -47,10 +47,11 @@ export interface OrgThreadsState {
    */
   approved?: (threadId: string, how: ApprovalPress, approvalId: string, others: boolean) => (() => void) | undefined;
   /**
-   * Only a list that holds every press: a live approval came on this thread's card while it is greyed
-   * whole (ThreadApprovals.tsx), news for him: its grey ends and its place is kept (ack-stay.ts approvalNews).
+   * Only a list that holds every press: the approvals live on this thread's card now (ThreadApprovals.tsx).
+   * One that was not live on it before it greyed whole is news for him: its grey ends and its place is
+   * kept (ack-stay.ts approvalNews).
    */
-  approvalCame?: (threadId: string) => void;
+  approvalsLive?: (threadId: string, ids: readonly string[]) => void;
   /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
   failureOf?: (threadId: string) => LeftFailure | null;
   /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */

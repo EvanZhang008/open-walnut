@@ -229,10 +229,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     return () => setHeld((h) => ({ key: h.key, m: owed ? refusePress(h.m, threadId, [box]) : refuseChoice(h.m, threadId, s, false) }));
   }, [given.threads]);
 
-  // A live approval came on a card greyed whole (ThreadApprovals.tsx): news, its grey ends, its place kept (approvalNews).
-  const approvalCame = useLeanCallback((threadId: string): void => {
+  // The approvals live on each card as last told while it was not greyed whole (ThreadApprovals.tsx): kept
+  // here, so a card drawn anew under its grey (its parts remounted) still knows which ones are new. One
+  // that comes on a card greyed whole is news: its grey ends, its place kept (approvalNews; review M-C).
+  const approvalsAt = useRef(new Map<string, ReadonlySet<string>>());
+  const approvalsLive = useLeanCallback((threadId: string, ids: readonly string[]): void => {
+    const was = approvalsAt.current.get(threadId);
+    if (!cardGreyed(latest.current, threadId) || !was) { approvalsAt.current.set(threadId, new Set(ids)); return; }
     const row = given.threads?.find((t) => t.id === threadId);
-    if (row) setHeld((h) => ({ key: h.key, m: approvalNews(h.m, row) }));
+    if (row && ids.some((id) => !was.has(id))) setHeld((h) => ({ key: h.key, m: approvalNews(h.m, row) }));
   }, [given.threads]);
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
@@ -273,7 +278,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved, approvalCame } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved, approvalCame]);
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved, approvalsLive]);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }

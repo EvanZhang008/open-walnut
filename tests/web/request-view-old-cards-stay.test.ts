@@ -377,15 +377,22 @@ describe('an approval that comes on a card greyed whole is news (review M-C)', (
     waitingNow = new Map(rows.map((t) => [t.id, 1]))
     await draw(rows, false)
     const before = section()
+    // The card tells the list what is live on it (ThreadApprovals.tsx).
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, [APPROVAL]) })
     await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', APPROVAL, false) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    // Told again under the grey (the card drawn anew): the one he answered is no news.
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, [APPROVAL]) })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
     // The first one settles; the server files the thread as no card of the section.
     waitingNow = new Map([[rows[0]!.id, 1], [rows[2]!.id, 1]])
     await draw([rows[0]!, filed(rows[1]!, 'approve'), rows[2]!], false)
     expect(section()).toEqual(before)
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, []) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
     // A second approval comes on it (ThreadApprovals.tsx tells the list).
     waitingNow = new Map(rows.map((t) => [t.id, 1]))
-    await act(async () => { out!.stay.state.approvalCame?.(rows[1]!.id) })
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, ['ap-trellis0002']) })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'its grey ends: the new approval is drawn live').toBe(false)
     expect(section(), 'kept in the section, in its place').toEqual(before)
     // His Approve of the new one greys it again, in the same place.
