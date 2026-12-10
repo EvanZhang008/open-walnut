@@ -96,7 +96,7 @@ import { isSidePage, useTreeHalf } from './tree-half-context';
 import { placeKeyOf, readerPlaceKey } from './reading-place';
 import { useReadingPlace } from './useReadingPlace';
 import { useLineAnchor } from './useLineAnchor';
-import { useTurnWroteRefresh } from './useTurnWroteRefresh';
+import { useRowLinesAsk, useTurnWroteRefresh } from './useTurnWroteRefresh';
 import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
@@ -964,7 +964,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // columns behind the Org page pulled 4 to 16 MB each from clouddev on every load and reconnect,
   // on the link the chats on screen were reading through).
   const routeShown = useContext(RouteShownContext) !== false;
-  const ownHistory = useSessionHistory(readTimeline ? null : sessionId, historyVersion, routeShown);
+  const linesAsk = useRowLinesAsk();
+  const ownHistory = useSessionHistory(readTimeline ? null : sessionId, historyVersion, routeShown, linesAsk);
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
@@ -1503,7 +1504,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const d = data as { sessionId?: string; replacesMsgId?: string };
     if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
   });
-  useTurnWroteRefresh(sessionId, bumpHistory);
+  useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current);
 
   // Batch delivery failed (e.g. SSH/daemon down): mark the matching optimistic
   // messages 'failed' so they keep their text + show Retry. Crucially we do NOT

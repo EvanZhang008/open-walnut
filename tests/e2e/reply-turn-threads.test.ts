@@ -14,7 +14,10 @@
  *   4. a card line in the turn's last words, its end heard after his next message: the reply of
  *      that turn is linked, not the next one;
  *   5. a server restart between the op and the turn's end: still linked;
- *   6. the switch off: nothing linked, and a write then leaves no mark.
+ *   6. a delta read: a reply whose call came in an earlier read, a write heard after the reply, a
+ *      line that moves from a reply of a running turn to its last words, a turn of 1,000 rows;
+ *   7. the switch off: nothing linked, no change names a session, no delta carries held lines,
+ *      and a write then leaves no mark.
  * Only the Claude CLI is mocked (no CLI runs), and the local daemon's file reader is served from the
  * test's own Claude home.
  */
@@ -39,6 +42,7 @@ import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { _resetReplyThreadIndexForTesting } from '../../src/core/org/reply-thread-index.js'
+import { applyRowLines, type RowLine } from '../../src/core/org/row-lines.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { ReplyThread } from '../../src/core/org/reply-thread.js'
 import type { Task } from '../../src/core/types.js'
@@ -104,14 +108,21 @@ async function webRows(): Promise<Row[]> {
   return ((await res.json()) as { messages: Row[] }).messages
 }
 
-/** A delta read from the rows a client holds (`?since=` and its newest row's id); none held: a full read. */
-async function deltaRows(holding?: Row[]): Promise<{ messages: Row[]; delta?: boolean; rowLines?: Array<{ msgId: string; wrote?: ReplyThread[] }> }> {
+type Delta = { messages: Row[]; delta?: boolean; rowLines?: RowLine[]; rowLinesFrom?: string }
+/**
+ * A delta read from the rows a client holds (`?since=` and its newest row's id); none held: a full
+ * read. `lines`: the read a turn's thread write causes, which asks for the held rows' lines.
+ */
+async function deltaRows(holding?: Row[], opts: { lines?: boolean } = {}): Promise<Delta> {
   const anchor = [...(holding ?? [])].reverse().find((r) => r.msgId)?.msgId
-  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}` : ''
+  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}${opts.lines ? '&lines=1' : ''}` : ''
   const res = await fetch(`${base}/api/sessions/${SID}/history${q}`)
   expect(res.status).toBe(200)
-  return (await res.json()) as { messages: Row[]; delta?: boolean }
+  return (await res.json()) as Delta
 }
+
+/** The rows a client holds after folding a delta in (the client's own fold, row-lines.ts applyRowLines). */
+const folded = (holding: Row[], d: Delta): Row[] => [...applyRowLines(holding, d.rowLines, d.rowLinesFrom), ...d.messages]
 
 /** The phone's history read (the frozen /api/v1 one; its transcript read gains no field). */
 async function phoneRows(): Promise<Row[]> {
@@ -270,9 +281,14 @@ describe('a reply linked to the threads its turn wrote', () => {
       const end = await deltaRows(holding)
       expect(end.delta).toBe(true)
       expect(wroteOf(end.messages, 'Pump filter to clean')).toEqual([compost])
-      // A write of the same call heard after the reply came: an empty delta carries the held row's lines.
+      // A write of the same call heard after the reply came: the read it causes carries the held row's lines.
       const pond = await create('Pond pump', 'The pond pump filter is cleaned and it runs quiet.', c, 1)
-      const late = await deltaRows([...holding, ...end.messages])
+      // An empty delta that does not ask answers at once, as it always did: no lines.
+      const plain = await deltaRows([...holding, ...end.messages])
+      expect(plain.messages).toEqual([])
+      expect(plain.rowLines).toBeUndefined()
+      expect(plain.rowLinesFrom).toBeUndefined()
+      const late = await deltaRows([...holding, ...end.messages], { lines: true })
       expect(late.messages).toEqual([])
       const replyId = rowOf(end.messages, 'Pump filter to clean')?.msgId
       expect(replyId).toBeTruthy()
@@ -285,14 +301,65 @@ describe('a reply linked to the threads its turn wrote', () => {
     }
   })
 
+  it('a line placed on a reply of a turn still running moves to its last words: the delta at its end clears the held row', async () => {
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('The beds need mulch.') }, call('thread_update', c)])
+    await update(tomatoes, { reply: 'Tomatoes out after Tuesday, into mulched beds.' }, c)
+    await writeChat([{ type: 'assistant', text: 'Mulching the beds now.' }])
+    // Read mid-turn (the read the write causes): the turn's words so far carry its line.
+    const held = (await deltaRows()).messages
+    expect(wroteOf(held, 'Mulching the beds now')).toEqual([tomatoes])
+    await writeChat([{ type: 'assistant', text: 'The beds are mulched and the tomatoes can go in.' }])
+    const end = await deltaRows(held)
+    expect(end.delta).toBe(true)
+    const shown = folded(held, end)
+    expect(wroteOf(shown, 'beds are mulched')).toEqual([tomatoes])
+    // Once: the interim reply no longer draws it.
+    expect(wroteOf(shown, 'Mulching the beds now')).toBeUndefined()
+    expect(shown.filter((r) => r.wrote?.some((t) => t.id === tomatoes) && (r.text ?? '').includes('beds'))).toHaveLength(1)
+  })
+
+  it('a turn of 1,000 rows whose write is in its first rows: its reply gets the line with no reload', async () => {
+    const c = newCall()
+    await writeChat([{ type: 'user', text: peerNote('Walk every bed and note the weeds.') }, call('thread_update', c)])
+    await update(compost, { reply: 'The compost goes on the weeded beds first.' }, c)
+    const held = (await deltaRows()).messages
+    await writeChat(Array.from({ length: 1_000 }, (_, i) => ({ type: 'assistant' as const, text: `Bed ${i} walked.` })))
+    // The client reads mid-turn, then the turn ends.
+    const mid = await deltaRows(held)
+    expect(mid.messages.length).toBe(1_000)
+    const holding = folded(held, mid)
+    await writeChat([{ type: 'assistant', text: 'All beds walked; the weeds are noted.' }])
+    const end = await deltaRows(holding)
+    expect(wroteOf(end.messages, 'All beds walked')).toEqual([compost])
+    const shown = folded(holding, end)
+    expect(shown.filter((r) => r.wrote?.some((t) => t.id === compost) && /Bed \d+ walked|All beds walked/.test(r.text ?? ''))).toHaveLength(1)
+  })
+
   it('the switch off: nothing is linked, and a write then leaves no mark', async () => {
     await setFlags(false)
     for (const r of await webRows()) expect(r.wrote).toBeUndefined()
     const before = (await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0
     const c = newCall()
-    await writeChat([{ type: 'user', text: peerNote('Rain tomorrow.') }, call('thread_update', c)])
-    await update(compost, { reply: 'Ready in ten days; cover it before the rain.' }, c)
-    await writeChat([{ type: 'assistant', text: 'Covering the compost.' }])
+    const heard: Array<{ wroteBy?: string }> = []
+    bus.subscribe('test-wrote-by-off', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
+    try {
+      await writeChat([{ type: 'user', text: peerNote('Rain tomorrow.') }, call('thread_update', c)])
+      const held = (await deltaRows()).messages
+      await update(compost, { reply: 'Ready in ten days; cover it before the rain.' }, c)
+      // No change names a session, and no delta carries held rows' lines, asked for or not.
+      expect(heard.length).toBeGreaterThan(0)
+      expect(heard.some((d) => 'wroteBy' in d)).toBe(false)
+      await writeChat([{ type: 'assistant', text: 'Covering the compost.' }])
+      for (const d of [await deltaRows(held), await deltaRows(held, { lines: true })]) {
+        expect(d.delta).toBe(true)
+        expect(d.rowLines).toBeUndefined()
+        expect(d.rowLinesFrom).toBeUndefined()
+        for (const r of d.messages) expect(r.wrote).toBeUndefined()
+      }
+    } finally {
+      bus.unsubscribe('test-wrote-by-off')
+    }
     expect((await threads()).find((t) => t.id === compost)!.turnWrites?.length ?? 0).toBe(before)
     await setFlags(true)
     expect(rowOf(await webRows(), 'Covering the compost')?.wrote).toBeUndefined()

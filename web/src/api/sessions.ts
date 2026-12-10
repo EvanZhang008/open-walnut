@@ -219,6 +219,8 @@ export interface SessionHistoryResult {
   revisedMessages?: SessionHistoryMessage[];
   /** A delta's thread lines for rows already held (reply_turn_threads, src/core/org/row-lines.ts). */
   rowLines?: RowLine[];
+  /** The first held row whose turn that delta placed whole (src/core/org/row-lines.ts applyRowLines). */
+  rowLinesFrom?: string;
   forkBoundaryIndex?: number;
   /** The session this one was forked from (its rows come first in a whole read). */
   forkedFromSessionId?: string;
@@ -317,6 +319,9 @@ export async function fetchSessionHistory(
     anchorMsgId?: string; anchorTail?: number;
     /** msgIds we hold an UNSETTLED copy of and want re-served (see collectUnsettledIds). */
     reviseIds?: string[];
+    /** A delta that also carries the thread lines of the rows we hold (`rowLines`, experiment
+     *  reply_turn_threads): only the read a turn's thread write causes asks (useTurnWroteRefresh.ts). */
+    rowLines?: boolean;
     /** Lazy load: only the last N messages (server-side slice — the response's
      *  `cursor`/`total` stay in the FULL count space, so deltas keep working).
      *  A whale session (3000+ msgs) shrinks from a multi-MB transfer + a 25s
@@ -384,6 +389,7 @@ async function fetchSessionHistoryOnce(
   }
   if (opts?.raw) params.raw = '1';
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
+  if (opts?.rowLines && opts.since !== undefined) params.lines = '1';
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
   if (!opts?.source) params.loadingOk = '1';
@@ -421,6 +427,7 @@ async function fetchSessionHistoryRaw(
     messages: SessionHistoryMessage[];
     revisedMessages?: SessionHistoryMessage[];
     rowLines?: RowLine[];
+    rowLinesFrom?: string;
     forkBoundaryIndex?: number;
     finishedAgentIds?: string[];
     cursor?: number;
@@ -461,6 +468,7 @@ async function fetchSessionHistoryRaw(
     messages: res.messages,
     revisedMessages: res.revisedMessages,
     ...(res.rowLines?.length ? { rowLines: res.rowLines } : {}),
+    ...(res.rowLinesFrom ? { rowLinesFrom: res.rowLinesFrom } : {}),
     forkBoundaryIndex: res.forkBoundaryIndex,
     finishedAgentIds: res.finishedAgentIds,
     cursor: res.cursor,

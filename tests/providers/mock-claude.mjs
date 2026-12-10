@@ -1258,7 +1258,7 @@ if (outputFormat === 'stream-json') {
     //          frame around it): a turn that calls one Walnut op through its shell
     //          (`walnut tools call <op> '<args>'`) and waits inside that call for the test, which
     //          plays the Bash tool: it runs the op as this session, then lets the turn go on.
-    //          <json> is { op, args, hold, text }: once the call's row is out the turn writes
+    //          <json> is { op, args, hold, text, interim?, hold2? }: once the call's row is out the turn writes
     //          `<hold>.called`; it goes on when `<hold>` exists (its content is the tool's output),
     //          then says `text` and ends. A line sent meanwhile is taken mid-turn (the
     //          MOCK_TAKE_MIDTURN shape). Rows reach the transcript when this session's turns are
@@ -1286,14 +1286,25 @@ if (outputFormat === 'stream-json') {
       say({ id: `msg_oh_${process.pid}_${turn}_call`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'tool_use', id: toolId, name: 'Bash', input: { command } }], stop_reason: 'tool_use', usage });
       let timer = null;
       const finish = () => {
-        onInterrupt = null;
-        takeMidTurn = false;
         let output = 'ok';
         try { output = fs.readFileSync(spec.hold, 'utf8') || 'ok'; } catch { /* the plain ok */ }
         const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: output }] };
         row({ type: 'user', message: result, toolUseResult: { stdout: output, stderr: '', interrupted: false } });
         emit({ type: 'user', session_id: sid, parent_tool_use_id: null, message: result });
+        // `interim` and `hold2`: words said mid-turn, then the turn waits again (`<hold>.interim` once they are out) until `<hold2>` exists.
+        if (spec.interim && spec.hold2) {
+          say({ id: `msg_oh_${process.pid}_${turn}_interim`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: spec.interim }], stop_reason: null, usage });
+          fs.writeFileSync(`${spec.hold}.interim`, spec.interim);
+          const again = () => { if (fs.existsSync(spec.hold2)) end(); else timer = setTimeout(again, 50); };
+          again();
+          return;
+        }
+        end();
+      };
+      const end = () => {
         const text = spec.text || 'Op turn done.';
+        onInterrupt = null;
+        takeMidTurn = false;
         say({ id: `msg_oh_${process.pid}_${turn}_done`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage });
         persistedUser = null;
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage });

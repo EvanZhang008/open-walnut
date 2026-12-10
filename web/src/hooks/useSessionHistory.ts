@@ -147,6 +147,13 @@ export const STALE_BANNER_GRACE_MS = 8_000;
 const STALE_EARLY_RETRY_MS = [1_500, 3_000, 4_500, 6_000, 7_500];
 
 /**
+ * A chat's ask that its next delta carry the thread lines of the rows it holds (experiment
+ * reply_turn_threads, web/src/components/sessions/useTurnWroteRefresh.ts): asked when a turn of its
+ * session wrote a thread, served when a delta that carried the ask came back.
+ */
+export interface RowLinesAsk { asked: number; served: number }
+
+/**
  * Two-phase session history loading:
  * Phase 1: Read local streams file (~1ms) — instant display
  * Phase 2: Async fetch source of truth (may SSH, 3-5s) — silent update
@@ -166,7 +173,7 @@ const STALE_EARLY_RETRY_MS = [1_500, 3_000, 4_500, 6_000, 7_500];
  * page, shown false, and shows a moment later: 2026-11-17, a restarted open sent
  * its first-screen read twice and its full history landed late).
  */
-export function useSessionHistory(sessionId: string | null, version = 0, enabled = true): UseSessionHistoryReturn {
+export function useSessionHistory(sessionId: string | null, version = 0, enabled = true, linesAsk?: { current: RowLinesAsk }): UseSessionHistoryReturn {
   const [messages, setHeldMessages] = useState<SessionHistoryMessage[]>([]);
   // Every read parses its rows anew, so a read that changed nothing (the cache's check against the
   // server, a refresh) handed every row a new object and the whole chat drew again: 2026-12-09, on
@@ -429,11 +436,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           .catch(() => { if (!cancelled) setLoadingFrom(null); /* keep current view; next turn retries */ })
           .finally(() => { if (!cancelled) setFirstCheckPending(false); });
       };
+      // The held rows' thread lines, only when a turn's write asked for them (useTurnWroteRefresh.ts).
+      const ask = linesAsk?.current;
+      const linesAsked = ask && ask.asked > ask.served ? ask.asked : 0;
       fetchSessionHistory(sessionId, {
         since,
         anchorMsgId: anchor.anchorMsgId,
         anchorTail: anchor.anchorTail,
         reviseIds,
+        ...(linesAsked ? { rowLines: true } : {}),
         // Bounds the fall-through only: an honored delta ignores tail; a DECLINED
         // delta (anchor lost) returns a full payload, which must not be multi-MB
         // — but must not be SHORTER than what we hold either (refreshTail).
@@ -463,6 +474,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             return;
           }
           if (result.delta) {
+            if (ask && linesAsked) ask.served = Math.max(ask.served, linesAsked);
             // Fold the delta via the SHARED merge planner (history-merge.ts) —
             // session-cache uses the same function, so the two mirrors can't
             // drift apart again (drifted guards are how the sliding-window bug

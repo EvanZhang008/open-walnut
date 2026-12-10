@@ -4,7 +4,9 @@
  * shell (the mock CLI's `op-hold-turn`: its Bash row shows the call's id), the spec plays that call
  * (two thread_create writes as the session, under that call id), and the turn answers in the chat;
  * that reply shows one thread line per thread, the same line as under an answer on a thread, and a
- * click opens that card. After a reload the lines are still there.
+ * click opens that card. After a reload the lines are still there. With no reload: the lines stand
+ * under a live reply, a write heard after it joins them, and a line drawn under a turn's words while
+ * it still runs moves to its last words when it ends, shown once.
  * The fixture is shared: this file makes its own project and tasks, and holds its server switches.
  */
 import fs from 'node:fs'
@@ -191,5 +193,43 @@ test('the lines stand under a live reply with no reload, and a write heard after
   await expect(again.locator(`[data-testid="msg-reply-thread"][data-thread-id="${shed}"]`)).toBeVisible({ timeout: 30_000 })
   await expect(again.locator('[data-testid="msg-reply-thread"]')).toHaveCount(3)
   await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${compost}"]`)).toHaveCount(1)
+  expect(pageErrors).toEqual([])
+})
+
+test('a line on the words of a turn still running moves to its last words when it ends: shown once, with no reload', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await pinPageFlags(page, ['reply_thread_line'], ['top_thread'])
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const call = `oc-movelines${STAMP}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 51)
+  const interim = `Watering the beans first, then the peas. ${STAMP}`
+  const said = `The beans and the peas are both watered. ${STAMP}`
+  const hold = path.join(holdDir, 'hold-move')
+  const hold2 = path.join(holdDir, 'hold-move-2')
+  const spec = Buffer.from(JSON.stringify({ op: 'thread_create', args: { _call_id: call }, hold, hold2, interim, text: said })).toString('base64url')
+  const composer = chat(page).locator('.chat-input-textarea[data-draft-key^="draft:session:"]')
+  await expect(composer).toBeVisible({ timeout: 30_000 })
+  await composer.click()
+  await page.keyboard.type(`op-hold-turn:${spec}`, { delay: 5 })
+  await composer.press('Enter')
+  await expect.poll(() => fs.existsSync(`${hold}.called`), { timeout: 60_000 }).toBe(true)
+  const open = async (title: string, text: string, seq: number) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text, from: 'task', state: 'answered', reply: text }, ids.leadSid, `${call}-0a1b2c3d-${seq}`)).thread.id
+  const beans = await open(`Bean rows ${STAMP}`, 'The bean rows are watered at the roots.', 0)
+  fs.writeFileSync(hold, 'ok')
+  // The turn says its interim words and waits again; a write of the same call now is read mid-turn.
+  await expect.poll(() => fs.existsSync(`${hold}.interim`), { timeout: 60_000 }).toBe(true)
+  const peas = await open(`Pea trellis ${STAMP}`, 'The pea trellis is tied and watered.', 1)
+  const early = chat(page).locator('.session-msg-assistant').filter({ hasText: interim })
+  await expect(early.locator(`[data-testid="msg-reply-thread"][data-thread-id="${peas}"]`)).toBeVisible({ timeout: 15_000 })
+  // The turn ends: the lines stand under its last words, and the interim words no longer draw them.
+  fs.writeFileSync(hold2, 'ok')
+  const reply = chat(page).locator('.session-msg-assistant').filter({ hasText: said })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${beans}"]`)).toBeVisible({ timeout: 30_000 })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${peas}"]`)).toBeVisible()
+  await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${peas}"]`)).toHaveCount(1, { timeout: 15_000 })
+  await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${beans}"]`)).toHaveCount(1)
+  await expect(early.locator('[data-testid="msg-reply-thread"]')).toHaveCount(0)
   expect(pageErrors).toEqual([])
 })
