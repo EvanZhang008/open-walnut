@@ -9,7 +9,7 @@
  *
  * No wall clock is held to a number: the host's answer never comes until the test lets it, and the
  * joining read's own ceiling outlasts the test, so only the join rule can answer it. The run's age is
- * moved on with a fake Date, the timers stay real.
+ * moved back with a test seam; the clock and the timers stay real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -19,7 +19,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-slow-join'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
+import { _ageHostReadsForTesting, _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller, viaJudgingHost } from '../../../src/core/sessions/host-history-reads.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
 import { HostStillLoadingError } from '../../../src/core/hosts/remote-read-bound.js'
@@ -50,7 +50,6 @@ beforeEach(async () => {
   asked = 0
 })
 afterEach(async () => {
-  vi.useRealTimers()
   answer()
   setHostHistoryCaller(null)
   await _resetHostHistoryReadsForTesting()
@@ -58,11 +57,10 @@ afterEach(async () => {
 
 describe('a page\'s read joining a host read known slow', () => {
   it('answers still loading by the join ceiling; the host read goes on, once, for whoever waits on it', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
     const first = tail()
     await vi.waitFor(() => expect(asked).toBe(1))
     // The host read has now run past a whole request ceiling.
-    vi.setSystemTime(Date.now() + POLLED_HOST_READ_MS + 500)
+    _ageHostReadsForTesting(POLLED_HOST_READ_MS + 500)
     const joined = await asPage(tail).catch((e) => e)
     expect(joined).toBeInstanceOf(HostStillLoadingError)
     // A read that is no page's (an agent's task_history) still waits for it, and both get its answer.

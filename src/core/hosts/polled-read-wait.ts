@@ -25,6 +25,19 @@ export const POLLED_HOST_READ_MS = 4_500
 export const POLLED_JOIN_SLOW_READ_MS = 1_500
 
 /**
+ * How long a page's request that joins a read started at `startedAt` waits for it before it answers
+ * "still loading" (sessions/host-history-reads.ts joinRead): null while the read is younger than a
+ * whole POLLED_HOST_READ_MS (wait for it as before) or the request has no ceiling, else what is left
+ * of POLLED_JOIN_SLOW_READ_MS within the request's own ceiling `answerByAt`. Only a wait on a read
+ * already under way: the read itself is bounded where it started.
+ */
+export function slowJoinWaitMs(startedAt: number, answerByAt: number): number | null {
+  const now = Date.now()
+  if (!Number.isFinite(answerByAt) || now - startedAt < POLLED_HOST_READ_MS) return null
+  return Math.max(0, Math.min(answerByAt, now + POLLED_JOIN_SLOW_READ_MS) - now)
+}
+
+/**
  * A request's own ceiling on its host reads (remote-read-bound.ts `answerByMs`), counted from when the
  * request arrived: what is left of POLLED_HOST_READ_MS. Past it the read answers "still loading" and goes
  * on; the page keeps what it shows and asks again, joining the read (a shared one keeps its result).

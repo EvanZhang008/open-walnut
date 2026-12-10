@@ -61,7 +61,7 @@ import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../pr
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
-import { POLLED_HOST_READ_MS, POLLED_JOIN_SLOW_READ_MS } from '../hosts/polled-read-wait.js'
+import { slowJoinWaitMs } from '../hosts/polled-read-wait.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
 
@@ -290,16 +290,16 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
 
 /**
  * A page's read (ReadAsk preferCopy, with a ceiling) that joins a host read already running longer
- * than a whole request ceiling (POLLED_HOST_READ_MS) answers "still loading" by POLLED_JOIN_SLOW_READ_MS
- * (polled-read-wait.ts), and the read goes on for whoever asks next. This is the host-judged half of
+ * than a whole request ceiling answers "still loading" by the shorter join ceiling (polled-read-wait.ts
+ * slowJoinWaitMs), and the read goes on for whoever asks next. This is the host-judged half of
  * remote-read-bound.ts joinCeiling: a page's delta poll is no shared bound read, but its host read is
  * the same one the full polls join. Any other read waits for the run as before.
  */
 async function joinRead(run: Promise<unknown>, host: string): Promise<unknown> {
   const ask = currentReadAsk()
   const at = inflightAt.get(run)
-  if (!ask?.preferCopy || !Number.isFinite(ask.answerByAt) || at === undefined || Date.now() - at < POLLED_HOST_READ_MS) return run
-  const waitMs = Math.max(0, Math.min(ask.answerByAt, Date.now() + POLLED_JOIN_SLOW_READ_MS) - Date.now())
+  const waitMs = ask?.preferCopy && ask.answerByAt !== undefined && at !== undefined ? slowJoinWaitMs(at, ask.answerByAt) : null
+  if (waitMs === null) return run
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<typeof LATE>((resolve) => { timer = setTimeout(() => resolve(LATE), waitMs) })
   const got = await Promise.race([run, late]).finally(() => clearTimeout(timer))
@@ -632,6 +632,11 @@ export function _readHistoryHereForTesting(on: boolean): void {
 }
 
 /** Tests: a shorter deadline (null: the default). */
+/** Tests: the host reads under way started `ms` earlier than they did. */
+export function _ageHostReadsForTesting(ms: number): void {
+  for (const [run, at] of inflightAt) inflightAt.set(run, at - ms)
+}
+
 export function _setHostHistoryDeadlineForTesting(ms: number | null): void {
   deadlineMs = ms ?? HOST_HISTORY_DEADLINE_MS
 }
