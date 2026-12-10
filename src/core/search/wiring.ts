@@ -583,6 +583,11 @@ let vectorPass: VectorPassPlanner = createVectorPassPlanner();
  *  whose vectors only the hourly full pass would notice were missing. */
 function upsertDoc(index: SearchIndex, doc: Doc): void {
   index.upsert(doc);
+  noteUpserted(index, doc);
+}
+
+/** upsertDoc's second half, for a caller that wrote `doc` in a transaction of several (the file sweep). */
+function noteUpserted(index: SearchIndex, doc: Doc): void {
   vectorPass.observeUpsert(doc.updatedAt);
   // A write after the stop saved its floor (a sweep or watcher still running
   // on the way out) is not in the record: drop it, so the next start walks all.
@@ -635,11 +640,69 @@ async function syncSessions(sessionIds: string[]): Promise<void> {
   }
 }
 
-/** mtime-based sweep of the file kinds. Stat-only when nothing changed. */
+/** How long after its start a wiring runs its first pass (a build of an index that started empty, else a sweep): off the startup path. */
+export const FIRST_PASS_DELAY_MS = 15_000;
+
+/** The most documents, and the most text, a sweep writes in one transaction; and removals in one. */
+export const SWEEP_BATCH_DOCS = 32;
+const SWEEP_BATCH_BYTES = 256 * 1024;
+const SWEEP_BATCH_REMOVALS = 200;
+
+const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * Documents written to the index a batch a transaction, with a yield to the event loop after each.
+ *
+ * Why (2026-12-10): a sweep of an index that held few of its files (a server on a copy of a data
+ * dir) wrote each file in a transaction of its own, every one a full-text segment the next few
+ * merged and wrote again: about 14 times the index's size in WAL, 720 MB for a 64 MB index. A
+ * batch the index refuses is written again a document a transaction, so one bad document never
+ * takes the others with it; that one is left out, as when each was its own write.
+ */
+function createDocBatch(index: SearchIndex, limits = { docs: SWEEP_BATCH_DOCS, bytes: SWEEP_BATCH_BYTES }) {
+  let batch: Doc[] = [];
+  let batchBytes = 0;
+  let written = 0;
+  const flush = async (): Promise<void> => {
+    if (batch.length === 0) return;
+    const docs = batch;
+    batch = [];
+    batchBytes = 0;
+    let done: Doc[] = docs;
+    try {
+      index.db.transaction(() => { for (const doc of docs) index.upsert(doc); })();
+    } catch (err) {
+      done = [];
+      for (const doc of docs) {
+        try { index.upsert(doc); done.push(doc); } catch { /* left out: the next sweep tries it again */ }
+      }
+      // Every document of a batch refused is the index's own failure (closed, a full disk), not a document's.
+      if (done.length === 0 && docs.length > 1) throw err;
+      log.memory.warn('search-v2: the index refused documents of a batch', {
+        refused: docs.length - done.length, of: docs.length, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    for (const doc of done) noteUpserted(index, doc);
+    written += done.length;
+    await yieldToLoop();
+  };
+  return {
+    /** `bytes`: about how much text the document holds. */
+    async add(doc: Doc, bytes: number): Promise<void> {
+      batch.push(doc);
+      batchBytes += bytes;
+      if (batch.length >= limits.docs || batchBytes >= limits.bytes) await flush();
+    },
+    flush,
+    written: (): number => written,
+  };
+}
+
+/** mtime-based sweep of the file kinds. Stat-only when nothing changed. Its changed files are written a batch a transaction (createDocBatch). */
 export async function sweepSearchV2Files(): Promise<{ changed: number; removed: number }> {
   const index = getSearchV2Index();
-  let changed = 0;
   let removed = 0;
+  const docs = createDocBatch(index);
   for (const [kind, root] of [
     ['memory', MEMORY_DIR],
     ['note', notesRoot()],
@@ -651,18 +714,29 @@ export async function sweepSearchV2Files(): Promise<{ changed: number; removed: 
       const prev = stored.get(file.absPath);
       stored.delete(file.absPath);
       if (prev !== undefined && Math.abs(prev - file.mtimeMs) < 1) continue;
+      let doc: Doc;
+      let bytes: number;
       try {
         const raw = await fsp.readFile(file.absPath, 'utf8');
-        upsertDoc(index, markdownToDoc(kind, file.absPath, raw, file.mtimeMs));
-        changed++;
-      } catch { /* deleted mid-sweep — the leftover branch below removes it */ }
+        doc = markdownToDoc(kind, file.absPath, raw, file.mtimeMs);
+        bytes = raw.length;
+      } catch { continue; /* deleted mid-sweep: the next sweep removes it */ }
+      await docs.add(doc, bytes);
     }
-    for (const staleRef of stored.keys()) {
-      index.remove(kind, staleRef);
-      removed++;
+    await docs.flush();
+    const stale = [...stored.keys()];
+    for (let at = 0; at < stale.length; at += SWEEP_BATCH_REMOVALS) {
+      const refs = stale.slice(at, at + SWEEP_BATCH_REMOVALS);
+      try {
+        index.db.transaction(() => { for (const ref of refs) index.remove(kind, ref); })();
+      } catch {
+        for (const ref of refs) index.remove(kind, ref);
+      }
+      removed += refs.length;
+      if (refs.length === SWEEP_BATCH_REMOVALS) await yieldToLoop();
     }
   }
-  return { changed, removed };
+  return { changed: docs.written(), removed };
 }
 
 async function* walkMd(root: string): AsyncGenerator<{ absPath: string; mtimeMs: number }> {
@@ -685,6 +759,9 @@ async function* walkMd(root: string): AsyncGenerator<{ absPath: string; mtimeMs:
   }
 }
 
+/** Full builds of the index this process finished (the manual one, a wiring's first pass). */
+let fullBuilds = 0;
+
 /**
  * Manual full rebuild (the Settings "Re-index" button). Rejects when a
  * backfill/rebuild is already running. Fire-and-forget from the route; state
@@ -702,6 +779,7 @@ export async function rebuildSearchIndex(): Promise<{ inserted: number }> {
   try {
     const index = getSearchV2Index();
     const result = await index.rebuildAll(iterateAllDocs({}));
+    fullBuilds++;
     await refixPersonWords(index, (doc) => upsertDoc(index, doc));
     log.memory.info('search index manual rebuild complete', { inserted: result.inserted });
     return { inserted: result.inserted };
@@ -792,12 +870,19 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   const index = getSearchV2Index();
   // Until the delayed pass below has run: a rebuild of the notes index leaves the files to it (first-pass.ts).
   setSearchFirstPassPending(true);
+  // Read now, before anything subscribed below can write: the first pass builds an index that
+  // STARTED empty (a first run, a version gate's wipe, a server on a copy of a data dir). Read
+  // when that pass ran, FIRST_PASS_DELAY_MS later, one task or session event or one saved note in
+  // between made the index "not empty": the pass then only swept the files, and the index never
+  // got its tasks and sessions (2026-12-10).
+  const startedEmpty = !index.hasDocs();
+  const buildsAtStart = fullBuilds;
   // Only the process that runs the backfill takes the record: a one-shot
   // process opening the index must not consume the next server's floor.
   const snap = takeVectorPassSnapshot(index);
   // A gate that dropped the vectors (vectorsWiped) or emptied the index needs
   // the full walk; a floor from the old content means nothing then.
-  if (snap && !index.vectorsWiped && index.hasDocs()) vectorPass.restore(snap);
+  if (snap && !index.vectorsWiped && !startedEmpty) vectorPass.restore(snap);
 
   const personWords = createPersonWordsCatchUp(index);
   const taskQueue: IncrementalQueue = createIncrementalQueue({
@@ -1062,13 +1147,20 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
 
   const backfillTimer = setTimeout(() => {
     void (async () => {
+      // A manual rebuild under way, or finished since the start, is the full build already.
+      const builtMeanwhile = backfillState.running || fullBuilds !== buildsAtStart;
       try {
         backfillState.running = true;
         backfillState.error = null;
-        if (!index.hasDocs()) {
-          log.memory.info('search-v2 backfill starting (empty index)');
+        // Empty now, or empty when this wiring started: the few documents written in the delay (an
+        // event, a saved note) are no build. Until 2026-12-10 one such document sent this pass to
+        // the file sweep, and the index never got its tasks and sessions. rebuildAll reads every
+        // source again, those few included; an index that started empty has no vectors to keep.
+        if (!builtMeanwhile && (startedEmpty || !index.hasDocs())) {
+          log.memory.info('search-v2 backfill starting (empty index)', { startedEmpty });
           const t0 = Date.now();
           const { inserted } = await index.rebuildAll(iterateAllDocs({}));
+          fullBuilds++;
           await refixPersonWords(index, (doc) => upsertDoc(index, doc));
           // Same reason as rebuildSearchIndex: docs came back with their own
           // timestamps and zero vectors, so the first pass must walk everything.
@@ -1101,7 +1193,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
       sweepTimer.unref?.();
       scheduleVectorBackfill(vecBatchPauseMs());
     })();
-  }, 15_000);
+  }, FIRST_PASS_DELAY_MS);
   backfillTimer.unref?.();
 
   return {
