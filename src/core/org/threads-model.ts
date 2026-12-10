@@ -1920,7 +1920,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch:
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
-export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean } = {}): { file: ThreadsFile; thread: OrgThread } {
+export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean } = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
@@ -2144,7 +2144,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
   // none of the reaction checks below, only its own refusals (his decision, his question, another node).
-  const finished = !!patch.close && patch.close_why !== undefined && by !== 'human' && nodeClosesNow() && !cur.closed;
+  // `nodeCloses`: the switch as the store read it for this write (threads-store.ts patchThread, which skipped the seen check on it).
+  const finished = !!patch.close && patch.close_why !== undefined && by !== 'human' && (opts.nodeCloses ?? nodeClosesNow()) && !cur.closed;
   if (finished) {
     const why = closeWhyOf(patch.close_why);
     if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);

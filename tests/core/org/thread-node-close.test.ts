@@ -5,6 +5,8 @@
  * waits on his decision, while a question of his has no answer, and for another node's thread. His
  * unread state stays as it was. With the switch off every close is held to his reaction, as before.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS, FINISHED_DOOR } from '../../../src/core/org/thread-node-close.js';
@@ -153,5 +155,17 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
       expect(ids(swept.file)).not.toContain(nodeClosed(2, true).id);
       expect(swept.dropped).toBe(1);
     });
+  });
+
+  it('one reading of the switch on one write: the store\'s reading wins over the cache, both ways', () => {
+    setNodeCloses(true);
+    expect(() => model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes are in.' }, by, at(70), undefined, { nodeCloses: false })).toThrow(/has not written/);
+    setNodeCloses(false);
+    expect(model.updateThread(answered(), 'th-aaaaaa', { close: 'acked', close_why: 'The canes are in.' }, by, at(70), undefined, { nodeCloses: true }).thread.closed?.why).toBe('The canes are in.');
+    // patchThread reads it once and hands that reading on.
+    const store = readFileSync(join(__dirname, '../../../src/core/org/threads-store.ts'), 'utf8');
+    expect(store.match(/nodeClosesOn\(\)/g)).toHaveLength(1);
+    expect(store).toMatch(/\(closesOn = await \(await import\('\.\/thread-node-close\.js'\)\)\.nodeClosesOn\(\)\)/);
+    expect(store).toMatch(/nodeCloses: closesOn/);
   });
 });

@@ -992,8 +992,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // him is: where the claim is refused, the quote closes the thread only when those words ask for a
   // close, and only then do they move under it (a thanks about another answer, quoted, did both).
   // A node's finished close claims no reaction of his (thread-node-close.ts): nothing for the seen check to judge.
+  // One reading of its switch for the whole write: updateThread takes it (nodeCloses), never a second read.
+  let closesOn: boolean | undefined;
   const finishedClose = by !== 'human' && !!rest.close && rest.close_why !== undefined && rest.known === undefined && rest.ack_answer === undefined && rest.ack_answers === undefined
-    && await (await import('./thread-node-close.js')).nodeClosesOn();
+    && (closesOn = await (await import('./thread-node-close.js')).nodeClosesOn());
   const seenCheck = by !== 'human' && !placing && !finishedClose && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) ? await import('./thread-seen-check.js') : null;
   const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
   const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
@@ -1013,7 +1015,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
     if (carryLang && closeAsked !== false) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
