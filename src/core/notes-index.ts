@@ -302,64 +302,81 @@ export function getIndexMeta(key: string): string | null {
  * The FTS triggers keep notes_fts coherent automatically.
  */
 export function upsertNote(note: NoteRow, links: LinkEdge[], tags: TagEdge[]): void {
+  upsertNotes([{ note, links, tags }])
+}
+
+/** One note as upsertNote takes it. */
+export interface NoteWrite { note: NoteRow; links: LinkEdge[]; tags: TagEdge[] }
+
+/**
+ * upsertNote for each of `writes`, in their order, in ONE transaction: what a build of the whole
+ * index uses (notes-indexer.ts performRebuild). A transaction a note makes a full-text segment
+ * a note, which the next few merge and write again: 7,443 notes holding 26 MB of text wrote a
+ * 327 MB WAL (2026-12-10). The rows are the same either way.
+ */
+export function upsertNotes(writes: readonly NoteWrite[]): void {
   const d = getNotesIndexDb()
-  if (!d) return
+  if (!d || writes.length === 0) return
   const tx = d.transaction(() => {
-    // The file at this path now carries `note.id` (files are source of truth).
-    // Evict any STALE row that still occupies this path under a DIFFERENT id —
-    // otherwise the path UNIQUE constraint throws and the note silently fails to
-    // index (e.g. the §8.3 two-machine id divergence, an AI/manual id rewrite, or
-    // a move whose new-path upsert lands before the old-path delete reconciles).
-    // Inbound edges to the evicted id are marked unresolved (re-resolved below).
-    const stale = d.prepare(`SELECT id FROM notes WHERE path=? AND id!=?`).get(note.path, note.id) as
-      | { id: string }
-      | undefined
-    if (stale) {
-      d.prepare(`DELETE FROM links WHERE src_id=?`).run(stale.id)
-      d.prepare(`DELETE FROM tags WHERE note_id=?`).run(stale.id)
-      d.prepare(`DELETE FROM notes WHERE id=?`).run(stale.id)
-      d.prepare(`UPDATE links SET dst_id=NULL, status='unresolved' WHERE dst_id=?`).run(stale.id)
-    }
-    d.prepare(
-      `INSERT INTO notes (id, path, title, content_hash, body, frontmatter, created, modified, size, headings)
-       VALUES (@id, @path, @title, @content_hash, @body, @frontmatter, @created, @modified, @size, @headings)
-       ON CONFLICT(id) DO UPDATE SET
-         path=excluded.path, title=excluded.title, content_hash=excluded.content_hash,
-         body=excluded.body, frontmatter=excluded.frontmatter, created=excluded.created,
-         modified=excluded.modified, size=excluded.size, headings=excluded.headings`,
-    ).run(note)
-
-    // Replace outgoing edges for this source note.
-    d.prepare(`DELETE FROM links WHERE src_id=?`).run(note.id)
-    const insLink = d.prepare(
-      `INSERT OR IGNORE INTO links (src_id, dst_id, dst_name, status, context, candidates)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    )
-    for (const l of links) {
-      insLink.run(
-        note.id,
-        l.dstId,
-        l.dstName,
-        l.status,
-        l.context,
-        l.candidates && l.candidates.length ? JSON.stringify(l.candidates) : null,
-      )
-    }
-
-    d.prepare(`DELETE FROM tags WHERE note_id=?`).run(note.id)
-    const insTag = d.prepare(`INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?, ?)`)
-    for (const t of tags) insTag.run(note.id, t.tag)
-
-    // Re-resolve previously-unresolved inbound edges that named this note.
-    // Never resolve an edge to its own source note (a self-link is not a backlink).
-    const baseName = note.path.replace(/\.md$/, '')
-    d.prepare(
-      `UPDATE links SET dst_id=?, status='resolved'
-       WHERE dst_id IS NULL AND status='unresolved' AND src_id != ?
-         AND (dst_name=? COLLATE NOCASE OR dst_name=? COLLATE NOCASE OR dst_name=? COLLATE NOCASE)`,
-    ).run(note.id, note.id, note.title, note.path, baseName)
+    for (const w of writes) upsertNoteRow(d, w.note, w.links, w.tags)
   })
   tx()
+}
+
+function upsertNoteRow(d: DatabaseType, note: NoteRow, links: LinkEdge[], tags: TagEdge[]): void {
+  // The file at this path now carries `note.id` (files are source of truth).
+  // Evict any STALE row that still occupies this path under a DIFFERENT id —
+  // otherwise the path UNIQUE constraint throws and the note silently fails to
+  // index (e.g. the §8.3 two-machine id divergence, an AI/manual id rewrite, or
+  // a move whose new-path upsert lands before the old-path delete reconciles).
+  // Inbound edges to the evicted id are marked unresolved (re-resolved below).
+  const stale = d.prepare(`SELECT id FROM notes WHERE path=? AND id!=?`).get(note.path, note.id) as
+    | { id: string }
+    | undefined
+  if (stale) {
+    d.prepare(`DELETE FROM links WHERE src_id=?`).run(stale.id)
+    d.prepare(`DELETE FROM tags WHERE note_id=?`).run(stale.id)
+    d.prepare(`DELETE FROM notes WHERE id=?`).run(stale.id)
+    d.prepare(`UPDATE links SET dst_id=NULL, status='unresolved' WHERE dst_id=?`).run(stale.id)
+  }
+  d.prepare(
+    `INSERT INTO notes (id, path, title, content_hash, body, frontmatter, created, modified, size, headings)
+     VALUES (@id, @path, @title, @content_hash, @body, @frontmatter, @created, @modified, @size, @headings)
+     ON CONFLICT(id) DO UPDATE SET
+       path=excluded.path, title=excluded.title, content_hash=excluded.content_hash,
+       body=excluded.body, frontmatter=excluded.frontmatter, created=excluded.created,
+       modified=excluded.modified, size=excluded.size, headings=excluded.headings`,
+  ).run(note)
+
+  // Replace outgoing edges for this source note.
+  d.prepare(`DELETE FROM links WHERE src_id=?`).run(note.id)
+  const insLink = d.prepare(
+    `INSERT OR IGNORE INTO links (src_id, dst_id, dst_name, status, context, candidates)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+  for (const l of links) {
+    insLink.run(
+      note.id,
+      l.dstId,
+      l.dstName,
+      l.status,
+      l.context,
+      l.candidates && l.candidates.length ? JSON.stringify(l.candidates) : null,
+    )
+  }
+
+  d.prepare(`DELETE FROM tags WHERE note_id=?`).run(note.id)
+  const insTag = d.prepare(`INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?, ?)`)
+  for (const t of tags) insTag.run(note.id, t.tag)
+
+  // Re-resolve previously-unresolved inbound edges that named this note.
+  // Never resolve an edge to its own source note (a self-link is not a backlink).
+  const baseName = note.path.replace(/\.md$/, '')
+  d.prepare(
+    `UPDATE links SET dst_id=?, status='resolved'
+     WHERE dst_id IS NULL AND status='unresolved' AND src_id != ?
+       AND (dst_name=? COLLATE NOCASE OR dst_name=? COLLATE NOCASE OR dst_name=? COLLATE NOCASE)`,
+  ).run(note.id, note.id, note.title, note.path, baseName)
 }
 
 /**

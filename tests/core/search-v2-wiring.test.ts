@@ -155,6 +155,30 @@ describe('sweepSearchV2Files', () => {
   });
 });
 
+describe('the wiring\'s first pass', () => {
+  it('is pending from the start of the wiring until it ran or the wiring stopped, and a sweep asked meanwhile still sweeps', async () => {
+    const { searchFirstPassPending } = await import('../../src/core/search/first-pass.js');
+    const index = getSearchV2Index();
+    const dir = path.join(MEMORY_DIR, 'early-sweep');
+    await fsp.mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'early-target.md');
+    await fsp.writeFile(file, '# Early sweep doc\n\nPulsar timing notes.');
+    expect(searchFirstPassPending()).toBe(false);
+    const wiring = startSearchV2Wiring(new EventBus());
+    try {
+      expect(searchFirstPassPending()).toBe(true);
+      // A caller that needs its files findable now still gets them (a test's seed, a skill just written).
+      expect((await sweepSearchV2Files()).changed).toBeGreaterThanOrEqual(1);
+      expect(index.getDoc('memory', file)?.title).toBe('Early sweep doc');
+    } finally {
+      await wiring.stop();
+    }
+    expect(searchFirstPassPending()).toBe(false);
+    await fsp.rm(dir, { recursive: true, force: true });
+    await sweepSearchV2Files();
+  });
+});
+
 describe('embedModelCacheDir', () => {
   it('lives under the ignored cache/ dir and moves a legacy root models/ over exactly once', async () => {
     const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-embed-cache-'));

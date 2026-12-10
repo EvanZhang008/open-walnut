@@ -60,11 +60,19 @@ const lastSynced = new Map<string, unknown>();
 export interface ThreadSyncCounts { written: number; removed: number }
 
 /**
- * Documents written or removed between two yields of a node's sync. A node can hold thousands of
- * requests (a first build, a gate wipe, the switch turned on), and each changed document is a
- * transaction with its full-text and substring columns: the event loop answers in between.
+ * Documents written or removed in one transaction, with a yield after it. A node can hold thousands
+ * of requests (a first build, a gate wipe, the switch turned on): the event loop answers in between.
+ *
+ * One transaction for the batch, not one a document (2026-12-10): each transaction is a full-text
+ * segment of its own, which the next few merge and write again, and a server that built this index
+ * from empty wrote a 214 MB WAL. Measured on 1,500 documents of 3 KB
+ * (tests/lib/hybrid-search-build-writes.test.ts), as WAL bytes over the finished index's size: one
+ * a transaction 14.1, 50 a transaction 2.6.
  */
 export const THREAD_SYNC_YIELD_EVERY = 50;
+
+/** How many nodes a sweep reads and writes together, so that nodes of a few threads each share transactions. */
+const SWEEP_NODES_TOGETHER = 25;
 
 const yieldToLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -87,47 +95,68 @@ async function onNodeTurn<T>(node: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Write the documents of `nodes` as their threads read now (none with the switch off). */
+/**
+ * The turns of several nodes at once, taken one after another in the order given. Only a sweep
+ * holds more than one, and one sweep runs at a time (startThreadIndexing), so two holders never
+ * wait for each other: every other sync holds one node's turn and asks for no second.
+ */
+function onNodesTurn<T>(nodes: readonly string[], run: () => Promise<T>): Promise<T> {
+  return nodes.reduceRight<() => Promise<T>>((inner, node) => () => onNodeTurn(node, inner), run)();
+}
+
+/**
+ * Write the documents of `nodes` as their threads read now (none with the switch off).
+ * `together`: the nodes are read and written as one group, their documents sharing transactions
+ * (a sweep's nodes mostly hold a few threads each); else one node after another.
+ */
 export async function syncThreadNodes(
   index: SearchIndex,
   nodes: readonly string[],
   write: DocWriter,
   on: boolean,
-  opts: { skipUnchanged?: boolean } = {},
+  opts: { skipUnchanged?: boolean; together?: boolean } = {},
 ): Promise<ThreadSyncCounts> {
   const counts: ThreadSyncCounts = { written: 0, removed: 0 };
   const titles = on ? await nodeTitles(nodes) : new Map<string, string>();
-  let sinceYield = 0;
-  const step = async () => {
-    if (++sinceYield < THREAD_SYNC_YIELD_EVERY) return;
-    sinceYield = 0;
-    await yieldToLoop();
-  };
-  const syncNode = async (node: string) => {
-    const keep = new Set<string>();
-    if (on) {
-      const file = await readThreads(node);
-      if (opts.skipUnchanged && lastSynced.get(node) === file) return;
-      for (const t of file.threads) {
-        for (const doc of threadToDocs(t, { taskId: node, title: titles.get(node) })) {
-          write(doc);
-          keep.add(doc.ref);
-          counts.written++;
-          await step();
+  const syncGroup = async (group: readonly string[]) => {
+    // What the group's nodes need: a document to write, or the ref of one to remove.
+    const changes: Array<Doc | string> = [];
+    const read: Array<[node: string, file: unknown]> = [];
+    for (const node of group) {
+      const keep = new Set<string>();
+      if (on) {
+        const file = await readThreads(node);
+        if (opts.skipUnchanged && lastSynced.get(node) === file) continue;
+        for (const t of file.threads) {
+          for (const doc of threadToDocs(t, { taskId: node, title: titles.get(node) })) {
+            changes.push(doc);
+            keep.add(doc.ref);
+          }
         }
+        read.push([node, file]);
+      } else {
+        lastSynced.delete(node);
       }
-      lastSynced.set(node, file);
-    } else {
-      lastSynced.delete(node);
+      for (const ref of nodeRefs(index, node)) if (!keep.has(ref)) changes.push(ref);
     }
-    for (const ref of nodeRefs(index, node)) {
-      if (keep.has(ref)) continue;
-      index.remove(THREAD_DOC_KIND, ref);
-      counts.removed++;
-      await step();
+    for (let at = 0; at < changes.length; at += THREAD_SYNC_YIELD_EVERY) {
+      const batch = changes.slice(at, at + THREAD_SYNC_YIELD_EVERY);
+      index.db.transaction(() => {
+        for (const change of batch) {
+          if (typeof change === 'string') index.remove(THREAD_DOC_KIND, change);
+          else write(change);
+        }
+      })();
+      for (const change of batch) {
+        if (typeof change === 'string') counts.removed++;
+        else counts.written++;
+      }
+      if (batch.length === THREAD_SYNC_YIELD_EVERY) await yieldToLoop();
     }
+    for (const [node, file] of read) lastSynced.set(node, file);
   };
-  for (const node of nodes) await onNodeTurn(node, () => syncNode(node));
+  if (opts.together) await onNodesTurn(nodes, () => syncGroup(nodes));
+  else for (const node of nodes) await onNodeTurn(node, () => syncGroup([node]));
   // After the writes, so a search that runs next reads them: the memo drops its thread answers.
   if (counts.written > 0 || counts.removed > 0) noteThreadIndexWritten();
   return counts;
@@ -135,18 +164,25 @@ export async function syncThreadNodes(
 
 /**
  * Every node with threads, and every node the index still holds documents of (its threads are
- * gone), one node at a time with a yield between: the event loop answers in between.
+ * gone), SWEEP_NODES_TOGETHER nodes at a time with a yield between: the event loop answers in between.
  */
 export async function sweepThreadDocs(index: SearchIndex, write: DocWriter, on: boolean, opts: { force?: boolean } = {}): Promise<ThreadSyncCounts> {
   const nodes = new Set(on ? await threadTaskIds() : []);
   for (const node of indexedNodes(index)) nodes.add(node);
   const total: ThreadSyncCounts = { written: 0, removed: 0 };
-  for (const node of nodes) {
-    const c = await syncThreadNodes(index, [node], write, on, { skipUnchanged: !opts.force });
+  let group: string[] = [];
+  const syncGroup = async () => {
+    const c = await syncThreadNodes(index, group, write, on, { skipUnchanged: !opts.force, together: true });
+    group = [];
     total.written += c.written;
     total.removed += c.removed;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await yieldToLoop();
+  };
+  for (const node of nodes) {
+    group.push(node);
+    if (group.length >= SWEEP_NODES_TOGETHER) await syncGroup();
   }
+  if (group.length > 0) await syncGroup();
   return total;
 }
 

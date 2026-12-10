@@ -57,7 +57,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/sign-in-places.ts': [['short', 'readSignInPlaces: reads only']],
   'src/core/search/thread-index.ts': [
     ['short', 'syncThreadNodes: reads each named node\'s threads, writes only the thread index'],
-    ['short', 'sweepThreadDocs: one sync a node, a yield between, thread index writes only'],
+    ['short', 'sweepThreadDocs: one sync a group of nodes, a yield between, thread index writes only'],
   ],
   'src/core/org/card-owed-doors.ts': [['short', 'the thread door\'s standing cards: reads the threads of the nodes whose status has one waiting on him, at most LIST_MAX']],
   'src/core/org/thread-merged-ids.ts': [['short', 'keepOldMergedIds\' read of every node (its writes, a loop of their own, ask the gate before each task)']],

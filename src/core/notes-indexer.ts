@@ -23,11 +23,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { noteAbs, noteRelOf, notesRoot } from './notes/note-paths.js'
 import { bootPolicy } from './boot-policy.js'
+import { searchFirstPassPending } from './search/first-pass.js'
 import { withFileLock } from '../utils/file-lock.js'
 import { withUserFileLock } from '../utils/user-file-lock.js'
 import {
   NOTES_INDEX_PATH,
   upsertNote,
+  upsertNotes,
+  type NoteWrite,
   deleteNoteByPath,
   getNoteHash,
   findNoteIdsByName,
@@ -215,6 +218,8 @@ async function removeSemantic(relPath: string): Promise<void> {
 
 interface ReconcileNoteOptions {
   deferSemantic?: boolean
+  /** Takes the note's row in place of writing it: the caller writes it with others (a rebuild's batch). */
+  collect?: (note: RebuildNote) => void
 }
 
 /**
@@ -350,6 +355,11 @@ async function reconcileNoteInternal(
     headings: sectionHeadings(body),
   }
 
+  // A build of the whole index writes its notes in batches (performRebuild).
+  if (options?.collect) {
+    options.collect({ relPath, write: { note: row, links, tags } })
+    return id
+  }
   await withFileLock(NOTES_INDEX_PATH, async () => {
     upsertNote(row, links, tags)
   })
@@ -520,8 +530,67 @@ async function rebuildSemanticIndex(
   // separate "force" pass to run here.
   const { sweepSearchV2Files, isSearchV2Enabled } = await import('./search/wiring.js')
   if (!isSearchV2Enabled()) return
+  // The search index's own first pass takes every file, and has not run yet (search/first-pass.ts).
+  if (searchFirstPassPending()) return
   await sweepSearchV2Files()
   log.memory.info('notes-index: semantic rebuild complete')
+}
+
+/**
+ * How many notes a rebuild writes in one transaction, and how much text at most: enough that the
+ * full-text index gets few segments to merge, little enough that the one synchronous transaction
+ * holds the event loop for tens of milliseconds (about 1.6 ms a note of 3 KB on a loaded host).
+ * Measured on 1,500 notes of 3 KB (tests/core/notes-index-rebuild-writes.test.ts), as WAL bytes
+ * over the size of the finished index: a note a transaction 18.9, 16 notes 5.3, 32 notes 4.0,
+ * 64 notes 3.1.
+ *
+ * Why (2026-12-10): a rebuild committed each note on its own, and every commit is a full-text
+ * segment of its own that the next few merge and write again. A server started on a copy of the
+ * maintainer's data wrote a 327 MB WAL to index 7,443 notes holding 26 MB of text.
+ */
+const REBUILD_BATCH_NOTES = 32
+const REBUILD_BATCH_CHARS = 256 * 1024
+
+/** A note a rebuild read and has yet to write. */
+interface RebuildNote { relPath: string; write: NoteWrite }
+
+/**
+ * Write a rebuild's batch in one transaction. A note whose file changed since the rebuild read it
+ * (an editor's save, an agent's write: the watcher's reconcile may already hold the newer text)
+ * is never written from the older read: it goes through the per-note path, which reads it again.
+ */
+async function writeRebuildBatch(batch: RebuildNote[]): Promise<void> {
+  if (batch.length === 0 || stopped) return
+  const unchanged = await Promise.all(batch.map(async ({ relPath, write }) => {
+    try {
+      const stat = await fsp.stat(noteAbs(relPath))
+      return stat.mtime.toISOString() === write.note.modified && stat.size === write.note.size
+    } catch { return false }
+  }))
+  if (stopped) return
+  const writes = batch.filter((_, i) => unchanged[i]).map((n) => n.write)
+  try {
+    await withFileLock(NOTES_INDEX_PATH, async () => { upsertNotes(writes) })
+  } catch {
+    // A note the index refuses takes its whole transaction back: write the batch's notes each on
+    // its own, so that the others are indexed as they were when every note had its own.
+    for (const { note, links, tags } of writes) {
+      if (stopped) return
+      try {
+        await withFileLock(NOTES_INDEX_PATH, async () => { upsertNote(note, links, tags) })
+      } catch (err) {
+        log.memory.debug('notes-indexer: rebuild reconcile failed', { path: note.path, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  }
+  for (const { relPath } of batch.filter((_, i) => !unchanged[i])) {
+    if (stopped) return
+    try {
+      await reconcileNoteInternal(relPath, { deferSemantic: true })
+    } catch (err) {
+      log.memory.debug('notes-indexer: rebuild reconcile failed', { path: relPath, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
 }
 
 async function performRebuild(options: RebuildIndexOptions): Promise<void> {
@@ -532,21 +601,32 @@ async function performRebuild(options: RebuildIndexOptions): Promise<void> {
     await withFileLock(NOTES_INDEX_PATH, async () => { clearAll() })
     const relPaths = await collectIndexableNotePaths()
     const CHUNK = 50
+    // The notes read so far and not yet written: one transaction a batch (writeRebuildBatch).
+    let batch: RebuildNote[] = []
+    let batchChars = 0
+    const collect = (note: RebuildNote) => { batch.push(note); batchChars += note.write.note.body.length }
     for (let i = 0; i < relPaths.length; i++) {
-      if (stopped) return // shutdown mid-rebuild — don't write to a torn-down dir
+      if (stopped) return // shutdown mid-rebuild — don't write to a torn-down dir (what waits in the batch is dropped)
       try {
-        await reconcileNoteInternal(relPaths[i], { deferSemantic: true })
+        await reconcileNoteInternal(relPaths[i], { deferSemantic: true, collect })
       } catch (err) {
         log.memory.debug('notes-indexer: rebuild reconcile failed', {
           path: relPaths[i],
           error: err instanceof Error ? err.message : String(err),
         })
       }
-      if (i % CHUNK === CHUNK - 1) {
+      if (batch.length >= REBUILD_BATCH_NOTES || batchChars >= REBUILD_BATCH_CHARS) {
+        const full = batch
+        batch = []
+        batchChars = 0
+        await writeRebuildBatch(full)
+        await new Promise((r) => setImmediate(r)) // a batch is one synchronous transaction
+      } else if (i % CHUNK === CHUNK - 1) {
         await new Promise((r) => setImmediate(r)) // yield to event loop
       }
     }
     if (stopped) return
+    await writeRebuildBatch(batch)
     // Settle pass: now that every note has identity, re-resolve all link edges
     // (resolved / ambiguous / unresolved) against the complete notes table.
     await withFileLock(NOTES_INDEX_PATH, async () => { reresolveAllEdges() })

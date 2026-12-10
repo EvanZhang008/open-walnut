@@ -52,6 +52,7 @@ import { iterateAllDocs, readSessionBody, refixPersonWords, taskDocForIndex } fr
 import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log.js';
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
+import { setSearchFirstPassPending } from './first-pass.js';
 import { searchLaneOn, type SearchLaneOptions, type SearchV2Hit } from './search-lane.js';
 
 /**
@@ -789,6 +790,8 @@ export function createPersonWordsCatchUp(index: SearchIndex): {
  */
 export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   const index = getSearchV2Index();
+  // Until the delayed pass below has run: a rebuild of the notes index leaves the files to it (first-pass.ts).
+  setSearchFirstPassPending(true);
   // Only the process that runs the backfill takes the record: a one-shot
   // process opening the index must not consume the next server's floor.
   const snap = takeVectorPassSnapshot(index);
@@ -1086,6 +1089,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
         });
       } finally {
         backfillState.running = false;
+        setSearchFirstPassPending(false);
       }
       sweepTimer = setInterval(() => {
         void sweepSearchV2Files().then(() => sweepThreads(false)).catch((err) => {
@@ -1103,6 +1107,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   return {
     async stop() {
       stopped = true;
+      setSearchFirstPassPending(false);
       unsubscribePressure();
       vectorPass.passAborted(); // a half-walked pass earns no floor
       clearTimeout(backfillTimer);
