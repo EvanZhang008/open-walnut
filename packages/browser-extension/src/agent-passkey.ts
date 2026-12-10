@@ -16,16 +16,30 @@ const AGENTS_TAB = Number.MAX_SAFE_INTEGER
 const PATCH_MS = 1500
 
 /**
- * When the watch goes in: as a page starts loading, as the agent opens the tab, or before a step.
- * Only the first two are told to Walnut when late: before a step it also goes into a page that
- * was there long before the agent had the tab.
+ * The watch goes in as a page starts loading or as the agent opens the tab, for this task; with
+ * none, before a step.
  */
-export type WatchAt = 'load' | 'open' | 'step'
+export type WatchFrom = { at: 'load' | 'open'; owner: string }
+
+/** Since when this worker puts the watch into each tab's pages (until the tab is let go or taken). */
+const watching = new Map<number, number>()
+
+/**
+ * The page's scripts had begun before the watch was in: a passkey it asked for in that moment was
+ * not held, and nothing shows it. Walnut keeps the record (POST /browser/passkey-watch). `owner`,
+ * `url`: as the browser has them; Walnut may not have read the answer of the tab's `open` yet.
+ */
+async function tellLate(tabId: number, from: WatchFrom | undefined, ms: number): Promise<void> {
+  const url = await ext.tabs.get(tabId).then((t) => t?.url, () => undefined)
+  await call('POST', '/browser/passkey-watch', { tab: tabId, late: true, at: from?.at ?? 'step', ms, ...(from ? { owner: from.owner } : {}), ...(url ? { url } : {}) }, { noSession: true, quiet: true, timeoutMs: 5000 })
+}
 
 /** The tab's pages (every frame) ask the extension before a passkey request, from now until they load again. */
-export async function watchPasskeys(tabId: number, at: WatchAt = 'step'): Promise<boolean> {
+export async function watchPasskeys(tabId: number, from?: WatchFrom): Promise<boolean> {
   const s = more.scripting
   if (!s) return false
+  const since = watching.get(tabId) ?? Date.now()
+  watching.set(tabId, since)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const both = async () => {
@@ -33,10 +47,12 @@ export async function watchPasskeys(tabId: number, at: WatchAt = 'step'): Promis
       const relay = await s.executeScript({ target: { tabId, allFrames: true }, func: inBridge, injectImmediately: true }).then((rs) => rs.some((r) => r.frameId === 0 && r.result === true), () => false)
       if (!relay) return false
       const top = await s.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: inPage, args: [AGENTS_TAB] as [number], injectImmediately: true }).then((rs) => rs.find((r) => r.frameId === 0)?.result, () => false)
-      // The page's scripts had begun before the watch was in: a passkey it asked for in that moment
-      // was not held, and nothing shows it. Walnut keeps the record (POST /browser/passkey-watch).
-      if (top === 'late' && at !== 'step') void call('POST', '/browser/passkey-watch', { tab: tabId, late: true, at }, { noSession: true, quiet: true, timeoutMs: 5000 }).catch(() => undefined)
-      return top === true || top === 'late'
+      const late = typeof top === 'object' && top !== null ? Number((top as { lateMs?: unknown }).lateMs) : undefined
+      // Told for a load or an open. Before a step, only for a document that began while the tab
+      // was watched already (the watch of its load missed it): a page that was there before the
+      // agent had the tab says nothing.
+      if (late !== undefined && (from || Date.now() - late > since)) void tellLate(tabId, from, late).catch(() => undefined)
+      return top === true || late !== undefined
     }
     return await Promise.race([both(), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), PATCH_MS) })])
   } finally {
@@ -46,6 +62,7 @@ export async function watchPasskeys(tabId: number, at: WatchAt = 'step'): Promis
 
 /** The tab is no agent's now, or the person has it: its pages' passkey requests are the browser's own again. Pages without the watch are left alone. */
 export async function passkeysOff(tabId: number): Promise<void> {
+  watching.delete(tabId)
   let timer: ReturnType<typeof setTimeout> | undefined
   const told = more.scripting?.executeScript({
     target: { tabId, allFrames: true }, world: 'MAIN', args: [0] as [number],

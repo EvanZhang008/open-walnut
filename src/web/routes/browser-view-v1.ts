@@ -330,8 +330,11 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     })
   })
 
-  /** An address that reads as a sign-in step. */
-  const SIGN_IN_ADDRESS = /sign-?in|log-?in|logon|auth|challenge|passkey|webauthn|sso|accounts?\./i
+  /** An address that reads as a sign-in step: one of these words on its own in the host or the path. */
+  const SIGN_IN_ADDRESS = /(?:^|[^a-z])(?:sign-?in|log-?in|logon|auth|authn|authenticate|authorize|oauth2?|challenge|passkeys?|webauthn|sso|mfa|2fa|idp|accounts?)(?:[^a-z]|$)/i
+  /** One line a minute for a tab on a site: an agent that goes through many pages there fills no log. */
+  const LATE_AGAIN_MS = 60_000
+  const lateNoted = new Map<string, number>()
   // The extension: its passkey watch went into an agent's page after the page's own scripts had
   // begun (a busy machine, a page that runs at once). A passkey the page asked for in that moment
   // went to the browser unheard, in a tab nobody looks at, and nothing else can tell: this line is
@@ -341,20 +344,32 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     if (!device) return
     void d.run(res, next, async () => {
       const h = await hub()
-      const b = (req.body ?? {}) as { tab?: unknown; late?: unknown; at?: unknown }
+      const b = (req.body ?? {}) as { tab?: unknown; late?: unknown; at?: unknown; ms?: unknown; owner?: unknown; url?: unknown }
       const tab = tabOf(b.tab)
-      const owner = tab === undefined ? undefined : h.tabOwner(device, tab)
-      if (tab === undefined || !owner || b.late !== true) return { ok: true, noted: false }
+      const at = b.at === 'load' || b.at === 'open' || b.at === 'step' ? b.at : undefined
+      // As for a passkey above: a tab's first load is heard before the answer of its `open` was read here.
+      const owner = tab === undefined ? undefined : h.tabOwner(device, tab) ?? (typeof b.owner === 'string' && OWNER.test(b.owner) ? b.owner : undefined)
+      if (tab === undefined || !owner || !at || b.late !== true) return { ok: true, noted: false }
       const facts = h.viewOf(owner).tabs.find((t) => t.device === device && t.tab === tab)
       // Theirs already: its requests are the browser's own.
       if (facts?.driving) return { ok: true, noted: false }
-      const host = facts?.url ? siteKey(facts.url)?.host : undefined
-      // `signIn`: the address reads as a sign-in step, where a page may ask for a passkey as it loads
-      // (most late pages never ask for one). `asked`: an ask is open on the tab, so its request was heard.
-      let signIn = false
-      try { const u = new URL(facts?.url ?? ''); signIn = SIGN_IN_ADDRESS.test(`${u.hostname}${u.pathname}`) } catch { /* no address read yet */ }
+      // The tab's address as the browser read it (never a name from the page); only its host is kept.
+      let page: URL | undefined
+      try { page = new URL(typeof b.url === 'string' && b.url.length <= 4096 ? b.url : facts?.url ?? '') } catch { /* no address read yet */ }
+      // No site's page (a blank tab before its first address): no passkey is asked for there.
+      if (!page || (page.protocol !== 'https:' && page.protocol !== 'http:')) return { ok: true, noted: false }
+      const site = page.hostname.toLowerCase()
+      // `signIn`: the address reads as a sign-in step, where a page may ask for a passkey as it
+      // loads (most late pages never ask for one). `ms`: how long the page had run unwatched.
+      const signIn = SIGN_IN_ADDRESS.test(site) || SIGN_IN_ADDRESS.test(page.pathname)
+      const now = Date.now()
+      const key = `${device}\n${tab}\n${site}\n${signIn}`
+      if (now - (lateNoted.get(key) ?? 0) < LATE_AGAIN_MS) return { ok: true, noted: true, signIn, again: true }
+      if (lateNoted.size > 500) for (const [k, t] of lateNoted) if (now - t >= LATE_AGAIN_MS) lateNoted.delete(k)
+      lateNoted.set(key, now)
+      const ms = typeof b.ms === 'number' && Number.isFinite(b.ms) && b.ms >= 0 ? Math.min(Math.round(b.ms), 86_400_000) : undefined
       log.web.info('browser passkey watch: put in after the page\'s scripts began, a passkey it asked for before that was not held', {
-        device, owner, tab, ...(host ? { site: host } : {}), at: b.at === 'open' ? 'open' : 'load', signIn, asked: !!openAsk(device, tab, owner),
+        device, owner, tab, site, at, signIn, ...(ms !== undefined ? { ms } : {}),
       })
       return { ok: true, noted: true, signIn }
     })

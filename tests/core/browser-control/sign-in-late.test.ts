@@ -55,6 +55,7 @@ import { _resetSignInRingForTesting, _setRingDepsForTesting, _setTellAfterForTes
 import { ASK_MS, TAKEN_KEEP_MS, _resetSignInAsksForTesting, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { HOLD_MS } from '../../../packages/browser-extension/src/agent-passkey-page'
 import { withTestRun } from '../../../src/core/test-run.js'
+import { log } from '../../../src/logging/index.js'
 
 const late = await vi.importActual<typeof import('../../../src/core/browser-control/sign-in-late.js')>('../../../src/core/browser-control/sign-in-late.js')
 const { END_TOLD, PAGE_WAITS, PASSKEY_HOLD_MS, READY_MS, TAKEN_IDLE_MS, TAKEN_REMINDS, _resetSignInLateForTesting, endNote, grantReady, howToAct, lapsedNote, lateWords, readyNote, stillNote, stillWords, takeReady, whereAsked } = late
@@ -695,18 +696,37 @@ describe('a tab that went to the person and was left unfinished', () => {
 
   it('a passkey watch that went in late is kept on record: the one trace of a request that was not held', async () => {
     // The extension says so as the watch goes in (agent-passkey.ts); a slipped request itself shows nowhere.
-    const late = await request('POST', '/browser/passkey-watch', { tab: TAB, late: true, at: 'load' }, EXT)
-    expect(late.body).toEqual({ ok: true, noted: true, signIn: true })
-    h.ownTab(A.device, 46, 'agent', { url: 'https://news.example.test/today' })
-    expect((await request('POST', '/browser/passkey-watch', { tab: 46, late: true, at: 'open' }, EXT)).body).toMatchObject({ noted: true, signIn: false })
-    // Not an agent's tab, or one the person has: nothing to record.
-    expect((await request('POST', '/browser/passkey-watch', { tab: 999, late: true }, EXT)).body).toEqual({ ok: true, noted: false })
-    h.noteTab(A.device, TAB, { driving: true })
-    expect((await request('POST', '/browser/passkey-watch', { tab: TAB, late: true }, EXT)).body).toEqual({ ok: true, noted: false })
-    // The record is one line the watch on real hand-offs reads: its words are pinned where they are written.
-    const route = fs.readFileSync(path.join(ROOT, 'src/web/routes/browser-view-v1.ts'), 'utf8')
-    expect(route).toContain('browser passkey watch: put in after the page\\\'s scripts began')
-    // And each way the person can be left waiting with no card says so in a line of its own.
+    const said = vi.spyOn(log.web, 'info')
+    const lines = () => said.mock.calls.filter((c) => String(c[0]).startsWith('browser passkey watch: put in after the page\'s scripts began')).map((c) => c[1])
+    try {
+      const post = (body: Record<string, unknown>) => request('POST', '/browser/passkey-watch', { late: true, ...body }, EXT).then((r) => r.body)
+      expect(await post({ tab: TAB, at: 'load', ms: 412.4 })).toEqual({ ok: true, noted: true, signIn: true })
+      expect(lines()).toEqual([{ device: A.device, owner: 'agent', tab: TAB, site: HOST, at: 'load', signIn: true, ms: 412 }])
+      // Once a minute for a tab on a site: an agent that goes through many pages there fills no log.
+      expect(await post({ tab: TAB, at: 'step' })).toEqual({ ok: true, noted: true, signIn: true, again: true })
+      expect(lines()).toHaveLength(1)
+      // An address that only holds such a word inside another is no sign-in step.
+      h.ownTab(A.device, 46, 'agent', { url: 'https://news.example.test/authors/lessons' })
+      expect(await post({ tab: 46, at: 'step' })).toEqual({ ok: true, noted: true, signIn: false })
+      // A tab's first load, before Walnut read the answer of its open: the browser says whose tab it is and its address.
+      expect(await post({ tab: 47, at: 'open', owner: 'task:t-1', url: 'https://accounts.example.test/v3/start?x=1' })).toEqual({ ok: true, noted: true, signIn: true })
+      expect(lines().at(-1)).toEqual({ device: A.device, owner: 'task:t-1', tab: 47, site: 'accounts.example.test', at: 'open', signIn: true })
+      // Nothing to record: a blank tab, no task's tab, a way the watch never goes in, a tab the person has.
+      expect(await post({ tab: 48, at: 'open', owner: 'task:t-1', url: 'about:blank' })).toEqual({ ok: true, noted: false })
+      expect(await post({ tab: 999, at: 'load' })).toEqual({ ok: true, noted: false })
+      expect(await post({ tab: 999, at: 'load', owner: 'somebody else', url: PAGE })).toEqual({ ok: true, noted: false })
+      expect(await post({ tab: 45, at: 'elsewhere', owner: 'task:t-1', url: PAGE })).toEqual({ ok: true, noted: false })
+      h.ownTab(A.device, 49, 'agent', { url: PAGE })
+      h.noteTab(A.device, 49, { driving: true })
+      expect(await post({ tab: 49, at: 'load' })).toEqual({ ok: true, noted: false })
+      expect(lines()).toHaveLength(3)
+    } finally {
+      said.mockRestore()
+    }
+  })
+
+  it('each way the person can be left waiting with no card says so in a log line of its own', () => {
+    // The watch on real hand-offs reads these lines: their words are pinned where they are written.
     const ring = fs.readFileSync(path.join(ROOT, 'src/core/browser-control/sign-in-ring.ts'), 'utf8')
     for (const line of [
       'browser sign-in ask: rang often enough, the Browser view still asks',

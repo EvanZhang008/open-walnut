@@ -275,10 +275,15 @@ extension's Settings, reached from the key's popover in the side panel or the to
   it starts loading; on a busy machine a page that asks for a passkey as it loads can ask before
   the watch is in, and that request goes to the browser unheard, in a tab nobody looks at. The
   browser shows nothing of it, so the extension says when its watch went in after the page's own
-  scripts had begun (`inPage` answers `'late'`; POST `/browser/passkey-watch`), and Walnut logs
-  `browser passkey watch: put in after the page's scripts began ...` with the site, whether the
-  address reads as a sign-in step (`signIn`) and whether an ask was open (`asked`). The line is
-  every time a request could have slipped, not proof that one did. The watch is not put into every
+  scripts had begun (`inPage` answers `lateMs`; POST `/browser/passkey-watch`, with the task and
+  the address as the browser has them, since a tab's first load is heard before Walnut read the
+  answer of its `open`), and Walnut logs `browser passkey watch: put in after the page's scripts
+  began ...` with the site, when it went in (`at`: a `load`, an `open`, or a `step` for a page
+  whose own load was missed while the tab was watched), how long the page had run (`ms`) and
+  whether the address reads as a sign-in step (`signIn`); one line a minute for a tab on a site.
+  The line is every time a request could have slipped, not proof that one did. Not recorded: a
+  frame inside the page that asks (frames that load later get the watch at the agent's next
+  step), and a page missed just after the extension restarted. The watch is not put into every
   page of the browser ahead of time: that would change how passkeys work in the person's own tabs.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
