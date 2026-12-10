@@ -177,7 +177,8 @@ function pillFor(elements: AnyElements, appState: AnyAppState): Pill | null {
   const bottom = Math.round((b.maxY + appState.scrollY) * zoom);
   const below = top < 56;
   // Never under the editor's own corner controls (zoom, undo, help) along the bottom.
-  return { x: Math.max(120, Math.min(x, appState.width - 8)), y: below ? Math.min(bottom + 8, appState.height - PILL_BOTTOM_CLEAR) : Math.min(top - 8, appState.height - PILL_BOTTOM_CLEAR), below, height: appState.height };
+  // x is where the key ends; its place keeps it whole past the canvas's left edge (drawing-workspace.css).
+  return { x: Math.max(0, Math.min(x, appState.width - 8)), y: below ? Math.min(bottom + 8, appState.height - PILL_BOTTOM_CLEAR) : Math.min(top - 8, appState.height - PILL_BOTTOM_CLEAR), below, height: appState.height };
 }
 
 const MenuIcon = ({ d }: { d: string }) => (
@@ -484,13 +485,15 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
     </div>
       {stylesWanted && !phoneLayout && <StylePanelToggle shown={stylesShown} onToggle={() => setStylesShown((v) => !v)} />}
       {menu && pill && !diagramBusy && (
-        <button type="button" className="btn btn-sm drawing-diagram-pill" data-below={pill.below ? 'true' : undefined}
-          style={{ left: pill.x, top: pillTop(pill, bottomRoom) }}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => menu.onMakeDiagram()}>
-          <MenuIcon d={ICON_DIAGRAM} />
-          <span>Make a diagram</span>
-        </button>
+        // Its place runs from the canvas's left edge to where the key ends, never narrower than the key.
+        <div className="drawing-diagram-place" data-below={pill.below ? 'true' : undefined} style={{ width: pill.x, top: pillTop(pill, bottomRoom) }}>
+          <button type="button" className="btn btn-sm drawing-diagram-pill"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => menu.onMakeDiagram()}>
+            <MenuIcon d={ICON_DIAGRAM} />
+            <span>Make a diagram</span>
+          </button>
+        </div>
       )}
     </div>
   );

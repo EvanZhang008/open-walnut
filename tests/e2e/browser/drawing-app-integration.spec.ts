@@ -643,4 +643,69 @@ test.describe('Drawing real plugin acceptance', () => {
     await expect(workspace(page).locator('input[data-testid="toolbar-rectangle"]')).toBeChecked()
     expect(errors).toEqual([])
   })
+
+  /**
+   * The Make a diagram key ends at the selection's right edge, and stays whole inside the canvas
+   * for a shape at either edge of it. The canvas box clips what leaves it (settled-size.ts,
+   * 2026-12-09), and a key pinned 120 px in from the left, wider than that, was cut there; before
+   * the clip it spilled over the drawings list.
+   */
+  test('the Make a diagram key stays whole inside the canvas for a shape at its left or right edge', async ({ page }) => {
+    const made = await page.request.post('/api/drawings', { data: { title: 'Edge sketch' } })
+    expect(made.ok(), await made.text()).toBe(true)
+    const doc = await made.json() as { path: string; revision: string }
+    const seeded = await page.request.post('/api/drawings/append', { data: { path: doc.path, revision: doc.revision, elements: [
+      { type: 'rectangle', x: 0, y: 0, width: 160, height: 80, text: 'Edge' },
+    ] } })
+    expect(seeded.ok(), await seeded.text()).toBe(true)
+    await openDrawingApp(page)
+    await workspace(page).locator('.drawing-workspace-file').filter({ hasText: 'Edge sketch' }).click()
+    await expect(workspace(page)).toHaveAttribute('data-drawing-path', doc.path, { timeout: 60_000 })
+    await expect(workspace(page)).toHaveAttribute('data-save-state', 'saved', { timeout: 30_000 })
+    const shape = (await documentOnScreen(page)).scene.elements.find((e) => e.type === 'rectangle' && !(e as { isDeleted?: boolean }).isDeleted) as unknown as { x: number; width: number }
+    const host = workspace(page).locator('.drawing-canvas-host')
+    const canvas = workspace(page).locator('canvas.excalidraw__canvas.interactive')
+    await canvas.click({ position: { x: LEFT + 200, y: 860 - 120 } })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ControlOrMeta+a')
+    const pill = workspace(page).locator('.drawing-diagram-pill')
+    await expect(pill).toBeVisible()
+
+    /** The shape's right edge on the page. */
+    const shapeRight = async () => {
+      const box = (await host.boundingBox())!
+      return box.x + (shape.x + shape.width + Number(await host.getAttribute('data-scroll-x'))) * Number(await host.getAttribute('data-zoom'))
+    }
+    /** Pan the canvas until the shape's right edge is at `x` on the page. */
+    const panRightTo = async (x: number) => {
+      for (let i = 0; i < 6; i++) {
+        const at = await shapeRight()
+        if (Math.abs(at - x) < 3) return
+        const was = await host.getAttribute('data-scroll-x')
+        const box = (await host.boundingBox())!
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height - 160)
+        await page.mouse.wheel(at - x, 0)
+        await expect.poll(() => host.getAttribute('data-scroll-x'), { message: 'the canvas panned' }).not.toBe(was)
+      }
+    }
+    const placed = async () => {
+      const h = (await host.boundingBox())!
+      const p = (await pill.boundingBox())!
+      return { left: Math.round(p.x - h.x), right: Math.round(h.x + h.width - (p.x + p.width)), end: Math.round(p.x + p.width), width: Math.round(p.width) }
+    }
+
+    // With room on both sides it ends at the shape's right edge.
+    const middle = (await host.boundingBox())!
+    await panRightTo(middle.x + middle.width / 2)
+    await expect.poll(async () => (await placed()).end - Math.round(await shapeRight()), { message: 'the key ends at the shape\'s right edge' }).toBe(0)
+
+    // The shape's right edge nearer the canvas's left edge than the key is wide, then past its right edge.
+    for (const [where, at] of [['left', middle.x + 40], ['right', middle.x + middle.width + 80]] as const) {
+      await panRightTo(at)
+      await expect(pill).toBeVisible()
+      await expect.poll(async () => { const p = await placed(); return p.left >= 0 && p.right >= 0 }, {
+        message: `the key leaves the canvas at its ${where} edge: ${JSON.stringify(await placed())}`,
+      }).toBe(true)
+    }
+  })
 })

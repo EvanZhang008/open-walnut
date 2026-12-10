@@ -199,13 +199,23 @@
 /* Make a diagram: a key over the canvas, at the selection's corner: solid over the drawing. The
    style panel's Style key (style-panel.tsx) sits on the canvas the same way. */
 .drawing-diagram-pill,
-.drawing-style-toggle {
-  --btn-under: var(--bg);
-  position: absolute;
-  z-index: 3;
+.drawing-style-toggle { --btn-under: var(--bg); }
+/* The key's place: from the canvas's left edge to where the key ends (its width, the selection's
+   right), and never narrower than the key and its gap. So the key ends at the selection's right,
+   or slides right and stays whole inside the canvas, which clips what leaves it (settled-size.ts).
+   Above the selection, or under it near the top. The place takes no clicks; the key does. */
+.drawing-diagram-place,
+.drawing-style-toggle { position: absolute; z-index: 3; }
+.drawing-diagram-place {
+  left: 0;
+  display: flex;
+  justify-content: flex-end;
+  min-width: max-content;
+  transform: translateY(-100%);
+  pointer-events: none;
 }
-.drawing-diagram-pill { transform: translate(-100%, -100%); }
-.drawing-diagram-pill[data-below="true"] { transform: translate(-100%, 0); }
+.drawing-diagram-place[data-below="true"] { transform: none; }
+.drawing-diagram-place > .drawing-diagram-pill { margin-left: 8px; pointer-events: auto; }
 .drawing-diagram-note,
 .drawing-text-diagram {
   position: absolute;
