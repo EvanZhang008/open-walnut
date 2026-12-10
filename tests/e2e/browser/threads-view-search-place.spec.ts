@@ -115,6 +115,10 @@ async function leadView(page: Page, width: number): Promise<View> {
   if ((await page.getByTestId('org-top-threads').getAttribute('aria-selected')) !== 'true') await page.getByTestId('org-top-threads').click()
   const rail = page.getByTestId('org-rail')
   await expect(rail.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+  // A lead's cards gain their Acknowledge key and the note that the summary predates his message a
+  // moment after the list draws (78 px a card, read once on a loaded host after the cards had stood
+  // still for three reads): every card holds both before anything is measured.
+  await expect.poll(() => rail.locator('[data-testid="org-thread"]').evaluateAll((cs) => cs.filter((c) => c.querySelector('[data-testid="org-thread-ack"]') && c.querySelector('[data-testid="org-thread-summary-stale"]')).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(PLANTS.length)
   return { scope: rail, scroller: rail.locator('.threads-search-host > .org-rail-body'), key: rail.getByTestId('threads-search-key') }
 }
 
@@ -212,6 +216,9 @@ const ENDINGS: Record<string, Ending> = {
  * the keyboard), and the cards are read once every slide has ended.
  */
 async function holdsItsPlace(page: Page, v: View, end: Ending, label: string, rest = false): Promise<void> {
+  // Every planted card drawn first: the list's box shows a moment before its cards (the lead's view
+  // read 0 px of scroll room once, its 16 cards drawn a moment later).
+  await expect.poll(() => v.scroller.evaluate((el) => Array.from(el.querySelectorAll('[data-testid="org-thread"]')).filter((c) => c.getBoundingClientRect().height > 0).length), { timeout: 30_000 }).toBeGreaterThanOrEqual(PLANTS.length)
   const room = await v.scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
   expect(room, 'the list scrolls').toBeGreaterThan(200)
   await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
