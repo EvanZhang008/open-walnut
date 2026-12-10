@@ -58,6 +58,33 @@ describe('a view whose rows the file already holds', () => {
     expect(meta('s1').savedAt > firstSavedAt).toBe(true);
   });
 
+  it('after a restart the first save of the rows the file holds writes no view: the file is read instead', async () => {
+    await save('s1', ['a', 'b'], 1_000);
+    const first = inode('s1');
+    // A new process: nothing remembered of what was written.
+    _resetHistoryViewsForTesting();
+    expect(await save('s1', ['a', 'b'], 2_000)).toBe(true);
+    expect(inode('s1')).toBe(first);
+    expect(meta('s1').contentAt).toBe(2_000);
+    expect((await readHistoryView('s1'))?.contentAt).toBe(2_000);
+    // Other rows after a restart are written.
+    _resetHistoryViewsForTesting();
+    expect(await save('s1', ['a', 'b', 'c'], 3_000)).toBe(true);
+    expect(inode('s1')).not.toBe(first);
+    expect((onDisk('s1').messages as unknown[]).length).toBe(3);
+  });
+
+  it('after a restart a file whose rows only begin like the new ones is written', async () => {
+    await save('s1', ['a', 'b'], 1_000);
+    const first = inode('s1');
+    _resetHistoryViewsForTesting();
+    // The same rows with another total: the file's text differs past the messages.
+    saveHistoryView('s1', { messages: ['a', 'b'].map(row), total: 9 }, { generation: 0, at: 2_000 });
+    await flushHistoryViewsForTesting();
+    expect(inode('s1')).not.toBe(first);
+    expect(onDisk('s1').total).toBe(9);
+  });
+
   it('new rows are written', async () => {
     await save('s1', ['a', 'b'], 1_000);
     const first = inode('s1');

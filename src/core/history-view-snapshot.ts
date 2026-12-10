@@ -127,6 +127,38 @@ async function viewFileId(file: string): Promise<string | null> {
   return st ? `${st.ino}:${st.size}` : null;
 }
 
+/**
+ * What a view file written before this process started holds, when it is these rows: the rows
+ * come first in the file and what the `.meta` also carries last (flush), so a file that starts
+ * with the rows' text holds them. Remembered as if this process had written it; null otherwise.
+ *
+ * Why (2026-12-10): `written` is empty after a restart, so the first route answer of every session
+ * wrote its view again as the file already had it: 518 views and 320 MB in the ten minutes after
+ * one start of the live server, which restarts dozens of times a day. A read of the file instead.
+ */
+async function heldByFile(sessionId: string, file: string, body: string, digest: string): Promise<{ digest: string; file: string } | null> {
+  let handle: fsp.FileHandle | null = null;
+  try {
+    handle = await fsp.open(file, 'r');
+    const st = await handle.stat();
+    const rows = body.slice(0, -1);
+    // The rows, a comma, and at least the stamp of the save after them.
+    if (st.size <= rows.length) return null;
+    const text = await handle.readFile('utf-8');
+    // The rows, then straight what the `.meta` also carries: a file with one more row field after
+    // the same beginning holds other rows.
+    if (!text.startsWith(`${rows},`) || !/^"(?:readyKey|origin|contentAt|savedAt)":/.test(text.slice(rows.length + 1, rows.length + 16))) return null;
+    const kept = { digest, file: `${st.ino}:${st.size}` };
+    written.set(sessionId, kept);
+    if (written.size > WRITTEN_MAX) written.delete(written.keys().next().value as string);
+    return kept;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
 /** The session's rewind generation (bumped by every delete). */
 export function historyViewGeneration(sessionId: string): number {
   return generations.get(sessionId) ?? 0;
@@ -245,7 +277,8 @@ async function flush(sessionId: string): Promise<void> {
       return;
     }
     const digest = textDigest(body);
-    const kept = written.get(sessionId);
+    // The first save of a view in this process: what the file holds is read from the file.
+    const kept = written.get(sessionId) ?? await heldByFile(sessionId, file, body, digest);
     if (kept && kept.digest === digest && kept.file === await viewFileId(file)) {
       // The file holds these rows: only its `.meta` moves, and its mtime (a prune ranks by it).
       const at = new Date();
