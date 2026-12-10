@@ -6,7 +6,7 @@
  * changed nothing (about twenty branches of the session request ledger, each 1.1 MB), an export
  * whose rows had not moved. This is the guard of that class at the two shared write points.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,9 @@ afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });
 /** A rename gives the file a new inode: the same inode is a file nobody wrote. */
 const inode = async (file: string) => (await fsp.stat(file)).ino;
 const written = () => diskWritesSince().reduce((n, r) => n + r.writes, 0);
+
+/** Until the clock reads past `ms`: a stamp taken after it is a later one. */
+const clockPast = (ms: number) => vi.waitFor(() => { if (Date.now() <= ms) throw new Error('the same millisecond') }, { interval: 1 })
 
 describe('writeTextFile: the same text again', () => {
   it('is not written, and counts as left out', async () => {
@@ -48,7 +51,7 @@ describe('writeTextFile: the same text again', () => {
     await writeJsonFile(file, { rows: [1] });
     await fsp.utimes(file, old, old).then(() => writeJsonFile(file, { rows: [1] }));
     const first = await fsp.stat(file);
-    await new Promise((r) => setTimeout(r, 20));
+    await clockPast(first.mtimeMs + 1);
     await writeJsonFile(file, { rows: [1] });
     const second = await fsp.stat(file);
     expect(second.ino).toBe(first.ino);

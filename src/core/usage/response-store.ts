@@ -52,6 +52,8 @@ export class ResponseUsageStore {
   /** Per-day sums every Usage & Costs read goes through (cost-rollup.ts). */
   readonly rollup: CostRollup;
   readonly timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  /** A response's day (the `date` column): its timestamp's date in this machine's zone. */
+  private readonly dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
   constructor(dbPath: string) {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new Database(dbPath);
@@ -81,8 +83,7 @@ export class ResponseUsageStore {
    */
   private createOwedPairs(): void {
     if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_pairs_owed'").get()) return;
-    const from = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
-      .format(new Date(Date.now() - OWED_SEED_DAYS * 86_400_000));
+    const from = this.dayFormat.format(new Date(Date.now() - OWED_SEED_DAYS * 86_400_000));
     this.db.transaction(() => {
       this.db.exec('CREATE TABLE usage_pairs_owed (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, date TEXT NOT NULL)');
       this.db.prepare('INSERT INTO usage_pairs_owed (session_id, date) SELECT DISTINCT session_id, date FROM response_usage WHERE date >= ?').run(from);
@@ -109,7 +110,7 @@ export class ResponseUsageStore {
       timestamp=excluded.timestamp, date=excluded.date, source=excluded.source, session_id=excluded.session_id,
       task_id=excluded.task_id, project=excluded.project, title=excluded.title, agent_id=excluded.agent_id
       WHERE ${UPSERT_COLUMNS.map(c => `${c} IS NOT excluded.${c}`).join(' OR ')}`);
-    const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: this.timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const dateFormat = this.dayFormat;
     const rows: StoredResponse[] = [];
     for (const r of evidence.reconciliation.records) {
       const owner = map.get(r.sessionId);

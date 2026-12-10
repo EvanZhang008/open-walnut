@@ -45,6 +45,8 @@ afterAll(async () => {
 /** A rewrite is a rename: a new inode. */
 const inode = (which: 'tasks' | 'sessions') => fsSync.statSync(projectionCachePath(which)).ino
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Until the clock reads past `ms`: a stamp taken after it is a later one. */
+const clockPast = (ms: number) => vi.waitFor(() => { if (Date.now() <= ms) throw new Error('the same millisecond') }, { interval: 1 })
 
 async function get(route: string): Promise<{ syncedAt: string; rows: unknown[] }> {
   const res = await fetch(apiUrl(route))
@@ -62,7 +64,7 @@ describe('syncedAt while the list does not change', () => {
     await pause(3_500)
     const first = await get('/api/v1/tasks')
     const file = inode('tasks')
-    await pause(20)
+    await clockPast(Date.parse(first.syncedAt))
     const second = await get('/api/v1/tasks')
     expect(second.rows).toEqual(first.rows)
     expect(inode('tasks')).toBe(file)
@@ -77,7 +79,7 @@ describe('syncedAt while the list does not change', () => {
   it('GET /api/v1/sessions: a second read of the same list writes no file and still moves syncedAt', async () => {
     const first = await get('/api/v1/sessions')
     const file = inode('sessions')
-    await pause(20)
+    await clockPast(Date.parse(first.syncedAt))
     const second = await get('/api/v1/sessions')
     expect(second.rows).toEqual(first.rows)
     expect(inode('sessions')).toBe(file)

@@ -41,12 +41,15 @@ async function save(sid: string, texts: string[], at: number, ready?: string): P
 beforeEach(async () => { await fsp.mkdir(WALNUT_HOME as string, { recursive: true }); _resetHistoryViewsForTesting(); });
 afterEach(async () => { _resetHistoryViewsForTesting(); await fsp.rm(WALNUT_HOME as string, { recursive: true, force: true }); });
 
+/** Until the clock reads past `ms`: a stamp taken after it is a later one. */
+const clockPast = (ms: number) => vi.waitFor(() => { if (Date.now() <= ms) throw new Error('the same millisecond') }, { interval: 1 });
+
 describe('a view whose rows the file already holds', () => {
   it('is not written again: only its .meta moves', async () => {
     await save('s1', ['a', 'b'], 1_000);
     const first = inode('s1');
     const firstSavedAt = meta('s1').savedAt;
-    await new Promise((r) => setTimeout(r, 5));
+    await clockPast(Date.parse(firstSavedAt));
     expect(await save('s1', ['a', 'b'], 2_000)).toBe(true);
     expect(await save('s1', ['a', 'b'], 3_000)).toBe(true);
     expect(inode('s1')).toBe(first);
