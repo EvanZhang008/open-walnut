@@ -57,6 +57,7 @@ import { HistoryGapDivider } from './HistoryGapDivider';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
 import { typedUserText } from '@open-walnut/history-injected-banner';
 import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
+import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
 import { placeAfterScroll, placeIn, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
@@ -902,6 +903,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The last time a person moved the box (their input) or a jump scrolled it away from the end;
   // no step lands under one. The box's own writes to the end (following a live turn) are neither.
   const lastScrollAt = useRef(0);
+  // This chat in the page's queue of growth steps (growth-turns.ts): one object for its life.
+  const growthOwner = useRef({}).current;
   // What the window drew, for the session it drew it in (render-window.ts `drawn`).
   const renderWindowDrawn = useRef<{ sid: string; rows: number; tailId?: string } | null>(null);
   // Monotonic render-window start: once computed, only ratchets DOWN (older)
@@ -3836,22 +3839,30 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // open in it, so a step React sets aside and draws again loses nothing.
   // Not while the box scrolls (a person, a jump's smooth scroll: a scroll written under it would
   // land it wrong) or a jump waits for its rows.
+  // One chat's step a frame for the whole page (growth-turns.ts): the turn is this chat's for this
+  // step until its rows are drawn (windowGrowth moves); the effect running again for anything else
+  // keeps it. While the box scrolls the turn goes, and comes back first once it is still.
   // None while the page is away (Home behind another route): nothing of it shows, and each step
   // reads the box, which there lays the whole of Home out again (home-hidden-reads-no-layout.spec.ts).
   // Back on show it goes on where it stopped.
   useEffect(() => {
     if (heldRows <= 0 || !routeShown) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const step = () => {
+    const key = `${sessionId}:${windowGrowth}`;
+    const step = (): boolean => {
       const since = Date.now() - lastScrollAt.current;
-      if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) { timer = setTimeout(step, STEP_SCROLL_QUIET_MS); return; }
+      if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) {
+        timer = setTimeout(() => { release = takeGrowthTurn(growthOwner, key, step, { first: true }); }, STEP_SCROLL_QUIET_MS);
+        return false;
+      }
       const el = containerRef.current;
       if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
       startTransition(() => setWindowGrowth((n) => n + 1));
+      return true;
     };
-    const raf = requestAnimationFrame(() => { timer = setTimeout(step, 0); });
-    return () => { cancelAnimationFrame(raf); if (timer) clearTimeout(timer); };
-  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, routeShown]);
+    let release = takeGrowthTurn(growthOwner, key, step);
+    return () => { if (timer) clearTimeout(timer); release(); };
+  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, routeShown, growthOwner]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
