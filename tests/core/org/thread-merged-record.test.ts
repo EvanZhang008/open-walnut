@@ -9,6 +9,7 @@
  *     answers what happened (mergedWords);
  *   - it reads back from disk, is swept after its week like every closed thread, and a thread made
  *     only to carry one message on (splitMessageInto) leaves none;
+ *   - it keeps the marks of the turns that wrote the thread (turn-wrote.ts), read back valid only;
  *   - back and forth with the last release: its own reader (git show of the newest release tag)
  *     reads the new file with the merged thread simply gone, nothing open that was closed, and the
  *     new reader reads a file the release wrote as before.
@@ -122,6 +123,27 @@ describe('a merge leaves a closed record', () => {
     const broken = normalizeThreads({ threads: [{ ...kept, opened: { by: 'someone' }, apart: { reason: 3 } }] }, TASK).threads[0]!
     expect(broken.opened).toBeUndefined()
     expect(broken.apart).toBeUndefined()
+  })
+
+  it('the record keeps the marks of the turns that wrote the thread, so their replies still list where it went', () => {
+    const { f, a, b } = two()
+    const marks = [{ sid: 'sess-orchard', at: at(245), row: 'msg-posts' }, { sid: 'sess-orchard', at: at(246), op: 'thread_update', call: 'oc-posts' }]
+    const marked = { ...f, threads: f.threads.map((t) => (t.id === b ? { ...t, turnWrites: marks } : t)) }
+    const merged = mergeThreads(marked, b, a, NODE, at(250)).file
+    expect(merged.threads.find((t) => t.id === b)!.turnWrites).toEqual(marks)
+    // The thread it went into keeps its own marks only: the record's are read through the record.
+    expect(merged.threads.find((t) => t.id === a)!.turnWrites).toBeUndefined()
+    // From disk: the valid marks, a broken one dropped; a record with none has no field.
+    const raw = JSON.parse(JSON.stringify(merged)) as { threads: Array<{ id: string; turnWrites?: unknown[] }> }
+    raw.threads.find((t) => t.id === b)!.turnWrites!.push({ sid: 7, at: 'never' })
+    expect(normalizeThreads(raw, TASK).threads.find((t) => t.id === b)!.turnWrites).toEqual(marks)
+    const none = mergeThreads(f, b, a, NODE, at(250)).file.threads.find((t) => t.id === b)!
+    expect('turnWrites' in none).toBe(false)
+    raw.threads.find((t) => t.id === b)!.turnWrites = [{ sid: 7 }]
+    expect('turnWrites' in normalizeThreads(raw, TASK).threads.find((t) => t.id === b)!).toBe(false)
+    // A record merged on again keeps them.
+    const back = normalizeThreads(JSON.parse(JSON.stringify(merged)), TASK).threads.find((t) => t.id === b)!
+    expect(mergedRecord(back, { id: 'th-00bb00bb', title: 'Yard' }, 'agent', at(400)).turnWrites).toEqual(marks)
   })
 })
 

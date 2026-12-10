@@ -20,9 +20,15 @@
  * cards a node opened as his, and lost the reasons the node had kept 6 merged cards apart with):
  * `opened` says whether the node opened it (its first post) or a message of his did, when and how
  * that message came, never its words (an `opener` with text would make an older release read the
- * record as an open thread); `apart` is kept as the thread had it. Pure; no store import.
+ * record as an open thread); `apart` is kept as the thread had it.
+ *
+ * The marks of the turns that wrote the thread stay on the record as well (`turnWrites`,
+ * turn-wrote.ts; 2026-12-10: a merge dropped them, and every reply that had listed the thread lost
+ * its line): the chat reads them through the record and lists the thread it went into
+ * (reply-thread-index.ts). Pure; no store import.
  */
 import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
+import { normalizeTurnWrites } from './turn-write-mark.js';
 
 /** Who opened a merged thread: the node with its first post, or a message of his (`via`: chat, follow-up, letter). */
 export interface ThreadOpened { by: 'node' | 'him'; at: string; via?: string }
@@ -54,7 +60,8 @@ export function mergedAway(t: Pick<OrgThread, 'closed' | 'mergedInto'>): boolean
 
 /**
  * The record `from` leaves when it goes into `into` (mergeThreads): its id, title and state, closed
- * at the merge, pointing at `into`. Never his words or the node's (they are in `into`). Pure.
+ * at the merge, pointing at `into`, with the marks of the turns that wrote it. Never his words or
+ * the node's (they are in `into`). Pure.
  */
 export function mergedRecord(from: OrgThread, into: Pick<OrgThread, 'id' | 'title'>, by: ThreadWriter, at: string): OrgThread {
   const opened = openedOf(from);
@@ -65,6 +72,7 @@ export function mergedRecord(from: OrgThread, into: Pick<OrgThread, 'id' | 'titl
     mergedInto: { id: into.id, title: into.title, at, by },
     ...(opened ? { opened } : {}),
     ...(from.apart ? { apart: from.apart } : {}),
+    ...(from.turnWrites?.length ? { turnWrites: from.turnWrites } : {}),
   };
 }
 
@@ -106,13 +114,14 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   if (!into || messageCount || x.opener || x.movedTo || !x.closed || !isStr(x.id) || !isStr(x.title) || !isStr(x.updatedAt)) return null;
   const closedAt = isStr(x.closed.at) ? x.closed.at : x.updatedAt;
   // No record of his presses: a merged card is no card he can take a press back on (thread-ack-undo.ts).
-  const { opened: rawOpened, apart: rawApart, ackUndo: _undo, ...rest } = x;
+  const { opened: rawOpened, apart: rawApart, ackUndo: _undo, turnWrites: rawMarks, ...rest } = x;
   const opened = validOpened(rawOpened);
   const apart = validApart(rawApart);
+  const turnWrites = normalizeTurnWrites(rawMarks);
   return {
     ...rest, id: x.id, title: x.title, state: isStr(x.state) ? x.state : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt,
     closed: { ...x.closed, how: 'dropped', at: closedAt, by: isStr(x.closed.by) ? x.closed.by : into.by }, mergedInto: into,
-    ...(opened ? { opened } : {}), ...(apart ? { apart } : {}),
+    ...(opened ? { opened } : {}), ...(apart ? { apart } : {}), ...(turnWrites ? { turnWrites } : {}),
   } as OrgThread;
 }
 

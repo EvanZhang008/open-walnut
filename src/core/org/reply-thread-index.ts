@@ -146,6 +146,21 @@ function holdersOf(index: NodeIndex, row: ReplyRow, ts: number, sid: string | un
   return { ...(found.size === 1 ? { only: best } : {}), ...(best ? { best } : {}) };
 }
 
+/**
+ * The entry followed through the merges on its node: a merged thread's record names the thread it
+ * went into (thread-merged-record.ts), which may be a record itself. `passed` gains each one reached.
+ */
+function mergedTo(index: NodeIndex, entry: Entry, passed?: Set<Entry>): Entry {
+  let at = entry;
+  for (let hop = 0; hop < MAX_HOPS && at.into; hop++) {
+    const next = index.byId.get(at.into);
+    if (!next || next === at) break;
+    passed?.add(next);
+    at = next;
+  }
+  return at;
+}
+
 /** The entry followed through its moves to the node that holds it. */
 async function holderOf(node: string, entry: Entry): Promise<{ node: string; entry: Entry }> {
   let at = { node, entry };
@@ -174,7 +189,7 @@ async function userThread(row: ReplyRow | null, told: ReplyThread, chat: string,
     else if (!entry.messages.some((k) => holds(row, ts, k, sid))) entry = holdersOf(index, row, ts, sid).only ?? entry;
   }
   // A merged thread's record: his message is in the thread it went into (thread-merged-record.ts).
-  if (entry?.into) entry = index.byId.get(entry.into) ?? entry;
+  if (entry?.into) entry = mergedTo(index, entry);
   if (!entry) return { id: told.id, ...(told.title ? { title: told.title } : {}), ...(home !== chat ? { node: home } : {}), gone: true };
   return lineOf(await holderOf(home, entry), chat);
 }
@@ -216,8 +231,9 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
 
 /**
  * Each reply row with the threads its turn wrote (turn-wrote.ts): the marks of this session on the
- * chat's own threads, a moved or merged one followed to where it is now. Only this session's marks
- * are read, and a move is followed only when a mark needs it: the thread holds one of this session's,
+ * chat's own threads, a moved or merged one followed to where it is now (every merge on the way: a
+ * merged thread's record keeps its marks, and its replies list the thread kept in the end). Only this
+ * session's marks are read, and a move is followed only when a mark needs it: the thread holds one of this session's,
  * or it moved after the first row served (a mark written there since may be this window's). A thread
  * that moved before the first row and was written at its new holder since has no line: finding it
  * would read every node a thread ever moved to on each chat read (docs/reference/threads.md). In place.
@@ -227,15 +243,21 @@ async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string
   const firstMs = Date.parse(out[0]?.timestamp ?? '');
   const marks: Array<PlacedMark<string>> = [];
   const lines = new Map<string, ReplyThread>();
+  const marksOf = (e: Entry) => (e.writes ?? []).filter((w) => w.sid === ctx.sid);
   for (const entry of own.byId.values()) {
-    const mine = (entry.writes ?? []).filter((w) => w.sid === ctx.sid);
-    let at = { node: ctx.chat, entry };
-    if (entry.into) { const into = own.byId.get(entry.into); if (into) at = { node: ctx.chat, entry: into }; }
+    // Every entry the thread passed on its way to where it is now: each keeps the marks written while it was that one.
+    const passed = new Set([entry]);
+    let at = { node: ctx.chat, entry: mergedTo(own, entry, passed) };
     const movedLater = !!at.entry.movedTo && !(Number.isFinite(firstMs) && (at.entry.movedAtMs ?? Number.NaN) < firstMs);
-    if (!mine.length && !(at.entry !== entry && at.entry.writes?.some((w) => w.sid === ctx.sid)) && !movedLater) continue;
-    if (at.entry.movedTo) at = await holderOf(ctx.chat, at.entry);
-    // Marked where it is now (a moved thread's marks went with it), or here before it moved.
-    const writes = [...mine, ...(at.entry !== entry ? (at.entry.writes ?? []).filter((w) => w.sid === ctx.sid) : [])];
+    if (![...passed].some((e) => marksOf(e).length) && !movedLater) continue;
+    if (at.entry.movedTo) {
+      at = await holderOf(ctx.chat, at.entry);
+      passed.add(at.entry);
+      // Merged where it moved to: the thread it went into there.
+      if (at.entry.into) at = { node: at.node, entry: mergedTo(await indexOf(at.node), at.entry, passed) };
+    }
+    // Marked where it is now (a moved thread's marks went with it), here before it moved, or on the record a merge left of it.
+    const writes = [...passed].flatMap(marksOf);
     if (!writes.length) continue;
     const line = lineOf(at, ctx.chat);
     lines.set(line.id, line);
