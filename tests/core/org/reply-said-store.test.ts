@@ -1,0 +1,94 @@
+/**
+ * The card line's word on its reply through the store's three doors (experiment threads_reply_said;
+ * src/core/org/threads-store.ts WriteOpts.said: setThreadAnswers, writeOwnThreads, patchThread), on
+ * both backends (the database may run a write's step again, C18): with the switch on each door's
+ * words are filed with the line's kind and marked said; with it off the layer never hears the word
+ * and files by the rule as before, whatever the door hands it (the brake is the store's). Long holding
+ * words are the case that differs: the rule reads them as news, the line as holding words (C1). A
+ * temp home; invented garden data.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-said-store'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
+import * as store from '../../../src/core/org/threads-store.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import type { SaidLine } from '../../../src/core/org/reply-said.js'
+
+let NODE = 'node-said'
+let n = 0
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
+const kinds = async (id: string) => requestsOf(await read(id)).flatMap((r) => r.replies.map((x) => [x.name, x.kind, x.said ?? false]))
+const LONG_HOLDING = 'Still on it: beds 1 to 3 are heavy clay, so I am checking whether 15 cm still holds for tulip bulbs in clay before I give you the depth to plant at.'
+const by = () => `task:${NODE}` as const
+const working = (thread: string): SaidLine[] => [{ thread, kind: 'working' }]
+
+afterAll(async () => {
+  setThreadsRequests(false)
+  setReplySaid(false)
+  _resetThreadsBackendForTesting(undefined)
+  closeThreadsDb()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe.each([['JSON files', false], ['the Threads database', true]] as const)('on %s', (_, db) => {
+  beforeEach(async () => {
+    NODE = `node-said-${++n}`
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(WALNUT_HOME, { recursive: true })
+    _setThreadsExportEveryForTesting(undefined)
+    _resetThreadsBackendForTesting(db)
+    _forgetNumberMarks()
+    setThreadsRequests(true)
+    setReplySaid(true)
+  })
+  const asked = () => store.fileThreadMessage(NODE, { text: 'How deep do the tulip bulbs go?', via: 'chat', at: ago(30) })
+
+  describe.each([['on', true, 'working', true], ['off', false, 'update', false]] as const)('switch %s', (_s, on, kind, marked) => {
+    beforeEach(() => setReplySaid(on))
+
+    it('setThreadAnswers: the line\'s part', async () => {
+      const q = await asked()
+      await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: working(q.thread.id) })
+      expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
+    })
+
+    it('writeOwnThreads: the line\'s state and summary', async () => {
+      const q = await asked()
+      await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'working', reply: LONG_HOLDING } }], opens: [] }), by(), undefined, undefined, undefined, undefined, working(q.thread.id))
+      expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
+    })
+
+    it('patchThread: a line\'s write through thread_update\'s door', async () => {
+      const q = await asked()
+      await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by(), undefined, { said: working(q.thread.id) })
+      expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
+    })
+  })
+
+  it('a door that hands no word files by the rule as before, with the switch on', async () => {
+    const q = await asked()
+    await store.patchThread(NODE, q.thread.id, { state: 'working', reply: LONG_HOLDING }, by())
+    expect(await kinds(q.thread.id)).toEqual([['A1', 'update', false]])
+  })
+
+  it('with requests off nothing is numbered, the word or not', async () => {
+    setThreadsRequests(false)
+    const q = await asked()
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: LONG_HOLDING, at: ago(29), part: true, interim: true }]]), { said: working(q.thread.id) })
+    const t = await read(q.thread.id)
+    expect(t.messages[0]!.req).toBeUndefined()
+    expect(t.messages[0]!.answer?.text).toBe(LONG_HOLDING)
+  })
+})

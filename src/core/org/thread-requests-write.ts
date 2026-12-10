@@ -9,7 +9,8 @@
  *    on a decision are no request: they act on one (`reactsTo`). A thread written before the switch is
  *    numbered whole at its node's first write, oldest first, its answers becoming its replies. Numbers
  *    are per node and never given twice (the marks: thread-numbers.ts).
- * 2. replies (thread-requests-replies.ts), on any write that is no move.
+ * 2. replies (thread-requests-replies.ts), on any write that is no move, each of the kind its card
+ *    line said when the door hands the lines' words (`said`, threads_reply_said: reply-said.ts).
  * 3. acts: his reply typed in a box, his choice, his reaction, and (named by the door, `acts`) his
  *    Acknowledge or close mark the replies he acted on. Only a choice or a close answers a decision.
  *
@@ -26,6 +27,7 @@ import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
+import { saidFor, type SaidLine } from './reply-said.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -55,6 +57,8 @@ export interface WithRequestsOpts {
   acts?: RequestActs | null;
   /** The write only moves things; `from`: the node a thread or its messages came from. */
   move?: { from?: string } | null;
+  /** What the card lines of the turn this write is for said of their replies, one per thread (threads_reply_said; the caller reads the switch). */
+  said?: readonly SaidLine[] | null;
 }
 
 /** `next` with its numbers, replies and acts (see the header), and the marks it leaves. Pure. */
@@ -142,7 +146,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       if (!acting(e)) continue;
       const before = curThreads.get(e.t.id);
       const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, saidFor(o.said, e.t.id));
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {

@@ -24,6 +24,7 @@ import { settledByWalnut } from './thread-settle.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
+import { saidLinesNow } from './reply-said.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -173,7 +174,8 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   if (why) throw new Error(why);
   const { resolveThreadCaller } = await import('./thread-caller.js');
   const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
-  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source);
+  const said = saidLinesNow([card]);
+  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said } : {});
 }
 
 /** What a decision line lacks to pass the store's rules for a thread he wrote on or that asked before, in the line's own attributes. */
@@ -218,7 +220,8 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
     target = opened;
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true })]);
+    const said = saidLinesNow([card]);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said } : {}) })]);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -249,7 +252,8 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   // never an answered card with no decision behind it (review 2026-11-25).
   const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) {
-    noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source)]);
+    const said = saidLinesNow([card]);
+    noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said } : {})]);
     // threads_card_full: its `since` words are the answered card's summary, read after the turn like a line.
     (await import('./card-full.js')).readThreadLater({ taskId, ...(source?.sid ? { sessionId: source.sid } : {}), before, door: 'decision_since' });
   }

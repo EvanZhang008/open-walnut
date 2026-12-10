@@ -55,6 +55,7 @@ import { HANDED_TO_MAX, handedAsksOf, handedThisTurn } from './thread-handed-on.
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
 import { log } from '../../logging/index.js';
+import type { SaidLine } from './reply-said.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -204,6 +205,8 @@ export async function filePartAnswers(x: {
   turn: { after?: string; upTo: string }; blocks: readonly (readonly CardTag[])[]; again?: string; own: TurnOwn;
   /** When the session's turn before this one ended: a hand-off request settled since is this turn's (thread-handed-result.ts). */
   since?: string;
+  /** The lines' word on their replies (reply-said.ts), handed to the store's write. */
+  said?: readonly SaidLine[];
 }): Promise<void> {
   const { taskId, sessionId, turn, again, own } = x;
   const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.blocks, again, own);
@@ -212,6 +215,6 @@ export async function filePartAnswers(x: {
   const all = [...parts, ...held];
   if (!all.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}) });
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.said ? { said: x.said } : {}) });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
 }

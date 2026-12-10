@@ -26,6 +26,7 @@ import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests } from '../org/thread-requests-switch.js'
+import { setReplySaid } from '../org/reply-said-switch.js'
 import { setThreadsBelow } from '../org/thread-below-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
@@ -59,6 +60,8 @@ async function readSwitches(): Promise<void> {
     setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'))
     // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
     setThreadsRequests(experimentalEnabled(flags, 'threads_requests'))
+    // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
+    setReplySaid(experimentalEnabled(flags, 'threads_reply_said'))
     // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts).
     setThreadsBelow(experimentalEnabled(flags, 'threads_below'))
     setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'))

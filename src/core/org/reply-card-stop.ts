@@ -51,6 +51,7 @@ import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, clos
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { replySaidNow } from './reply-said-switch.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
@@ -211,7 +212,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   if (!task || task.phase === 'COMPLETE' || !asksThreads(task)) return null;
   // threads_reply_is_card: lines are read wherever they stand; the shape holds no words, so no part is kept (the turn's end reads them).
   const replyIsCard = replyIsCardNow();
-  const shaped = readCardTags(tail, { under: underNow(), reply: replyIsCard });
+  // threads_reply_said: read as the turn's end reads them (reply-card.ts), so a line the end takes is never held here.
+  const shaped = readCardTags(tail, { under: underNow(), reply: replyIsCard, said: replySaidNow() });
   const read = replyIsCard ? { ...shaped, cards: shaped.cards.map(({ part, ...c }) => ({ ...c, ...(part ? { part: WORDS_ABOVE } : {}) })) } : shaped;
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);

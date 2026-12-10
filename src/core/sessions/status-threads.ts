@@ -45,6 +45,7 @@ import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPar
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
 import type { OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
+import type { SaidLine } from '../org/reply-said.js';
 import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
@@ -367,9 +368,11 @@ export { lineWords, patchForLine, planThreadWrites } from './status-thread-line.
  * that answered, told what the new subjects' check read (org/thread-one-matter-check.ts tellSameOpened).
  * `out`: gets every line's outcome (status-thread-line.ts LineOutcome), for the reply's card lines
  * to tell their session what wrote nothing. `op`: the status answer's turn bound (org/reply-card-op.ts
- * answerBound): its lines yield to the session's own op of that turn, and are told so.
+ * answerBound): its lines yield to the session's own op of that turn, and are told so. `said`: the
+ * card lines' word on their replies (org/reply-said.ts), handed to the store's write; the status
+ * question's own lines give none.
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[] }, op?: TurnBound): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
   // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
@@ -435,7 +438,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       outcomes = p.outcomes;
       planned = p.writes;
       return p;
-    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen, stored);
+    }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen, stored, said);
     outcomes = withStoreRefusals(outcomes, stored.refused);
     const did = steps.done();
     // threads_card_full: an answered card these lines put in his sight is read alone, after the turn; what it leaves unsaid rides to the session (org/card-full.ts).

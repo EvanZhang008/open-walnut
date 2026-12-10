@@ -827,6 +827,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_reply_said',
+    name: 'An agent says what each reply is and which request it answers',
+    description: 'With numbered requests on (threads_requests), the line an agent ends its reply with can say what the reply is (news while the work goes on, or the result) and which of your earlier requests it answers or corrects, so a reply is kept under the request it is for and with the kind the agent gave it, instead of one Walnut guesses from its length and its time. What a reply is drawn as follows from that. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: kinds and places are guessed as before, and a line that says them is refused in the words it was before this switch.',
+    summary: 'An agent says what each reply is and which request it answers; Walnut no longer guesses.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_below',
     name: 'A leader hears your words on its tasks\' threads, in batches',
     description: 'When you write on a thread of a task below a leader (Main, a VP, a lead), wherever you wrote it, its nearest leader that is open and keeps Threads is told what you said (only that one, not every leader up to Main), in one notice for several messages: it goes once 10 of your messages wait or the oldest waited 60 minutes, whichever comes first (both can be changed in config.yaml, org.below_notice_messages and org.below_notice_minutes). It rides the leader\'s next message, or goes on its own as a quiet turn; it is kept over a restart and retried until it goes. An agent\'s words are never told as yours. The leader\'s Threads can also list every open thread of its tasks below. Off: the leader gets one line per answered thread on its next message, as before.',

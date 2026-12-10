@@ -75,6 +75,12 @@ export interface ThreadReply {
    * its Earlier on the new Threads screen; two answers that do not are both shown (round 3).
    */
   replaces?: string;
+  /**
+   * Its kind is the agent's own word (threads_reply_said: the card line's state, reply-said.ts), not
+   * the length guess (answerKind): a later write that only guesses never changes it between holding
+   * words and news (thread-requests-replies.ts mergedKind).
+   */
+  said?: true;
 }
 
 /** Added to ThreadMessage and ThreadOpener. */
@@ -213,6 +219,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
+  if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
   return out;
 }
 

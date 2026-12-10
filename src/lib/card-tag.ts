@@ -44,6 +44,10 @@
  *            otherwise it is no attribute, refused in the words it was before the switch existed
  *   latest   one short line under the subject: what is newest on it (threads_reply_is_card, lib/thread-latest.ts).
  *            Read only when the caller says the switch is on (CardReadOptions `reply`), as `under` is
+ *   continues  the request(s) of his this reply is for, by number: "#57", or "#56 #57" (the newest named
+ *            is its place, core/org/reply-said.ts). Read only with CardReadOptions `said` (threads_reply_said)
+ *   replaces the request whose answer this reply corrects, and the reply it replaces when not the newest
+ *            one there: "#57", or "#57 A2"; never with working, waiting or needs. Read only with `said`
  * With threads_reply_is_card on (CardReadOptions `reply`) the reply itself is the card: a line is read
  * wherever it stands (no tail rule), and each line carries its part of the reply (CardTag `part`): the
  * text between the line before it (or the reply's start) and it, so a reply for several threads puts
@@ -93,10 +97,16 @@ const CARD_OPEN = /^ {0,3}<walnut-card(?:\s+[a-z_]+="|\s*$)/u;
 const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
-const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply' };
+const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said' };
+/** A request's number as a line names it: "#57". */
+const REQUEST_NO = /^#([1-9][0-9]{0,8})$/u;
+/** A reply's name as a line names it: "A2" (core/org/box-ref.ts REPLY_NAME). */
+const REPLY_NAME = /^[A-Z]{1,4}[0-9]{1,4}$/u;
+/** At most this many requests one line says it continues. */
+export const CONTINUES_MAX = 6;
 /**
  * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
  * another (the server says; a page reading lines only to hide them says yes). `reply`:
@@ -105,6 +115,8 @@ const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { 
  */
 export interface CardReadOptions {
   under?: boolean; reply?: boolean;
+  /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
+  said?: boolean;
   /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
   carry?: PairCarry; last?: boolean;
 }
@@ -145,6 +157,10 @@ export interface CardTag {
   under?: string;
   /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
   latest?: string;
+  /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
+  continues?: number[];
+  /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
+  replaces?: { req: number; name?: string };
   /**
    * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
    * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a
@@ -293,7 +309,9 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
     .map((o) => ({ label: o.replace(/\s*\(recommended\)\s*/gi, ' ').trim(), best: /\(recommended\)/i.test(o) })).filter((o) => o.label);
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
-  const card: CardTag = { thread, state: state as CardState };
+  const said = saidPlaces(thread, state, got.get('continues'), got.get('replaces'));
+  if ('error' in said) return said;
+  const card: CardTag = { thread, state: state as CardState, ...said.card };
   for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart', 'under', 'latest'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
@@ -301,6 +319,31 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
   if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
   if (options.length) card.options = options;
+  return { card };
+}
+
+/**
+ * A line's `continues` and `replaces` (CardReadOptions `said`), checked for their form only: whether
+ * each number is a request of the thread is the store's check (core/org/reply-said.ts). Pure.
+ */
+function saidPlaces(thread: string, state: string, continues: string | undefined, replaces: string | undefined): { card: Pick<CardTag, 'continues' | 'replaces'> } | { error: string } {
+  const card: Pick<CardTag, 'continues' | 'replaces'> = {};
+  if (continues !== undefined) {
+    const words = continues.split(/[\s,]+/u).filter(Boolean);
+    const nos = words.map((w) => REQUEST_NO.exec(w)?.[1]);
+    if (!words.length || nos.some((n) => n === undefined)) return { error: `${thread}: continues names his requests by number, as "#57" or "#56 #57", not "${continues}"` };
+    const list = [...new Set(nos.map(Number))];
+    if (list.length > CONTINUES_MAX) return { error: `${thread}: continues names at most ${CONTINUES_MAX} requests, not ${list.length}` };
+    card.continues = list;
+  }
+  if (replaces !== undefined) {
+    const [no, name, ...more] = replaces.split(/\s+/u).filter(Boolean);
+    const req = REQUEST_NO.exec(no ?? '')?.[1];
+    if (!req || more.length || (name !== undefined && !REPLY_NAME.test(name))) return { error: `${thread}: replaces names one request, and the reply there when not the newest, as "#57" or "#57 A2", not "${replaces}"` };
+    // A correction is of a result or news; holding words have none, and a decision is asked again with decision="same|new".
+    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces goes with state="answered" or "done" (the answer it corrects), not "${state}"` };
+    card.replaces = { req: Number(req), ...(name ? { name } : {}) };
+  }
   return { card };
 }
 

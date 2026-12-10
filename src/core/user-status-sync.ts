@@ -1833,6 +1833,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-feed-switch.js')).setFeedStableSwitch(experimentalEnabled(flags, 'threads_feed_stable'));
   // Numbered requests and replies (org/thread-requests-write.ts): read by every threads write.
   (await import('./org/thread-requests-switch.js')).setThreadsRequests(experimentalEnabled(flags, 'threads_requests'));
+  // The agent's own word on a reply's kind and request (org/reply-said.ts): read by the card line reader and every threads write.
+  (await import('./org/reply-said-switch.js')).setReplySaid(experimentalEnabled(flags, 'threads_reply_said'));
   // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts): read by every reply's tell above.
   (await import('./org/thread-below-switch.js')).setThreadsBelow(experimentalEnabled(flags, 'threads_below'));
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
