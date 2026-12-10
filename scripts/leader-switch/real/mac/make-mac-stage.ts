@@ -96,6 +96,7 @@ fs.mkdirSync(path.join(sqliteStage, STAGE_SQLITE_DIR), { recursive: true, mode: 
 for (const f of STAGE_SQLITE_FILES) fs.copyFileSync(path.join(sqliteDir, f), path.join(sqliteStage, STAGE_SQLITE_DIR, f))
 await tgz('dist.tgz', 'tar', distTarArgs(REPO, sqliteStage))
 fs.rmSync(sqliteStage, { recursive: true, force: true })
+console.error(`SQLite packed: ${sqliteDir}/libsqlite3.dylib sha256 ${createHash('sha256').update(fs.readFileSync(path.join(sqliteDir, 'libsqlite3.dylib'))).digest('hex')}`)
 if (args.includes('--no-node-modules')) await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--files-from=/dev/null'])
 else await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--exclude=node_modules/.cache', '--exclude=node_modules/onnxruntime-node', '--exclude=node_modules/onnxruntime-web', '--exclude=node_modules/@huggingface', '--exclude=node_modules/playwright-core/.local-browsers', 'node_modules'])
 const cache = path.join(os.homedir(), '.bun', 'install', 'cache', `bun-darwin-aarch64-v${bunVersion}`)

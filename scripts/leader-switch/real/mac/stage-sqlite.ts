@@ -12,6 +12,12 @@ import { SQLITE_VERSION, wantedStamp } from '../../../build-sqlite-dylib.mjs'
 export const STAGE_SQLITE_DIR = path.join('vendor', 'sqlite', 'darwin')
 export const STAGE_SQLITE_FILES = ['libsqlite3.dylib', 'stamp.json'] as const
 
+/**
+ * Compile options of the pinned build (scripts/build-sqlite-dylib.mjs DEFINES, as PRAGMA compile_options names them) the Mac side
+ * checks. Only names SQLite lists (read from the 3.53.4 build's own bytes; it lists no DEFAULT_FOREIGN_KEYS, for one).
+ */
+export const LOADED_OPTIONS = ['DEFAULT_WAL_SYNCHRONOUS=1', 'ENABLE_FTS5', 'THREADSAFE=2'] as const
+
 /** A universal Mach-O file (the build makes arm64 and x86_64 in one) starts with this magic, big-endian. */
 const FAT_MAGIC = 0xcafebabe
 /** The arm64 CPU type in a universal file's architecture table. */
@@ -39,20 +45,24 @@ export function sqliteStageRefusal(dir: string): string | null {
   const n = head.readUInt32BE(4)
   const cpus = Array.from({ length: Math.min(n, 16) }, (_, i) => 8 + i * 20 + 4 <= got4k ? head.readUInt32BE(8 + i * 20) : -1)
   if (!cpus.includes(CPU_ARM64)) return `${lib} holds no arm64 code: ${build}`
-  if (!fs.readFileSync(lib).includes(Buffer.from(`\0${SQLITE_VERSION}\0`))) return `${lib} does not carry SQLite ${SQLITE_VERSION}: ${build}`
+  // The version array ends in NUL; what comes before it need not be one (another constant's last byte), only no digit or dot.
+  const carries = new RegExp(`(?<![0-9.])${SQLITE_VERSION.replace(/\./g, '\\.')}\0`)
+  if (!carries.test(fs.readFileSync(lib).toString('latin1'))) return `${lib} does not carry SQLite ${SQLITE_VERSION}: ${build}`
   return null
 }
 
 /**
  * Why B, on a Mac, would not run on Walnut's own SQLite, or null: `library` is what src/lib/sqlite.ts sqliteLibrary() says the
- * process loaded, `version` what that library's sqlite_version() answers, `want` the packed file under the run's code. Off macOS
- * there is nothing to load (bun carries its own).
+ * process loaded, `version` and `options` what that library's sqlite_version() and PRAGMA compile_options answer, `want` the
+ * packed file under the run's code. Off macOS there is nothing to load (bun carries its own).
  */
-export function loadedSqliteRefusal(platform: string, library: string, version: string, problem: string | null, want: string): string | null {
+export function loadedSqliteRefusal(platform: string, library: string, version: string, options: readonly string[], problem: string | null, want: string): string | null {
   if (platform !== 'darwin') return null
   const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
   if (library === 'system' || real(library) !== real(want)) return `SQLite is ${library}, not Walnut's own ${want}${problem ? `: ${problem}` : ''}`
   if (version !== SQLITE_VERSION) return `SQLite ${want} is version ${version}, not the pinned ${SQLITE_VERSION}`
+  const missing = LOADED_OPTIONS.filter((o) => !options.includes(o))
+  if (missing.length) return `SQLite ${want} lacks the pinned build's ${missing.join(', ')} (PRAGMA compile_options)`
   return null
 }
 

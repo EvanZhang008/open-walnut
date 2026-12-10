@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { distTarArgs, loadedSqliteRefusal, sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from '../../scripts/leader-switch/real/mac/stage-sqlite.js'
+import { distTarArgs, LOADED_OPTIONS, loadedSqliteRefusal, sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from '../../scripts/leader-switch/real/mac/stage-sqlite.js'
 import { SQLITE_VERSION, wantedStamp } from '../../scripts/build-sqlite-dylib.mjs'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -24,7 +24,8 @@ function fat(cpus: number[], version = SQLITE_VERSION): Buffer {
   b.writeUInt32BE(0xcafebabe, 0)
   b.writeUInt32BE(cpus.length, 4)
   cpus.forEach((c, i) => b.writeUInt32BE(c, 8 + i * 20))
-  return Buffer.concat([b, Buffer.from(`\0${version}\0`)])
+  // As clang lays it out: the last byte of the constant before the version array need not be NUL.
+  return Buffer.concat([b, Buffer.from(`x${version}\0`)])
 }
 function libDir(over: { lib?: Buffer | null; stamp?: unknown } = {}): string {
   const d = tmp()
@@ -47,6 +48,7 @@ describe('the stage packs Walnut\'s own SQLite or refuses', () => {
     ['a thin x86_64-only build', { lib: fat([0x01000007]) }, /no arm64/],
     ['an empty file', { lib: Buffer.alloc(0) }, /not a universal Mach-O/],
     ['an older build with the pinned stamp copied beside it', { lib: fat([0x01000007, 0x0100000c], '3.45.1') }, /does not carry SQLite/],
+    ['a build whose version only ends in the pinned one (13.53.4)', { lib: fat([0x01000007, 0x0100000c], `1${SQLITE_VERSION}`) }, /does not carry SQLite/],
   ])('refuses %s', (_n, over, re) => {
     expect(sqliteStageRefusal(libDir(over as never))).toMatch(re)
   })
@@ -93,19 +95,26 @@ describe('the stage packs Walnut\'s own SQLite or refuses', () => {
 
 describe('prepare.sh fails when B would not run on the packed library', () => {
   const want = '/private/tmp/wrb-ab12cd/code/vendor/sqlite/darwin/libsqlite3.dylib'
+  const OPTS = ['COMPILER=clang-17.0.0', ...LOADED_OPTIONS, 'ENABLE_RTREE']
+  it('the options checked are the pinned build\'s own defines', async () => {
+    const { DEFINES } = await import('../../scripts/build-sqlite-dylib.mjs')
+    for (const o of LOADED_OPTIONS) expect(DEFINES, o).toContain(`SQLITE_${o}`)
+  })
   it('red: Apple\'s build on macOS (run 6960f5) is refused, with the reason src/lib/sqlite.ts gives', () => {
-    expect(loadedSqliteRefusal('darwin', 'system', '3.51.0', 'the upstream SQLite is not built', want)).toBe(`SQLite is system, not Walnut's own ${want}: the upstream SQLite is not built`)
+    expect(loadedSqliteRefusal('darwin', 'system', '3.51.0', [], 'the upstream SQLite is not built', want)).toBe(`SQLite is system, not Walnut's own ${want}: the upstream SQLite is not built`)
   })
   it('another library file on macOS is refused; the packed one passes; off macOS there is nothing to check', () => {
-    expect(loadedSqliteRefusal('darwin', '/opt/homebrew/lib/libsqlite3.dylib', SQLITE_VERSION, null, want)).toMatch(/not Walnut's own/)
-    expect(loadedSqliteRefusal('darwin', want, '3.45.1', null, want)).toMatch(/version 3\.45\.1, not the pinned/)
-    expect(loadedSqliteRefusal('darwin', want, SQLITE_VERSION, null, want)).toBeNull()
-    expect(loadedSqliteRefusal('linux', 'bun', '3.50.0', null, want)).toBeNull()
+    expect(loadedSqliteRefusal('darwin', '/opt/homebrew/lib/libsqlite3.dylib', SQLITE_VERSION, OPTS, null, want)).toMatch(/not Walnut's own/)
+    expect(loadedSqliteRefusal('darwin', want, '3.45.1', OPTS, null, want)).toMatch(/version 3\.45\.1, not the pinned/)
+    expect(loadedSqliteRefusal('darwin', want, SQLITE_VERSION, OPTS.filter((o) => o !== 'THREADSAFE=2'), null, want)).toMatch(/lacks the pinned build's THREADSAFE=2/)
+    expect(loadedSqliteRefusal('darwin', want, SQLITE_VERSION, OPTS, null, want)).toBeNull()
+    expect(loadedSqliteRefusal('linux', 'bun', '3.50.0', [], null, want)).toBeNull()
   })
   it('the check is wired: mac-load-check.ts exits 1 on a refusal, and prepare.sh runs it', () => {
     const src = fs.readFileSync(path.join(REPO, 'scripts/leader-switch/mac-load-check.ts'), 'utf8')
-    expect(src).toMatch(/loadedSqliteRefusal\(process\.platform, library, version, sqliteLibraryProblem\(\), /)
+    expect(src).toMatch(/loadedSqliteRefusal\(process\.platform, library, version, options, sqliteLibraryProblem\(\), /)
     expect(src).toContain("SELECT sqlite_version()")
+    expect(src).toContain("PRAGMA compile_options")
     expect(src).toMatch(/^if \(refused\) \{ console\.error\(.*\); process\.exit\(1\) \}$/m)
     expect(fs.readFileSync(path.join(REPO, 'scripts/leader-switch/real/mac/prepare.sh'), 'utf8')).toContain("await import('./scripts/leader-switch/mac-load-check.ts')")
   })
