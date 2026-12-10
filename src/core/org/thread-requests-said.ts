@@ -1,0 +1,162 @@
+/**
+ * The server's check of the place a card line names for its reply (experiment threads_reply_said;
+ * reply-said.ts SaidLine `reqs` from continues="#56 #57", `replaces` from replaces="#57 A2"), run by
+ * the requests write layer (thread-requests-write.ts withRequests) on the thread as the write left it,
+ * before its replies are filed (thread-requests-replies.ts fileReplies `place`). A brake, not only
+ * words in a prompt: a number the agent invents, or one it cannot take, is refused here, and only that
+ * place is dropped. The reply is still filed, by today's rule (his newest request, the message the
+ * turn answered), and the line's state is still written; the refusal is told to the session once at
+ * the turn's end (threads-store.ts mutateThreads notes it on the line, reply-card.ts tells it through
+ * reply-card-told.ts).
+ *
+ * continues: each number is a request of the line's thread (its own number first, when another node's
+ * request with the same number sits there too). The place is the newest named; the others are named
+ * in `for`. A number on another thread of the node is refused naming that thread (a sub-thread of this
+ * one says so), an unknown one with the thread's numbers.
+ * replaces: the request as above, then the reply it corrects: the one named (a name replaced already
+ * is the newest of its chain), else the node's newest answer or news there. Never a decision (changed
+ * with decision="same|new"), the first post that opened the request (a trigger's or a mail's), a
+ * request another node numbered (its replies are that node's), or a request with nothing to replace.
+ * A thread closed before the write, or moved away, takes no place at all.
+ * Pure.
+ */
+import { movedAway, type OrgThread } from './threads-model.js';
+import { isPointerThread, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
+import type { Edit } from './thread-requests-edit.js';
+import type { SaidLine } from './reply-said.js';
+
+/** Why a line's place was not applied. */
+export type SaidRefusalCode = 'closed' | 'moved' | 'unknown' | 'elsewhere' | 'branched' | 'foreign' | 'noreply' | 'decision' | 'opener' | 'nothing';
+
+/** One attribute of a line that was not applied, and the words the session is told. */
+export interface SaidRefusal { thread: string; what: 'continues' | 'replaces'; code: SaidRefusalCode; text: string }
+
+/** Where the words a line's write put on its thread are filed: under `key`, naming `for`, correcting `replaces`. */
+export interface SaidPlace { key: string; for?: number[]; replaces?: string }
+
+/** The node's own request numbers on its live threads, where each is now: built once per write, only when a line names a number. */
+export type RequestHomes = ReadonlyMap<number, OrgThread>;
+
+/** Where each own number lives among these threads (pointers and moved-away copies hold none). Pure. */
+export function requestHomes(threads: readonly OrgThread[]): Map<number, OrgThread> {
+  const out = new Map<number, OrgThread>();
+  for (const t of threads) {
+    if (isPointerThread(t) || movedAway(t)) continue;
+    const op = t.opener as { req?: number; reqNode?: string } | undefined;
+    if (op?.req !== undefined && !op.reqNode) out.set(op.req, t);
+    for (const m of t.messages as Array<{ req?: number; reqNode?: string }>) if (m.req !== undefined && !m.reqNode) out.set(m.req, t);
+  }
+  return out;
+}
+
+/** A request as the session reads it: "#57", or "#57 (from node-x)" for another node's. */
+function label(key: string): string {
+  const { node, req } = splitRequestKey(key);
+  return node ? `#${req} (from ${node})` : `#${req}`;
+}
+
+/** The line's attribute as it was written. */
+function written(s: SaidLine, what: SaidRefusal['what']): string {
+  if (what === 'continues') return `continues="${(s.reqs ?? []).map((n) => `#${n}`).join(' ')}"`;
+  return `replaces="#${s.replaces!.req}${s.replaces!.name ? ` ${s.replaces!.name}` : ''}"`;
+}
+
+const refusalOf = (s: SaidLine, what: SaidRefusal['what'], code: SaidRefusalCode, why: string): SaidRefusal => ({
+  thread: s.thread, what, code,
+  text: `${s.thread}: its line's ${written(s, what)} was not applied (${why}), so its reply was filed where Walnut places it by itself.`,
+});
+
+/** The request `n` names on this thread: its own number first, else another node's of that number. Pure. */
+function keyOf(e: Edit, n: number): string | null {
+  const keys = e.keys();
+  const own = requestKey(n);
+  if (keys.includes(own)) return own;
+  return keys.find((k) => splitRequestKey(k).req === n) ?? null;
+}
+
+/** Why `n` is not a request of this thread: on another thread (a sub-thread of it, or any), or none. Pure. */
+function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRefusalCode; why: string } {
+  const where = homes().get(n);
+  if (where && where.id !== e.t.id) {
+    return where.branchOf?.id === e.t.id
+      ? { code: 'branched', why: `#${n} is on ${where.id} now, a sub-thread of ${e.t.id}: say it in ${where.id}'s line` }
+      : { code: 'elsewhere', why: `#${n} is on ${where.id}: say it in ${where.id}'s line` };
+  }
+  const keys = e.keys();
+  return { code: 'unknown', why: keys.length ? `#${n} is no request of ${e.t.id}; its requests: ${keys.map(label).join(', ')}` : `#${n} is no request of ${e.t.id}, which has no numbered request yet` };
+}
+
+/** A reply that is the node's own words for him, not a decision nor the first post. */
+const ownWords = (r: ThreadReply) => (r.from === 'answer' || r.from === 'summary') && r.kind !== 'ask';
+
+/** The newest reply of the chain that replaced `r` (A1 replaced by A2, A2 by A3: A3). Pure. */
+function newestOfChain(replies: readonly ThreadReply[], r: ThreadReply): ThreadReply {
+  const seen = new Set<string>([r.name]);
+  let cur = r;
+  for (;;) {
+    const next = replies.find((x) => x.replaces === cur.name && !seen.has(x.name));
+    if (!next) return cur;
+    seen.add(next.name);
+    cur = next;
+  }
+}
+
+/** The reply `replaces` corrects under request `key`, or why there is none. Pure. */
+function replacedOf(e: Edit, key: string, name: string | undefined): { name: string } | { code: SaidRefusalCode; why: string } {
+  const { node, req } = splitRequestKey(key);
+  if (node) return { code: 'foreign', why: `#${req} came to ${e.t.id} from ${node}: its replies are that node's, not yours to replace` };
+  const replies = e.head(key)?.replies() ?? [];
+  const decision = (n: string) => ({ code: 'decision' as const, why: `${n} under #${req} is a decision: a decision is changed with decision="same" or "new" on a needs line, never replaced` });
+  const opener = (n: string) => ({ code: 'opener' as const, why: `${n} under #${req} is the first post that opened it, not an answer of yours` });
+  if (name) {
+    const hit = replies.find((r) => r.name === name);
+    if (!hit) return { code: 'noreply', why: `#${req} has no reply ${name}; its replies: ${replies.length ? replies.map((r) => r.name).join(', ') : 'none'}` };
+    const r = newestOfChain(replies, hit);
+    if (r.kind === 'ask') return decision(r.name);
+    if (r.from === 'opener') return opener(r.name);
+    return { name: r.name };
+  }
+  for (let i = replies.length - 1; i >= 0; i--) {
+    const r = replies[i]!;
+    if (ownWords(r) && (r.kind === 'answer' || r.kind === 'update')) return { name: newestOfChain(replies, r).name };
+  }
+  const last = replies[replies.length - 1];
+  if (last?.kind === 'ask') return decision(last.name);
+  if (last?.from === 'opener') return opener(last.name);
+  return { code: 'nothing', why: `nothing of yours to replace under #${req}` };
+}
+
+/**
+ * The place a line names for the words its write puts on `e`'s thread, checked; and what was refused.
+ * `before`: the thread before the write (closed already: no place). `homes`: where the node's own
+ * numbers are now (asked only when a number is not on this thread). Pure.
+ */
+export function validateSaid(e: Edit, said: SaidLine, before: OrgThread | undefined, homes: () => RequestHomes): { place: SaidPlace | null; refused: SaidRefusal[] } {
+  const asks = (['continues', 'replaces'] as const).filter((w) => (w === 'continues' ? !!said.reqs?.length : !!said.replaces));
+  if (!asks.length) return { place: null, refused: [] };
+  if (e.t.movedTo) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'moved', `${e.t.id} moved to ${e.t.movedTo!.task}: it takes no place of yours`)) };
+  if (e.t.closed && before?.closed) return { place: null, refused: asks.map((w) => refusalOf(said, w, 'closed', `${e.t.id} is closed`)) };
+  const refused: SaidRefusal[] = [];
+  // continues: every number on this thread, or the whole attribute is dropped.
+  let cont: string[] | null = null;
+  if (said.reqs?.length) {
+    const keys = said.reqs.map((n) => ({ n, key: keyOf(e, n) }));
+    const miss = keys.find((x) => !x.key);
+    if (miss) { const w = notHere(e, miss.n, homes); refused.push(refusalOf(said, 'continues', w.code, w.why)); } else cont = keys.map((x) => x.key!);
+  }
+  let rep: { key: string; name: string } | null = null;
+  if (said.replaces) {
+    const key = keyOf(e, said.replaces.req);
+    if (!key) { const w = notHere(e, said.replaces.req, homes); refused.push(refusalOf(said, 'replaces', w.code, w.why)); } else {
+      const r = replacedOf(e, key, said.replaces.name);
+      if ('name' in r) rep = { key, name: r.name }; else refused.push(refusalOf(said, 'replaces', r.code, r.why));
+    }
+  }
+  if (!cont && !rep) return { place: null, refused };
+  // The newest named request, in the thread's order, unless a correction names its own.
+  const order = e.keys();
+  const key = rep?.key ?? cont!.reduce((a, b) => (order.indexOf(b) > order.indexOf(a) ? b : a));
+  const node = splitRequestKey(key).node;
+  const others = [...new Set((cont ?? []).filter((k) => k !== key && splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req))].sort((a, b) => a - b);
+  return { place: { key, ...(others.length ? { for: others } : {}), ...(rep ? { replaces: rep.name } : {}) }, refused };
+}

@@ -21,6 +21,10 @@
  *   SaidLine; the reply is marked `said`), for the words this write put there (an answer slot it wrote,
  *   the summary it changed); else, and for a decision, the rule as before (answerKind). A guess never
  *   moves a said reply between holding words and news, nor a said word a result or a decision down.
+ * - The place: the request the line named (continues, replaces), as the server checked it
+ *   (thread-requests-said.ts validateSaid), for those same words: under it, naming the other requests
+ *   it continues (`for`), and the reply it corrects (`replaces`); a decision stays under his newest
+ *   request. A place refused there, or none, is the rule as before.
  * Pure.
  */
 import type { OrgThread } from './threads-model.js';
@@ -29,6 +33,7 @@ import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
+import type { SaidPlace } from './thread-requests-said.js';
 
 /** Words written by one session for one request within this time are one reply. */
 export const SAME_REPLY_MS = 2 * 60_000;
@@ -97,20 +102,25 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false): void {
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null): void {
   const t = e.t;
+  // The place the line named, checked (thread-requests-said.ts validateSaid): for the words this
+  // write put there (a slot it wrote, the summary it changed), never a decision; else today's rule.
+  const placed = (ev: ReplyEvent): ReplyEvent => (place ? { ...ev, ...(place.for ? { for: place.for } : {}), ...(place.replaces ? { replaces: place.replaces } : {}) } : ev);
   // The answer slots this write wrote (the line's words): an older slot filed now keeps the rule's kind.
   const slotBefore = new Map((before?.messages ?? []).map((m) => [m.id, m.answer?.text ? answerMark(m.answer) : '']));
   const wroteSlot = (m: Msg) => !!m.answer && slotBefore.get(m.id) !== answerMark(m.answer);
   const events = new Map<string, ReplyEvent[]>();
   const push = (key: string | null, ev: ReplyEvent) => { if (key) (events.get(key) ?? events.set(key, []).get(key)!).push(ev); };
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
-  const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: ReplyEvent }>();
+  const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: ReplyEvent; placed?: true }>();
   const known = repliesByRequest(e);
   e.msgs.forEach((m, i) => {
-    const key = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
+    const own = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
     const a = m.answer;
-    if (!key || !a?.text?.trim()) return;
+    if (!own || !a?.text?.trim()) return;
+    const here = !!place && wroteSlot(m);
+    const key = here ? place!.key : own;
     const mark = answerMark(a);
     if (m.answerFiled === mark) return;
     const have = known.get(key) ?? [];
@@ -127,21 +137,22 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     // new reply replaces the one filed from it, found by the time the old mark keeps.
     const was = m.answerFiled ? m.answerFiled.slice(0, m.answerFiled.lastIndexOf('#')) : null;
     const replaced = was ? have.find((r) => r.from === 'answer' && r.kind !== 'ask' && r.at === was) : undefined;
-    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ev: { at: a.at, text: a.text, ...kindSaid(wroteSlot(m) ? said : null, answerKind(a), !!a.interim), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}) } }).get(sig)!;
+    const one = byAnswer.get(sig) ?? byAnswer.set(sig, { keys: [], at: [], ...(here ? { placed: true as const } : {}), ev: { at: a.at, text: a.text, ...kindSaid(wroteSlot(m) ? said : null, answerKind(a), !!a.interim), from: 'answer', ...(a.sid ? { sid: a.sid } : {}), ...(a.host ? { host: a.host } : {}), ...(a.msgId ? { msgId: a.msgId } : {}), ...(replaced ? { replaces: replaced.name } : {}) } }).get(sig)!;
     if (!one.keys.includes(key)) one.keys.push(key);
     one.at.push(i);
   });
 
-  for (const { keys, at: idx, ev } of byAnswer.values()) {
+  for (const { keys, at: idx, ev, placed: named } of byAnswer.values()) {
     const last = keys[keys.length - 1]!;
     // A request with no head on this thread (his reaction split off alone) files nothing here, and its
     // slot stays unmarked, so it is filed once it is under its head again (R3-4).
     if (!e.head(last)) continue;
     const node = splitRequestKey(last).node;
     const others = keys.slice(0, -1).filter((k) => splitRequestKey(k).node === node).map((k) => splitRequestKey(k).req);
-    push(last, others.length ? { ...ev, for: others } : ev);
+    push(last, named ? placed(ev) : others.length ? { ...ev, for: others } : ev);
     for (const i of idx) e.setMessage(i, { answerFiled: answerMark(e.msgs[i]!.answer!) });
   }
+  // The line's words another door of the turn filed first under another request (the chat's answer read): its place takes them too.
   const base = before ?? (madeHere ? ({ messages: [] } as unknown as OrgThread) : null);
   const latest = e.latest();
   if (base && latest) {
@@ -150,7 +161,8 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const guess: ReplyKind = t.state === 'needs' ? 'ask' : t.state === 'answered' ? 'answer' : answerKind({ interim: true, text: words });
       const told = kindSaid(said, guess);
       const kind = told.kind;
-      push(latest, { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) });
+      const ev: ReplyEvent = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
+      if (place && kind !== 'ask') push(place.key, placed(ev)); else push(latest, ev);
     }
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).

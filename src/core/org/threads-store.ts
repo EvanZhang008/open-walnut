@@ -37,7 +37,8 @@ import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
-import type { SaidLine } from './reply-said.js';
+import { noteSaidRefused, type SaidLine } from './reply-said.js';
+import type { SaidRefusal } from './thread-requests-said.js';
 import { threadsBelowNow } from './thread-below-switch.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
 import { requestWords, wordsMark, type ReadableVersion } from './thread-readable.js';
@@ -288,6 +289,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // threads_reply_said: the lines' own word on their replies; off, the layer never hears one (the brake is here, not only at the reader).
   // On, a write no line spoke for passes [] (stored marks still act); off, null (they are kept and ignored).
   const said = requests && replySaidNow() ? opts.said ?? [] : null;
+  // The places of the lines' words this write refused (thread-requests-said.ts): the last run of the step's, noted on the words once the write is down.
+  let saidRefused: SaidRefusal[] = [];
   if (requests) await loadNumberMarks(taskId);
   const reqAt = new Date().toISOString();
   const keptMarks = requests ? numberMarksNow(taskId) : null;
@@ -347,6 +350,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (!requests) return made;
     const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said });
     advanceNumberMarks(taskId, r.marks);
+    saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
     // the thread as it was before its own change keeps it from inside its mutate (moveThreadNow `left`).
     out = freshOut(out, r.file);
@@ -382,6 +386,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     }
   }
   noteThreadsWritten(taskId);
+  if (said?.length && saidRefused.length) noteSaidRefused(said, saidRefused);
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
     // A lost mark only ever starts higher: the next write reads the highest number its threads hold too.

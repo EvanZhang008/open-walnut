@@ -10,7 +10,9 @@
  *    numbered whole at its node's first write, oldest first, its answers becoming its replies. Numbers
  *    are per node and never given twice (the marks: thread-numbers.ts).
  * 2. replies (thread-requests-replies.ts), on any write that is no move, each of the kind its card
- *    line said when the door hands the lines' words (`said`, threads_reply_said: reply-said.ts).
+ *    line said when the door hands the lines' words (`said`, threads_reply_said: reply-said.ts), and
+ *    under the request it named once the server checked that place (thread-requests-said.ts): a place
+ *    refused is answered in `refused`, and the reply filed by the rule as before.
  * 3. acts: his reply typed in a box, his choice, his reaction, and (named by the door, `acts`) his
  *    Acknowledge or close mark the replies he acted on. Only a choice or a close answers a decision.
  *
@@ -28,6 +30,7 @@ import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 import { saidFor, type SaidLine } from './reply-said.js';
+import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 
 /** The next numbers a node gives: a request's and a thread's. */
 export interface NumberMarks { req: number; thread: number }
@@ -61,8 +64,8 @@ export interface WithRequestsOpts {
   said?: readonly SaidLine[] | null;
 }
 
-/** `next` with its numbers, replies and acts (see the header), and the marks it leaves. Pure. */
-export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks } {
+/** `next` with its numbers, replies and acts (see the header), the marks it leaves, and the places of the lines' words it refused. Pure. */
+export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequestsOpts): { file: ThreadsFile; marks: NumberMarks; refused: SaidRefusal[] } {
   const curThreads = new Map(cur.threads.map((t) => [t.id, t]));
   // Where each message was before the write, and where it is after, among the live threads (a closed
   // moved-away copy may share ids with a live thread: R3-5): a message that changed threads was moved
@@ -141,12 +144,19 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // A write that only moves things files no reply and no act: neither does a thread moved in by any door.
   const acting = (e: Edit) => !o.move && !movedIn.has(e);
   placeReactions(reactions, curMsgs, acting);
+  const refused: SaidRefusal[] = [];
   if (!o.move) {
+    // Where the node's own numbers are now, read once, only when a line names one that is not on its thread.
+    let homes: RequestHomes | null = null;
+    const homesNow = () => (homes ??= requestHomes(live.map((x) => x.t)));
     for (const e of live) {
       if (!acting(e)) continue;
       const before = curThreads.get(e.t.id);
       const madeHere = !before && !e.t.movedFrom && e.t.messages.every((m) => !curMsgs.has(m.id));
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, saidFor(o.said, e.t.id), o.said != null);
+      const line = saidFor(o.said, e.t.id);
+      const checked = line ? validateSaid(e, line, before, homesNow) : null;
+      if (checked) refused.push(...checked.refused);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null);
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {
@@ -158,8 +168,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
     for (const e of live) if (acting(e)) keepDecisions(e, curThreads.get(e.t.id), o.at);
   }
 
-  if (!edits.some((e) => e.changed)) return { file: next, marks };
-  return { file: { ...next, threads: edits.map((e) => e.t) }, marks };
+  if (!edits.some((e) => e.changed)) return { file: next, marks, refused };
+  return { file: { ...next, threads: edits.map((e) => e.t) }, marks, refused };
 }
 
 /**

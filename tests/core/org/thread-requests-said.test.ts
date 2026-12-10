@@ -4,7 +4,7 @@
  * layer: a write that carries its card line's word files the words it wrote with that kind, marked
  * `said`; a write that carries none files exactly as before (C10); a guess never moves a said kind
  * between holding words and news; a decision is always the rule's; the places a line names are
- * carried and not applied yet; a step run twice comes out the same (C18); a file with said replies
+ * applied (thread-requests-said-place.test.ts holds their scenarios); a step run twice comes out the same (C18); a file with said replies
  * reads the same through every normalize an older build shares (C17). Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
@@ -153,17 +153,17 @@ describe('a write with no word files as before (C10)', () => {
   })
 })
 
-describe('places are carried, not applied yet', () => {
-  it('a line that continues #1 while #3 is his newest still files under #3, as before', () => {
+describe('places are applied (slice 3b; the full set: thread-requests-said-place.test.ts)', () => {
+  it('a line that continues #1 and replaces its answer while #3 is his newest files under #1, folding A1', () => {
     let f = asked()
     f = write(f, (x) => put(x, withAnswer(get(x, T), 'tm-f00001', 'Fifteen centimetres.', 3)), 3)
     f = write(f, (x) => put(x, { ...get(x, T), messages: [...get(x, T).messages, msg('tm-f00003', 4, 'And the mulch on top?')] }), 4)
     const change = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'answered', reply: 'Bulb depth checked again: 15 cm holds in clay too.', replyAt: at(8) } as OrgThread)
     const withWord = write(f, change, 8, [said('answer', { reqs: [1], replaces: { req: 1 } })])
-    expect(replies(withWord).map((r) => [r.req, r.name])).toEqual(replies(write(f, change, 8)).map((r) => [r.req, r.name]))
-    // #2 is the other thread's.
-    expect(replies(withWord).at(-1)).toMatchObject({ req: 3, name: 'B1', kind: 'answer' })
-    expect(requestsOf(get(withWord, T)).flatMap((r) => r.replies).some((r) => r.replaces || r.for)).toBe(false)
+    // Today's rule files the same words under #3 (#2 is the other thread's).
+    expect(replies(write(f, change, 8)).at(-1)).toMatchObject({ req: 3, name: 'B1', kind: 'answer' })
+    expect(replies(withWord).map((r) => [r.req, r.name])).toEqual([[1, 'A1'], [1, 'A2']])
+    expect(requestsOf(get(withWord, T))[0]!.replies[1]).toMatchObject({ name: 'A2', kind: 'answer', said: true, replaces: 'A1' })
   })
 })
 

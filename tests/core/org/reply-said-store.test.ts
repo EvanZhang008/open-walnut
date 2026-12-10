@@ -22,7 +22,7 @@ import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import { saidOfLines, type SaidLine } from '../../../src/core/org/reply-said.js'
+import { saidOfLines, takeSaidRefused, type SaidLine } from '../../../src/core/org/reply-said.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 
 let NODE = 'node-said'
@@ -85,6 +85,26 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="update"/>`, { said: true }).cards)
     await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Bed 3 planted.', at: ago(29), part: true, interim: true }]]), { said })
     expect(await kinds(q.thread.id)).toEqual([['A1', kind, marked]])
+  })
+
+  it('C4: a place two doors refused is noted once on the line\'s word and taken once; the reply is filed by the rule', async () => {
+    const q = await asked()
+    const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="answered" continues="#9"/>`, { said: true }).cards)
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said })
+    await store.writeOwnThreads(NODE, () => ({ writes: [{ id: q.thread.id, patch: { state: 'answered', reply: 'Fifteen centimetres, pointed end up.' } }], opens: [] }), by(), undefined, undefined, undefined, undefined, said)
+    expect(await kinds(q.thread.id)).toEqual([['A1', 'answer', true]])
+    const refused = takeSaidRefused(said)
+    expect(refused.map((r) => [r.thread, r.what, r.code])).toEqual([[q.thread.id, 'continues', 'unknown']])
+    expect(refused[0]!.text).toContain(`#9 is no request of ${q.thread.id}; its requests: #1`)
+    expect(takeSaidRefused(said)).toEqual([])
+  })
+
+  it('with the switch off a place is never checked: nothing is noted', async () => {
+    setReplySaid(false)
+    const q = await asked()
+    const said = saidOfLines(readCardTags(`<walnut-card thread="${q.thread.id}" state="answered" continues="#9"/>`, { said: true }).cards)
+    await store.setThreadAnswers(NODE, new Map([[q.message.id, { text: 'Fifteen centimetres, pointed end up.', at: ago(29), part: true }]]), { said })
+    expect(takeSaidRefused(said)).toEqual([])
   })
 
   it('a door that hands no word files by the rule as before, with the switch on', async () => {

@@ -45,7 +45,7 @@ import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js'
 import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { saidLinesNow } from './reply-said.js';
+import { saidLinesNow, takeSaidRefused } from './reply-said.js';
 import { cardReadNow } from './card-read-now.js';
 import { earlierLines } from './reply-card-earlier.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
@@ -399,7 +399,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
   if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards: x.cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, own: x.own, ...(x.again ? { again: x.again } : {}), ...(x.prevEndedAt ? { since: x.prevEndedAt } : {}), ...(saidLines ? { said: saidLines } : {}) });
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
-  refuse(...unwrittenRefusals(said.outcomes ?? []));
+  refuse(...unwrittenRefusals(said.outcomes ?? []), ...takeSaidRefused(saidLines).map(refusal.said)); // threads_reply_said: a place the store refused, the reply filed by the rule
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
   // A line whose words asked him to decide was not written: the status question names it. So is
   // a thread that still has no title of its own after its line (none given, or one held): the
