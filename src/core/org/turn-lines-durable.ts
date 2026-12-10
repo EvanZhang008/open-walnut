@@ -94,7 +94,13 @@ function turnFrom(rows: readonly TurnRow[], e: number): number | null {
 export function turnRows(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromTranscript {
   const e = endRow(rows, end);
   if (e.at < 0) return { texts: [], ids: [], whole: false };
-  const from = turnFrom(rows, e.at);
+  let from = turnFrom(rows, e.at);
+  // Every message streamed for this end is of the CLI's one turn: one before the opening the rule
+  // found means the turn took a message mid-way where no tool call marks it as working (a send the
+  // CLI took while answering a Stop hook's note), and the turn opens where that message's turn does.
+  const streamed = new Set(end.ids ?? []);
+  const first = rows.findIndex((r, i) => i < e.at && isReply(r) && !!r.msgId && streamed.has(r.msgId));
+  if (from !== null && first >= 0 && first <= from) from = turnFrom(rows, first);
   const texts: string[] = [];
   const ids: string[] = [];
   for (let i = (from ?? -1) + 1; i <= e.at; i++) {

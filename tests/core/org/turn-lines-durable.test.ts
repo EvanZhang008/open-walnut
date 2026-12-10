@@ -131,6 +131,39 @@ describe('a late turn\'s rows: from the row that opens it to its own end, never 
     expect(turnRows(rows, { ids: ['msg-h3'], words: 'Peas go in now.', untilMs: ms(71) })).toEqual({ texts: ['Peas go in now.'], ids: ['msg-h3'], whole: true })
   })
 
+  it('a message the CLI took during the Stop continuation: one turn, both its lines read', () => {
+    // As Claude Code logs a mid-turn take: the send's enqueue, then its queued_command attachment
+    // where the model saw it, then the remove (session-history-take-place.test.ts).
+    const queue = (operation: string, content: string, when: string) => ({ type: 'queue-operation', operation, timestamp: when, sessionId: 's', content })
+    const taken = (prompt: string, when: string) => ({ type: 'attachment', uuid: `q-${++seq}`, timestamp: when, attachment: { type: 'queued_command', prompt, commandMode: 'prompt' } })
+    const later = 'and the peas?'
+    for (const m2 of [`Peas go in now.\n\n${LINE_A}`, LINE_A]) {
+      const rows = parse([
+        user('when do the beans go in?', at(80)),
+        queue('enqueue', later, at(80, 30)),
+        reply('msg-j1', `Next week, after the frost.\n\n${LINE_B}`, at(81)),
+        user('Stop hook feedback:\nWalnut: your reply holds no card line for th-0000000000b1', at(81, 5), { isMeta: true }),
+        taken(later, at(81, 6)),
+        queue('remove', later, at(81, 6)),
+        reply('msg-j2', m2, at(82)),
+      ])
+      expect(rows.some((r) => r.role === 'user' && r.text === later && !r.queued), 'the take is a row of its own').toBe(true)
+      // The end heard late: the CLI's one turn streamed both messages.
+      const turn = turnRows(rows, { ids: ['msg-j1', 'msg-j2'], words: 'Peas go in now.', untilMs: ms(82) })
+      const all = turn.texts.join('\n')
+      expect(all, m2).toContain(LINE_B)
+      if (m2 !== LINE_A) {
+        expect(all).toContain(LINE_A)
+        expect(turn.whole).toBe(true)
+      } else {
+        // Lines alone right after a sent row have no reply to fold into: the parse keeps no row of
+        // them (history-parse.ts turnReplyOf), so the read is not whole and the session is told.
+        expect(rows.some((r) => r.msgId === 'msg-j2')).toBe(false)
+        expect(turn.whole).toBe(false)
+      }
+    }
+  })
+
   it('two ends under 2 s apart are two turns: each end reads only its own rows', () => {
     const rows = parse([
       user('how deep should the beds be?', at(30)),
