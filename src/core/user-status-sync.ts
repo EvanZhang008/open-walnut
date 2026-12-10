@@ -608,24 +608,44 @@ export function triggerInputOf(
  */
 export async function nothingWakesNow(
   task: Pick<Task, 'id' | 'recheck_watch' | 'phase_changed_at' | 'status_report'>, input: UserStatusInput,
-  workEndedMs: number | undefined, nowMs: number,
+  workEndedMs: number | undefined, nowMs: number, sessions: readonly string[],
 ): Promise<NothingWakesRead> {
   const list = await triggerFactsNow(task.id);
   if (!list) return { holds: false, unwaking: [] };
   const s = { anyRunning: input.processStatus === 'running', workEndedMs };
-  const now = { ...input, ...triggerInputOf(task, list, s) };
+  // Read after the wait, as the triggers are: a turn end heard since the pass read its facts has its
+  // own report on the way, so the stored one is not that turn's (claimsWorkNothingWakes). The note
+  // asks it once more right before it goes (sessions/nothing-wakes.ts).
+  const pendingNow = (): boolean => sessions.some((sid) => isReportPending(sid));
+  const now = { ...input, ...triggerInputOf(task, list, s), reportPending: input.reportPending === true || pendingNow() };
   if (!claimsWorkNothingWakes(now, now.report, nowMs)) return { holds: false, unwaking: [] };
   // The armed triggers it saw and did not count, each with why: the session must not read one as gone.
   // Which ones is wakingTriggers' word, so a new filter there is named here too; unwakingWhy only says why.
   const waking = new Set(wakingTriggers(task, list, s).map((t) => t.id));
   const unwaking = list.filter((t) => !waking.has(t.id))
     .map((t) => ({ id: t.id, name: t.name, ...(unwakingWhy(task, t, s) ?? { why: 'it is not counted as a wake', advice: false }) }));
-  return { holds: true, unwaking };
+  return { holds: true, unwaking, pendingNow };
+}
+
+/**
+ * The sessions whose report on the way holds the note (nothingWakesNow): the task's own, as its
+ * status reads them (turnSessionsOf), and the one the stored report came from, which may be an
+ * older session than the task's current one. Pure.
+ */
+export function noteSessionsOf(task: Pick<Task, 'session_id'>, ownSids: readonly string[], reportSid: string): string[] {
+  return [...new Set([reportSid, ...turnSessionsOf(task, ownSids)])];
+}
+
+/** The sessions whose turn the task's status speaks of: its slot when it has one, else every live one linked to it. Pure. */
+function turnSessionsOf(task: Pick<Task, 'session_id'>, ownSids: readonly string[]): readonly string[] {
+  return task.session_id ? [task.session_id] : ownSids;
 }
 
 /** What the note's read now found (nothingWakesNow): whether the rule holds, and the armed triggers it did not count. */
 export interface NothingWakesRead {
   holds: boolean;
+  /** Whether a report is on its way now, asked again right before the send (absent: none to ask). */
+  pendingNow?: () => boolean;
   /** `advice`: the note says to fix that trigger's check rather than arm a copy (an own-work watch that says idle). */
   unwaking: Array<{ id: string; name: string; why: string; advice: boolean }>;
 }
@@ -1002,7 +1022,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     ...(isProgramRunTask(task) ? { programRun: true } : {}),
     personSpokeAt: own.map(([, s]) => s.humanInputAt).filter((at): at is string => !!at).sort().pop() ?? null,
     // The task's own session when it has one: an older session's pending report says nothing of this turn.
-    reportPending: task.session_id ? isReportPending(task.session_id) : own.some(([sid]) => isReportPending(sid)),
+    reportPending: turnSessionsOf(task, own.map(([sid]) => sid)).some((sid) => isReportPending(sid)),
     // The Router is an org node beside the VPs: its questions stay in its chat, as a lead's do.
     isLead: task.org_role === 'lead' || task.org_role === 'router',
     dueDate: task.due_date ?? null,
@@ -1519,10 +1539,10 @@ function noteIfNothingWakes(task: Task, input: UserStatusInput, facts: StatusFac
   if (!live || !report || isExternalImportTask(task) || !reportIsCurrent(input) || !claimsWorkNothingWakes(input, report, nowMs)) return;
   const sid = (typeof report.session_id === 'string' && report.session_id.trim()) || task.session_id;
   if (!sid) return;
-  const workEndedMs = workEndedOf(ownSessionsOf(task, facts));
-  // Read again right before the note, as the triggers are: a turn end heard since this pass read its
-  // facts has its own report on the way, and the stored one is no longer that turn's (claimsWorkNothingWakes).
-  void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, { ...input, reportPending: input.reportPending || isReportPending(sid) }, workEndedMs, Date.now()));
+  const own = ownSessionsOf(task, facts);
+  const workEndedMs = workEndedOf(own);
+  const sessions = noteSessionsOf(task, own.map(([id]) => id), sid);
+  void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now(), sessions));
 }
 
 async function derivePass(

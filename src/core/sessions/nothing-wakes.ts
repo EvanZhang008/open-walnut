@@ -98,13 +98,22 @@ export async function noteNothingWakes(
     // Something wakes it after all (a trigger armed since the pass read its facts): no note, and
     // the window goes back, for a later stop with nothing armed.
     const read = await stillHolds();
+    const giveBack = (): void => { if (last === undefined) told.delete(sessionId); else told.set(sessionId, last); };
     if (!read.holds) {
-      if (last === undefined) told.delete(sessionId); else told.set(sessionId, last);
+      giveBack();
       log.session.debug('nothing-wakes: something wakes it, read now: no note', { taskId, sessionId });
       return false;
     }
     const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
     const text = buildWalnutMessage({ kind: 'trigger', attrs: { from: 'Walnut', note: 'nothing will wake this session' }, body: nothingWakesBody(read.unwaking) });
+    // Once more right before it goes: a turn end heard during the waits above has its report on the
+    // way, and this send would cancel that turn's status question (session-hooks/builtins.ts). The
+    // pass after the report judges it again, so the window goes back.
+    if (read.pendingNow?.()) {
+      giveBack();
+      log.session.debug('nothing-wakes: a report is on its way, read now: no note', { taskId, sessionId });
+      return false;
+    }
     await (d.send ?? defaultSend)(sessionId, text, taskId);
     log.session.info('a turn claimed its own work with nothing to wake it: told the session', { taskId, sessionId, state: report.state, unwaking: read.unwaking.map((t) => t.id) });
     return true;

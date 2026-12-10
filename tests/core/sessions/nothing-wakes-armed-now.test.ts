@@ -9,8 +9,9 @@
  * never came (the cron engine's events reach the WebSocket clients only), so a trigger made in the
  * turn counted only after the minute's sweep.
  *
- * Guards: a trigger the pass had not read yet, one on another host, and a watch of its own work with
- * no idle check after the work ended each stop the note; a watch of its own work that said idle
+ * Guards: a trigger the pass had not read yet, one on another host, a watch of its own work with
+ * no idle check after the work ended, and a report that went on its way after the pass read its
+ * facts (the task's session or the report's) each stop the note; a watch of its own work that said idle
  * after the work ended, a spent trigger and a watch of its own ask do not, as the status reads them;
  * the status and the note agree on every case; a definition written drops the kept facts
  * (routinesChanged), the engine's switch-offs included; and a ratchet that the note's read and the
@@ -35,10 +36,11 @@ import type { CronEvent, CronJobCreate } from '../../../src/core/cron/types.js'
 import type { TriggerCheckedEvent } from '../../../src/providers/trigger-check-core.js'
 import { setCronService } from '../../../src/web/routes/cron.js'
 import {
-  _sweepFactSourcesForTesting, armedTriggersByTask, movesRoutineFacts, nothingWakesNow, routinesChanged,
+  _sweepFactSourcesForTesting, armedTriggersByTask, movesRoutineFacts, noteSessionsOf, nothingWakesNow, routinesChanged,
   triggerFactsNow, triggerInputOf, triggerTaskOf, unwakingWhy, wakingTriggers,
 } from '../../../src/core/user-status-sync.js'
 import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/core/sessions/nothing-wakes.js'
+import { setReportPending, __resetReportPending } from '../../../src/core/sessions/report-pending.js'
 import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import type { Task } from '../../../src/core/types.js'
 
@@ -91,9 +93,15 @@ function makeService(file: string, onEvent: (e: CronEvent) => void = () => {}): 
   } as any)
 }
 
-/** The note as the pass sends it, deciding again on the triggers read now. */
-async function note(t: ReturnType<typeof turn>, sid: string, workEndedMs: number | undefined): Promise<boolean> {
-  return noteNothingWakes(TASK, sid, t.report, () => nothingWakesNow(t.task, t.input, workEndedMs, Date.now()), { send })
+/** The note as the pass sends it, deciding again on the triggers read now (and the reports on the way of `sessions`). */
+async function note(t: ReturnType<typeof turn>, sid: string, workEndedMs: number | undefined, sessions: readonly string[] = [sid]): Promise<boolean> {
+  return noteNothingWakes(TASK, sid, t.report, () => nothingWakesNow(t.task, t.input, workEndedMs, Date.now(), sessions), { send })
+}
+
+/** The store read the note waits on, with `during` run inside that wait (after the pass read its facts). */
+function duringTheRead(during: () => void) {
+  const kept = service.listKept.bind(service)
+  return vi.spyOn(service, 'listKept').mockImplementation(async (o) => { during(); return kept(o) })
 }
 
 beforeEach(async () => {
@@ -103,6 +111,7 @@ beforeEach(async () => {
   setCronService(service)
   _sweepFactSourcesForTesting()
   _resetNothingWakesForTesting()
+  __resetReportPending()
   sent = []
   texts = []
 })
@@ -127,6 +136,32 @@ describe('the note decides again on the triggers read now, by the status\'s own 
     expect(await note(t, 'sid-new', Date.now() - 4_000)).toBe(false)
     expect(sent).toEqual([])
     expect(await statusRule(t, Date.now() - 4_000)).toBe(false)
+  })
+
+  it('a turn end heard after the pass read its facts stops it: that turn\'s report is on the way', async () => {
+    // 2026-12-10: the note went on the turn before's "working", and its send cancelled the status
+    // question of the turn that had just ended (tests/e2e/reply-card-turn-end-once.test.ts MF1).
+    // The pass read no report pending; the question armed while the read waited on the store.
+    const t = turn()
+    const spy = duringTheRead(() => setReportPending('sid-late', true))
+    expect(await note(t, 'sid-late', Date.now() - 4_000)).toBe(false)
+    expect(sent).toEqual([])
+    spy.mockRestore()
+    // The report came and still claims the work, nothing armed: the pass after it tells the session.
+    setReportPending('sid-late', false)
+    expect(await note(t, 'sid-late', Date.now() - 4_000)).toBe(true)
+    expect(sent).toEqual(['sid-late'])
+  })
+
+  it('so does one of the task\'s current session when the stored report came from an older one', async () => {
+    const t = turn()
+    const sessions = noteSessionsOf({ session_id: 'sid-current' }, ['sid-current', 'sid-older'], 'sid-older')
+    expect(sessions.sort()).toEqual(['sid-current', 'sid-older'])
+    duringTheRead(() => setReportPending('sid-current', true))
+    expect(await note(t, 'sid-older', Date.now() - 4_000, sessions)).toBe(false)
+    expect(sent).toEqual([])
+    // With no slot, every live session linked to the task counts, as its status reads them.
+    expect(noteSessionsOf({}, ['sid-a', 'sid-b'], 'sid-a').sort()).toEqual(['sid-a', 'sid-b'])
   })
 
   it('a trigger checked on another host stops it', async () => {
@@ -322,8 +357,10 @@ describe('ratchet: the note\'s read and the status take their trigger fields thr
   })
 
   it('the pass sends the note only through that read', () => {
-    // The pass's input, its report-pending fact read again (nothing-wakes.test.ts checks that part).
-    expect(body('function noteIfNothingWakes(')).toMatch(/void noteNothingWakes\(task\.id, sid, report, \(\) => nothingWakesNow\(task, \{ \.\.\.input, reportPending: [^}]*\}, workEndedMs, Date\.now\(\)\)\);/)
+    // The pass's own input as it is: the reports on the way are read inside the read, after its wait.
+    const pass = body('function noteIfNothingWakes(')
+    expect(pass).toContain('void noteNothingWakes(task.id, sid, report, () => nothingWakesNow(task, input, workEndedMs, Date.now(), sessions));')
+    expect(pass).toContain('const sessions = noteSessionsOf(task, own.map(([id]) => id), sid);')
     expect(triggerTaskOf({ enabled: true, check: { run: 'true' }, executor: { type: 'router', config: { target: TASK } } } as never)).toBe(TASK)
     expect(triggerTaskOf({ enabled: false, check: { run: 'true' }, executor: { type: 'session', config: { target: TASK } } } as never)).toBeNull()
   })

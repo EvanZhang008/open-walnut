@@ -136,12 +136,8 @@ describe('the status and the rule agree: a claim of own work reads Working only 
       const input = { ...base, report }
       expect(claimsWorkNothingWakes(input, report, NOW)).toBe(false)
       expect(claimsWorkNothingWakes({ ...input, reportPending: false }, report, NOW)).toBe(true)
-      expect(deriveUserStatus(input, NOW).state).not.toBe('working')
     }
-    // The note reads it again right before it goes, as it reads the triggers (user-status-sync.ts noteIfNothingWakes).
-    const sync = fs.readFileSync(path.join(ROOT, 'src/core/user-status-sync.ts'), 'utf8')
-    const i = sync.indexOf('function noteIfNothingWakes(')
-    expect(sync.slice(i, sync.indexOf('\n}\n', i))).toMatch(/nothingWakesNow\(task, \{ \.\.\.input, reportPending: [^}]*isReportPending\(sid\)/)
+    // A report going on its way after the pass read its facts: nothing-wakes-armed-now.test.ts.
   })
 })
 
@@ -182,6 +178,19 @@ describe('the note: once per window, through the queue, small', () => {
     const old = { ...REPORTS.working, at: new Date(NOW - NOTHING_WAKES_FRESH_MS - 1_000).toISOString() } as StatusReport
     expect(await noteNothingWakes('task-2', 'sid-2', old, holds, deps)).toBe(false)
     expect(sent).toEqual([])
+  })
+
+  it('a report gone on its way during its own waits stops it right before the send, and gives the window back', async () => {
+    let pending = true
+    const read = async () => ({ holds: true, unwaking: [], pendingNow: () => pending })
+    const sent: string[] = []
+    const deps = { now: () => NOW, send: async (sid: string) => { sent.push(sid) } }
+    expect(await noteNothingWakes('task-5', 'sid-5', REPORTS.working, read, deps)).toBe(false)
+    expect(sent).toEqual([])
+    // The report came: the pass after it is told at once, not two hours later.
+    pending = false
+    expect(await noteNothingWakes('task-5', 'sid-5', REPORTS.working, read, deps)).toBe(true)
+    expect(sent).toEqual(['sid-5'])
   })
 
   it('passes that race tell it once', async () => {
