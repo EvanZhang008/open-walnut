@@ -124,7 +124,7 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
           >
             <span className="todo-row-pill" aria-hidden="true" />
             <div className="todo-item-content">
-              <span className="todo-item-title wn-title"><HighlightedTitle text={r.title} query={query} tokens={words} /></span>
+              <span className="todo-item-title wn-title" data-thread-hit-title=""><HighlightedTitle text={r.title} query={query} tokens={words} /></span>
               {(where || state) && (
                 <div className="todo-search-meta-row">
                   {where && <span className="todo-search-context-pill">{where}</span>}
