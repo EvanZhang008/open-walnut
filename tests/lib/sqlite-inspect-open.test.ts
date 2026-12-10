@@ -56,22 +56,19 @@ describe('inspectSqliteOffThread on a WAL copy with no -wal or -shm', () => {
     expect(db.query('SELECT COUNT(*) AS n FROM t').get()).toEqual({ n: 1 })
     db.close()
   })
-  it('ratchet: every worker whose source opens SQLite starts through sqliteWorker, after the library is loaded', () => {
+  it('ratchet: only src/lib/sqlite.ts loads bun:sqlite; a worker gets it only through sqliteWorker, after the library is loaded', () => {
     const root = path.resolve(import.meta.dirname, '../../src')
     const files: string[] = []
-    const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name)) files.push(p) } }
+    const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(ts|tsx|js|mjs|cjs)$/.test(e.name)) files.push(p) } }
     walk(root)
-    const users = files.filter((f) => /\bWORKER_SQLITE\b|require\(['"]bun:sqlite['"]\)/.test(fs.readFileSync(f, 'utf8')))
-    expect(users.length).toBeGreaterThan(4)
-    for (const f of users) {
-      const src = fs.readFileSync(f, 'utf8')
-      const starts = src.split('\n').filter((l) => /new Worker\(/.test(l))
-      // The one direct start is sqliteWorker's own.
-      if (f.endsWith(path.join('lib', 'sqlite.ts'))) expect(starts.map((l) => l.trim())).toEqual(['return new Worker(source, { eval: true, ...options })'])
-      else expect(starts, path.relative(root, f)).toEqual([])
-    }
-    const lib = fs.readFileSync(path.join(root, 'lib', 'sqlite.ts'), 'utf8')
-    expect(lib).toMatch(/export function sqliteWorker\([^)]*\): Worker \{\n {2}bunSqlite\(\)\n/)
+    const loads = /require\(\s*['"`]bun:sqlite['"`]\s*\)|from\s+['"]bun:sqlite['"]|import\(\s*['"]bun:sqlite['"]\s*\)/
+    const lib = path.join(root, 'lib', 'sqlite.ts')
+    expect(files.filter((f) => f !== lib && loads.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f))).toEqual([])
+    const src = fs.readFileSync(lib, 'utf8')
+    expect(src).not.toMatch(/export const WORKER_SQLITE/)
+    expect(src).toMatch(/export function sqliteWorker\([^)]*\): Worker \{\n {2}bunSqlite\(\)\n {2}return new Worker\(`\$\{WORKER_SQLITE\}\\n\$\{source\}`/)
+    // In sqlite.ts itself, every worker starts through sqliteWorker (its own start is the one new Worker).
+    expect(src.split('\n').filter((l) => /new Worker\b/.test(l)).length).toBe(1)
   })
   it('ratchet: the inspect worker never opens read-only (each caller reads a copy nobody has open)', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/lib/sqlite.ts'), 'utf8')

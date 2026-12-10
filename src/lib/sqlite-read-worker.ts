@@ -8,13 +8,13 @@
  * transaction (one snapshot, so a report never mixes two moments), and hands back the rows. The
  * caller keeps the sums, the pricing and every other rule: only the reads move.
  *
- * The worker is an eval string over bun:sqlite (WORKER_SQLITE), as sqlite.ts's backup worker and
+ * The worker is an eval string over bun:sqlite (sqliteWorker gives it Database), as sqlite.ts's backup worker and
  * sqlite-late-index.ts are, so it runs the same in the compiled binary, which has no worker file to
  * load. A failed read rejects: an error is never an empty answer. A database with no file of its own
  * (`:memory:`, which no other thread can open) is read in place.
  */
 import { setAwakeTimeout } from './awake-deadline.js'
-import { sqliteWorker, WORKER_SQLITE, type Database } from './sqlite.js'
+import { sqliteWorker, type Database } from './sqlite.js'
 
 /** One read-only statement. */
 export interface ReadQuery {
@@ -35,7 +35,6 @@ const TABLES_SQL = `SELECT name FROM sqlite_master WHERE type = 'table'`
 
 const READ_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 let db
 try {
   // create: false: a file removed meanwhile is not made again, empty.

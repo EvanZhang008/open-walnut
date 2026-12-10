@@ -13,7 +13,7 @@
  * A reader never depends on one being there: the planner takes an index when it exists, and a
  * query that names one (INDEXED BY) asks hasIndex first.
  */
-import { sqliteWorker, WORKER_SQLITE, type Database } from './sqlite.js'
+import { sqliteWorker, type Database } from './sqlite.js'
 
 export interface LateIndex {
   /** The index's name, as `sql` creates it. */
@@ -44,7 +44,6 @@ export function hasIndex(db: Database, name: string): boolean {
 
 const LATE_INDEX_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 const done = []
 let db
 try {

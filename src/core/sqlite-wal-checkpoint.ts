@@ -22,7 +22,7 @@ import { log } from '../logging/index.js'
 import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
-import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, WORKER_SQLITE, type Database } from '../lib/sqlite.js'
+import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
 
 export const CHECK_EVERY_MS = 10_000
 /** A checkpoint this slow is logged: the time it would have held the loop. */
@@ -33,7 +33,6 @@ export const CHECKPOINT_DEADLINE_MS = 10 * 60_000
 
 const CHECKPOINT_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 // Nobody waits on it: on macOS it runs in the utility band (src/lib/loop-thread-qos.ts raises the loop thread).
 if (process.platform === 'darwin') {
   try {

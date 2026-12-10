@@ -8,8 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Worker } from 'node:worker_threads'
-import Database, { WORKER_SQLITE } from '../../src/lib/sqlite.js'
+import Database, { sqliteWorker } from '../../src/lib/sqlite.js'
 import { heldPaths, readHeld, releaseStaleHeld } from '../../src/lib/held-file-handle.js'
 import { isSqliteFile } from '../../src/core/standby/scan.js'
 import { walFramesPending } from '../../src/core/sqlite-wal-checkpoint.js'
@@ -29,18 +28,16 @@ function tempDir(): string {
 
 /** A worker thread holding a WAL connection to `file` open until told to close it. */
 async function workerHolding(file: string): Promise<{ close: () => Promise<void> }> {
-  // SQLite loads in this thread first, so the worker's is the same library (src/lib/sqlite.ts).
-  new Database(':memory:').close()
-  const worker = new Worker(String.raw`
+  // sqliteWorker loads SQLite in this thread first, so the worker's is the same library (src/lib/sqlite.ts).
+  const worker = sqliteWorker(String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 const db = new Database(workerData.file)
 db.exec('PRAGMA journal_mode = WAL')
 db.exec('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, body TEXT)')
 for (let i = 0; i < 50; i++) db.prepare('INSERT INTO t (body) VALUES (?)').run('x'.repeat(2000))
 parentPort.postMessage('ready')
 parentPort.on('message', () => { db.close(); parentPort.postMessage('closed') })
-`, { eval: true, workerData: { file } })
+`, { workerData: { file } })
   await new Promise((resolve, reject) => { worker.once('message', resolve); worker.once('error', reject) })
   return {
     close: async () => {

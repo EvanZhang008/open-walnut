@@ -507,10 +507,11 @@ class SqliteStatement implements Statement {
  * worker that opens SQLite starts with this line, so the one place that opens bun:sqlite stays
  * this file.
  */
-export const WORKER_SQLITE = "const { Database } = require('bun:sqlite')"
+const WORKER_SQLITE = "const { Database, constants: sqliteConstants } = require('bun:sqlite')"
 
 /**
- * A worker thread whose source opens SQLite (WORKER_SQLITE), started only once this process has
+ * A worker thread whose source opens SQLite (`Database` and `sqliteConstants` of bun:sqlite, which this
+ * puts before its source: no worker source requires bun:sqlite itself), started only once this process has
  * loaded its library (bunSqlite): on macOS that is Walnut's own build, which the worker then shares
  * (bun loads one library per process). A worker started first loads Apple's, for the whole process
  * (Mac rehearsal 6960f5, 2026-12-10: the self-check's inspect was the target job's first open, and
@@ -518,12 +519,11 @@ export const WORKER_SQLITE = "const { Database } = require('bun:sqlite')"
  */
 export function sqliteWorker(source: string, options: { workerData?: unknown } = {}): Worker {
   bunSqlite()
-  return new Worker(source, { eval: true, ...options })
+  return new Worker(`${WORKER_SQLITE}\n${source}`, { eval: true, ...options })
 }
 
 const VACUUM_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 // A copy nobody waits on: on macOS it runs in the utility band, whatever band
 // the thread that started it runs in (src/lib/loop-thread-qos.ts raises the loop thread).
 if (process.platform === 'darwin') {
@@ -569,13 +569,12 @@ function vacuumIntoOffThread(file: string, temp: string, busyTimeout: number): P
 
 const INSPECT_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
-${WORKER_SQLITE}
 let db
 try {
   // Read-write, never created, and no statement may write (query_only): see inspectSqliteOffThread.
   db = new Database(workerData.file, { readwrite: true, create: false })
   // The -wal and -shm go with the last connection's close, as better-sqlite3's SQLite does (Apple's keeps them).
-  const persistWal = require('bun:sqlite').constants.SQLITE_FCNTL_PERSIST_WAL
+  const persistWal = sqliteConstants.SQLITE_FCNTL_PERSIST_WAL
   if (persistWal !== undefined) { try { db.fileControl(persistWal, 0) } catch {} }
   db.exec('PRAGMA query_only = 1')
   const integrity = db.query('PRAGMA integrity_check').all().map((r) => Object.values(r)[0])
@@ -592,11 +591,13 @@ try {
   if (workerData.query) {
     try { row = db.query(workerData.query).get() || null } catch (e) { rowError = e && e.message ? e.message : String(e) }
   }
+  // Closed before the answer: the parent ends the worker on it, and the close removes the -wal and -shm (review r2).
+  db.close(); db = null
   parentPort.postMessage({ ok, detail: ok ? undefined : integrity.slice(0, 3).join('; '), tables: tables.length, rows, tableRows, row, rowError })
 } catch (error) {
-  parentPort.postMessage({ ok: false, detail: error && error.message ? error.message : String(error) })
-} finally {
   try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, detail: error && error.message ? error.message : String(error) })
 }
 `
 
