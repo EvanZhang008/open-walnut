@@ -39,6 +39,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),
+    'button.btn': card('the room of the card\'s Acknowledge that words being written bring with their stored answer, kept hidden: drawn by the stream, never by his acknowledge'),
     'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     WatchGrip: card('a Watching copy\'s grip'),

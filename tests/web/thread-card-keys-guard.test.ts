@@ -66,6 +66,8 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (file.endsWith('PoppedThreadCard.tsx') && /\{!boxed && carriedAck && <button/.test(line)) return
         // An entry's own key (threads_reply_is_card, U1): gated by entryAcks, its caller's ackEach.
         if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
+        // The live row's room for the Acknowledge its stored entry will draw (threads_card_stream): hidden and disabled, it sends nothing.
+        if (file.endsWith('thread-reply-entries.tsx') && /\{ack && <button[^>]* disabled tabIndex=\{-1\} aria-hidden="true" style=\{\{ visibility: 'hidden' \}\}>Acknowledge<\/button>/.test(line) && !/onClick/.test(line)) return
         // A holding row's key: gated by its caller's ackEach and by words for him he has not read (unreadReplyOf).
         if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && <button/.test(line)) return
         // A box's own key (threads_card_boxes): only on what the server reads alone. Proven per kind of box,

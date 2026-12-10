@@ -138,7 +138,7 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   // gone), whether the live entry is there and holds the second half, the card's top and height, and
   // the top of the words themselves (the text that holds FIRST).
   await page.evaluate(({ first, second, id }) => {
-    type Frame = { seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number }
+    type Frame = { seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; title: number }
     const w = window as unknown as { __frames: Frame[] }
     w.__frames = []
     const root = document.querySelector('[data-testid="org-rail"]')!
@@ -162,6 +162,7 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
         seen: (root.textContent ?? '').split(first).length - 1,
         live: !!live, liveSecond: !!live?.textContent?.includes(second),
         top: box?.top ?? Number.NaN, height: box?.height ?? Number.NaN, words,
+        title: card?.querySelector('[data-testid="org-thread-title"]')?.getBoundingClientRect().height ?? Number.NaN,
       }
     }
     new MutationObserver(() => { w.__frames.push(read()) }).observe(root, { childList: true, subtree: true, characterData: true })
@@ -179,7 +180,7 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(text).not.toContain('Here is how the orchard stands.')
   expect(text).not.toContain('Ask me about the apple row next.')
   expect(text).not.toContain('walnut-c')
-  const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number }> }).__frames)
+  const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; title: number }> }).__frames)
   fs.writeFileSync(`${SHOTS}/frames.json`, JSON.stringify(frames))
   expect(frames.length).toBeGreaterThan(10)
   expect(Math.max(...frames.map((f) => f.seen)), 'never doubled').toBe(1)
@@ -192,8 +193,10 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(frames.every((f) => Number.isFinite(f.top) && Number.isFinite(f.words)), 'the card and its words are drawn in every frame').toBe(true)
   const moved = (pick: (f: (typeof frames)[number]) => number) => Math.max(...frames.map((f) => Math.abs(pick(f) - pick(frames[0]!))))
   expect(moved((f) => f.top), 'the card\'s top did not move from its live words to the stored card').toBe(0)
-  expect(moved((f) => f.words), 'the words\' top did not move from its live words to the stored card').toBe(0)
-  expect(frames[handOver]!.height - frames[handOver - 1]!.height, 'the card\'s height did not change at the hand-over').toBe(0)
+  // The subject is the thread's first words (his message here, two lines) until the end line gives it one (one
+  // line): new words, not a move. The words' place and the card's height are read below the subject.
+  expect(moved((f) => f.words - f.title), 'the words\' top did not move from its live words to the stored card').toBe(0)
+  expect((frames[handOver]!.height - frames[handOver]!.title) - (frames[handOver - 1]!.height - frames[handOver - 1]!.title), 'the card\'s height did not change at the hand-over').toBe(0)
   await own.screenshot({ path: `${SHOTS}/2-stored-card.png` })
   expect(pageErrors).toEqual([])
 })
