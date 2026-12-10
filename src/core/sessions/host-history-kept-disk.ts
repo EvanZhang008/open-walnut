@@ -32,6 +32,7 @@ import path from 'node:path'
 import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
+import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
 import { ONE_OFF_READS, versionOfRows, versionOfValueJson } from './host-history-delta.js'
 
@@ -83,11 +84,14 @@ const lastWriteAt = new Map<string, number>()
 const lastTouchAt = new Map<string, number>()
 /** Writes in flight, so a load of the same file (and the stop) can wait for them. */
 const writing = new Map<string, Promise<void>>()
+/** Loads in flight: two reads of the same file share one parse and hash. */
+const loading = new Map<string, Promise<LoadedKept | null>>()
 let lastPruneAt = 0
 
 /** Keep `copy` of the answer to (host, key) on disk, soon. A copy too large to load back cheaply is not written. */
 export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): void {
-  if (copy.chars > (copy.wire.k === 'v' ? KEPT_DISK_MAX_VALUE_CHARS : KEPT_DISK_MAX_CHARS)) return
+  // Too large now: an older copy on disk is not this answer either, and must not look current.
+  if (copy.chars > (copy.wire.k === 'v' ? KEPT_DISK_MAX_VALUE_CHARS : KEPT_DISK_MAX_CHARS)) { forgetKeptAnswer(host, key); return }
   let file: string
   try { file = fileOf(host, key) } catch { return }
   const queued = pending.get(file)
@@ -108,6 +112,14 @@ export async function loadKeptAnswer(host: string, key: string): Promise<LoadedK
   try { file = fileOf(host, key) } catch { return null }
   const queued = pending.get(file)
   if (queued) return { ...queued.copy, usedAt: Date.now() }
+  const running = loading.get(file)
+  if (running) return running
+  const load = loadFile(file, host, key).finally(() => { if (loading.get(file) === load) loading.delete(file) })
+  loading.set(file, load)
+  return load
+}
+
+async function loadFile(file: string, host: string, key: string): Promise<LoadedKept | null> {
   await writing.get(file)
   let text: string
   let usedAt: number
@@ -128,7 +140,11 @@ export async function loadKeptAnswer(host: string, key: string): Promise<LoadedK
 
 /** The host said the copy for (host, key) is still its answer (`same`): its file was used. */
 export function touchKeptAnswer(host: string, key: string): void {
-  try { touch(fileOf(host, key)) } catch { /* no folder */ }
+  let file: string
+  try { file = fileOf(host, key) } catch { return }
+  // A newer copy is on its way to the file: its write is the use, and the older copy must not look current.
+  if (pending.has(file) || writing.has(file)) return
+  touch(file)
 }
 
 function touch(file: string): void {
@@ -202,14 +218,13 @@ function flush(file: string): Promise<void> {
   if (lastWriteAt.size > CLOCKS_MAX) forgetOldClocks(lastWriteAt, now, KEPT_DISK_WRITE_EVERY_MS)
   const before = writing.get(file) ?? Promise.resolve()
   const run = before.then(async () => {
-    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
     try {
+      // Encoded now, from the rows the leader keeps: a row a consumer edited in place since makes a
+      // file that is not its version, which the load drops (only the saving is lost).
       const text = await encode(entry.host, entry.key, entry.copy)
       await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
-      await fsp.writeFile(tmp, text, { mode: 0o600 })
-      await fsp.rename(tmp, file)
+      await writeFileAtomic(file, text, 0o600)
     } catch (err) {
-      await fsp.unlink(tmp).catch(() => {})
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
     }
   })
@@ -242,7 +257,7 @@ export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: num
     })
     // A write cut by a crash leaves its temporary file: gone once it is surely not being written.
     for (const name of await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])) {
-      if (!name.endsWith('.tmp')) continue
+      if (!ATOMIC_TEMP_RE.test(name)) continue
       const file = path.join(HOST_ANSWERS_CACHE_DIR, name)
       const st = await fsp.stat(file).catch(() => null)
       if (st && now - st.mtimeMs > 10 * 60_000) await fsp.unlink(file).catch(() => {})
@@ -258,8 +273,9 @@ export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: num
 export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): Promise<void> {
   for (const p of pending.values()) clearTimeout(p.timer)
   pending.clear()
-  await Promise.all([...writing.values()])
+  await Promise.all([...writing.values(), ...loading.values()])
   writing.clear()
+  loading.clear()
   lastWriteAt.clear()
   lastTouchAt.clear()
   lastPruneAt = 0

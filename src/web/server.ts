@@ -8514,7 +8514,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   await shutdownStep('page visits flush', async () => (await import('../core/page-visits.js')).flushVisitsNow())
   // The palette's host scans, the remote tail windows, the over-ceiling dead sets, the session
   // costs and the kept host answers asked to be written and not yet (at most 10 s, 30 s, 10 s, 10 s and
-  // 30 s of them): written now, so the next boot reads them back.
+  // 5 min of them): written now, so the next boot reads them back.
   await shutdownStep('kept caches flush', async () => {
     const [palette, windows, deadSets, costs, answers] = await Promise.all([
       import('./routes/slash-commands-disk.js'), import('../core/history-tail-window-disk.js'), import('../core/history-dead-set-memo.js'),

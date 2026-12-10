@@ -55,7 +55,7 @@ import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
-import { _resetKeptAnswersForTesting, forgetKeptAnswer, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
+import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptOnDisk, loadKeptAnswer, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
@@ -139,7 +139,10 @@ export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
 const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 
 /** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
-const kept = new BudgetLru<KeptAnswer>()
+const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => staleLoad(key) })
+/** Disk loads in flight, by key: an answer kept or dropped meanwhile makes the load's copy out of date. */
+const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
+const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
 const inflight = new Map<string, Promise<unknown>>()
 
 /** Installed by the leader side (session-channel/leader-boot.ts); null when it stops. */
@@ -254,6 +257,9 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   if (way === 'here') return inTranscriptReadOf(sid, here)
   const key = `${sid}\u0000${member}\u0000${JSON.stringify(extra)}`
   if (way === 'stale') {
+    // The copy this server kept on disk first: it is what a page with a copy shows at once, and the
+    // version to ask about when the host comes back in the wait below.
+    if (!kept.has(key)) await heldFromDisk(host, sid, member, key)
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
     const ms = staleWaitFor(host, key)
     if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
@@ -299,7 +305,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   try {
     answer = await askHostRead({
       host, sid, member, extra, id, held, asides, call,
-      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key); forgetKeptAnswer(host, key) },
+      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
     }, steps)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -352,12 +358,19 @@ async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, 
   if (!keptOnDisk(member)) return undefined
   const withinMs = diskWaitMs()
   if (withinMs <= 0) return undefined
-  const loaded = loadKeptAnswer(host, key)
-    .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
-    .then((got) => {
-      // A read that landed meanwhile holds a newer answer than the disk.
-      if (got && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt }, got.copy.chars)
-    })
+  let loaded = diskLoads.get(key)?.done
+  if (!loaded) {
+    const load = { stale: false, done: Promise.resolve() }
+    load.done = loadKeptAnswer(host, key)
+      .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
+      .then((got) => {
+        // An answer kept or dropped meanwhile (a read that landed, its eviction, a reset) is newer than the disk.
+        if (got && !load.stale && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt }, got.copy.chars)
+      })
+      .finally(() => { if (diskLoads.get(key) === load) diskLoads.delete(key) })
+    diskLoads.set(key, load)
+    loaded = load.done
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs) })
   await Promise.race([loaded, late]).finally(() => clearTimeout(timer))
@@ -374,6 +387,7 @@ function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
 }
 
 function keep(key: string, entry: KeptAnswer, chars: number): void {
+  staleLoad(key)
   kept.set(key, entry, chars)
   evict('budget', key)
 }
@@ -434,7 +448,7 @@ export const STALE_ANSWER_MARGIN_MS = 500
 function staleWaitFor(host: string, key: string): number {
   if (!backSoon(host)) return 0
   const ask = currentReadAsk()
-  if (ask?.preferCopy && kept.has(key)) return 0
+  if (ask?.preferCopy && servesWhileAway(kept.peek(key))) return 0
   const left = (ask?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS
   return Math.max(0, Math.min(staleWaitMs, left))
 }
@@ -554,6 +568,8 @@ export function keptHostHistoryOf(sid: string): SessionHistoryMessage[] | undefi
 /** Memory pressure (session-history.ts setHistoryCacheShedding lowered the shared budget): fit it, the newest kept. */
 export function shedKeptHostHistory(): void {
   evict('shed', kept.newestKey())
+  // The copies still waiting for their write hold their rows too: written now, they let them go.
+  void flushKeptAnswers()
 }
 
 /** Drop the answers nobody read for their idle age (KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS); the newest stays. */
@@ -563,6 +579,7 @@ export function dropIdleKeptHostHistory(now = Date.now()): number {
 
 /** What is kept now (the memory ledger reads it). */
 export function keptHostHistoryState(): { entries: number; chars: number } {
+  // A copy waiting for its write holds the same rows as its kept answer (until a shed writes it): not counted twice.
   return { entries: kept.size, chars: kept.chars }
 }
 
@@ -595,6 +612,8 @@ export function _setBootGraceForTesting(ms: number | null): void {
 export async function _resetHostHistoryReadsForTesting(o: { restartOnly?: boolean } = {}): Promise<void> {
   await writing
   // A restart keeps the copies on disk; a fresh test starts with none.
+  for (const key of diskLoads.keys()) staleLoad(key)
+  await Promise.all([...diskLoads.values()].map((l) => l.done))
   await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })
   kept.clear()
   inflight.clear()

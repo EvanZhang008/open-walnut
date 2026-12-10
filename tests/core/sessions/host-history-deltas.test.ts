@@ -32,7 +32,8 @@ import {
   encodeProjectPath, readSessionHistory, readSessionHistoryTail, rewriteHistoryRemoteImages, _resetHistoryCacheForTesting, _settleHistoryWarmupsForTesting,
 } from '../../../src/core/session-history.js'
 import {
-  HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, dropIdleKeptHostHistory, keptHostHistoryState, noteHostReadsHistory, setHostHistoryCaller,
+  HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, dropIdleKeptHostHistory, keptHostHistoryOf, keptHostHistoryState,
+  noteHostReadsHistory, setHostHistoryCaller,
 } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers, keptOnDisk } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
@@ -335,6 +336,35 @@ describe('an answer this leader forgot is never pulled whole over the link again
     await fsp.utimes(path.join(keptDir(), name!), anHourAgo, anHourAgo)
     setHostHistoryCaller(async () => { throw new Error('no answer in 120000 ms') })
     await expect(tail()).rejects.toThrow()
+  })
+
+  it('the host\'s `same` makes a loaded copy current again; an old one never stands in for the whole history', async () => {
+    await writeTurns(10, 500)
+    const before = await tail()
+    await whole()
+    await restartLeader()
+    const anHourAgo = new Date(Date.now() - 60 * 60_000)
+    for (const name of await fsp.readdir(keptDir())) await fsp.utimes(path.join(keptDir(), name), anHourAgo, anHourAgo)
+    // The host confirms the tail's copy: it serves while the host is away after that.
+    await tail()
+    expect(reads()[2]!.kind).toBe('same')
+    setHostHistoryCaller(async () => { throw new Error('no answer in 120000 ms') })
+    expect(await tail()).toEqual(before)
+    // The whole history's copy, loaded for a read the host failed, was never confirmed: no stale stand-in.
+    await expect(whole()).rejects.toThrow()
+    expect(keptHostHistoryOf(SID)).toBeUndefined()
+  })
+
+  it('a read in the restart window loads its copy first, and asks the host that came back with its version', async () => {
+    await writeTurns(10, 500)
+    await tail()
+    await restartLeader({ hostAnswers: false })
+    _setStaleWaitForTesting(3_000)
+    const read = tail()
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 150)
+    await read
+    expect(reads()[1]!.kind).toBe('same')
+    expect(reads()[1]!.read?.known).toBe(reads()[0]!.version)
   })
 
   it('the server\'s stop writes the copies still due, and one-off reads are never kept on disk', async () => {
