@@ -52,7 +52,6 @@ const CARD: Record<string, Kind> = {
   'org-thread-reply': never('the card without boxes: its summary or Walnut\'s own line'),
   'org-thread-summary-stale': never('the card without boxes: under its summary'),
   'org-thread-stand-in': never('the card without boxes: under Walnut\'s own line'),
-  ThreadReplyLive: never('drawn only off the boxed card (!boxed): a boxed card writes its live words in a box'),
   TaskChips: as('chips'),
   ThreadApprovals: as('banner'),
   'org-thread-unread-toggle': never('drawn only off the boxed card (!boxed)'),

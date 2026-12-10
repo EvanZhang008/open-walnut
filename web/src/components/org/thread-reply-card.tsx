@@ -33,7 +33,9 @@ import { earlierNote } from './thread-reply-card-model';
 import '@/styles/thread-reply-card.css';
 
 /** The grey line under the subject, inside the card's head. */
-export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'description' }) {
+export function ThreadLatest({ text, from }: { text: string; from: 'latest' | 'description' | 'room' }) {
+  // `room`: a reply being written whose stored line is not known yet keeps the line's room, hidden (as a greyed card keeps its controls').
+  if (from === 'room') return <span className="org-thread-latest" aria-hidden="true" style={{ visibility: 'hidden' }}>{'\u00a0'}</span>;
   return <span className="org-thread-latest" data-testid="org-thread-latest" data-from={from}>{text}</span>;
 }
 

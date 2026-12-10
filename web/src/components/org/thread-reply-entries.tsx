@@ -38,9 +38,12 @@
  * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
  *
  * Live (ThreadReplyLive, experiment threads_card_stream, card-stream.ts): the words a session is
- * writing for the thread, as an entry of the same look: his message they answer (unless the card
- * draws it already), the words in the same reply box, one quiet "Writing" mark while the thread's end
- * line has not come. When the stored card holds the words (storedHolds) it takes their place.
+ * writing for the thread, drawn as the last row of this same list, in the form and the place the
+ * stored answer takes (it is the newest entry): his message they answer as a numbered row (unless a
+ * row draws it already), the words in the same reply box, its footer line with "Writing" while the
+ * thread's end line has not come, and the room of the Acknowledge the stored entry will draw. Compact,
+ * it is the newest entry alone, the others counted. When the stored card holds the words
+ * (storedTookOver) the stored entry takes their place, so nothing moves.
  */
 import type { LiHTMLAttributes, ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -57,6 +60,7 @@ import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { answeredByLive } from './card-stream-model';
+import { entryAcks } from './thread-card-actions';
 import { useLiveWords } from './card-stream';
 import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
@@ -116,7 +120,7 @@ function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readon
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
 }
 
-export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [] }: {
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [], live = null }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
   holding?: readonly ThreadExchange<OrgThreadMessage>[];
@@ -130,11 +134,15 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   compact?: { onShowAll: () => void };
   /** The tasks loaded here, for the chips of who has a question handed on. */
   tasks?: readonly Task[];
+  /** Words a session writes for the thread now (threads_card_stream): drawn as the newest row (see the header's "Live"). */
+  live?: { sid?: string } | null;
 }) {
   const from = useOpenerFrom(t.opener);
-  const newestOnly = !!compact && entries.length > 1;
-  const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
-  const others = entries.length - 1;
+  // The live words count as the newest entry they become.
+  const count = entries.length + (live ? 1 : 0);
+  const newestOnly = !!compact && count > 1;
+  const rows = newestOnly ? (live ? [] : rowsOf(entries.slice(-1), [])) : rowsOf(entries, holding);
+  const others = count - 1;
   // One rule with the boxes and the guard (thread-card-ack.ts): an entry's own, and holding words for him he has not read (unreadReplyOf).
   const entryAckOf = (e: CardEntry<OrgThreadMessage>) => entryAckDrawn(t, e, { ackEach, decision });
   const holdAckOf = (h: ThreadExchange<OrgThreadMessage>) => holdAckDrawn(t, h, ackEach);
@@ -199,6 +207,8 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           </BoxStayRow>
         );
       })}
+      {live && <ThreadReplyLive t={t} {...(live.sid ? { sid: live.sid } : {})} drawn={new Set(rows.flatMap((r) => ('holding' in r ? r.holding.messages : r.entry.exchange?.messages ?? []).map((m) => m.id)))} state={state}
+        ack={entryAcks({ closed: t.closed, state: 'answered' }, { entries: count, holding: holding.length, needs: decision })} />}
     </ol>
   </>);
 }
@@ -213,26 +223,24 @@ function BoxStayRow({ threadId, ackId, children, ...rest }: { threadId: string; 
 }
 
 /**
- * The words being written for this thread (see the header's "Live"); `drawn`: his messages the card
- * draws already. It reads the words itself (card-stream.ts useLiveWords): a delta redraws this entry
- * only, never the card around it.
+ * The words being written for this thread, the last row of ThreadReplyEntries (see the header's
+ * "Live"); `drawn`: his messages a row draws already; `ack`: the stored entry will draw its own
+ * Acknowledge, whose room the footer keeps (hidden, as a greyed card keeps its controls' room). It
+ * reads the words itself (card-stream.ts useLiveWords): a delta redraws this row only, never the card.
  */
-export function ThreadReplyLive({ t, sid, drawn, state }: { t: OrgThread; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState }) {
+function ThreadReplyLive({ t, sid, drawn, state, ack }: { t: OrgThread; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState; ack: boolean }) {
   const live = useLiveWords(t);
   const his = answeredByLive(t, sid);
   if (!live) return null;
   return (
-    <ol className="org-thread-entries" data-testid="org-thread-live-entries">
-      <li className="org-thread-entry is-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
-        {his && !drawn.has(his.m.id) && <ThreadMessageRow m={his.m} n={his.n} t={t} state={state} />}
-        {/* Words still being written replace no result he read: no previous summary goes with them. */}
-        <ThreadReplyDescription text={live.words} source={threadAnswerSource({ text: live.words, at: '', ...(sid ? { sid } : {}) })} />
-        {live.writing && (
-          <div className="org-thread-entry-meta">
-            <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span>
-          </div>
-        )}
-      </li>
-    </ol>
+    <li className="org-thread-entry is-exchange is-live" data-testid="org-thread-live" data-kind="exchange" {...(live.writing ? { 'data-writing': '' } : {})}>
+      {his && !drawn.has(his.m.id) && <ThreadMessageRow m={his.m} n={his.n} t={t} state={state} />}
+      {/* Words still being written replace no result he read: no previous summary goes with them. */}
+      <ThreadReplyDescription text={live.words} source={threadAnswerSource({ text: live.words, at: '', ...(sid ? { sid } : {}) })} />
+      <div className="org-thread-entry-meta">
+        <span className="org-thread-entry-by">{live.writing && <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span>}</span>
+        {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>Acknowledge</button>}
+      </div>
+    </li>
   );
 }

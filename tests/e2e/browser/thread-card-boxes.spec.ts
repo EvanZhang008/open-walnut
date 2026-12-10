@@ -873,7 +873,7 @@ test('with the live card on: the words being written are in the box of his messa
     // In the box of his message: his words once, in that box; the card without boxes' live entry is not drawn.
     await expect(box.getByTestId('org-thread-bubble')).toHaveCount(1)
     await expect(pane.getByTestId('org-thread-bubble')).toHaveCount(1)
-    await expect(pane.getByTestId('org-thread-live-entries')).toHaveCount(0)
+    await expect(pane.locator('[data-testid="org-thread-entries"] [data-testid="org-thread-live"]')).toHaveCount(0)
     await expect(pane).not.toContainText('walnut-c')
     const card = pane.locator('[data-testid="org-thread"]:has([data-testid="org-thread-live"])')
     const id = (await card.getAttribute('data-thread-id'))!

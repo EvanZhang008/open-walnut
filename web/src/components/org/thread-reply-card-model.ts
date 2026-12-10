@@ -29,8 +29,16 @@ export function latestLine(t: { latest?: string; latest_at?: string }, d: { text
   return head ? { text: head, from: 'description' } : null;
 }
 
-/** The grey line on the open card: only a latest line of its own (the description under it starts with its first sentence). */
-export function openCardLatest(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null): { text: string; from: 'latest' } | null {
+/**
+ * The grey line on the open card: only a latest line of its own (the description under it starts with
+ * its first sentence). While a reply is written onto the card (`live`, threads_card_stream) the node's
+ * own line stays, though his message is newer than it, and with none its room is kept (`room`, drawn
+ * hidden): the stored reply's line takes its place, so the card's head keeps its height across the
+ * hand-over.
+ */
+export function openCardLatest(t: { latest?: string; latest_at?: string }, d: { text: string; at?: string } | null, opts: { live?: boolean } = {}): { text: string; from: 'latest' | 'room' } | null {
+  const own = t.latest?.trim();
+  if (opts.live) return own ? { text: own, from: 'latest' } : { text: '', from: 'room' };
   const line = latestLine(t, d);
   return line?.from === 'latest' ? { text: line.text, from: 'latest' } : null;
 }

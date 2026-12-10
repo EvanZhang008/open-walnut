@@ -52,6 +52,11 @@ describe('the grey line on the open card', () => {
     // The folded row still falls back to the first sentence.
     expect(latestLine({}, d)?.text).toBe('The gate one waits on the review.')
   })
+  it('while a reply is written onto the card, keeps the node\'s own line, or its room, for the stored line to take', () => {
+    expect(openCardLatest({ latest: 'Old news', latest_at: at(2) }, d, { live: true })).toEqual({ text: 'Old news', from: 'latest' })
+    expect(openCardLatest({}, d, { live: true })).toEqual({ text: '', from: 'room' })
+    expect(openCardLatest({}, d, { live: false })).toBeNull()
+  })
 })
 
 describe('You asked', () => {

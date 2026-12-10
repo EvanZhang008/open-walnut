@@ -39,7 +39,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
     Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),
-    ThreadReplyLive: card('the words the session is writing for the thread (threads_card_stream): drawn and taken away by the stream and the stored card\'s write, never by his acknowledge; inside the card, it waits as the card\'s rows do'),
     'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     WatchGrip: card('a Watching copy\'s grip'),
@@ -122,8 +121,10 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry': card('an answer: his own one leaves with its close; one drawn meanwhile waits'),
     'org-thread-entry-head': card('a node entry\'s head'),
     'span.org-thread-entry-by': card('an answer\'s time'),
-    'org-thread-live-entries': card('the words the session is writing for the thread (threads_card_stream, ThreadReplyLive): drawn and taken away by the stream and the stored card\'s write, never by his acknowledge'),
-    'div.org-thread-entry-meta': card('the live words\' "Writing" mark, while their end line has not come'),
+    ThreadReplyLive: card('the words the session is writing for the thread (threads_card_stream), the newest row of the entries: drawn and taken away by the stream and the stored card\'s write, never by his acknowledge'),
+    'org-thread-live': card('the live row itself, while the session writes words for the thread (ThreadReplyLive): drawn by the stream, never by his acknowledge'),
+    'org-thread-live-writing': card('the live words\' "Writing" mark, while their end line has not come'),
+    'button.btn': card('the room of the Acknowledge the stored entry will draw, kept hidden in the live row\'s footer: drawn by the stream, never by his acknowledge'),
   },
   // The conversation's exchange, moved out of OrgThreads.tsx with its rows (threads_card_boxes, file size).
   'web/src/components/org/thread-exchange.tsx': {

@@ -85,6 +85,14 @@ describe('the count and the gate of "Acknowledge n replies"', () => {
     expect(boxesAckAll(t, b, { decides: true })).toBeNull()
   })
 
+  it('counts an answer being written as one more (its room kept), and reads only the boxes drawn', () => {
+    const t = thread({ messages: unread(1) })
+    expect(boxesAckAll(t, boxesOf(t))).toBeNull()
+    const coming = boxesAckAll(t, boxesOf(t), { coming: 1 })!
+    expect(coming.n).toBe(2)
+    expect(coming.patch.ack_answers).toHaveLength(1)
+  })
+
   it('a closed card draws none', () => {
     const t = thread({ messages: unread(3), closed: { how: 'acked', at: at(1), by: 'human' } })
     expect(boxesAckAll(t, boxesOf(t))).toBeNull()

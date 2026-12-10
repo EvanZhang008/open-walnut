@@ -10,7 +10,8 @@
  * One rAF loop, from the first delta to 2 s after the end, reads: the card present, its top, the
  * words' top, the card's height, the visible px of the live words (cut by every clipping parent and
  * the window), the words' text length and the card's index in its list. For each surface (the Threads
- * pane beside the chat, Threads only, the top card above the chat), a reply longer than the box and a
+ * pane beside the chat, Threads only, the top card above the chat), in both layouts of a card (its
+ * follow-ups as boxes, threads_card_boxes on, and its entries, off), a reply longer than the box and a
  * short one:
  *   1. the card is in the DOM in every frame, and the hand-over moves nothing: card top, words top
  *      and height change 0 px across the end, the text length never drops;
@@ -30,7 +31,9 @@ import { threadsOf } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SERVER_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true }
-const PAGE_ON = ['threads_card_boxes', 'top_thread']
+const PAGE_ON = ['top_thread', 'threads_modes']
+/** Both layouts of a card: its follow-ups as boxes (threads_card_boxes on), and its entries (off). */
+const LAYOUTS = ['boxes', 'entries'] as const
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const made: string[] = []
 let releaseServer: RestoreServerFlags | null = null
@@ -128,18 +131,18 @@ async function followUp(list: Locator, id: string, text: string): Promise<void> 
   await expect(input).toHaveValue('', { timeout: 20_000 })
 }
 
-for (const surface of ['pane', 'threads-only', 'top'] as const) {
+for (const layout of LAYOUTS) for (const surface of ['pane', 'threads-only', 'top'] as const) {
   for (const lines of [60, 14]) {
-    test(`${surface}, a reply of ${lines} lines: on screen while it is written, and nothing moves at its end`, async ({ page, request }) => {
+    test(`${layout}, ${surface}, a reply of ${lines} lines: on screen while it is written, and nothing moves at its end`, async ({ page, request }) => {
       const pageErrors: string[] = []
       page.on('pageerror', (e) => pageErrors.push(e.message))
-      await pinPageFlags(page, PAGE_ON)
-      const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Lettuce helper ${STAMP} ${surface} ${lines}`)
+      await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? [] : ['threads_card_boxes'])
+      const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Lettuce helper ${STAMP} ${layout} ${surface} ${lines}`)
       const list = surface === 'threads-only' ? await threadsOnlyView(page, panel) : pane
 
       // He asks once; its answer lands on the card (the older answer the new reply follows).
       const OLD = `The lettuce bed ${STAMP} was dug last week.`
-      await mainComposer(panel).fill(await say(`old-${surface}-${lines}`, [OLD, ...replyLines('Dug row', 12).slice(1)], 'Bed dug', 5))
+      await mainComposer(panel).fill(await say(`old-${layout}-${surface}-${lines}`, [OLD, ...replyLines('Dug row', 12).slice(1)], 'Bed dug', 5))
       await mainComposer(panel).press('Enter')
       const card = list.locator('[data-testid="org-thread"]:not([data-copy])').filter({ hasText: OLD })
       await expect(card).toHaveCount(1, { timeout: 60_000 })
@@ -147,15 +150,15 @@ for (const surface of ['pane', 'threads-only', 'top'] as const) {
       const id = (await card.getAttribute('data-thread-id'))!
       // Two other threads come in.
       const others = threadsOf({ task: taskId, sid: sessionId })
-      await others.answered(request, `fence ${surface} ${lines}`)
-      await others.answered(request, `shed ${surface} ${lines}`)
+      await others.answered(request, `fence ${layout} ${surface} ${lines}`)
+      await others.answered(request, `shed ${layout} ${surface} ${lines}`)
       await expect(list.locator('[data-testid="org-thread"]:not([data-copy])')).toHaveCount(3, { timeout: 30_000 })
       if (surface === 'top') await expect(page.locator(`${ROOT.top}[data-thread-id="${id}"]`)).toBeVisible({ timeout: 30_000 })
 
       // He follows up on that card; the reply streams onto it.
       const MARK = `Lettuce rows ${STAMP} ${lines}`
       await watch(page, ROOT[surface], id, MARK)
-      await followUp(surface === 'top' ? page.locator(ROOT.top) : list, id, await say(`new-${surface}-${lines}`, replyLines(MARK, lines), 'Rows planted', 15))
+      await followUp(surface === 'top' ? page.locator(ROOT.top) : list, id, await say(`new-${layout}-${surface}-${lines}`, replyLines(MARK, lines), 'Rows planted', 15))
       const scope = page.locator(ROOT[surface])
       await expect(scope.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
       await expect(scope.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
@@ -182,7 +185,7 @@ for (const surface of ['pane', 'threads-only', 'top'] as const) {
         textDrops: run.filter((f, i) => i > 0 && f.present && f.text < run[i - 1]!.text).length,
         indexes: [...new Set(run.map((f) => f.index))],
       }
-      console.log(`[onscreen] ${surface} ${lines}: ${JSON.stringify(summary)}`)
+      console.log(`[onscreen] ${layout} ${surface} ${lines}: ${JSON.stringify(summary)}`)
       // 1. Drawn where it will stay.
       expect.soft(summary.absent, 'the card is in the DOM in every frame').toBe(0)
       expect.soft(endStored, 'the stored card took over').not.toBeNull()

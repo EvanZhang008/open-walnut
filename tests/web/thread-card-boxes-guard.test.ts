@@ -40,12 +40,12 @@ const defines = (src: string, name: string) => new RegExp(`function ${name}\\b|c
 
 /** Where the old rows are mounted, and by what. The card kinds gate theirs behind the switch. */
 const OLD_MOUNTS: Record<string, string[]> = {
-  [`${ORG}/OrgThreads.tsx`]: ['ThreadYouAsked', 'ThreadReplyBody', 'ThreadReplyLive', 'Exchange'],
+  [`${ORG}/OrgThreads.tsx`]: ['ThreadYouAsked', 'ThreadReplyBody', 'Exchange'],
   [`${ORG}/PoppedThreadCard.tsx`]: ['ThreadReplyBody'],
   // The old layout's own insides: reached only through the gated mounts above.
   [`${ORG}/thread-reply-body.tsx`]: ['ThreadReplyEntries'],
-  // Its third: the live entry's message of his (ThreadReplyLive), mounted only unboxed.
-  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow', 'ThreadMessageRow'],
+  // The live words are the list's newest row (ThreadReplyLive, with his message as its third ThreadMessageRow), reached only through it.
+  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow', 'ThreadReplyLive', 'ThreadMessageRow'],
   [`${ORG}/thread-exchange.tsx`]: ['ThreadMessageRow'],
 }
 const files = walk('web/src')
