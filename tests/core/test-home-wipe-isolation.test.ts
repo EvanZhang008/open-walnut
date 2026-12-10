@@ -234,7 +234,7 @@ const EXEMPT: Record<string, string> = {
   'src/core/leader/switch/home-paths.ts': 'the leader switch scans and rewrites the promoted home\'s absolute paths, with no server running on it: each database opened and closed in one call',
   'src/core/standby/sqlite-pin.ts': 'the standby pin worker: read-only connections opened for one batch and closed with it',
   'src/lib/hybrid-search/embed-worker.ts': 'an embedding worker\'s read-only connection, ended with the worker',
-  'src/commands/ephemeral-snapshot.ts': 'copies a database once for an ephemeral server and closes it',
+  'src/commands/ephemeral-snapshot-stores.ts': 'copies or clones a database once for an ephemeral server and closes it',
   'src/core/diagnostics/local-probes.ts': 'an in-memory database (`:memory:`), no file',
   'src/core/plugins/plugin-storage.ts': 'a worker per plugin database, ended with the plugin (a test\'s server stop ends it)',
   'src/core/backup/sqlite-snapshot.ts': 'a one-shot read-only snapshot, closed when it is taken',

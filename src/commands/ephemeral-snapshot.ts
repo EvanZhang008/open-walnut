@@ -13,25 +13,14 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import Database, { type Database as DatabaseType } from '../lib/sqlite.js'
 import yaml from 'js-yaml'
-import { copySnapshotTree, type SnapshotCopyOptions, type SnapshotReport } from './ephemeral-snapshot-copy.js'
+import { SNAPSHOT_SKIP_TOP_LEVEL, copySnapshotTree, type SnapshotCopyOptions, type SnapshotReport } from './ephemeral-snapshot-copy.js'
+import { snapshotStoreDatabases } from './ephemeral-snapshot-stores.js'
+
+export { SNAPSHOT_SKIP_TOP_LEVEL } from './ephemeral-snapshot-copy.js'
+export { SNAPSHOT_SQLITE_INDEXES, snapshotSqliteStores, snapshotStoreDatabases, type SnapshotStoreOptions } from './ephemeral-snapshot-stores.js'
 
 export type { SnapshotCopyOptions, SnapshotReport } from './ephemeral-snapshot-copy.js'
-
-/**
- * Top-level WALNUT_HOME entries the ephemeral snapshot does not copy because
- * their owners already treat them as regenerable. See the filter in
- * copyDataSnapshot() for the measured sizes and the anchoring rationale.
- * `components` holds downloaded platform binaries (src/core/components/): a
- * test server running from source loads them from node_modules instead.
- * `health` and `places` are the exception: the Apple Health store and the
- * iPhone's place visits are not regenerable, they are PRIVATE, and a test server
- * must never carry a copy of them into $TMPDIR. `config.yaml.history` holds older
- * copies of config.yaml (core/config-history.ts): the push tokens and tunnels the
- * strip passes below take out of config.yaml and config.yaml.bak are in them too.
- */
-export const SNAPSHOT_SKIP_TOP_LEVEL = new Set(['.git', '.smart-env', 'cache', 'components', 'health', 'places', 'config.yaml.history'])
 
 /**
  * Copy the data dir `home` into the snapshot dir `dest`, leaving out what a test
@@ -52,7 +41,8 @@ export function snapshotDirsToRemove(snapshotDir: string): string[] {
 
 export function copyDataSnapshot(home: string, dest: string, opts: SnapshotCopyOptions = {}): SnapshotReport {
   const report = copySnapshotTree(home, dest, snapshotFilter(home), opts)
-  snapshotStoreDatabases(home, dest)
+  // A volume that cloned the tree clones the stores too (ephemeral-snapshot-stores.ts).
+  snapshotStoreDatabases(home, dest, undefined, { clone: report.mode === 'clone' })
   return report
 }
 
@@ -122,70 +112,6 @@ export function snapshotFilter(home: string): (src: string) => boolean {
     }
     return true
   }
-}
-
-/**
- * The SQLite files the snapshot leaves out on purpose: regenerable indexes (search, notes), large
- * and rebuilt on boot. Private stores (health, places) and caches never reach this step: their
- * top-level folders are skipped (SNAPSHOT_SKIP_TOP_LEVEL).
- */
-export const SNAPSHOT_SQLITE_INDEXES: ReadonlySet<string> = new Set(['search.sqlite', 'search-replica.sqlite', 'notes-index.sqlite'])
-
-/**
- * Every store a test server needs to look like the real Walnut: each SQLite file under the data dir
- * that is user data (tasks, sessions, the Threads database, a router area's items, a plugin's own
- * store, usage), found by walking it, not named in a list. The copy filter skips every SQLite file
- * (a raw copy of a live WAL database can be torn), so a store missing here is EMPTY in the snapshot:
- * the snapshot once booted on a months-old tasks.json with no sessions, and later with no threads at
- * all (org/threads.sqlite was not in the old fixed list), so every check of the Threads view "on his
- * data" ran on stale JSON. Relative paths, sorted.
- */
-export function snapshotSqliteStores(home: string, maxDepth = 6): string[] {
-  const out: string[] = []
-  const walk = (dir: string, depth: number) => {
-    let entries: fs.Dirent[] = []
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
-    for (const e of entries) {
-      const full = path.join(dir, e.name)
-      const rel = path.relative(home, full)
-      const top = rel.split(path.sep)[0]
-      if (SNAPSHOT_SKIP_TOP_LEVEL.has(top) || top === 'tmp' || e.name === 'images') continue
-      if (e.isDirectory()) { if (depth < maxDepth) walk(full, depth + 1); continue }
-      // A store's own backup copies (tasks.sqlite.<stamp>.backup.sqlite) are not a second store.
-      if (e.isFile() && e.name.endsWith('.sqlite') && !e.name.endsWith('.backup.sqlite') && !SNAPSHOT_SQLITE_INDEXES.has(e.name)) out.push(rel)
-    }
-  }
-  walk(home, 0)
-  return out.sort()
-}
-
-/**
- * Copy each store with VACUUM INTO over a read-only connection: one consistent
- * snapshot that includes the WAL, and the live file is never written. A store
- * that is missing or fails to copy is left out (the test server then starts it
- * empty), and the failure is said on stderr.
- */
-export function snapshotStoreDatabases(home: string, dest: string, stores: readonly string[] = snapshotSqliteStores(home)): string[] {
-  const copied: string[] = []
-  for (const rel of stores) {
-    const src = path.join(home, rel)
-    if (!fs.existsSync(src)) continue
-    const out = path.join(dest, rel)
-    let db: DatabaseType | null = null
-    try {
-      fs.mkdirSync(path.dirname(out), { recursive: true })
-      fs.rmSync(out, { force: true })
-      db = new Database(src, { readonly: true, fileMustExist: true, timeout: 10_000 })
-      db.exec(`VACUUM INTO '${out.replace(/'/g, "''")}'`)
-      copied.push(rel)
-    } catch (err) {
-      try { fs.rmSync(out, { force: true }) } catch { /* best-effort */ }
-      process.stderr.write(`ephemeral: could not copy ${rel}: ${err instanceof Error ? err.message : String(err)}\n`)
-    } finally {
-      try { db?.close() } catch { /* best-effort */ }
-    }
-  }
-  return copied
 }
 
 /** Cron store file name inside a data dir (CRON_FILE in constants.ts). */

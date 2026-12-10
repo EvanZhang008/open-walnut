@@ -38,6 +38,20 @@ export type SnapshotReport = {
 export const DEFAULT_COPY_CAP_MB = 2048
 
 /**
+ * Top-level WALNUT_HOME entries the ephemeral snapshot does not copy because
+ * their owners already treat them as regenerable. See the filter of
+ * copyDataSnapshot() (ephemeral-snapshot.ts) for the measured sizes and the anchoring rationale.
+ * `components` holds downloaded platform binaries (src/core/components/): a
+ * test server running from source loads them from node_modules instead.
+ * `health` and `places` are the exception: the Apple Health store and the
+ * iPhone's place visits are not regenerable, they are PRIVATE, and a test server
+ * must never carry a copy of them into $TMPDIR. `config.yaml.history` holds older
+ * copies of config.yaml (core/config-history.ts): the push tokens and tunnels the
+ * strip passes below take out of config.yaml and config.yaml.bak are in them too.
+ */
+export const SNAPSHOT_SKIP_TOP_LEVEL = new Set(['.git', '.smart-env', 'cache', 'components', 'health', 'places', 'config.yaml.history'])
+
+/**
  * Top-level folders a test server needs to look like the real Walnut: never left out
  * for size. Plugin data stays too: plugins load in a test server with the real
  * settings, and one that finds its state gone may start a first-run backfill against

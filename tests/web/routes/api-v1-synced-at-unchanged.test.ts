@@ -44,7 +44,6 @@ afterAll(async () => {
 
 /** A rewrite is a rename: a new inode. */
 const inode = (which: 'tasks' | 'sessions') => fsSync.statSync(projectionCachePath(which)).ino
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** Until the clock reads past `ms`: a stamp taken after it is a later one. */
 const clockPast = (ms: number) => vi.waitFor(() => { if (Date.now() <= ms) throw new Error('the same millisecond') }, { interval: 1 })
 
@@ -60,8 +59,9 @@ describe('syncedAt while the list does not change', () => {
     const tm = await import('../../../src/core/task-manager.js')
     await tm.ensureProject('General', 'local')
     await tm.addTask({ title: 'Buy milk', project: 'General', priority: 'none', description: '', status: 'todo' } as Parameters<typeof tm.addTask>[0])
-    // Let the debounced export of the create settle, so the reads below are the only exports.
-    await pause(3_500)
+    // The export a server makes shortly after its start has written the file (one still on its way
+    // beside a read is left out too: projection-cache-unchanged.test.ts).
+    await vi.waitFor(() => expect(fsSync.existsSync(projectionCachePath('tasks'))).toBe(true), { timeout: 20_000, interval: 100 })
     const first = await get('/api/v1/tasks')
     const file = inode('tasks')
     await clockPast(Date.parse(first.syncedAt))

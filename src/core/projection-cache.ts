@@ -109,6 +109,8 @@ export function transcriptCachePath(sessionId: string): string {
  */
 interface HeldProjectionFile { hash: string; at: number; fileStamp: unknown; latestStamp: unknown }
 const heldFiles = new Map<ProjectionKind, HeldProjectionFile>();
+/** The last write asked of each kind's file, done or not: the next one runs after it. */
+const writeChains = new Map<ProjectionKind, Promise<void>>();
 
 /** The longest a projection file keeps an older `exportedAt` while exports bring the same rows. */
 export const PROJECTION_FILE_REFRESH_MS = DELIVERY_BOUND_MS['projection-upsert'];
@@ -120,26 +122,36 @@ export const PROJECTION_FILE_REFRESH_MS = DELIVERY_BOUND_MS['projection-upsert']
  *  last wrote to it (utils/fs.ts lastWritten), named here by the rows' hash,
  *  and moves its mtime as a write would (the companion's import is gated on it).
  *  Compact JSON: every reader parses it, and the indent was a third of the bytes. */
-export async function writeProjectionCache(which: ProjectionKind, payload: unknown, now = Date.now()): Promise<void> {
-  const file = projectionCachePath(which);
+export function writeProjectionCache(which: ProjectionKind, payload: unknown, now = Date.now()): Promise<void> {
+  // Serialized here, in the caller's turn: the payload is the caller's to change afterwards.
   const prep = preparePush({ which, data: payload });
+  const stamp = (payload as { exportedAt?: unknown } | null)?.exportedAt;
+  // The writes of one kind's file run one after another, in the order they were asked. Each
+  // decides what the file holds only once the one before it is done: two exports of the same rows
+  // at once (a route's read beside the debounced export of one change) write the file once, and
+  // an export of older rows never lands after one of newer rows.
+  const run = (writeChains.get(which) ?? Promise.resolve()).then(() => writeProjectionNow(which, payload, prep, stamp, now));
+  const tail = run.then(() => {}, () => {});
+  writeChains.set(which, tail);
+  void tail.then(() => { if (writeChains.get(which) === tail) writeChains.delete(which); });
+  return run;
+}
+
+async function writeProjectionNow(which: ProjectionKind, payload: unknown, prep: ReturnType<typeof preparePush>, stamp: unknown, now: number): Promise<void> {
+  const file = projectionCachePath(which);
   if (!prep || prep.data === undefined) {
     // Not a stamped envelope: nothing to compare it by.
     heldFiles.delete(which);
     await writeJsonFile(file, payload);
     return;
   }
-  const stamp = (payload as { exportedAt?: unknown }).exportedAt;
   const kept = heldFiles.get(which);
   // Written whatever the file holds when its stamp is not known here, or is due its refresh.
   const always = !kept || kept.hash !== prep.hash || now - kept.at >= PROJECTION_FILE_REFRESH_MS;
   const wrote = await writeJsonText(file, `${prep.data}\n`, { contentKey: prep.hash, always });
   if (wrote) heldFiles.set(which, { hash: prep.hash, at: now, fileStamp: stamp, latestStamp: stamp });
-  else {
-    // Left out: `kept` is still this file (the same rows, never `always`); another export may have replaced the entry meanwhile.
-    const now2 = heldFiles.get(which);
-    if (now2 && now2.hash === prep.hash) now2.latestStamp = stamp;
-  }
+  // Left out: `kept` is still this file (the same rows, never `always`).
+  else if (kept) kept.latestStamp = stamp;
 }
 
 /** Parsed cache content or null (missing/corrupt/empty). Validation of the
@@ -229,6 +241,7 @@ export function _resetProjectionCacheForTesting(): void {
   legacyFlagCache = null;
   pendingTranscriptPushSids.clear();
   heldFiles.clear();
+  writeChains.clear();
   _resetProjectionPushStateForTesting();
 }
 

@@ -19,6 +19,7 @@ import {
   PROJECTION_FILE_REFRESH_MS, projectionCachePath, readProjectionCache, writeProjectionCache, _resetProjectionCacheForTesting,
 } from '../../src/core/projection-cache.js';
 import { readTaskProjection } from '../../src/core/task-projection.js';
+import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js';
 
 const tasks = (title: string, exportedAt: string) => ({
   version: 2, exportedAt,
@@ -49,6 +50,24 @@ describe('a projection whose rows the file already holds', () => {
     expect(await readProjectionCache('tasks')).toEqual(tasks('T', at(6_000)));
     // What GET /api/v1/tasks serves as syncedAt comes through this seam.
     expect((await readTaskProjection())?.exportedAt).toBe(at(6_000));
+  });
+
+  it('two exports of the same rows at once write the file once, and a reader gets the later stamp', async () => {
+    // A route's read beside the debounced export of one change, before either knows the file.
+    _resetDiskWritesForTesting();
+    await Promise.all([writeProjectionCache('tasks', tasks('Buy milk', at(0)), T0), writeProjectionCache('tasks', tasks('Buy milk', at(50)), T0 + 50)]);
+    expect(diskWritesSince().reduce((n, r) => n + r.writes, 0)).toBe(1);
+    expect((await readProjectionCache('tasks') as { exportedAt: string }).exportedAt).toBe(at(50));
+  });
+
+  it('an export of the same rows asked behind one of newer rows does not put the older rows back', async () => {
+    // A (old rows) is being written, B (the same old rows) and C (new rows) are asked in that order.
+    const a = writeProjectionCache('tasks', tasks('Buy milk', at(0)), T0);
+    const b = writeProjectionCache('tasks', tasks('Buy milk', at(10)), T0 + 10);
+    const c = writeProjectionCache('tasks', tasks('Buy oat milk', at(20)), T0 + 20);
+    await Promise.all([a, b, c]);
+    expect((await readProjectionCache('tasks') as { tasks: Array<{ title: string }> }).tasks[0].title).toBe('Buy oat milk');
+    expect(JSON.parse(fs.readFileSync(file(), 'utf-8')).tasks[0].title).toBe('Buy oat milk');
   });
 
   it('changed rows are written', async () => {
