@@ -23,6 +23,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-untrust
 
 import {
   addTask,
+  deleteTask,
   getTask,
   listTasks,
   reorderTasks,
@@ -59,7 +60,8 @@ describe('whole-store write with no trusted shadow', () => {
     expect(after.storedShadows - before.storedShadows).toBe(1);
     expect(after.rowsWritten - before.rowsWritten).toBe(1);
     expect((await getTask(ids[2])).title).toBe('edited');
-    // The other connection's value is what the snapshot read, and it stays.
+    // The commit landed before this helper's read, so its snapshot holds the other
+    // connection's value and the write keeps it.
     expect((await getTask(ids[1])).title).toBe('changed elsewhere');
     expect((await getTask(ids[3])).title).toBe('row 3');
   });
@@ -77,7 +79,6 @@ describe('whole-store write with no trusted shadow', () => {
     await updateTask(rich.id, { phase: 'IN_PROGRESS' });
     const { task: plain } = await addTask({ title: 'plain', project: 'Shadow', source: 'local' });
 
-    foreignCommit('UPDATE task_projects SET order_index = order_index WHERE 0');
     foreignCommit("INSERT OR IGNORE INTO task_projects (name, source) VALUES ('ForeignProj', 'local')");
 
     const before = stats();
@@ -101,7 +102,9 @@ describe('whole-store write with no trusted shadow', () => {
     const c = (await addTask({ title: 'c', project: proj, source: 'local' })).task;
     foreignCommit("INSERT OR IGNORE INTO task_projects (name, source) VALUES ('ForeignProj2', 'local')");
 
+    const before = stats();
     await reorderTasks(proj, [c.id, a.id, b.id]);
+    expect(stats().storedShadows - before.storedShadows).toBe(1);
 
     expect((await listTasks()).filter((t) => t.project === proj).map((t) => t.id)).toEqual([c.id, a.id, b.id]);
   });
@@ -111,8 +114,9 @@ describe('whole-store write with no trusted shadow', () => {
     const drop = (await addTask({ title: 'drop', project: 'Shadow', source: 'local' })).task;
     foreignCommit("INSERT OR IGNORE INTO task_projects (name, source) VALUES ('ForeignProj3', 'local')");
 
-    const { deleteTask } = await import('../../src/core/task-manager.js');
+    const before = stats();
     await deleteTask(drop.id);
+    expect(stats().storedShadows - before.storedShadows).toBe(1);
 
     const ids = (await listTasks()).map((t) => t.id);
     expect(ids).toContain(keep.id);

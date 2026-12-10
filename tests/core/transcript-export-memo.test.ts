@@ -76,11 +76,11 @@ describe('alive tails', () => {
     const savedAt = Date.parse('2026-11-24T08:00:00.000Z')
     const d = tailDigest({ truncated: false, messages: [] })
     await noteTailWritten(sid, d, savedAt)
-    expect(await tailUnchanged(sid, d, savedAt + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe('same')
-    // An hour on, the same tail: no write, one confirmation the cloud's copy hears.
+    expect(await tailUnchanged(sid, d, savedAt + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe(true)
+    // An hour on, the same tail: no write, only its confirmation moves.
     const hourOn = savedAt + 60 * 60_000
-    expect(await tailUnchanged(sid, d, hourOn)).toBe('confirmed')
-    expect(await tailUnchanged(sid, d, hourOn + 60_000)).toBe('same')
+    expect(await tailUnchanged(sid, d, hourOn)).toBe(true)
+    expect(await tailUnchanged(sid, d, hourOn + 60_000)).toBe(true)
     expect(await confirmedAt(sid)).toBe(hourOn + 60_000)
     expect((await readSessionTranscript(sid))!.exportedAt).toBe(new Date(hourOn + 60_000).toISOString())
     expect(await tailUnchanged(sid, tailDigest({ truncated: true, messages: [] }), hourOn)).toBe(false)
@@ -99,14 +99,22 @@ describe('alive tails', () => {
     await fs.writeFile(jsonlPath(sid), [line('user', 'hold the Acme window'), line('assistant', 'Holding.')].join('\n') + '\n')
     await sweep()
     const st = await fs.stat(transcriptCachePath(sid))
-    vi.useFakeTimers({ now: Date.now() + 3 * UNCHANGED_TAIL_REWRITE_MS, toFake: ['Date'] })
+    const start = Date.now()
+    vi.useFakeTimers({ now: start, toFake: ['Date'] })
     try {
-      await sweep()
-      const again = await fs.stat(transcriptCachePath(sid))
-      expect(again.ino).toBe(st.ino)
-      expect(again.mtimeMs).toBe(st.mtimeMs)
-      // Served at the sweep's confirmation, not at the file's older export time.
-      expect(Date.parse((await readSessionTranscript(sid))!.exportedAt)).toBe(Date.now())
+      // A pass a minute for three intervals: none writes the unchanged copy.
+      for (let minute = 1; minute <= 3 * UNCHANGED_TAIL_REWRITE_MS / 60_000; minute++) {
+        vi.setSystemTime(start + minute * 60_000)
+        await sweep()
+        const again = await fs.stat(transcriptCachePath(sid))
+        expect(again.ino).toBe(st.ino)
+        expect(again.mtimeMs).toBe(st.mtimeMs)
+      }
+      // Served at the last build's confirmation, not at the file's older export time: a build
+      // runs at least once per interval, so the age is never older than that.
+      const age = Date.now() - Date.parse((await readSessionTranscript(sid))!.exportedAt)
+      expect(age).toBeLessThanOrEqual(UNCHANGED_TAIL_REWRITE_MS)
+      expect(Date.parse((await readSessionTranscript(sid))!.exportedAt)).toBeGreaterThan(start)
     } finally {
       vi.useRealTimers()
     }
@@ -168,7 +176,7 @@ describe('alive tails read only when their source moved', () => {
     await noteTailWritten(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)
     // One build from a source is not trusted yet: it may have joined an older read.
     expect(await sourceUnchanged(sid, a1!, 1_000)).toBe(false)
-    expect(await tailUnchanged(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)).toBe('same')
+    expect(await tailUnchanged(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)).toBe(true)
     expect(await sourceUnchanged(sid, a1!, 1_000 + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe(true)
     expect(await sourceUnchanged(sid, a1!, 1_000 + UNCHANGED_TAIL_REWRITE_MS)).toBe(false)
     expect(await sourceUnchanged(sid, later.get('a')!, 1_000)).toBe(false)

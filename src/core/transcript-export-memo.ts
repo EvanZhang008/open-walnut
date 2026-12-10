@@ -123,33 +123,47 @@ export function tailDigest(t: { truncated: boolean; sinceReached?: boolean; mess
 }
 
 /**
- * Whether the tail this pass built is the one this process last saved, and the file is still
- * that save: false when it must be written. Unchanged, the build confirms it (its `at` moves to
- * `now`): 'confirmed' when that confirmation is one UNCHANGED_TAIL_REWRITE_MS past the last one,
- * so the caller tells who holds a copy of its age (the cloud's), else 'same'.
+ * True when the tail this pass built is the one this process last saved and the file is still
+ * that save: nothing to write. The build confirms the save (its `at` moves to `now`), and the
+ * copy's reader takes that confirmation as its age (withConfirmedAge).
  */
-export async function tailUnchanged(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<false | 'same' | 'confirmed'> {
+export async function tailUnchanged(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<boolean> {
   await loadWritten()
   const kept = written.get(sessionId)
   if (!kept || kept.digest !== digest) return false
   if ((await stampOf(sessionId)) !== kept.stamp) return false
-  const due = now - kept.at >= UNCHANGED_TAIL_REWRITE_MS
   if (now > kept.at) { kept.at = now; dirty = true }
   // The same tail from this source: once confirmed, the next pass may skip the read (sourceUnchanged).
   noteBuiltFrom(sessionId, kept, source)
-  return due ? 'confirmed' : 'same'
+  return true
 }
 
 /**
- * When the saved copy of an alive session's tail was last saved or confirmed unchanged by this
- * process (epoch ms), or null when the file is no longer that save (or this process never saved
- * it). A reader takes the later of this and the copy's own `exportedAt` as the copy's age.
+ * When the saved copy of a session's tail was last saved or confirmed unchanged by this process
+ * (epoch ms), or null when the file is no longer that save (or this process does not remember
+ * it: a save older than UNCHANGED_TAIL_REWRITE_MS is not kept across a restart).
  */
 export async function confirmedAt(sessionId: string): Promise<number | null> {
   await loadWritten()
   const kept = written.get(sessionId)
   if (!kept) return null
   return (await stampOf(sessionId)) === kept.stamp ? kept.at : null
+}
+
+/**
+ * A saved copy as `read` gives it, its `exportedAt` the later of its own and confirmedAt. The
+ * confirmation is taken before the read: a save landing in between gives a newer copy with an
+ * older confirmation, whose own `exportedAt` is then the later one; the other order could date
+ * an older copy by a newer save.
+ */
+export async function withConfirmedAge<T extends { exportedAt: string }>(
+  sessionId: string,
+  read: () => Promise<T | null>,
+): Promise<T | null> {
+  const at = await confirmedAt(sessionId)
+  const copy = await read()
+  if (!copy || at === null || !(at > (Date.parse(copy.exportedAt) || 0))) return copy
+  return { ...copy, exportedAt: new Date(at).toISOString() }
 }
 
 /** After a save of the tail with `digest`, built from `source` (tailSourcesOf) when known. */
@@ -168,8 +182,8 @@ export async function noteTailWritten(sessionId: string, digest: string, now = D
 
 /**
  * True when the session's saved tail was built from `source` (its transcript's key on its host
- * and its row, unchanged since), the file is still that save, and the save is younger than
- * UNCHANGED_TAIL_REWRITE_MS: the pass needs no read of the transcript at all. Past that age the
+ * and its row, unchanged since), the file is still that save, and the save or its last
+ * confirmation is younger than UNCHANGED_TAIL_REWRITE_MS: the pass needs no read of the transcript at all. Past that age the
  * pass builds the tail as before, which also catches what a tail holds beyond the transcript
  * (the reply threads, who sent a row) within that interval.
  */
@@ -254,8 +268,8 @@ function loadWritten(): Promise<void> {
 
 /**
  * Write what the saves were built from and the stopped sessions' heads, after a pass that changed
- * them. Only the saves young enough to be skipped (UNCHANGED_TAIL_REWRITE_MS) go: an older one is
- * built again anyway. Never throws.
+ * them. Only the saves saved or confirmed recently enough to be skipped (UNCHANGED_TAIL_REWRITE_MS)
+ * go: an older one is built again anyway. Never throws.
  */
 export async function saveTranscriptExportMemo(now = Date.now()): Promise<void> {
   if (dirty) {

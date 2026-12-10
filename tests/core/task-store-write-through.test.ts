@@ -195,7 +195,13 @@ describe('task store write-through', () => {
   it('a whole-store write after a rescan keeps no cached object: only a committed shadow proves a row unchanged', async () => {
     const { task: a } = await addTask({ title: 'rescan a', project: 'Kept', source: 'local' });
     const { task: b } = await addTask({ title: 'rescan b', project: 'Kept', source: 'local' });
-    _dropTaskStoreCacheForTesting(); // as after a foreign commit: the shadow comes from the snapshot
+    // A foreign commit: the rescan's snapshot is trusted, our committed shadow is not. (A bare
+    // cache drop no longer stands in for one: edited rows keep their rowids, so the rescan
+    // reads them in the committed order and the committed shadow rightly still holds.)
+    const foreign = new Database(TASK_DB_PATH);
+    foreign.pragma('journal_mode = WAL');
+    foreign.prepare("INSERT OR IGNORE INTO task_projects (name, source) VALUES ('KeptForeign', 'local')").run();
+    foreign.close();
     await listTasks();
     const beforeB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
     await addNote(a.id, 'after the rescan');

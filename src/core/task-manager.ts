@@ -299,10 +299,14 @@ let taskStoreCacheSeeded = 0;
 // silently drop the reorder. Hence: any permutation of surviving rows forces a full
 // ordered rewrite; only append-at-the-end (the addTask case) stays incremental.
 //
+// A row written in place keeps its rowid (writeStore's upsert); only a permutation
+// rewrites rows in order with fresh rowids.
+//
 // Trust boundary: `PRAGMA data_version` changes when ANOTHER connection commits
 // (our own commits don't bump it), so a mismatch means someone else wrote the DB
-// and our shadow may be stale → we fall back to a full rewrite and re-seed. That
-// makes a stale shadow a performance question, never a correctness one.
+// and our shadow may be stale → the write reads the rows as stored and uses them
+// as the shadow (shadowFromStoredRows), then re-seeds. A stale shadow is a
+// performance question, never a correctness one.
 interface RowShadow {
   /** taskId → bound column values as last persisted, in INSERT_COLS order. */
   fingerprints: Map<string, RowFingerprint>;
@@ -1125,6 +1129,12 @@ async function writeStore(store: TaskStore): Promise<void> {
   const insertSql =
     'INSERT OR REPLACE INTO tasks (' + INSERT_COLS.join(', ') + ') VALUES (' +
     INSERT_COLS.map((c) => '@' + c).join(', ') + ')';
+  // A changed row in place: its rowid (its position, see RowShadow) stays, so the table's
+  // rowid order keeps matching the snapshot's order and a shadow read from the table
+  // (shadowFromStoredRows) agrees with the next snapshot. REPLACE gave every edited row the
+  // highest rowid, so the table's order drifted from the store's after the first edit.
+  const upsertSql = insertSql.replace('INSERT OR REPLACE INTO', 'INSERT INTO') +
+    ' ON CONFLICT(id) DO UPDATE SET ' + INSERT_COLS.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
 
   // Clear any shadow staged by a transaction that rolled back — adopting it on a
   // later commit would describe rows that were never written.
@@ -1202,6 +1212,7 @@ async function writeStore(store: TaskStore): Promise<void> {
     const nextFingerprints = new Map<string, RowFingerprint>();
 
     const insertStmt = handle.prepare(insertSql);
+    const upsertStmt = canSkipUnchanged ? handle.prepare(upsertSql) : null;
     const storedRows: Map<string, Record<string, any>> | null = storedAll
       ?? (!canSkipUnchanged && !taskReplicaApply.getStore() ? readStoredRows() : null);
     const oneRow = handle.prepare('SELECT * FROM tasks WHERE id = ?');
@@ -1237,7 +1248,17 @@ async function writeStore(store: TaskStore): Promise<void> {
         const stored = storedTask(task.id);
         if (taskHistoryWriteNeedsCheck(stored, task)) assertTaskHistoryWrite(stored, task, historySessionDb());
       }
-      insertStmt.run(boundRow(fingerprint));
+      const bound = boundRow(fingerprint);
+      if (upsertStmt) {
+        // A positional rewrite (a reorder) REPLACEs every row in order. In place, a clash on
+        // another unique key (a plugin's external id index) is resolved as REPLACE always did.
+        try { upsertStmt.run(bound); } catch (err) {
+          if (!/constraint/i.test(String((err as { code?: unknown })?.code ?? (err as Error)?.message))) throw err;
+          insertStmt.run(bound);
+        }
+      } else {
+        insertStmt.run(bound);
+      }
       storeStats.rowsWritten += 1;
     }
     // Staged, not published: dbTransaction rolls back on throw, and a shadow

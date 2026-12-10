@@ -253,6 +253,23 @@ export async function readTranscriptCache(sessionId: string): Promise<unknown | 
   }
 }
 
+/**
+ * A saved tail with its age as the transcript sweep last confirmed it: an unchanged alive tail is
+ * not rewritten, so its file's own `exportedAt` can be hours old (transcript-export-memo.ts).
+ * The memo imports this module, so it is loaded when asked.
+ */
+async function readTranscriptCacheConfirmed(sessionId: string): Promise<unknown | null> {
+  const { withConfirmedAge } = await import('./transcript-export-memo.js');
+  let other: unknown = null;
+  const dated = await withConfirmedAge(sessionId, async () => {
+    const raw = await readTranscriptCache(sessionId);
+    if (raw && typeof raw === 'object' && typeof (raw as { exportedAt?: unknown }).exportedAt === 'string') return raw as { exportedAt: string };
+    other = raw;
+    return null;
+  });
+  return dated ?? other;
+}
+
 // ── Transition arbitration ──────────────────────────────────────────────────
 
 /** Prefer the envelope with the newer exportedAt (ties → cache). Blind
@@ -582,12 +599,9 @@ export async function runProjectionSelfHealSweep(): Promise<Record<ProjectionPus
     const pushedThisSweep = new Set<string>();
     const rows = (sessions as { sessions?: Array<{ id?: string; process_status?: string }> } | null)?.sessions;
     if (Array.isArray(rows)) {
-      // Read as served: an alive tail the sweep confirmed unchanged carries that confirmation
-      // as its age (transcript-export-memo.ts confirmedAt), never the older one in its file.
-      const { readSessionTranscript } = await import('./session-projection.js');
       for (const s of rows) {
         if (!s?.id || (s.process_status !== 'running' && s.process_status !== 'idle')) continue;
-        const tail = await readSessionTranscript(s.id);
+        const tail = await readTranscriptCacheConfirmed(s.id);
         if (tail != null) {
           await push('transcript-upsert', { sid: s.id, data: tail });
           pushedThisSweep.add(s.id);
@@ -600,7 +614,7 @@ export async function runProjectionSelfHealSweep(): Promise<Record<ProjectionPus
     // removes the sid inside pushProjectionToCloud; failure re-notes it.
     for (const sid of [...pendingTranscriptPushSids]) {
       if (pushedThisSweep.has(sid)) continue;
-      const tail = await readTranscriptCache(sid);
+      const tail = await readTranscriptCacheConfirmed(sid);
       if (tail == null) { pendingTranscriptPushSids.delete(sid); continue; }
       await push('transcript-upsert', { sid, data: tail });
     }
