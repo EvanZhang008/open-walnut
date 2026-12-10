@@ -15,6 +15,7 @@
 import type { Duplex } from 'node:stream'
 import { HOST_CHANNEL_PATH } from './host-api.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
+import { noteWireText } from '../observability/wire-text.js'
 
 export const SESSION_LINK_KINDS = ['leader-dialed', 'host-dialed'] as const
 export type SessionLinkKind = typeof SESSION_LINK_KINDS[number]
@@ -114,5 +115,9 @@ export async function requestOverStream(openStream: (hostKey: string, purpose: s
   try { stream = await openStream(hostKey, 'session-call') } catch (err) { throw new HostRequestNotSent(hostKey, err) }
   const { requestOver } = await import('../host-server/request-over.js')
   const res = await requestOver(stream, 'POST', route, Buffer.from(JSON.stringify(body ?? {})), timeoutMs)
-  return answerOf(res.status, await res.text())
+  const text = await res.text()
+  // 2026-12-10: these answers were 304 MB of one host's stream data in a server's first 20 minutes,
+  // and only the route says which call brought them.
+  noteWireText('host-call', `${hostKey} ${route.split('?')[0]}`, text.length)
+  return answerOf(res.status, text)
 }

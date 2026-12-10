@@ -24,7 +24,9 @@ export const WIRE_TEXT_WINDOW_MS = 10 * 60_000;
 const BUCKET_MS = 60_000;
 export const MAX_LABELS = 400;
 
-export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'http-out' | 'sqlite';
+// host-call: the answer text of each call this leader made to a host's server, by host and route
+// (session-channel/leader-links.ts requestOverStream).
+export type Wire = 'daemon-in' | 'daemon-out' | 'channel-in' | 'http-out' | 'sqlite' | 'host-call';
 
 interface Tally { n: number; chars: number }
 interface Bucket { start: number; by: Map<string, Tally> }

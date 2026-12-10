@@ -145,6 +145,9 @@ export function _resetRouteHealthForTest(): void {
   routeHealth.reset()
 }
 
+/** An answer this big names its caller in the log line (ua, address, Walnut headers). */
+export const BIG_ANSWER_BYTES = 8 * 1024 * 1024
+
 /**
  * Sanitize query params for logging — redact anything that looks sensitive.
  */
@@ -291,6 +294,15 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     if (typeof opId === 'string' && opId && method !== 'GET' && method !== 'HEAD') meta.opId = opId.slice(0, 80)
     // Who wrote: a test window's label and the client, so a write nobody remembers
     // (2026-10-31: the task panel hidden in the user's synced prefs) can be traced.
+    // A big answer names who asked, GET included (2026-12-10: GET /api/tasks with no query answered
+    // 53 MB every few minutes on the Mac and its log line could not say which client sent it).
+    if ((method === 'GET' || method === 'HEAD') && typeof meta.respBytes === 'number' && meta.respBytes >= BIG_ANSWER_BYTES) {
+      const ua = req.headers['user-agent']
+      meta.ua = typeof ua === 'string' && ua ? ua.slice(0, 160) : '(none)'
+      meta.from = String(req.socket?.remoteAddress ?? '(in process)').slice(0, 64)
+      const walnutHeaders = Object.keys(req.headers).filter((h) => h.startsWith('x-walnut-')).sort()
+      if (walnutHeaders.length) meta.walnutHeaders = walnutHeaders.join(',').slice(0, 200)
+    }
     if (method !== 'GET' && method !== 'HEAD') {
       const testRun = req.headers['x-walnut-test-run']
       if (typeof testRun === 'string' && testRun) meta.testRun = testRun.slice(0, 60)
