@@ -51,6 +51,8 @@ export type { LiveCard, LiveCards } from './card-stream-model';
 export class LiveStore {
   private cards: LiveCards = NONE;
   private ids = '';
+  /** Every thread the turn holds words for, written or waiting for the stored card (its end line came): a list keeps those listed. */
+  private held = '';
   private subs = new Set<() => void>();
   /** The turn the words are of, counted up per turn this page saw stream. */
   turn = 0;
@@ -73,6 +75,8 @@ export class LiveStore {
   card = (thread: string): LiveCard | undefined => this.cards.get(thread);
   /** The threads whose words are being written now, sorted, as one string: a snapshot that changes only when the set does. */
   idsKey = (): string => this.ids;
+  /** The threads the turn holds words for, being written or not, as one sorted key. */
+  heldKey = (): string => this.held;
   /**
    * Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. A card
    * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts).
@@ -89,6 +93,7 @@ export class LiveStore {
     if (!changed) return;
     this.cards = merged.size ? merged : NONE;
     this.ids = [...merged.values()].filter((c) => c.writing).map((c) => c.thread).sort().join(' ');
+    this.held = [...merged.keys()].sort().join(' ');
     for (const cb of [...this.subs]) cb();
   }
 }
@@ -132,10 +137,10 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
   return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read) ? null : live;
 }
 
-/** The threads whose words are being written now, as one sorted key (LiveStore idsKey): a list reads it, never the words. */
-export function useLiveIdsKey(): string {
+/** The threads whose words are being written now, as one sorted key (LiveStore idsKey); `held`: every thread the turn holds words for, until the stored card takes them (heldKey). Never the words. */
+export function useLiveIdsKey(held = false): string {
   const { store } = useContext(CardStreamContext);
-  return useSyncExternalStore(store?.subscribe ?? noSub, () => store?.idsKey() ?? '');
+  return useSyncExternalStore(store?.subscribe ?? noSub, () => (held ? store?.heldKey() : store?.idsKey()) ?? '');
 }
 
 /** Whether thread `t`'s words are being written now: its "Writing" mark's own slice, never the words (a delta redraws no mark). */

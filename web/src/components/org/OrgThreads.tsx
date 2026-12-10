@@ -643,7 +643,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   // Each list newest change first, or with threads_feed_stable in the order its cards came (useThreadLists.ts).
   const stable = useExperimental('threads_feed_stable');
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey());
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey(true));
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return stable ? inEntryOrder(l, null) : l; }, [all, triageIds, stable]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);

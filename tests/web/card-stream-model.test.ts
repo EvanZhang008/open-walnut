@@ -12,6 +12,7 @@ import { cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_
 import { liveAnswers } from '../../web/src/components/org/card-live-thread'
 import { partAnswers } from '../../src/core/org/reply-part-answers'
 import { listedNow } from '../../web/src/components/org/useThreadLists'
+import { LiveStore } from '../../web/src/components/org/card-stream'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
@@ -349,6 +350,15 @@ describe('a card being written stays in the list it is in (2026-12-10 brief, A2 
     expect(ids([])).toEqual([B])
     expect(ids([A])).toEqual([B, A])
     expect(ids([A], [...list].reverse())).toEqual([A, B])
+  })
+  it('the list keeps it after its end line too, until the stored card takes the words (the store\'s held cards, not only the ones being written)', () => {
+    const store = new LiveStore()
+    store.begin(NOW)
+    store.put(new Map([[A, { thread: A, words: 'Forty centimetres.', writing: true }]]))
+    expect([store.idsKey(), store.heldKey()]).toEqual([A, A])
+    store.put(new Map([[A, { thread: A, words: 'Forty centimetres.', writing: false }]]))
+    expect([store.idsKey(), store.heldKey()]).toEqual(['', A])
+    expect(ids(store.heldKey().split(' '))).toEqual([B, A])
   })
   it('a closed or snoozed card is not brought back by its words', () => {
     expect(ids([A], [other, { ...followed, closed: { at: at(11), by: 'human' } }] as never)).toEqual([B])

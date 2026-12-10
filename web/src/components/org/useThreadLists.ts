@@ -28,7 +28,8 @@ export interface ThreadLists {
 
 /**
  * The threads his view lists: the ones listedForHim lists, and one whose reply its session writes
- * now (`writing`: the live card's ids, card-stream.ts LiveStore idsKey) while it is open and not put
+ * now (`writing`: the turn's live cards, written or waiting for the stored card, card-stream.ts
+ * LiveStore heldKey; 2026-12-10, a card left the list between its end line and the stored write) while it is open and not put
  * aside, where its stored state alone would hide it (working, pending): a card with a live reply has
  * something for him, so it stays listed from its first words until the stored card takes over, which
  * then lists it by its unread reply (2026-12-10 brief, A2 item 5: the card left the Threads-only list
