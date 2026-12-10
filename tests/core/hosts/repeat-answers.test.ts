@@ -192,7 +192,7 @@ describe('request log: the same request refused the same way again', () => {
 })
 
 /** A host call answered 503 with `code` through the request logger, its body sent with res.json as a route does. */
-function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_offline' } = {}): { warn: number; info: number } {
+function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_offline', late = false } = {}): { warn: number; info: number } {
   const warn = vi.spyOn(log.web, 'warn')
   const info = vi.spyOn(log.web, 'info')
   const url = `/api/v1/hosts/${host}/exec/${jobId}?offset=93&wait_ms=20000`
@@ -205,7 +205,7 @@ function away(jobId: string, { host = 'clouddev', sid = 'sid-a', code = 'host_of
   ;(res as unknown as Record<string, unknown>).json = () => res
   const req = { method: 'GET', originalUrl: url, path: url.split('?')[0], params: { host, jobId }, query: {}, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request
   requestLogger(req, res, () => {})
-  const data: Record<string, unknown> = {}
+  const data: Record<string, unknown> = late ? { answerLate: true } : {}
   markHostRefusalRepeat(req, res, { status: 503, code, data })
   res.status(503).json({ error: `Walnut cannot reach ${host} now.`, code, ...data })
   res.emit('finish')
@@ -236,6 +236,44 @@ describe('request log: a host that is away, polled through the outage', () => {
     expect(away('hx-1')).toEqual({ warn: 0, info: 1 })
     noteHostAnswered({ method: 'GET', path: '/hosts/clouddev/exec/hx-1', params: { host: 'clouddev' }, headers: { 'x-walnut-caller-sid': 'sid-a' } } as unknown as Request)
     expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+  })
+
+  // 2026-12-10: clouddev at load 110 answered one held job read in eight too late (host-exec-target.ts
+  // hostLostError, answerLate); the reads between succeeded, so each late one was a first again: 36 warn
+  // lines in an hour and the log-spike alarm. A slow host is one condition for the hour, answers or not.
+  it('a slow host is one warn line per caller and host for the hour, though the calls between its late answers succeed', () => {
+    const answered = (sid = 'sid-a') => noteHostAnswered({ method: 'GET', path: '/hosts/clouddev/exec/hx-1', params: { host: 'clouddev' }, headers: { 'x-walnut-caller-sid': sid } } as unknown as Request)
+    // Inside one clock hour, whenever the test runs.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 10, 9, 0, 30))
+      expect(away('hx-1', { late: true })).toEqual({ warn: 1, info: 0 })
+      answered()
+      expect(away('hx-2', { late: true })).toEqual({ warn: 0, info: 1 })
+      answered()
+      expect(away('hx-3', { late: true })).toEqual({ warn: 0, info: 1 })
+      // Another caller, another host: its own first.
+      expect(away('hx-1', { late: true, sid: 'sid-b' })).toEqual({ warn: 1, info: 0 })
+      expect(away('hx-1', { late: true, host: 'olddev' })).toEqual({ warn: 1, info: 0 })
+      // A real loss of the link stays its own signal, and ends with the next answer as before.
+      expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+      answered()
+      expect(away('hx-1')).toEqual({ warn: 1, info: 0 })
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a host slow all day says so once each clock hour, though its late answers never stop', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 10, 9, 0, 30))
+      let warn = 0
+      // A late answer every five minutes for three hours: the sliding repeat window alone would warn once.
+      for (let i = 0; i < 36; i++) {
+        warn += away(`hx-${i}`, { late: true }).warn
+        vi.setSystemTime(Date.now() + 5 * 60_000)
+      }
+      expect(warn).toBe(3)
+    } finally { vi.useRealTimers() }
   })
 
   it('every 503 code a host call throws in src/core/hosts that says its host is away is quieted on repeat (the class)', () => {

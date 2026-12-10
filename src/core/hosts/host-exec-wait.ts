@@ -14,6 +14,7 @@
  * The line a wait matched leaves this server only as the output filter, run over it with the
  * lines around it, allows (shownWait): a private key's body line looks like nothing on its own.
  */
+import { answerMarginMs } from './host-answer-margin.js'
 import { parseWaitFor, type WaitFor, type WaitedFor } from '../../providers/host-exec-wait.js'
 import { stripAnsi } from '../../providers/host-exec-matcher.js'
 import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, readJob, redact, type Caller, type HostLink } from './host-exec.js'
@@ -116,6 +117,7 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
   const left = () => Math.max(0, until - Date.now())
   let last: Record<string, unknown> | undefined = opts.started
   const read = async (params: Record<string, unknown>, wait: number): Promise<Record<string, unknown>> => {
+    // Sized by `within`, which readOn already cut by the host's answer margin; the host answers by `by` itself.
     const timeout = wait + Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, opts.since) - wait))
     const r = await readJob(conn, host, caller.taskId, { ...params, by: timeout - READ_RETURN_MS }, timeout)
     if (!r.ok) throw daemonError(r, 'the host could not read the job')
@@ -178,8 +180,9 @@ export async function waitOnJob(conn: Conn, host: string, caller: Caller, jobId:
  */
 export async function readAgain(conn: Conn, host: string, caller: Caller, jobId: string, since: number, o: { background: boolean; waitFor: WaitFor | null; asked?: number; waitMs?: number }): Promise<{ reply: Record<string, unknown>; waitedFor?: WaitedFor }> {
   if (!o.waitFor) {
-    const wait = o.background ? 0 : Math.max(0, Math.min(HOST_WAIT_MAX_MS, Math.min(FOREGROUND_MAX_MS, budgetLeft(caller, since)) - 2_000))
-    return { reply: await readJob(conn, host, caller.taskId, { jobId, taskId: caller.taskId, ...(wait ? { wait } : {}) }, wait + Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, since) - wait))) }
+    const margin = answerMarginMs(host, budgetLeft(caller, since))
+    const wait = o.background ? 0 : Math.max(0, Math.min(HOST_WAIT_MAX_MS, Math.min(FOREGROUND_MAX_MS, budgetLeft(caller, since)) - margin))
+    return { reply: await readJob(conn, host, caller.taskId, { jobId, taskId: caller.taskId, ...(wait ? { wait } : {}) }, wait + Math.min(REPLY_MARGIN_MS, Math.max(margin, budgetLeft(caller, since) - wait))) }
   }
   await assertWaitSupported(conn, host, o.waitFor)
   const timeoutMs = typeof o.asked === 'number' && o.asked > 0 ? Math.min(o.asked, o.background ? BACKGROUND_DEFAULT_MS : FOREGROUND_MAX_MS) : o.background ? BACKGROUND_DEFAULT_MS : FOREGROUND_DEFAULT_MS

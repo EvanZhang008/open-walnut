@@ -10,7 +10,7 @@
  * host a request gets about 12 s (its gateway gives up at 20 s).
  */
 import { log } from '../../logging/index.js'
-import { HostExecError, hostAwayError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
+import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
 
@@ -81,11 +81,14 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   running.set(caller.taskId, (running.get(caller.taskId) ?? 0) + 1)
   let reply: Record<string, unknown>
   let used = grantId
+  // The link and what it had heard when the request went: a timeout on a link that still hears its host is a slow answer.
+  let sent: { conn: unknown; heard: number | null } | null = null
   try {
     const headers = outgoingHeaders(params, host, caller)
     const conn = await dial(host, left - timeoutMs, 'host-http-v1', 'make web requests')
     // The dial took time: a revoke or the host's stop since the grant sends nothing.
     used = await assertStillGranted(caller.taskId, host, grantId)
+    sent = { conn, heard: heardMark(conn) }
     reply = await conn.send('http.request', {
       url: params.url, method, headers,
       ...(typeof params.body === 'string' ? { body: params.body } : {}), ...(typeof params.body_base64 === 'string' ? { bodyBase64: params.body_base64 } : {}),
@@ -93,7 +96,7 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
     }, timeoutMs + 3_000) as Record<string, unknown>
   } catch (err) {
     if (err instanceof HostExecError) throw err
-    throw hostAwayError(`Walnut lost ${host} while it answered (${err instanceof Error ? err.message : String(err)}); the request may have been sent.`)
+    throw hostLostError(host, err, { tail: '; the request may have been sent.', ...(sent ? { linked: heardSince(sent.conn, sent.heard) } : {}) })
   } finally {
     const n = (running.get(caller.taskId) ?? 1) - 1
     if (n > 0) running.set(caller.taskId, n)

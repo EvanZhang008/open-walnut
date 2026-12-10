@@ -7,6 +7,7 @@
 import { log } from '../../logging/index.js'
 import { thisMachine } from '../own-machine.js'
 import { isServerStopping, serverStopNote } from '../server-stopping.js'
+import { linkFailureKind } from '../../providers/link-failure.js'
 
 const LOCAL = '__local__'
 
@@ -32,6 +33,36 @@ export function hostAwayError(message: string, data: Record<string, unknown> = {
   if (!isServerStopping()) return new HostExecError(message, 503, 'host_offline', data)
   const again = data.nothingSent === true ? ' Nothing was sent to the host: ask again once Walnut is back, in a few seconds.' : ''
   return new HostExecError(`The Walnut server is restarting${serverStopNote()} and cut this call short, so this says nothing about the host (${message.replace(/[.\s]+$/, '')}).${again}`, 503, 'server_restarting', data)
+}
+
+/**
+ * A command sent to `host` that failed before its answer came: the link closed under it ("Walnut lost
+ * <host>"), or the call's own timer ran out first (link-failure.ts `no-answer`), which says so. When
+ * the caller also saw the link still up after it (`linked`), the host was slow, not lost:
+ * `answerLate: true`, which the request log counts as one condition per caller and host each clock
+ * hour (web/middleware/handled-failure.ts markHostRefusalRepeat), whatever answered in between.
+ * 2026-12-10: clouddev at load 110 on 48 cores answered held job reads 2 to 8 s after their wait; 36 an
+ * hour came back "Walnut lost clouddev while it answered", each a warn line since the reads between
+ * them succeeded, and the log-spike alarm rang. Both stay 503 host_offline (a caller asks again either
+ * way), and during this server's stop both are the stop (hostAwayError). `tail` is the caller's own
+ * advice, `during` what was under way (else "while it answered"). Every "Walnut lost" message of src/
+ * is made here (tests/core/hosts/host-answer-late.test.ts).
+ */
+export function hostLostError(host: string, err: unknown, opts: { during?: string; tail?: string; data?: Record<string, unknown>; linked?: boolean } = {}): HostExecError {
+  const why = err instanceof Error ? err.message : String(err)
+  const { during, tail = '.', data = {}, linked } = opts
+  if (linkFailureKind(err) === 'no-answer') {
+    const late = linked === true && !isServerStopping()
+    return ranOut(hostAwayError(`Walnut got no answer in time from ${host}${during ? ` ${during}` : ''} (${why})${linked === true ? ', though the link to it is up' : ''}${tail}`, late ? { ...data, answerLate: true } : data))
+  }
+  return hostAwayError(`Walnut lost ${host} ${during ?? 'while it answered'} (${why})${tail}`, data)
+}
+
+/** The refusals hostLostError made of a call whose own time ran out (whatever the link), for its caller's bookkeeping. */
+const ranOutCalls = new WeakSet<HostExecError>()
+function ranOut(e: HostExecError): HostExecError { ranOutCalls.add(e); return e }
+export function callRanOut(err: unknown): boolean {
+  return err instanceof HostExecError && ranOutCalls.has(err)
 }
 
 export interface Caller { sid: string; taskId: string; taskTitle: string; host: string }

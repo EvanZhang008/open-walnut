@@ -11,6 +11,7 @@
  * takes from the host only the jobs that record names. A job the record names that the host no
  * longer holds (it restarted, or an hour went by) is listed as `gone`.
  */
+import { answerMarginMs } from './host-answer-margin.js'
 import {
   HOST_WAIT_MAX_MS, LIST_MS, REPLY_MARGIN_MS, ask, budgetLeft, callerOf, daemonError, dial, grantFor, HostExecError, hostName, jobAnswer, readJob, redact, targetHost,
   type Caller,
@@ -162,7 +163,9 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
   // is relayed in reads of at most HOST_WAIT_MAX_MS, so it may be as long as host_exec's.
   const asked = typeof params.wait_ms === 'number' && params.wait_ms >= 0 ? params.wait_ms : waitFor ? HOST_WAIT_MAX_MS : 0
   const most = waitFor ? waits.WAIT_MAX_MS : HOST_WAIT_MAX_MS
-  const wait = asked > 0 ? Math.max(0, Math.min(asked, most, budgetLeft(caller, t0) - 2_000)) : 0
+  // The time this host's answers take to come back is left out of the wait (host-answer-margin.ts).
+  const margin = answerMarginMs(host, budgetLeft(caller, t0))
+  const wait = asked > 0 ? Math.max(0, Math.min(asked, most, budgetLeft(caller, t0) - margin)) : 0
   const fromOffset = typeof params.offset === 'number'
   // The call's own answer time (a session on another host) cut the wait asked for: the answer says so.
   const cut = asked > 0 && wait < Math.min(asked, most)
@@ -184,7 +187,7 @@ async function readOn(params: { job_id: string; offset?: number; limit?: number;
   const reply = await readJob(conn, host, caller.taskId, {
     jobId: params.job_id, taskId: caller.taskId, ...(fromOffset ? { offset: params.offset } : {}), ...(wait ? { wait } : {}),
     ...(fromOffset ? shownReadBytes(params.answer_max, params.limit) : {}),
-  }, wait + Math.min(REPLY_MARGIN_MS, Math.max(2_000, budgetLeft(caller, t0) - wait)))
+  }, wait + Math.min(REPLY_MARGIN_MS, Math.max(margin, budgetLeft(caller, t0) - wait)))
   seen(reply)
   if (!reply.ok) throw daemonError(reply, 'the host could not read the job')
   const out = await jobAnswer(host, params.job_id, reply, { fromOffset })

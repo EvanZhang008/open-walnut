@@ -35,6 +35,7 @@
  *
  * Every run is logged here and in the host's own audit file, and counted on its grant.
  */
+import { noteHeldRead } from './host-answer-margin.js'
 import { randomUUID } from 'node:crypto'
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
@@ -50,7 +51,7 @@ import { INPUT_PREFIX, refusalAdvice } from '../../providers/sound-rules.js'
 
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
-import { HostExecError, callerOf, hostAwayError, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
+import { HostExecError, callRanOut, callerOf, hostAwayError, hostLostError, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import { clause } from '../../utils/format.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
@@ -58,7 +59,7 @@ import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 
 // Who asks and where it goes (host-exec-target.ts), for every host_exec-family call.
-export { HostExecError, callerOf, hostAwayError, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
+export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
 
 // The user's grant for a task on a host (host-exec-grant.ts), for host_mcp and host_http too.
 export { assertStillGranted, grantFor, isOwnHost }
@@ -263,13 +264,32 @@ export function daemonError(reply: Record<string, unknown>, fallback: string): H
   return new HostExecError(msg, Object.hasOwn(DAEMON_STATUS, code) ? DAEMON_STATUS[code] : 502, code)
 }
 
-/** A failed or timed-out send to the host: the host is away, never a server error. */
+/** A failed or timed-out send to the host: the host is away or slow (hostLostError), never a server error. */
 export async function ask(conn: HostLink, host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+  const heard = heardMark(conn)
   try {
     return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
   } catch (err) {
-    throw (await nothingSent(err, host)) ?? hostAwayError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`)
+    throw (await nothingSent(err, host)) ?? hostLostError(await hostName(host), err, { linked: heardSince(conn, heard) })
   }
+}
+
+/**
+ * What the link has heard from its host so far (DaemonConnection.heardBytes), or null on a link that
+ * does not count it (a door link). With heardSince: the host was heard while a call waited, so a call
+ * that ran out of time met a slow host, not a dead link. `connected` alone says only that nothing has
+ * noticed a drop yet (a half-open socket, a door link's constant true): review, 2026-12-10.
+ */
+export function heardMark(conn: unknown): number | null {
+  const n = (conn as { heardBytes?: unknown } | null)?.heardBytes
+  return typeof n === 'number' && n >= 0 ? n : null
+}
+
+/** True only when the link is still up and heard its host since `mark`; undefined when it cannot tell. */
+export function heardSince(conn: unknown, mark: number | null): boolean | undefined {
+  if (mark === null) return undefined
+  const now = heardMark(conn)
+  return (conn as { connected?: unknown }).connected === true && now !== null && now > mark
 }
 
 /**
@@ -282,13 +302,26 @@ export async function readJob(conn: HostLink, host: string, taskId: string, para
   await assertMayRead(taskId, host, params.jobId)
   // A revoke while the host holds the read ends the call then; the host's answer, when it comes, is dropped.
   const watch = await readStopWatch(taskId, host, params.jobId)
+  // A plain held read (no `until`: a wait_for read answers by its own `by`) tells how long this host's
+  // answers take to come back after a wait (host-answer-margin.ts), timed around the send alone.
+  const wait = typeof params.wait === 'number' && params.wait > 0 && params.until === undefined ? params.wait : 0
+  const sentAt = Date.now()
   try {
     const reply = await Promise.race([ask(conn, host, 'exec.read', params, timeoutMs), watch.stopped])
+    if (wait) noteHeldRead(host, wait, sentAt, { held: heldWholeWait(params, reply) })
     await assertMayRead(taskId, host, params.jobId)
     return reply
+  } catch (err) {
+    if (wait && callRanOut(err)) noteHeldRead(host, wait, sentAt, { ranOutAfterMs: timeoutMs })
+    throw err
   } finally {
     watch.off()
   }
+}
+
+/** The read held to the end of its wait: the run still goes and nothing new came past its offset. */
+function heldWholeWait(params: Record<string, unknown>, reply: Record<string, unknown>): boolean {
+  return reply.running === true && typeof params.offset === 'number' && reply.nextOffset === params.offset
 }
 
 /** How long one call may hold its answer: a session on another host reaches us through its gateway, which gives up at 20 s. */

@@ -36,7 +36,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
-import { HostExecError, hostAwayError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
+import { HostExecError, hostAwayError, hostLostError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
 import { noteFinalAnswer } from './repeat-answers.js'
 import { durationSaid } from './host-exec-slots.js'
@@ -287,7 +287,7 @@ export async function copyFailure(err: unknown, job: Pick<CopyJob, 'fromHost' | 
     const name = await hostName(job.dialog.host)
     return new HostExecError(`${name} did not answer about ${where(job.dialog.host, job.dialog.path)}${progress}: macOS is most likely showing a permission dialog for it on ${name}'s screen. ${untouched} Ask the user to answer it there, then copy again.`, 504, 'prompt_timeout', { prompt: where(job.dialog.host, job.dialog.path) })
   }
-  if (LINK_TROUBLE.test(msg)) return hostAwayError(`Walnut lost a host during the copy${progress} (${msg}). ${untouched} Copy it again.`)
+  if (LINK_TROUBLE.test(msg)) return hostLostError('a host', err, { during: `during the copy${progress}`, tail: `. ${untouched} Copy it again.` })
   return new HostExecError(`The copy failed${progress}: ${clause(msg)}. ${untouched} Copy it again.`, 502, 'copy_failed')
 }
 

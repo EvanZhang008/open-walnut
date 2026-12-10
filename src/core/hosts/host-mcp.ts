@@ -19,7 +19,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
-import { HostExecError, hostAwayError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
+import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { saveCallImages } from './host-mcp-images.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../leader/switch/doors.js'
 
@@ -52,10 +52,11 @@ function holdFor(caller: Caller, wanted: number, since: number): number {
 type Link = Awaited<ReturnType<typeof dial>>
 
 async function ask(conn: Link, host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+  const heard = heardMark(conn)
   try {
     return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
   } catch (err) {
-    throw hostAwayError(`Walnut lost ${host} while it answered (${err instanceof Error ? err.message : String(err)}).`, params.callId ? { callId: params.callId, mayHaveStarted: true } : {})
+    throw hostLostError(host, err, { linked: heardSince(conn, heard), ...(params.callId ? { data: { callId: params.callId, mayHaveStarted: true } } : {}) })
   }
 }
 

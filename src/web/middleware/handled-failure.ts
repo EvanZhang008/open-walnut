@@ -116,6 +116,10 @@ function requestPrint(body: unknown): string {
  *    and host, whichever of its jobs or methods a call names, until that host answers it again
  *    (noteHostAnswered). 2026-12-01: while the Mac slept, a session's six job reads of clouddev
  *    answered host_offline 31 times in an hour, a warn line each, until the log-spike alarm rang.
+ *  - a host slow to answer (`answerLate`, host-exec-target.ts hostLostError): the link stayed up and
+ *    the calls between the late ones were answered, so a success does not end it; one warn per caller
+ *    and host each clock hour. 2026-12-10: an overloaded clouddev answered one job read in eight too
+ *    late, each a first again after the read before it succeeded, 36 warn lines in an hour.
  * The first answer is the signal (warn); its repeats within the hour log at info and carry
  * `repeats` (the refusals of it before this one), so a loop reading its answer can tell it is stuck.
  */
@@ -123,7 +127,7 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
   markRepeatJudged(res)
   if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
   if (HOST_AWAY_CODES.has(err.code)) {
-    if (noteFinalAnswer(hostAwayKey(req)) > 0) markRepeatAnswer(res)
+    if (noteFinalAnswer(err.data.answerLate === true ? hostLateKey(req) : hostAwayKey(req)) > 0) markRepeatAnswer(res)
     return
   }
   if (err.code === 'busy' || err.status === 429) {
@@ -163,6 +167,15 @@ function hostOfCall(req: HostCallRequest): string {
 
 function hostAwayKey(req: HostCallRequest): string {
   return `away\u0000${hostOfCall(req)}\u0000${callerOf(req)}`
+}
+
+/**
+ * A slow host's late answers to this caller in this clock hour: never forgotten by an answer between
+ * them, and a new hour's first is a warn again, so a host slow all day says so once an hour (review:
+ * the repeat window slides from the last answer, which would have kept a day of them at info).
+ */
+function hostLateKey(req: HostCallRequest, now = Date.now()): string {
+  return `late\u0000${hostOfCall(req)}\u0000${callerOf(req)}\u0000${Math.floor(now / 3_600_000)}`
 }
 
 /** This caller's call on its host was answered: the host's next away answer is a new outage's first (warn). */
