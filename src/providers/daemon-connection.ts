@@ -3965,18 +3965,18 @@ export class DaemonConnection {
     // each time their own channel dropped, and took the session link down after it). Read
     // here, after every wait, so a channel that dropped meanwhile counts. Nothing was sent;
     // the caller's retry finds the channel back.
-    // A host network machine's whole copy was sent unbound for its bulk socket (bulkOnOwnNetStream):
-    // that socket dropped meanwhile, and the copy never takes the session socket's stream instead.
-    // Nothing was sent; the push's retry goes bound or on the bulk socket back.
-    if (cmd === 'host.slice' && params.bind === false && this.isNetHost && !bulkSocket) {
-      throw markLinkFailure(new Error(`host.slice: the bulk socket to ${this.hostKey} dropped; nothing was sent, try again`), 'no-link')
-    }
     const ownUp = !!bulkSocket && this.bulkSocketOwn
     if (background && (this.bulkOwnLink ? !bulkSocket : this.bulkOwnWanted && !ownUp)) {
       const refused = !this.bulkOwnLink && this.bulkOwnRefusal ? ` (its own SSH connection will not open: ${this.bulkOwnRefusal})` : ''
       // An automatic copy goes again once the own connection opens (pushHeldCopies).
       if (DaemonConnection.AUTOMATIC_COPIES.has(cmd)) this.heldCopies.add(cmd)
       throw markLinkFailure(new Error(`${cmd}: the upload channel to ${this.hostKey} is not up${refused} (waited ${Math.round(waited / 1000)}s); nothing was sent, try again`), 'no-link')
+    }
+    // A host network machine's whole copy was sent unbound for its bulk socket (bulkOnOwnNetStream):
+    // that socket dropped meanwhile, and the copy never takes the session socket's stream instead.
+    // Nothing was sent; the push's retry goes bound or on the bulk socket back.
+    if (cmd === 'host.slice' && params.bind === false && this.isNetHost && !bulkSocket) {
+      throw markLinkFailure(new Error(`host.slice: the bulk socket to ${this.hostKey} dropped; nothing was sent, try again`), 'no-link')
     }
     if (!ownUp && this.copiesWaitForOwnBulk() && DaemonConnection.AUTOMATIC_COPIES.has(cmd)
       && message.length >= DaemonConnection.COPY_HOLD_BYTES) {
