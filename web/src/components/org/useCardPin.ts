@@ -6,7 +6,8 @@
  * busy on a card (an open, unsent field, a Branch out not yet settled, an answer he is changing) the
  * card is pinned where it was when he began; it goes where its reads say once he sends or closes it.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { CardPlace } from './request-view-model';
 
 /** One pinned card: the list it stays in and the names of the replies it stands for. */
@@ -18,7 +19,7 @@ export interface CardPin { at: CardPlace; set: (key: string, pin: CardPinEntry |
 /** The request's pins: the setter its cards call, and the reply names pinned to each list (for requestCards). */
 export function useRequestPins(): { set: CardPin['set']; byName: ReadonlyMap<string, CardPlace> } {
   const [pins, setPins] = useState<ReadonlyMap<string, CardPinEntry>>(() => new Map());
-  const set = useCallback<CardPin['set']>((key, pin) => setPins((m) => {
+  const set: CardPin['set'] = useLeanCallback((key: string, pin: CardPinEntry | null) => setPins((m) => {
     const was = m.get(key);
     if (!pin ? !was : was && was.at === pin.at && was.names.join() === pin.names.join()) return m;
     const next = new Map(m);
