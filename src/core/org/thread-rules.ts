@@ -197,8 +197,7 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
  * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names
  * the request, and Walnut takes the node's newest answer there. Said in the card rules just before
  * SAID_AT, only while the contract is in force (session-context.ts withSaid); the server checks every
- * place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts), and files a late result
- * that names none under the request whose work it carries on (thread-requests-replies.ts).
+ * place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts).
  *
  * Measured, not guessed (QA 2026-12-10: real sessions never wrote update, nor continues on a
  * background result). A trial on the model sessions run on, invented garden transcripts of QA's
