@@ -4,7 +4,8 @@
  * current instructions for one record of what was told, and the clock of the gap between notices.
  */
 import { dueChanges, hash, lineHashesOf, mergeBlockViews, answeredGone, type BlockView, type Due, type Parsed } from './instruction-diff.js';
-import { heldStatement, hookStatementVoid } from './hook-statement.js';
+import { HOOK_BOUNDARY_MS, heldStatement, hookStatementVoid } from './hook-statement.js';
+import { isHostReplicaProgram, leaderAnswers } from '../server-role.js';
 import { instructionsToldCopies } from './told-copies.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
 
@@ -151,3 +152,21 @@ export function gapClock(record: NoticeRecord, current: Parsed, prompt: Parsed):
   return lines && blocks ? noted.toldAt : undefined;
 }
 
+
+/**
+ * A host replica, right after it read a compaction of a session it runs, holds no told record for
+ * the new boundary yet: the leader answered the compaction hook (open-items.ts) and stated the
+ * changed instructions in its own copy, which reaches this replica later (the sessions copy). Until
+ * one is here, the replica adds no notice of its own to a line (instruction-notice.ts
+ * instructionNoticeForSession); the leader judges the lines it sends with its copy (2026-12-10: two
+ * host replicas told again the 13 KB the hook had stated, byte for byte, 34 s and 4 min after it).
+ * Only the replica program (a plain host server never gets the leader's copy), while the leader
+ * answers, and for HOOK_BOUNDARY_MS after the boundary was read: the window in which the leader
+ * carries a hook statement onto it (told-copies.ts leaderToldAtBoundary).
+ */
+export function awaitsLeaderStatement(record: NoticeRecord, now = Date.now()): boolean {
+  if (!isHostReplicaProgram() || !leaderAnswers() || record.judge !== 'host' || !record.lastCompactUuid) return false;
+  const readAt = Date.parse(record.lastCompactAt ?? '');
+  if (!Number.isFinite(readAt) || now - readAt >= HOOK_BOUNDARY_MS) return false;
+  return !heldNoted(record);
+}

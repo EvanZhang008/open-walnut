@@ -6,14 +6,20 @@
  * times in 33 minutes, and the same rule change at 04:01, 07:18 and 13:00. The leader keeps its own
  * copies now, and a reader takes what either copy says.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-told-copies'));
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask } from '../../../src/core/task-manager.js';
 import { SESSION_FIELD_OWNER, sessionFieldOwner } from '../../../src/core/sessions/session-row-owner.js';
 import { LEADER_TOLD_COPY, leaderToldAtBoundary, toldIntoLeaderCopies } from '../../../src/core/sessions/told-copies.js';
+import { awaitsLeaderStatement } from '../../../src/core/sessions/instruction-held.js';
+import { HOOK_BOUNDARY_MS } from '../../../src/core/sessions/hook-statement.js';
+import { _resetLeaderPresenceForTesting, _resetServerRoleForTesting, setLeaderPresence } from '../../../src/core/server-role.js';
 import { hash } from '../../../src/core/sessions/instruction-diff.js';
 import { instructionNoticeFor } from '../../../src/core/sessions/instruction-notice.js';
 import { promptHash as createPromptHash, toldPlaceOf } from '../../../src/core/sessions/place-notice.js';
@@ -138,5 +144,63 @@ describe('the leader\'s told state follows a boundary the host read', () => {
     const older = row({ lastCompactUuid: 'b-old', lastCompactAt: '2026-11-24T09:00:00.000Z' });
     leaderToldAtBoundary(row(), older);
     expect(older.output_mode_injected).toBe('rich');
+  });
+});
+
+describe('a host replica adds no notice of its own before the leader\'s told record of a compaction is here', () => {
+  // 2026-12-10: the leader answered the compaction hook and stated every changed rule (13 KB) in its
+  // copy; a host replica that had not received that copy yet told the same 13 KB again on its next
+  // line, 34 s later (4 min in another session). The leader's own line (1129 characters) carried none.
+  const asReplica = () => { process.env.WALNUT_ROLE = 'replica'; _resetServerRoleForTesting(); setLeaderPresence(true, 'test'); };
+  afterEach(() => { delete process.env.WALNUT_ROLE; _resetServerRoleForTesting(); _resetLeaderPresenceForTesting(); });
+
+  /** A host's session that compacted `agoMs` ago; its host copy is on the boundary before. */
+  async function compacted(agoMs: number) {
+    const { task, record } = await before();
+    const p = record.appliedAppendSystemPrompt!;
+    const row = { ...record, lastCompactUuid: 'b1', lastCompactAt: new Date(Date.now() - agoMs).toISOString(),
+      taskRoutingNoted: toldRule(p, new Date(Date.now() - 4 * 3_600_000).toISOString(), { lines: [], compactUuid: 'b0' }) };
+    return { task, row, p };
+  }
+
+  it('waits on the replica until a told record for the boundary is here', async () => {
+    const { task, row, p } = await compacted(30_000);
+    expect(awaitsLeaderStatement(row)).toBe(false); // the leader never waits
+    asReplica();
+    expect(awaitsLeaderStatement(row)).toBe(true);
+    // What would be told meanwhile is what the hook stated: the rule is due by the record alone.
+    expect(instructionNoticeFor(row, task)).toContain(RULE.slice(2, 40));
+    // The leader's hook statement for the boundary is here: no wait, and the rule it said is not due.
+    const at = new Date(Date.now() - 29_000).toISOString();
+    const stated = { ...row, taskRoutingNotedByLeader: toldRule(p, at, { byHookAt: at, compactUuid: 'b1' }) };
+    expect(awaitsLeaderStatement(stated)).toBe(false);
+    expect(instructionNoticeFor(stated, task)).toBeNull();
+    // A record on another prompt is no record of this boundary.
+    expect(awaitsLeaderStatement({ ...row, taskRoutingNotedByLeader: { ...toldRule('another prompt', at, { compactUuid: 'b1' }) } })).toBe(true);
+  });
+
+  it('only while the boundary is new and the leader answers', async () => {
+    const late = await compacted(HOOK_BOUNDARY_MS + 1_000);
+    const { row } = await compacted(30_000);
+    asReplica();
+    expect(awaitsLeaderStatement(late.row)).toBe(false);
+    setLeaderPresence(false, 'test');
+    expect(awaitsLeaderStatement(row)).toBe(false);
+  });
+
+  it('the one place a server adds a notice of its own to a line is the one that waits', () => {
+    // A second way to put a notice on a line would add it without the wait: it waits too, or the
+    // replica tells again what the leader's hook said.
+    const read = (f: string) => readFileSync(new URL(`../../../src/${f}`, import.meta.url), 'utf8');
+    const callers = (src: string) => (src.match(/\bwithInstructionNotice\(/g) ?? []).length;
+    const notice = read('core/sessions/instruction-notice.ts');
+    expect(callers(notice)).toBe(2); // its definition and the attach in instructionNoticeForSession
+    const root = fileURLToPath(new URL('../../../src/', import.meta.url));
+    const elsewhere = (readdirSync(root, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && f.split(path.sep).join('/') !== 'core/sessions/instruction-notice.ts')
+      .filter((f) => callers(readFileSync(path.join(root, f), 'utf8')) > 0);
+    expect(elsewhere).toEqual([]);
+    expect(notice).toMatch(/lookup\(sessionId, Date\.now\(\), true\)/);
+    expect(notice).toMatch(/ownLine && awaitsLeaderStatement\(record, now\)/);
   });
 });

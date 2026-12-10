@@ -45,7 +45,7 @@ import { statementBoundary } from './hook-statement.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { isEnvelopeOnly, parseSessionEnvelopes } from '../../lib/history-session-envelope.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
-import { NOTICE_GAP_MS, NOTICE_RECORD_FIELDS, gapClock, heldAndDue, heldNoted, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
+import { NOTICE_GAP_MS, NOTICE_RECORD_FIELDS, awaitsLeaderStatement, gapClock, heldAndDue, heldNoted, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
 export { NOTICE_GAP_MS, _dueComputedForTesting } from './instruction-held.js';
 
 const kit = createEnvelopeKit();
@@ -385,10 +385,11 @@ async function recordTold(sessionId: string, told: Told, opts?: { base?: boolean
 /** The user's profile, Reply language and Threads switch ride the default instructions: compare against them as they are now. */
 const readInputs = () => refreshPromptInputs();
 
-async function lookup(sessionId: string, now = Date.now()): Promise<{ record: SessionRecord; text: string; told: Told } | null> {
+/** `ownLine`: this server adds the notice to a line itself (instructionNoticeForSession), so a host replica waits for the leader's statement of a compaction (instruction-held.ts awaitsLeaderStatement). */
+async function lookup(sessionId: string, now = Date.now(), ownLine = false): Promise<{ record: SessionRecord; text: string; told: Told } | null> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
-  if (!record?.taskId) return null;
+  if (!record?.taskId || (ownLine && awaitsLeaderStatement(record, now))) return null;
   const { listTasksByIds } = await import('../task-manager.js');
   const [task] = await listTasksByIds([record.taskId]);
   if (!task) return null;
@@ -401,7 +402,7 @@ async function lookup(sessionId: string, now = Date.now()): Promise<{ record: Se
 export async function instructionNoticeForSession(sessionId: string): Promise<PendingInstructionNotice | null> {
   try {
     const gen = noticeToldGeneration(sessionId);
-    const found = await lookup(sessionId);
+    const found = await lookup(sessionId, Date.now(), true);
     if (!found) return null;
     const { text, told } = found;
     return {
