@@ -232,7 +232,7 @@ staged (memory)  ──5s timer / 64 lines──▶  LogSpill (disk JSONL + byte
                             gzip (~9x) ─▶ POST /api/v1/client-logs
                                               │  cursor advances only on 2xx
                                               ▼
-                    /tmp/open-walnut/ios-client/<device>-<day>.log
+          ~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log
                                               │
                        subsystem=freeze|crash ─▶ bus client:incident
                                               ─▶ notification (console bell)

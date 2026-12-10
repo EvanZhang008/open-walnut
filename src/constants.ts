@@ -4,6 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { accountInfo } from './lib/account.js';
 import { localLogDirChoice } from './lib/daemon-dir.js';
+import { chooseKeptLogDir, KEPT_LOG_KINDS } from './lib/kept-log-dir.js';
 import { demoTerminalDirFromEnv } from './lib/demo-terminal-dir.js';
 
 export const WALNUT_HOME = resolveOpenWalnutHome();
@@ -324,6 +325,10 @@ export const USAGE_DB_FILE = path.join(WALNUT_HOME, 'usage.sqlite');
 // files are in its own dir (localDaemonDirChoice there), the same path only when
 // WALNUT_DAEMON_DIR names one.
 export const LOG_DIR = localLogDirChoice().dir;
+/** Logs that must outlive a reboot (src/lib/kept-log-dir.ts): ~/.local/state/open-walnut/logs, LOG_DIR when isolated. */
+export const KEPT_LOG_DIR = chooseKeptLogDir(process.env, localLogDirChoice());
+/** The phone app's uploaded logs, `<device>-<day>.log`. Before 2026-12-11 they were in LOG_DIR/ios-client. */
+export const PHONE_LOG_DIR = path.join(KEPT_LOG_DIR, KEPT_LOG_KINDS.phone);
 export const SESSION_STREAMS_DIR = path.join(LOG_DIR, 'streams');
 /**
  * Per-session dtach unix sockets for the embedded terminal (one per terminal:

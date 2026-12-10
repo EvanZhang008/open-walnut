@@ -1986,6 +1986,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       log.web.warn('file pool watch failed to start', { error: err instanceof Error ? err.message : String(err) })
     }
   }
+  // Logs that must outlive a reboot (src/lib/kept-log-dir.ts): what an older release left in the
+  // scratch dir is moved in now, and each kind is bounded by age and size every 6 h.
+  try {
+    const { startKeptLogsUpkeep } = await import('../core/observability/kept-logs.js')
+    startKeptLogsUpkeep()
+  } catch (err) {
+    log.web.warn('kept logs upkeep failed to start', { error: err instanceof Error ? err.message : String(err) })
+  }
   // Memory pressure: caches and background work give memory back before the
   // machine swaps this process out (src/core/memory-pressure.ts; the embedding
   // model and the changes prewarmer subscribe on their own).

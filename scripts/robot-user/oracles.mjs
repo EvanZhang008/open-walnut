@@ -14,7 +14,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const IOS_CLIENT_LOG_DIR = '/tmp/open-walnut/ios-client';
+// The phone's uploaded logs, in the kept log dir (src/lib/kept-log-dir.ts): a reboot does not empty it.
+const STATE_HOME = process.env.XDG_STATE_HOME && path.isAbsolute(process.env.XDG_STATE_HOME)
+  ? process.env.XDG_STATE_HOME : path.join(os.homedir(), '.local', 'state');
+const IOS_CLIENT_LOG_DIR = path.join(STATE_HOME, 'open-walnut', 'logs', 'ios-client');
 const DIAGNOSTIC_REPORTS = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports');
 
 const ok = (name, detail) => ({ name, ok: true, detail: detail ?? null });

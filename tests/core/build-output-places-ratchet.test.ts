@@ -39,6 +39,7 @@ const HOME_FOLDERS: Record<string, Covered | { none: string }> = {
 /** OUTSIDE_ENTRIES folders, by id. */
 const OUTSIDE_DIRS: Record<string, Place> = {
   'state.tasks': { cleanup: 'pruneTaskBuilds' },
+  'state.logs': { none: 'logs only, bounded by kept-logs.ts' },
   'state.secrets-master': { none: 'secrets' },
   'state.vault': { none: 'the password vault' },
   'state.secrets': { none: 'secrets' },

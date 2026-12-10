@@ -5296,9 +5296,10 @@ Body: `{ "device": "Evan's iPhone", "appVersion": "1.0.0", "os": "iOS 26",
 "lines": [ { "ts", "level", "subsystem", "message", …meta } ] }`
 
 - `200 { "ok": true, "received": N }` — lines appended as JSON-lines to
-  `/tmp/open-walnut/ios-client/<device>-<date>.log` on the receiving box.
+  `~/.local/state/open-walnut/logs/ios-client/<device>-<date>.log` on the receiving box
+  (kept across reboots, 30 days and 1 GB at most; `/tmp/open-walnut/ios-client` links to it).
 - `400 bad_request` — `lines` missing/empty. `413 too_large` — per-device/day
-  quota (20 MB) exhausted.
+  quota (64 MB) exhausted.
 - Max 5000 lines per call; each line is stamped with `device`/`appVersion`/`os`.
 
 ### POST /api/v1/time/heartbeats (additive, 2026-08) — bank human time

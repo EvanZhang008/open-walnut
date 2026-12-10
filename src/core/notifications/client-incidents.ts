@@ -2,7 +2,7 @@
  * Mobile client incident detector — the server half of the iOS flight recorder.
  *
  * The phone uploads its whole structured log to `POST /api/v1/client-logs`,
- * which appends it to `/tmp/open-walnut/ios-client/<device>-<day>.log`. That
+ * which appends it to `PHONE_LOG_DIR/<device>-<day>.log` (the kept log dir). That
  * file is where every field forensic has come from — but only because somebody
  * knew to go grep it. A freeze or crash could sit there for days while the web
  * console showed a perfectly healthy Walnut.

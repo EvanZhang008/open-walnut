@@ -31,7 +31,7 @@ Environment:
 
 | Oracle | Flags when |
 |---|---|
-| `freezeTelemetry` | a NEW `subsystem=freeze` "main thread unresponsive" or `subsystem=crash` line appears in `/tmp/open-walnut/ios-client/<device-name>-<date>.log` (offsets are primed at episode start, so only new lines count; both today's and yesterday's file are checked because a run can straddle midnight) |
+| `freezeTelemetry` | a NEW `subsystem=freeze` "main thread unresponsive" or `subsystem=crash` line appears in `~/.local/state/open-walnut/logs/ios-client/<device-name>-<date>.log` (offsets are primed at episode start, so only new lines count; both today's and yesterday's file are checked because a run can straddle midnight) |
 | `crashArtifacts` | a new `*Walnut*` report lands in `~/Library/Logs/DiagnosticReports` after the episode started |
 | `blankTimeline` | we are on a chat-like screen (`chat.composer` present), the scroll area has no text rows, and we previously saw more than 3 rows on that screen — the blank-screen bug class. A never-populated screen is not reported |
 | `responsiveness` | the post-action hierarchy read exceeded `max(3000ms, baseline * 2.5)`, or two consecutive actions timed out — freeze suspicion. The baseline is the median of 3 idle reads taken before step 1 and is recorded in `summary.json`; see *Calibration* below |

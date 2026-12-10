@@ -50,4 +50,5 @@ If the app freezes during ANY layer, capture a hang dump before killing it:
     xcrun simctl spawn <udid> spindump <pid> 5 -file /tmp/walnut-hang.txt
 
 On device, MetricKit hang diagnostics (CrashReporter.swift) upload the stack
-via AppLog on the next launch — check `/tmp/open-walnut/ios-client/`.
+via AppLog on the next launch — check `~/.local/state/open-walnut/logs/ios-client/`
+on the server.

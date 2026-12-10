@@ -513,7 +513,7 @@ conditions have to hold:
    permission denied (recoverable only in iOS Settings, since iOS asks once per
    install), and registered-but-undeliverable (the server has no key).
 6. The app's own log, which it uploads to the primary
-   (`/tmp/open-walnut/ios-client/<device>-<date>.log`, subsystem `push`), says what
+   (`~/.local/state/open-walnut/logs/ios-client/<device>-<date>.log`, subsystem `push`), says what
    the launch decided. One `registration refresh` line per launch carries
    `authorization`, `branch` (`registering` or `not-granted`), the paired `server`,
    and the `memoServer`/`memoTokenPrefix` it found. That is enough to separate the

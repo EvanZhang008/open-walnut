@@ -17,6 +17,12 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 | Uncaught JS exceptions / unhandled rejections / React render crashes | forwarded as `subsystem=browser` `[uncaught]` / `[unhandledrejection]` / `[react]` / `[error-boundary]` entries. Delivery: WS RPC when connected; REST `POST /api/browser-logs` fallback when WS is down (e.g. crash before mount) |
 | Daemon logs | `~/.cache/open-walnut/daemon-d-*.log` (the daemon's own dir; `/tmp/open-walnut` on an install whose daemon still runs from there). `scripts/walnut-logs.sh daemon <sid>` reads both |
 | Server exit trace | `/tmp/open-walnut-exit.log` |
+| Phone app logs (`POST /api/v1/client-logs`) | `~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log` on the box the phone talks to (the cloud companion, or the Mac): the kept log dir, which a reboot does not empty, 30 days and 1 GB at most (`src/lib/kept-log-dir.ts`). `/tmp/open-walnut/ios-client` links to it |
+
+Besides them, the **kept log dir** `${XDG_STATE_HOME:-~/.local/state}/open-walnut/logs` holds the logs that must
+outlive a reboot (`src/lib/kept-log-dir.ts`): on a cloud host /tmp is a tmpfs, and the companion's
+reboot for a kernel update on 2026-12-10 emptied every phone log it held. An isolated server keeps them
+in its own log dir.
 
 Two dirs, chosen apart (`src/lib/daemon-dir.ts`; `scripts/lib/daemon-dir.sh`, which
 `walnut-logs.sh` sources, is its sh twin, and `tests/scripts/daemon-dir-sh.test.ts` runs both on

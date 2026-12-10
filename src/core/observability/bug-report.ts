@@ -16,7 +16,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { CLOUD_MODE, LOG_DIR } from '../../constants.js';
+import { CLOUD_MODE, KEPT_LOG_DIR, LOG_DIR } from '../../constants.js';
 import { redactSensitiveText } from '../../logging/index.js';
 import { redactConfig } from '../config-redact.js';
 import { getVersion } from '../version.js';
@@ -164,6 +164,7 @@ async function metaSection(windowMins: number, diagnostics: CollectOptions | und
     `node: ${process.version} (${process.platform}/${process.arch})`,
     `uptimeSec: ${Math.round(process.uptime())}`,
     `logDir: ${LOG_DIR}`,
+    `keptLogDir: ${KEPT_LOG_DIR}`,
     `windowMins: ${windowMins}`,
     'diagnostics:',
     (await diagnosticsText(diagnostics, hosts)).split('\n').map(l => `  ${l}`).join('\n'),
@@ -240,18 +241,23 @@ function maskHostIdentity(value: unknown): unknown {
   return value;
 }
 
-function iosLogsSection(): string {
-  const dir = path.join(LOG_DIR, 'ios-client');
+async function iosLogsSection(): Promise<string> {
+  // The folder the upload route writes (the kept folder, or the scratch one when that cannot be made).
+  const { keptLogFolder } = await import('./kept-logs.js');
+  const { KEPT_LOG_KINDS } = await import('../../lib/kept-log-dir.js');
+  const dir = await keptLogFolder(KEPT_LOG_KINDS.phone);
   let files: string[];
   try {
-    files = fs.readdirSync(dir).filter(f => f.endsWith('.log'));
+    files = (await fs.promises.readdir(dir)).filter(f => f.endsWith('.log'));
   } catch {
     return '(no ios client logs)';
   }
-  // Most recent 2 files by mtime.
-  const picked = files
-    .map(f => path.join(dir, f))
-    .map(f => ({ f, mtime: safeMtime(f) }))
+  // Most recent 2 files by mtime (a month of phone logs: stat them off the event loop).
+  const dated = await Promise.all(files.map(async (name) => {
+    const f = path.join(dir, name);
+    return { f, mtime: await fs.promises.stat(f).then((st) => st.mtimeMs, () => 0) };
+  }));
+  const picked = dated
     .sort((a, b) => b.mtime - a.mtime)
     .slice(0, 2)
     .map(x => x.f);
@@ -283,14 +289,6 @@ async function scanDatedLogs(files: string[], cutoffMs: number, needles?: string
   const out: string[] = [];
   for (const file of files) out.push(...await grepLogLines(file, { sinceMs: cutoffMs, ...(needles ? { needles } : {}) }));
   return out.join('\n');
-}
-
-function safeMtime(file: string): number {
-  try {
-    return fs.statSync(file).mtimeMs;
-  } catch {
-    return 0;
-  }
 }
 
 /** Keep head+tail when over the caps — errors cluster at the end, context at the start. */

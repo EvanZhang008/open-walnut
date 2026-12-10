@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Kept separate from `AppLog` (which owns levels, batching and retry) because
 /// this is the contract half: the server's ingest route and every `jq` / `grep`
-/// over `/tmp/open-walnut/ios-client/<device>-<day>.log` depends on these exact
+/// over `~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log` depends on these exact
 /// keys. Changing anything here without changing the route is how a forensic
 /// dump silently stops matching the queries people run against it.
 ///

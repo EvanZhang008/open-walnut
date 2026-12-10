@@ -109,6 +109,9 @@ export function createMockConstants(prefix = 'walnut-test', overrides: Record<st
     MOBILE_STAGED_IMAGES_DIR: path.join(tmpBase, 'images', 'mobile'),
     PASTES_DIR: path.join(tmpBase, 'pastes'),
     LOG_DIR: logDir,
+    // An isolated server keeps its kept logs in its own log dir (src/lib/kept-log-dir.ts).
+    KEPT_LOG_DIR: logDir,
+    PHONE_LOG_DIR: path.join(logDir, 'ios-client'),
     // Per-test dtach socket dir. MUST stay isolated: the terminal orphan reaper
     // kills every socket here whose sessionId is missing from the (empty) test
     // registry, so a shared dir means a test server ends the developer's live

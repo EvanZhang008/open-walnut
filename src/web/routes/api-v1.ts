@@ -40,7 +40,7 @@ import { VALID_PRIORITIES, type ChatEntry, type TaskPhase, type TaskPriority } f
 import { focusTierMatches } from '../../core/task-query.js'
 import { parseSearchPromptMessage } from '../../core/task-search-transcript.js'
 import { VALID_PHASES } from '../../core/phase.js'
-import { CLOUD_MODE, LOG_DIR } from '../../constants.js'
+import { CLOUD_MODE } from '../../constants.js'
 import * as chatHistory from '../../core/chat-history.js'
 import { answerJoin, closeJoin, joinedReceiptOf, offerJoin, openJoin, type JoinOffer } from './api-v1-join.js'
 import { listConversations, createConversation } from '../../core/conversations.js'
@@ -4600,8 +4600,9 @@ export async function handlePrimaryActivityDetailRelay(
 //
 // TestFlight builds can't be attached to with a debugger; this lets the app
 // push its structured log buffer so issues can be diagnosed server-side.
-// Files land in /tmp/open-walnut/ios-client/<device>-<localdate>.log as
-// JSON-lines — same directory family the log toolkit already greps.
+// Files land in PHONE_LOG_DIR/<device>-<day>.log as JSON lines: the kept log dir
+// (~/.local/state/open-walnut/logs/ios-client, src/lib/kept-log-dir.ts), which a reboot does
+// not empty. /tmp/open-walnut/ios-client is a link to it.
 //
 // The iOS app runs in FULL-DUMP mode (every level, every subsystem, batched
 // every ~45s, gzipped), so this route is a firehose by design and the caps
@@ -4616,14 +4617,11 @@ export async function handlePrimaryActivityDetailRelay(
 //    core/notifications/client-incidents.ts). Ingest still succeeds if that
 //    fails — losing the client's log to a bell failure would be worse.
 
-// DERIVED FROM LOG_DIR, never hardcoded. A literal '/tmp/open-walnut/ios-client'
+// DERIVED FROM the constants, never hardcoded. A literal /tmp/open-walnut/ios-client path
 // escaped the per-worker runtime-dir isolation (tests/setup/runtime-dir-isolation.ts
-// redirects WALNUT_DAEMON_DIR → LOG_DIR), so every ingest test appended its
-// fixtures to the PRODUCTION forensics dir — which is what made a real device's
-// logs impossible to tell apart from test debris. It also disagreed with the
-// READER (core/observability/bug-report.ts uses path.join(LOG_DIR,'ios-client')),
-// so under any override the bundler looked in a dir nothing wrote to.
-const CLIENT_LOG_DIR = path.join(LOG_DIR, 'ios-client')
+// redirects WALNUT_DAEMON_DIR, and with it LOG_DIR and KEPT_LOG_DIR), so every ingest test
+// appended its fixtures to the PRODUCTION forensics dir. The reader
+// (core/observability/bug-report.ts) uses the same PHONE_LOG_DIR.
 const CLIENT_LOG_MAX_LINES = 5000
 /** Per device+day rotate guard. Full-dump traffic is ~2-6 MB/day gzipped-on-wire
  *  but lands expanded on disk, so this holds several heavy days. */
@@ -4642,9 +4640,12 @@ apiV1Router.post('/client-logs', async (req: Request, res: Response, next: NextF
     // Sanitize the device name into a safe filename fragment.
     const safeDevice = device.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 40) || 'unknown'
     const day = new Date().toISOString().slice(0, 10)
-    const file = path.join(CLIENT_LOG_DIR, `${safeDevice}-${day}.log`)
-
-    await fsp.mkdir(CLIENT_LOG_DIR, { recursive: true })
+    // Made once, with what an older release left in the scratch dir moved in (kept-logs.ts).
+    const { keptLogFolder } = await import('../../core/observability/kept-logs.js')
+    const { KEPT_LOG_KINDS } = await import('../../lib/kept-log-dir.js')
+    const dir = await keptLogFolder(KEPT_LOG_KINDS.phone)
+    const file = path.join(dir, `${safeDevice}-${day}.log`)
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
     try {
       const stat = await fsp.stat(file)
       if (stat.size > CLIENT_LOG_MAX_FILE_BYTES) {

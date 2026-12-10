@@ -7,7 +7,7 @@ import MetricKit
 /// crash — so crashes were invisible to us. MetricKit delivers crash (and
 /// hang) diagnostics from the PREVIOUS launch, which we forward through the
 /// existing AppLog → `/api/v1/client-logs` pipeline: every crash shows up in
-/// `/tmp/open-walnut/ios-client/<device>-<day>.log` on the server, stack
+/// `~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log` on the server, stack
 /// included, no user action needed.
 final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     static let shared = CrashReporter()
