@@ -19,6 +19,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
+import { keepTaskFramesTo } from './task-list-stub'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answerPanelCount, loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { heavyOrg, withOrgWork } from './heavy-page'
@@ -74,12 +75,17 @@ test('Home to Org and picks between Org nodes read no box of hidden Home', async
   await isolateUiPrefs(page)
   // Three chats on Home: the fixture's own count is two.
   await answerPanelCount(page, '5')
+  // The real list plus the heavy Org work; frames about tasks of other workers' specs stay out (task-list-stub.ts).
+  const ours = new Set<string>()
   await page.route('**/api/tasks?*', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname !== '/api/tasks') return route.continue()
     const real = await (await route.fetch()).json() as { tasks: Array<{ id: string }> }
-    await route.fulfill({ json: { ...real, tasks: [...real.tasks, ...tasks] } })
+    const list = [...real.tasks, ...tasks]
+    for (const t of list) ours.add(t.id)
+    await route.fulfill({ json: { ...real, tasks: list } })
   })
+  await keepTaskFramesTo(page, ours)
   // A big chat beside two others: its window still grows a step a frame when Home goes away.
   await seedColumns(page, ['pw-threads-dense-session', HEAVY_HOME_SESSIONS[0]!, WHALE_SESSION])
   await loadHome(page)

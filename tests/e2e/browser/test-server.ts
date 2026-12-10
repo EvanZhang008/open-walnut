@@ -19,6 +19,8 @@ import {
   allThreadsFixtures, fixtureJsonl, fixtureParkedQueues, fixtureRecord, fixtureTask, MIDTURN_SESSION, STRICT_SESSION, SPLIT_SESSION, RELOAD_SESSION, TAGGED_SESSION, THREAD_AI_STUB_PREFIX,
 } from './threads-fixture'
 import { REVIEW_MIXED_SESSION } from './threads-review-fixture'
+// Long working chats at the user's page weight (heavy-page-fixture.ts, the budget specs).
+import { allHeavySessions, HEAVY_JSONL_LEAD_MS } from './heavy-page-fixture'
 // Kanban specs: old completions and a 3 day stall no route can backdate (board-kanban-fixture.ts).
 import { kanbanSeedTasks } from './board-kanban-seed'
 import { chatEarlierSessionRecords, writeChatEarlierFiles } from './chat-earlier-fixture'
@@ -1157,6 +1159,7 @@ await fs.writeFile(
       // Question stack + tree drawer fixtures (threads-fixture.ts): dense, AI, failed, rewritten.
       // (Date.now(), not sessionFixtureNow: that const is declared further down.)
       ...allThreadsFixtures(Date.now()).map((s) => fixtureTask(s, new Date().toISOString())),
+      ...allHeavySessions(Date.now()).map((s) => fixtureTask(s, new Date().toISOString())),
       {
         // Outline-window fixture (session-outline-window.spec.ts): a 460-row
         // transcript, longer than the panel's lazy tail, so a pin can sit on a
@@ -3206,6 +3209,8 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
   {
     const threadsV2 = allThreadsFixtures(sessionFixtureNow)
     for (const s of threadsV2) await fs.writeFile(path.join(jsonlDir, `${s.sessionId}.jsonl`), fixtureJsonl(s, sessionFixtureNow))
+    // Their lines are 2 s apart from an hour before `now`; about 2,000 of them would run past it, so they start earlier.
+    for (const s of allHeavySessions(sessionFixtureNow)) await fs.writeFile(path.join(jsonlDir, `${s.sessionId}.jsonl`), fixtureJsonl(s, sessionFixtureNow - HEAVY_JSONL_LEAD_MS))
     // The reload fixture (N37): the mock CLI appends each plain turn it answers
     // to THIS session's transcript, with the uuid Walnut pre-assigned to the
     // user line, the way the real CLI does. Only this session: every other
@@ -4467,6 +4472,7 @@ await fs.writeFile(
       // Question stack + tree drawer fixtures (threads-fixture.ts), with their
       // seeded anchors, meta and pins on the record.
       ...allThreadsFixtures(sessionFixtureNow).map((s) => fixtureRecord(s, sessionFixtureNow, vscodeFixtureRoot)),
+      ...allHeavySessions(sessionFixtureNow).map((s) => fixtureRecord(s, sessionFixtureNow, vscodeFixtureRoot)),
       whaleRecord(sessionFixtureNow, vscodeFixtureRoot),
       whaleRecord(sessionFixtureNow, vscodeFixtureRoot, 'anchor'),
       whaleRecord(sessionFixtureNow, vscodeFixtureRoot, 'gap'),
