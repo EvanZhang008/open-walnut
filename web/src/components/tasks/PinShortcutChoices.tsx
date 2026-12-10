@@ -110,6 +110,7 @@ export function PinShortcutChoices({ choices, current, onChoose }: {
       <button
         ref={moreRef}
         type="button"
+        data-choice-exempt="a key that opens the list: has-current says the pinned choice sits inside it, and the key's name says which"
         className={`task-pin-more${open ? ' open' : ''}${hiddenCurrent ? ' has-current' : ''}`}
         data-testid="kebab-pin-more"
         aria-haspopup="dialog"

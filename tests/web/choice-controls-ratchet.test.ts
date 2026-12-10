@@ -72,6 +72,16 @@ describe('choice controls: one component per kind', () => {
     // page's Day / 7 days, 2026-11-27); with an ARIA state it is one of the kinds above.
     expect(k('button', ' className={`wt-pill${on ? \' is-active\' : \'\'}`} onClick={pick}')).toEqual(['pick']);
     expect(k('button', ' aria-current={on} className={`nav${on ? " is-current" : ""}`}')).toEqual([]);
+    // The on-class may carry a prefix of the view's own (the View panel's time presets, 2026-12-10);
+    // a word that only ends like one is no on-class.
+    expect(k('button', ' className={`vd-cat${on ? \' vd-active\' : \'\'}`} onClick={pick}')).toEqual(['pick']);
+    expect(k('button', ' className={`row${on ? " row--selected" : ""}`} onClick={pick}')).toEqual(['pick']);
+    expect(k('button', ' className={`key${big ? " with-icon" : ""}${why ? " has-reason" : ""}`} onClick={go}')).toEqual([]);
+    // A class switched by the very value the key says in aria-expanded marks its open menu; one
+    // switched by anything else beside it (a filter is set) is still a state nobody hears.
+    expect(k('button', ' className={`plus${open ? " active" : ""}`} aria-expanded={open} onClick={flip}')).toEqual([]);
+    expect(k('button', ' className={`view-key${n > 0 ? " is-active" : ""}`} aria-expanded={open} onClick={flip}')).toEqual(['pick']);
+    expect(k('button', ' className={`more${open ? " open" : ""}${held ? " has-current" : ""}`} aria-expanded={open}')).toEqual(['pick']);
   });
 
   it('reads the shipped plugins too (their pages take the components through walnut.ui.views)', () => {

@@ -119,7 +119,7 @@ async function openRailSection(panel: Locator, group: string): Promise<void> {
   const id = RAIL_SECTION[group]
   if (!id) throw new Error(`openRailSection: unknown rail group "${group}"; update RAIL_SECTION to match ViewDropdown`)
   await panel.locator(`.vd-rail-btn[data-rail-section="${id}"]`).click()
-  await expect(panel.locator(`.vd-rail-btn.vd-active[data-rail-section="${id}"]`)).toBeVisible()
+  await expect(panel.locator(`.vd-rail-btn[aria-current="page"][data-rail-section="${id}"]`)).toBeVisible()
 }
 
 async function toggleQueryChip(panel: Locator, group: string, value: string): Promise<void> {

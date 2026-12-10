@@ -139,7 +139,7 @@ export function ItemView({ item, onEdit, onChanged }: { item: VaultItem; onEdit:
         <div className="pw-detail-actions" data-fit-actions="">
           {!trashed && (
             <>
-              <button type="button" className={`btn btn-icon${item.favorite ? ' pw-fav-on' : ''}`} aria-label={item.favorite ? 'Remove from favorites' : 'Add to favorites'} title="Favorite" disabled={busy}
+              <button type="button" data-choice-exempt="its name says what a press does (Add to / Remove from favorites); the class only tints the star" className={`btn btn-icon${item.favorite ? ' pw-fav-on' : ''}`} aria-label={item.favorite ? 'Remove from favorites' : 'Add to favorites'} title="Favorite" disabled={busy}
                 onClick={() => void act(() => vaultApi.favorite(item.id, !item.favorite))}><StarIcon filled={!!item.favorite} /></button>
               <button type="button" className="btn btn-sm" onClick={onEdit}><EditIcon /> Edit</button>
             </>

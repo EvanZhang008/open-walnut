@@ -14,13 +14,11 @@
     "components/passwords/VaultBrowser.tsx": 1,
     "components/sessions/BackgroundTasksPanel.tsx": 2,
     "components/sessions/SessionDiffView.tsx": 1,
-    "components/tasks/TaskKebabMenu.tsx": 1,
-    "components/tasks/ViewDropdown.tsx": 2
+    "components/tasks/TaskKebabMenu.tsx": 1
   },
   "disclose": {},
   "pick": {
     "components/calendar/CalendarToolbar.tsx": 1,
-    "components/chat/ChatInput.tsx": 1,
     "components/common/FileHistoryPanel.tsx": 1,
     "components/notes/wiki-link/WikiLinkDisambiguation.tsx": 1,
     "components/org/OrgAvatarDialog.tsx": 1,

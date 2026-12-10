@@ -237,7 +237,7 @@ test('/tasks has one Status section in the status words, matching the home hit s
     await expect(panel.locator('[data-rail-section="q-status"] .vd-rail-name')).toHaveText('Status');
     await panel.locator('[data-rail-section="q-status"]').click();
     const values = panel.locator('.vd-query .vd-cat[data-filter-value]');
-    await expect(values.locator('.vd-cat-name')).toHaveText(['Not started', 'Working', 'Needs you', 'Waiting', 'Completed']);
+    await expect(values.locator('.wn-chip-label')).toHaveText(['Not started', 'Working', 'Needs you', 'Waiting', 'Completed']);
     expect(await panel.innerText()).not.toMatch(/\b(Done|Doing)\b/);
     // The page's default (open work) reads as the four not-complete statuses; make it Complete only.
     for (const value of ['TODO', 'IN_PROGRESS', 'NEED_ACTION', 'WAITING', 'COMPLETE']) {

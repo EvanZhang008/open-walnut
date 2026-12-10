@@ -410,6 +410,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     <div className="qb-row">
       <button
         type="button"
+        data-choice-exempt="its name says what a press does (Start / Stop listening); the class draws the live mic"
         className={`qb-mic${recording || takeDue ? ' qb-mic-on' : ''}${voiceOff ? ' qb-mic-off' : ''}`}
         aria-label={recording || takeDue ? 'Stop listening' : 'Start listening'}
         // The mic's key is named here, on the mic: the foot has no room for it beside Shift-Tab's name.

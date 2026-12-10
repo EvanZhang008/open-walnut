@@ -4,7 +4,7 @@
  * accent text. The on state is aria-pressed (a toggle or a filter), or aria-checked when the chip is
  * a role=radio inside a role=radiogroup. Several chips sit in a `ChipGroup` (wraps, 4 px apart).
  */
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, Ref } from 'react'
 import { keepPress } from './press-keeps-target'
 import '@/styles/choice-controls.css'
 
@@ -18,6 +18,8 @@ export interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   leading?: ReactNode
   /** After the label and count, e.g. a caret. */
   trailing?: ReactNode
+  /** The chip's button (a list that scrolls its keyboard cursor into view). */
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Chip({ pressed, count, leading, trailing, className, children, role, onPointerDown, ...rest }: ChipProps) {

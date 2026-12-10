@@ -368,6 +368,7 @@ function TreeItem({ label, hint, selected, onClick, depth = 0 }: TreeItemProps) 
   return (
     <button
       className={`memory-tree-item${selected ? ' memory-tree-item-selected' : ''}`}
+      aria-current={selected ? 'true' : undefined}
       onClick={onClick}
       style={depth > 0 ? { paddingLeft: `${12 + depth * 16}px` } : undefined}
       title={hint ? `${label}: ${hint}` : undefined}

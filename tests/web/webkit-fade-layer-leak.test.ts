@@ -60,7 +60,6 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/globals.css .plan-card-expand-btn transition", 'leaf'],
   ["styles/globals.css .task-quick-star transition", 'leaf'],
   ["styles/globals.css .task-quick-attention transition", 'leaf'],
-  ["styles/globals.css .vd-cat transition", 'leaf'],
   ["styles/globals.css .todo-section-tab-label transition", 'leaf'],
   ["styles/globals.css .todo-tier-resize-handle::after transition", 'leaf'],
   ["styles/globals.css .todo-pinned-unpin transition", 'leaf'],

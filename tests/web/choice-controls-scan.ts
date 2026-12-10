@@ -18,9 +18,11 @@
  *            state drawn by its own class (a Chip, a segment, or the button family's Tool role)
  *   disclose has aria-expanded and a class ending -toggle / -fold / -disclosure / -chevron / -caret /
  *            -expand / -collapse / -collapser
- *   pick     is a <button> that turns an on-class of its own on and off (`${on ? ' is-active' : ''}`)
- *            with no role and no ARIA state: a pick nobody can hear, drawn by its class (the Time
- *            page's Day / 7 days, 2026-11-27)
+ *   pick     is a <button> that turns an on-class of its own on and off (`${on ? ' is-active' : ''}`,
+ *            or one with a prefix of its own: `vd-active`, `qb-mic-on`) with no role and no ARIA
+ *            state: a pick nobody can hear, drawn by its class (the Time page's Day / 7 days,
+ *            2026-11-27; the View panel's time presets, 2026-12-10). A class switched by the very
+ *            value the key says in aria-expanded only marks its open menu, and is no pick.
  * An element that only looks like one to this scan says so with data-choice-exempt="<why>".
  * And, in the stylesheets, `ownLook` counts rules that give a -tab / -tabs / -seg / -segment /
  * -segmented / -switch class its own fill, border or corner, plus every `accent-color` (a native box
@@ -82,8 +84,24 @@ export function openingTags(text: string): Array<{ tag: string; attrs: string; i
   }
   return out;
 }
-/** A class that a condition turns on: `${on ? ' is-active' : ''}`, `on ? 'is-on' : ''`, `cx({ active: on })`. */
-const ON_CLASS_SWITCHED = /\?\s*['"`]\s*(is-active|active|is-selected|selected|is-on|on|is-current|current)\s*['"`]\s*:/;
+/** A class that a condition turns on: `${on ? ' is-active' : ''}`, `on ? 'is-on' : ''`, and the same
+ *  words behind a prefix of the view's own (`${on ? ' vd-active' : ''}`, `bg-task-row--selected`). */
+const ON_CLASS_SWITCHED = /\?\s*['"`]\s*(?:[a-z][a-z0-9]*-{1,2})*(active|selected|on|current)\s*['"`]\s*:/;
+/** The same, with the condition's last name in group 1 (`plusOpen ? ' active' : ''` gives `plusOpen`). */
+const ON_CLASS_BY = /([A-Za-z_$][\w$.]*)\s*\?\s*['"`]\s*(?:[a-z][a-z0-9]*-{1,2})*(?:active|selected|on|current)\s*['"`]\s*:/g;
+
+/**
+ * An on-class that only marks the key's own open menu: every condition that switches one on is the
+ * very value the key says in aria-expanded (`${open ? ' active' : ''}` beside `aria-expanded={open}`).
+ * A class switched by anything else (a filter is set, the current value sits inside the menu) is a
+ * state of its own and stays a member.
+ */
+function onlyMarksItsOpenMenu(cls: string, attrs: string): boolean {
+  const said = /\baria-expanded=\{\s*([A-Za-z_$][\w$.]*)\s*\}/.exec(attrs)?.[1];
+  if (!said) return false;
+  const by = [...cls.matchAll(ON_CLASS_BY)].map((m) => m[1]);
+  return by.length > 0 && by.every((name) => name === said);
+}
 const CLASS_ATTR = /className=(?:"([^"]*)"|\{((?:[^{}]|\{[^{}]*\})*)\})/g;
 
 const isHome = (rel: string) => HOMES.some((h) => rel.startsWith(h));
@@ -142,7 +160,7 @@ export function kindsOf(tag: string, attrs: string): Array<{ kind: Kind; what: s
   // A button that keeps its own on-class beside aria-pressed draws an on state of its own: a second
   // active-state name (the audit found five: .active, .on, .is-on, .is-active, .selected).
   if (/\baria-pressed\b/.test(attrs) && (/(^|\s)(active|on|is-on|is-active|selected|is-selected)(?=\s|$)/.test(written) || /[a-z0-9]--?(on|active|selected)(?=\s|$)/.test(written))) add('pressed', 'aria-pressed with its own on-class');
-  if (tag === 'button' && !role && !out.length && !/\baria-(pressed|checked|selected|current)\b/.test(attrs) && ON_CLASS_SWITCHED.test(cls)) add('pick', 'an on-class of its own, no ARIA');
+  if (tag === 'button' && !role && !out.length && !/\baria-(pressed|checked|selected|current)\b/.test(attrs) && ON_CLASS_SWITCHED.test(cls) && !onlyMarksItsOpenMenu(cls, attrs)) add('pick', 'an on-class of its own, no ARIA');
   if (/\baria-expanded\b/.test(attrs)) {
     const fold = [...words].find((w) => /-(toggle|fold|disclosure|chevron|caret|expand|collapse|collapser)$/.test(w));
     if (fold) add('disclose', `.${fold}`);

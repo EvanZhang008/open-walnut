@@ -34,13 +34,14 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import type { TaskPhase } from '@open-walnut/core';
 import { ICON_CLOSE, ICON_CROSS, ICON_SLIDERS } from '../common/Icons';
 import '@/styles/view-menu-choices.css';
+import '@/styles/pick-and-nav.css';
 import { log } from '@/utils/log';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { STATUS_OPTIONS } from './TaskStatusControl';
 import { STATUS_FILTER_ORDER, foldQueryStatus, statusChipLabel } from './filter-bar-model';
 import { projectDisplayName } from '@/utils/project-display';
 import { MicInput } from '@/components/common/BoxMic';
-import { SegmentedControl } from '@/components/controls';
+import { Chip, SegmentedControl } from '@/components/controls';
 import {
   QUERY_PRIORITY_OPTIONS,
   QUERY_SORT_OPTIONS,
@@ -329,8 +330,10 @@ export function ViewDropdown({
               {sections.map((s) => (
                 <button
                   key={s.id}
-                  aria-current={activeSection?.id === s.id && !searching}
-                  className={`vd-rail-btn${activeSection?.id === s.id && !searching ? ' vd-active' : ''}`}
+                  type="button"
+                  // The shared Nav item (pick-and-nav.css): the section shown is aria-current="page".
+                  aria-current={activeSection?.id === s.id && !searching ? 'page' : undefined}
+                  className="vd-rail-btn wn-nav-item"
                   data-rail-section={s.id}
                   title={s.id === 'q-status' && statusSet.length ? `Status: ${statusChipLabel(statusSet)}` : undefined}
                   // Also clears any active search (the detail pane swaps from results back to the section).
@@ -468,18 +471,20 @@ function TimeSection({ query, patchQuery }: {
         />
       </div>
       <div className="vd-cats" style={{ marginTop: 6 }}>
-        <button
-          className={`vd-cat${query.timePreset === null ? ' vd-active' : ''}`}
+        <Chip
+          className="vd-cat"
+          pressed={query.timePreset === null}
           data-time-preset="any"
           onClick={() => patchQuery({ timePreset: null })}
-        ><span className="vd-cat-name">Any time</span></button>
+        >Any time</Chip>
         {TIME_PRESET_OPTIONS.map((o) => (
-          <button
+          <Chip
             key={o.value}
-            className={`vd-cat${query.timePreset === o.value ? ' vd-active' : ''}`}
+            className="vd-cat"
+            pressed={query.timePreset === o.value}
             data-time-preset={o.value}
             onClick={() => patchQuery({ timePreset: o.value })}
-          ><span className="vd-cat-name">{o.label}</span></button>
+          >{o.label}</Chip>
         ))}
       </div>
       {query.timePreset === 'custom' && (
@@ -526,8 +531,8 @@ function SearchResults({ groups, flat, cursor, onPick, search }: {
   }
   let index = -1;
   return (
-    // Reuses .vd-cat + data-filter-value so the browser specs' selectors work in
-    // search results too. NOTE the attribute carries the LABEL here (ChipGroup
+    // The same Chip + .vd-cat + data-filter-value as a section's values, so the browser
+    // specs' selectors work in search results too. NOTE the attribute carries the LABEL here (ChipGroup
     // carries the VALUE): search options only expose their display label.
     <div className="vd-query">
       {groups.map((g) => (
@@ -538,16 +543,15 @@ function SearchResults({ groups, flat, cursor, onPick, search }: {
               index += 1;
               const cur = index === cursor;
               return (
-                <button
+                <Chip
                   key={`${g.dimension}:${o.label}`}
                   // Keep the keyboard cursor visible even below the detail pane's fold.
                   ref={cur ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-                  className={`vd-cat${o.selected ? ' vd-active' : ''}${cur ? ' vd-cursor' : ''}`}
+                  className={`vd-cat${cur ? ' vd-cursor' : ''}`}
                   data-filter-value={o.label}
-                  aria-pressed={o.selected}
+                  pressed={o.selected}
                   onClick={() => onPick(o)}
-                  title={o.label}
-                ><span className="vd-cat-name">{o.label}</span></button>
+                >{o.label}</Chip>
               );
             })}
           </div>
@@ -557,8 +561,7 @@ function SearchResults({ groups, flat, cursor, onPick, search }: {
   );
 }
 
-/** Multi-toggle chip row. Selected chips get a leading check icon so state is
- *  readable even where accent-on-accent contrast is weak (bright light themes). */
+/** Multi-toggle chip grid: each value is the shared Chip (on is its accent tint, by aria-pressed). */
 function ChipGroup<T extends string>({ label, options, selected, onToggle }: {
   label: string;
   options: { value: T; label: string; icon?: ReactNode }[];
@@ -570,17 +573,14 @@ function ChipGroup<T extends string>({ label, options, selected, onToggle }: {
       <span className="vd-label">{label}</span>
       <div className="vd-cats">
         {options.map((o) => (
-          <button
+          <Chip
             key={o.value}
-            className={`vd-cat${selected.includes(o.value) ? ' vd-active' : ''}`}
+            className="vd-cat"
             data-filter-value={o.value}
-            aria-pressed={selected.includes(o.value)}
+            pressed={selected.includes(o.value)}
             onClick={() => onToggle(o.value)}
-            title={o.label}
-          >
-            {o.icon && <span className="vd-cat-icon" aria-hidden>{o.icon}</span>}
-            <span className="vd-cat-name">{o.label}</span>
-          </button>
+            leading={o.icon && <span className="vd-cat-icon" aria-hidden>{o.icon}</span>}
+          >{o.label}</Chip>
         ))}
       </div>
     </div>

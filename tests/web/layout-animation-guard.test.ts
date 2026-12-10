@@ -128,7 +128,6 @@ const SMALL_BOX: Record<string, string> = {
   'styles/globals.css | @keyframes filter-override-fade-out | margin, max-height, padding': ROW,
   'styles/globals.css | .stt-model-tab | all': CONTROL,
   'styles/globals.css | .stt-progress-bar-fill | width': FILL,
-  'styles/globals.css | .vd-cat | all': CONTROL,
   'styles/globals.css | .todo-section-tab-label | max-width': BOX,
   'styles/globals.css | .todo-panel-toggle-completed | all': CONTROL,
   'styles/globals.css | .model-picker-rail | width': BOX,
