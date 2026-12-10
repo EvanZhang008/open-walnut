@@ -115,3 +115,14 @@ describe('the live card draws the stored card\'s rows', () => {
     expect(isLiveText(l.open[0]!.text)).toBe(true)
   })
 })
+
+describe('the live answer\'s time', () => {
+  it('is never before what the thread holds, so its row is the newest whatever the page\'s clock', () => {
+    const t: T = { id: 'th-0a1b2c3d4e07', title: 'Posts', state: 'answered', messages: [msg('tm-0000000000m8', 30, 'Gates?', { text: 'Two gates.', minAgo: 29 }), msg('tm-0000000000m9', 2, 'Posts?')] } as never
+    // A page whose clock is an hour behind the server's.
+    const behind = liveThreadOf(t as never, { writing: true, at: at(60) }).t as T
+    const box = boxesOfCard(behind as never, cardView(behind as never, new Set(), { reply: true }), new Set(), false, NOW).open
+    expect(box.map((b) => [b.key, isLiveText(b.text)])).toEqual([['tm-0000000000m8', false], ['tm-0000000000m9', true]])
+    expect(rows(behind).entries.map((e) => e[1])).toEqual([['tm-0000000000m8'], ['tm-0000000000m9']])
+  })
+})

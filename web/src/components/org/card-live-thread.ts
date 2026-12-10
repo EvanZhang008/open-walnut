@@ -43,10 +43,13 @@ export interface LiveThread { t: OrgThread; latestRoom: boolean }
  */
 export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' | 'line'>, sid?: string): LiveThread {
   const line = live.writing ? undefined : live.line;
+  // Its time: when this page first drew the words, never before what the thread holds already (the
+  // store writes the answer after all of it; a page's clock behind the server's would put it first).
+  const at = afterAll(t, live.at);
   // The common end while written: a result for him. A line that only moves the state (working, waiting) files holding words.
   const state = (line?.state ?? 'answered') as OrgThread['state'];
   const held = HOLDING_STATES.has(state);
-  const answer: NonNullable<OrgThreadMessage['answer']> = { text: LIVE_WORDS, at: live.at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
+  const answer: NonNullable<OrgThreadMessage['answer']> = { text: LIVE_WORDS, at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
   const his = answeredByLive(t, sid);
   const on = new Set<string>();
   if (his) {
@@ -64,7 +67,7 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
   if (described) {
     next.reply = LIVE_WORDS;
     next.replyIs = 'reply';
-    next.replyAt = live.at;
+    next.replyAt = at;
     delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;
   }
   // The head's latest line (thread-latest-write.ts): while written, the line it shows now stays (the
@@ -72,16 +75,25 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
   const shown = latestLine(t, t.reply ? { text: t.reply, ...(summaryAt(t) ? { at: summaryAt(t)! } : {}) } : null)?.from === 'latest';
   let latestRoom = false;
   if (live.writing) {
-    if (shown && t.latest) next.latest_at = live.at;
+    if (shown && t.latest) next.latest_at = at;
     else { delete next.latest; delete next.latest_at; latestRoom = true; }
   } else if (line?.latest !== undefined) {
     const cut = line.latest.trim() ? cutToWidth(line.latest, LATEST_MAX) : '';
-    if (cut) { next.latest = cut; next.latest_at = live.at; } else { delete next.latest; delete next.latest_at; }
+    if (cut) { next.latest = cut; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
   } else if (described || state !== t.state) {
     // New words, or a state moved, with no line of its own: the old line goes (setReply, latestFollowsState).
     delete next.latest; delete next.latest_at;
   }
   return { t: next, latestRoom };
+}
+
+/** `at`, or a moment after the newest time thread `t` holds (his messages, their answers, its description, its latest line). Pure. */
+function afterAll(t: OrgThread, at: string): string {
+  const times = [t.replyAt, t.latest_at, ...t.messages.flatMap((m) => [m.at, m.answer?.at])].filter((x): x is string => !!x);
+  const newest = times.reduce((a, b) => (b > a ? b : a), '');
+  if (!newest || at > newest) return at;
+  const ms = Date.parse(newest);
+  return Number.isFinite(ms) ? new Date(ms + 1).toISOString() : at;
 }
 
 /** The thread as its card draws it now: `t` itself when nothing is written for it. */
