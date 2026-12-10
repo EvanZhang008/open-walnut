@@ -15,6 +15,7 @@ import {
 import { signatureKey } from './signature.js'
 import { USAGE_ALARMS } from './usage-alarms.js'
 import { DISK_FULL_METRIC } from '../replication/disk-full.js'
+import { DISK_WRITTEN_DAY_METRIC } from './collect.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -27,6 +28,22 @@ const STALL_LOG_LINES = [
   signatureKey(STALL_LOG_SUBSYSTEM, HISTOGRAM_STALL_MESSAGE),
 ]
 
+/**
+ * The most the server's process may write to disk in 24 hours before `disk.written` rings.
+ *
+ * Read off the maintainer's Mac, 2026-12-08 to 12-10 (the kernel's count per process, sampled
+ * every 5 minutes): 89 GiB and 72 GiB a day. Two parts of about the same size:
+ *  - a start on a new build writes about 0.9 GiB (the host servers' packages for every platform,
+ *    the process manager's binary, plugin bundles), and the server was deployed 58 and 44 times a
+ *    day; deploys are now at most one an hour while someone uses Walnut, so at most about 22 GiB;
+ *  - between starts, 25 to 60 MB a minute while sessions run (next to nothing overnight), most of
+ *    it files and rows written again unchanged, which the writers now leave out: about 15 GiB
+ *    on a day of 14 busy hours is what is left.
+ * 40 leaves a day of hourly deploys and heavy use inside the budget and rings well before the
+ * 70 to 89 of those days. A person changes it on the Health page.
+ */
+export const DISK_WRITTEN_BUDGET_GB = 40
+
 export const BUILTIN_ALARMS: readonly AlarmDef[] = [
   {
     id: 'disk.free',
@@ -36,6 +53,18 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     evaluationPeriods: 3, datapointsToAlarm: 3, missing: 'missing',
     also: { metric: 'disk.used_pct', stat: 'max', comparison: '>', threshold: 85 },
     unit: 'GB', action: { autoFix: 'disk-sweep', then: 'fix-task', card: true, graceMin: 30 },
+  },
+  {
+    // 2026-12-09: the server wrote 89 GiB to the maintainer's Mac in a day, its files no larger at
+    // the end (stores and exports written again with the text they already held, whole rows of a
+    // database replaced for one field). Nothing rang: a file written over takes no space. The
+    // threshold is DISK_WRITTEN_BUDGET_GB (its reasons there).
+    id: 'disk.written',
+    title: 'Server writes too much to disk',
+    description: 'What the Walnut server\'s own process wrote to disk in the last 24 hours. Files written over and over take no space, so the disk-space alarm stays quiet, but they wear the SSD. The log\'s "memory sample" lines name the files (diskTop).',
+    metric: DISK_WRITTEN_DAY_METRIC, kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>', threshold: DISK_WRITTEN_BUDGET_GB,
+    evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'missing',
+    unit: 'GB per day', action: { then: 'fix-task' },
   },
   {
     id: 'host.link',

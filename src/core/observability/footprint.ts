@@ -27,7 +27,12 @@ interface BunFfi {
 }
 let reader: Reader | null | undefined;
 
-function load(): Reader | null {
+/**
+ * A reader of one u64 of this process's rusage_info (libproc proc_pid_rusage, through bun:ffi):
+ * `flavor` is the struct's version, `u64s` its size in 8-byte words (the uuid is two), `index`
+ * the word read. Null where it cannot be read (Linux, Node, a failed load).
+ */
+export function rusageWordReader(flavor: number, u64s: number, index: number): Reader | null {
   if (process.platform !== 'darwin' || !(globalThis as { Bun?: unknown }).Bun) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -35,12 +40,16 @@ function load(): Reader | null {
     const lib = ffi.dlopen('/usr/lib/libproc.dylib', {
       proc_pid_rusage: { args: [ffi.FFIType.i32, ffi.FFIType.i32, ffi.FFIType.ptr], returns: ffi.FFIType.i32 },
     });
-    const buf = new BigUint64Array(V0_U64S);
+    const buf = new BigUint64Array(u64s);
     const at = ffi.ptr(buf);
-    return () => (lib.symbols.proc_pid_rusage(process.pid, RUSAGE_INFO_V0, at) === 0 ? Number(buf[FOOTPRINT_INDEX]) : null);
+    return () => (lib.symbols.proc_pid_rusage(process.pid, flavor, at) === 0 ? Number(buf[index]) : null);
   } catch {
     return null;
   }
+}
+
+function load(): Reader | null {
+  return rusageWordReader(RUSAGE_INFO_V0, V0_U64S, FOOTPRINT_INDEX);
 }
 
 /** The physical footprint in whole MB, or null where it cannot be read. */

@@ -16,7 +16,7 @@
 import { log } from '../../logging/index.js'
 import { allAlarms, logLineOwners } from './alarms.js'
 import { flapHeld, sameEpisode } from './transitions.js'
-import { MinuteCollector, type SignatureCount } from './collect.js'
+import { DISK_WRITTEN_DAY_METRIC, DISK_WRITTEN_METRIC, MinuteCollector, type SignatureCount } from './collect.js'
 import { evaluateAlarm, fillPattern, indexRows, matchSeries, MINUTE_MS, parseSeriesKey, type RowIndex } from './evaluate.js'
 import {
   chronicDays, chronicVerdict, hourStart, logDef, signatureId, spikeBaseline, spikeThreshold, spikeVerdict, HOUR_MS,
@@ -195,7 +195,15 @@ export class HealthMonitor {
   /** Boots and shutdown cut-offs of this server in the last 24 hours. */
   private serverGauges(now: number): Record<string, number> {
     const day = now - 86_400_000
+    // What the process wrote to disk in the minutes of the last 24 hours that have a reading
+    // (none where the kernel does not say: the gauge is left out, and its alarm reads no data).
+    let writtenMb: number | null = null
+    for (const r of this.rows) {
+      const mb = r.t > day ? r.v[DISK_WRITTEN_METRIC] : undefined
+      if (typeof mb === 'number') writtenMb = (writtenMb ?? 0) + mb
+    }
     return {
+      ...(writtenMb === null ? {} : { [DISK_WRITTEN_DAY_METRIC]: Math.round((writtenMb / 1024) * 10) / 10 }),
       'server.restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day).length,
       'server.unplanned_restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && unplannedRestart(e, this.state.events, now)).length,
       'server.deploys_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && e.sameBuild !== true).length,

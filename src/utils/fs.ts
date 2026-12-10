@@ -7,18 +7,33 @@ import { withFileLock } from './file-lock.js';
 import { enterWrite, gated } from './write-gate.js';
 import { selfHealDataDirJson } from './json-conflict-recovery.js';
 import { noteJsonIo, noteJsonWriteSkipped } from '../core/observability/json-io.js';
+import { noteDiskWrite, noteDiskWriteSkipped } from '../core/observability/disk-writes.js';
+
+/** How a file is written (writeJsonFile, writeJsonText, writeTextFile). */
+export interface WriteOptions {
+  mode?: number;
+  /**
+   * The bytes and the rename reach the disk before the write resolves (fsync of the file, then of
+   * its directory), for a record a power loss must not roll back (a fence that keeps a message
+   * from running twice). Always written, never left out as unchanged.
+   */
+  durable?: boolean;
+  /**
+   * What names the content for the unchanged check, in place of the text's own digest: an export
+   * passes the hash of its rows, so a fresh timestamp alone does not make it another text.
+   */
+  contentKey?: string;
+  /** Write even when the file holds this content (a caller's own refresh of it). */
+  always?: boolean;
+}
 
 /**
  * Atomically write JSON to a file (write to tmp, then rename).
- *
- * `durable`: the bytes and the rename reach the disk before this resolves
- * (fsync of the file, then of its directory), for a record a power loss must
- * not roll back (a fence that keeps a message from running twice).
  */
 export async function writeJsonFile(
   filePath: string,
   data: unknown,
-  options: { mode?: number; durable?: boolean } = {},
+  options: WriteOptions = {},
 ): Promise<void> {
   await writeJsonText(filePath, jsonFileText(data), options);
 }
@@ -28,38 +43,142 @@ export function jsonFileText(data: unknown): string {
   return JSON.stringify(data, null, 2) + '\n';
 }
 
-/** writeJsonFile for text jsonFileText already made. */
+/** writeJsonFile for text jsonFileText already made. True when the bytes were written (writeTextFile). */
 export async function writeJsonText(
   filePath: string,
   text: string,
-  options: { mode?: number; durable?: boolean } = {},
-): Promise<void> {
-  noteJsonIo(filePath, false, text.length);
-  await writeTextFile(filePath, text, options);
+  options: WriteOptions = {},
+): Promise<boolean> {
+  const wrote = await writeTextFile(filePath, text, options);
+  if (wrote) noteJsonIo(filePath, false, text.length);
+  else noteJsonWriteSkipped(filePath);
+  return wrote;
 }
 
 /**
- * Atomically write text to a file (write to tmp, then rename), with the same options as
- * writeJsonFile. The tmp name is `.open-walnut-<hex>.tmp`, which the data hub's .gitignore leaves
- * out, so a crash mid-write never syncs a half file.
+ * Atomically write text to a file (write to tmp, then rename). The tmp name is
+ * `.open-walnut-<hex>.tmp`, which the data hub's .gitignore leaves out, so a crash mid-write never
+ * syncs a half file.
+ *
+ * A file that still is what this process last wrote to it, asked to hold the same content again,
+ * is left as it is (see `lastWritten`): only its mtime moves, as a write would move it, and the
+ * answer is false. True when the bytes were written.
  */
 export function writeTextFile(
   filePath: string,
   text: string,
-  options: { mode?: number; durable?: boolean } = {},
-): Promise<void> {
+  options: WriteOptions = {},
+): Promise<boolean> {
   // The standby copy's write gate (write-gate.ts): off, this calls straight through.
-  return gated(() => writeTextFileNow(filePath, text, options));
+  return gated(() => inTurn(filePath, () => writeTextFileNow(filePath, text, options)));
+}
+
+/**
+ * The writes of one file run one after another, in the order they were asked: the file ends as
+ * the last call's text. Two writes of a file at once used to race to their renames, which the
+ * unchanged check below would have made worse (a write that only looks at the file is quicker
+ * than one that writes it).
+ */
+const turns = new Map<string, Promise<unknown>>();
+
+function inTurn<T>(filePath: string, write: () => Promise<T>): Promise<T> {
+  const run = (turns.get(filePath) ?? Promise.resolve()).then(write, write);
+  const tail = run.then(() => {}, () => {});
+  turns.set(filePath, tail);
+  void tail.then(() => { if (turns.get(filePath) === tail) turns.delete(filePath); });
+  return run;
+}
+
+/**
+ * What this process last wrote to each file through writeTextFile: the content's digest (or the
+ * caller's contentKey), and the file's inode, size and mtime as that write left them.
+ *
+ * Why (2026-12-09): the live server wrote 89 GiB to disk in a day with its files no larger, much
+ * of it the same text written to the same file again (a store saved after a change that changed
+ * nothing, an export whose rows had not moved). A write of content with this digest, to a file
+ * whose stamp still is that write's, would put back the bytes already there: it is left out.
+ * The stamp is read from the temp file before the rename (a rename keeps the inode), so a file
+ * another writer replaced or edited since never matches. Bounded: the oldest entry goes first.
+ *
+ * The file's mtime still moves, by a change of its metadata alone: code that reads a file's age
+ * as "when it was last written" (a sweep of old files, a cache keyed on the stat, an import gated
+ * on the mtime) sees what it saw when the bytes were written again. So does its mode.
+ *
+ * A file with more than one name (a hard-linked copy of a data home) is always written: the
+ * touch would move the mtime of every name, where a write gives this name a file of its own.
+ *
+ * updateJsonFile does not ask this: it compares the text it read under the file's lock.
+ */
+const lastWritten = new Map<string, { digest: string; stamp: string }>();
+const LAST_WRITTEN_MAX = 4_000;
+
+/**
+ * A digest of `text` for an unchanged check (here, and a writer with its own: history-view-snapshot.ts). Bun's own hash (64 bits, about a millisecond for
+ * 10 MB) with the length beside it; SHA-1 where there is no Bun (tests on Node). Not a security
+ * boundary: a clash would leave out one write of a text of the same length.
+ */
+export function textDigest(text: string): string {
+  const bun = (globalThis as { Bun?: { hash?: (input: string) => number | bigint } }).Bun;
+  if (typeof bun?.hash === 'function') return `${bun.hash(text).toString(36)}:${text.length}`;
+  return crypto.createHash('sha1').update(text).digest('base64');
+}
+
+/** A file's inode, size and mtime; null when it is gone, or (`alone`) has another name too. */
+async function fileStamp(filePath: string, alone = false): Promise<string | null> {
+  const st = await fs.stat(filePath).catch(() => null);
+  return st && !(alone && st.nlink > 1) ? `${st.ino}:${st.size}:${st.mtimeMs}` : null;
+}
+
+/** A stamp without its mtime: which file it is, and how long. */
+const stampFile = (stamp: string): string => stamp.slice(0, stamp.lastIndexOf(':'));
+
+function rememberWritten(filePath: string, digest: string, stamp: string | null): void {
+  lastWritten.delete(filePath);
+  if (stamp === null) return;
+  lastWritten.set(filePath, { digest, stamp });
+  if (lastWritten.size > LAST_WRITTEN_MAX) lastWritten.delete(lastWritten.keys().next().value as string);
+}
+
+/** Tests only: forget what was written, so the next write of each file is made. */
+export function _forgetWrittenTextsForTesting(): void {
+  lastWritten.clear();
+}
+
+/**
+ * The write left out: `filePath` already holds the content. Its mtime moves as a write's would,
+ * and it takes the mode the write asked for. `seen`: the file's stamp when it was found unchanged;
+ * the touched file is remembered as holding `digest` only when it still is that file. False when
+ * the file is not there to touch or was replaced meanwhile: the caller writes it.
+ */
+async function touchInstead(filePath: string, digest: string, seen: string, mode: number | undefined): Promise<boolean> {
+  const now = new Date();
+  try {
+    await fs.utimes(filePath, now, now);
+    if (mode !== undefined) await fs.chmod(filePath, mode);
+  } catch { return false; }
+  const stamp = await fileStamp(filePath);
+  if (stamp === null || stampFile(seen) !== stampFile(stamp)) return false;
+  rememberWritten(filePath, digest, stamp);
+  return true;
 }
 
 async function writeTextFileNow(
   filePath: string,
   text: string,
-  options: { mode?: number; durable?: boolean },
-): Promise<void> {
+  options: WriteOptions,
+): Promise<boolean> {
+  const digest = options.contentKey ?? textDigest(text);
+  const bytes = Buffer.byteLength(text);
+  if (!options.durable && !options.always) {
+    const kept = lastWritten.get(filePath);
+    // The stat only when the content is the one remembered: every other write costs no more than before.
+    const seen = kept?.digest === digest ? await fileStamp(filePath, true) : null;
+    if (seen !== null && kept!.stamp === seen && await touchInstead(filePath, digest, seen, options.mode)) {
+      noteDiskWriteSkipped(bytes);
+      return false;
+    }
+  }
   const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
-
   // tmp file must live in the SAME directory as the target: rename() across
   // filesystems fails with EXDEV (e.g. tmpfs /tmp → EBS data dir on Linux).
   const tmpFile = path.join(
@@ -67,6 +186,7 @@ async function writeTextFileNow(
     `.open-walnut-${crypto.randomBytes(8).toString('hex')}.tmp`,
   );
   try {
+    await fs.mkdir(dir, { recursive: true });
     if (options.durable) {
       const file = await fs.open(tmpFile, 'w', options.mode);
       try {
@@ -79,6 +199,7 @@ async function writeTextFileNow(
         ...(options.mode === undefined ? {} : { mode: options.mode }),
       });
     }
+    const stamp = await fileStamp(tmpFile);
     // The pull's rename gate (write-gate.ts): a pull moving the data repo's tree never
     // replaces this file between its own check of it and its rename.
     const release = await enterWrite();
@@ -87,12 +208,16 @@ async function writeTextFileNow(
     } finally {
       release();
     }
+    noteDiskWrite(filePath, bytes);
+    rememberWritten(filePath, digest, stamp);
     if (options.mode !== undefined) await fs.chmod(filePath, options.mode);
     if (options.durable) {
       const handle = await fs.open(dir, 'r');
       try { await handle.sync(); } catch { /* a filesystem that refuses a directory fsync */ } finally { await handle.close(); }
     }
+    return true;
   } catch (err) {
+    lastWritten.delete(filePath);
     await fs.rm(tmpFile, { force: true }).catch(() => {});
     throw err;
   }
@@ -162,7 +287,9 @@ export async function readJsonFile<T>(filePath: string, fallback: T, options: { 
 }
 
 /** readJsonFile, with the text it parsed: null when the value is the fallback or a self-healed copy. */
-async function readJsonFileAndText<T>(filePath: string, fallback: T, options: { readErrors?: 'fallback' | 'throw' } = {}): Promise<{ value: T; text: string | null }> {
+async function readJsonFileAndText<T>(
+  filePath: string, fallback: T, options: { readErrors?: 'fallback' | 'throw' } = {},
+): Promise<{ value: T; text: string | null }> {
   let content: string;
   try {
     content = await fs.readFile(filePath, 'utf-8');
@@ -227,6 +354,9 @@ async function readJsonFileAndText<T>(filePath: string, fallback: T, options: { 
  * `current` itself is persisted. The write goes through the atomic
  * `writeJsonFile`. Returns the persisted value.
  *
+ * A mutation that leaves the file's text as it was read writes nothing (below);
+ * another text is always written, whatever this process remembers of the file.
+ *
  * "FRESH copy" covers the missing-file case too: the read below hands `mutate`
  * a copy of `fallback`, never `fallback` itself, so mutating in place cannot
  * poison a shared fallback object for every later read (see `safeClone`).
@@ -235,7 +365,7 @@ export async function updateJsonFile<T>(
   filePath: string,
   fallback: T,
   mutate: (current: T) => T | Promise<T> | undefined | Promise<undefined>,
-  options: { mode?: number; durable?: boolean } = {},
+  options: Pick<WriteOptions, 'mode' | 'durable'> = {},
 ): Promise<T> {
   return withFileLock(filePath, async () => {
     const { value: current, text: before } = await readJsonFileAndText<T>(filePath, fallback);
@@ -245,8 +375,9 @@ export async function updateJsonFile<T>(
     // its node's 367 KB state about every 7 s, most of the writes the same bytes, each one a new file
     // for the file watchers and the data repo to see). The bytes are compared, never the objects.
     const text = jsonFileText(next);
-    if (text !== before) await writeJsonText(filePath, text, options);
-    else await keepUnchanged(filePath, options);
+    // The text read under the lock decides, never what writeTextFile remembers of the file.
+    if (text !== before) await writeJsonText(filePath, text, { ...options, always: true });
+    else await keepUnchanged(filePath, text, options);
     return next;
   });
 }
@@ -256,8 +387,9 @@ export async function updateJsonFile<T>(
  * durable record the bytes on disk (they may have come by a write that never synced: a pull, a
  * writer that crashed before its fsync). Neither replaces the file, so no watcher sees a change.
  */
-async function keepUnchanged(filePath: string, options: { mode?: number; durable?: boolean }): Promise<void> {
+async function keepUnchanged(filePath: string, text: string, options: { mode?: number; durable?: boolean }): Promise<void> {
   noteJsonWriteSkipped(filePath);
+  noteDiskWriteSkipped(Buffer.byteLength(text));
   if (options.mode !== undefined) await fs.chmod(filePath, options.mode);
   if (options.durable) {
     const handle = await fs.open(filePath, 'r');

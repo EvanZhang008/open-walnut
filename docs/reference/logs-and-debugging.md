@@ -185,6 +185,30 @@ Message-send latency is logged as `message delivered {deliveryMs, path, messageI
 - Measure end-to-end honestly: `browser [send] dispatching` and `web session message via RPC` share the **same server-logger clock**, so pair them by `sessionId` (not by external `date`/bash time). Stages: `dispatching`→`session message via RPC`→`message enqueued`→`messages batched`→`message delivered`. The `deliveryMs` field only covers enqueue→delivered, so it *misses* any pre-enqueue event-loop lag.
 - `scripts/walnut-logs.sh diagnose [sid] | busstorm [sid] | trace <sid> | pipe <sid> | session <sid> | delivery [sid] | slow [ms] | daemon <sid>`: see the log-toolkit section below. **For "send is slow", start with `diagnose <sid>`: it auto-labels the cause (Bug D mid-turn stall / event-loop starvation / slow resume).**
 
+## How much the server writes to disk
+
+A file written over with the text it already holds takes no space, so no disk alarm rings; it wears
+the SSD and feeds the file system's event log. 2026-12-09: the live server wrote 89 GiB in a day
+(the kernel's count for its process), with its data files no larger at the end.
+
+- **The day's total**: each minute row of the health monitor (`WALNUT_HOME/local/health-monitor/minutes-<UTC day>.jsonl`)
+  carries `process.disk_written_mb`, what the server's process wrote in that minute (macOS
+  `proc_pid_rusage`, Linux `/proc/self/io`), and `process.disk_written_gb_24h`, the last 24 hours of
+  it. The alarm `disk.written` rings over `DISK_WRITTEN_BUDGET_GB` (`src/core/health-monitor/alarms.ts`)
+  and opens its fix task. A process's last minute before it stops is not counted.
+- **Which files**: every `memory sample` log line (one per 10 minutes) has `diskTop`: what the shared
+  write helpers and each database's WAL wrote since the line before (`all=`), what the helpers left
+  out because the file already held the text (`same=`), and the kinds of file that took the most
+  (`projections/tasks.json=75.8MB/57`). Files written another way (a download, a copy, a log) are in
+  the process's total only (`src/core/observability/disk-writes.ts`).
+- **A start costs about 0.9 GiB on a new build** (the host servers' packages for every platform, the
+  process manager's binary, the plugin bundles), so the number of deploys in a day is part of its total.
+- **The rule for a writer**: write a file through `writeJsonFile`, `writeTextFile` or `updateJsonFile`
+  (`src/utils/fs.ts`), which leave a file alone when it already holds the text. A store that changes
+  many times a minute keeps its small hot part apart from its large cold part, or gathers its changes
+  and writes them together; an export compares its rows without its timestamp before it writes.
+  Guards: `tests/utils/write-unchanged-skip.test.ts`, `tests/e2e/disk-write-budget.test.ts`.
+
 ## Debugging the Claude Code CLI (stuck or silent sessions)
 
 When a session goes `idle` with no output, gets stuck mid-turn, or the CLI appears hung, check **Claude Code's own trace log**. Walnut passes `--debug` to every `claude -p` spawn by default, so this log is always available.

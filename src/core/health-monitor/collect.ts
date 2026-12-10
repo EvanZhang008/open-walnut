@@ -7,6 +7,7 @@
  *  - A tap on warn/error log lines: one count per kind (signature.ts), kept
  *    apart from the row (log-store in engine.ts), plus the row's totals.
  *  - Gauges read at the minute's end: disk, open files, memory pressure, RSS,
+ *    what the process wrote to disk in the minute,
  *    the SSH certificate, and gauges other modules set (the status check).
  *
  * Every read is async or a cheap in-memory getter: this runs on the server's
@@ -21,11 +22,20 @@ import { signatureKey } from './signature.js'
 import { USAGE_COUNTERS } from '../usage-watch/counters.js'
 import type { MinuteRow } from './types.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../stall-cause.js'
+import { processDiskBytesWrittenSinceLast } from '../observability/disk-writes.js'
 
 const GiB = 1024 ** 3
 
 /** A resumed CLI's start on a machine short of memory (delivery-latency.ts resumeMachineShare). */
 export const RESUME_MACHINE_METRIC = 'send.delivery.resume.machine'
+
+/**
+ * What this server's process wrote to disk in the minute, in MB (the kernel's count for the
+ * process, observability/disk-writes.ts). The engine sums a day of it (DISK_WRITTEN_DAY_METRIC).
+ */
+export const DISK_WRITTEN_METRIC = 'process.disk_written_mb'
+/** The last 24 hours of DISK_WRITTEN_METRIC, in GB: what the `disk.written` alarm reads. */
+export const DISK_WRITTEN_DAY_METRIC = 'process.disk_written_gb_24h'
 
 /** Registry counters kept as `<name>{labels}` sums (the real-use recorder's too: usage-watch/record.ts). */
 const COUNTERS = new Set(['host.link.lost', ...USAGE_COUNTERS])
@@ -77,6 +87,8 @@ export interface GaugeReaders {
   memoryPressure?: () => 'normal' | 'warn' | 'critical' | null
   sshCertExpiring?: () => Promise<boolean | null>
   rssBytes?: () => number
+  /** Bytes the process wrote to disk since this was last asked (null: the kernel does not say). */
+  diskWrittenSinceLast?: () => Promise<number | null>
 }
 
 async function defaultFdCount(): Promise<number | null> {
@@ -186,6 +198,10 @@ export class MinuteCollector {
     try {
       const exp = await r.sshCertExpiring?.()
       if (exp !== null && exp !== undefined) out['ssh.cert.expiring'] = exp ? 1 : 0
+    } catch { /* none */ }
+    try {
+      const bytes = await (r.diskWrittenSinceLast ?? processDiskBytesWrittenSinceLast)()
+      if (bytes !== null) out[DISK_WRITTEN_METRIC] = round(bytes / (1024 * 1024))
     } catch { /* none */ }
     try {
       out['process.rss_mb'] = Math.round((r.rssBytes ?? (() => process.memoryUsage.rss()))() / (1024 * 1024))

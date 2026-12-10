@@ -23,6 +23,7 @@ import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.j
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
 import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, sqliteWorker, type Database } from '../lib/sqlite.js'
+import { noteDiskWrite } from './observability/disk-writes.js'
 
 export const CHECK_EVERY_MS = 10_000
 /** A checkpoint this slow is logged: the time it would have held the loop. */
@@ -124,6 +125,14 @@ export function walShmReadersHeld(): string[] {
  * size stands in then.
  */
 export async function walFramesPending(file: string): Promise<number | null> {
+  const c = await walCounters(file)
+  return c && c.mx >= c.backfilled ? c.mx - c.backfilled : null
+}
+
+interface WalCounters { mx: number; backfilled: number; pageSize: number }
+
+/** The wal-index header's frame counts and page size (offset 14; 1 stands for 65536), or null when it cannot be read. */
+async function walCounters(file: string): Promise<WalCounters | null> {
   try {
     const buf = await readHeld(`${file}-shm`, 100, 0)
     if (!buf || buf.length < 100) return null
@@ -131,12 +140,31 @@ export async function walFramesPending(file: string): Promise<number | null> {
     const u32 = (at: number) => (le ? buf.readUInt32LE(at) : buf.readUInt32BE(at))
     // Header version 3007000 in both copies of the header: else it is not one we can read.
     if (u32(0) !== 3007000 || u32(48) !== 3007000) return null
-    const mx = u32(16)
-    const backfilled = u32(96)
-    return mx >= backfilled ? mx - backfilled : null
+    const szPage = le ? buf.readUInt16LE(14) : buf.readUInt16BE(14)
+    return { mx: u32(16), backfilled: u32(96), pageSize: szPage === 1 ? 65536 : szPage || 4096 }
   } catch {
     return null
   }
+}
+
+/** Each file's counters at the round before, for the bytes written between two rounds. */
+const walSeen = new Map<string, WalCounters>()
+/** A WAL frame is its page and a 24-byte header (sqlite.org/walformat.html). */
+const WAL_FRAME_HEADER = 24
+
+/**
+ * The bytes `file`'s database wrote between the last round and this one, noted for the disk-write
+ * ledger (observability/disk-writes.ts): the frames added to its WAL, and the frames a checkpoint
+ * copied into the database file (at most: a page changed twice is copied once). A count that fell
+ * is a WAL that started again from its first frame: what it holds now is what was written since.
+ */
+function noteWalWrites(file: string, now: WalCounters): void {
+  const was = walSeen.get(file)
+  walSeen.set(file, now)
+  if (!was) return
+  const frames = now.mx >= was.mx ? now.mx - was.mx : now.mx
+  const copied = now.backfilled >= was.backfilled ? now.backfilled - was.backfilled : now.backfilled
+  noteDiskWrite(file, frames * (now.pageSize + WAL_FRAME_HEADER) + copied * now.pageSize)
 }
 
 async function walBytes(file: string): Promise<number> {
@@ -160,8 +188,10 @@ async function oneRound(): Promise<void> {
   await releaseStaleHeld()
   for (const [file, { conns, pages }] of dueFiles()) {
     const s = stateOf(file)
+    const counters = await walCounters(file)
+    if (counters) noteWalWrites(file, counters)
     if (s.running) continue
-    const frames = await walFramesPending(file)
+    const frames = counters && counters.mx >= counters.backfilled ? counters.mx - counters.backfilled : null
     if (frames === null) {
       if (s.pageSize === null) {
         try { s.pageSize = Number(conns[0].pragma('page_size', { simple: true })) || 4096 } catch { s.pageSize = 4096 }
@@ -211,6 +241,7 @@ export function stopWalCheckpointer(): void {
   if (timer) { clearInterval(timer); timer = null }
   setWalCheckpointsOffLoop(false)
   files.clear()
+  walSeen.clear()
   // Kept handles stay: one closed while its database is open would drop SQLite's locks on it.
   void releaseStaleHeld()
 }

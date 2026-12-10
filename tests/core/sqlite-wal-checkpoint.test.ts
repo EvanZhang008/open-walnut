@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
 import { shmLockHolder, lockProbeAvailable } from '../helpers/sqlite-lock-probe.js'
+import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js'
 import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointsRunning, walCheckpointStats, walFramesPending, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
@@ -166,6 +167,26 @@ describe('WAL checkpoints off the event loop', () => {
     expect(sqliteThreshold(db)).toBe(0)
     expect(db.walCheckpointPages).toBe(1000)
     expect(walConnectionsNow()).toContain(db)
+  })
+
+  it('each round notes what the database wrote since the round before, for the disk-write ledger', async () => {
+    // 2026-12-09: 89 GiB written in a day and nothing said which database took how much.
+    _resetDiskWritesForTesting()
+    const { db } = openLikeTheStores(100_000)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    const mine = () => diskWritesSince().find((r) => r.kind.endsWith('store.sqlite'))
+    // The first round only reads where the WAL stands.
+    await checkpointRound()
+    expect(mine()).toBeUndefined()
+    write(db, 40)
+    await checkpointRound()
+    // About 40 pages of rows, each frame its page and a 24-byte header; a few more for the tree.
+    expect(mine()!.bytes).toBeGreaterThanOrEqual(40 * (4096 + 24))
+    expect(mine()!.bytes).toBeLessThan(80 * (4096 + 24))
+    const after = mine()!.bytes
+    // Nothing written since: nothing noted.
+    await checkpointRound()
+    expect(mine()!.bytes).toBe(after)
   })
 
   it('a round leaves a WAL under its threshold alone', async () => {
