@@ -3,9 +3,10 @@
  * question under it is painted with a CSS Custom Highlight in its branch hue,
  * and clicking it (with nothing selected) opens that question.
  *
- * Ranges are RE-DERIVED from text after every re-render (AGENTS Range rules: a
- * Range dies with the text node it was built on), rAF-debounced off a
- * MutationObserver. Painted as a faint background in both engines (the WebKit
+ * Ranges are RE-DERIVED from text after every change under the container (AGENTS
+ * Range rules: a Range dies with the text node it was built on), rAF-debounced off
+ * a MutationObserver; a passage whose message nothing changed in keeps the Range
+ * it was found at (placedRange). Painted as a faint background in both engines (the WebKit
  * `::highlight` underline is not reliable, and one rule for both engines beats
  * an engine fork); resolved questions paint fainter. Registered AFTER the pin
  * highlight with a higher priority, so a passage that is both pinned and asked
@@ -131,6 +132,51 @@ function repaintMarks() {
   }
 }
 
+/** A passage as a derive located it: for which question and quote, the text it held, and what the
+ *  locator read to find it (its message row, else the whole container): a change in there locates
+ *  it again, since the locator weighs the text around a quote and picks among its copies. */
+export interface PlacedPassage {
+  msgId: string;
+  quote: string;
+  range: Range;
+  pieces: Range[] | null | undefined;
+  text: string;
+  root: Node;
+}
+
+/** More changes than this between two derives: every passage is located again. */
+const MAX_TOUCHED = 1_000;
+
+const quoteKey = (q: SessionPinnedQuote | undefined): string => (q ? `${q.prefix ?? ''}\0${q.exact}\0${q.suffix ?? ''}` : '');
+
+export function placeOf(s: ThreadMarkSpec, range: Range, pieces: Range[] | null | undefined, container: Element): PlacedPassage {
+  const common = range.commonAncestorContainer;
+  const el = common.nodeType === 1 ? common as Element : common.parentElement;
+  return { msgId: s.parentMsgId, quote: quoteKey(s.quote), range, pieces, text: range.toString(), root: el?.closest('[data-message-id]') ?? container };
+}
+
+/** Every node a change touched, and every element above them: a passage's root is in it when
+ *  something changed inside the root. */
+export function touchedAndAbove(touched: readonly Node[]): Set<Node> {
+  const out = new Set<Node>();
+  for (const n of touched) {
+    for (let x: Node | null = n; x && !out.has(x); x = x.parentNode) out.add(x);
+  }
+  return out;
+}
+
+/**
+ * The passage located last time still stands where it was: the same question and quote, its
+ * nodes still in the page, nothing changed inside the element that holds it, the same text. A
+ * Range follows the edits around it, so rows drawn or dropped elsewhere leave it as it is.
+ */
+export function placedRange(p: PlacedPassage, s: ThreadMarkSpec, touched: ReadonlySet<Node>): boolean {
+  if (p.msgId !== s.parentMsgId || p.quote !== quoteKey(s.quote)) return false;
+  if (p.range.collapsed || !p.range.startContainer.isConnected || !p.range.endContainer.isConnected || !p.root.isConnected) return false;
+  if (touched.has(p.root)) return false;
+  return p.range.toString() === p.text;
+}
+
 function setPanelMarks(panelKey: string, marks: ThreadMark[]) {
   const byName = new Map<string, Range[]>();
   for (const m of marks) {
@@ -253,6 +299,15 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     paintLiveBars(layer, liveBarsFor(marks.current, layer, argsRef.current.containerRef.current, live?.clip?.() ?? null));
   }, []);
 
+  // Each passage as last located, kept while it holds (placedRange): a derive runs after every
+  // change under the container, and locating every passage again (each one indexes its message's
+  // text) was about 400 ms of one Home to Org on the user's page weight while its chats grew
+  // (2026-12-10, app-responsiveness-budget.spec.ts). The watch outlives each run of the effect
+  // below, so a change between two runs is not missed.
+  const placed = useRef(new Map<string, PlacedPassage>());
+  const watch = useRef<{ el: Element; mo: MutationObserver; touched: Node[]; changed: (() => void) | null; locate?: unknown; pieces?: unknown } | null>(null);
+  useEffect(() => () => { watch.current?.mo.disconnect(); watch.current = null; }, []);
+
   // Derive + paint, and re-derive whenever the text under the ranges changes.
   const derivedOnce = useRef(false);
   useEffect(() => {
@@ -260,19 +315,55 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     const layer = argsRef.current.live?.layerRef.current ?? null;
     if (!enabled || !el || specs.length === 0) {
       marks.current = [];
+      placed.current.clear();
+      watch.current?.mo.disconnect();
+      watch.current = null;
       setPanelMarks(panelKey, []);
       if (layer) paintLiveBars(layer, []);
       argsRef.current.onDerived?.([]);
       return;
     }
+    if (watch.current?.el !== el) {
+      watch.current?.mo.disconnect();
+      placed.current.clear();
+      const w: NonNullable<typeof watch.current> = {
+        el,
+        touched: [],
+        changed: null,
+        // Held until a derive reads them; past the cap a derive locates every passage anyway, and a
+        // hidden tab runs no frame to derive in.
+        mo: new MutationObserver((records) => {
+          for (const r of records) if (w.touched.length <= MAX_TOUCHED) w.touched.push(r.target);
+          w.changed?.();
+        }),
+      };
+      w.mo.observe(el, { childList: true, subtree: true, characterData: true });
+      watch.current = w;
+    }
+    const w = watch.current;
     const derive = () => {
       derivedOnce.current = true;
+      // Another locator (a file surface's skip set) finds its passages anew.
+      if (w.locate !== argsRef.current.locatePassage || w.pieces !== argsRef.current.piecesOf) {
+        placed.current.clear();
+        w.locate = argsRef.current.locatePassage;
+        w.pieces = argsRef.current.piecesOf;
+      }
+      // What changed since the last derive, the records not delivered yet included.
+      for (const r of w.mo.takeRecords()) if (w.touched.length <= MAX_TOUCHED) w.touched.push(r.target);
+      // So many changes (a chat drawn again): every passage is located again.
+      if (w.touched.length > MAX_TOUCHED) placed.current.clear();
+      const touched = touchedAndAbove(w.touched.splice(0));
+      const kept = new Map<string, PlacedPassage>();
       const out: ThreadMark[] = [];
       for (const s of argsRef.current.specs) {
-        const range = argsRef.current.locatePassage({ msgId: s.parentMsgId, quote: s.quote });
+        const before = placed.current.get(s.key);
+        const held = before && placedRange(before, s, touched);
+        const range = held ? before.range : argsRef.current.locatePassage({ msgId: s.parentMsgId, quote: s.quote });
         if (range) {
+          const pieces = held ? before.pieces : argsRef.current.piecesOf?.(range);
+          kept.set(s.key, held ? before : placeOf(s, range, pieces, el));
           const { live, wait } = markFlagsOf(s, liveKeys);
-          const pieces = argsRef.current.piecesOf?.(range);
           out.push({
             key: s.key, ...(s.headId ? { headId: s.headId } : {}), range, ...(pieces ? { pieces } : {}), hue: s.hue, resolved: s.resolved, title: s.title,
             ...(s.neutral ? { neutral: true } : {}), ...(s.neutral && s.state ? { state: s.state } : {}),
@@ -280,6 +371,7 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
           });
         }
       }
+      placed.current = kept;
       marks.current = byUrgency(out);
       setPanelMarks(panelKey, out);
       paintLive();
@@ -296,12 +388,11 @@ export function useThreadMarks(args: UseThreadMarksArgs): ThreadMarkTipStore {
     let first: ReturnType<typeof setTimeout> | undefined;
     if (derivedOnce.current) derive();
     else raf = requestAnimationFrame(() => { raf = 0; first = setTimeout(derive, 0); });
-    const mo = new MutationObserver(() => {
+    w.changed = () => {
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; derive(); });
-    });
-    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    };
     return () => {
-      mo.disconnect();
+      w.changed = null;
       clearTimeout(first);
       if (raf) cancelAnimationFrame(raf);
       setPanelMarks(panelKey, []);
