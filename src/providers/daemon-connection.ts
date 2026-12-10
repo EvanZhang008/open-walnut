@@ -12934,7 +12934,15 @@ export async function sameDaemonHostsOf(hostKey: string, live: string | null): P
       for (const other of await record.recordedSameDaemon(from)) {
         const conn = pooledFor(other)
         const theirs = conn?.liveInstanceId ?? null
-        if (live && pooledFor(hostKey)?.liveInstanceId === live && theirs && theirs !== live) {
+        const mine = pooledFor(hostKey)?.liveInstanceId ?? null
+        // A look begun before this alias's link changed process (its caller read `live`, then awaited)
+        // saw neither agreement nor a down link: it neither splits a pair nor ends a mismatch's clock.
+        const stale = live !== null && mine !== null && mine !== live
+        if (stale) {
+          if (!hosts.has(other)) { hosts.add(other); pending.push(other) }
+          continue
+        }
+        if (live && mine === live && theirs && theirs !== live) {
           // A replacement leaves one link on the exited instance for a moment: split only once
           // it lasts (same-daemon-mismatch.ts; timed against this alias's instance), and meanwhile
           // the record holds them as one.
