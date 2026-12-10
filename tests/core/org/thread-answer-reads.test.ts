@@ -282,6 +282,26 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     expect(await pagePass(mod)).toBe(0)
   })
 
+  it('a counts file of the build before (`n` only) loads with no page count, and one with page counts loads in that build too', async () => {
+    const file = await REACH_FILE()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ '#tries': { 'tm-tulip': { n: 4, atMs: Date.now() }, 'tm-hose': { n: 4, atMs: Date.now() } } }))
+    let mod = await restart()
+    // Two more turn ends reach six: the page count was none.
+    expect(await pass(mod)).toBe(3)
+    expect(await pass(mod)).toBe(3)
+    expect(await pagePass(mod)).toBe(0)
+    await settled(file)
+    fs.rmSync(file, { force: true })
+    mod = await restart()
+    for (let i = 0; i < 2; i++) await pagePass(mod)
+    await settled(file)
+    // The build before keeps a count only when `n` and `atMs` are numbers (its loadRowsReach).
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n?: unknown; atMs?: unknown; p?: unknown }>
+    expect(Object.keys(kept).sort()).toEqual(['tm-hose', 'tm-tulip'])
+    for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
+  })
+
   it('a turn\'s end while the next turn runs counts nothing', async () => {
     const mod = await restart()
     fake.status = 'running'
