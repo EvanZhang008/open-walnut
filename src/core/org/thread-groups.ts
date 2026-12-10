@@ -47,7 +47,8 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *   finished  Done, folded: the node said done on it, nothing for him to review (thread-done-kind.ts,
  *             only with threads_close_settled on; drawn inside Done unless threads_done_group is on:
  *             drawnGroups); also a thread its node closed as finished with its reason
- *             (closedAsFinished, threads_node_closes_finished)
+ *             (closedAsFinished, threads_node_closes_finished), only while the Done group is drawn
+ *             (doneGroupShown): else it is in Closed
  *   done      Closed: really over (acknowledged, dropped, moved on)
  *   archived  Archived: closed ARCHIVE_AFTER_MS ago or more
  * The ids are the wire's (GET /api/v1/thread-states, kept view choices), so older clients read them;
@@ -83,8 +84,8 @@ export type GroupedThread = ViewThread & { state: string; closed?: { at?: string
 
 /**
  * A thread its node closed as finished or no longer valid, with its one line of why and no reaction of
- * his (thread-node-close.ts, threads_node_closes_finished): drawn in Done, never Closed, until it is
- * archived. Pure.
+ * his (thread-node-close.ts, threads_node_closes_finished): drawn in Done while that group is drawn,
+ * else in Closed (never back in For your information), until it is archived. Pure.
  */
 export const closedAsFinished = (t: { closed?: { why?: string; by?: string } }): boolean => !!t.closed?.why && t.closed.by !== 'human';
 
@@ -178,7 +179,8 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */
 function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?: WorkingTasks, node?: string): GroupWhy {
   if (archivedNow(t, now)) return only('archived');
-  if (t.closed) return only(closedAsFinished(t) ? 'finished' : 'done');
+  // A node's finished close goes to Done while that group is drawn; else to Closed, never back into the list it left.
+  if (t.closed) return only(closedAsFinished(t) && doneGroupShown() ? 'finished' : 'done');
   // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,
   // goes by its own state and by whether its task is working.
   const byTask = !!working && workingByTaskOn();

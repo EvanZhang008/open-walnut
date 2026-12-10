@@ -107,7 +107,8 @@ describe('a node closes its own finished thread', () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200)
     const listed = (await api<{ threads: OrgThread[] }>('GET', `/tasks/${vp.taskId}/threads`)).json.threads.find((x) => x.id === t.id)!
     expect(listed.closed).toMatchObject({ how: 'acked', by: `task:${vp.taskId}`, why: 'The cuttings rooted and are potted.' })
-    expect(threadGroupOf(listed as never, false)).toBe('finished')
+    // The Done group is not drawn here (threads_close_settled and threads_done_group off): Closed, never back in For your information.
+    expect(threadGroupOf(listed as never, false)).toBe('done')
     // Nothing of his marked: the stored messages as they were, no known mark, no reaction.
     const after = await stored(t.id)
     expect(after.messages).toEqual(before.messages)

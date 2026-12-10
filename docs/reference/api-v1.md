@@ -1915,7 +1915,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   carry `why`, the node's one line saying why it is over, when the node closed its own thread as
   finished or no longer valid with no reaction of the user (PATCH `close` with `close_why`, from that
   node only; a card line `state="done"` is no such close). `closed.how` stays `acked` or `dropped`
-  and nothing of his is marked read. Its group is `finished` (Done) until it is archived. Refused
+  and nothing of his is marked read. Its group is `finished` (Done) while the Done group is drawn
+  (`threads_close_settled` and `threads_done_group`), else `done` (Closed), until it is archived. Refused
   with `409 not_reacted` while it waits on his decision or for another node's thread, `409 no_answer`
   while a question of his has no answer, `400 bad_input` for an empty `close_why`. An older client
   ignores `why` and reads an ordinary close by the node.
