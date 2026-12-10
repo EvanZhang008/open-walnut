@@ -61,10 +61,11 @@ describe('a page\'s read joining a host read known slow', () => {
     await vi.waitFor(() => expect(asked).toBe(1))
     // The host read has now run past a whole request ceiling.
     _ageHostReadsForTesting(POLLED_HOST_READ_MS + 500)
+    // A read that is no page's (an agent's task_history) still waits for it, and both get its answer.
+    // Started before the page's: it has joined the read by the time the page's join gave up.
+    const agent = tail()
     const joined = await asPage(tail).catch((e) => e)
     expect(joined).toBeInstanceOf(HostStillLoadingError)
-    // A read that is no page's (an agent's task_history) still waits for it, and both get its answer.
-    const agent = tail()
     answer()
     expect(await first).toBe('from-host')
     expect(await agent).toBe('from-host')
