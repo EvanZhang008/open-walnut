@@ -10,7 +10,7 @@
  * Each read still reads the page before the one that reached `since` (the start of the turn its
  * first rows belong to, turnOpensCards): that page is kept, on purpose.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -30,6 +30,8 @@ const fake = vi.hoisted(() => ({
   /** Every older page asked for: its `before`, its `since`, and the rows it gave. */
   olderPages: [] as Array<{ sid: string; before: string; since?: string; rows: Row[] }>,
   tailReads: 0,
+  /** The node's session: `running` while it works on a turn. */
+  status: 'idle' as 'idle' | 'running',
 }))
 
 const PAGE = 200
@@ -62,7 +64,7 @@ vi.mock('../../../src/core/org/threads-store.js', () => ({
 }))
 vi.mock('../../../src/core/task-manager.js', () => ({ listTasksByIds: async (ids: string[]) => ids.map((id) => ({ id, session_id: 'sess-garden' })) }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
-  getSessionByClaudeId: async (sid: string) => ({ claudeSessionId: sid, process_status: 'idle', taskId: 'task-garden' }),
+  getSessionByClaudeId: async (sid: string) => ({ claudeSessionId: sid, process_status: fake.status, taskId: 'task-garden' }),
   getSessionsForTask: async () => [],
 }))
 
@@ -121,6 +123,7 @@ describe('the answer reader reads older pages only when they can hold something 
     fake.msgs = messages()
     fake.olderPages = []
     fake.tailReads = 0
+    fake.status = 'idle'
     // The last test's cache writes ride behind it: let them land before the file goes.
     await new Promise((r) => setTimeout(r, 150))
     fs.rmSync(await REACH_FILE(), { force: true })
@@ -219,6 +222,75 @@ describe('the answer reader reads older pages only when they can hold something 
     // The build before keeps an entry only when its floor is a string and atMs a number (thread-answers.ts loadRowsReach then).
     const oldBuildKeeps = Object.entries(raw).filter(([, r]) => typeof r?.floor === 'string' && typeof r.atMs === 'number').map(([k]) => k)
     expect(oldBuildKeeps).not.toContain('#tries')
+  })
+})
+
+// 2026-12-10 review, B1: one give-up count for every pass gave a message up after six reads of the
+// Threads page while the node was still writing its reply, and the reply stayed off its thread.
+describe('a page read and a turn\'s end give a message up on their own counts', () => {
+  beforeEach(async () => {
+    fake.rows = chat()
+    fake.msgs = messages()
+    fake.olderPages = []
+    fake.status = 'idle'
+    await new Promise((r) => setTimeout(r, 150))
+    fs.rmSync(await REACH_FILE(), { force: true })
+    // Only the clock: the Threads page reads at most every 15 s, so each page pass moves it on.
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  /** One read of the Threads page, 16 s after the last. */
+  async function pagePass(mod: typeof import('../../../src/core/org/thread-answers.js')) {
+    vi.setSystemTime(Date.now() + 16_000)
+    const before = fake.olderPages.length
+    await mod.resolveThreadAnswers(TASK)
+    return fake.olderPages.length - before
+  }
+  const hoseAnswer = () => {
+    const t = (k: number) => iso(Date.now() - 20_000 + k * 1000)
+    fake.rows.push({ role: 'user', sentBy: 'person', text: 'Is the hose reel fixed yet?', timestamp: t(0), msgId: 'h1' }, { role: 'assistant', text: 'Yes, the hose reel turns freely now.', timestamp: t(1), msgId: 'h2' })
+  }
+  const hose = () => fake.msgs.find((m) => m.id === 'tm-hose')?.answer?.text
+
+  it('six page reads while the node works on its reply: the turn\'s end still finds it', async () => {
+    const mod = await restart()
+    fake.status = 'running'
+    for (let i = 0; i < 6; i++) await pagePass(mod)
+    hoseAnswer()
+    fake.status = 'idle'
+    await pass(mod)
+    expect(hose()).toBe('Yes, the hose reel turns freely now.')
+  })
+
+  it('six page reads of a chat at rest give it up for page reads only: the next turn\'s end reads for it', async () => {
+    const mod = await restart()
+    for (let i = 0; i < 6; i++) expect(await pagePass(mod)).toBe(3)
+    expect(await pagePass(mod)).toBe(0)
+    expect(await pass(mod)).toBe(3)
+  })
+
+  it('six turn ends at rest give it up for both kinds, across a restart too', async () => {
+    const file = await REACH_FILE()
+    let mod = await restart()
+    for (let i = 0; i < 6; i++) await pass(mod)
+    expect(await pass(mod)).toBe(0)
+    expect(await pagePass(mod)).toBe(0)
+    await settled(file)
+    mod = await restart()
+    expect(await pass(mod)).toBe(0)
+    expect(await pagePass(mod)).toBe(0)
+  })
+
+  it('a turn\'s end while the next turn runs counts nothing', async () => {
+    const mod = await restart()
+    fake.status = 'running'
+    for (let i = 0; i < 6; i++) await pass(mod)
+    fake.status = 'idle'
+    expect(await pass(mod)).toBe(3)
+    hoseAnswer()
+    await pass(mod)
+    expect(hose()).toBe('Yes, the hose reel turns freely now.')
   })
 })
 

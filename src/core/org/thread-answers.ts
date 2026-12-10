@@ -24,12 +24,12 @@ import { keepsThreads } from './keeps-threads.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { answersFromRows, norm, ROW_AFTER_MS, ROW_BEFORE_MS, type AnswerRow } from './thread-answer-rows.js';
-import { gaveUp, loadRowsReach, noteRowsReach, noteTries, outOfReach } from './thread-answer-reach.js';
+import { gaveUp, loadRowsReach, noteRowsReach, noteTries, outOfReach, type PassKind } from './thread-answer-reach.js';
 
 /** Messages older than this are not looked for again. */
 const LOOK_BACK_MS = 14 * 24 * 3600_000;
 
-export { loadRowsReach, noteRowsReach, _resetRowsReachForTesting } from './thread-answer-reach.js';
+export { loadRowsReach, noteRowsReach, _resetRowsReachForTesting, type PassKind } from './thread-answer-reach.js';
 export { ROW_AFTER_MS, ROW_BEFORE_MS, answerOfRow, answersFromRows, isReplyRow, resendsMessage, rowMatches, type AnswerRow } from './thread-answer-rows.js';
 
 /**
@@ -82,9 +82,9 @@ export function letterAnswerOf(m: Pick<ThreadMessage, 'at' | 'text'>, turns: rea
  * The letter a note answered: its id when filed with one, else (filed before Walnut kept the id)
  * the node's letter whose thread holds a turn of his with these words at that time.
  */
-async function letterAnswers(taskId: string, messages: readonly ThreadMessage[]): Promise<Map<string, ThreadAnswer>> {
+async function letterAnswers(taskId: string, messages: readonly ThreadMessage[], kind: PassKind): Promise<Map<string, ThreadAnswer>> {
   const out = new Map<string, ThreadAnswer>();
-  const want = messages.filter((m) => letterAnswerMissing(m) && !gaveUp(m.id));
+  const want = messages.filter((m) => letterAnswerMissing(m) && !gaveUp(m.id, kind));
   if (!want.length) return out;
   const { getLetter, listLetters } = await import('../human-inbox/store.js');
   let mine: Array<{ id: string; thread: LetterTurn[] }> | null = null;
@@ -110,9 +110,10 @@ async function letterAnswers(taskId: string, messages: readonly ThreadMessage[])
 
 /**
  * The messages to read answers for, by the session they went to (else the node's own): every
- * recent one of a session that still has one waiting (the answered ones hold their rows).
+ * recent one of a session that still has one waiting (the answered ones hold their rows) that this
+ * kind of pass has not given up on (thread-answer-reach.ts gaveUp).
  */
-export function pendingBySession(threads: readonly OrgThread[], fallbackSid: string | undefined, nowMs: number): Map<string, ThreadMessage[]> {
+export function pendingBySession(threads: readonly OrgThread[], fallbackSid: string | undefined, nowMs: number, kind: PassKind): Map<string, ThreadMessage[]> {
   const out = new Map<string, ThreadMessage[]>();
   for (const t of threads) {
     for (const m of t.messages) {
@@ -122,7 +123,7 @@ export function pendingBySession(threads: readonly OrgThread[], fallbackSid: str
       out.set(sid, [...(out.get(sid) ?? []), m]);
     }
   }
-  for (const [sid, ms] of out) if (!ms.some((m) => (!m.answer || letterAnswerMissing(m)) && !gaveUp(m.id))) out.delete(sid);
+  for (const [sid, ms] of out) if (!ms.some((m) => (!m.answer || letterAnswerMissing(m)) && !gaveUp(m.id, kind, nowMs))) out.delete(sid);
   return out;
 }
 
@@ -214,7 +215,8 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   const nodeSid = await nodeSessionId(taskId);
   // The give-up counts and reaches the last process kept (thread-answer-reach.ts).
   await loadRowsReach();
-  const pending = pendingBySession(file.threads, nodeSid, Date.now());
+  const kind: PassKind = endedAt ? 'turn' : 'page';
+  const pending = pendingBySession(file.threads, nodeSid, Date.now(), kind);
   if (!pending.size) return 0;
   const found = new Map<string, ThreadAnswer>();
   // One read of a chat serves the pass: the node's own chat is read for its messages and for the
@@ -227,9 +229,11 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
     if (left.length && nodeSid && nodeSid !== sid) {
       for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads)) found.set(id, a);
     }
-    for (const [id, a] of await letterAnswers(taskId, messages)) found.set(id, a);
+    for (const [id, a] of await letterAnswers(taskId, messages, kind)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
-    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)).map((m) => m.id));
+    // A turn's end counts only a read of a chat at rest: a turn still running may yet write the reply.
+    if (kind === 'turn' && !(reads.get(sid)?.settles ?? !(await sessionRuns(sid)))) continue;
+    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)).map((m) => m.id), kind);
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
@@ -300,8 +304,16 @@ export function messagesReadFrom(messages: readonly ThreadMessage[], since: stri
 }
 
 type RowsRead = Awaited<ReturnType<typeof rowsSinceRead>>;
-/** A pass's reads by session: from where, what it gave, and when it started with the chat at rest or not. */
-type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean }>;
+/**
+ * A pass's reads by session: from where, what it gave, when it started with the chat at rest or not,
+ * and whether the chat stayed at rest through its last use (`settles`).
+ */
+type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean }>;
+
+async function sessionRuns(sid: string): Promise<boolean> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  return (await getSessionByClaudeId(sid).catch(() => null))?.process_status === 'running';
+}
 
 /**
  * The answers one session's chat holds for these messages. `reads`: the pass's reads so far; one
@@ -310,7 +322,6 @@ type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string;
  */
 async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads): Promise<Map<string, ThreadAnswer>> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const runs = async () => (await getSessionByClaudeId(sid).catch(() => null))?.process_status === 'running';
   // Finished up to its turn's end, or up to now when it runs no turn before and after the read.
   let startedAt = new Date().toISOString();
   const before = await getSessionByClaudeId(sid).catch(() => null);
@@ -326,8 +337,10 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   const read = reuse ? { ...reuse.read, deep: false } : await rowsSinceRead(sid, since);
   if (!reuse) reads?.set(sid, { since, read, startedAt, idleBefore });
   const { rows, cut, deep, reached } = read;
+  const idle = idleBefore && !(await sessionRuns(sid));
+  const entry = reads?.get(sid);
+  if (entry) entry.settles = idle;
   if (!rows.length) return new Map();
-  const idle = idleBefore && !(await runs());
   // Only a read of a chat at rest settles a span: a turn still running may yet write its reply.
   if (deep) noteRowsReach(sid, since, rows, { reached, settles: idle });
   const wholeUntil = idle ? startedAt : endedAt;

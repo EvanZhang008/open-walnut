@@ -41,8 +41,21 @@ const TRIES_KEY = '#tries';
 /** A message read for this many times without its row found is not looked for again (until REACH_KEEP_MS after the last). */
 const TRIES_MAX = 6;
 const TRIES_KEPT_MAX = 2000;
-/** message id -> reads that held its row and found no answer, and when the last one was. */
-const tries = new Map<string, { n: number; atMs: number }>();
+/**
+ * Which pass reads: `turn` at a turn's end (session:result: new rows), `page` for a read of the
+ * Threads page (at most every 15 s, whatever the chat is doing).
+ */
+export type PassKind = 'turn' | 'page';
+/**
+ * message id -> its two give-up counts and when each was last bumped. `n`: turn-end reads of a chat
+ * at rest that held its row and found no answer. `p`: page reads that found none (absent: 0; a
+ * build one version older keeps `n` and `atMs` only).
+ *
+ * 2026-12-10 review, B1: one count for both gave a message up after six page reads while the
+ * session was still writing its reply, and the reply stayed off its thread for six hours.
+ */
+type Tries = { n: number; atMs: number; p?: number; pAtMs?: number };
+const tries = new Map<string, Tries>();
 
 let reachLoaded: Promise<void> | undefined;
 /** What the last process kept (once per process; a missing or bad file is none). */
@@ -60,7 +73,9 @@ export function loadRowsReach(): Promise<void> {
       if (kept && typeof kept === 'object') {
         for (const [id, t] of Object.entries(kept as Record<string, { n?: unknown; atMs?: unknown }>)) {
           if (typeof t?.n !== 'number' || typeof t.atMs !== 'number' || tries.has(id)) continue;
-          tries.set(id, { n: t.n, atMs: t.atMs });
+          const p = (t as { p?: unknown }).p;
+          const pAtMs = (t as { pAtMs?: unknown }).pAtMs;
+          tries.set(id, { n: t.n, atMs: t.atMs, ...(typeof p === 'number' && typeof pAtMs === 'number' ? { p, pAtMs } : {}) });
         }
       }
     } catch { /* none kept */ }
@@ -74,21 +89,31 @@ function saveRowsReach(): void {
   void writeJsonFile(REACH_FILE, data).catch(() => { /* a cache: the next deep read notes it again */ });
 }
 
-/** Whether message `id` is not looked for again now: TRIES_MAX reads held its row without its answer, the last within REACH_KEEP_MS. */
-export function gaveUp(id: string, nowMs = Date.now()): boolean {
+/** A count still running: one whose last bump is within REACH_KEEP_MS (a give-up that ran out starts again). */
+const liveCount = (n: number, atMs: number, nowMs: number): number => (nowMs - atMs < REACH_KEEP_MS ? n : 0);
+
+/**
+ * Whether message `id` is not looked for again now by a pass of this kind: a turn's end only when
+ * TRIES_MAX turn-end reads at rest held its row without its answer (a turn's end means new rows, so
+ * page reads never stop it); a page read when that count or the page reads' own one got there.
+ */
+export function gaveUp(id: string, kind: PassKind, nowMs = Date.now()): boolean {
   const t = tries.get(id);
-  return !!t && t.n >= TRIES_MAX && nowMs - t.atMs < REACH_KEEP_MS;
+  if (!t) return false;
+  if (liveCount(t.n, t.atMs, nowMs) >= TRIES_MAX) return true;
+  return kind === 'page' && liveCount(t.p ?? 0, t.pAtMs ?? 0, nowMs) >= TRIES_MAX;
 }
 
-/** One more read held each of these messages' rows and found no answer (one write for them all). */
-export function noteTries(ids: readonly string[], nowMs = Date.now()): void {
+/** One more pass of this kind looked for each of these messages and found no answer (one write for them all). */
+export function noteTries(ids: readonly string[], kind: PassKind, nowMs = Date.now()): void {
   if (!ids.length) return;
   for (const id of ids) {
-    const t = tries.get(id);
-    // A give-up that ran out starts counting again.
-    const n = t && nowMs - t.atMs < REACH_KEEP_MS ? t.n : 0;
+    const t = tries.get(id) ?? { n: 0, atMs: nowMs };
+    const next: Tries = kind === 'turn'
+      ? { ...t, n: liveCount(t.n, t.atMs, nowMs) + 1, atMs: nowMs }
+      : { ...t, p: liveCount(t.p ?? 0, t.pAtMs ?? 0, nowMs) + 1, pAtMs: nowMs };
     tries.delete(id);
-    tries.set(id, { n: n + 1, atMs: nowMs });
+    tries.set(id, next);
   }
   while (tries.size > TRIES_KEPT_MAX) tries.delete(tries.keys().next().value!);
   saveRowsReach();

@@ -135,10 +135,10 @@ describe('which messages are still looked for', () => {
     const got = pendingBySession([t([
       m('tm-1', 1, 'a', { sid: 's-old' }), m('tm-2', 2, 'b'), m('tm-3', 3, 'c', { answer: { text: 'C', at: at(4) } }),
       { ...m('tm-4', 0, 'd'), at: new Date(now - 15 * 24 * 3600_000).toISOString() },
-    ])], 's-now', now)
+    ])], 's-now', now, 'turn')
     expect([...got.entries()].map(([sid, ms]) => [sid, ms.map((x) => x.id)])).toEqual([['s-old', ['tm-1']], ['s-now', ['tm-2', 'tm-3']]])
     // A session whose messages are all answered is not read.
-    const done = pendingBySession([t([m('tm-5', 3, 'c', { answer: { text: 'C', at: at(4) } })])], 's-now', now)
+    const done = pendingBySession([t([m('tm-5', 3, 'c', { answer: { text: 'C', at: at(4) } })])], 's-now', now, 'turn')
     expect(done.size).toBe(0)
   })
 })
