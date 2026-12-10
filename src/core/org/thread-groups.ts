@@ -46,9 +46,10 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *             KNOWN_CLOSE_MS before Walnut's rule places it (thread-known.ts)
  *   finished  Done, folded: the node said done on it, nothing for him to review (thread-done-kind.ts,
  *             only with threads_close_settled on; drawn inside Done unless threads_done_group is on:
- *             drawnGroups); also a thread its node closed as finished with its reason
- *             (closedAsFinished, threads_node_closes_finished), only while the Done group is drawn
- *             (doneGroupShown): else it is in Closed
+ *             drawnGroups); also a thread closed as finished with its reason, by its node or by
+ *             Walnut (closedAsFinished: threads_node_closes_finished, threads_complete_task_closes),
+ *             only while the Done group is drawn (doneGroupShown), else in Closed; for a day, then
+ *             Archived like every close, kept while unread (threads-model.ts closedKept)
  *   done      Closed: really over (acknowledged, dropped, moved on)
  *   archived  Archived: closed ARCHIVE_AFTER_MS ago or more
  * The ids are the wire's (GET /api/v1/thread-states, kept view choices), so older clients read them;
@@ -83,9 +84,11 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
 export type GroupedThread = ViewThread & { state: string; closed?: { at?: string; why?: string; by?: string }; tasks?: readonly string[]; entered?: ThreadEntered };
 
 /**
- * A thread its node closed as finished or no longer valid, with its one line of why and no reaction of
- * his (thread-node-close.ts, threads_node_closes_finished): drawn in Done while that group is drawn,
- * else in Closed (never back in For your information), until it is archived. Pure.
+ * A thread closed as finished or no longer valid, with its one line of why and no reaction of his, by
+ * its node (thread-node-close.ts, threads_node_closes_finished) or by Walnut as its task completed
+ * (thread-complete-close.ts, threads_complete_task_closes): drawn in Done while that group is drawn,
+ * else in Closed (never back in For your information). Done for a day, then Archived (archivedNow, the
+ * one rule every close follows), kept while unread (threads-model.ts closedKept). Pure.
  */
 export const closedAsFinished = (t: { closed?: { why?: string; by?: string } }): boolean => !!t.closed?.why && t.closed.by !== 'human';
 

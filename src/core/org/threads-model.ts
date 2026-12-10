@@ -298,7 +298,9 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  * holding a reply of his on its way (holdsHisWords), and one its node closed as finished with its
  * reason (closed.why, thread-node-close.ts, thread-complete-close.ts) holding an answer or a summary he
  * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too):
- * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Pure.
+ * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Known limit: opening a
+ * closed card records no read of his yet, so one he never reads is kept for good (a later change
+ * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). Pure.
  */
 export function closedKept(t: OrgThread): boolean {
   return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t)));
