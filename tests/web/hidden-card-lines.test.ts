@@ -11,7 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenItems, hiddenPieces, tagNameRuns, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenItems, hiddenRuns, hiddenPieces, tagNameRuns, threadLinesCount, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
 const B = 'th-0f9e8d7c6b5a'
@@ -199,5 +199,40 @@ describe('a line whose tangent left its card opens the card it went to (experime
     expect(threadNow(A, OLD, bare, [N]).thread.id).toBe(N)
     expect(threadNow(A, OLD, bare, [A]).thread.id).toBe(A)
     expect(threadNow(A, OLD, bare).thread.id).toBe(A)
+  })
+})
+
+describe('thread lines in place are one closed fold per run, never a bare line (experiment chat_hidden_parts)', () => {
+  const ABOUT = '<walnut-about tasks="abc-123"/>'
+  const ACK = '<walnut-turn status="agent-ack"/>'
+  it('card tags in a row are one run; other items are marks', () => {
+    const items = [line(`open="${A}"`), ABOUT, line(`thread="${A}" state="answered"`), line(`thread="${B}" merge="${A}"`), line(`thread="${C}" merge="${A}"`)]
+    expect(hiddenRuns(items)).toEqual([
+      { threads: true, items: [items[0]] },
+      { threads: false, items: [ABOUT] },
+      { threads: true, items: items.slice(2) },
+    ])
+  })
+  it('a refused line and one still being written are card lines too', () => {
+    const refused = line(`thread="${A}" merge="${B}" title="Beds" summary="dug"`)
+    const writing = `<walnut-card thread="${B}" sta`
+    expect(hiddenRuns([refused, writing])).toEqual([{ threads: true, items: [refused, writing] }])
+  })
+  it('a status block a session wrote, its wrapper tag and the card lines after it are one run', () => {
+    const block = ['<walnut-turn-status>', `${A}: waiting | the seed order is placed | known`, `${B}: done | the hedge is cut | known`, '</walnut-turn-status>']
+    const cards = [line(`thread="${B}" merge="${A}"`), line(`thread="${A}" state="waiting" title="Seed order"`)]
+    expect(hiddenRuns([...block, ...cards])).toEqual([{ threads: true, items: [...block, ...cards] }])
+    expect(hiddenRuns([...block, ACK])).toEqual([{ threads: true, items: block }, { threads: false, items: [ACK] }])
+  })
+  it('a heading, a rule, an item naming a thread and a line carried on under it are thread lines too', () => {
+    const items = ['---', 'Thread status:', `- ${A} (Seed order): placed with the nursery`, '  the bulbs come next week']
+    expect(hiddenRuns(items)).toEqual([{ threads: true, items }])
+    // An indented line with no thread line before it is no thread line.
+    expect(hiddenRuns(['  the bulbs come next week'])).toEqual([{ threads: false, items: ['  the bulbs come next week'] }])
+  })
+  it('the fold line counts its lines, and never shows a tag, an id or a bar', () => {
+    expect(threadLinesCount(1)).toBe('1 thread line')
+    expect(threadLinesCount(6)).toBe('6 thread lines')
+    expect(threadLinesCount(6)).not.toMatch(/<|th-|\|/)
   })
 })

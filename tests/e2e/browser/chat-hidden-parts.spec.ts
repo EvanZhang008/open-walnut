@@ -4,7 +4,8 @@
  * special colour, so he can test; off for everyone by default).
  *
  * On: the lines Walnut hides from a reply stand where the session wrote them, in the hidden-mark
- * colour, in a saved reply and in one still being written; the reply's words and what a copy takes
+ * colour, in a saved reply and in one still being written (a run of thread lines as one closed fold
+ * line that opens to them: never a bare card line, 2026-12-10); the reply's words and what a copy takes
  * are unchanged, and the "Hidden by Walnut" fold is not drawn. The transcript's lines no chat
  * draws (a note for the model alone, the engine's bookkeeping) stand beside the row they were
  * written by, the engine's only while its setting keeps them. Off: the chat is as before and no
@@ -16,13 +17,15 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness';
-import { pinHiddenLines } from './hidden-lines-helpers';
+import { pinHiddenLines, serveRawReplies } from './hidden-lines-helpers';
 
 const SHOTS = process.env.HIDDEN_PARTS_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`;
 
 test.describe.configure({ timeout: 120_000 });
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 5, 16, 27, n)).toISOString();
+/** A run of one thread line, as `sequence` reads its closed fold line. */
+const ONE_LINE = 'threads:Walnut hid 1 thread line';
 const OPEN_A = '<walnut-card open="th-5eb5fa81b1fd"/>';
 const END_A = '<walnut-card thread="th-5eb5fa81b1fd" state="answered" latest="the line is at the reply\'s end"/>';
 const OPEN_B = '<walnut-card open="th-9c41d07ab2e3"/>';
@@ -72,23 +75,9 @@ async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, en
 /** `written`: each reply as the raw read gives it, this test's own copy; `hold`: a raw read waits for it; `asides`: the lines no chat draws, by the row they stand beside. */
 async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}) {
   const errors: string[] = [];
-  const rawReads: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await mockSession(page, rows, 'idle');
-  // The raw read: the same rows, each reply whole in `rawText` where one is written down here.
-  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('raw') !== '1') return route.fallback();
-    rawReads.push(url.search);
-    await hold.wait;
-    const tail = Number(url.searchParams.get('tail') ?? rows.length);
-    const messages = (rows as { msgId?: string }[]).slice(-tail).map((r) => ({
-      ...r,
-      ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}),
-      ...(r.msgId && asides[r.msgId] ? { asides: asides[r.msgId] } : {}),
-    }));
-    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } });
-  });
+  const rawReads = await serveRawReplies(page, rows, written, hold, asides);
   const hist = await open(page);
   await waitForWs(page);
   await expect(hist).toContainText('HP_ASK', { timeout: 60_000 });
@@ -100,6 +89,8 @@ const sequence = (reply: ReturnType<Page['locator']>) => reply.locator('.session
   const out: string[] = [];
   for (const child of el.children) {
     if (child.matches('[data-testid="hidden-marks"]')) for (const m of child.querySelectorAll('[data-testid="hidden-mark"]')) out.push(`mark:${m.textContent}`);
+    // A run of thread lines is one closed fold line, that says how many it holds.
+    else if (child.matches('[data-testid="hidden-thread-run"]')) out.push(`threads:${child.querySelector('.tool-run-label')?.textContent ?? ''}`);
     else if (child.matches('.markdown-body')) out.push(`words:${(child.textContent ?? '').trim().slice(0, 12)}`);
   }
   return out;
@@ -109,8 +100,10 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   await pinExperiment(page, true);
   const { hist, errors, rawReads } = await openChat(page);
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
-  await expect(one.getByTestId('hidden-mark')).toHaveCount(3, { timeout: 30_000 });
-  expect(await sequence(one)).toEqual([`mark:${OPEN_A}`, 'words:HP_ONE the l', `mark:${END_A}`, `mark:${ABOUT}`]);
+  await expect(one.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
+  // A card line is never drawn bare: each run of them is one closed fold line where it was written.
+  expect(await sequence(one)).toEqual([ONE_LINE, 'words:HP_ONE the l', ONE_LINE, `mark:${ABOUT}`]);
+  await expect(one).not.toContainText('<walnut-card');
 
   // One colour for every hidden line, on its own tint, as wide as its words (never the column).
   const mark = one.getByTestId('hidden-mark').first();
@@ -125,7 +118,12 @@ test('on: a saved reply shows its hidden lines where they were written, in the h
   for (const m of await one.getByTestId('hidden-mark').all()) {
     expect(await m.evaluate((el) => getComputedStyle(el).color)).toBe(look.color);
   }
-  // The thread id in a card line opens its thread, as in the fold: a control, not plain text.
+  // Opened, the fold shows the line as written, and its thread id opens its thread: a control, not plain text.
+  const cards = one.getByTestId('hidden-thread-fold').first();
+  await expect(cards.locator('.tool-run-label')).toHaveText('Walnut hid 1 thread line');
+  expect(await cards.locator('.tool-run-label').evaluate((el) => getComputedStyle(el).color)).toBe(look.color);
+  await cards.locator('.tool-run-toggle').click();
+  await expect(cards.getByTestId('hidden-mark')).toHaveText([OPEN_A]);
   await expect(one.getByTestId('hidden-card-id').first()).toHaveText('th-5eb5fa81b1fd');
 
   // The words are the reply's words alone, and the fold of the developer switch is not drawn too.
@@ -144,8 +142,9 @@ test('on: a reply for two threads keeps each line between the words it was writt
   await pinExperiment(page, true);
   const { hist } = await openChat(page);
   const two = hist.locator('.session-msg', { hasText: 'HP_TWO_A' });
-  await expect(two.getByTestId('hidden-mark')).toHaveCount(4, { timeout: 30_000 });
-  await expect.poll(() => sequence(two)).toEqual([`mark:${OPEN_A}`, 'words:HP_TWO_A fir', `mark:${END_A}`, `mark:${OPEN_B}`, 'words:HP_TWO_B sec', `mark:${END_B}`]);
+  // A blank line between a closing line and the next opening keeps them two runs, as written.
+  await expect(two.getByTestId('hidden-thread-run')).toHaveCount(4, { timeout: 30_000 });
+  await expect.poll(() => sequence(two)).toEqual([ONE_LINE, 'words:HP_TWO_A fir', ONE_LINE, ONE_LINE, 'words:HP_TWO_B sec', ONE_LINE]);
 });
 
 test('on: a reply the raw read holds no written copy of shows its hidden lines after its words', async ({ page }) => {
@@ -212,7 +211,8 @@ test('on: copying a reply takes its words, never a hidden line', async ({ page }
   // The reply is the chat's last: its copy row is on screen (the timeline follows its own bottom).
   const { hist } = await openChat(page, ROWS.slice(0, 2));
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
-  await expect(one.getByTestId('hidden-mark')).toHaveCount(3, { timeout: 30_000 });
+  await expect(one.getByTestId('hidden-thread-run')).toHaveCount(2, { timeout: 30_000 });
+  await expect(one.getByTestId('hidden-mark')).toHaveCount(1);
   await one.locator('.markdown-body').first().hover();
   await one.locator('.msg-copy-btn', { hasText: 'MD' }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.at(-1))).toBe(WORDS_1);
@@ -228,15 +228,15 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   const send = (delta: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId: 'hp-live' });
   await send(`${OPEN_B}\nHP_LIVE the answer `);
   const live = hist.locator('.session-msg', { hasText: 'HP_LIVE' });
-  await expect(live.getByTestId('hidden-mark')).toHaveCount(1, { timeout: 30_000 });
-  expect(await sequence(live)).toEqual([`mark:${OPEN_B}`, 'words:HP_LIVE the ']);
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
+  expect(await sequence(live)).toEqual([ONE_LINE, 'words:HP_LIVE the ']);
   await send('goes on.\n');
   await expect(live.locator('.markdown-body')).toContainText('goes on.');
   // The words' own element is the same one after hidden lines arrive below them.
   await live.locator('.markdown-body').first().evaluate((el) => { (el as HTMLElement).dataset.kept = 'yes'; });
   await send(`${END_B}\n${ACK}\n`);
-  await expect(live.getByTestId('hidden-mark')).toHaveCount(3);
-  expect(await sequence(live)).toEqual([`mark:${OPEN_B}`, 'words:HP_LIVE the ', `mark:${END_B}`, `mark:${ACK}`]);
+  await expect(live.getByTestId('hidden-mark')).toHaveCount(1);
+  expect(await sequence(live)).toEqual([ONE_LINE, 'words:HP_LIVE the ', ONE_LINE, `mark:${ACK}`]);
   await expect(live.locator('.markdown-body[data-kept="yes"]')).toHaveCount(1);
   await page.screenshot({ path: `${SHOTS}/hidden-parts-live.png`, clip: (await hist.boundingBox())! }).catch(() => {});
 
@@ -251,7 +251,7 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   const saved = hist.locator('.session-msg', { hasText: 'HP_LIVE' });
   await expect(saved).toHaveCount(1, { timeout: 30_000 });
   await expect(hist.locator('[data-msg-index] .session-msg', { hasText: 'HP_LIVE' })).toHaveCount(1, { timeout: 30_000 });
-  const inPlace = [`mark:${OPEN_B}`, 'words:HP_LIVE the ', `mark:${END_B}`, `mark:${ACK}`];
+  const inPlace = [ONE_LINE, 'words:HP_LIVE the ', ONE_LINE, `mark:${ACK}`];
   for (let n = 0; n < 6; n++) {
     expect(await sequence(saved)).toEqual(inPlace);
     await page.waitForTimeout(200);
@@ -263,7 +263,7 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   expect(errors).toEqual([]);
 });
 
-test('on: a line still being written is never drawn as hidden; a hidden line shows once it is whole', async ({ page }) => {
+test('on: a line still being written is never drawn as hidden; a card line is one closed fold line as soon as it reads as one', async ({ page }) => {
   await pinExperiment(page, true);
   const { hist, errors } = await openChat(page, [...ROWS]);
   await waitForStream(page);
@@ -286,13 +286,15 @@ test('on: a line still being written is never drawn as hidden; a hidden line sho
   await step('- second point\n\nHP_AFTER the list.\n', 'HP_AFTER');
   await expect(live).toContainText('HP_ITEM first point of a list');
   await step('<walnut-ca', 'HP_AFTER');
-  // Once it reads as a card line it is one, shown as far as it is written (never among the words)...
+  // Once it reads as a card line it is one: a closed fold line at its place, never the tag, never among the words...
   await send('rd thread="th-9c41d07ab2e3" sta');
-  await expect(marks).toHaveText(['<walnut-card thread="th-9c41d07ab2e3" sta']);
-  // ...and whole at its place when it ends.
+  await expect(live.getByTestId('hidden-thread-run')).toHaveCount(1);
+  await expect(marks).toHaveCount(0);
+  await expect(hist).not.toContainText('<walnut-card');
+  // ...and still one when it ends.
   await send('te="working"/>');
-  await expect(marks).toHaveText([END_B]);
-  await expect(live.locator('.markdown-body', { hasText: 'walnut-card' })).toHaveCount(0);
+  expect(await sequence(live.last())).toContain(ONE_LINE);
+  await expect(hist).not.toContainText('<walnut-card');
   expect(errors).toEqual([]);
 });
 
@@ -306,9 +308,9 @@ test('on: a line the server rewrote (a picture path on a remote host) is never d
   ];
   const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-paths': `${shown.replaceAll('/mirror/s1/', '/tmp/notes/')}\n${END_B}` });
   const reply = hist.locator('.session-msg', { hasText: 'HP_PATHS' });
-  await expect(reply.getByTestId('hidden-mark')).toHaveText([END_B], { timeout: 30_000 });
+  await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1, { timeout: 30_000 });
   // The words are one block, its code block whole, with the paths the row shows.
-  expect(await sequence(reply)).toEqual(['words:HP_PATHS sav', `mark:${END_B}`]);
+  expect(await sequence(reply)).toEqual(['words:HP_PATHS sav', ONE_LINE]);
   await expect(reply.locator('.markdown-body pre')).toHaveCount(1);
   await expect(reply.locator('.markdown-body pre')).toContainText('/mirror/s1/b.txt');
   await expect(reply).not.toContainText('/tmp/notes/');
@@ -338,15 +340,16 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   expect(await fold.locator('.process-fold-after').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
   // Closed, none of its words show; the reply's own hidden line stands after its words, once.
   await expect(hist).not.toContainText('HP_HELD');
-  await expect(reply.getByTestId('hidden-mark')).toHaveText([END_B]);
+  await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(1);
+  await expect(reply.getByTestId('hidden-mark')).toHaveCount(0);
   // In the order written: the engine's lines before the reply sent back, that reply, the note that sent it back, then the rewrite (its words, its own hidden line).
   const noteFold = row.getByTestId('hidden-aside-fold');
   await expect(noteFold.locator('.tool-run-label')).toHaveText('Walnut: note for the agent only');
   await expect(noteFold).toHaveAttribute('data-open', 'false');
   await expect(hist).not.toContainText('HP_NOTE_ONLY');
-  const order = await row.evaluate((el) => [...el.querySelectorAll('[data-testid="hidden-sent-back-fold"], [data-testid="hidden-aside"], .markdown-body, .session-msg-content > [data-testid="hidden-marks"]')]
-    .map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'sent-back' : c.matches('[data-testid="hidden-aside"]') ? c.getAttribute('data-kind') : c.matches('.markdown-body') ? 'words' : 'marks')));
-  expect(order).toEqual(['lines', 'sent-back', 'note', 'words', 'marks']);
+  const order = await row.evaluate((el) => [...el.querySelectorAll('[data-testid="hidden-sent-back-fold"], [data-testid="hidden-aside"], .markdown-body, .session-msg-content > [data-testid="hidden-marks"], .session-msg-content > [data-testid="hidden-thread-run"]')]
+    .map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'sent-back' : c.matches('[data-testid="hidden-aside"]') ? c.getAttribute('data-kind') : c.matches('.markdown-body') ? 'words' : c.matches('[data-testid="hidden-thread-run"]') ? 'threads' : 'marks')));
+  expect(order).toEqual(['lines', 'sent-back', 'note', 'words', 'threads']);
   await fold.getByRole('button', { name: /Walnut: reply sent back/ }).click();
   await expect(fold.getByTestId('hidden-about')).toHaveText('Claude Code wrote this reply. Walnut sent it back because it was not in your language, and shows the rewrite in its place.');
   // Opened: the reply whole, one item, its line break kept.
@@ -681,7 +684,7 @@ const readingAt = (hist: ReturnType<Page['locator']>, words?: string, nth = 0) =
     if (said) tops[row.getAttribute('data-message-id')!] = at(said);
   }
   const top = line.getBoundingClientRect().top;
-  const landedAbove = [...box.querySelectorAll('[data-testid="hidden-asides"], [data-testid="hidden-mark"]')]
+  const landedAbove = [...box.querySelectorAll('[data-testid="hidden-asides"], [data-testid="hidden-mark"], [data-testid="hidden-thread-run"]')]
     .filter((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= edge.top && r.bottom <= top + 1; }).length;
   const blocks = [...box.querySelectorAll('[data-testid="hidden-asides"]')].map((el) => Math.round(el.getBoundingClientRect().height));
   return {
@@ -800,7 +803,7 @@ test('on: a reply drawn again as written, with its hidden lines in place above t
   land();
   // Its lines stand in place now: three of them above the paragraph read.
   await expect.poll(async () => (await readingAt(hist, TWICE, 1))!.landedAbove, { timeout: 15_000 }).toBeGreaterThanOrEqual(before.landedAbove + 3);
-  await expect(reply.getByTestId('hidden-mark')).toHaveCount(4);
+  await expect(reply.getByTestId('hidden-thread-run')).toHaveCount(4);
   const { worst, seen } = await worstDrift(page, hist, TWICE, before.line, 1);
   const after = (await readingAt(hist, TWICE, 1))!;
   expect(after.scrollTop).toBeGreaterThan(before.scrollTop + 30);

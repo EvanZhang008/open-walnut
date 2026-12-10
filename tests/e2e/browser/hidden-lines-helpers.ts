@@ -3,8 +3,12 @@
  * pinned for one page: its config read says the switch is `on` (undefined: unset) and, when given,
  * the server's `installDir`; its config writes go nowhere, so the shared fixture server's setting
  * never changes. Used by session-hidden-lines.spec.ts and hidden-card-lines.spec.ts.
+ *
+ * serveRawReplies: the chat's raw read (`raw=1`, experiment chat_hidden_parts) for one page, used by
+ * chat-hidden-parts.spec.ts and chat-card-lines-never-drawn.spec.ts.
  */
 import type { Page } from '@playwright/test'
+import { MOCK_SESSION_ID } from './mock-session-harness'
 
 export async function pinHiddenLines(page: Page, on: boolean | undefined, installDir?: string | null): Promise<void> {
   await page.route('**/api/config', async (route) => {
@@ -20,4 +24,27 @@ export async function pinHiddenLines(page: Page, on: boolean | undefined, instal
     if (installDir !== undefined) body.installDir = installDir
     await route.fulfill({ response: res, json: body })
   })
+}
+
+/**
+ * The raw read of the mocked session: the same rows, each reply whole in `rawText` where `written`
+ * holds it, and a row's `asides`, as src/web/routes/raw-text-json.ts serves them. `hold.wait`: a read
+ * waits for it. Gives the reads' query strings, in order.
+ */
+export async function serveRawReplies(page: Page, rows: readonly unknown[], written: Record<string, string>, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}): Promise<string[]> {
+  const rawReads: string[] = []
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    rawReads.push(url.search)
+    await hold.wait
+    const tail = Number(url.searchParams.get('tail') ?? rows.length)
+    const messages = (rows as { msgId?: string }[]).slice(-tail).map((r) => ({
+      ...r,
+      ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}),
+      ...(r.msgId && asides[r.msgId] ? { asides: asides[r.msgId] } : {}),
+    }))
+    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+  })
+  return rawReads
 }

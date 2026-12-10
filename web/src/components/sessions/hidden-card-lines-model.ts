@@ -15,7 +15,8 @@
  * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
-import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
+import { CARD_SHOW_READ, cardSpans, hasCardLine, readCardTags } from '@open-walnut/card-tag';
+import { threadLineForm } from '@open-walnut/turn-end-marker';
 import { apartOutTo, sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
 
@@ -132,6 +133,41 @@ export function hiddenItems(text: string): string[] {
   }
   return out;
 }
+
+/**
+ * Hidden items cut into runs (experiment chat_hidden_parts): items in a row that are thread lines are
+ * one run, drawn as one closed fold line that opens in place to them, so no bare thread line stands in
+ * a reply (2026-12-10: an opening card line at the top of every reply and three merge lines at the end
+ * of one read as raw text; 2026-12-14: a status block a session wrote, its wrapper tag and the card
+ * lines after it, each a pink line of its own). A thread line is a card tag (whole, refused or still
+ * being written: the parser's own hasCardLine says so) or a line of a thread block the strip takes
+ * out with it (internal-lines.ts threadLineForm: a thread's status line, a list item naming one, the
+ * wrapper tag around them, their heading or a rule); a line indented under one carries it on. Every
+ * other item (the tasks line, the turn-end marker, the status report) is a run of marks, as before.
+ * Pure.
+ */
+export interface HiddenRun { threads: boolean; items: string[] }
+
+const CARRIED_ON = /^\s+\S/u;
+
+/** Whether one hidden item is a thread line (hiddenRuns), past a run that `after` says was one. */
+export const isThreadLine = (item: string, after = false): boolean =>
+  hasCardLine(item) || threadLineForm(item) !== null || (after && CARRIED_ON.test(item));
+
+export function hiddenRuns(items: readonly string[]): HiddenRun[] {
+  const out: HiddenRun[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    const threads = isThreadLine(item, last?.threads);
+    if (last && last.threads === threads) last.items.push(item);
+    else out.push({ threads, items: [item] });
+  }
+  return out;
+}
+
+/** The fold line's count of a run of thread lines (HiddenMarks: "Walnut hid 6 thread lines"): never a tag, an id or a `|`. */
+export const threadLinesCount = (n: number): string => `${n} thread ${n === 1 ? 'line' : 'lines'}`;
+export const THREAD_RUN_ABOUT = 'Lines the agent wrote for Walnut about its threads: a card line opens or sets the card of one of them, a status line says where one stands. Walnut reads them and never shows them in the reply.';
 
 /** A tag name of Walnut's in raw text (`<walnut-turn`, `</walnut-message`): it never breaks at its hyphen. */
 const TAG_NAME = /<\/?walnut-[a-z0-9-]+/gu;

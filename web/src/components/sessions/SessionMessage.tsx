@@ -1641,6 +1641,9 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     const rest = message.rawText !== undefined || inPlace.ready ? knownHidden.filter((l) => !placed.includes(l)) : [];
     return [...new Set([...placed, ...rest])].filter((l) => !drawn.has(l)).join('\n');
   }, [hiddenParts, knownHidden, replyParts, message.rawText, inPlace.ready]);
+  // Lines drawn after the words right after a hidden run that ends the reply (a cards-only reply
+  // joined to this row, behind its status block) are one run with it: one fold line, never two.
+  const afterJoins = !!hiddenAfter && !cardPieces && !!replyParts?.length && replyParts[replyParts.length - 1].hidden;
   // A reply still arriving hands its written text to its saved row, which then needs no read to
   // keep its hidden lines where they stand (written-replies.tsx).
   const rememberWritten = inPlace.remember;
@@ -1776,13 +1779,13 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           // Hidden parts in place: the words between them are drawn as the reply's words always
           // are, the first under the reply's own scope, so nothing of it is built again when a
           // hidden line arrives after it.
-          replyParts.map((part) => (part.hidden
-            ? <HiddenMarks key={part.key} text={part.text} />
+          replyParts.map((part, i) => (part.hidden
+            ? <HiddenMarks key={part.key} text={afterJoins && i === replyParts.length - 1 ? `${part.text}\n${hiddenAfter}` : part.text} at={message.msgId} />
             : <RichMarkdown key={part.key} text={part.text} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={part.scope} />))
         ) : (
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
-        {hiddenAfter && !cardPieces && <HiddenMarks text={hiddenAfter} />}
+        {hiddenAfter && !cardPieces && !afterJoins && <HiddenMarks text={hiddenAfter} at={message.msgId} />}
         {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
         {bodyText && (lined && !isUser
           ? (

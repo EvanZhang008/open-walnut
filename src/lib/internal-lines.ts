@@ -155,6 +155,31 @@ function threadStateOf(line: string): string | null {
   return THREAD_STATE.exec(after)?.[0] ?? null;
 }
 
+/**
+ * The forms of a line the strip below takes out of a reply with a thread block (stripReportLines):
+ * a thread's line (its id and state, or a tag of Walnut's naming a thread), a list item naming a
+ * thread, a wrapper tag line around them (`<walnut-turn-status>`, a tag a session made up), the
+ * heading over them and a rule above it. One list, read by the chat that draws hidden lines in place
+ * (web hidden-card-lines-model.ts hiddenRuns, experiment chat_hidden_parts), which folds every form
+ * into one closed line and never draws one bare (2026-12-14: a run of them read as broken rendering).
+ * A card line is card-tag.ts's own (hasCardLine). tests/web/hidden-thread-lines-guard.test.ts fails
+ * when the strip tests a line with a pattern that is neither here nor listed there with its reason.
+ */
+export const THREAD_LINE_FORMS = {
+  status: isThreadStatusLine,
+  item: (line: string) => THREAD_ITEM.test(line),
+  wrapper: (line: string) => isWrapper(line),
+  heading: (line: string) => THREAD_HEADING.test(line),
+  rule: (line: string) => RULE_LINE.test(line),
+} as const;
+export type ThreadLineForm = keyof typeof THREAD_LINE_FORMS;
+
+/** Which form of a thread block's line this one is (THREAD_LINE_FORMS), or null for none. Pure. */
+export function threadLineForm(line: string): ThreadLineForm | null {
+  for (const [form, is] of Object.entries(THREAD_LINE_FORMS) as [ThreadLineForm, (l: string) => boolean][]) if (is(line)) return form;
+  return null;
+}
+
 /** A line that waits on him (ASKS_HIM): its words, without the proof in them (a "?" of a URL). */
 const asksHim = (line: string) => {
   const state = threadStateOf(line);

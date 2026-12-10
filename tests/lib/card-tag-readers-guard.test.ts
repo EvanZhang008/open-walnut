@@ -148,6 +148,7 @@ const NOT_A_READER: Record<string, string> = {
   'internal-lines.ts sentenceCount': 'counts sentences of lines already split',
   'internal-lines.ts isThreadStatusLine': 'judges one line',
   'internal-lines.ts isStatusReportLine': 'judges one line',
+  'internal-lines.ts threadLineForm': 'judges one line (which form of a thread block it is)',
   'internal-lines.ts hasVersionTag': 'judges one line',
   'thread-list-hide.ts holdsThreadList': 'answers yes or no (experiment threads_list_hidden), through the strip\'s own view (threadListView)',
   'thread-list-hide.ts onlyThreadList': 'answers yes or no, through the strip\'s own view (threadListView)',
@@ -544,6 +545,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'the same lines cut before a tag still being written'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'tagOf', 'one whole tag, every line cardSpans gave it (each end line alone: the whole reply\'s read decides no card)'],
     ['src/lib/card-chat-pieces.ts', 'readCardTags', 'lines.join', 'the whole reply as written, cut before a tag still being written: only for the merges it keeps (replyMerges), which fold its cards'],
+    ['web/src/components/sessions/hidden-card-lines-model.ts', 'hasCardLine', 'item', 'one hidden item, a tag whole (hiddenItems): is it a card line, for the run of thread lines it folds into?'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
