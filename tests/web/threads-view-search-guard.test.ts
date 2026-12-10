@@ -153,13 +153,22 @@ describe('threads view search guard', () => {
       expect(openHit).toMatch(/openThread\(row\.node, row\.threadId, node, \{ \.\.\.no, search: true \}\)/)
       const view = code(readFileSync(join(WEB_SRC, 'components/org/OrgRequestView.tsx'), 'utf8'))
       // The ask is taken by the page's own `go`, at the request it names, and that request is brought up.
-      expect(view).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, \(t, at\) => \{ go\(t\.id, at\.no\);/)
+      expect(view).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, \(t, at\) => \{\s*go\(t\.id, at\.no\);/)
       expect(view).toMatch(/data-testid=org-request\]\[data-no=/)
-      // The page a hit opened stands in place of the list, and the search's end gives the list back.
-      expect(view).toMatch(/showHitPage\(node, \{ thread: hitPage, back: /)
+      // Only on the thread's own page: on the list the same number is another request (numbers are per
+      // node), so a thread drawn there (an old card of a task below) is brought up by its card.
+      expect(view).toMatch(/\[data-view="thread"\]\[data-thread-id=[^\n]*\[data-testid=org-request\]\[data-no=/)
+      expect(view).toMatch(/at\.no !== undefined && all && pageThread\(all, id\)\?\.id === id \? requestOnPage\(/)
+      // The page a hit opened stands in place of the list, and the search's end gives the list back. It is
+      // the page drawn (a merged thread's target), kept per node beside the open page (a remount keeps it).
+      expect(view).toMatch(/showHitPage\(node, \{ thread: hitPage\.thread, back \}\)/)
+      expect(view).toMatch(/usePageViewOf<HitPageKept \| null>\(PAGE, 'hitPage', node,/)
+      expect(view).toMatch(/setHitPage\(\{ thread: page\.id,/)
       const change = hook.slice(hook.indexOf('const change = '), hook.indexOf('useLayoutEffect(', hook.indexOf('const change = ')))
       expect(change.indexOf('leaveHitPages(node)'), 'the page gives the list back in the render that ends the search').toBeGreaterThan(0)
       expect(change.indexOf('leaveHitPages(node)')).toBeLessThan(change.indexOf('setKept('))
+      expect(change.indexOf('dropSearchAsk(node)'), 'a hit no view took yet goes with the search').toBeGreaterThan(0)
+      expect(change.indexOf('dropSearchAsk(node)')).toBeLessThan(change.indexOf('setKept('))
       expect(hook, 'with a hit\'s page in place of the list the place owed is the one read as the words came').toMatch(/placeOwed\(a, b, hitCardNow\.current === null \|\| hitPageShown\(node\)\)/)
     })
 

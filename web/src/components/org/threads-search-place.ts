@@ -90,7 +90,7 @@ export function placeOwed(was: SearchStep, will: SearchStep, covered: boolean): 
 /** The search ends: its words go or its field closes. Pure. */
 export const searchEnds = (was: SearchStep, will: SearchStep): boolean => (was.open && !will.open) || (was.words && !will.words);
 
-/** A thread page of the new screen a hit opened, on show in place of the list: `back` gives the list back. */
+/** A thread page of the new screen a hit opened, on show in place of the list: `back` gives back what he stood on as the search began (the list, or the page he had open). */
 export interface HitPage { thread: string; back: () => void }
 
 const hitPagesOf = new Map<string, Set<HitPage>>();
@@ -109,7 +109,7 @@ export function showHitPage(node: string, page: HitPage): () => void {
 /** A hit's page stands in place of a list of `node` now. */
 export const hitPageShown = (node: string): boolean => !!hitPagesOf.get(node)?.size;
 
-/** The node's search ends: each page a hit opened gives its list back. */
+/** The node's search ends: each page a hit opened gives back its list (or the page he had open). */
 export function leaveHitPages(node: string): void {
   for (const page of Array.from(hitPagesOf.get(node) ?? [])) page.back();
 }

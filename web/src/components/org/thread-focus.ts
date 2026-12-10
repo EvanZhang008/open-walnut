@@ -49,6 +49,14 @@ export function askThreadFocus(node: string, thread: string, where: FocusAt = {}
   for (const l of listeners) l();
 }
 
+/**
+ * The node's search ended (useThreadsViewSearch.ts): an ask one of its hits left goes with it, so a
+ * list that loads later never opens a hit's page outside any search (2026-12-10 review).
+ */
+export function dropSearchAsk(node: string): void {
+  if (asks.get(node)?.where.search) asks.delete(node);
+}
+
 /** Changes with every new ask, so a view on screen looks again. */
 export function useThreadFocusTick(): number {
   return useSyncExternalStore(

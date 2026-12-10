@@ -35,6 +35,7 @@ import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
+import { dropSearchAsk } from './thread-focus';
 import { useThreadHitStates } from './thread-hit-states';
 import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf, type ThreadsViewSearchKept } from './threads-view-search';
 import { hitPageShown, leaveHitPages, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchEnds, searchStepOf, watchSearchPlace, type ListPlace } from './threads-search-place';
@@ -76,11 +77,24 @@ export interface ThreadsViewSearch {
 /** The list's scroller: the host's first child (ThreadsSearchHost wraps the view's own scroller). */
 const scrollerOf = (host: HTMLDivElement | null): HTMLElement | null => (host?.firstElementChild as HTMLElement | null) ?? null;
 
+/** The node's search as every view of it keeps it (a page view per node, view-memory.ts). */
+const useKeptSearch = (node: string) => usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
+
+/**
+ * `node`'s search holds words now, for a view that keeps what one of its hits opened (OrgRequestView.tsx
+ * hitPage): a search that ended while that view was not mounted leaves nothing of it behind.
+ */
+export function useThreadsSearchHolds(node: string): boolean {
+  const on = useExperimental('threads_search') && !!node;
+  const [kept] = useKeptSearch(node);
+  return on && searchStepOf(kept).words;
+}
+
 /** `nodeId`: the task whose Threads the view draws (none yet: no key). */
 export function useThreadsViewSearch(nodeId: string | undefined, threads: readonly OrgThread[] | null): ThreadsViewSearch {
   const node = nodeId ?? '';
   const on = useExperimental('threads_search') && !!node;
-  const [kept, setKept] = usePageViewOf('org', 'threads.search', node, THREADS_SEARCH_CLOSED, isThreadsSearchKept);
+  const [kept, setKept] = useKeptSearch(node);
   /** The last answer, the view and the request it answers (another view's never shows here). */
   const [got, setGot] = useState<{ node: string; key: string; q: string; within: string; answer: ThreadSearchAnswer } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -180,8 +194,9 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const change = (next: ThreadsViewSearchKept | ((k: ThreadsViewSearchKept) => ThreadsViewSearchKept)) => {
     const now = typeof next === 'function' ? next(kept) : next;
     noteSearchPlaces(node, kept, now);
-    // The list comes back in the render that ends the search, so its place is put back on it.
-    if (searchEnds(searchStepOf(kept), searchStepOf(now))) leaveHitPages(node);
+    // The list comes back in the render that ends the search, so its place is put back on it; a hit
+    // no view took yet goes with the search.
+    if (searchEnds(searchStepOf(kept), searchStepOf(now))) { dropSearchAsk(node); leaveHitPages(node); }
     setKept(now);
   };
 

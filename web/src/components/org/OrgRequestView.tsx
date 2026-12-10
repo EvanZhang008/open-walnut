@@ -43,8 +43,9 @@ import { treeActs } from './request-view-tree-acts';
 import type { Reveal } from './request-view-parts';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
-import { useFocusedThread, type FocusAt } from './thread-focus';
+import { useFocusedThread } from './thread-focus';
 import { showHitPage } from './threads-search-place';
+import { useThreadsSearchHolds } from './useThreadsViewSearch';
 import { useKeepCardPlace } from './useKeepCardPlace';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
@@ -216,15 +217,28 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
   // its head brought into view (the head carries its id) and the page marked a moment. A search hit
   // names its request: the page opens at it, and it is that request that is brought up.
-  const [hitPage, setHitPage] = useState<string | null>(null);
-  const focused = useFocusedThread(owner?.id, all, rootRef, (t, at) => { go(t.id, at.no); setHitPage(at.search ? t.id : null); }, requestOf);
-  // The page a hit opened stands in place of the list while it is on show; the search's end gives the
-  // list back, the focus left where the search put it (no Back focus on the thread's row).
+  // The page a hit of the node's search opened (the one drawn: a merged thread's is its target's) and
+  // the one he stood on as the search began, kept per node beside `thread` so a remount mid-search
+  // still gives his place back as the search ends.
+  const [hitPage, setHitPage, clearHitPage] = usePageViewOf<HitPageKept | null>(PAGE, 'hitPage', node, null, isHitPage);
+  const searching = useThreadsSearchHolds(node);
+  const focused = useFocusedThread(owner?.id, all, rootRef, (t, at) => {
+    go(t.id, at.no);
+    const page = at.search && all ? pageThread(all, t.id) : undefined;
+    if (page) setHitPage({ thread: page.id, from: hitPage?.from ?? pageId ?? '' }); else if (hitPage) clearHitPage();
+  }, (id, at) => (at.no !== undefined && all && pageThread(all, id)?.id === id ? requestOnPage(id, at.no) : null));
+  // The page a hit opened stands in place of the list while it is on show; the search's end gives back
+  // what he stood on as it began (the list, or the page he had open), the focus left where the search
+  // put it (no Back focus on the thread's row). A search that ended while this view was not mounted
+  // gives it back on the next draw.
+  const loaded = all !== null;
   useEffect(() => {
-    if (!hitPage) return;
-    if (pageId !== hitPage) { setHitPage(null); return; }
-    return showHitPage(node, { thread: hitPage, back: () => setThreadId('') });
-  }, [hitPage, pageId, node, setThreadId]);
+    if (!hitPage || !loaded) return;
+    if (pageId !== hitPage.thread) { clearHitPage(); return; }
+    const back = () => { clearHitPage(); setThreadId(hitPage.from); };
+    if (!searching) { back(); return; }
+    return showHitPage(node, { thread: hitPage.thread, back });
+  }, [hitPage, pageId, node, loaded, searching, clearHitPage, setThreadId]);
   // A sub-thread joining the page's list while his press stays comes in above the card he uses, which keeps its place.
   useKeepCardPlace(rootRef, open?.id ?? '', open && tree ? tree.branches(open.id).length : 0, !!stay.until);
   // List / Tree above the list, the tree and a thread page alike (the design's bar): one click opens
@@ -412,8 +426,16 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   );
 }
 
-/** What an ask that names a request brings up on its page: that request (else the thread's head, the default). */
-const requestOf = (_id: string, at: FocusAt): string | null => (at.no !== undefined ? `[data-testid=org-request][data-no="${at.no}"]` : null);
+/**
+ * Request `no` on thread `id`'s own page, for an ask that names it. Only there: numbers are per node, so
+ * on the list (a thread of a task below drawn as its old card) the same number is another request
+ * (2026-12-10 review); anything else is brought up by its card, as every ask.
+ */
+const requestOnPage = (id: string, no: number): string => `[data-view="thread"][data-thread-id="${CSS.escape(id)}"] [data-testid=org-request][data-no="${no}"]`;
+
+/** What hitPage keeps: the page a hit opened, and what the search's end gives back ('' the list). */
+interface HitPageKept { thread: string; from: string }
+const isHitPage = (v: unknown): v is HitPageKept | null => v === null || (!!v && typeof v === 'object' && typeof (v as HitPageKept).thread === 'string' && typeof (v as HitPageKept).from === 'string');
 
 /** Beside a group's count of 0 while the stay keeps what he answered drawn in it: why it is still there. */
 const STAY_NOTE = '\u00b7 kept here a few minutes';
