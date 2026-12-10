@@ -23,6 +23,7 @@
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
 import type { TurnKind } from '../../utils/turn-shape';
+import { memoByText } from '../../../../src/lib/bounded-cache';
 
 export type RowRole = 'step' | 'reads';
 
@@ -113,6 +114,13 @@ export interface PlaceRead {
  * with its table never folds under a short last line (2026-11-09).
  */
 export function isNarration(text: string): boolean {
+  // A long text is never narration: answered here, so the memo holds only the short ones.
+  if (text.length > 400 && text.trim().length > 400) return false;
+  return narrationOf(text);
+}
+
+// Remembered by text: the fold rule asks it of every row and live block on every pass.
+const narrationOf = memoByText((text): boolean => {
   const t = text.trim();
   if (!t || t.length > 400) return false;
   const lines = t.split('\n').filter((l) => l.trim());
@@ -121,7 +129,7 @@ export function isNarration(text: string): boolean {
   // A picture it points to renders inline (an image path, a screenshot): that is shown, not narration.
   if (/\.(png|jpe?g|gif|webp|svg|heic)\b/i.test(t) || /!\[[^\]]*\]\(/.test(t)) return false;
   return lines.filter((l) => /^\s*([-*+]|\d+[.)])\s/.test(l)).length < 2;
-}
+});
 
 /** Does the row join the stretch of quiet steps? The same answer in every turn
  *  kind, plus what a turn's shape folds on top: a whole hidden turn, and

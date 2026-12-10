@@ -43,8 +43,7 @@ import { BashToolCall } from './BashToolCall';
 import { countRenderOf } from '@/utils/render-count';
 import { parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
 import { injectedContextKind } from './injected-context';
-import { detectOutboundCalls } from './session-outbound';
-import { detectOutboundSend, walnutToolView } from './session-outbound';
+import { detectOutboundCalls, hasOutboundCalls, walnutToolView } from './session-outbound';
 import { SessionEnvelopeSegments } from './SessionProvenanceCard';
 import { SessionOutboundCards } from './SessionOutboundCard';
 import { splitLeadingBanners } from '@open-walnut/history-injected-banner';
@@ -821,7 +820,7 @@ export function isTextPlusStepTools(m: SessionHistoryMessage): boolean {
   return m.role === 'assistant'
     && !!(m.text ?? '').trim()
     && !!m.tools && m.tools.length > 0
-    && m.tools.every((t) => isMergeableHistoryTool(t) || detectOutboundCalls(t, t.result).length > 0);
+    && m.tools.every((t) => isMergeableHistoryTool(t) || hasOutboundCalls(t));
 }
 
 /** A streaming run member: a generic tool (running or done), or the reasoning

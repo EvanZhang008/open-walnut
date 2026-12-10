@@ -115,7 +115,7 @@ import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
 import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, readTurnMarker, stripTurnMarker } from '@/utils/turn-end-marker';
-import { detectOutboundCalls, detectOutboundSend, walnutToolView, type OutboundSend } from './session-outbound';
+import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
 import { isFailedCall, isRoutedQuestion } from './tool-run-phrase';
 import { DeniedNowContext, ToolDecisionsContext, useSessionToolDecisions, WaitingToolsContext } from './waiting-tools';
 import { permissionRequestStore } from '@/stores/permission-request-store';
@@ -5514,7 +5514,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A subagent's card is a step of the turn too: it folds with the rest, and the
   // Background ledger above the chat carries one still running (2026-11-12, the user:
   // "If they are togter they need ot be collpesed").
-  const isFoldableCall = (t: SessionHistoryTool) => isMergeableHistoryTool(t) || outboundCallsOf(t).length > 0 || GROUPABLE_TOOLS.has(t.name);
+  const isFoldableCall = (t: SessionHistoryTool) => isMergeableHistoryTool(t) || hasOutboundCalls(t) || GROUPABLE_TOOLS.has(t.name);
   /** What a row is for the fold rule (fold-rows.ts); its role is MSG_KIND_ROLE's. */
   const msgKindOf = (part: HistoryPart): MsgKind => {
     const first = part.kind === 'msg' ? part.globalIndex : part.members[0].globalIndex;
@@ -5551,7 +5551,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   );
   // A message to someone: a send card, or Walnut's other messaging ops (to a
   // lead, to the inbox, an answer in it), which render as plain tool rows.
-  const isOutboundTool = (t: SessionHistoryTool) => outboundCallsOf(t).length > 0 || MESSAGE_OPS.test(walnutToolView(t).name);
+  const isOutboundTool = (t: SessionHistoryTool) => hasOutboundCalls(t) || MESSAGE_OPS.test(walnutToolView(t).name);
   /** A message or notice the session received: a sent-in row with no person's words in it. */
   const isInboundPart = (part: HistoryPart): boolean => {
     if (part.kind !== 'msg' || part.m.role !== 'user') return false;

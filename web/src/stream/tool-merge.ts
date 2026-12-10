@@ -9,8 +9,7 @@
  * must look exactly the same, "no change of format"). Every exception lives
  * here; `tests/web/stream/tool-merge-parity.test.ts` checks both sides read it.
  */
-import type { SessionHistoryTool } from '@/types/session';
-import { detectOutboundSend } from '@/components/sessions/session-outbound';
+import { hasOutboundCalls } from '@/components/sessions/session-outbound';
 
 /** Agent spawns: a chip of their own, never a run member. */
 export const GROUPABLE_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent']);
@@ -23,10 +22,10 @@ export function isPlanWriteCall(name: string | undefined, input: Record<string, 
 /** A message to someone (a send, a thread update, a Brief write: an op card), read from
  *  the call's input so a call still running reads as its saved row. Not a run member,
  *  but a step of its turn: it joins the turn's fold, live or saved. */
-export function isOutboundSendCall(tool: { name?: string; input?: Record<string, unknown>; result?: string }): boolean {
+export function isOutboundSendCall(tool: { name?: string; input?: Record<string, unknown> }): boolean {
   const name = tool.name ?? 'unknown';
   if (GROUPABLE_TOOLS.has(name)) return false;
-  return !!detectOutboundSend({ name, input: tool.input ?? {} } as SessionHistoryTool, tool.result);
+  return hasOutboundCalls({ name, input: tool.input });
 }
 
 /** True when the call folds into the run around it, live or saved. */

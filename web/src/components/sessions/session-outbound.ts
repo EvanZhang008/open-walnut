@@ -38,6 +38,7 @@ import type { SessionHistoryTool } from '@/types/session';
 import { sendTargetRefs } from '@open-walnut/send-targets';
 import { isCardedOp, opCardFields, type OpCardFields } from '../../../../src/core/op-cards';
 import { findOpCalls, soleOpCall, tokenizeCommand, type OpArgForm } from '../../../../src/lib/walnut-op-command';
+import { memoByText } from '../../../../src/lib/bounded-cache';
 import { tooLongAnswer } from './tool-run-phrase';
 
 export { tokenizeCommand };
@@ -253,18 +254,27 @@ const HANDLE_ID = /\[([^[\]\s]{4,})\]\s*$/;
 
 interface RawCall { op: string; via: 'mcp' | 'cli'; args?: Json; form?: OpArgForm; path?: string; raw: string }
 
-/** The Walnut op calls one tool row made, in order. */
-function rawCallsOf(tool: SessionHistoryTool): RawCall[] {
+/** Where a row's carded calls come from: its own name (an MCP op that cards), a Bash
+ *  command, or nowhere. The one rule both the cards and hasOutboundCalls read. */
+function callSourceOf(tool: { name?: unknown; input?: unknown }): { op: string; input: Json } | { command: string } | null {
   const name = typeof tool?.name === 'string' ? tool.name : '';
   const input = isObject(tool?.input) ? tool.input : {};
   const mcp = MCP_OP.exec(name);
-  if (mcp && isCardedOp(mcp[1])) {
+  if (mcp && isCardedOp(mcp[1])) return { op: mcp[1], input };
+  if (name !== 'Bash' || typeof input.command !== 'string') return null;
+  return { command: input.command };
+}
+
+/** The Walnut op calls one tool row made, in order. */
+function rawCallsOf(tool: SessionHistoryTool): RawCall[] {
+  const source = callSourceOf(tool);
+  if (!source) return [];
+  if ('op' in source) {
     let raw: string;
-    try { raw = JSON.stringify(input, null, 2); } catch { raw = String(input); }
-    return [{ op: mcp[1], via: 'mcp', args: input, raw }];
+    try { raw = JSON.stringify(source.input, null, 2); } catch { raw = String(source.input); }
+    return [{ op: source.op, via: 'mcp', args: source.input, raw }];
   }
-  if (name !== 'Bash' || typeof input.command !== 'string') return [];
-  const command = input.command;
+  const command = source.command;
   return findOpCalls(command, isCardedOp).map((c) => ({
     op: c.op,
     via: 'cli' as const,
@@ -273,6 +283,27 @@ function rawCallsOf(tool: SessionHistoryTool): RawCall[] {
     ...(c.path ? { path: c.path } : {}),
     raw: command,
   }));
+}
+
+/** A command's carded calls exist, remembered by the command: the merge rule asks it of
+ *  every call of a chat on every stream frame (stream/tool-merge.ts). */
+const commandCardsACall = memoByText((command) => findOpCalls(command, isCardedOp).length > 0);
+
+/**
+ * Does this row make a call that carries words to someone? The same answer as
+ * `detectOutboundCalls(tool).length > 0` (one card per call, whatever the answer
+ * says), read from the call's name and input alone, so a call still running reads
+ * as its saved row. Cheap: the fold and merge rules ask it of every row of a chat
+ * on every frame of a stream, where building the cards (the answer's JSON, each
+ * card's fields) cost seconds a minute on a long session (2026-12-10).
+ */
+export function hasOutboundCalls(tool: { name?: unknown; input?: unknown }): boolean {
+  const source = callSourceOf(tool);
+  if (!source) return false;
+  if ('op' in source) return true;
+  // findOpCalls's own first test, here so the memo holds only the commands it tokenizes.
+  if (!source.command.includes('tools') || !source.command.includes('call')) return false;
+  return commandCardsACall(source.command);
 }
 
 /**

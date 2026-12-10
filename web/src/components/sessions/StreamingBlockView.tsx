@@ -13,6 +13,7 @@ import { useState, useEffect, useRef, useMemo, useCallback, memo, type ReactNode
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
+import { memoByText } from '../../../../src/lib/bounded-cache';
 import type { StreamingBlock } from '@/hooks/useSessionStream';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useSessionTextRender } from '@/hooks/useAgentFileOpener';
@@ -76,8 +77,14 @@ function StreamingTextBlock({ content, msgId, sessionCwd, sessionHost, sessionId
  *  files the turn and is not prose, and neither is the turn-end marker,
  *  half-written or whole (turn-end-marker.ts). */
 export function streamReplyText(content: string): string {
-  return stripTurnMarker(stripQuestionTag(content), true);
+  return replyTextOf(content);
 }
+
+// Remembered by text: a chat asks it of every live block on every frame of a stream, about
+// three seconds a minute of a busy Org page on the user's Mac (2026-12-10); only the block
+// that grew is a new text. Small: each frame of a growing block leaves its last text behind,
+// read never again, and the least recently read go first.
+const replyTextOf = memoByText((content) => stripTurnMarker(stripQuestionTag(content), true), 400, 400_000);
 
 /**
  * A streaming reply as the history message its persisted twin will be, so a
