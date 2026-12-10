@@ -14,7 +14,8 @@
  *     Follow up from that box (Enter, then the send button of the new box) greys it "Followed up",
  *     his question a new box after the decision with the focus in its field, and the card keeps the
  *     decision while the session answers it (C2); a question typed in the decision's own field is
- *     his reply (Working while the session answers, back in Needs you when the task asks again), and
+ *     his reply (greyed in place saying "Replied" for the stay while the server holds it as
+ *     working, in Working once the stay ends, back in Needs you when the task asks again), and
  *     a follow-up from a box after that and the re-ask keeps the decision too (review P4);
  *  N. card V: a thread's own decision (no held ask), old exchanges read, his follow-up typed in its
  *     description box and answered: the decision box first (asked before it) with its question, its
@@ -45,6 +46,8 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { gates as gateFiles, sayDirective } from './card-stream-helpers'
+import { endTimer } from './thread-leave-stay-helpers'
+import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -394,12 +397,14 @@ test('Y: a Follow up from the unread box by Enter and by the send button keeps t
   await expect(boxesOf(again).last().getByTestId('org-thread-bubble').last()).toHaveText('And for the peas?')
 })
 
-test('a question typed in the decision\'s own field is his reply: Working while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
+test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, Working while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
   test.setTimeout(900_000)
   // The rule his words of 2026-11-20 set: what he types in the decision's own field is his reply to it,
   // and the session he replied to judges answer or question. The card leaves Needs you while it answers
   // and comes back when the task's report asks again. Review C2's hold is for a follow-up box only.
+  // Every act of his on a card leaves it the same way (ack-stay.ts stayChose): greyed in its place for
+  // the stay, saying "Replied", then it goes where it belongs; news for him on it ends the grey at once.
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
   const gate = await gates.make('decision-field')
@@ -411,11 +416,27 @@ test('a question typed in the decision\'s own field is his reply: Working while 
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   const field = decisionOf(card).getByPlaceholder(DECISION_FIELD)
   await field.fill(question)
+  const placed = (await card.boundingBox())!
+  const decidedAt = (await decisionOf(card).boundingBox())!
   await field.press('Enter')
   const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; heldAsk?: unknown; messages: Array<{ id: string; text: string; answer?: { text: string } }> }> }).threads.find((t) => t.id === cards.y.id)!
   await expect.poll(async () => (await threadNow()).messages.some((m) => m.text.includes(question)), { timeout: 30_000 }).toBe(true)
-  // While the session answers: not in Needs you; the card reads Working, his words his message on it.
+  // While the session answers: not in Needs you on the server, his words his message on it.
   await expect.poll(async () => { const t = await threadNow(); return `${t.state}:${!!t.heldAsk}` }, { timeout: 30_000 }).toBe('working:false')
+  // On his screen the card stays where he typed. Y still draws an unread answer with its Acknowledge, so
+  // only the decision box greys, saying "Replied", and the card keeps its place and its group's word as
+  // at his press (ack-stay.ts stayChose, othersWait): the card's top and the decision box's top held.
+  const decision = decisionOf(card)
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await expect(card).not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
+  expect(Math.abs((await card.boundingBox())!.y - placed.y), 'the card\'s top as at his press').toBeLessThanOrEqual(1)
+  expect(Math.abs((await decision.boundingBox())!.y - decidedAt.y), 'the decision box\'s top as at his press').toBeLessThanOrEqual(1)
+  await still(card, `${TAG}-Y-decision-field-replied`)
+  // The stay runs out (the way a page shown again after a sleep sees it): the card goes where it belongs.
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect(decisionOf(cardIn(page, cards.y.id)).and(page.locator('[data-ack-stay-box]'))).toHaveCount(0, { timeout: 15_000 })
   const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
   // A task's own Threads group by state as the Org page does (thread-list-place.ts): the card is in Working, its group folded.
   const workingGroup = view.locator('section[data-testid="org-thread-group"][data-group="working"]')
@@ -451,6 +472,7 @@ test('a question typed in the decision\'s own field is his reply: Working while 
   await expect(back.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   await oneDecisionBox(back, 2)
   await expect(back.getByTestId('org-thread-state')).toHaveText(/Needs you/)
+  await expect(back).not.toHaveAttribute('data-ack-stay', '')
   const exchange = boxesOf(back).filter({ has: page.getByTestId('org-thread-bubble').filter({ hasText: asked }) })
   await expect(exchange).toHaveCount(1)
   await expect(exchange).toContainText(FROST_TAIL.trim())
