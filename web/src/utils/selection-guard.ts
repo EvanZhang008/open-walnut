@@ -89,7 +89,11 @@ export function pressKeepsSelection(target: EventTarget | null): boolean {
 export function selectionIntersects(node: Node | null): boolean {
   if (!node || typeof window === 'undefined') return false;
   const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+  // `type` first: Chromium lays the page out before it answers `isCollapsed` when the DOM
+  // changed since the last layout (every render after a commit). While a caret or a text box
+  // holds the selection (the person typing), `type` answers without that layout; with nothing
+  // selected at all, every read pays it. `isCollapsed` still reads a text box's own.
+  if (!sel || sel.type !== 'Range' || sel.isCollapsed) return false;
   for (let i = 0; i < sel.rangeCount; i++) {
     try {
       if (sel.getRangeAt(i).intersectsNode(node)) return true;
@@ -161,7 +165,7 @@ export function useSelectionAnchoredScroll(ref: RefObject<HTMLElement | null>): 
     const passageRange = (): Range | null => {
       if (typeof window === 'undefined') return null;
       const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      if (sel && sel.type === 'Range' && !sel.isCollapsed) {
         return selectionIntersects(el) ? sel.getRangeAt(sel.rangeCount - 1) : null;
       }
       return heldPassageIntersects(el) ? heldQuoteRange() : null;

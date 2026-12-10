@@ -9,6 +9,8 @@ export function isTimelineRow(n: Node): n is HTMLElement {
 export function selectionInside(el: HTMLElement | null): boolean {
   if (!el || typeof document === 'undefined') return false;
   const sel = document.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+  // `type` first: while a caret or a text box holds the selection, it does not make Chromium lay out
+  // the page, as `isCollapsed` does (selection-guard.ts).
+  if (!sel || sel.type !== 'Range' || sel.isCollapsed) return false;
   return el.contains(sel.anchorNode) || el.contains(sel.focusNode);
 }
