@@ -17,8 +17,8 @@
  *   owner     a ship recorded for another task (the session's work before) stays that task's
  *   one read  one read per held close at a time: a try while it runs starts none, the next try uses
  *             its result; past its deadline it stops at its next step, and only then is it read anew
- *   not yet   a read its host cannot answer now, or one still under way, is marked not yet (the drain
- *             takes no try for it); a read that failed for itself, or ran past its deadline, is not
+ *   not yet   a read its host cannot answer now, or one that has not ended, is marked not yet (the
+ *             drain takes no try for it); a read that failed for itself, or ended past its deadline, is not
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -177,7 +177,7 @@ describe('the ships of the away stretch, read whole from `since` to the close\'s
   // drain started one more read of the same transcript (up to four at once).
   // 2026-12-09: a leader back after 135 minutes spent its close's three tries in 31 s while its host
   // answered no read yet, and gave the close up. A read that could not be made yet says so.
-  it('a read its host cannot answer now, or one still under way, is marked not yet; a read that failed for itself, or ran past its deadline, is not', async () => {
+  it('a read its host cannot answer now, or one that has not ended, is marked not yet; a read that failed for itself, or ended past its deadline, is not', async () => {
     const { HistoryReadFailedError } = await import('../../src/core/session-history.js')
     const sid = await session([])
     const thrown = async () => await catchUp(sid).then(() => null, (e: unknown) => e) as ShipsUnknown
@@ -190,10 +190,19 @@ describe('the ships of the away stretch, read whole from `since` to the close\'s
     expect((await thrown()).notYet).toBeUndefined()
     _setHeldCloseReadersForTesting({ stretch: () => new Promise(() => {}), waitMs: 20, deadlineMs: 60_000 })
     expect((await thrown()).notYet).toBe(true)
+    // Past its deadline and not ended (it stops only at its next step): still not here yet.
     _setHeldCloseReadersForTesting({ stretch: () => new Promise(() => {}), deadlineMs: 30, waitMs: 300 })
     const late = await thrown()
     expect(late.message).toMatch(/did not answer within/)
-    expect(late.notYet).toBeUndefined()
+    expect(late.notYet).toBe(true)
+    // Ended past its deadline, stopped at its next step: the read was made and failed, a try.
+    _setHeldCloseReadersForTesting({
+      stretch: (_w, _from, halt) => new Promise((resolve, reject) => setTimeout(() => { try { halt(); resolve({ rows: [], found: true, covers: true }) } catch (e) { reject(e) } }, 120)),
+      deadlineMs: 30, waitMs: 5_000,
+    })
+    const ended = await thrown()
+    expect(ended.message).toMatch(/did not answer within/)
+    expect(ended.notYet).toBeUndefined()
   }, 10_000)
 
   it('one read per held close at a time: a try while it runs starts no second one, and the next try uses its result', async () => {

@@ -167,6 +167,22 @@ describe('the Mac runs a start asked while away', () => {
     expect(h.calls).toHaveLength(1)
   })
 
+  // 2026-12-10 review: a held close that waits for what is not here yet can stay on its host for many
+  // minutes, and every start asked of that host while away waited with it.
+  it('a drain that left only held closes waiting for what is not here yet holds the starts of those tasks alone', async () => {
+    const closing = madeTask('devbox')
+    const other = madeTask('devbox')
+    noteDrainEnded(['devbox-net', 'devbox', 'instance:devbox'], true, [closing])
+    await keepAskedStart(ask(closing, 'devbox'))
+    await keepAskedStart(ask(other, 'devbox'))
+    await runAskedStarts('test')
+    expect(h.calls.map((c) => c.args.id)).toEqual([other])
+    // The close ran (or was given up): the drain left nothing, and its task's start runs.
+    noteDrainEnded(['devbox-net', 'devbox', 'instance:devbox'], false)
+    await runAskedStarts('test')
+    expect(h.calls.map((c) => c.args.id)).toEqual([other, closing])
+  })
+
   it('a newer ask kept while the older one ran is not dropped with it: it runs next', async () => {
     const id = madeTask('devbox')
     await keepAskedStart(ask(id, 'devbox', { args: { message: 'first ask' } }))

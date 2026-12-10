@@ -148,16 +148,23 @@ export function keepAskedStart(s: Omit<AskedStart, 'keptAt'>): Promise<boolean> 
   });
 }
 
-/** Hosts whose last drain left records on them (offline-handover.ts): their starts wait for the rest. */
-const drainsLeftRecords = new Set<string>();
+/**
+ * Hosts whose last drain left records on them (offline-handover.ts): their starts wait for the rest.
+ * `null`: any record may be left. A set: only held closes of these tasks are left, each waiting for
+ * what is not here yet, so only those tasks' starts wait (a close's wait can last many minutes, and
+ * held every start asked of its host while it did).
+ */
+const drainsLeftRecords = new Map<string, ReadonlySet<string> | null>();
 
 /**
  * A drain ended (offline-handover.ts): `pending`, records are still on the host. `names`: every name
  * its journal goes by (the link's host key, its aliases, ledger.ts journalNamesOf), so a start whose
  * record another name drained waits for it too, and a later drain under any name clears it.
+ * `onlyCloses`: the tasks whose held close is all that is left (HandoverResult.waitsOnCloses).
  */
-export function noteDrainEnded(names: readonly string[], pending: boolean): void {
-  for (const n of names) if (pending) drainsLeftRecords.add(n); else drainsLeftRecords.delete(n);
+export function noteDrainEnded(names: readonly string[], pending: boolean, onlyCloses?: readonly string[]): void {
+  const left = onlyCloses ? new Set(onlyCloses) : null;
+  for (const n of names) if (pending) drainsLeftRecords.set(n, left); else drainsLeftRecords.delete(n);
 }
 
 /** The kept ask is still `s` (no later ask of its task replaced it meanwhile). */
@@ -237,7 +244,8 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   // them. Waited for, not for ever: a host that never drains again does not hold the start.
   if (Date.now() - s.keptAt < TASK_WAIT_MS) {
     const { handoverRunningFor } = await import('../offline-handover.js');
-    if (drainsLeftRecords.has(s.hostKey) || handoverRunningFor(s.hostKey)) return 'wait';
+    const left = drainsLeftRecords.get(s.hostKey);
+    if ((left !== undefined && (left === null || left.has(s.taskId))) || handoverRunningFor(s.hostKey)) return 'wait';
   }
   const { exactTask } = await import('./apply-fields.js');
   const task = await exactTask(s.taskId);

@@ -87,6 +87,12 @@ export interface HandoverResult {
    * drain's last read found the journal empty.
    */
   pending?: true;
+  /**
+   * With `pending`: the only records left are held closes of these tasks, each waiting for what is not
+   * here yet (waitApart). The starts asked while away of the host's other tasks need not wait for them
+   * (offline-merge/asked-starts.ts); a move of the host's service set still does (the records are there).
+   */
+  waitsOnCloses?: string[];
 }
 
 /** A queued write that did not land, told to the session that made it. */
@@ -105,6 +111,15 @@ const running = new Map<string, { conn: HandoverConnection; job: Promise<Handove
 /** The journal a connection drains (HandoverConnection.journalKey). */
 function journalOf(conn: HandoverConnection): string {
   return conn.journalKey || conn.hostKey;
+}
+
+/**
+ * The one name a record's retry state is kept under, whichever link drains it: the first, in order,
+ * of the host names its journal goes by. Not the journal's key, which names the daemon's process and
+ * changes when the daemon restarts (a record would get its tries anew and skip its wait).
+ */
+function retryNameOf(conn: HandoverConnection): string {
+  return [...new Set([conn.hostKey, ...journalNamesOf(conn.hostKey), ...(conn.aliases ?? [])])].sort()[0]!;
 }
 
 /**
@@ -199,12 +214,12 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
   // Starts asked while away that their writer could not run (offline-merge/asked-starts.ts): run once
   // this drain is over, never inside it; a drain that left records on the host holds its own host's.
   // Loaded with this file: a drain with no kept start does no more work, not even a module load.
-  const afterDrain = (pending: boolean) => {
+  const afterDrain = (pending: boolean, onlyCloses?: readonly string[]) => {
     // Under every name of the journal (as handoverRunningFor matches): a record names whichever drained it.
-    noteDrainEnded([...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])], pending);
+    noteDrainEnded([...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])], pending, onlyCloses);
     void runAskedStarts(`drain:${conn.hostKey}`);
   };
-  job.then((r) => afterDrain(r.pending === true || r.held === true), () => afterDrain(true));
+  job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses), () => afterDrain(true));
   return job;
 }
 
@@ -275,12 +290,13 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const batch: Batch = {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
-    remap: new Map(), givenUp: new Set(), offset: 0, retryIn: null,
+    remap: new Map(), givenUp: new Set(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
   letters.openDrainLog(batch.conflicts.drainId);
   try {
     if (!(await drainRounds(batch, measureHostClock, hostClockOffset)) || batch.retryIn !== null) result.pending = true;
+    if (result.pending && !result.held && !batch.leftOther && batch.notYet.size > 0) result.waitsOnCloses = [...new Set(batch.notYet.values())];
   } finally {
     // How full the host's journal got while this Mac was away: a Walnut Health item, never awaited.
     if (batch.fill) void noteJournalFill(conn.hostKey, batch.fill);
@@ -363,7 +379,7 @@ async function drainRounds(
   const { conn, v2, result } = batch;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     // Revoked while this drain runs: the rounds left stay on the host, unread and unacked (N3).
-    if (round > 0 && await drainRevoked(conn)) { batch.result.held = true; return false; }
+    if (round > 0 && await drainRevoked(conn)) { batch.result.held = true; batch.leftOther = true; return false; }
     const sentAt = Date.now();
     const reply = await conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...APPLIED_V2_KINDS] } : {}) }, RPC_TIMEOUT_MS);
     if (reply.ok === false) throw new Error(String(reply.error ?? 'offline.drain refused'));
@@ -378,6 +394,8 @@ async function drainRounds(
     let stopped = false;
     for (const record of records) {
       const step = await takeRecord(batch, record);
+      // Left for any reason but a close's wait for what is not here yet: the host's starts wait too.
+      if (step === 'stop' || (step === 'leave' && !batch.notYet.has(record.seq))) batch.leftOther = true;
       if (step === 'stop') { stopped = true; break; }
       if (step === 'ack') acked.push(record.seq);
     }
@@ -410,6 +428,8 @@ async function drainRounds(
     // A stop waits for its backoff; a round that acked nothing (unknown kinds only) ends here.
     if (stopped || acked.length === 0) return false;
   }
+  // Out of rounds: more may be there.
+  batch.leftOther = true;
   return false;
 }
 
@@ -429,6 +449,10 @@ interface Batch {
   offset: number;
   /** A record waits for its backoff: drain again after this many ms. */
   retryIn: number | null;
+  /** Held closes left on the host only to wait for what is not here yet, by seq: the task each closes. */
+  notYet: Map<number, string>;
+  /** A record was left or stopped for another reason, or the rounds ended before the journal was empty. */
+  leftOther: boolean;
   /** Note or memory records were acked (WP11, stage 4d): the host's copy goes again after the drain. */
   notesAcked?: boolean;
   /** How full the host's journal got (its rounds' `fill` together; journal-fill.ts), or null from an older daemon. */
@@ -451,19 +475,23 @@ const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resu
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
 let retryBackoffMs = [5_000, 30_000, 120_000];
 /**
- * Thrown records by `${journal}|${opId or seq}`: how often they threw, and when the next try is due.
- * By journal, not host name: two names of one daemon drain one journal (journalOf), and keyed by name
- * each counted its own tries and its own wait (2026-12-09: a close that waited under one name was
- * tried again at once under the other).
+ * Thrown records by `${retryNameOf(conn)}|${opId or seq}`: how often they threw, and when the next try
+ * is due. One key for every name of the journal: two names of one daemon drain one journal, and keyed
+ * by the link's name each counted its own tries and its own wait (2026-12-09: a close that waited
+ * under one name was tried again at once under the other).
  */
-const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number }>();
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; freeFor?: string }>();
 /**
- * The most waits of one record for an input that is not here yet (WaitsApart notYet) that take none of
- * its tries, and the wait between them when the backoff names none: 5 s, then 30 s each, about half an
- * hour of this server being up. Past them each such wait is a try.
+ * A record's waits for an input that is not here yet (WaitsApart notYet) take none of its tries, up to
+ * NOT_YET_TRIES in one stretch: 5 s, 30 s, then a minute each, about 20 minutes of this server trying
+ * without a break. Past them each such wait is a try, so a host that answers no read while this server
+ * is up is given up in the end and its session told. A try that comes NOT_YET_GAP_MS or more after the
+ * last wait was due starts the stretch anew: this server was asleep or the link was down meanwhile (a
+ * laptop wakes for a moment many times in a night's sleep, and each wake is a try that cannot be made).
  */
-const NOT_YET_TRIES = 60;
-const NOT_YET_WAIT_MS = 30_000;
+const NOT_YET_TRIES = 20;
+const NOT_YET_WAITS_MS = [5_000, 30_000, 60_000];
+const NOT_YET_GAP_MS = 10 * 60_000;
 let notYetTries = NOT_YET_TRIES;
 /**
  * Records whose letter entry could not be written (a full disk), by the same key: they back
@@ -594,7 +622,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   const callerSid = record.kind === 'op' ? record.callerSid : actor?.kind === 'session' ? String((actor as { sid?: unknown }).sid ?? '') : '';
   // The op a session called, for the notice it gets when its write did not land.
   const opName = record.kind === 'op' ? record.op : (record.kind as string) === 'letter' ? 'human_inbox_send' : record.kind;
-  const retryKey = `${journalOf(batch.conn)}|${opId ?? `seq:${record.seq}`}`;
+  const retryKey = `${retryNameOf(batch.conn)}|${opId ?? `seq:${record.seq}`}`;
   // A record whose letter entry could not be written waits out its backoff first.
   const letterWait = letterFailing.get(retryKey);
   if (letterWait && letterWait.nextAt > Date.now()) {
@@ -688,6 +716,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
     // A rerun before the backoff ran out (a host.slice push) takes no attempt. A record that waits
     // apart (WaitsApart) is left where it is, and the records behind it go on.
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, Math.max(0, fail.nextAt - Date.now()));
+    if (fail.apart && fail.freeFor) batch.notYet.set(record.seq, fail.freeFor);
     return fail.apart ? 'leave' : 'stop';
   }
   // The ledger: a forward (or an earlier drain) that applied this op already wins; one still
@@ -985,13 +1014,16 @@ async function applyTaken(
     const count = (fail?.count ?? 0) + 1;
     if (err instanceof WaitsApart) {
       // Not here yet (its host answers no read now, a read under way): the wait takes no try, within its own bound.
-      const notYet = (fail?.notYet ?? 0) + (err.notYet ? 1 : 0);
+      // A try long after the last wait was due is a new stretch (this server slept, or the link was down).
+      const stretch = fail?.notYet && Date.now() - fail.nextAt < NOT_YET_GAP_MS ? fail.notYet : 0;
+      const notYet = err.notYet ? stretch + 1 : fail?.notYet ?? 0;
       const free = err.notYet === true && notYet <= notYetTries;
       return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
     }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
-      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason });
+      // Its waits for what is not here yet stay counted (a plain failure between two of them reset them).
+      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason, ...(fail?.notYet ? { notYet: fail.notYet } : {}) });
       batch.retryIn = wait;
       batch.result.failed++;
       // Walnut could not apply its own record: an error that names the session it concerns,
@@ -1022,7 +1054,7 @@ async function applyTaken(
  * A record whose input is not here yet (WaitsApart): left on the host while it waits, so the records
  * behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff, each wait a line
  * at info. A wait for what may come by itself (`notYet`: its host answers no read yet, a read under
- * way) takes no try, up to NOT_YET_TRIES of them. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
+ * way) takes no try, up to NOT_YET_TRIES of them in one stretch. Past it, a best-effort record is given up quietly: acked, no letter, nothing for the
  * person, one row for Walnut Health. A session's own record only it can make again (`callerOnly`: a
  * held close whose ships could not be read, held-close-ships.ts) is given up to that session alone:
  * its notice says what to do, its entry in the drain's log carries the mark no letter lists
@@ -1039,8 +1071,11 @@ async function waitApart(
   const waited = st.notYet ? { notYet: st.notYet } : {};
   if (st.free) {
     // `count` is the tries taken before: this wait adds none.
-    const wait = retryBackoffMs[Math.min(st.notYet, 2) - 1] ?? NOT_YET_WAIT_MS;
-    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited });
+    const wait = NOT_YET_WAITS_MS[Math.min(st.notYet, NOT_YET_WAITS_MS.length) - 1]!;
+    // A session's close of a task it names: only that task's starts wait for it (HandoverResult.waitsOnCloses).
+    const freeFor = st.callerOnly && st.taskId ? st.taskId : undefined;
+    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true, ...waited, ...(freeFor ? { freeFor } : {}) });
+    if (freeFor) batch.notYet.set(record.seq, freeFor);
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
     log.session.info('offline handover: a record waits for what is not here yet; no try is taken, the rest drain on', { ...ids, callerSid: st.callerSid, taskId: st.taskId, wait: st.notYet, of: notYetTries, tries: st.count, retryInMs: wait, why: st.reason });
     return 'leave';

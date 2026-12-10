@@ -167,8 +167,9 @@ export async function catchUpShips(o: CatchUp): Promise<number> {
   let read = reads.get(key);
   if (!read) reads.set(key, (read = startRead(o)));
   await withDeadline(read.done, readers.waitMs ?? TRY_WAIT_MS, () => undefined);
-  // Past its deadline the read failed (a try); still under way, its answer is not here yet (no try).
-  if (read.ended === undefined) throw read.stopped ? new ShipsUnknown(read.stopped) : new ShipsUnknown('its transcript was still being read', { notYet: true });
+  // Not ended: its answer is not here yet (no try), also past its deadline, where it stops only at its
+  // next step and the host call it waits in may still end as a link failure. Its end says which it was.
+  if (read.ended === undefined) throw new ShipsUnknown(read.stopped ?? 'its transcript was still being read', { notYet: true });
   // Its answer is this try's: a try after it reads anew.
   reads.delete(key);
   if (read.err !== undefined) throw read.err;

@@ -4277,10 +4277,12 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
       // The phone reads the replica, but only the primary can build a page (and the
       // rich fields): relay, and answer with the primary's own build.
-      // A session its host judges is not asked of a Mac that is away: the newest page then comes from
-      // the host's bridge below, at once, and an older page says the Mac cannot be reached.
+      // A session its host judges is not asked of a Mac that is away (hostRunWhileAway): the newest page
+      // then comes from below at once (a fresh read from the host's bridge, else the copy), and an older
+      // page says why it is not here.
       const [{ relayTranscriptToPrimary }, { hostRunWhileAway }] = await Promise.all([import('./session-transcript-relay.js'), import('../../core/session-channel/companion-host-ops.js')])
-      const relayed: import('./session-transcript-relay.js').RelayedTranscript = await hostRunWhileAway(sessionId)
+      const hostRunAway = await hostRunWhileAway(sessionId)
+      const relayed: import('./session-transcript-relay.js').RelayedTranscript = hostRunAway
         ? { ok: false, reason: 'the session\'s host judges it and the Mac is away' }
         : await relayTranscriptToPrimary(sessionId, {
           rich: wantRich,
@@ -4299,7 +4301,10 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
       if (rawBefore !== undefined) {
-        sendError(res, 503, 'page_unavailable', 'Older messages are read from the Mac, which cannot be reached right now')
+        // The Mac may be heard already and not lead this session's host yet: "cannot be reached" was not true then.
+        sendError(res, 503, 'page_unavailable', hostRunAway
+          ? 'Older messages are read from the Mac, which is away or has not taken this session\'s machine back yet'
+          : 'Older messages are read from the Mac, which cannot be reached right now')
         return
       }
     }

@@ -131,6 +131,49 @@ beforeEach(() => {
 })
 afterEach(() => _setHandoverBackoffForTesting(null))
 
+describe('every thrower of WaitsApart says whether its input is not here yet', () => {
+  /** File -> its throw sites: how many say `notYet`, how many do not, and why those do not. */
+  const PLACED: Record<string, { notYet: number; plain: number; why: string }> = {
+    'src/core/offline-merge/held-close-ships.ts': {
+      notYet: 2, plain: 5,
+      why: 'not yet: the read has not ended, or its host is away now. Plain: the read was made and failed (no session record, no transcript, a stretch not read back, a subagent\'s transcript not found, stopped past its deadline)',
+    },
+    'src/core/offline-merge/apply-session-send-direct.ts': {
+      notYet: 0, plain: 1,
+      why: 'the session a message went to is not known here: its record comes with a drain of the same reconnect or not at all, and nothing says a host is away; a best-effort record, given up quietly',
+    },
+  }
+
+  it('lists them, a new one included', async () => {
+    const fsp = await import('node:fs/promises')
+    const path = await import('node:path')
+    const { stripComments } = await import('../helpers/source-files.js')
+    const root = path.resolve(__dirname, '../..')
+    const files: string[] = []
+    const walk = async (dir: string): Promise<void> => {
+      for (const e of await fsp.readdir(path.join(root, dir), { withFileTypes: true })) {
+        if (e.isDirectory()) await walk(`${dir}/${e.name}`)
+        else if (/\.tsx?$/.test(e.name)) files.push(`${dir}/${e.name}`)
+      }
+    }
+    await walk('src')
+    const sources = new Map<string, string>()
+    for (const f of files) sources.set(f, stripComments(await fsp.readFile(path.join(root, f), 'utf8')))
+    // The class and every class that extends it: a new subclass's throw sites are counted too.
+    const classes = ['WaitsApart']
+    for (const text of sources.values()) for (const m of text.matchAll(/class (\w+) extends WaitsApart\b/g)) classes.push(m[1]!)
+    expect(classes.sort()).toEqual(['ShipsUnknown', 'WaitsApart'])
+    const site = new RegExp(`new (?:${classes.join('|')})\\(`)
+    const found: Record<string, { notYet: number; plain: number }> = {}
+    for (const [f, text] of sources) {
+      const lines = text.split('\n').filter((l) => site.test(l))
+      if (lines.length) found[f] = { notYet: lines.filter((l) => /notYet/.test(l)).length, plain: lines.filter((l) => !/notYet/.test(l)).length }
+    }
+    const placed = Object.fromEntries(Object.entries(PLACED).map(([f, p]) => [f, { notYet: p.notYet, plain: p.plain }]))
+    expect(found, 'a new thrower of WaitsApart: say whether its input may come by itself ({ notYet: true }: the wait takes no try) or not, and place it here with why').toEqual(placed)
+  })
+})
+
 describe('offline handover: a held close is never dropped without a word', () => {
   it('a task store that does not answer is tried again, not taken as a task gone: nothing run, acked or told', async () => {
     storeDown.on = true
@@ -229,7 +272,7 @@ describe('offline handover: a held close is never dropped without a word', () =>
     const real = Date.now.bind(Date)
     let ahead = 0
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
-    return { next: () => { ahead += 61_000 }, restore: () => spy.mockRestore() }
+    return { next: (ms = 61_000) => { ahead += ms }, restore: () => spy.mockRestore() }
   }
   const notYet = () => new ShipsUnknown('the host devbox does not answer reads now', { notYet: true })
 
@@ -248,7 +291,8 @@ describe('offline handover: a held close is never dropped without a word', () =>
       for (let i = 1; i <= 5; i++) {
         const round = await replayV2(left)
         expect(round.acked, `drain ${i}`).toEqual([])
-        expect(round.result, `drain ${i}`).toMatchObject({ replayed: 0, failed: 0, pending: true })
+        // Only this task's close is left: the starts asked of the host's other tasks need not wait for it.
+        expect(round.result, `drain ${i}`).toMatchObject({ replayed: 0, failed: 0, pending: true, waitsOnCloses: [OWN] })
         left = round.left
         clock.next()
       }
@@ -279,6 +323,8 @@ describe('offline handover: a held close is never dropped without a word', () =>
       for (let i = 1; i <= 3; i++) {
         const round = await replayV2(left)
         expect(round.acked, `drain ${i}`).toEqual([])
+        // A wait that takes a try is a record left as any other: the host's starts wait for it.
+        expect(round.result.waitsOnCloses, `drain ${i}`).toEqual(i <= 2 ? [OWN] : undefined)
         left = round.left
         clock.next()
       }
@@ -292,6 +338,50 @@ describe('offline handover: a held close is never dropped without a word', () =>
       expect(toldText()).toContain('complete it again now that the Walnut server answers')
       expect(logs.errors()).toEqual([])
       expect(sendLetter).not.toHaveBeenCalled()
+    } finally { clock.restore(); logs.restore() }
+  })
+
+  it('a try long after the last wait was due starts the free waits anew (the server slept, or the link was down)', async () => {
+    catchUpShips.mockImplementation(async () => { throw notYet() })
+    _setHandoverBackoffForTesting([60_000], { notYetTries: 2 })
+    const logs = spyLogs()
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(59, 'task_complete', { id: OWN, result: 'Shipped' })]
+      // Two free waits a minute apart, then eleven minutes of nothing (a sleep), twice over.
+      for (const gap of [61_000, 11 * 60_000, 61_000, 11 * 60_000, 61_000]) {
+        const round = await replayV2(left)
+        expect(round.acked).toEqual([])
+        left = round.left
+        clock.next(gap)
+      }
+      expect(logs.info().filter((m) => /not here yet/.test(m)).length).toBe(5)
+      expect(logs.info().filter((m) => /waits apart/.test(m))).toEqual([])
+    } finally { clock.restore(); logs.restore() }
+  })
+
+  it('a plain failure between two waits for what is not here yet does not start their count anew', async () => {
+    _setHandoverBackoffForTesting([60_000, 60_000, 60_000], { notYetTries: 2 })
+    const logs = spyLogs()
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(69, 'task_complete', { id: OWN, result: 'Shipped' })]
+      const answers: Array<() => Promise<number>> = [
+        async () => { throw notYet() }, async () => { throw new Error('EBUSY: the ships store did not answer') },
+        async () => { throw notYet() }, async () => { throw notYet() },
+      ]
+      for (const [i, answer] of answers.entries()) {
+        catchUpShips.mockImplementation(answer)
+        const round = await replayV2(left)
+        expect(round.acked, `drain ${i + 1}`).toEqual([])
+        // A record stopped on a plain failure is left as any other.
+        if (i === 1) expect(round.result.waitsOnCloses).toBeUndefined()
+        left = round.left
+        clock.next()
+      }
+      // The third wait is past the two free ones: it takes a try (before: the plain failure reset the count).
+      expect(logs.info().filter((m) => /not here yet/.test(m)).length).toBe(2)
+      expect(logs.info().filter((m) => /waits apart/.test(m)).length).toBe(1)
     } finally { clock.restore(); logs.restore() }
   })
 

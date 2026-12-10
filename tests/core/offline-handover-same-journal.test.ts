@@ -94,6 +94,9 @@ describe('two names of one daemon drain its journal as one', () => {
     await runOfflineHandover(link('studio', journal, { aliases: both }))
     // Before: the other name tried it again at once.
     expect(executeOp).toHaveBeenCalledTimes(1)
+    // The daemon restarted (its journal's key names its process): the same wait and the same count.
+    await runOfflineHandover(link('studio', journal, { aliases: both, journalKey: 'instance:mock-studio-restarted' }))
+    expect(executeOp).toHaveBeenCalledTimes(1)
     expect(journal.map((r) => r.seq)).toEqual([5320])
   })
 
