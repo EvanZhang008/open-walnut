@@ -117,14 +117,19 @@ export function macPipelinePatterns(home: string): RegExp[] {
 
 /** The land's checkout, which written-since.sh counts instead of listing (hundreds of files a land). */
 export const PIPELINE_CHECKOUT = '.cache/walnut-cloud/land/push-repo'
-/** The land's own logs: a count of the checkout is the pipeline's only beside one of these, written in the same window. */
-const LAND_LOGS = ['pick.log', 'landed.tsv']
+/**
+ * The pipeline's own logs of a push to GitHub, of ~/.cache/walnut-cloud: a count of the checkout is the pipeline's only beside one of
+ * these, written in the same window. A land writes its pick log and record (land/pick.log, land/landed.tsv); the follower, which
+ * pushes the Mac's main to GitHub with no land (join_github, in the same checkout), its round's push marks (follow/push-tried,
+ * follow/push-tries: run 6960f5, 2026-12-10, the Mac's main pushed after the Mac was back).
+ */
+const PUSH_LOGS = ['land/pick.log', 'land/landed.tsv', 'follow/push-tried', 'follow/push-tries']
 
 /**
  * written-since.sh's `k <folder> <files>` line of the land's checkout, counted instead of listed (the host returns a long list cut
- * at its start). Returns those lines (`counted`), the rest of the text, and whether a count stands: only when a land's own log
- * (land/pick.log or land/landed.tsv) is listed too, else it is a folder of the pipeline written with no land (a process that is not
- * the pipeline's, for all the list can say).
+ * at its start). Returns those lines (`counted`), the rest of the text, and whether a count stands: only when a push's own log
+ * (PUSH_LOGS) is listed too, else it is a folder of the pipeline written with no push (a process that is not the pipeline's, for all
+ * the list can say).
  */
 export function splitPipelineCounts(text: string, home: string): { counted: string[]; rest: string; unbacked: string[] } {
   const h = home.replace(/\/+$/, '')
@@ -133,8 +138,8 @@ export function splitPipelineCounts(text: string, home: string): { counted: stri
   const rest: string[] = []
   const lines = text.split('\n')
   for (const l of lines) (ok.test(l.trimEnd()) ? counted : rest).push(l)
-  const landLog = lines.some((l) => LAND_LOGS.some((f) => l.trimEnd() === `f ${h}/.cache/walnut-cloud/land/${f}`))
-  return { counted, rest: rest.join('\n'), unbacked: landLog ? [] : counted.map((l) => `${l.trimEnd()} (the land's checkout written with no land log in the window)`) }
+  const pushLog = lines.some((l) => PUSH_LOGS.some((f) => l.trimEnd() === `f ${h}/.cache/walnut-cloud/${f}`))
+  return { counted, rest: rest.join('\n'), unbacked: pushLog ? [] : counted.map((l) => `${l.trimEnd()} (the land's checkout written with no land or push log in the window)`) }
 }
 
 /**

@@ -560,7 +560,8 @@ const { parentPort, workerData } = require('node:worker_threads')
 ${WORKER_SQLITE}
 let db
 try {
-  db = new Database(workerData.file, { readonly: true })
+  // Read-write, never created (INSPECT_OPEN): see inspectSqliteOffThread.
+  db = new Database(workerData.file, { readwrite: true, create: false })
   const integrity = db.query('PRAGMA integrity_check').all().map((r) => Object.values(r)[0])
   const ok = integrity.length === 1 && integrity[0] === 'ok'
   const tables = db.query('SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ?').all('table', 'sqlite_%').map((r) => r.name)
@@ -601,10 +602,19 @@ export interface InspectResult {
 const INSPECT_TIMEOUT_MS = 10 * 60_000
 
 /**
- * Inspect a database file read-only on a worker thread, like VACUUM INTO above: PRAGMA
- * integrity_check, its tables and rows, and optionally the first row of `query` (a failed
- * query is reported apart from the check). A check of a large database is one long call
- * that on the calling thread would hold every route. Used by the restore drill.
+ * Inspect a database file on a worker thread, like VACUUM INTO above: PRAGMA integrity_check,
+ * its tables and rows, and optionally the first row of `query` (a failed query is reported apart
+ * from the check). A check of a large database is one long call that on the calling thread would
+ * hold every route. Used by the restore drill and the leader switch's self-check, each on a copy
+ * nobody else has open.
+ *
+ * It opens the file read-write (never creating it) and runs no write. A read-only connection to a
+ * WAL database whose -wal and -shm are absent (a copy nobody has open) cannot always make them
+ * (standby/sqlite-pin.ts makes an empty -wal first for its own read-only reads): macOS's system
+ * SQLite, which bun:sqlite uses there, refused it, "unable to open database file" (Mac rehearsal
+ * 6960f5, 2026-12-10: the new home's usage.sqlite and local/usage-watch.sqlite), the answer SQLite
+ * gives a read-only connection with readonly_shm=1. A read-write one makes them and, as the last
+ * connection, removes them on close.
  */
 export function inspectSqliteOffThread(file: string, opts: { query?: string; timeoutMs?: number } = {}): Promise<InspectResult> {
   return new Promise((resolve) => {

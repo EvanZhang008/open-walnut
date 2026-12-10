@@ -185,7 +185,14 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     it('red: a count of the land\'s checkout with no land log written in the window is of unknown source (any count once passed)', () => {
       const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 3`, `f ${H}/.cache/walnut-cloud/gate/x`].join('\n'))
       expect(c.ok).toBe(false)
-      expect(c.detail).toMatch(/no land log in the window/)
+      expect(c.detail).toMatch(/no land or push log in the window/)
+    })
+    it.each(['follow/push-tried', 'follow/push-tries'])('the follower\'s own push mark (%s) backs the count too (run 6960f5: the Mac\'s main pushed with no land)', (mark) => {
+      const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 4`, `f ${H}/.cache/walnut-cloud/${mark}`].join('\n'))
+      expect(c.ok).toBe(true)
+    })
+    it('red: another file of the follower (its log, its round) backs no count', () => {
+      for (const f of ['follow/follow.log', 'follow/round', 'follow/push-tried.old']) expect(wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 4`, `f ${H}/.cache/walnut-cloud/${f}`].join('\n')).ok, f).toBe(false)
     })
     it('red: the script\'s note that the count was cut short by its bound fails', () => {
       expect(wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 3`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `written-since: ${H}/.cache/walnut-cloud/land/push-repo timed out after 60 s: the count of ${H}/.cache/walnut-cloud/land/push-repo is partial`].join('\n')).ok).toBe(false)
