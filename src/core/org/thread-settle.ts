@@ -59,6 +59,11 @@ export const SETTLE_STAYS = [
   'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
+/**
+ * The stays that only say what he read is not plainly this thread's answer (answerUnseen). They keep
+ * a close that rests on him having seen the answer; a close that rests on nothing he saw may pass them.
+ */
+export const UNSEEN_STAYS: ReadonlySet<SettleStay> = new Set<SettleStay>(['shared_answer', 'proof_unseen']);
 
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
 

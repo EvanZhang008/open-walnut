@@ -17,7 +17,10 @@
  *      question of his on holding words or without its answer), and the one check every close Walnut
  *      makes by itself (thread-settle.ts waitsOnHim: watched or snoozed, Acknowledged, a held item,
  *      a reply of his on its way, a task it lists still open); no reply of his on its way
- *      (holdsHisWords);
+ *      (holdsHisWords). The two stays that only say what he read is not plainly its answer
+ *      (UNSEEN_STAYS: an answer filed under several threads, a proof only its summary names) do not
+ *      keep it: this close never rests on him having seen the answer (measured 2026-12-10 on a copy
+ *      of real data: 36 of the 60 cards this rule left open on long-completed tasks stayed for those two);
  *   4. it was not closed this way for this same completion before (he reopened it, or wrote on it:
  *      `completeClosed` names the completion it was closed for; a later completion may close it).
  * The close is the existing one: `how: acked` (a value an older phone decodes), by Walnut (`agent`),
@@ -31,7 +34,7 @@
 import { finishedCloseRefusal } from './thread-node-close.js';
 import { hasOrgRole } from './thread-ended.js';
 import { sharedAnswers } from './thread-view.js';
-import { waitsOnHim, type SettleOpts, type SettleStay } from './thread-settle.js';
+import { UNSEEN_STAYS, waitsOnHim, type SettleOpts, type SettleStay } from './thread-settle.js';
 import { summaryAt } from './thread-reply-standing.js';
 import { holdsHisWords, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
@@ -101,7 +104,8 @@ export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: Comp
   const refused = finishedCloseRefusal(file, t, `task:${file.taskId}`, opts.shared);
   if (refused) return stay(refused.code === 'no_answer' ? 'owed' : 'decision');
   const waits = waitsOnHim(t, file, opts);
-  return waits ? stay('waits', waits) : { closes: true };
+  // This close rests on nothing he saw: the card goes to Done unread and is kept until he read it.
+  return waits && !UNSEEN_STAYS.has(waits) ? stay('waits', waits) : { closes: true };
 }
 
 /** `t` closed by this rule at `at`: nothing of his marked, its options and snooze gone as every close does. Pure. */

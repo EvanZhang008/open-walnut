@@ -10,7 +10,7 @@ import {
   COMPLETE_CLOSE_AFTER_MS, COMPLETE_CLOSE_QUIET_MS, COMPLETE_CLOSES_MAX, COMPLETE_CLOSE_STAYS, completeCloseFile, completeCloseVerdict,
   COMPLETE_CLOSE_WHY, completeTaskStay, type CompleteTask,
 } from '../../../src/core/org/thread-complete-close.js';
-import { reopenSettled, settledByWalnut, type SettleTask } from '../../../src/core/org/thread-settle.js';
+import { reopenSettled, settledByWalnut, SETTLE_STAYS, UNSEEN_STAYS, waitsOnHim, type SettleTask } from '../../../src/core/org/thread-settle.js';
 import { ARCHIVE_AFTER_MS, closedAsFinished, setDoneKindRead, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
 
@@ -127,6 +127,29 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     const tasks = new Map<string, SettleTask>([['fence', { id: 'fence', phase: 'IN_PROGRESS' }], ['gate', { id: 'gate', phase: 'COMPLETE' }]]);
     expect(verdict(thread('th-c', { tasks: ['fence'] }), task(), { tasks })).toMatchObject({ closes: false, why: 'waits', waits: 'running' });
     expect(verdict(thread('th-c', { tasks: ['gate'] }), task(), { tasks })).toEqual({ closes: true });
+  });
+
+  it('what he read being unclear never keeps it: a proof only its summary names, an answer filed under two threads (UNSEEN_STAYS)', () => {
+    // One fixture per unseen stay: a new member of UNSEEN_STAYS fails here until it has one.
+    const proof = thread('th-fern', { reply: 'Straw is down: /tmp/garden/straw.mp4' });
+    const twin = thread('th-moss');
+    const shared = fileOf(thread('th-reed'), { ...twin, messages: [{ ...twin.messages[0]!, text: 'And the path?' }] });
+    const cases: Record<string, { t: model.OrgThread; file: model.ThreadsFile }> = {
+      proof_unseen: { t: proof, file: fileOf(proof) },
+      shared_answer: { t: shared.threads[0]!, file: shared },
+    };
+    expect(Object.keys(cases).sort()).toEqual([...UNSEEN_STAYS].sort());
+    for (const [why, { t, file }] of Object.entries(cases)) {
+      // The settled rule and a done thread's day still stay on it: they rest on what he saw.
+      expect(waitsOnHim(t, file, { now: NOW }), why).toBe(why);
+      expect(completeCloseVerdict(t, file, task(), { now: NOW }), why).toEqual({ closes: true });
+      const c = completeCloseFile(file, task(), { now: NOW }).file.threads.find((x) => x.id === t.id)!;
+      expect(c.closed?.settled, why).toBe('complete');
+      // Unread still: kept in Done until he read it.
+      expect(model.closedKept(c), why).toBe(true);
+      expect(c.known, why).toBeUndefined();
+    }
+    for (const why of UNSEEN_STAYS) expect(SETTLE_STAYS).toContain(why);
   });
 
   it('at most COMPLETE_CLOSES_MAX in one pass, the rest on the next; `max` lowers it', () => {
