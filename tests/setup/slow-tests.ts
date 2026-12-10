@@ -38,6 +38,8 @@ export const SLOW_TEST_FILES = [
   // sleeps waiting out an anti-loop window. Now 48s, and still here because it
   // spawns real mock-CLI processes.
   'tests/providers/claude-code-session.test.ts', // 48s
+  // Builds an index of 1,500 notes twice (a note at a time, then in batches) to compare the log each writes.
+  'tests/core/notes-index-rebuild-writes.test.ts', // 24-37s
   'tests/providers/local-daemon.test.ts', // 41s
   'tests/providers/local-daemon-session-e2e.test.ts', // 29s
   'tests/providers/claude-stream-partial.e2e.test.ts', // 11s

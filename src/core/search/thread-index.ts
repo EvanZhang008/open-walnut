@@ -141,12 +141,18 @@ export async function syncThreadNodes(
     }
     for (let at = 0; at < changes.length; at += THREAD_SYNC_YIELD_EVERY) {
       const batch = changes.slice(at, at + THREAD_SYNC_YIELD_EVERY);
-      index.db.transaction(() => {
-        for (const change of batch) {
-          if (typeof change === 'string') index.remove(THREAD_DOC_KIND, change);
-          else write(change);
-        }
-      })();
+      const apply = (change: Doc | string): void => {
+        if (typeof change === 'string') index.remove(THREAD_DOC_KIND, change);
+        else write(change);
+      };
+      try {
+        index.db.transaction(() => { for (const change of batch) apply(change); })();
+      } catch {
+        // One of them is refused, and the transaction took the others back with it: each on its
+        // own, so those before it are kept (as when every document was its own write) and the
+        // refused one throws as it did.
+        for (const change of batch) index.db.transaction(() => apply(change))();
+      }
       for (const change of batch) {
         if (typeof change === 'string') counts.removed++;
         else counts.written++;

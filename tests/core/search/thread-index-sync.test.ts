@@ -164,6 +164,33 @@ describe('a sweep that builds the index from empty', () => {
       sweep.close()
     }
   }, 120_000)
+
+  it('a document the index refuses takes none of its batch with it: those before it are kept, and it throws as it did', async () => {
+    const lead = await ensureProjectLead('Orchard')
+    for (let i = 0; i < 4; i++) {
+      await fileThreadMessage(lead.id, {
+        text: `Is row ${i} of the orchard pruned?`, via: 'chat', at: new Date().toISOString(), newThreadId: `th-orchard${String(i).padStart(5, '0')}`,
+      } as never)
+    }
+    const dbPath = path.join(WALNUT_HOME, 'refused-test.sqlite')
+    const refusing = createSearchIndex({ dbPath, kinds: { thread: { weight: 0.9 } } })
+    try {
+      // The third document of the one batch is refused: in the batch, and when it is tried alone.
+      let seen = 0
+      let refusedRef = ''
+      const write = (doc: Parameters<SearchIndex['upsert']>[0]) => {
+        if (++seen === 3 && !refusedRef) refusedRef = doc.ref
+        if (doc.ref === refusedRef) throw new Error('refused')
+        refusing.upsert(doc)
+      }
+      await expect(syncThreadNodes(refusing, [lead.id], write, true)).rejects.toThrow('refused')
+      const kept = refusing.db.prepare('SELECT COUNT(*) n FROM doc WHERE kind = ?').get('thread') as { n: number }
+      // The two before it are in the index, as when every document was its own write.
+      expect(kept.n).toBe(2)
+    } finally {
+      refusing.close()
+    }
+  })
 })
 
 describe('the thread vector backfill', () => {
