@@ -258,6 +258,7 @@
   "UnknownHostError",
   "UnknownPermissionOptionError",
   "UntilRetry",
+  "UploadTransferError",
   "VoiceOffHereError",
   "VoidBatch",
   "WaitsApart",
