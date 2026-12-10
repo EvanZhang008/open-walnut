@@ -61,6 +61,7 @@ import { applyActions, ownItemOf, type ActionItem } from './action-needed.js';
 import { taskLines, withLineSince } from './task-lines.js';
 import { feedStableNow } from './org/thread-feed-switch.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
+import { marksOnly } from '../lib/threads-change.js';
 
 const SUBSCRIBER = 'user-status-sync';
 const OWN_SOURCE = 'user-status';
@@ -1968,6 +1969,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       return;
     // A node's Threads moved: its own status (a thread waiting on the user is its Needs you).
     case EventNames.ORG_THREADS_CHANGED:
+      // A turn's marks only (lib/threads-change.ts) move no status.
+      if (marksOnly(d)) return;
       // Acted on by hand (the Org page, the phone, a node's own op): the fast lane, its dot moves now.
       // (threads_pop_up: the nodes above a task hear its change as their own: org/thread-reply.ts.)
       if (typeof d.taskId === 'string') { threadsChanged(d.taskId); markNow(d.taskId); } else { threadsChanged(); markAll(); }

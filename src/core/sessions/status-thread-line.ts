@@ -91,6 +91,13 @@ export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
 export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'picture_lost']);
+/**
+ * The reasons after which the line's thread says what the line said: it was written (picture_lost
+ * among them), it held it already (`same`), or the write kept the card's state with the words left
+ * off (`kept_result`). Its turn's reply lists that thread (org/reply-card-end.ts acceptedLines); every
+ * other reason wrote nothing the line stands for.
+ */
+export const LINE_STANDS: ReadonlySet<LineReason> = new Set<LineReason>(['written', 'same', 'kept_result', 'picture_lost']);
 
 /** One line's outcome: its thread, why, whether it carried words the card does not say yet, and (store_refused) the store's reason. */
 export interface LineOutcome { id: string; why: LineReason; news: boolean; store?: { code: string; text: string }; room?: number; lost?: true }

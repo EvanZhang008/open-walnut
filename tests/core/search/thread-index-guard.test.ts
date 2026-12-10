@@ -33,9 +33,12 @@ describe('every threads write reaches the search index', () => {
   it('the funnel tells the listeners after its database or JSON write, before any refusal is thrown', () => {
     const store = read(STORE)
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function rememberRefusedJoin('))
-    // A statement of its own line (a commented-out call does not count).
-    const written = fn.search(/\n {2}noteThreadsWritten\(taskId\);\n/)
+    // A statement of its own line (a commented-out call does not count). Only a write of a turn's marks
+    // alone skips it (WriteOpts.marksOnly: `moved` is set when anything else changed; the index reads no mark).
+    const written = fn.search(/\n {2}if \(!marks \|\| marks\.moved\) noteThreadsWritten\(taskId\);\n/)
     expect(written).toBeGreaterThan(0)
+    expect(fn).toContain('const marks = opts.marksOnly;')
+    expect(fn).toMatch(/if \(marks\) marks\.moved = !onlyMarksMoved\(read, made\);/)
     expect(written).toBeGreaterThan(fn.indexOf('dbMutateThreads(taskId, step,'))
     expect(written).toBeGreaterThan(fn.indexOf('updateJsonFile<unknown>(file, null'))
     expect(written).toBeLessThan(fn.indexOf('if (later.refused) throw'))

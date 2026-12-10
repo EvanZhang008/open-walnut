@@ -11,7 +11,10 @@
  *      lists that thread;
  *   3. a reply with a line for the thread his message just opened and one for an existing thread
  *      (its line repeating what is stored): both;
- *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row.
+ *   4. a line Walnut refused and told the session about (a thread that does not exist) is listed on no row;
+ *   5. a line for an existing thread that waits on his decision (refused `waits`): listed on no row;
+ *   6. a merge line: listed as the thread it went into;
+ *   7. a write that throws part way (the reply's part answers could not be filed): its lines are listed all the same.
  *
  * Each time no other row of the turn lists them, nor the next turn's reply. The rows are read
  * through the history route the page reads. Only the Claude CLI is mocked (no CLI runs), and the
@@ -25,6 +28,15 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-repeats'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+// Case 7: the part answers' filing throws while `fail` is set, and runs as it is otherwise.
+const partAnswers = vi.hoisted(() => ({ fail: false }))
+vi.mock('../../src/core/org/reply-part-answers.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/org/reply-part-answers.js')>()
+  return { ...real, filePartAnswers: (async (...args: Parameters<typeof real.filePartAnswers>) => {
+    if (partAnswers.fail) throw new Error('the part answers could not be filed')
+    return real.filePartAnswers(...args)
+  }) as typeof real.filePartAnswers }
+})
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -37,6 +49,7 @@ import { settleStatusQuestion } from '../../src/core/sessions/status-question.js
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
+import { patchThread } from '../../src/core/org/threads-store.js'
 
 const SID = '77777777-6666-4777-8888-aaaaaaaaaaaa'
 chat.sid = SID
@@ -184,5 +197,46 @@ describe('every card line a turn wrote is listed on its shown reply', () => {
     await settleStatusQuestion(SID, 10_000)
     const next = await nextTurn('refused')
     await listedOnce('tool shelf', ids, [shed], next, [gone])
+  }, 60_000)
+
+  it('a line for an existing thread that waits on his decision (refused as waits) is listed on no row', async () => {
+    const gate = await hisMessage('which way should the garden gate swing?')
+    await replies([part(gate, 'Either way fits the post.', 'Either way fits')])
+    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === gate)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+    await nextTurn('gate asked')
+    await patchThread(chat.leadId, gate, { state: 'needs', ask: 'Which way should the gate swing?', options: [{ label: 'Inward', recommended: true }, { label: 'Outward' }], user_kind: 'user_own', user_kind_why: 'he asked to pick the way his own gate swings' }, `task:${chat.leadId}`)
+    await writeChat([{ type: 'user', text: peerNote('Look at the gate hinges.') }])
+    const ids = await replies([`${part(gate, 'The gate swings inward now.', 'Swings inward')}\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+    await settleStatusQuestion(SID, 10_000)
+    expect((await threads()).find((t) => t.id === gate)?.state).toBe('needs')
+    const next = await nextTurn('waits')
+    await listedOnce('gate hinges', ids, [shed], next, [gate])
+  }, 60_000)
+
+  it('a merge line is listed as the thread it went into', async () => {
+    const mulch = await hisMessage('is the bark mulch enough for the roses?')
+    await replies([part(mulch, 'Two bags cover the rose bed.', 'Two bags')])
+    const roses = await hisMessage('do the roses need mulch before winter?')
+    await replies([part(roses, 'Yes, a deep layer before the frost.', 'Mulch before frost')])
+    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === roses)?.state).toBe('answered') }, { timeout: 15_000, interval: 100 })
+    await nextTurn('mulch')
+    await writeChat([{ type: 'user', text: peerNote('Tidy the rose notes.') }])
+    const ids = await replies([`One subject.\n<walnut-card thread="${mulch}" merge="${roses}"/>\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+    await vi.waitFor(async () => { expect((await threads()).find((t) => t.id === mulch)?.mergedInto?.id).toBe(roses) }, { timeout: 15_000, interval: 100 })
+    const next = await nextTurn('merged')
+    await listedOnce('rose notes', ids, [roses, shed], next, [mulch])
+  }, 60_000)
+
+  it('a write that throws part way still lists its lines', async () => {
+    partAnswers.fail = true
+    try {
+      await writeChat([{ type: 'user', text: peerNote('Check the shed once more.') }])
+      const ids = await replies([`Checked again.\n${part(shed, 'The shed door still closes after the rain.', 'Door still closes')}`])
+      await settleStatusQuestion(SID, 10_000)
+      const next = await nextTurn('thrown')
+      await listedOnce('shed once more', ids, [shed], next)
+    } finally {
+      partAnswers.fail = false
+    }
   }, 60_000)
 })

@@ -48,6 +48,7 @@ import { SEND_PATH_READY_KIND } from '../../core/send-path-announce.js'
 import { log } from '../../logging/index.js'
 import type { Task } from '../../core/types.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
+import { marksOnly } from '../../lib/threads-change.js'
 
 export const eventsV1Router = Router()
 
@@ -266,7 +267,8 @@ async function handleBusEvent(name: string, data: unknown): Promise<void> {
   }
   if (name === EventNames.ORG_THREADS_CHANGED) {
     const taskId = (data as { taskId?: unknown } | null)?.taskId
-    if (typeof taskId === 'string' && taskId) emitFeedEvent('threads-changed', { task_id: taskId })
+    // A turn's marks only (lib/threads-change.ts): the phone reads no mark, its threads stay as they are.
+    if (typeof taskId === 'string' && taskId && !marksOnly(data)) emitFeedEvent('threads-changed', { task_id: taskId })
     return
   }
   if (name.startsWith('human-inbox:')) {

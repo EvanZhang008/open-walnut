@@ -56,6 +56,7 @@ import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.
 import { offcardToldMeanwhile, wholeFindings } from './thread-audit-whole.js';
 import { standing } from './thread-audit-stands.js';
 import { clearNotes, loadNotes, lockNode, noteState, reviewNotes, rowsDelivered, threadsChangedOn, unlockNode, withSent } from './thread-audit-outstanding.js';
+import { marksOnly } from '../../lib/threads-change.js';
 
 export { THREAD_AUDIT_SOURCE, auditMessage };
 const HOUR = 3_600_000;
@@ -462,6 +463,8 @@ export function startThreadAudit(opts: { ephemeral?: boolean } = {}): { stop: ()
   bus.subscribe(BUS_NAME, (event) => {
     const d = event.data as { taskId?: string; kind?: string; threadId?: string; opened?: number; messageIds?: string[] } | undefined;
     if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) { rowsDelivered(d?.messageIds); return; }
+    // A turn's marks only (lib/threads-change.ts): no card changed, nothing to read again.
+    if (marksOnly(d)) return;
     if (d?.taskId) threadsChangedOn(d.taskId);
     if (d?.taskId && d.kind && SOON_KINDS.has(d.kind)) auditSoon(d.taskId);
     if (d?.taskId && typeof d.opened === 'number' && d.opened > 0) void gatherOpened(d.taskId, d.threadId, d.opened);

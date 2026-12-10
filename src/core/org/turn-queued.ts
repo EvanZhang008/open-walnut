@@ -24,6 +24,7 @@
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { discardedByPerson } from '../sessions/person-row-guard.js';
+import { marksOnly } from '../../lib/threads-change.js';
 
 /** A threads read waits at most this long for the queues; past it the field is left out. */
 export const QUEUED_READ_MS = 500;
@@ -152,7 +153,8 @@ export function startTurnQueued(): { stop: () => void } {
       if (event.name === EventNames.ORG_THREADS_CHANGED) {
         // A node's thread change matters only to a node a queue fact named (his message filed under a row already queued, an answer).
         const taskId = (event.data as { taskId?: string } | undefined)?.taskId;
-        if (taskId && watched.has(taskId)) soon(taskId);
+        // A turn's marks only (lib/threads-change.ts) file and answer nothing.
+        if (taskId && watched.has(taskId) && !marksOnly(event.data)) soon(taskId);
         return;
       }
       const d = (event.data ?? {}) as { sessionId?: string; taskId?: string; messageIds?: string[]; exits?: Record<string, { step?: string; why?: string } | undefined> };

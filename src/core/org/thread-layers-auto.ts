@@ -51,6 +51,7 @@ import {
   agreedGroups, agreedUnder, applyAutoPlans, fileCandidates, fileInput, groupInput, groupSet, LAYERS_AUTO_SYSTEM, markRead, mayAutoPlace, planFile, planGroups, readable, readFileAnswer, readGroupAnswer,
 } from './thread-layers-auto-rules.js';
 import type { OrgThread } from './threads-model.js';
+import { marksOnly } from '../../lib/threads-change.js';
 
 export const layersAutoFlag = experimentCache('threads_layers_auto');
 
@@ -316,6 +317,8 @@ export function startLayersAuto(): { stop: () => void } {
     if (stopped) return;
     bus.subscribe(BUS_NAME, (event) => {
       const d = event.data as { taskId?: string; threadId?: string; opened?: number } | undefined;
+      // A turn's marks only (lib/threads-change.ts) open no thread.
+      if (marksOnly(d)) return;
       if (d?.taskId && typeof d.opened === 'number' && d.opened > 0) noteOpenedForLayers(d.taskId, d.opened === 1 ? d.threadId : undefined);
     }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] });
   })();

@@ -4,7 +4,7 @@
  * (lib/turn-end-marker.ts): a message that came while a turn worked is inside it.
  */
 import { describe, it, expect } from 'vitest'
-import { lineReach, noteTurnMarked, normalizeTurnWrites, opTurn, turnMarkedBy, turnReplyRows, withTurnWrites, writtenByTurn, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
+import { lineReach, noteTurnMarked, normalizeTurnWrites, onlyMarksMoved, opTurn, turnMarkedBy, turnReplyRows, withTurnMarks, withTurnWrites, writtenByTurn, TURN_WRITES_MAX, type TurnRow } from '../../../src/core/org/turn-wrote.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 // Seconds after 09:00, fractions kept (Date.UTC would drop them).
@@ -239,6 +239,43 @@ describe('withTurnWrites', () => {
     const next = withTurnWrites(full, file([thread('th-a', { reply: 'y', turnWrites: full.threads[0]!.turnWrites })]), turn).threads[0]!.turnWrites!
     expect(next).toHaveLength(TURN_WRITES_MAX)
     expect(next[next.length - 1]).toEqual(turn)
+  })
+
+  it('one mark per turn: the end\'s mark with its row takes the place of the turn\'s earlier ones once its start is known', () => {
+    const stop = { sid: 's1', at: at(20) }
+    const op = { sid: 's1', at: at(15), op: 'thread_update', call: 'oc-0123456789abcdef' }
+    const before = { sid: 's1', at: at(5), row: 'msg-turn-1' }
+    const other = { sid: 's2', at: at(18) }
+    const cur = file([thread('th-a', { reply: 'old', turnWrites: [before, op, other, stop] })])
+    const made = file([thread('th-a', { reply: 'new words', turnWrites: [before, op, other, stop] })])
+    const end = { sid: 's1', at: at(30), row: 'msg-turn-2' }
+    // The turn began at 10 (its turn before ended): its op and its Stop check's marks go, the turn before's and another session's stay.
+    expect(withTurnWrites(cur, made, { ...end, since: at(10) }).threads[0]!.turnWrites).toEqual([before, other, end])
+    // Its start unknown: nothing tells the turns apart, both stay.
+    expect(withTurnWrites(cur, made, end).threads[0]!.turnWrites).toEqual([before, op, other, stop, end])
+    // A mark with no row never takes another's place.
+    expect(withTurnWrites(cur, made, { sid: 's1', at: at(30), since: at(10) }).threads[0]!.turnWrites).toEqual([before, op, other, stop, { sid: 's1', at: at(30) }])
+    // The same row again (an end heard twice at another time): one mark.
+    expect(withTurnWrites(cur, file([thread('th-a', { reply: 'new words', turnWrites: [before, op, other, stop] })]), { sid: 's1', at: at(31), row: 'msg-turn-1' }).threads[0]!.turnWrites).toEqual([op, other, stop, { sid: 's1', at: at(31), row: 'msg-turn-1' }])
+    // `since` is never stored.
+    expect(JSON.stringify(withTurnWrites(cur, made, { ...end, since: at(10) }))).not.toContain('since')
+  })
+
+  it('a line\'s own merge or close: its thread is marked though closed; any other closed thread is not', () => {
+    const f = file([thread('th-a', { closed: at(1), mergedInto: { id: 'th-b', at: at(1) } } as Partial<OrgThread>), thread('th-c', { closed: at(1) } as Partial<OrgThread>), thread('th-b')])
+    const end = { sid: 's1', at: at(30), row: 'msg-turn-2' }
+    expect(withTurnMarks(f, ['th-a', 'th-c', 'th-b'], end).marked).toEqual(['th-b'])
+    expect(withTurnMarks(f, ['th-a', 'th-c', 'th-b'], end, new Set(['th-a', 'th-c'])).marked).toEqual(['th-a', 'th-c', 'th-b'])
+  })
+
+  it('onlyMarksMoved: a write of marks alone, and one that changed anything else', () => {
+    const f = file([thread('th-a'), thread('th-b')])
+    const marked = withTurnMarks(f, ['th-a'], { sid: 's1', at: at(30), row: 'msg-1' }).file
+    expect(onlyMarksMoved(f, marked)).toBe(true)
+    expect(onlyMarksMoved(f, f)).toBe(true)
+    expect(onlyMarksMoved(f, { ...marked, threads: [{ ...marked.threads[0]!, reply: 'filed' }, marked.threads[1]!] })).toBe(false)
+    expect(onlyMarksMoved(f, { ...marked, threads: [marked.threads[0]!] })).toBe(false)
+    expect(onlyMarksMoved(f, { ...marked, version: 2 } as ThreadsFile)).toBe(false)
   })
 
   it('a stored mark reads back with its op, row and call, and drops what is not a mark', () => {

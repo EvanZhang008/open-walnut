@@ -12,6 +12,7 @@ import { apiGet } from '@/api/client';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
 import { useWorkingTasks } from '@/components/org/at-work-hooks';
+import { marksOnly } from '../../../../../src/lib/threads-change';
 
 const DEBOUNCE_MS = 400;
 const NONE: ReadonlyMap<string, TaskThreadState> = new Map();
@@ -24,6 +25,8 @@ export function useTeamThreadStates(ownerId: string, ids: readonly string[], ena
   const working = useWorkingTasks();
   useEvent('org-threads:changed', (data) => {
     const taskId = (data as { taskId?: unknown } | undefined)?.taskId;
+    // A turn's marks only (src/lib/threads-change.ts) move no thread state.
+    if (marksOnly(data)) return;
     if (enabled && (typeof taskId !== 'string' || key.split(',').includes(taskId))) setTick((n) => n + 1);
   });
   useEffect(() => {

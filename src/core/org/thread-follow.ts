@@ -42,6 +42,7 @@ import { isOpen, threadIdNow, type MoveEnd, type OrgThread, type ThreadMoveKind,
 import { keepsThreads } from './keeps-threads.js';
 import { oneIdNow } from './thread-one-id.js';
 import { holdsHanded } from './thread-one-id-view.js';
+import { marksOnly } from '../../lib/threads-change.js';
 
 export { handOffLine, type HandOffResult } from './thread-handoff.js';
 
@@ -490,8 +491,8 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
     bus.subscribe('org-thread-follow', (event) => {
       const d = event.data as { task?: FollowTask | null; taskIds?: string[]; kind?: string } | undefined;
       if (event.name === EventNames.ORG_THREADS_CHANGED) {
-        // Its own moves and answers read from a chat change no task list.
-        if (d?.kind !== 'moved' && d?.kind !== 'answered' && d?.kind !== 'below') schedule();
+        // Its own moves and answers read from a chat change no task list, nor a turn's marks (lib/threads-change.ts).
+        if (d?.kind !== 'moved' && d?.kind !== 'answered' && d?.kind !== 'below' && !marksOnly(d)) schedule();
         return;
       }
       const task = d?.task;

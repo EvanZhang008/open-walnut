@@ -70,7 +70,8 @@ import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from '
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
-import { noteTurnMarked, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
+import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
+import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
 import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
@@ -277,6 +278,12 @@ interface WriteOpts {
    * reads it as a move of its own (thread-ack-undo.ts). May run again with the step.
    */
   last?: (read: ThreadsFile, made: ThreadsFile) => ThreadsFile;
+  /**
+   * The write's own change is a turn's marks only (turn-wrote.ts markTurnLines): `moved` is set when
+   * the write changed anything else too (the requests layer filed a reply it held); only then is the
+   * search index told (noteThreadsWritten), which reads no mark.
+   */
+  marksOnly?: { moved: boolean };
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -335,7 +342,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const readable = requests && threadsReadableNow();
   const hear = (below || readable) && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
+  const marks = opts.marksOnly;
   const step = (read: ThreadsFile): ThreadsFile => {
+    const made = stepAll(read);
+    if (marks) marks.moved = !onlyMarksMoved(read, made);
+    return made;
+  };
+  const stepAll = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const made = withoutStaleRecords(stepRequests(read));
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
@@ -387,7 +400,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       forgetKeptJson(file);
     }
   }
-  noteThreadsWritten(taskId);
+  if (!marks || marks.moved) noteThreadsWritten(taskId);
   if (saidRefused.length) opts.saidOut?.push(...saidRefused);
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
@@ -462,21 +475,23 @@ export async function rememberRefusedJoin(taskId: string, err: unknown): Promise
 }
 
 /** What a write of Walnut's own changed: one thread, or a sweep over several (thread-ended.ts). */
-type WrittenFor = { kind: 'opened' | 'updated' | 'merged'; threadId: string } | { kind: 'swept' };
+type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKED; threadId: string } | { kind: 'swept' };
 
 /**
  * A write of Walnut's own that is no op of a node or of his (human-inbox/letter-threads.ts: the
  * thread that holds a decision letter): `mutate` under the lock, then one change event when it says
  * which thread changed.
  */
-export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }): Promise<R> {
+export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R; changed?: WrittenFor }, opts: { marksOnly?: true } = {}): Promise<R> {
   let changed: WrittenFor | undefined;
+  // `marksOnly`: told quietly (THREADS_MARKED) when the write changed nothing but marks, as any update when it changed more (WriteOpts.marksOnly).
+  const marks = opts.marksOnly ? { moved: false } : undefined;
   const out = await mutateThreads(taskId, (cur) => {
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  });
-  if (changed) emit({ taskId, ...changed });
+  }, marks ? { marksOnly: marks } : {});
+  if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }
 

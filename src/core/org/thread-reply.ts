@@ -28,6 +28,7 @@ import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, typ
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 import { discardedByPerson } from '../sessions/person-row-guard.js';
+import { marksOnly } from '../../lib/threads-change.js';
 
 const GATHER_MS = 1_500;
 const SWEEP_MS = 5 * 60_000;
@@ -540,7 +541,8 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
         return;
       }
       if (event.name === EventNames.ORG_THREADS_CHANGED) {
-        if (d.taskId && d.kind !== 'below' && (threadsPopUpNow() || oneIdNow())) noteOwnerChanged(d.taskId);
+        // A turn's marks only (lib/threads-change.ts) change nothing the nodes above list.
+        if (d.taskId && d.kind !== 'below' && !marksOnly(d) && (threadsPopUpNow() || oneIdNow())) noteOwnerChanged(d.taskId);
         return;
       }
       if (d.taskId && pendingOwners.has(d.taskId)) scheduleWake(d.taskId);

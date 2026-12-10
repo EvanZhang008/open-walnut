@@ -22,6 +22,7 @@ import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
 import { CHANGED_WORDS, failureOfPatch, failureWords } from './thread-write-failure';
 import type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
+import { marksOnly } from '../../../../src/lib/threads-change';
 
 export type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
 export { heardOn, type HeardBox } from './thread-drawn-now';
@@ -329,7 +330,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     return () => { node.surfaces--; };
   }, [taskId, enabled, load]);
   useEvent('org-threads:changed', (data) => {
-    if (!enabled || (data as { taskId?: string } | null)?.taskId !== taskId) return;
+    // A turn's marks only (src/lib/threads-change.ts): no card changed.
+    if (!enabled || (data as { taskId?: string } | null)?.taskId !== taskId || marksOnly(data)) return;
     void load('changed');
   });
   // threads_card_stream: which of his messages the running turn does not answer, with no read (core/org/turn-queued.ts).
