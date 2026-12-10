@@ -52,6 +52,7 @@ const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/layout/SidebarStatusItems.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/org/card-stream.ts': { n: 1, why: OWN_CLOCK },
   'web/src/components/org/useThreadLists.ts': { n: 1, why: OWN_CLOCK },
+  'web/src/components/org/useAckStay.tsx': { n: 1, why: 'stamps when the list first read a card its node closed, as the start of that card\'s stay (node-close-stay.ts): it judges no window' },
   'web/src/components/org/TopThread.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/passwords/ItemView.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/passwords/LockScreens.tsx': { n: 2, why: OWN_CLOCK },
