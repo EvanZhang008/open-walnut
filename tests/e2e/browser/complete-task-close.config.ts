@@ -9,6 +9,7 @@
  *   bun x playwright test --config tests/e2e/browser/complete-task-close.config.ts --project chromium --retries=0
  */
 import fs from 'node:fs'
+import path from 'node:path'
 import { defineConfig } from '@playwright/test'
 import base from '../../../playwright.config'
 import { CHROMIUM_SILENT } from './pw-silence.js'
@@ -38,6 +39,7 @@ export default defineConfig({
   testMatch: ['thread-complete-task-closes.spec.ts'],
   fullyParallel: false,
   workers: 1,
-  // Never attach to a fixture another run left up without the switch: this run boots its own.
-  webServer: { ...base.webServer, reuseExistingServer: false },
+  // Never attach to a fixture another run left up without the switch: this run boots its own (from the repo root,
+  // where the base config's command is written from).
+  webServer: { ...base.webServer, cwd: path.resolve(import.meta.dirname, '../../..'), reuseExistingServer: false },
 })
