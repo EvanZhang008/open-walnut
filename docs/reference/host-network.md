@@ -518,6 +518,27 @@ capabilities, nothing writable), and the env Walnut needs to hand machines their
 The AWS stack (`infra/lib/walnut-cloud-stack.ts`) opens UDP 7842. On a companion whose
 firewall does not, machines still connect, through the relay on 443.
 
+## Trying it on a bad network (net-sim)
+
+`scripts/net-sim/` runs a leader and a follower host as two docker containers on two internal
+networks, linked by walnut-net through a relay of their own, with tc netem shaping the link
+(public Wi-Fi, 10% loss, a thin or choked uplink, a blackout, a network change, sleep and
+wake). It measures what a person feels (host_exec, a session's start and first answer,
+history reads) against the link's own floor, and the leader's bytes on the wire. Linux with
+docker only, never on the Mac and never against a running Walnut.
+
+```bash
+NETSIM_DIR=/tmp/netsim-$USER NETSIM_SEED_TASKS=200 scripts/net-sim/netsim.sh up   # a busy leader
+scripts/net-sim/netsim.sh load 3            # three busy sessions on the host
+scripts/net-sim/netsim.sh measure public-wifi lossy choked-uplink clean
+cat /tmp/netsim-$USER/results/summary.md
+scripts/net-sim/netsim.sh down
+```
+
+Compare a change by running the same profiles from its tree (`NETSIM_REPO=<tree>`) into its own
+`NETSIM_RESULTS` dir, twice each; the box's own load shows up as Walnut time, so measure
+`clean` in the same run. Profiles, knobs and limits: `scripts/net-sim/README.md`.
+
 ## Knobs
 
 | Env | Meaning |
