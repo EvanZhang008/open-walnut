@@ -124,7 +124,8 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   const live = rail.getByTestId('org-thread-live')
   await expect(live).toContainText(FIRST, { timeout: 60_000 })
   await expect(live).toHaveAttribute('data-writing', '')
-  await expect(live.getByTestId('org-thread-live-writing')).toHaveText('Writing')
+  // Its time line says Writing, in the live words' own row (the stored row: card-live-words.tsx).
+  await expect(rail.locator('[data-testid="org-thread-entry"]:has([data-testid="org-thread-live"])').getByTestId('org-thread-live-writing')).toHaveText('Writing')
   await expect(live).not.toContainText(SECOND)
   await expect(chat.locator('.session-panel-chat-col')).toContainText(FIRST)
   await expect(rail).not.toContainText('walnut-c')

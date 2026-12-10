@@ -95,13 +95,15 @@ test('the card beside the chat shows the reply as it is written, survives a relo
   const live = pane.getByTestId('org-thread-live')
   await expect(live).toContainText(FIRST, { timeout: 60_000 })
   await expect(live).toHaveAttribute('data-writing', '')
-  await expect(live.getByTestId('org-thread-live-writing')).toHaveText('Writing')
+  // The live words' own row (the stored row: card-live-words.tsx), its time line saying Writing.
+  const liveRow = pane.locator('[data-testid="org-thread-entry"]:has([data-testid="org-thread-live"])')
+  await expect(liveRow.getByTestId('org-thread-live-writing')).toHaveText('Writing')
   await expect(live).not.toContainText(SECOND)
   // His message is drawn once on the card, as the stored card draws it: the numbered row of the entry the
   // live words are (review S2; 2026-12-10, no "You asked" line above them that the stored card does not draw).
   const liveCard = pane.locator('[data-testid="org-thread"]').filter({ has: page.getByTestId('org-thread-live') })
   await expect(liveCard.getByTestId('org-thread-asked')).toHaveCount(0)
-  await expect(live.getByTestId('org-thread-message'), 'his message is drawn once, in the live entry').toHaveCount(1)
+  await expect(liveRow.getByTestId('org-thread-message'), 'his message is drawn once, in the live entry').toHaveCount(1)
   await expect(liveCard.getByTestId('org-thread-message')).toHaveCount(1)
   // The chat streams the same words, and no part of a tag shows anywhere.
   await expect(panel.locator('.session-panel-chat-col')).toContainText(FIRST)
@@ -170,7 +172,7 @@ test('a card folded by its state keeps its one line while its words are written,
   // A new thread waits in Pending triage, which starts open: its words show as they are written.
   const live = pane.getByTestId('org-thread-live')
   await expect(live).toContainText(FIRST, { timeout: 60_000 })
-  await expect(live.getByTestId('org-thread-live-writing')).toHaveText('Writing')
+  await expect(pane.locator('[data-testid="org-thread-entry"]:has([data-testid="org-thread-live"])').getByTestId('org-thread-live-writing')).toHaveText('Writing')
   // He folds it to its one line (its x) while the words are still written: the line keeps one line,
   // with the quiet "Writing" mark, and never opens by itself.
   await pane.locator('[data-testid="org-thread"]').filter({ has: page.getByTestId('org-thread-live') }).getByTestId('org-thread-close').click()
