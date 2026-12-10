@@ -10,6 +10,7 @@ import * as model from '../../../src/core/org/threads-model.js';
 import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS, FINISHED_DOOR } from '../../../src/core/org/thread-node-close.js';
 import { closedAsFinished, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js';
+import { THREADS_KEPT_RULE, THREADS_KNOWN_RULE, threadsOneTagRules } from '../../../src/core/org/thread-rules.js';
 
 const T0 = Date.UTC(2026, 11, 10, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -99,5 +100,16 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     for (const [, now] of NODE_CLOSE_SWAPS) expect(on).toContain(now);
     // The card line form only where the reply is the card (it carries latest).
     expect(withNodeCloses(text, true, false)).toContain(NODE_CLOSE_SWAPS[0]![0]);
+  });
+
+  it('each sentence it replaces is in the rules a node reads today, so no swap is silently lost', () => {
+    const [card, op, kept] = NODE_CLOSE_SWAPS;
+    for (const reply of [true, 'stream'] as const) {
+      const rules = threadsOneTagRules('beside your chat', '', reply);
+      expect(rules).toContain(card![0]);
+      expect(Buffer.byteLength(withNodeCloses(rules, true, true))).toBeLessThanOrEqual(Buffer.byteLength(rules));
+    }
+    expect(THREADS_KNOWN_RULE).toContain(op![0]);
+    expect(THREADS_KEPT_RULE).toContain(kept![0]);
   });
 });
