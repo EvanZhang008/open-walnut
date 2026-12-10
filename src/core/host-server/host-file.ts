@@ -7,7 +7,8 @@
  *     run made them and this build: the compiled file runs as
  *     <stage>/dist-bin/walnut-<mac target> with its siblings in the same dir; a
  *     dist has them in <root>/dist-bin. One run gives every file the same asset
- *     archive, whose id is a plain string in each file;
+ *     archive, whose id is a plain string in each file. Such a file is gzipped in
+ *     memory when asked and never copied into the cache (SIBLING_HOLD_MS);
  *   a build of a git checkout that has scripts/build-binary.mjs (also a deploy's
  *     staged copy of one: its `.walnut-source-root` names the checkout, as for
  *     WALNUT_INSTALL_DIR in src/constants.ts): built for the target in a clone of
@@ -26,8 +27,15 @@
  * The host's install checks that the file answers `<version> (<commit>, ...`,
  * so a release built from another commit than this server is refused there.
  *
+ * A file that was built in a clone or downloaded is kept, since making it again costs a build or
+ * a download:
+ *
  *   <data>/cache/host-server/files/<id>/walnut-<target>.gz    the build in use and the one before
  *   <data>/cache/host-server/files/<id>/walnut-<target>.json  its sha256s, written last
+ *
+ * A build that finds a file beside it keeps only its own dir there (a target of its own that had to
+ * be built): the builds before it go, also a target of theirs that was built in a clone, which a
+ * rollback to that build then builds again (about a minute).
  */
 
 import { spawn } from '../../lib/spawn-off-thread.js'
@@ -35,9 +43,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import zlib from 'node:zlib'
 import { formatBuildVersion, getBuildInfo, type BuildInfo } from '../../lib/build-info.js'
+import { log } from '../../logging/index.js'
+import { memoryPressureShedding } from '../memory-pressure.js'
+import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { singleFile } from '../../lib/single-file.js'
 import { buildIdOf } from '../companion-build/wire.js'
 import {
@@ -130,10 +142,29 @@ export interface HostFileSourceOptions {
   daemonVersion?: () => string | null
   /** The clock a refused build's hold runs on (default Date.now). */
   now?: () => number
+  /** How long the gz of a file beside the running build stays in memory after its last ask (default SIBLING_HOLD_MS). */
+  siblingHoldMs?: number
+  /** True while memory is short (default memory-pressure.ts): a sibling's gz is then not held. */
+  underPressure?: () => boolean
 }
 
 /** The build in use and the one before it (a rollback's): about 125 MB each. */
 const KEEP_BUILDS = 2
+/**
+ * How long the gz of a file beside the running build stays in memory after its last ask.
+ *
+ * The file stays on disk beside the build for as long as this process runs it, so its gz in the
+ * cache was a second copy of it: 89 MB written per target at every deploy (2026-12-10, a live
+ * server: two targets, 22 deploys that day), read back whole at each ask. The hosts of one deploy
+ * ask within minutes of each other: they share the one Buffer made for the first (an update reads
+ * it more than once), and a host that asks hours later costs one more pass of gzip, no write.
+ * Nothing is held while memory is short: each ask then makes its own.
+ */
+export const SIBLING_HOLD_MS = 5 * 60_000
+/** The most the held gz files should come to: four targets of a file that gzips to about 90 MB. */
+const SIBLING_HOLD_BUDGET_BYTES = 4 * 128 * 1024 * 1024
+/** A gz is put together this many bytes at a time, with a turn of the event loop between. */
+const GZ_COPY_STEP_BYTES = 8 * 1024 * 1024
 const LOG_KEEP_MS = 7 * 24 * 3_600_000
 /** How long a dead process's download dir is left before a prune removes it. */
 const DOWNLOAD_KEEP_MS = 60 * 60_000
@@ -290,6 +321,27 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
   const lookupPublished = createPublishedLookup({ fetch: fetchImpl, base: () => opts.releaseBase ?? defaultReleaseBase(), now: clock })
   let open: Batch | null = null
   let previous: Promise<unknown> = Promise.resolve()
+  const siblingHoldMs = opts.siblingHoldMs ?? SIBLING_HOLD_MS
+  /** By target: the gz of a file beside the running build, while hosts are asking for it. */
+  const heldSiblings = new Map<HostFileTarget, { file: HostFile; drop: ReturnType<typeof setTimeout> }>()
+
+  registerMemoryHolder({
+    name: 'host-file.siblings',
+    budgetBytes: SIBLING_HOLD_BUDGET_BYTES,
+    read: () => ({ entries: heldSiblings.size, bytes: [...heldSiblings.values()].reduce((n, h) => n + h.file.gz.length, 0) }),
+  })
+  const underPressure = opts.underPressure ?? memoryPressureShedding
+
+  /** Keep `file` for the next ask of its target; each ask starts the hold again. */
+  function hold(file: HostFile): HostFile {
+    const before = heldSiblings.get(file.target)
+    if (before) clearTimeout(before.drop)
+    if (underPressure()) { heldSiblings.delete(file.target); return file }
+    const drop = setTimeout(() => { if (heldSiblings.get(file.target)?.drop === drop) heldSiblings.delete(file.target) }, siblingHoldMs)
+    drop.unref?.()
+    heldSiblings.set(file.target, { file, drop })
+    return file
+  }
 
   const paths = (id: string, target: string) => {
     const dir = path.join(filesDir, id)
@@ -343,11 +395,38 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
     return store(id, info.version, info.commit, target, gzTmp, fileHash.digest('hex'))
   }
 
-  async function prune(keepId: string): Promise<void> {
+  /**
+   * A plain file gzipped in memory, both sums taken as it passes: nothing is written. The same
+   * level as storeFile, so the bytes (and the sum a host compares) are the ones the cache held.
+   */
+  async function gzInMemory(id: string, info: BuildInfo, target: HostFileTarget, file: string): Promise<HostFile> {
+    const fileHash = crypto.createHash('sha256')
+    const gzHash = crypto.createHash('sha256')
+    const parts: Buffer[] = []
+    await pipeline(
+      fs.createReadStream(file), hasher(fileHash, MAX_FILE_BYTES, `the walnut file for ${target}`),
+      zlib.createGzip({ level: 6 }), hasher(gzHash, MAX_FILE_BYTES, `the gzipped walnut file for ${target}`),
+      new Writable({ write(chunk: Buffer, _enc, cb) { parts.push(chunk); cb() } }),
+    )
+    // Put together a step at a time: one copy of 90 MB would hold the event loop for tens of ms.
+    const gz = Buffer.allocUnsafe(parts.reduce((n, part) => n + part.length, 0))
+    let at = 0
+    let sinceTurn = 0
+    for (const part of parts) {
+      part.copy(gz, at)
+      at += part.length
+      sinceTurn += part.length
+      if (sinceTurn >= GZ_COPY_STEP_BYTES) { sinceTurn = 0; await new Promise<void>((resolve) => setImmediate(resolve)) }
+    }
+    return { id, version: info.version, commit: info.commit, target, gz, sha256: fileHash.digest('hex'), gzSha256: gzHash.digest('hex') }
+  }
+
+  /** `others`: how many builds besides `keepId` stay (newest first). */
+  async function prune(keepId: string, others = KEEP_BUILDS - 1): Promise<void> {
     try {
-      const names = await fs.promises.readdir(filesDir)
+      const names = await fs.promises.readdir(filesDir).catch(() => [] as string[])
       const aged = await Promise.all(names.map(async (n) => ({ n, t: (await fs.promises.stat(path.join(filesDir, n)).catch(() => null))?.mtimeMs ?? 0 })))
-      const old = aged.filter((a) => a.n !== keepId).sort((a, b) => b.t - a.t).slice(KEEP_BUILDS - 1)
+      const old = aged.filter((a) => a.n !== keepId).sort((a, b) => b.t - a.t).slice(others)
       for (const { n } of old) await fs.promises.rm(path.join(filesDir, n), { recursive: true, force: true })
       // The host packages of the Node layout (package.ts's host family): nothing sends them any more.
       for (const n of await fs.promises.readdir(opts.cacheDir)) {
@@ -401,13 +480,13 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
       const assetsId = await idOfDir(o, sib, commit)
       if (!assetsId || !(await fileContains(file, JSON.stringify(assetsId)).catch(() => false))) continue
       tell(target, `Using the walnut file for ${target} built with this server.`)
-      await fs.promises.mkdir(opts.cacheDir, { recursive: true })
-      const work = await fs.promises.mkdtemp(path.join(opts.cacheDir, 'download-'))
-      try {
-        return await storeFile(o.id, o.info, target, file, work)
-      } finally {
-        await fs.promises.rm(work, { recursive: true, force: true })
-      }
+      const t0 = clock()
+      const made = hold(await gzInMemory(o.id, o.info, target, file))
+      // How often this runs on a live server says whether an ask that only compares sums needs its own path.
+      log.session.info('host file: gzipped the file beside this build in memory', { target, id: o.id, gzBytes: made.gz.length, ms: clock() - t0 })
+      // The dirs of builds before this one (the file's header says what goes with them).
+      await prune(o.id, 0)
+      return made
     }
     return null
   }
@@ -517,6 +596,9 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
     await (swept ??= pruneAbandonedWork(workDir, WORK_PREFIX).catch(() => undefined))
     const o = await getOrigin()
     if (o.kind === 'none') throw new NoHostFile(o.why)
+    // This process runs one build: a gz made of its file a moment ago is still that file's.
+    const held = heldSiblings.get(target)
+    if (held) return hold(held.file)
     if (o.kind === 'release') {
       const hit = await cached(o.id, o.info.version, o.info.commit, target)
       if (hit) return hit
@@ -527,10 +609,10 @@ export function createHostFileSource(opts: HostFileSourceOptions): HostFileSourc
     const commit = checkCommitted(o, target)
     const hit = (await cached(o.id, o.info.version, commit, target)) ?? (await sibling(o, commit, target))
     if (hit) return hit
-    const held = refused.get(refusalKey(o.id, target, expectedDaemon()))
-    if (held && clock() - held.at < REFUSED_HOLD_MS) {
-      const again = new Date(held.at + REFUSED_HOLD_MS).toISOString()
-      throw new Error(`${held.message} (refused at ${new Date(held.at).toISOString()}; built again after ${again}, or at once after the next deploy)`)
+    const refusal = refused.get(refusalKey(o.id, target, expectedDaemon()))
+    if (refusal && clock() - refusal.at < REFUSED_HOLD_MS) {
+      const again = new Date(refusal.at + REFUSED_HOLD_MS).toISOString()
+      throw new Error(`${refusal.message} (refused at ${new Date(refusal.at).toISOString()}; built again after ${again}, or at once after the next deploy)`)
     }
     return fromCheckout(o, commit, target)
   }

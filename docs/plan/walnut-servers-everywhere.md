@@ -338,8 +338,10 @@ phone ── tunnel (on the host) ── host server ── stream via the host'
        commit to `--version`.
      Anything else (running from source, a version on neither GitHub nor npm,
      a build that names no commit) stops with a sentence in the host's status
-     that says which; nothing is installed on the host instead. The file is
-     cached in the data dir (`cache/host-server/files/<id>/`).
+     that says which; nothing is installed on the host instead. A file that was
+     built or downloaded is cached in the data dir
+     (`cache/host-server/files/<id>/`); one that sits beside the running build is
+     gzipped in memory when a host asks and never copied there.
   3. sends it over the daemon deploy's SSH path (`DaemonConnection.uploadFile`:
      one stream, then 256 KB chunks over their own connections when a proxy
      kills a large transfer), with the install script. A file the host already

@@ -38,7 +38,8 @@ export interface NetSourceDeps {
 /**
  * Where the daemon for the target comes from: the prebuilt binary, else (a compiled
  * server) the host's walnut file of this build, the same one the SSH path deploys.
- * Getting that file may download or build it once per build (host-file.ts caches it).
+ * Getting that file may download or build it once per build (host-file.ts caches such a file; one
+ * beside this build is gzipped in memory and held a few minutes).
  */
 export async function netDaemonSource(t: HostFileTarget, expected: string, say: (message: string) => void = () => {}, deps: NetSourceDeps = {}): Promise<NetUpdateSource | { missing: string }> {
   if (!deps.walnutFile) {

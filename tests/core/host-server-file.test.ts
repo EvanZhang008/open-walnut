@@ -14,13 +14,14 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import zlib from 'node:zlib'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-host-file'))
 
 import {
-  createHostFileSource, REFUSED_HOLD_MS, defaultNpmRegistry, defaultReleaseBase, fileContains, runningOrigin, sumsFor, versionLineMatches,
+  createHostFileSource, REFUSED_HOLD_MS, SIBLING_HOLD_MS, defaultNpmRegistry, defaultReleaseBase, fileContains, runningOrigin, sumsFor, versionLineMatches,
   type BuildOrigin, type FileVersion, type HostFileSourceOptions,
 } from '../../src/core/host-server/host-file.js'
 import { sha512sOf } from '../../src/core/host-server/host-file-download.js'
@@ -309,12 +310,120 @@ describe('the files beside the running build', () => {
     expect(calls.map((c) => c.targets)).toEqual([['linux-arm64']])
   })
 
-  it('the gzipped file reaches the disk once: it moves from its work dir into the cache', async () => {
-    // 2026-12-10: each new build wrote its 90 MB gz to a work dir, then read it and wrote it again.
+  it('a file beside the build is never copied into the cache: its gz is made in memory, and the hosts of one deploy share it', async () => {
+    // 2026-12-10, a live server: every deploy wrote the 89 MB gz of each target's file into the
+    // cache, a second copy of a file that stays on disk beside the build for as long as it runs.
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64', 'linux-arm64'])
+    const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build })
+    const f = await src.file('linux-x64')
+    expect(f).toMatchObject({ id: '0.6.14-80dc024a8', version: '0.6.14', commit: '80dc024a8', target: 'linux-x64', gzSha256: sha(f.gz) })
+    expect(zlib.gunzipSync(f.gz).equals(fs.readFileSync(path.join(bin, 'walnut-linux-x64')))).toBe(true)
+    expect(f.sha256).toBe(sha(fs.readFileSync(path.join(bin, 'walnut-linux-x64'))))
+    // An update reads the gz more than once, and the next host asks a moment later: one Buffer.
+    const again = await src.file('linux-x64')
+    expect(again.gz).toBe(f.gz)
+    const arm = await src.file('linux-arm64')
+    expect(zlib.gunzipSync(arm.gz).equals(fs.readFileSync(path.join(bin, 'walnut-linux-arm64')))).toBe(true)
+    // Nothing reached the cache dir: no file of the build, no work dir.
+    expect(fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : []).toEqual([])
+  })
+
+  it('after its hold a sibling\'s gz is made again: the same bytes and sums, still nothing written', async () => {
     const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build, siblingHoldMs: 0 })
+    const f = await src.file('linux-x64')
+    await vi.waitFor(async () => {
+      const later = await src.file('linux-x64')
+      expect(later.gz).not.toBe(f.gz)
+      expect(later.gz.equals(f.gz)).toBe(true)
+      expect(later).toMatchObject({ sha256: f.sha256, gzSha256: f.gzSha256 })
+    })
+    expect(SIBLING_HOLD_MS).toBeGreaterThanOrEqual(60_000)
+    expect(fs.existsSync(path.join(cacheDir, 'files'))).toBe(false)
+  })
+
+  it('while memory is short nothing is held: each ask makes its own gz', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    let short = true
+    const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build, underPressure: () => short })
+    const f = await src.file('linux-x64')
+    const next = await src.file('linux-x64')
+    expect(next.gz).not.toBe(f.gz)
+    expect(next.gz.equals(f.gz)).toBe(true)
+    // Memory is back: held from the next ask on. Short again: the held one is let go at the next ask.
+    short = false
+    const held = await src.file('linux-x64')
+    expect((await src.file('linux-x64')).gz).toBe(held.gz)
+    short = true
+    expect((await src.file('linux-x64')).gz).toBe(held.gz)
+    expect((await src.file('linux-x64')).gz).not.toBe(held.gz)
+  })
+
+  it('a release\'s install with the file beside it shares one gz too, and downloads nothing', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const fetched: string[] = []
+    const src = source({
+      origin: async () => ({ kind: 'release', info: info(), id: '0.6.14-80dc024a8', what: 'this compiled walnut file', siblings: [{ dir: bin, assetsId: ASSETS }] }),
+      fetch: (async (url: unknown) => { fetched.push(String(url)); throw new Error('no download in this test') }) as typeof fetch,
+    })
+    const f = await src.file('linux-x64')
+    expect(zlib.gunzipSync(f.gz).equals(fs.readFileSync(path.join(bin, 'walnut-linux-x64')))).toBe(true)
+    expect((await src.file('linux-x64')).gz).toBe(f.gz)
+    expect(fetched).toEqual([])
+    expect(fs.existsSync(path.join(cacheDir, 'files'))).toBe(false)
+  })
+
+  it('a sibling that cannot be read to its end fails the ask and holds nothing: the next ask reads it again', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build })
+    const real = fs.createReadStream.bind(fs)
+    let opens = 0
+    const open = vi.spyOn(fs, 'createReadStream').mockImplementation(((file: fs.PathLike, o?: unknown) => {
+      // The second read of the file is the gzip's (the first looks for the asset archive id).
+      if (String(file).endsWith('walnut-linux-x64') && ++opens === 2) {
+        const s = new Readable({ read() { this.destroy(new Error('the disk gave up')) } })
+        return s as unknown as fs.ReadStream
+      }
+      return real(file, o as Parameters<typeof fs.createReadStream>[1])
+    }) as typeof fs.createReadStream)
+    try {
+      await expect(src.file('linux-x64')).rejects.toThrow(/the disk gave up/)
+      const f = await src.file('linux-x64')
+      expect(zlib.gunzipSync(f.gz).equals(fs.readFileSync(path.join(bin, 'walnut-linux-x64')))).toBe(true)
+      expect(opens).toBe(4)
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('the copies an older Walnut kept of earlier builds go when this build\'s file is beside it; the companion\'s packages stay', async () => {
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    for (const id of ['0.6.12-b', '0.6.13-c']) {
+      fs.mkdirSync(path.join(cacheDir, 'files', id), { recursive: true })
+      fs.writeFileSync(path.join(cacheDir, 'files', id, 'walnut-linux-x64.gz'), 'an older build')
+    }
+    fs.writeFileSync(path.join(cacheDir, '0.6.13-c-companion-linux-arm64.tgz'), 'companion package')
+    await source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build }).file('linux-x64')
+    expect(fs.readdirSync(path.join(cacheDir, 'files'))).toEqual([])
+    expect(fs.existsSync(path.join(cacheDir, '0.6.13-c-companion-linux-arm64.tgz'))).toBe(true)
+  })
+
+  it('a target built in a clone beside siblings keeps its cached file through a sibling\'s ask', async () => {
+    const { calls, build } = fakeBuild()
+    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
+    const src = source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build })
+    await src.file('linux-arm64')
+    await src.file('linux-x64')
+    expect(fs.readdirSync(path.join(cacheDir, 'files', '0.6.14-80dc024a8')).sort()).toEqual(['walnut-linux-arm64.gz', 'walnut-linux-arm64.json'])
+    await src.file('linux-arm64')
+    expect(calls.map((c) => c.targets)).toEqual([['linux-arm64']])
+  })
+
+  it('a built file\'s gz reaches the disk once: it moves from its work dir into the cache', async () => {
+    // 2026-12-10: each new build wrote its 90 MB gz to a work dir, then read it and wrote it again.
     const writeFile = vi.spyOn(fs.promises, 'writeFile')
     try {
-      const f = await source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build }).file('linux-x64')
+      const f = await source({ origin: async () => checkout(), build: fakeBuild().build }).file('linux-x64')
       const names = writeFile.mock.calls.map((c) => path.basename(String(c[0])))
       // The spy sees this module's writes (the file's facts), and none of them is the gz.
       expect(names.some((n) => n.startsWith('walnut-linux-x64.json'))).toBe(true)
@@ -328,17 +437,16 @@ describe('the files beside the running build', () => {
   })
 
   it('a work dir on another file system: the gz is written beside its place instead', async () => {
-    const bin = distBin(path.join(dir, 'stage'), ['linux-x64'])
     const real = fs.promises.rename.bind(fs.promises)
     const rename = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
       if (String(to).endsWith('walnut-linux-x64.gz') && !String(from).endsWith('.tmp')) throw Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' })
       return real(from, to)
     })
     try {
-      const f = await source({ origin: async () => ({ ...checkout(), siblings: [{ dir: bin, assetsId: ASSETS }] }), build: fakeBuild().build }).file('linux-x64')
+      const f = await source({ origin: async () => checkout(), build: fakeBuild().build }).file('linux-x64')
       const kept = path.join(cacheDir, 'files', f.id, 'walnut-linux-x64.gz')
       expect(fs.readFileSync(kept).equals(f.gz)).toBe(true)
-      expect(zlib.gunzipSync(fs.readFileSync(kept)).equals(fs.readFileSync(path.join(bin, 'walnut-linux-x64')))).toBe(true)
+      expect(zlib.gunzipSync(fs.readFileSync(kept)).toString()).toMatch(/^linux-x64 built/)
       expect(fs.readdirSync(path.dirname(kept)).sort()).toEqual(['walnut-linux-x64.gz', 'walnut-linux-x64.json'])
       // The move was refused, and the copy written beside its place took over.
       const moves = rename.mock.calls.filter((c) => String(c[1]) === kept).map((c) => path.basename(String(c[0])))
