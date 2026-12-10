@@ -499,6 +499,13 @@ final class OrgThreadsStore {
                 var drawn = t
                 drawn.shown = t.shown ?? list[i].shown
                 drawn.counted = t.counted ?? list[i].counted
+                // A write's answer carries no `result_since` (the list read marks it, judged on the
+                // whole thread): keep the last read's marks by message id, or a box answered past
+                // would say "Still working" again until the next read lands.
+                let marked = Set(list[i].messages.filter { $0.result_since == true }.map(\.id))
+                for j in drawn.messages.indices where drawn.messages[j].result_since == nil && marked.contains(drawn.messages[j].id) {
+                    drawn.messages[j].result_since = true
+                }
                 list[i] = drawn
                 readThreads = list
                 redraw()

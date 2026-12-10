@@ -1,0 +1,63 @@
+{
+  "about": "Shared cases for the server's still-waits mark (src/core/org/still-waits.ts). Each thread is as the store holds it, with no mark; `marked` are the ids the threads route marks result_since, and `told` says, per message, whether it still waits as he is told. Pinned on the server by tests/core/org/thread-still-waits-parity.test.ts; the phone reads the same marks in ios-native/WalnutTests/OrgThreadResultSinceTests.swift. Invented garden data.",
+  "cases": [
+    {
+      "name": "holding words answered past by the result of his later message",
+      "thread": {
+        "id": "th-sw0001", "title": "Fence", "state": "working",
+        "createdAt": "2026-12-10T07:00:00.000Z", "updatedAt": "2026-12-10T07:30:00.000Z",
+        "messages": [
+          { "id": "tm-sw0101", "at": "2026-12-10T07:00:00.000Z", "text": "how tall should the fence be?", "via": "chat",
+            "answer": { "text": "Measuring the posts along the north side first.", "at": "2026-12-10T07:05:00.000Z", "interim": true, "part": true } },
+          { "id": "tm-sw0102", "at": "2026-12-10T07:10:00.000Z", "text": "and what mesh?", "via": "chat",
+            "answer": { "text": "1.2 metres of welded mesh, posts every two metres.", "at": "2026-12-10T07:30:00.000Z", "part": true } }
+        ]
+      },
+      "marked": ["tm-sw0101"],
+      "told": [false, false]
+    },
+    {
+      "name": "a result filed for an earlier message ends no newer wait",
+      "thread": {
+        "id": "th-sw0002", "title": "Gate", "state": "working",
+        "createdAt": "2026-12-10T06:50:00.000Z", "updatedAt": "2026-12-10T07:20:00.000Z",
+        "messages": [
+          { "id": "tm-sw0201", "at": "2026-12-10T06:50:00.000Z", "text": "which wood for the gate?", "via": "chat",
+            "answer": { "text": "Larch: it weathers grey and needs no paint.", "at": "2026-12-10T07:20:00.000Z", "part": true } },
+          { "id": "tm-sw0202", "at": "2026-12-10T07:00:00.000Z", "text": "what colour should it be?", "via": "chat",
+            "answer": { "text": "Comparing the two stains the shop has in stock.", "at": "2026-12-10T07:05:00.000Z", "interim": true, "part": true } }
+        ]
+      },
+      "marked": [],
+      "told": [false, true]
+    },
+    {
+      "name": "a question with no answer, then the node's own summary on a card it calls answered",
+      "thread": {
+        "id": "th-sw0003", "title": "Hedge", "state": "answered",
+        "reply": "Cut the hedge back by a third in late winter, before the sap rises.", "replyAt": "2026-12-10T07:30:00.000Z",
+        "createdAt": "2026-12-10T07:00:00.000Z", "updatedAt": "2026-12-10T07:30:00.000Z",
+        "messages": [
+          { "id": "tm-sw0301", "at": "2026-12-10T07:00:00.000Z", "text": "when should I cut the hedge?", "via": "chat" }
+        ]
+      },
+      "marked": ["tm-sw0301"],
+      "told": [false]
+    },
+    {
+      "name": "a hand-off row waits by its own fact, whatever came later",
+      "thread": {
+        "id": "th-sw0004", "title": "Pump", "state": "pending",
+        "createdAt": "2026-12-10T07:00:00.000Z", "updatedAt": "2026-12-10T07:30:00.000Z",
+        "messages": [
+          { "id": "tm-sw0401", "at": "2026-12-10T07:00:00.000Z", "text": "fix the water pump", "via": "chat",
+            "answer": { "text": "Handed to the pump task.", "at": "2026-12-10T07:05:00.000Z", "interim": true, "part": true, "handedTo": ["task-pump"] } },
+          { "id": "tm-sw0402", "at": "2026-12-10T07:10:00.000Z", "text": "is the hose long enough?", "via": "chat",
+            "answer": { "text": "Yes: 25 metres reaches the far bed.", "at": "2026-12-10T07:30:00.000Z", "part": true } }
+        ]
+      },
+      "marked": [],
+      "told": [true, false]
+    }
+  ]
+}

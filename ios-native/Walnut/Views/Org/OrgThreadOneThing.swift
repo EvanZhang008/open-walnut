@@ -52,6 +52,20 @@ extension OrgThreadEntries {
         m.answer?.interim == true && !holdReplaced(t, m)
     }
 
+    /// His message still waits for its answer as the record holds it: none under it, or only holding
+    /// words (server waitsForAnswer). Pure.
+    static func waitsForAnswer(_ t: OrgThread, _ m: OrgThreadMessage) -> Bool {
+        m.answer == nil || heldOpen(t, m)
+    }
+
+    /// His message still waits as he is TOLD (server still-waits.ts toldWaits): as the record holds it,
+    /// unless the server marked it answered past (`result_since`). The phone never judges that from
+    /// its own copy of the thread, which can be a window of it; an older server sends no mark and the
+    /// record's reading stands. Only what a box's time line and a holding row say read it. Pure.
+    static func toldWaits(_ t: OrgThread, _ m: OrgThreadMessage) -> Bool {
+        m.result_since != true && waitsForAnswer(t, m)
+    }
+
     /// The exchange's question still waits on holding words (server heldOpen of its first message). Pure.
     static func heldOpen(_ t: OrgThread, _ x: OrgThreadModel.Exchange) -> Bool {
         isInterim(x) && !holdReplaced(t, x.messages.first)

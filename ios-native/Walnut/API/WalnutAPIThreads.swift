@@ -81,6 +81,10 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// the server over the whole thread (additive, 2026-12-07; server thread-answer-facts.ts
     /// holdReplaced). Named as sent; true only.
     var hold_replaced: Bool? = nil
+    /// The node answered past it on the thread since: it no longer waits as he is told, though the
+    /// record still holds it waiting (additive, 2026-12-10; judged by the server over the whole thread,
+    /// src/core/org/still-waits.ts stillWaits). A read's mark, never stored. Named as sent; true only.
+    var result_since: Bool? = nil
     /// Answers through this time were in front of him when he reacted, or acknowledged this one
     /// (`ack_answer`): the answer under it is read once this is not before the answer's `at`.
     var readAt: String? = nil

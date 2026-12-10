@@ -199,9 +199,13 @@ struct OrgThreadHoldingRow: View {
     let taskOf: (String) -> (title: String, working: Bool)?
     let onEdit: (OrgThreadEdit) -> Void
 
-    /// The footer: who has it (handed on) or that it still waits, "working on it" only on a card at work.
-    static func footer(thread t: OrgThread, answer a: OrgThreadMessage.Answer, taskOf: (String) -> (title: String, working: Bool)?) -> String {
+    /// The footer: who has it (handed on) or that it still waits, "working on it" only on a card at work;
+    /// nil once it no longer waits as he is told (`waits`: `OrgThreadEntries.toldWaits`, the server's
+    /// `result_since`), so the row shows its time alone (web thread-reply-entries.tsx).
+    static func footer(thread t: OrgThread, answer a: OrgThreadMessage.Answer, waits: Bool = true,
+                       taskOf: (String) -> (title: String, working: Bool)?) -> String? {
         guard let ids = a.handedTo else {
+            guard waits else { return nil }
             return "Still waiting for its answer\(t.state == "working" ? " \u{00B7} working on it" : "")"
         }
         if ids.isEmpty { return "Waiting for the result" }
@@ -234,12 +238,14 @@ struct OrgThreadHoldingRow: View {
                         .handlingFilePathLinks()
                 }
                 // The footer names the tasks that have it by their titles, agent words: Markdown, paths open.
-                Text(MarkdownParser.inline("\(Self.footer(thread: thread, answer: a, taskOf: taskOf)) \u{00B7} \(entryClock(a.at, now: now))"))
+                let waits = exchange.messages.contains { OrgThreadEntries.toldWaits(thread, $0) }
+                let said = Self.footer(thread: thread, answer: a, waits: waits, taskOf: taskOf)
+                Text(MarkdownParser.inline(said.map { "\($0) \u{00B7} \(entryClock(a.at, now: now))" } ?? entryClock(a.at, now: now)))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .handlingFilePathLinks()
-                    .accessibilityIdentifier(a.handedTo != nil ? "org.thread.entry.handed" : "org.thread.entry.waits")
+                    .accessibilityIdentifier(a.handedTo != nil ? "org.thread.entry.handed" : said == nil ? "org.thread.entry.time" : "org.thread.entry.waits")
                 if acknowledges, let edit = OrgThreadEntries.holdAckEdit(exchange) {
                     HStack {
                         Spacer(minLength: 0)

@@ -64,13 +64,16 @@ enum OrgThreadBoxes {
         var answer: OrgThreadMessage.Answer?
         /// The words came cut by the list read (`clipped`): the card reads its thread whole.
         var cut = false
+        /// A box of his that still waits as he is told (`OrgThreadEntries.toldWaits`); false: the server
+        /// marked it answered past, so its time line is its time alone (web CardBox.waits).
+        var waits = true
         var id: String { key }
 
         static func == (a: Box, b: Box) -> Bool {
             a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
-                && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut
+                && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
         }
     }
 
@@ -144,7 +147,7 @@ enum OrgThreadBoxes {
     /// answer he has not read gets its Acknowledge, and holding words for him he has not read
     /// (unreadReplyOf) are marked seen once read, or with threads_holding_ack in force
     /// (`OrgHoldingAck`) get their own Acknowledge, as an answer does (web plainBox).
-    private static func plainBox(_ x: OrgThreadModel.Exchange, shared: Bool, open: Bool) -> Box {
+    private static func plainBox(_ x: OrgThreadModel.Exchange, shared: Bool, open: Bool, waits: Bool = true) -> Box {
         let asked = x.messages.first?.at ?? ""
         if let o = x.opener {
             return Box(key: "opener", kind: .opener, messages: [], text: o.text, at: o.at)
@@ -162,6 +165,7 @@ enum OrgThreadBoxes {
         b.shared = shared
         b.answer = ans
         b.cut = cut(ans)
+        b.waits = waits || kind == .answer
         return b
     }
 
@@ -169,12 +173,13 @@ enum OrgThreadBoxes {
     /// still waiting says so with when he asked, except, with threads_holding_ack in force, a box with
     /// any words of the node or a hand-off: there "Still working" or "Still waiting" (the card waits,
     /// `state` pending, or the row handed it on to no known task) with their time, and the time alone
-    /// under a hand-off's "Waiting for the result from" line (`handedTo`). Every other
-    /// box: its time, else "before" the summary it sits under. Pure but for the switch.
+    /// under a hand-off's "Waiting for the result from" line (`handedTo`). A box of his that no longer
+    /// waits (`waits` false: the server marked it answered past) says none of these: its time alone.
+    /// Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
     static let noAnswerWords = "No answer yet"
 
     static func foot(_ b: Box, earlier: Bool, state: String?, clock: (String) -> String) -> String {
-        let waits = !earlier && (b.kind == .waiting || b.kind == .holding)
+        let waits = !earlier && (b.kind == .waiting || b.kind == .holding) && b.waits
         // In force: "No answer yet" only where no words of the node are (web boxFootOf hasNodeWords).
         if waits, b.kind == .holding, let held = b.answer, OrgHoldingAck.inForce,
            OrgThreadEntries.hasNodeWords(held.text) || !(b.handedTo ?? []).isEmpty {
@@ -236,6 +241,8 @@ enum OrgThreadBoxes {
         var wholeOf: [String: String] = [:]
         /// The node's earlier updates (`historyOf`).
         var history: [EarlierUpdate] = []
+        /// An exchange of his still waits as he is told (`toldWaits`); left out, every one does.
+        var toldWaits: ((OrgThreadModel.Exchange) -> Bool)? = nil
     }
 
     /// The card's boxes (web cardBoxesOf). Pure.
@@ -285,7 +292,7 @@ enum OrgThreadBoxes {
             drawn.insert(k)
             // A question still waiting has no Acknowledge; holding words for him are marked seen once
             // read, or with threads_holding_ack in force keep their own Acknowledge.
-            var b = plainBox(w, shared: false, open: !x.closed)
+            var b = plainBox(w, shared: false, open: !x.closed, waits: x.toldWaits?(w) ?? true)
             if b.kind == .answer { b.ack = nil }
             open.append(whole(b, x.wholeOf))
         }
@@ -301,8 +308,9 @@ enum OrgThreadBoxes {
             let shared = ex.messages.contains { x.shared.contains($0.id) }
             // An answer he has not read stays a box of its own; what he read, and his messages that
             // wait for nothing, go behind Earlier.
-            if !ex.known && ex.answer != nil { open.append(whole(plainBox(ex, shared: shared, open: !x.closed), x.wholeOf)) }
-            else if ex.known || ex.opener == nil { earlier.append(whole(plainBox(ex, shared: shared, open: false), x.wholeOf)) }
+            let waits = x.toldWaits?(ex) ?? true
+            if !ex.known && ex.answer != nil { open.append(whole(plainBox(ex, shared: shared, open: !x.closed, waits: waits), x.wholeOf)) }
+            else if ex.known || ex.opener == nil { earlier.append(whole(plainBox(ex, shared: shared, open: false, waits: waits), x.wholeOf)) }
         }
         if let u = x.readUpdate, !u.text.isEmpty, !x.decision {
             earlier.append(Box(key: "description", kind: .update, messages: [], text: u.text, at: u.at))
@@ -404,7 +412,8 @@ enum OrgThreadBoxes {
         }
         var out = boxes(Input(exchanges: xs, entries: entries, waiting: bodyless ? [] : asks(shown, exchanges: xs), shared: shared,
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
-                              wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs)))
+                              wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs),
+                              toldWaits: { ex in ex.messages.contains { OrgThreadEntries.toldWaits(t, $0) } }))
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return out
     }
