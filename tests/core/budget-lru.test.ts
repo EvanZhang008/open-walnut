@@ -171,7 +171,7 @@ describe('fit drops the entries `first` names before any other', () => {
   it('the host history reads evict their one-off answers first', async () => {
     const fs = await import('node:fs')
     const path = await import('node:path')
-    const src = fs.readFileSync(path.join(__dirname, '../../src/core/sessions/host-history-reads.ts'), 'utf8')
+    const src = fs.readFileSync(path.join(__dirname, '../../src/core/sessions/host-history-kept.ts'), 'utf8')
     const body = src.slice(src.indexOf('function evict('), src.indexOf('function evict(') + 300)
     expect(body).toMatch(/kept\.fit\([^)]*isOneOff\)/)
   })

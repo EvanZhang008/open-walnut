@@ -1,0 +1,173 @@
+/**
+ * The answers this leader keeps of its hosts' history reads (sessions/host-history-reads.ts): the
+ * store in memory under the budget it shares with the parsed history cache, and its glue to the
+ * copies on disk (host-history-kept-disk.ts), so a read this server forgot (a restart, the budget,
+ * the idle drop) still asks its host with the version it last had. The reads module decides where
+ * a read goes and asks the host; this one holds what came back.
+ */
+import { BudgetLru } from '../budget-lru.js'
+import type { HostHistoryRead } from '../session-channel/host-calls.js'
+import type { SessionHistoryMessage } from '../session-history.js'
+import type { HistoryWire } from './host-history-answer.js'
+import { ONE_OFF_READS, slowLineDue } from './host-history-delta.js'
+import { _resetKeptAnswersForTesting, flushKeptAnswers, keptAnswerDropped, keptOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
+import { currentReadAsk } from '../hosts/read-progress.js'
+
+/**
+ * The kept answers share the budget of this server's parsed history cache (session-history.ts
+ * shares it through shareHistoryBudget): a host-judged session's rows are held here instead of
+ * there, so one budget bounds the parsed history this server holds, whichever end parsed it.
+ */
+let budgetNow: () => { budget: number; other: number } = () => ({ budget: 64 * 1024 * 1024, other: 0 })
+
+/** Time to leave a request after the wait, for the degraded answer to reach it. */
+export const STALE_ANSWER_MARGIN_MS = 500
+
+/**
+ * `diskUsedAt`: a copy loaded back from disk that the host has not confirmed yet, last used then
+ * (host-history-kept-disk.ts). `chars`: its size by the shared budget (set by keep).
+ */
+export interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number; chars?: number }
+
+/**
+ * How long a kept answer may sit unread. A poll that finds the version unchanged is answered `same`
+ * with no body, so an answer read at all is read often, and one unread for half an hour is a session
+ * nobody watches: its next read pulls the whole answer again over the link (a read the history
+ * route's first paint covers from its disk copy). The readers below are asked once per exact
+ * argument list (a byte range, a tool result, a subagent, an anchor, an indexing body): unless the
+ * same page is asked again within minutes, its answer is never read again.
+ */
+export const KEPT_ANSWER_IDLE_MS = 30 * 60_000
+export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
+const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+
+/** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
+export const kept = new BudgetLru<KeptAnswer>({ onDrop: (key) => { staleLoad(key); keptAnswerDropped(key) } })
+/** Disk loads in flight, by key: an answer kept or dropped meanwhile makes the load's copy out of date. */
+const diskLoads = new Map<string, { stale: boolean; done: Promise<void> }>()
+export const staleLoad = (key: string): void => { const l = diskLoads.get(key); if (l) l.stale = true }
+
+/**
+ * How long a read waits for its copy on disk before it goes on without one (a few ms to 0.1 s for
+ * MBs, measured), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ */
+export const DISK_LOAD_MS = 1_000
+const diskWaitMs = (): number => Math.max(0, Math.min(DISK_LOAD_MS, (currentReadAsk()?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS))
+
+/**
+ * The copy of this read kept on disk, held here again, marked with when it was last used until the
+ * host confirms it (undefined: none, not the version it says, or not loaded in time; one that comes
+ * later is still held for the next read).
+ */
+export async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
+  if (!keptOnDisk(member)) return undefined
+  const withinMs = diskWaitMs()
+  if (withinMs <= 0) return undefined
+  let loaded = diskLoads.get(key)?.done
+  if (!loaded) {
+    const load = { stale: false, done: Promise.resolve() }
+    load.done = loadKeptAnswer(host, key)
+      .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
+      .then((got) => {
+        // An answer kept or dropped meanwhile (a read that landed, its eviction, a reset) is newer than the disk.
+        if (got && !load.stale && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt }, got.copy.chars)
+      })
+      .finally(() => { if (diskLoads.get(key) === load) diskLoads.delete(key) })
+    diskLoads.set(key, load)
+    loaded = load.done
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let landed = false
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs) })
+  await Promise.race([loaded.then(() => { landed = true }), late]).finally(() => clearTimeout(timer))
+  // Asked without its version, so the host answers whole: said (throttled), as a cause of whole answers.
+  if (!landed) {
+    const n = slowLineDue(`diskLate\u0000${sid}\u0000${member}`)
+    if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: the load was not done in time', { host, sessionId: sid, member, waitedMs: withinMs, ...(n > 1 ? { lines: n } : {}) })
+  }
+  return kept.peek(key)
+}
+
+/**
+ * Whether a kept answer may stand in for a host that does not answer: one held here, or one from
+ * disk used as lately as a copy in memory would still be held (KEPT_ANSWER_IDLE_MS), never one days old.
+ */
+export function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
+  if (!e) return false
+  return e.diskUsedAt === undefined || Date.now() - e.diskUsedAt <= (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+}
+
+export function keep(key: string, entry: KeptAnswer, chars: number): void {
+  staleLoad(key)
+  entry.chars = chars
+  kept.set(key, entry, chars)
+  evict('budget', key)
+}
+
+/**
+ * Drop the least recently read kept answers (never `spare`) until this and the parse cache fit their
+ * one budget, the one-off reads first (ONE_OFF_READS: a byte range, a tool result, an anchor: asked
+ * once per argument list). 2026-12-10 on the Mac: a thread read paging back through a lead's chat
+ * filled the budget with range answers and pushed out the tails the transcript sweep polls, 293
+ * drops in 11 minutes, each dropped tail pulled whole from its host again (176 MB of tail answers).
+ */
+function evict(why: 'budget' | 'shed', spare?: string): void {
+  const { budget, other } = budgetNow()
+  kept.fit(budget, other, why, spare, isOneOff)
+}
+const isOneOff = (e: KeptAnswer): boolean => ONE_OFF_READS.has(e.member)
+
+/** session-history.ts: the budget its parse cache and these answers share, and what its cache holds. */
+export function shareHistoryBudget(read: () => { budget: number; other: number }): void {
+  budgetNow = read
+}
+
+export async function fromWire(wire: HistoryWire): Promise<unknown> {
+  if (!wire || typeof wire !== 'object') return null
+  if (wire.k === 'v') return wire.value
+  const { markHistoryRows } = await import('../session-history.js')
+  const rows = Array.isArray(wire.rows) ? wire.rows : []
+  markHistoryRows(rows, wire.meta)
+  return wire.k === 'rows' ? rows : { ...wire.value, messages: rows }
+}
+
+/** The newest whole history the host answered for `sid` (a stale copy for a failed read's caller), if kept. */
+export function keptHostHistoryOf(sid: string): SessionHistoryMessage[] | undefined {
+  let found: SessionHistoryMessage[] | undefined
+  for (const k of kept.keys()) {
+    const e = kept.peek(k)!
+    if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value) && servesWhileAway(e)) found = e.value as SessionHistoryMessage[]
+  }
+  return found
+}
+
+/** Memory pressure (session-history.ts setHistoryCacheShedding lowered the shared budget): fit it, the newest kept. */
+export function shedKeptHostHistory(): void {
+  evict('shed', kept.newestKey())
+  // The copies still waiting for their write hold their rows too: written now, they let them go.
+  void flushKeptAnswers()
+}
+
+/** Drop the answers nobody read for their idle age (KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS); the newest stays. */
+export function dropIdleKeptHostHistory(now = Date.now()): number {
+  return kept.dropIdle(keptIdleMs, now)
+}
+
+/** What is kept now (the memory ledger reads it). */
+export function keptHostHistoryState(): { entries: number; chars: number } {
+  // A copy waiting for its write holds the same rows as its kept answer (until a shed writes it): not counted twice.
+  return { entries: kept.size, chars: kept.chars }
+}
+
+/** What is kept, by reader, and how the cache has been used (the memory sample's note, history-cache-idle.ts). */
+export function keptHostHistoryUse(): { byMember: Map<string, { entries: number; chars: number }>; stats: typeof kept.stats } {
+  return { byMember: kept.tally((e) => e.member), stats: kept.stats }
+}
+
+/** Tests: forget the kept answers; a restart (`restartOnly`) keeps the copies on disk, a fresh test starts with none. */
+export async function _resetKeptHostAnswersForTesting(o: { restartOnly?: boolean } = {}): Promise<void> {
+  for (const key of diskLoads.keys()) staleLoad(key)
+  await Promise.all([...diskLoads.values()].map((l) => l.done))
+  await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })
+  kept.clear()
+}
