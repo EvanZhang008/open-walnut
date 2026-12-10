@@ -29,7 +29,7 @@ import {
   _keptWriteDueInForTesting, _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, loadKeptAnswer, pruneKeptAnswers, saveKeptAnswer, touchKeptAnswer,
   KEPT_DISK_DROPPED_WRITE_MS, KEPT_DISK_FIRST_WRITE_MS, KEPT_DISK_WRITE_EVERY_MS, type KeptOnDisk,
 } from '../../../src/core/sessions/host-history-kept-disk.js'
-import { versionOfValueJson } from '../../../src/core/sessions/host-history-delta.js'
+import { versionOfRows, versionOfValueJson } from '../../../src/core/sessions/host-history-delta.js'
 import { _resetDiskWritesForTesting, diskWritesSince, diskWritesSkipped } from '../../../src/core/observability/disk-writes.js'
 
 const HOST = 'remote-dev'
@@ -172,5 +172,36 @@ describe('how often a kept host answer is written to disk', () => {
     expect(dueIn()).not.toBeNull()
     await restart()
     expect((await loadKeptAnswer(HOST, KEY))?.version).toBe(copyOf('one').version)
+  })
+
+  it('a write in flight, a load that raced a forget, or rows edited in place never leave a version noted that the file does not hold', async () => {
+    // Saved while the write of a newer copy is in flight: the file may hold that one, so it is queued.
+    saveKeptAnswer(HOST, KEY, copyOf('one'))
+    await flushKeptAnswers()
+    saveKeptAnswer(HOST, KEY, copyOf('two'))
+    const writing = flushKeptAnswers()
+    saveKeptAnswer(HOST, KEY, copyOf('one'))
+    expect(dueIn()).not.toBeNull()
+    await writing
+    await restart()
+    // A load reads the file, and the file goes before the load ends: its version is not noted.
+    const load = loadKeptAnswer(HOST, KEY)
+    forgetKeptAnswer(HOST, KEY)
+    await load
+    await flushKeptAnswers()
+    saveKeptAnswer(HOST, KEY, copyOf('one'))
+    expect(dueIn()).not.toBeNull()
+    await restart()
+    // A row a consumer edited in place before the write: the file is not the version, so the next
+    // answer of that version is written again.
+    const head = { k: 'rows' as const }
+    const rows = [{ role: 'user', text: 'hello' }]
+    const version = await versionOfRows(head, rows as never)
+    const rowsCopy: KeptOnDisk = { version, chars: 40, wire: { ...head, rows } as never }
+    saveKeptAnswer(HOST, KEY, rowsCopy)
+    rows[0]!.text = 'edited'
+    await flushKeptAnswers()
+    saveKeptAnswer(HOST, KEY, { version, chars: 40, wire: { ...head, rows: [{ role: 'user', text: 'hello' }] } as never })
+    expect(dueIn()).not.toBeNull()
   })
 })

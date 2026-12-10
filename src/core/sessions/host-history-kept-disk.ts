@@ -40,7 +40,7 @@ import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-write
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
-import { ONE_OFF_READS, versionOfRows, versionOfValueJson } from './host-history-delta.js'
+import { ONE_OFF_READS, versionHash, versionOf, versionOfRows, versionOfValueJson } from './host-history-delta.js'
 
 /** The file format; a file with any other is dropped. */
 export const KEPT_DISK_FORMAT = 1
@@ -107,8 +107,19 @@ const loadedAt = new Map<string, number>()
 /** When the file's content was last known to be on disk: written, else read back. */
 const onDiskSince = (file: string): number => lastWriteAt.get(file) ?? loadedAt.get(file) ?? -Infinity
 const lastTouchAt = new Map<string, number>()
-/** The version each file holds, as this process last wrote or read it back: a copy of it is not written again. */
+/**
+ * The version each file holds, as this process last wrote or read it back: a copy of it is not
+ * written again. Only rows that hash to it are noted (a row edited in place since makes a file the
+ * load drops, which the next answer must write again).
+ */
 const versionOnDisk = new Map<string, string>()
+/** Moves on each time a file goes (forgotten, dropped, pruned): a load that read it before does not note its version. */
+const fileGen = new Map<string, number>()
+function fileGone(file: string): void {
+  versionOnDisk.delete(file)
+  fileGen.set(file, (fileGen.get(file) ?? 0) + 1)
+  if (fileGen.size > CLOCKS_MAX) fileGen.delete(fileGen.keys().next().value!)
+}
 function noteVersionOnDisk(file: string, version: string): void {
   versionOnDisk.delete(file)
   versionOnDisk.set(file, version)
@@ -129,11 +140,13 @@ export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): voi
   try { file = fileOf(host, key) } catch { return }
   const queued = pending.get(file)
   // The file holds this answer already: nothing to write, and a newer copy waiting is not the answer any more.
-  if (versionOnDisk.get(file) === copy.version) {
+  // (Not while a write is in flight: the file may hold another version once it ends.)
+  if (versionOnDisk.get(file) === copy.version && !writing.has(file)) {
     if (queued) { clearTimeout(queued.timer); pending.delete(file) }
+    // About its size on disk (its JSON), as the other skipped writes count bytes.
     noteDiskWriteSkipped(copy.chars)
     // The host answered it again: a use of the file, as its `same` is.
-    if (!writing.has(file)) touch(file)
+    touch(file)
     return
   }
   if (queued) { queued.copy = copy; return }
@@ -187,6 +200,8 @@ export async function loadKeptAnswer(host: string, key: string): Promise<LoadedK
 }
 
 async function loadFile(file: string, host: string, key: string): Promise<LoadedKept | null> {
+  // Before any wait: a forget that comes while this load reads the file is after it.
+  const gen = fileGen.get(file)
   await writing.get(file)
   let text: string
   let usedAt: number
@@ -201,7 +216,7 @@ async function loadFile(file: string, host: string, key: string): Promise<Loaded
     if (copy) {
       // The file holds this copy: its next write is due an interval from now, as after a write
       // (the stop before a restart wrote it, and the first poll after the start changes it).
-      noteVersionOnDisk(file, copy.version)
+      if (fileGen.get(file) === gen) noteVersionOnDisk(file, copy.version)
       if (!lastWriteAt.has(file)) {
         const now = Date.now()
         loadedAt.set(file, now)
@@ -243,14 +258,14 @@ export function forgetKeptAnswer(host: string, key: string): void {
   if (queued) { clearTimeout(queued.timer); pending.delete(file) }
   forgetClocks(file)
   // After the write in flight, whose end notes its version: the file it wrote goes, and so does that note.
-  void (writing.get(file) ?? Promise.resolve()).then(() => { versionOnDisk.delete(file); return fsp.unlink(file) }).catch(() => {})
+  void (writing.get(file) ?? Promise.resolve()).then(() => { fileGone(file); return fsp.unlink(file) }).catch(() => {})
 }
 
 /** The file is going: nothing was written or read back that a next write could wait on. */
 function forgetClocks(file: string): void {
   lastWriteAt.delete(file)
   loadedAt.delete(file)
-  versionOnDisk.delete(file)
+  fileGone(file)
 }
 
 async function decode(text: string, host: string, key: string): Promise<KeptOnDisk | null> {
@@ -279,21 +294,26 @@ async function decode(text: string, host: string, key: string): Promise<KeptOnDi
   return { version: header.version, chars: header.chars, wire: { ...head, rows } as HistoryWire }
 }
 
-async function encode(host: string, key: string, copy: KeptOnDisk): Promise<string> {
+/** The file's text, and whether what it holds is the copy's version (the host's hash of it, as decode checks). */
+async function encode(host: string, key: string, copy: KeptOnDisk): Promise<{ text: string; isVersion: boolean }> {
   const { wire } = copy
   if (wire.k === 'v') {
-    return `${JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: { k: 'v' }, value: wire.value ?? null } satisfies Header)}\n`
+    const value = wire.value ?? null
+    const text = `${JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: { k: 'v' }, value } satisfies Header)}\n`
+    return { text, isVersion: versionOfValueJson(JSON.stringify(value)) === copy.version }
   }
   const { rows, ...head } = wire
   const parts = [JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: head as HistoryWireHead, rows: rows.length } satisfies Header)]
+  const hash = versionHash(JSON.stringify(head))
   let slice = 0
   for (const row of rows) {
     const one = JSON.stringify(row)
     parts.push(one)
+    hash.update('\n').update(one)
     slice += one.length
     if (slice >= SLICE_CHARS) { slice = 0; await yieldLoop() }
   }
-  return `${parts.join('\n')}\n`
+  return { text: `${parts.join('\n')}\n`, isVersion: versionOf(hash) === copy.version }
 }
 
 function flush(file: string): Promise<void> {
@@ -310,10 +330,11 @@ function flush(file: string): Promise<void> {
     try {
       // Encoded now, from the rows the leader keeps: a row a consumer edited in place since makes a
       // file that is not its version, which the load drops (only the saving is lost).
-      const text = await encode(entry.host, entry.key, entry.copy)
+      const { text, isVersion } = await encode(entry.host, entry.key, entry.copy)
       await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
       await writeFileAtomic(file, text, 0o600)
-      noteVersionOnDisk(file, entry.copy.version)
+      if (isVersion) noteVersionOnDisk(file, entry.copy.version)
+      else fileGone(file)
       noteDiskWrite(file, Buffer.byteLength(text))
     } catch (err) {
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
@@ -346,7 +367,7 @@ export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: num
       entry: (name) => name.endsWith('.jsonl'),
       live: (file) => pending.has(file) || writing.has(file),
       // Gone: the next answer of it is written again.
-      removed: (file) => versionOnDisk.delete(file),
+      removed: fileGone,
     })
     // A write cut by a crash leaves its temporary file: gone once it is surely not being written.
     for (const name of await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])) {
@@ -373,6 +394,7 @@ export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): 
   loadedAt.clear()
   lastTouchAt.clear()
   versionOnDisk.clear()
+  fileGen.clear()
   lastPruneAt = 0
   if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }
 }
