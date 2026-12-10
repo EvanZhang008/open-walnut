@@ -135,7 +135,8 @@ import { useOpenerFrom } from './thread-opener-from';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
-import { answeredByLive } from './card-stream-model';
+import { useLiveThread } from './card-live-thread';
+import { LiveRoom } from './card-live-words';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
 import { RequestWatchRow } from './request-view-watching';
@@ -193,7 +194,7 @@ function closedWords(t: OrgThread, w: Writers, now: number): string {
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
 
-function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace }: {
+function ThreadCard({ t: stored, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined;
   state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number;
@@ -215,6 +216,17 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   /** Where the list draws it, for the fold its word starts with (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
 }) {
+  // The reply is the card (experiment threads_reply_is_card, thread-reply-card.tsx): two titles and the reply whole.
+  // In force as the server reads it: only with card lines and one matter on too (thread-reply-view.ts replyIsCardIn).
+  const replyCard = replyIsCardIn(useExperimentalFlags());
+  // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card
+  // holds them: the card is drawn from the thread with them filed as the store files them
+  // (card-live-thread.ts), so the stored card draws the same rows. Its state's word, its group and its
+  // clock stay the stored thread's (`stored`) until the store has it.
+  const liveNow = useLiveFor(stored);
+  const liveSid = useCardStreamSession();
+  const live = liveNow && replyCard && !stored.closed ? liveNow : null;
+  const { t, latestRoom } = useLiveThread(stored, live, liveSid);
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
   // Opened, it shows its newest message (in its own box above the chat, else brought into view in the list).
@@ -236,9 +248,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const holds = oneCard || askThreads;
   // A reply is its thread's reply (experiment threads_reply_tag): the stand-in note says less (standInNote).
   const replyTag = useExperimental('threads_reply_tag');
-  // The reply is the card (experiment threads_reply_is_card, thread-reply-card.tsx): two titles and the reply whole.
-  // In force as the server reads it: only with card lines and one matter on too (thread-reply-view.ts replyIsCardIn).
-  const replyCard = replyIsCardIn(useExperimentalFlags());
   // A stack of boxes, one per follow-up of his (experiment threads_card_boxes, thread-card-boxes.tsx), with the reply as the card.
   const boxed = useExperimental('threads_card_boxes') && replyCard;
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
@@ -271,7 +280,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackSays = !asked && !t.owner && !replyAfterAck ? ackCardLine(t) : null;
   const back = backFromKnown(t);
   // Its word and dot are its group's (core/org/thread-groups.ts), the one it is drawn in (thread-badge.ts).
-  const badge = threadBadge(t, listed, now, useAtWork(), backingNode(owner), shared);
+  const badge = threadBadge(stored, listed, now, useAtWork(), backingNode(owner), shared);
   const origin = threadOrigin(t, name);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place.
   // In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
@@ -282,21 +291,16 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // With the switch on the summary is the description, whole, and the answer it is is not among the new answers again.
   const card = useMemo(() => cardView(t, shared, replyCard ? { reply: true } : undefined), [t, shared, replyCard]);
   const desc = replyCard && card.summary.whole ? card.summary : null;
-  const latest = replyCard ? latestLine(t, desc) : null;
+  // The folded row's line: the stored one while a reply is written (its words are not the description yet).
+  const latest = replyCard ? (live ? latestLine(stored, null) : latestLine(t, desc)) : null;
   // Phase 2: the card is its unread entries, oldest first, each answer whole (thread-reply-entries.tsx);
   // his messages on holding words only are drawn among them as still waiting. What the card's own
   // Acknowledge sends and whether it is drawn: one rule with the results group's guard (thread-card-ack.ts).
   const ackGates = { replyCard, asked: !!asked, held: !!held, known, needs, choice, letter: !!letter };
   const { entries, holding } = useMemo(() => cardDrawn(card, ackGates), [card, replyCard, asked, held, known]); // eslint-disable-line react-hooks/exhaustive-deps -- the gates it reads
-  // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card holds them.
-  const liveNow = useLiveFor(t);
-  const liveSid = useCardStreamSession();
-  const live = liveNow && !closed ? liveNow : null;
-  const headLatest = replyCard ? openCardLatest(t, desc, { live: !!live }) : null;
-  // Without boxes the live words are the newest entry (thread-reply-entries.tsx), his message they answer drawn in it.
-  const liveEntry = !!live && !boxed && replyCard;
-  const liveHis = liveEntry ? answeredByLive(t, liveSid)?.m ?? null : null;
-  const drawn = entries.length > 0 || holding.length > 0 || liveEntry;
+  // A latest line still to come keeps its room while the reply is written (card-live-thread.ts).
+  const headLatest = replyCard ? (latestRoom ? { text: '', from: 'room' as const } : openCardLatest(t, desc)) : null;
+  const drawn = entries.length > 0 || holding.length > 0;
   const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = cardAckDrawn(t, ackGates, ackPatch);
@@ -319,12 +323,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
   const boxFields = boxInput && inputBoxes(boxes).length > 0;
-  const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id)), ...(liveHis ? [liveHis.id] : [])]), [entries, holding, liveHis]);
-  // Boxed: the words go in the box of his message they answer, or a box of their own (thread-card-boxes.tsx).
-  const liveWriting = live ? live.writing : null;
-  const boxLive = useMemo(() => (boxed && liveWriting !== null ? { writing: liveWriting, ...(liveSid ? { sid: liveSid } : {}), his: answeredByLive(t, liveSid)?.m ?? null } : null), [boxed, liveWriting, liveSid, t]);
+  const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
-  const boxProps = { t, name, now, state, leave, tasks, chatSid: owner ? resolveTaskSessionId(owner) : null, ...(compact ? { compact } : {}), ...(boxLive ? { live: boxLive } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
+  const boxProps = { t, name, now, state, leave, tasks, chatSid: owner ? resolveTaskSessionId(owner) : null, ...(compact ? { compact } : {}), ...(boxFields ? { follow: { owner, onFollowUp: onFollowUp! } } : {}) };
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -336,7 +337,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const quietAck = doneKindCounts() && doneKind(t);
   // A question handed on to a task that works keeps no clock: the card's row alone says where it is (thread-view.ts threadOverdue).
   const handedWork = useMemo(() => handedWorkOf(tasks), [tasks]);
-  const overdue = closed || snoozed ? null : overdueLine(t, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
+  const overdue = closed || snoozed ? null : overdueLine(stored, name, now, (iso) => timeAgo(iso, { now }), threadDeadline(t, tasks, now), handedWork);
   // The tasks the summary already shows as pills get no second chip (the renderer resolves them
   // from the task labels, so it is read again when one arrives, with the summary itself).
   const labels = useEntityLabelsVersion();
@@ -365,11 +366,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
   // Opened from a chat's thread link (focused), a folded card opens so its focus mark shows.
   // With threads_fold_by_state a card starts folded by its word, its line saying when a reply waits unread.
-  const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace });
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
+  const fold = useThreadFold(stored, badge, foldable && !copy, { focused, place: foldPlace });
+  if (fold.folded) return <ThreadFoldedItem t={stored} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(stored, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
-    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
+    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : stored.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <button type="button" className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head" onClick={onHead}>
@@ -424,7 +425,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           : <ThreadCardBoxes {...boxProps} boxes={boxes} />
       ) : replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
-        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} live={liveEntry ? (liveSid ? { sid: liveSid } : {}) : null} {...(compact ? { compact } : {})} />
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
@@ -507,15 +508,15 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
             {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all, in one write (CardAckAll). */}
-            {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} live={!!boxLive} onAck={(p) => void leave.patch(p)} />}
-            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
-            {/* Words being written become an answer with the card's Acknowledge: its room is kept from their first words, hidden, so the row does not grow when the stored card takes their place. */}
-            {liveEntry && !(cardAck && showsAcknowledge(t) && ackPatch) && !needs && !choice && !letter && !known && <button type="button" className="btn btn-sm btn-primary" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>{entries.length > 0 ? `Acknowledge all \u00b7 ${entries.length + 1}` : 'Acknowledge'}</button>}
+            {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} onAck={(p) => void leave.patch(p)} />}
+            {/* While a reply is written its press would read an answer not stored yet: its room (card-live-words.tsx). */}
+            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && live && <LiveRoom className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom>}
+            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && !live && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter && !boxFields ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}
             {/* Boxed: the box's own Acknowledge, after the box and before Snooze (CardBoxFootAck). */}
-            {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck onAck={() => void leave.patch(ackPatch)} />}
+            {boxed && footAck && cardAck && showsAcknowledge(t) && ackPatch && <CardBoxFootAck room={!!live} onAck={() => void leave.patch(ackPatch)} />}
             <span className="ask-card-tools"><ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} /></span>
           </>)}
         </div>

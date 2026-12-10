@@ -3,14 +3,18 @@
  * words a turn's messages hold so far, when the stored card takes their place, and which threads
  * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
-import { cardStreamParts } from '../../../../src/lib/card-stream';
+import { cardStreamParts, type CardStreamLine } from '../../../../src/lib/card-stream';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
 import { isInterim, waitsForAnswer } from '@open-walnut/thread-view';
 
-/** One thread's words of the session's reply: `writing` while its end line has not come. */
-export interface LiveCard { thread: string; words: string; writing: boolean }
+/**
+ * One thread's words of the session's reply: `writing` while its end line has not come, then `line`,
+ * what that line says (its state and latest: lib/card-stream.ts); `at`, when this page first drew
+ * them (LiveStore.put), the time the card reads them as written until the stored answer has its own.
+ */
+export interface LiveCard { thread: string; words: string; writing: boolean; at?: string; line?: CardStreamLine }
 export type LiveCards = ReadonlyMap<string, LiveCard>;
 
 export const NONE: LiveCards = new Map();
@@ -85,7 +89,7 @@ export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'comple
  */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended });
+  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, ...(p.line ? { line: p.line } : {}) });
   return out;
 }
 

@@ -45,7 +45,7 @@ const held = (text: string, extra: object = {}) => ({ text, at: '2026-12-09T09:0
 const card = (messages: M[], state = 'working', extra: Partial<T> = {}): T => ({ id: 'th-bed1', state, updatedAt: '2026-12-09T09:01:00.000Z', messages, ...extra } as T)
 const boxesOf = (t: T) => boxesOfCard(t, cardView(t, NONE, { reply: true }), NONE, false, NOW)
 const clock = (at: string) => `at ${at.slice(11, 16)}`
-const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, live: false, state: t.state }, clock)
+const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, state: t.state }, clock)
 const groupOf = (t: T) => (Object.entries(groupThreads([t], NOW)).find(([, ts]) => ts.includes(t))?.[0])
 
 /** The moment the switch came on for this install, as the server recorded it: before every word below. */

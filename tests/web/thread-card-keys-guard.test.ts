@@ -65,16 +65,14 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // The card of a task below: its result's key is gated by poppedCardAck (an answered-only group, read below).
         if (file.endsWith('PoppedThreadCard.tsx') && /\{!boxed && carriedAck && <button/.test(line)) return
         // An entry's own key (threads_reply_is_card, U1): gated by entryAcks, its caller's ackEach.
-        if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
-        // The live row's room for the Acknowledge its stored entry will draw (threads_card_stream): hidden and disabled, it sends nothing.
-        if (file.endsWith('thread-reply-entries.tsx') && /\{ack && <button[^>]* disabled tabIndex=\{-1\} aria-hidden="true" style=\{\{ visibility: 'hidden' \}\}>Acknowledge<\/button>/.test(line) && !/onClick/.test(line)) return
+        if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && (?:!writing && )?<button/.test(line)) return
         // A holding row's key: gated by its caller's ackEach and by words for him he has not read (unreadReplyOf).
-        if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && <button/.test(line)) return
+        if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && (?:!writing && )?<button/.test(line)) return
         // A box's own key (threads_card_boxes): only on what the server reads alone. Proven per kind of box,
         // enumerated (tests/web/thread-card-box-acks.test.ts runs ackAnswersOn on the id each box sends;
         // a new kind fails there). The button is this one line, sending exactly the box's `ack`, and saying
         // it is that box's control (its failure is drawn there: thread-write-failure-guard.test.ts).
-        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
+        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
         // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
         // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).

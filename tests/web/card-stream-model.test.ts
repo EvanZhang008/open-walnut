@@ -9,7 +9,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
-import { liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
@@ -30,7 +29,8 @@ describe('the words of each thread so far', () => {
     const first = [cardOpenLine(A), 'Forty centimetres.', cardTagLine(A)].join('\n')
     const second = ['Also:', cardOpenLine(B), 'A 15 m hose'].join('\n')
     expect([...liveCardsOf([first, second], false).values()]).toEqual([
-      { thread: A, words: 'Forty centimetres.', writing: false },
+      // Its end line came: what it says of the card goes with the words (the state the stored card will have).
+      { thread: A, words: 'Forty centimetres.', writing: false, line: { state: 'answered' } },
       { thread: B, words: 'A 15 m hose', writing: true },
     ])
     // The turn ended: nothing is still being written.
@@ -206,15 +206,12 @@ describe('his message the words answer', () => {
     expect(answeredByLive(none, SID)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
   })
 
-  it('none taken yet: no message of his is the one, and the words go in a box of their own', () => {
+  it('none taken yet: no message of his is the one (the words are the node\'s own update: card-live-thread.ts)', () => {
     const both = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-1', 'tm-2'] } })
     expect(answeredByLive(both, SID)).toBeNull()
     // The earlier one answered, the newer still waiting: not the newer's box either.
     const after = thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } })
     expect(answeredByLive(after, SID)).toBeNull()
-    // What the boxed card draws then: a box of their own, under no message of his.
-    const boxes = [{ key: 'tm-2', kind: 'waiting' as const, messages: [ask('tm-2', 3)] }]
-    expect(liveSlotOf(boxes as never, boxes as never, answeredByLive(after, SID)?.m)).toEqual({ box: null, own: { key: 'live', messages: [] } })
   })
 
   it('a server that does not say (no `queued`): the older rule, the newest with no answer', () => {
@@ -269,7 +266,7 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
     const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
     const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
-    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false }])
+    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, line: { state: 'answered' } }])
     // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
     // while the retry has only its opening the card would show the failed half's words.
     const early = block(cardOpenLine(A), 'm2')

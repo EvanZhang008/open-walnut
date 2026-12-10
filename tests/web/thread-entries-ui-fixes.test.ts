@@ -17,10 +17,8 @@ const ENTRIES = 'web/src/components/org/thread-reply-entries.tsx'
 describe('U2: compact, the newest entry first', () => {
   it('the compact draw takes the newest entry alone and a line for the others; the list keeps them all, oldest first', () => {
     const src = read(ENTRIES)
-    // The live words count as the newest entry they become (threads_card_stream): compact, they are drawn alone.
-    expect(src).toMatch(/const count = entries\.length \+ \(live \? 1 : 0\);/)
-    expect(src).toMatch(/const newestOnly = !!compact && count > 1;/)
-    expect(src).toMatch(/newestOnly \? \(live \? \[\] : rowsOf\(entries\.slice\(-1\), \[\]\)\) : rowsOf\(entries, holding\)/)
+    expect(src).toMatch(/const newestOnly = !!compact && entries\.length > 1;/)
+    expect(src).toMatch(/newestOnly \? rowsOf\(entries\.slice\(-1\), \[\]\) : rowsOf\(entries, holding\)/)
     expect(src).toMatch(/data-testid="org-thread-earlier-answers"[^>]*onClick=\{compact!\.onShowAll\}/)
   })
 
@@ -37,8 +35,7 @@ describe('U4: the node is named once', () => {
   it('no entry footer names the node; holding words say working on it', () => {
     const src = read(ENTRIES)
     const footers = [...src.matchAll(/className="org-thread-entry-by"[^>]*>([^\n]*)<\/span>/g)].map((m) => m[1]!)
-    // An entry's, a holding row's, and the live row's (its "Writing" mark).
-    expect(footers.length).toBe(3)
+    expect(footers.length).toBe(2)
     for (const f of footers) expect(f).not.toMatch(/\{name\}/)
     expect(footers.some((f) => /working on it/.test(f))).toBe(true)
   })

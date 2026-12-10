@@ -34,7 +34,8 @@ import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { BOX_INPUT, compactCountsOf, compactLineOf, earlierNew, liveSlotOf, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { BOX_INPUT, compactCountsOf, compactLineOf, earlierNew, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { liveThreadOf } from '../../web/src/components/org/card-live-thread'
 import { NO_STAYS, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
 import { drawStays } from '../../web/src/components/org/ack-stay-draw'
 import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
@@ -141,7 +142,7 @@ function shapes(): Array<{ name: string; t: T }> {
 }
 
 const boxesOf = (t: T, decision = false): CardBoxes => boxesOfCard(t as never, cardView(t, new Set(), { reply: true }), new Set(), decision, NOW)
-const foot = (b: CardBoxes['open'][number], t: T) => boxFootOf(b, { earlier: false, live: false, state: t.state }, (x) => x) ?? ''
+const foot = (b: CardBoxes['open'][number], t: T) => boxFootOf(b, { earlier: false, state: t.state }, (x) => x) ?? ''
 /** A box's words he has not read: an exchange's that are his to read (unreadReplyOf), or an unread entry's. */
 const unreadWords = (b: CardBoxes['open'][number]): boolean => !!b.text?.trim() && (b.entry ? true : !!b.exchange && unreadReplyOf(b.exchange))
 
@@ -359,14 +360,15 @@ describe('the read holding boxes behind Earlier change nothing else on the card 
   it('a. no message is drawn twice: words being written for his message whose box is behind Earlier, Earlier open or folded', () => {
     const loose: string[] = []
     for (const { name, t } of held) {
-      const b = boxesOf(t)
-      for (const his of t.messages) for (const earlierOpen of [false, true]) {
-        const shown = [...(b.decision ? [b.decision] : []), ...b.open, ...(earlierOpen ? b.earlier : [])]
-        const slot = liveSlotOf(b.open, shown, his)
-        // What the card draws (ThreadCardBoxes): the decision, each open box (a split one as its two), its own live box, and Earlier when open.
-        const drawn = [...(b.decision ? [b.decision] : []), ...b.open.flatMap((x) => (slot.box && slot.split?.of === x ? [slot.box, slot.split.rest] : [x])), ...(slot.own ? [{ messages: slot.own.messages }] : []), ...(earlierOpen ? b.earlier : [])]
-        const copies = drawn.filter((x) => x.messages.some((m) => m.id === his.id)).length
-        if (copies > 1) loose.push(`${name} ${his.id} earlier ${earlierOpen ? 'open' : 'folded'}: ${copies} copies`)
+      // The words being written filed as the store files them (card-live-thread.ts): the card draws that thread's boxes.
+      const b = boxesOf(liveThreadOf(t as never, { writing: true, at: new Date(NOW).toISOString() }).t as never)
+      for (const earlierOpen of [false, true]) {
+        // What the card draws (ThreadCardBoxes): the decision, each open box, and Earlier when open.
+        const drawn = [...(b.decision ? [b.decision] : []), ...b.open, ...(earlierOpen ? b.earlier : [])]
+        for (const his of t.messages) {
+          const copies = drawn.filter((x) => x.messages.some((m) => m.id === his.id)).length
+          if (copies > 1) loose.push(`${name} ${his.id} earlier ${earlierOpen ? 'open' : 'folded'}: ${copies} copies`)
+        }
       }
     }
     expect(loose).toEqual([])

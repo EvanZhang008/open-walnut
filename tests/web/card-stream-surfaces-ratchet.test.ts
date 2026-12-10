@@ -181,8 +181,8 @@ describe('ratchet: every Threads list and card outside it shows its reply as it 
     const F = `${ORG}/garden-probe.tsx`
     for (const body of [
       'export const Surface = () => <ThreadCardBoxes t={t} />',
-      'export const Surface = memo(function Surface() { return <ThreadReplyLive t={t} /> })',
-      'export const Surface = forwardRef(function Surface(p, ref) { return <ThreadReplyLive t={t} /> })',
+      'export const Surface = memo(function Surface() { return <RowWords t={t} /> })',
+      'export const Surface = forwardRef(function Surface(p, ref) { return <RowWords t={t} /> })',
       'export default function Surface() { return <ThreadCardBoxes t={t} /> }',
       'export function helper() { return 1 }\nexport const Surface = () => <OrgThreads place="garden" />',
     ]) {

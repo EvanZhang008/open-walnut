@@ -28,9 +28,11 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   BoxField: 'its field',
   Bubble: 'his messages',
   ThreadReplyDescription: 'one answer',
-  BoxLiveWords: 'one answer',
-  'org-thread-box-live': 'one answer',
-  'org-thread-live': 'one answer',
+  // Its answer's words, stored or being written (card-live-words.tsx), and the time line's word while written.
+  RowWords: 'one answer',
+  LiveWhen: 'its time line',
+  // The room of its Acknowledge while its answer is still written.
+  LiveRoom: 'its keys',
   HandedTo: 'its keys',
   'org-thread-box-handed': 'its keys',
   CardBoxMenu: 'its keys',

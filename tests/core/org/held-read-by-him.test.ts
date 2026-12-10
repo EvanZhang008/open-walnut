@@ -49,7 +49,7 @@ describe('held words with words: only his act on the box reads them', () => {
     const box = boxes.open.find((b) => b.key === q1.id)!
     expect(box.ack).toEqual({ id: q1.id, at: HELD_AT })
     // "Still working" is the quiet word beside the time; the Acknowledge is drawn beside it.
-    expect(boxFootOf(box, { earlier: false, live: false, state: 'working' }, (at) => at.slice(11, 16))).toBe('Still working · 09:01')
+    expect(boxFootOf(box, { earlier: false, state: 'working' }, (at) => at.slice(11, 16))).toBe('Still working · 09:01')
   })
 
   it("the node's known mark does not read them", () => {

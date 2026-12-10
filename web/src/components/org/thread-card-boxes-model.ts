@@ -290,8 +290,7 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
  * false: the server marked it answered past, toldWaits) says none of these: its time
  * alone. Every other box: its time, else "before" the summary it sits under. Pure but for the switch.
  */
-export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; live: boolean; state?: string }, clock: (at: string) => string): string | null {
-  if (opts.live) return null;
+export function boxFootOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'kind' | 'at' | 'asked' | 'before' | 'handedTo' | 'exchange' | 'waits'>, opts: { earlier: boolean; state?: string }, clock: (at: string) => string): string | null {
   const waits = !opts.earlier && (b.kind === 'waiting' || b.kind === 'holding') && b.waits !== false;
   const held = b.kind === 'holding' ? b.exchange?.answer : undefined;
   // With threads_holding_ack in force: "No answer yet" only where no words of the node are (hasNodeWords).
@@ -461,35 +460,6 @@ export function readByCard<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M>
  */
 export function cardAckKept(boxed: boolean, b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
   return !boxed || !hasBoxAck(b);
-}
-
-/**
- * Where the words being written go (threads_card_stream): the answer slot of the open box drawn for
- * his message they answer (`his`: card-stream-model.ts answeredByLive; a box of his with no answer
- * or only holding words), else a box of their own at the end, holding that message only when no box
- * on screen (`shown`) draws it, so it is never drawn twice. Either way the row keeps its key when the
- * stored answer takes the words' place (a box of their own is keyed by his message, as the answer's
- * box will be), so the same row draws it.
- *
- * His messages after the last answer wait in one box. When the words answer one of them that is not
- * the last (the later ones still wait in the queue: core/org/turn-queued.ts), that box is drawn split
- * (`split`): the words in the box of his messages up to that one (`box`, the box's own key), and his
- * later ones in a waiting box after it (`split.rest`, keyed by its first message): the boxes the
- * stored answer leaves, so nothing moves when it takes the words' place. `split.of` is the box drawn
- * in their place. Pure.
- */
-export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], shown: readonly CardBox<M>[], his: M | null | undefined): { box: CardBox<M>; own: null; split?: { of: CardBox<M>; rest: CardBox<M> } } | { box: null; own: { key: string; messages: M[] } } {
-  const box = his ? open.find((b) => (b.kind === 'waiting' || b.kind === 'holding') && b.messages.some((m) => m.id === his.id)) : undefined;
-  const cut = box && box.kind === 'waiting' ? box.messages.findIndex((m) => m.id === his!.id) + 1 : 0;
-  if (box && cut > 0 && cut < box.messages.length) {
-    const head = box.messages.slice(0, cut);
-    const tail = box.messages.slice(cut);
-    const rest: CardBox<M> = { key: tail[0]!.id, ackId: tail[tail.length - 1]!.id, kind: 'waiting', messages: tail, at: tail[0]!.at, asked: tail[0]!.at, ack: null };
-    return { box: { ...box, ackId: head[head.length - 1]!.id, messages: head }, own: null, split: { of: box, rest } };
-  }
-  if (box) return { box, own: null };
-  const alone = !!his && !shown.some((b) => b.messages.some((m) => m.id === his.id));
-  return { box: null, own: alone ? { key: his.id, messages: [his] } : { key: 'live', messages: [] } };
 }
 
 /** The thread asked his decision after its summary was written: one rule with the server's read of a choice (core/org/choice-reads.ts). */

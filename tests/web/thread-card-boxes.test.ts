@@ -13,7 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesOfCard, cardBoxesOf, compactLineOf, earlierNew, liveSlotOf, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, cardBoxesOf, compactLineOf, earlierNew, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
+import { isLiveText, liveThreadOf } from '../../web/src/components/org/card-live-thread'
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
 import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
@@ -274,74 +275,67 @@ describe('the boxes of a card', () => {
 
   it('words being written go in the box of the message they answer, never another', () => {
     const t: T = { state: 'working', messages: [msg('tm-0000000000i1', 30, 'Gates?', { text: HINGES, minAgo: 29 }), msg('tm-0000000000i2', 2, 'Posts?')] }
-    const { open } = boxes(t)
-    // The live card's own pick of his message (card-stream-model.ts answeredByLive): the newest with no answer.
-    const his = answeredByLive(t as never)!.m as M
-    expect(his.id).toBe('tm-0000000000i2')
-    const slot = liveSlotOf(open, open, his)
-    expect(slot.box?.key).toBe('tm-0000000000i2')
-    expect(slot.box?.kind).toBe('waiting')
-    // A message whose box holds a real answer is never the one they answer.
-    expect(liveSlotOf(open, open, t.messages[0]).box).toBeNull()
+    const { open } = liveBoxes(t)
+    expect(open.map((b) => [b.key, b.kind, isLiveText(b.text)])).toEqual([['tm-0000000000i1', 'answer', false], ['tm-0000000000i2', 'answer', true]])
+    expect(open[0]!.text).toBe(HINGES)
   })
 })
 
+/**
+ * The live words meet the boxes (threads_card_boxes with threads_card_stream): the card draws the
+ * thread with the answer being written filed as the store files it (card-live-thread.ts), so the box
+ * it is in is the box the stored answer takes: same key, same kind, same place (2026-12-10 live slot
+ * review: no slot of its own, no copied row).
+ */
+const LIVE_AT = at(0)
+const liveBoxes = (t: T, sid?: string, end?: { state?: string; latest?: string }) => boxes(liveThreadOf(t as never, { writing: !end, at: LIVE_AT, ...(end ? { line: end } : {}) }, sid).t as never)
+const shape = (b: ReturnType<typeof boxes>) => b.open.map((x) => [x.key, x.kind, x.messages.map((m) => m.id), !!x.ack])
+/** The thread as the store holds it after the turn: the answer under his messages it answers. */
+const filed = (t: T, ids: string[], text = 'Stored words.', extra: Partial<T> = {}): T => ({ ...t, state: 'answered', reply: text, replyIs: 'reply', replyAt: LIVE_AT, ...extra, messages: t.messages.map((m) => (ids.includes(m.id) ? { ...m, answer: { text, at: LIVE_AT, part: true } } : m)) } as T)
+
 describe('the live words meet the boxes (threads_card_boxes with threads_card_stream)', () => {
   // 2026-12-05, real use: an interim message before the tool calls and the final reply each opened the
-  // thread (review r5, F3: the box's own slot, not only the live cards). The slot draws useLiveWords(t),
-  // which reads the session's LiveStore under the thread's id (card-stream.ts BoxLiveWords).
+  // thread (review r5, F3). The live box draws useLiveWords(t), which reads the session's LiveStore under the thread's id.
   const slotWords = (t: T & { id: string }, msgs: string[]) => {
-    const { open } = boxes(t)
-    const slot = liveSlotOf(open, open, answeredByLive(t as never)!.m as M)
+    const box = liveBoxes(t).open.find((b) => isLiveText(b.text))
     const store = new LiveStore()
     store.put(liveCardsOf(msgs, false))
-    return { key: slot.box?.key, kind: slot.box?.kind, words: store.card(t.id)?.words }
+    return { key: box?.key, kind: box?.kind, words: store.card(t.id)?.words }
   }
   const GLASS = 'th-0a1b2c3d4e5f'
   const glass: T & { id: string } = { id: GLASS, state: 'working', messages: [msg('tm-0000000000l6', 4, 'Is the greenhouse warm enough?')] } as never
   const interim = [cardOpenLine(GLASS), 'Checking the thermometer now.', cardTagLine(GLASS, 'working')].join('\n')
 
   it('a later message of the turn that opens the thread again: the box of his message shows the interim words, then only the final reply', () => {
-    expect(slotWords(glass, [interim])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'Checking the thermometer now.' })
-    expect(slotWords(glass, [interim, cardOpenLine(GLASS)])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'Checking the thermometer now.' })
-    expect(slotWords(glass, [interim, [cardOpenLine(GLASS), 'It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'It holds 14 degrees at night.' })
+    expect(slotWords(glass, [interim])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.' })
+    expect(slotWords(glass, [interim, cardOpenLine(GLASS)])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.' })
+    expect(slotWords(glass, [interim, [cardOpenLine(GLASS), 'It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'It holds 14 degrees at night.' })
   })
 
   it('a later message with words and the line but no opening: the box of his message shows the words above that line (review r5, F1)', () => {
     expect(slotWords(glass, [interim, 'It holds 14 degrees at night.'])).toMatchObject({ key: 'tm-0000000000l6', words: 'Checking the thermometer now.' })
-    expect(slotWords(glass, [interim, ['It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'It holds 14 degrees at night.' })
+    expect(slotWords(glass, [interim, ['It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'It holds 14 degrees at night.' })
   })
 
-  it('holding words: the words being written take the answer slot of that box', () => {
+  it('holding words: the answer being written takes the place of that box\'s holding words, as the stored answer does (M1)', () => {
     const t: T = { state: 'working', messages: [msg('tm-0000000000l1', 10, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 9, interim: true })] }
-    const { open } = boxes(t)
-    const his = answeredByLive(t as never)!.m as M
-    expect(liveSlotOf(open, open, his).box).toMatchObject({ key: 'tm-0000000000l1', kind: 'holding' })
+    expect(boxes(t).open.map((b) => b.kind)).toEqual(['holding'])
+    expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, ['tm-0000000000l1']))))
+    expect(shape(liveBoxes(t))).toEqual([['tm-0000000000l1', 'answer', ['tm-0000000000l1'], true]])
   })
 
   // 2026-12-06: his second question on the card waits in the queue while the turn answers the first
   // (core/org/turn-queued.ts `queued`). Both wait in one box; the words answer the first only.
-  it('his later question still queued: the box is split, the words under the first, the second waiting after it, keyed as the stored answer leaves them', () => {
+  it('his later question still queued: the words under the first, the second waiting after it, as the stored answer leaves them', () => {
     const SID = 'sess-live-1'
     const q1 = msg('tm-0000000000q1', 6, 'How many seed trays for the frames?')
     const q2 = msg('tm-0000000000q2', 2, 'And which compost goes in them?')
     const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
-    const { open } = boxes(t)
-    expect(open.map((b) => [b.key, b.kind, b.messages.map((m) => m.id)])).toEqual([[q1.id, 'waiting', [q1.id, q2.id]]])
-    const his = answeredByLive(t as never, SID)!.m as M
-    expect(his.id).toBe(q1.id)
-    const slot = liveSlotOf(open, open, his)
-    expect(slot.box).toMatchObject({ key: q1.id, ackId: q1.id, kind: 'waiting', messages: [q1] })
-    expect(slot.own).toBeNull()
-    expect(slot.box && 'split' in slot ? slot.split : null).toMatchObject({ of: open[0], rest: { key: q2.id, ackId: q2.id, kind: 'waiting', messages: [q2], ack: null } })
-    // The stored answer leaves the same two keys in the same order: the answer in the box keyed by the
-    // first, the second still waiting for its answer in an open box keyed by itself, after it (it was
-    // sent before that answer was filed, and the card still owes it: thread-answer-ack.ts owesHim).
-    const after = boxes({ ...t, messages: [{ ...q1, answer: { text: 'Twelve trays.', at: at(1), part: true } } as M, q2] })
-    expect(after.open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'answer'], [q2.id, 'waiting']])
-    // The newest still the one (today's rule, or the server says nothing waits): no split.
-    const whole = liveSlotOf(open, open, answeredByLive(t as never)!.m as M)
-    expect(whole).toEqual({ box: open[0], own: null })
+    expect(boxes(t).open.map((b) => [b.key, b.kind, b.messages.map((m) => m.id)])).toEqual([[q1.id, 'waiting', [q1.id, q2.id]]])
+    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
+    expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.messages.map((m) => m.id)).toEqual([q1.id])
+    // The server says nothing waits: one reply to both, one box (thread-view.ts exchangesOf: M6).
+    expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, [q1.id, q2.id]))))
   })
 
   // turnadd (lib/card-turn.ts joinTurnWords): the running turn wrote two messages for the thread.
@@ -354,54 +348,53 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     const first = [cardOpenLine(TH), 'Forty trays fit.', cardTagLine(TH)].join('\n')
     const second = [cardOpenLine(TH), 'One more thing: line each tray'].join('\n')
     expect(liveCardsOf([first, second], false).get(TH)).toEqual({ thread: TH, words: 'Forty trays fit.\n\nOne more thing: line each tray', writing: true })
-    const { open } = boxes(t)
-    const slot = liveSlotOf(open, open, answeredByLive(t as never, SID)!.m as M)
-    expect(slot.box).toMatchObject({ key: q1.id, messages: [q1] })
-    expect('split' in slot ? slot.split?.rest : null).toMatchObject({ key: q2.id, messages: [q2] })
+    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
+    expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.messages.map((m) => m.id)).toEqual([q1.id])
   })
 
-  it('his first question on holding words, his second still queued: the words in the first\'s holding box, never the second\'s box', () => {
+  it('his first question on holding words, his second still queued: the words in the first\'s box, never the second\'s', () => {
     const SID = 'sess-live-1'
     const q1 = msg('tm-0000000000h1', 8, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 7, interim: true })
     const q2 = msg('tm-0000000000h2', 3, 'And is the ladder long enough?')
     const t = { state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { queued: Record<string, string[]> }
-    const { open } = boxes(t)
-    expect(open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'holding'], [q2.id, 'waiting']])
-    expect(liveSlotOf(open, open, answeredByLive(t as never, SID)!.m as M).box).toMatchObject({ key: q1.id, kind: 'holding' })
-    // Today's rule picked the newest: the second question's box.
-    expect(liveSlotOf(open, open, answeredByLive(t as never)!.m as M).box).toMatchObject({ key: q2.id, kind: 'waiting' })
+    expect(boxes(t).open.map((b) => [b.key, b.kind])).toEqual([[q1.id, 'holding'], [q2.id, 'waiting']])
+    expect(shape(liveBoxes(t, SID))).toEqual(shape(boxes(filed(t, [q1.id]))))
+    expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.key).toBe(q1.id)
+    // Today's rule picked the newest: the second question's box, the first keeping its holding words.
+    expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, [q2.id]))))
+    expect(liveBoxes(t).open.find((b) => isLiveText(b.text))?.key).toBe(q2.id)
   })
 
-  it('no message of his waits: a box of their own, with no bubble', () => {
-    const t: T = { state: 'answered', messages: [msg('tm-0000000000l2', 10, 'Is the gate primed?', { text: 'Yes.', minAgo: 9 })] }
-    const { open } = boxes(t)
+  it('no message of his waits: the node\'s own update, as the stored card draws it (M6)', () => {
+    const t: T = { state: 'answered', messages: [msg('tm-0000000000l2', 10, 'Is the gate primed?', { text: 'Yes.', minAgo: 9 }, { readAt: at(8) })] }
     expect(answeredByLive(t as never)).toBeNull()
-    expect(liveSlotOf(open, open, null)).toEqual({ box: null, own: { key: 'live', messages: [] } })
+    const live = liveBoxes(t)
+    const stored = boxes(filed(t, []))
+    expect(shape(live)).toEqual(shape(stored))
+    expect(live.open.find((b) => isLiveText(b.text))?.kind).toBe(stored.open[stored.open.length - 1]!.kind)
   })
 
-  it('his message behind Earlier (a plain reaction): a box of their own with it, never twice once Earlier is open', () => {
+  it('his message behind Earlier (a plain reaction): the answer under it, in the box its stored answer takes', () => {
     const t: T = {
       state: 'answered',
       messages: [msg('tm-0000000000l3', 30, 'Which oil for the hinges?', { text: 'The light machine oil.', minAgo: 29 }, { readAt: at(28) }), msg('tm-0000000000l4', 20, 'ok, thanks')],
     }
-    const b = boxes(t)
-    expect(b.open.some((x) => x.messages.some((m) => m.id === 'tm-0000000000l4'))).toBe(false)
-    const his = answeredByLive(t as never)!.m as M
-    expect(his.id).toBe('tm-0000000000l4')
-    // Keyed by his message, as the box of its stored answer will be: the same row takes the answer.
-    expect(liveSlotOf(b.open, b.open, his)).toEqual({ box: null, own: { key: 'tm-0000000000l4', messages: [his] } })
-    expect(liveSlotOf(b.open, [...b.open, ...b.earlier], his)).toEqual({ box: null, own: { key: 'live', messages: [] } })
-    const answered: T = { ...t, messages: [t.messages[0]!, msg('tm-0000000000l4', 20, 'ok, thanks', { text: 'Glad it helps; the can is back on the shelf.', minAgo: 1 })] }
-    expect(boxes(answered).open.map((x) => x.key)).toContain('tm-0000000000l4')
+    expect(answeredByLive(t as never)!.m.id).toBe('tm-0000000000l4')
+    expect(shape(liveBoxes(t))).toEqual(shape(boxes(filed(t, ['tm-0000000000l4']))))
+    expect(liveBoxes(t).open.map((x) => x.key)).toContain('tm-0000000000l4')
   })
 
   it('the stored answer takes the words\' place in the same box (its key), so the row is never drawn anew', () => {
     const before: T = { state: 'working', messages: [msg('tm-0000000000l5', 3, 'Are the posts in?')] }
-    const live = liveSlotOf(boxes(before).open, boxes(before).open, answeredByLive(before as never)!.m as M).box!
-    const after: T = { ...before, state: 'answered', messages: [msg('tm-0000000000l5', 3, 'Are the posts in?', { text: 'All twelve, set in gravel.', minAgo: 1 })] }
-    const stored = boxes(after).open.find((x) => x.key === live.key)!
-    expect(stored).toMatchObject({ key: live.key, kind: 'answer', text: 'All twelve, set in gravel.' })
-    expect(answeredByLive(after as never)).toBeNull()
+    const live = liveBoxes(before).open.find((b) => isLiveText(b.text))!
+    const stored = boxes(filed(before, ['tm-0000000000l5'], 'All twelve, set in gravel.')).open.find((x) => x.key === live.key)!
+    expect(stored).toMatchObject({ key: live.key, kind: live.kind, text: 'All twelve, set in gravel.' })
+  })
+
+  it('an end line that leaves the work going files holding words, as the store does (M4)', () => {
+    const t: T = { state: 'working', messages: [msg('tm-0000000000l7', 3, 'Is the shed roof sound?')] }
+    expect(liveBoxes(t, undefined, { state: 'working' }).open.map((b) => b.kind)).toEqual(['holding'])
+    expect(liveBoxes(t, undefined, { state: 'answered' }).open.map((b) => b.kind)).toEqual(['answer'])
   })
 })
 

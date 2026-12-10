@@ -166,9 +166,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/org-requests.css :: .org-request-foot.is-stayed > .btn': CONTROL,
   // The card's "Acknowledge n replies" while its boxes grey one by one and fewer than two are left: the key's room, kept hidden so nothing moves (CardAckAll.tsx).
   'web/src/components/org/CardAckAll.tsx :: inline (1)': CONTROL,
-  // Words being written onto a card keep the room of the Acknowledge their stored answer brings (threads_card_stream): the card's, and the entry's.
-  'web/src/components/org/OrgThreads.tsx :: inline (1)': CONTROL,
-  'web/src/components/org/thread-reply-entries.tsx :: inline (1)': CONTROL,
+  // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom).
+  'web/src/components/org/card-live-words.tsx :: inline (1)': CONTROL,
   // The same words keep the room of the head's latest line their stored answer brings: a no-break space, no words a painter marks.
   'web/src/components/org/thread-reply-card.tsx :: inline (1)': SLOT,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.

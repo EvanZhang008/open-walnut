@@ -44,8 +44,7 @@ const OLD_MOUNTS: Record<string, string[]> = {
   [`${ORG}/PoppedThreadCard.tsx`]: ['ThreadReplyBody'],
   // The old layout's own insides: reached only through the gated mounts above.
   [`${ORG}/thread-reply-body.tsx`]: ['ThreadReplyEntries'],
-  // The live words are the list's newest row (ThreadReplyLive, with his message as its third ThreadMessageRow), reached only through it.
-  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow', 'ThreadReplyLive', 'ThreadMessageRow'],
+  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow'],
   [`${ORG}/thread-exchange.tsx`]: ['ThreadMessageRow'],
 }
 const files = walk('web/src')

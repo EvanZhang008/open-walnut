@@ -46,7 +46,7 @@ const told = (t: T) => withResultSince(t)
 const boxesOf = (t: T) => { const s = told(t); return boxesOfCard(s, cardView(s, NONE, { reply: true }), NONE, false, NOW) }
 const heldStillWaits = (t: T, m: M) => m.answer?.interim === true && stillWaits(t, m)
 const clock = (when: string) => `at ${when.slice(11, 16)}`
-const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, live: false, state: t.state }, clock)
+const foot = (b: CardBox<M>, t: T) => boxFootOf(b, { earlier: false, state: t.state }, clock)
 const WAIT_WORDS = new RegExp(`${STILL_WORKING}|${STILL_WAITING}|${NO_ANSWER_YET}`)
 
 beforeEach(() => { setReadsNothingRead(() => true); setHoldingAckRead(() => at(DAY, '00:00')) })
@@ -190,7 +190,7 @@ describe('the box foot says it waits only while the message still waits', () => 
   })
 
   it('a box of his with no answer that no longer waits shows its time alone', () => {
-    expect(boxFootOf({ kind: 'waiting', at: at(DAY, '11:00'), asked: at(DAY, '11:00'), waits: false }, { earlier: false, live: false, state: 'working' }, clock)).toBe('at 11:00')
+    expect(boxFootOf({ kind: 'waiting', at: at(DAY, '11:00'), asked: at(DAY, '11:00'), waits: false }, { earlier: false, state: 'working' }, clock)).toBe('at 11:00')
   })
 
   it('the label and the fact never disagree: whatever says it waits, still waits; an answer box carries no mark', () => {

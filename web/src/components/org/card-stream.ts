@@ -74,14 +74,17 @@ export class LiveStore {
   card = (thread: string): LiveCard | undefined => this.cards.get(thread);
   /** The threads whose words are being written now, sorted, as one string: a snapshot that changes only when the set does. */
   idsKey = (): string => this.ids;
-  /** Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. */
-  put(next: LiveCards): void {
+  /**
+   * Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. A card
+   * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts).
+   */
+  put(next: LiveCards, now = Date.now()): void {
     const merged = new Map<string, LiveCard>();
     let changed = next.size !== this.cards.size;
     for (const [k, v] of next) {
       const was = this.cards.get(k);
-      const keep = was && was.words === v.words && was.writing === v.writing;
-      merged.set(k, keep ? was : v);
+      const keep = was && was.words === v.words && was.writing === v.writing && sameLine(was.line, v.line);
+      merged.set(k, keep ? was : { ...v, at: was?.at ?? new Date(now).toISOString() });
       if (!keep) changed = true;
     }
     if (!changed) return;
@@ -90,6 +93,8 @@ export class LiveStore {
     for (const cb of [...this.subs]) cb();
   }
 }
+
+const sameLine = (a: LiveCard['line'], b: LiveCard['line']): boolean => a?.state === b?.state && a?.latest === b?.latest;
 
 /** What a surface that holds a session's stream provides: the session, and its live store. */
 export interface CardStream { sid?: string; store?: LiveStore }
@@ -108,18 +113,25 @@ export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undef
 /** The session whose stream the live words come from (their paths open on its machine). */
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
+/** A thread's live state as the card reads it: still being written, since when, and what its end line said once it came. */
+export interface LiveFor { writing: boolean; at: string; line?: LiveCard['line'] }
+
 /**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
- * own slice (its turn and its end line), never its words, so a delta does not redraw the card.
- * Null once the stored card took their place (storedTookOver).
+ * own slice (its turn, when its words began, and its end line), never its words, so a delta does
+ * not redraw the card. Null once the stored card took their place (storedTookOver).
  */
-export function useLiveFor(t: OrgThread): { writing: boolean } | null {
+export function useLiveFor(t: OrgThread): LiveFor | null {
   const { store, sid } = useContext(CardStreamContext);
-  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn}|${c.writing ? 1 : 0}` : ''; });
-  if (!slice || !store) return null;
+  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? JSON.stringify([store!.turn, c.writing, c.at ?? '', c.line ?? null]) : ''; });
+  const live = useMemo((): LiveFor | null => {
+    if (!slice) return null;
+    const [, writing, at, line] = JSON.parse(slice) as [number, boolean, string, LiveCard['line'] | null];
+    return { writing, at, ...(line ? { line } : {}) };
+  }, [slice]);
+  if (!live || !store) return null;
   const sig = answerSig(t);
   const read = cardsReadOf(t, sid);
-  const live = { writing: slice.endsWith('|1') };
   return storedTookOver(live, store.startSig(t.id, sig), sig, store.startRead(t.id, read), read) ? null : live;
 }
 

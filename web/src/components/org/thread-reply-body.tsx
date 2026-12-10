@@ -11,11 +11,12 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyEntries } from './thread-reply-entries';
-import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
+import { PreviousSummary } from './thread-reply-card';
+import { RowWords } from './card-live-words';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
-export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks, live = null }: {
+export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; holding: readonly ThreadExchange<OrgThreadMessage>[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
   desc: SummaryLine<OrgThreadMessage> | null;
@@ -30,11 +31,9 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   compact?: { onShowAll: () => void };
   /** The tasks loaded here: a question handed on names who has it by their titles. */
   tasks?: readonly Task[];
-  /** Words a session writes for the thread now (threads_card_stream): the newest entry, so the entries are drawn. */
-  live?: { sid?: string } | null;
 }) {
-  if (entries.length > 0 || holding.length > 0 || live) {
-    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} cardAck={cardAck} decision={decision} tasks={tasks} live={live} {...(compact ? { compact } : {})} />;
+  if (entries.length > 0 || holding.length > 0) {
+    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} cardAck={cardAck} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
   }
   if (!desc) return null;
   // A note the older writers left inside the description is its earlier note, folded under it (U3).
@@ -42,7 +41,7 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   const source = desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t);
   return (<>
     {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-    <ThreadReplyDescription text={head} source={source} />
+    <RowWords t={t} text={head} source={source} />
     {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
     <PreviousSummary main={head} earlier={desc.earlier ?? note} source={source} now={now} />
   </>);

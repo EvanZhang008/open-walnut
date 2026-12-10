@@ -65,12 +65,10 @@ export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} replies`
  * the button would read boxes he cannot see there), on a card waiting on his decision (its decision
  * answers it; its row is the decision's), or on a closed card. Pure.
  */
-export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean; coming?: number } = {}): { n: number; patch: OrgThreadPatch } | null {
+export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean } = {}): { n: number; patch: OrgThreadPatch } | null {
   if (opts.compact || opts.decides || t.closed) return null;
   const acks = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].flatMap((b) => (b.ack && !opts.greyed?.(b.ack) ? [b.ack] : []));
-  // `coming`: answers being written now (threads_card_stream), each its own Acknowledge once stored: counted, never read.
-  const n = acks.length + (opts.coming ?? 0);
-  return n >= ACK_ALL_MIN ? { n, patch: ackAnswersPatch(acks) } : null;
+  return acks.length >= ACK_ALL_MIN ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
 }
 
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */
