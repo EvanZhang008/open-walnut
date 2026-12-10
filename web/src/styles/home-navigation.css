@@ -435,6 +435,11 @@
   .home-companion { position: absolute; top: 0; left: var(--home-companion-left, 0); bottom: 0; z-index: 45; box-shadow: 10px 0 36px rgb(0 0 0 / 10%); max-width: calc(100% - var(--home-companion-left, 0px)); }
   /* Two side bars over a narrow window share what is left of it rather than run past its edge. */
   .home-companion .side-bar-pane { flex-shrink: 1; }
+  /* Its z-index makes it a layer of its own: a side bar full screen inside it would stay under the
+     window's backdrop (9000) and every click on it would only leave full screen. */
+  .home-companion:has(> .side-bar-pane.open-walnut-fullscreen) { z-index: calc(var(--z-sheet) + 1); }
+  /* The other side bar in that layer would show, undimmed, in the sheet's gutters: it waits out of view. */
+  .home-companion:has(> .side-bar-pane.open-walnut-fullscreen) > .side-bar-pane:not(.open-walnut-fullscreen) { display: none; }
 }
 /* A phone stacks the task panel above the rest, so the overlay starts at the left edge. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
@@ -451,6 +456,10 @@
 .side-bar-pane-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: -2px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .15s; pointer-events: none; }
 .side-bar-pane-resize:hover::after, .side-bar-pane-resize.resizing::after, .side-bar-pane-resize:focus-visible::after { opacity: .5; }
 .side-bar-pane-resize:focus-visible { outline: none; }
+/* A side bar full screen (HomeCompanionPanel: the agenda's Full screen key) is a sheet like a session's:
+   no resize handle on it, and no side bar border inside its rounded box. */
+.side-bar-pane.open-walnut-fullscreen { border-right: none; }
+.side-bar-pane.open-walnut-fullscreen > .side-bar-pane-resize { display: none; }
 /* The side bar is a column at every width, never laid over the page: over it, it hid the page's
    own first column (2026-11-22 review: at 1024 the Scratchpad covered the Notes tree and its search;
    CI 2026-11-09: it took every click on the Org channel list). A narrow window shrinks the side bars

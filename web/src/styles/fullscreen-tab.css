@@ -101,3 +101,18 @@ html .open-walnut-fullscreen:has(.file-content-view.fv-fullscreen, .side-questio
 html .open-walnut-fullscreen :is(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen) {
   visibility: visible;
 }
+/* The Scratchpad's Full screen (notes/GlobalNotesPopup.tsx) is the same sheet over the same area
+   beside the rail, with the same gutters, rather than a 60vw box over the whole window (2026-12-10,
+   the user: "side bar need ot be able to open in fiull screen also"). */
+html .notes-popup-sheet-overlay {
+  left: var(--fullscreen-left, 0px);
+}
+html .notes-popup-sheet {
+  --fullscreen-gutter: 12px;
+  --fullscreen-area: calc(100vw - var(--fullscreen-left, 0px));
+  --fullscreen-side: max(var(--fullscreen-gutter), min(calc(var(--fullscreen-area) * 0.1), calc((var(--fullscreen-area) - 960px) / 2)));
+  width: calc(var(--fullscreen-area) - 2 * var(--fullscreen-side));
+  height: calc(100vh - 2 * var(--fullscreen-gutter));
+  max-width: none;
+  max-height: none;
+}

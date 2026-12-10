@@ -26,6 +26,7 @@ const STILL_FIXED: Record<string, string> = {
   'web/src/components/sessions/SessionTerminalPane.tsx': 'not measured yet',
   'web/src/components/sessions/SideQuestionDrawer.tsx': 'not measured yet',
   'web/src/components/dock/FocusDock.tsx': 'not measured: no split opens inside it',
+  'web/src/components/layout/HomeCompanionPanel.tsx': 'not measured: the agenda side bar, no split opens inside it',
 };
 
 function walk(dir: string, out: string[] = []): string[] {

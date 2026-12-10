@@ -160,6 +160,7 @@ describe('one full screen for the tab', () => {
       'components/sessions/SideQuestionDrawer.tsx': 'tab', // a panel's Side threads pop-up (2026-11-05: "can also full screen like the outside")
       'components/dock/FocusDock.tsx': 'own', // the dock, beside every page
       'components/sessions/WorkflowProgress.tsx': 'own', // a workflow card inside a panel's chat
+      'components/layout/HomeCompanionPanel.tsx': 'own', // the Agenda side bar, beside every page (2026-12-10)
     };
     const users = files.filter(({ file, text }) => file !== 'hooks/useFullscreen.tsx' && /\buseFullscreen\(/.test(code(text))).map(({ file }) => file).sort();
     expect(users, 'a new full-screen sheet: list it in SHEETS').toEqual(Object.keys(SHEETS).sort());

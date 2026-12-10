@@ -152,7 +152,7 @@ const ROOT_WRITES: Record<string, string> = {
 
 /** Each stylesheet that reads --fullscreen-left, and the component that retains the area for it. */
 const FULLSCREEN_LEFT_READERS: Record<string, string[]> = {
-  'styles/fullscreen-tab.css': ['hooks/useFullscreen.tsx', 'components/common/FileContentView.tsx'],
+  'styles/fullscreen-tab.css': ['hooks/useFullscreen.tsx', 'components/common/FileContentView.tsx', 'components/notes/GlobalNotesPopup.tsx'],
   'components/drawing/drawing-workspace.css': ['components/drawing/DrawingWorkspace.tsx'],
 };
 

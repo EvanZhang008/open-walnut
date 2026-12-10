@@ -180,7 +180,7 @@ test('Global Notes popup (home): the toolbar row is there and its picker paints 
   await page.goto('/')
   await page.waitForLoadState('networkidle')
   await openScratchpad(page)
-  await page.getByRole('button', { name: 'Expand notes to fullscreen' }).click()
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click()
   const popup = page.locator('.notes-popup-overlay')
   await expect(popup).toBeVisible()
   const bar = popup.locator('.notes-format-toolbar')

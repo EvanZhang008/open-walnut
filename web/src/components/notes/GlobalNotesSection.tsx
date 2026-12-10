@@ -8,6 +8,7 @@ import type { UseGlobalNotesReturn } from '@/hooks/useGlobalNotes';
 import type { Task } from '@open-walnut/core';
 import { ICON_CLOSE, ICON_EXPAND, ICON_NEW_TAB, ICON_NOTE } from '@/components/common/Icons';
 import { openPopout } from '@/popout/openPopout';
+import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { DisclosureChevron } from '@/components/controls';
 
@@ -109,9 +110,10 @@ export function GlobalNotesSection(props: GlobalNotesSectionProps) {
           {/* In-app fullscreen overlay (stays in this tab) */}
           <button
             className="btn btn-icon btn-sm btn-ghost global-notes-expand-btn"
-            onClick={e => { e.stopPropagation(); openPopup(); }}
-            aria-label="Expand notes to fullscreen"
-            title="Fullscreen"
+            // One full screen at a time: a session's or the agenda's gives way.
+            onClick={e => { e.stopPropagation(); yieldFullscreen('scratchpad-fullscreen'); openPopup(); }}
+            aria-label="Full screen"
+            title="Full screen"
           >
             {ICON_EXPAND}
           </button>
@@ -126,8 +128,11 @@ export function GlobalNotesSection(props: GlobalNotesSectionProps) {
             </button>
           )}
         </div>
+        {/* While the full screen sheet edits the note, this editor takes no typing: beside a page
+            other than Home the side bar stays on screen next to the sheet, and two editors typing
+            into one note lose words (ScratchpadHost.tsx). */}
         {!collapsed && (
-          <div ref={bodyRef} className="global-notes-body" style={fill ? undefined : { height }}>
+          <div ref={bodyRef} className="global-notes-body" style={fill ? undefined : { height }} inert={popupOpen && loaded}>
             {/* Deliberate compact opt-out of MarkdownEditorPanel: this inline
                 panel has its own header row and no room for the shell's
                 toolbar/grip rail. The fullscreen popup/pop-out use the shell. */}

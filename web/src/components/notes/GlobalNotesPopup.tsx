@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { createPortal } from 'react-dom';
@@ -6,6 +8,8 @@ import type { RawFlushIO } from './MarkdownEditorPanel';
 import type { Editor } from '@tiptap/core';
 import type { Task } from '@open-walnut/core';
 import { ICON_COLLAPSE } from '@/components/common/Icons';
+import { useFullscreenArea } from '@/components/layout/fullscreen-area';
+import { FULLSCREEN_YIELD_EVENT } from '@/hooks/useFullscreen';
 import '@/styles/header-fit.css';
 import { fetchGlobalNotes, saveGlobalNotes } from '@/api/notes';
 
@@ -34,15 +38,28 @@ export function GlobalNotesPopup({ content, onDirty, saving, onClose, tasks, foc
   useModalOverlay(onClose);
   // A task link in the notes opens on Home: the popup gives way.
   useYieldsToTaskOpen(onClose);
+  // The Scratchpad's full screen is the same sheet as a side bar's or a session's (2026-12-10, the
+  // user: "side bar need ot be able to open in fiull screen also"): laid over the page area beside
+  // the rail, which stays usable (fullscreen-tab.css reads --fullscreen-left), and a move to another
+  // page ends it, as it ends theirs.
+  useFullscreenArea(true);
+  const { pathname } = useLocation();
+  const openedOn = useRef(pathname);
+  useEffect(() => { if (pathname !== openedOn.current) onClose(); }, [pathname, onClose]);
+  // One full screen at a time: another that opens (the agenda's, a column's yield) ends this one.
+  useEffect(() => {
+    window.addEventListener(FULLSCREEN_YIELD_EVENT, onClose);
+    return () => window.removeEventListener(FULLSCREEN_YIELD_EVENT, onClose);
+  }, [onClose]);
 
   return createPortal(
-    <div className="notes-popup-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Global Notes" onClick={onClose}>
-      <div className="notes-popup-container wn-dialog" onClick={e => e.stopPropagation()}>
+    <div className="notes-popup-overlay notes-popup-sheet-overlay wn-scrim" role="dialog" aria-modal="true" aria-label="Scratchpad" onClick={onClose}>
+      <div className="notes-popup-container notes-popup-sheet wn-dialog" onClick={e => e.stopPropagation()}>
         <div className="notes-popup-header wn-dialog-head" data-fit-header="">
-          <span className="notes-popup-title" data-fit-title="">Global Notes</span>
+          <span className="notes-popup-title pane-title" data-fit-title="">Scratchpad</span>
           <div className="notes-popup-actions" data-fit-actions="">
             {saving && <span className="notes-popup-saving">Saving...</span>}
-            <button className="btn btn-icon notes-popup-close wn-dialog-close" onClick={onClose} aria-label="Collapse notes" title="Collapse notes">{ICON_COLLAPSE}</button>
+            <button className="btn btn-icon notes-popup-close wn-dialog-close" onClick={onClose} aria-label="Exit full screen" title="Exit full screen (Esc)">{ICON_COLLAPSE}</button>
           </div>
         </div>
         <div className="notes-popup-body">

@@ -40,6 +40,7 @@ const READERS: Record<string, string> = {
   'components/layout/AppShell.tsx': 'the shell, above Home',
   'components/layout/Sidebar.tsx': 'the shell, above Home',
   'components/layout/PageSideBar.tsx': 'beside other pages, not under Home',
+  'components/notes/GlobalNotesPopup.tsx': 'the Scratchpad sheet, in AppShell (ScratchpadHost), not under Home',
   'components/sessions/AppTaskbar.tsx': 'the shell, above Home',
   'components/common/useNotificationLetters.ts': 'the shell, above Home',
   'keyboard/KeyboardCommandsHost.tsx': 'the shell, above Home',

@@ -89,6 +89,7 @@ export const FULLSCREEN_SHEETS: Record<string, string> = {
   'components/drawing/DrawingWorkspace.tsx': '[data-fullscreen="true"]',
   'components/common/FileContentView.tsx': '.fv-fullscreen',
   'hooks/useFullscreen.tsx': '.open-walnut-fullscreen',
+  'components/notes/GlobalNotesPopup.tsx': '.notes-popup-sheet',
 };
 export const FULLSCREEN_SHEET_SELECTOR = Object.values(FULLSCREEN_SHEETS).join(', ');
 

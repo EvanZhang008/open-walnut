@@ -7,7 +7,7 @@
  * DndContext and merging them risks its tuned drag setup).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE } from '@/components/common/Icons';
+import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_COLLAPSE, ICON_EXPAND } from '@/components/common/Icons';
 import { DndContext } from '@dnd-kit/core';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTasksContext } from '@/contexts/TasksContext';
@@ -42,9 +42,12 @@ interface Props {
   /** Viewport-% width from useResizablePanel; falls back to the CSS default. */
   width?: string;
   panelRef?: React.RefObject<HTMLDivElement | null>;
+  /** The side bar's full screen (HomeCompanionPanel): shown as a key before the close when given. */
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
-export function CalendarSidePanel({ onClose, active = true, width, panelRef: externalPanelRef }: Props) {
+export function CalendarSidePanel({ onClose, active = true, width, panelRef: externalPanelRef, fullscreen = false, onToggleFullscreen }: Props) {
   const { tasks, create } = useTasksContext();
   const { setPhase, deleteTask } = useUndoableTaskActions();
   const [day, setDay] = useState(() => formatDateOnly(new Date()));
@@ -206,6 +209,18 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
               <path d="M15 3h6v6" /><path d="M10 14L21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
             </svg>
           </Link>
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon btn-sm cal-side-fullscreen"
+              onClick={onToggleFullscreen}
+              title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
+              aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+              data-testid="cal-side-fullscreen"
+            >
+              {fullscreen ? ICON_COLLAPSE : ICON_EXPAND}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} title="Close calendar panel" aria-label="Close calendar panel">
             {ICON_CLOSE}
           </button>
