@@ -732,21 +732,11 @@ final class SessionPageOperationsTests: XCTestCase {
         }
     }
 
-    private func readTranscript(_ texts: [String]) -> SessionTranscript {
-        SessionTranscript(
-            sessionId: "read-owner", exportedAt: "2026-10-20T12:00:00Z", truncated: false,
-            messages: texts.enumerated().map { index, text in
-                SessionTranscript.Message(role: "assistant", text: text,
-                                          timestamp: String(format: "2026-10-20T12:%02d:00Z", index), kind: nil)
-            }
-        )
-    }
-
     func testAHubResumeBeforePageActivationPreservesTheInitialWindowDemand() async throws {
         let sessions = try await WalnutAPI().sessions()
         let session = try XCTUnwrap(sessions.sessions.first)
         let clock = ManualStreamClock()
-        let transport = SessionPageReadTransport(transcript: readTranscript(["First row", "Last row"]))
+        let transport = SessionPageReadTransport(transcript: SessionPageReadTransport.transcript(["First row", "Last row"]))
         let cachedGate = CheckedContinuationGate()
         let freshGate = CheckedContinuationGate()
         defer { cachedGate.open(); freshGate.open() }
@@ -794,7 +784,7 @@ final class SessionPageOperationsTests: XCTestCase {
         let sessions = try await WalnutAPI().sessions()
         let session = try XCTUnwrap(sessions.sessions.first)
         let expected = ["First window row", "Second window row", "Latest window row"]
-        let transport = SessionPageReadTransport(transcript: readTranscript(expected))
+        let transport = SessionPageReadTransport(transcript: SessionPageReadTransport.transcript(expected))
         let cachedGate = CheckedContinuationGate()
         defer { cachedGate.open() }
         await transport.holdNextCached(cachedGate)
@@ -838,47 +828,6 @@ final class SessionPageOperationsTests: XCTestCase {
         XCTAssertEqual(DemoServer.shared.streams.subscriberCount(.session(session.id)), 1)
     }
 
-    func testRestartSuccessSupersedesOnlyTheCachedReadAndKeepsTheFreshRows() async throws {
-        let sessions = try await WalnutAPI().sessions()
-        let session = try XCTUnwrap(sessions.sessions.first)
-        let transport = SessionPageReadTransport(transcript: readTranscript(["Old first row", "Old last row"]))
-        let store = SessionConversationStore(
-            session: session, transport: transport, resumeIDs: SessionStreamResumeIDs(defaults: nil)
-        )
-        let owner = SessionPageOperations(store: store)
-        defer { owner.disappear() }
-        owner.appear()
-        await owner.refresh()
-        await waitUntil("the initial stream") { DemoServer.shared.streams.subscriberCount(.session(session.id)) == 1 }
-        let cachedGate = CheckedContinuationGate()
-        defer { cachedGate.open() }
-        await transport.holdNextCached(cachedGate)
-        let cachedReads = await transport.cachedReads
-        let staleRefresh = Task { await owner.refresh() }
-        await waitForRead("the old cached response to block") { await transport.cachedReads > cachedReads }
-        let lifecycle = SessionLifecycleController(sessionId: session.id)
-        let restart = try XCTUnwrap(owner.start {
-            let success = await lifecycle.restart()
-            await transport.setTranscript(self.readTranscript(["Fresh first row", "Fresh last row", "New row"]))
-            return success
-        })
-        await restart.value
-        XCTAssertNotNil(lifecycle.confirmation, "the restart POST was cancelled with a read")
-        let expected = ["Fresh first row", "Fresh last row", "New row"]
-        XCTAssertEqual(store.historyMessages.map(\.text), expected)
-        let readsBeforeRelease = await transport.pageReads.count
-        cachedGate.open()
-        await staleRefresh.value
-        XCTAssertEqual(store.historyMessages.map(\.text), expected, "the cancelled cached response overwrote fresh rows")
-        XCTAssertEqual(store.historyMessages.count, 3)
-        let readsAfterRelease = await transport.pageReads.count
-        XCTAssertEqual(readsAfterRelease, readsBeforeRelease, "the stale refresh started another fresh read")
-        await waitUntil("one final stream") { DemoServer.shared.streams.subscriberCount(.session(session.id)) == 1 }
-        XCTAssertEqual(DemoURLProtocol.requestLog.filter {
-            $0.method == "POST" && $0.path == "/api/v1/sessions/\(session.id)/restart"
-        }.count, 1)
-    }
-
     func testRepeatedActionsKeepOneRequestAndFailureAllowsTheNextAction() async throws {
         let (session, _, transport, owner) = try await fixture()
         defer { owner.disappear() }
@@ -907,42 +856,5 @@ final class SessionPageOperationsTests: XCTestCase {
         await assertOneStream(session.id, afterRequests: initialRequests)
         XCTAssertEqual(actionCount, 2)
         XCTAssertEqual(streamRequests(session.id), initialRequests + 1)
-    }
-}
-
-/// Captures each response before its gate, so a held cached read really returns
-/// the OLD rows after a newer open has received the fresh rows.
-private actor SessionPageReadTransport: SessionSendTransport {
-    private var transcript: SessionTranscript
-    private var nextCachedGate: CheckedContinuationGate?
-    private var nextFreshGate: CheckedContinuationGate?
-    private(set) var cachedReads = 0
-    private(set) var pageReads: [MockSessionSendTransport.PageRead] = []
-
-    init(transcript: SessionTranscript) { self.transcript = transcript }
-    func setTranscript(_ transcript: SessionTranscript) { self.transcript = transcript }
-    func holdNextCached(_ gate: CheckedContinuationGate) { nextCachedGate = gate }
-    func holdNextFresh(_ gate: CheckedContinuationGate) { nextFreshGate = gate }
-
-    func sessionTranscript(id: String, fresh: Bool, rich: Bool) async throws -> SessionTranscript {
-        let answer = transcript
-        let gate = nextCachedGate
-        nextCachedGate = nil
-        cachedReads += 1
-        if let gate { await gate.wait() }
-        return answer
-    }
-
-    func sessionTranscriptPage(id: String, before: String?, since: String?, visible: Int) async throws -> SessionTranscript {
-        pageReads.append(MockSessionSendTransport.PageRead(before: before, since: since, visible: visible))
-        let answer = transcript
-        let gate = nextFreshGate
-        nextFreshGate = nil
-        if let gate { await gate.wait() }
-        return answer
-    }
-
-    func sendSessionMessage(id: String, text: String, images: [ImagePayload], messageId: String?) async throws -> SessionSendReceipt {
-        SessionSendReceipt(messageId: messageId ?? "qm-read-owner", queued: false)
     }
 }
