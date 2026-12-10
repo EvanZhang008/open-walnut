@@ -57,7 +57,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary } from './thread-reply-card';
 import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
-import { isLiveText } from './card-live-thread';
+import type { LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
 import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
@@ -109,18 +109,21 @@ export function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
 }
 
 /** One row of the body: an entry, or his message on holding words. */
-type Row = { entry: CardEntry<OrgThreadMessage>; at: string } | { holding: ThreadExchange<OrgThreadMessage>; at: string };
+type Row = { entry: Entry; at: string } | { holding: Held; at: string };
+/** An entry or a holding row of the card's models, the answer being written a typed live row (card-live-thread.ts). */
+type Entry = CardEntry<OrgThreadMessage> & LiveMark;
+type Held = ThreadExchange<OrgThreadMessage> & LiveMark;
 
 /** Entries and holding rows in one list, oldest first (an entry by its answer, a holding row by its holding words). */
-function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readonly ThreadExchange<OrgThreadMessage>[]): Row[] {
+function rowsOf(entries: readonly Entry[], holding: readonly Held[]): Row[] {
   const rows: Row[] = [...entries.map((entry) => ({ entry, at: entry.at })), ...holding.map((h) => ({ holding: h, at: h.answer?.at ?? h.messages[0]?.at ?? '' }))];
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
 }
 
 export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [] }: {
-  t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  t: OrgThread; entries: readonly Entry[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
-  holding?: readonly ThreadExchange<OrgThreadMessage>[];
+  holding?: readonly Held[];
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
   /** The card draws its own Acknowledge: a row's key is then the quiet one. */
@@ -159,12 +162,12 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
           const waits = !handed && h.messages.some((m) => toldWaits(t, m));
-          const writing = isLiveText(h.answer!.text);
+          const writing = !!h.live;
           return (
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
-              <RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
+              <RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} live={writing} />
               <div className="org-thread-entry-meta">
                 {/* One footer line for every held row: who has it (handed on) or that it still waits (toldWaits),
                     "working on it" only on a card at work (a waiting card's word says who has it: U1), then the
@@ -184,13 +187,13 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         }
         const e = row.entry;
         const entryAck = entryAckOf(e);
-        const writing = isLiveText(e.text);
+        const writing = !!e.live;
         return (
           <BoxStayRow key={e.key} threadId={t.id} ackId={ackSeenOfEntry(e).id} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
               : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision, from)}</div>}
-            <RowWords t={t} text={e.text} source={sourceOf(e, t)} />
+            <RowWords t={t} text={e.text} source={sourceOf(e, t)} live={writing} />
             <div className="org-thread-entry-meta">
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}><LiveWhen t={t} live={writing}>{when(e.at, now)}</LiveWhen></span>}
               {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}

@@ -95,7 +95,8 @@ describe('a card whose body is its ask is all boxes', () => {
     expect(boxCard, 'the boxCard memo').toBeTruthy()
     const dropped = boxCard![1]!.split('?')[0]!
     expect(dropped.trim()).toBe('known')
-    expect(raw).toMatch(/const boxThread = useMemo\(\(\) => \(held \? storedOfHeld\(t, heldWords\?\.boxReply \?\? null\) : t\)/)
+    // The rows thread is the stored one with only the answer being written filed in it (card-live-thread.ts).
+    expect(raw).toMatch(/const boxThread = useMemo\(\(\) => \(held \? storedOfHeld\(rows\?\.t \?\? t, heldWords\?\.boxReply \?\? null\) : rows\?\.t \?\? t\)/)
     // Every boxes call of the card reads the stored thread.
     const calls = [...raw.matchAll(/useCardBoxes\((\w+),/g)].map((m) => m[1])
     expect(calls).toEqual(['boxThread'])

@@ -16,7 +16,7 @@ vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => unde
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 
-const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveWords } = await import('../../web/src/components/org/card-stream')
+const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
 const { ThreadFoldedItem } = await import('../../web/src/components/org/thread-fold')
 
 const A = 'th-aaaaaaaaaaaa'
@@ -25,12 +25,20 @@ const thread = (id: string) => ({ id, title: 'Garden bed', state: 'working', cre
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
-const renders = { cardA: 0, cardB: 0, wordsA: 0 }
+const renders = { cardA: 0, cardB: 0, wordsA: 0, markA: 0 }
+/** The turn began between his question (09:01) and its answer (09:02), on the server's clock. */
+const TURN = Date.parse('2026-12-04T09:01:30.000Z')
 
 function Card({ id, t }: { id: string; t?: Parameters<typeof useLiveFor>[0] }) {
   const live = useLiveFor(t ?? thread(id))
   if (id === A) renders.cardA++; else renders.cardB++
-  return createElement('div', { 'data-live': live ? (live.writing ? 'writing' : 'done') : 'none' }, id === A ? createElement(Words, { id }) : null)
+  return createElement('div', { 'data-live': live ? (live.writing ? 'writing' : 'done') : 'none' }, id === A ? [createElement(Words, { key: 'w', id }), createElement(Mark, { key: 'm', id })] : null)
+}
+/** The "Writing" mark's reader (card-live-words.tsx LiveWriting): whether the words are written, never the words. */
+function Mark({ id }: { id: string }) {
+  const writing = useLiveWriting({ id })
+  renders.markA++
+  return createElement('span', null, writing ? 'Writing' : '')
 }
 function Words({ id }: { id: string }) {
   const live = useLiveWords({ id })
@@ -49,7 +57,7 @@ beforeEach(() => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  renders.cardA = 0; renders.cardB = 0; renders.wordsA = 0
+  renders.cardA = 0; renders.cardB = 0; renders.wordsA = 0; renders.markA = 0
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
@@ -59,7 +67,7 @@ afterEach(async () => {
 describe('a stream redraws only the words being written', () => {
   it('ten deltas of one thread: its words redraw ten times, its card and the sibling card never', async () => {
     const store = new LiveStore()
-    store.turn = 1
+    store.begin(TURN)
     store.put(new Map([[A, { thread: A, words: 'Forty', writing: true }]]))
     const tree = createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(Card, { id: A }), createElement(Card, { id: B }))
     await act(async () => { root!.render(tree) })
@@ -68,6 +76,7 @@ describe('a stream redraws only the words being written', () => {
     expect(renders.cardB - before.cardB, 'the sibling card').toBe(0)
     expect(renders.cardA - before.cardA, 'the streaming card itself').toBe(0)
     expect(renders.wordsA - before.wordsA, 'its words').toBe(10)
+    expect(renders.markA - before.markA, 'its "Writing" mark (2026-12-10 review, m3)').toBe(0)
     expect(host.textContent).toContain(`Forty${' cm'.repeat(10)}`)
     // The same words again: nothing redraws.
     const same = { ...renders }
@@ -82,7 +91,7 @@ describe('a stream redraws only the words being written', () => {
 
   it('the stored card\'s write takes the words\' place, even in a card drawn anew as the write moved it', async () => {
     const store = new LiveStore()
-    store.turn = 1
+    store.begin(TURN)
     store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]]))
     const asked = { ...thread(A), messages: [{ id: 'tm-1', at: '2026-12-04T09:01:00.000Z', text: 'How deep?', via: 'chat' }] } as unknown as Parameters<typeof useLiveFor>[0]
     const answered = { ...asked, messages: [{ ...asked.messages[0], answer: { text: 'Forty cm', at: '2026-12-04T09:02:00.000Z', part: true } }] } as unknown as Parameters<typeof useLiveFor>[0]
@@ -92,28 +101,28 @@ describe('a stream redraws only the words being written', () => {
     // The write moved the thread to another list: a new card, first drawn with the answer already in.
     await act(async () => { root!.render(draw('in-its-list', answered)) })
     expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('none')
-    // A card first drawn in a turn that already holds the answer keeps the words until a new answer comes.
+    // A later turn: the answer the thread held before it began is not its write, so the words stay until its own.
     const next = new LiveStore()
-    next.turn = 1
+    next.begin(Date.parse('2026-12-04T09:03:00.000Z'))
     next.put(new Map([[A, { thread: A, words: 'Fifty cm', writing: false }]]))
     await act(async () => { root!.render(createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store: next } }, createElement(Card, { key: 'fresh', id: A, t: answered }))) })
     expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
   })
 
-  it('a card first drawn after the write, as it was in a fold not opened while written: the list kept its start, so the stored card takes the words\' place (2026-12-10)', async () => {
+  it('a card first drawn after the write (a fold not opened while written, a new thread that came with its answer): the stored card, never the words (2026-12-10 review, M4)', async () => {
     const store = new LiveStore()
-    store.turn = 1
+    store.begin(TURN)
     const asked = { ...thread(A), messages: [{ id: 'tm-1', at: '2026-12-04T09:01:00.000Z', text: 'How deep?', via: 'chat' }] } as unknown as Parameters<typeof useLiveFor>[0]
     const answered = { ...asked, messages: [{ ...asked.messages[0], answer: { text: 'Forty cm', at: '2026-12-04T09:02:00.000Z', part: true } }] } as unknown as Parameters<typeof useLiveFor>[0]
     // The list draws no card of it (its fold is closed, he reads the list so nothing is lifted).
     function List({ all, card }: { all: Parameters<typeof useLiveFor>[0][]; card: boolean }) {
-      useLiftedLive(() => true, true, all)
+      useLiftedLive(() => true, true)
       return card ? createElement(Card, { id: A, t: all[0] }) : null
     }
     const draw = (t: Parameters<typeof useLiveFor>[0], card: boolean) => createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(List, { all: [t], card }))
     await act(async () => { root!.render(draw(asked, false)) })
-    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty', writing: true, bare: true }]])) })
-    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false, bare: true }]])) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty', writing: true }]])) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]])) })
     // The write lands and the thread comes back for him: its card, first drawn now, is the stored one.
     await act(async () => { root!.render(draw(answered, true)) })
     expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('none')
@@ -121,7 +130,7 @@ describe('a stream redraws only the words being written', () => {
 
   it('the server says the turn\'s lines are written and gave this thread nothing: the stored card, in the same render (review round 2, L2)', async () => {
     const store = new LiveStore()
-    store.turn = 1
+    store.begin(TURN)
     store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
     const read = (n: number) => ({ ...thread(A), cards_read: { 'sid-garden': n, 'sid-other': 7 } }) as unknown as Parameters<typeof useLiveFor>[0]
     const draw = (t: Parameters<typeof useLiveFor>[0]) => createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(Card, { id: A, t }))

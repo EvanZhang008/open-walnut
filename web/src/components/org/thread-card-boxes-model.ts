@@ -75,6 +75,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   entry?: CardEntry<M>;
   /** The exchange it draws, when it is one. */
   exchange?: ThreadExchange<M>;
+  /** The answer being written (threads_card_stream: card-live-thread.ts liveRow): its words are the stream's, its text none. */
+  live?: true;
   /** Behind Earlier only because its words are read and its result is not in (threads_holding_ack): an open box before that rule, so the compact card still counts it (compactCountsOf). */
   heldRead?: true;
   /** A box of his that no longer waits: the server marked it answered past (toldWaits, `result_since`), so its time line is its time alone. */

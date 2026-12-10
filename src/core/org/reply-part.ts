@@ -29,7 +29,8 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
-import { THREAD_ANSWER_MAX, type OrgThread, type ThreadMessage } from './threads-model.js';
+import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { bareHold, waitsForAnswer } from './thread-answer-facts.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 

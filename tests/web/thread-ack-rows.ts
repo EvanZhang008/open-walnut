@@ -143,7 +143,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry-head': card('a box\'s label (the node\'s own words, an update): by the box\'s kind'),
     Bubble: card('his messages in a box'),
     LiveRoom: card('the room of a box\'s Acknowledge while its answer is written (threads_card_stream, card-live-words.tsx): by the stream, never by an acknowledge'),
-    ThreadReplyDescription: card('a box\'s answer, whole'),
     RowWords: card('a box\'s answer, stored or being written (card-live-words.tsx): by the box\'s answer, never by an acknowledge'),
     'org-thread-ack': card('the boxed card\'s own Acknowledge in its foot (CardBoxFootAck), or its room while a reply is written: by the card\'s answers and the stream'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),

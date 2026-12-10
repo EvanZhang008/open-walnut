@@ -1,14 +1,15 @@
 /**
  * The live card's pure half (web/src/components/org/card-stream-model.ts, experiment
  * threads_card_stream): the words of each thread a turn's messages hold so far, by the server's own
- * pair rule; when the stored card takes their place (keyed by what it answers, never by comparing
- * words); when a turn ends (a result, an error, or the session's status leaving running); which
+ * pair rule; when the stored card takes their place (the stored thread holds a write made since the
+ * turn began, or the turn's cards_read moved; never by comparing words); when a turn ends (a result, an error, or the session's status leaving running); which
  * threads being written a list lifts into sight, through its hold, and when they go back. Each
  * timing is proven by its path (the clock is a number passed in), never by a measured wait.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep, wroteSince } from '../../web/src/components/org/card-stream-model'
+import { liveAnswers } from '../../web/src/components/org/card-live-thread'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
@@ -22,26 +23,24 @@ const thread = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: 'Garden bed', state: 'working', createdAt: at(0), updatedAt: at(1),
   messages: [{ id: `tm-${id}`, at: at(1), text: 'How deep should the bed be?', via: 'chat' as const }],
   ...extra,
-}) as Parameters<typeof answerSig>[0] & Parameters<typeof answeredByLive>[0] & { id: string; closed?: string }
+}) as Parameters<typeof wroteSince>[0] & { id: string; closed?: string; queued?: Record<string, string[]> }
 
 describe('the words of each thread so far', () => {
   it('a closed pair is not being written, an open one is; the turn read as one', () => {
     const first = [cardOpenLine(A), 'Forty centimetres.', cardTagLine(A)].join('\n')
     const second = ['Also:', cardOpenLine(B), 'A 15 m hose'].join('\n')
     expect([...liveCardsOf([first, second], false).values()]).toEqual([
-      // Its end line came: what it says of the card goes with the words (the state the stored card will have).
-      { thread: A, words: 'Forty centimetres.', writing: false, bare: true, line: { state: 'answered' } },
-      { thread: B, words: 'A 15 m hose', writing: true, bare: true },
+      // Its end line came: no longer being written. What the line says is never read by the live side.
+      { thread: A, words: 'Forty centimetres.', writing: false },
+      { thread: B, words: 'A 15 m hose', writing: true },
     ])
     // The turn ended: nothing is still being written.
     expect([...liveCardsOf([first, second], true).values()].map((c) => c.writing)).toEqual([false, false])
-    // Words as long as more than holding words: no longer bare (thread-answer-facts.ts bareHold), which the live row's key reads.
-    expect(liveCardsOf([[cardOpenLine(A), 'Forty centimetres. '.repeat(8)].join('\n')], false).get(A)?.bare).toBe(false)
   })
 
   it('a pair split by a tool call is one thread\'s words, still being written until its line', () => {
     const before = [cardOpenLine(A), 'Let me measure.'].join('\n')
-    expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true, bare: true })
+    expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true })
   })
 
   it('a reply with no opening line streams no card, and an opening with no words yet shows none', () => {
@@ -60,39 +59,51 @@ describe('the words of each thread so far', () => {
   })
 })
 
-describe('the stored card takes their place, keyed by what it answers', () => {
-  it('once the end line came and the card answers anew; never on the same words alone, never while still written', () => {
-    const before = thread(A)
-    const sig = answerSig(before)
-    const answered = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Anything at all', at: at(2), part: true } }] })
-    // Its words differ from the live ones: still the swap, as it is the turn's own write under his message.
-    expect(storedTookOver({ writing: false }, sig, answerSig(answered))).toBe(true)
-    expect(storedTookOver({ writing: true }, sig, answerSig(answered))).toBe(false)
-    expect(storedTookOver({ writing: false }, sig, sig)).toBe(false)
+describe('the stored card takes their place once it holds the turn\'s write (2026-12-10 review, M4)', () => {
+  // The turn began at TURN (LiveStore.turnAt, the server's clock); what the thread held before is older.
+  const TURN = at(5)
+  const answered = (min: number) => thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(min), part: true } }] })
+
+  it('an answer written since the turn began, once the end line came; never while still written', () => {
+    expect(storedTookOver({ writing: false }, answered(6), TURN)).toBe(true)
+    expect(storedTookOver({ writing: true }, answered(6), TURN)).toBe(false)
+    // The answer it held before the turn is no write of this turn.
+    expect(storedTookOver({ writing: false }, answered(2), TURN)).toBe(false)
   })
 
-  it('his new message with no answer yet changes nothing; a description written does', () => {
-    const sig = answerSig(thread(A))
-    const more = thread(A, { messages: [...thread(A).messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] })
-    expect(answerSig(more)).toBe(sig)
-    expect(answerSig(thread(A, { replyAt: at(4) }))).not.toBe(sig)
+  it('whatever the card looked like when first drawn: a new thread that came with its answer, a page that read the stream late', () => {
+    // A card first drawn after the write (it came in the same refresh as its answer, or the tab read the
+    // stream only after the end line) holds the write already: the words are never drawn.
+    expect(storedTookOver({ writing: false }, answered(6), TURN)).toBe(true)
   })
 
-  it('the latest line his message takes off as the thread goes to work changes nothing (2026-12-10: the words went before the write)', () => {
-    const lined = thread(A, { latest: 'Bed dug', latest_at: at(2) } as never)
-    const sig = answerSig(lined)
-    const atWork = { ...thread(A, { state: 'working' } as never), messages: [...lined.messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] }
-    expect(answerSig(atWork)).toBe(sig)
-    expect(storedTookOver({ writing: false }, sig, answerSig(atWork))).toBe(false)
+  it('a description, or a line alone, written since the turn began', () => {
+    expect(wroteSince(thread(A, { replyAt: at(6) }), TURN)).toBe(true)
+    expect(wroteSince(thread(A, { latest: 'Bed dug', latest_at: at(6) }), TURN)).toBe(true)
+    expect(wroteSince(thread(A, { replyAt: at(4), latest_at: at(3) }), TURN)).toBe(false)
+  })
+
+  it('a reply that repeats the words the thread holds is still its write (its own time)', () => {
+    const same = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(6), part: true } }] })
+    expect(storedTookOver({ writing: false }, same, TURN)).toBe(true)
+  })
+
+  it('his message arriving mid-write is no write of the turn, nor the latest line it takes off (2026-12-10: the words went before the write)', () => {
+    const atWork = thread(A, { state: 'working', messages: [...thread(A).messages, { id: 'tm-2', at: at(7), text: 'And the width?', via: 'chat' }] })
+    expect(storedTookOver({ writing: false }, atWork, TURN)).toBe(false)
+  })
+
+  it('no turn start known: nothing is its write', () => {
+    expect(wroteSince(answered(6), '')).toBe(false)
   })
 })
 
 describe('the words wait for the server\'s write by the server\'s own bound (review round 2, L2)', () => {
   // The turn's end holds its lines for the Stop check (0.8 s), and up to 16 s more while a decision
   // line is written (reply-card-held.ts); the swap is the write itself, never a timer.
+  const TURN = at(5)
   const before = thread(A)
-  const sig = answerSig(before)
-  const written = answerSig(thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(2), part: true } }] }))
+  const written = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(6), part: true } }] })
 
   it('the bound is the server\'s worst case, read from its constants', () => {
     expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS + STOP_WRITE_WAIT_MS)
@@ -102,17 +113,17 @@ describe('the words wait for the server\'s write by the server\'s own bound (rev
     it(`a write ${ms} ms after the turn ended: the words stay until it, and the stored card is the same render`, () => {
       // Before the write: the end line came and nothing changed, so the words stay (the bound,
       // above, is past every one of these writes).
-      expect(storedTookOver({ writing: false }, sig, sig, 4, 4)).toBe(false)
+      expect(storedTookOver({ writing: false }, before, TURN, 4, 4)).toBe(false)
       // The write: its answer is in the data the same render reads.
-      expect(storedTookOver({ writing: false }, sig, written, 4, 4)).toBe(true)
-      expect(storedTookOver({ writing: false }, sig, written, 4, 5)).toBe(true)
+      expect(storedTookOver({ writing: false }, written, TURN, 4, 4)).toBe(true)
+      expect(storedTookOver({ writing: false }, written, TURN, 4, 5)).toBe(true)
     })
   }
 
   it('nothing for this thread: the server says the turn\'s lines are written, and the stored card stands', () => {
-    expect(storedTookOver({ writing: false }, sig, sig, 4, 5)).toBe(true)
+    expect(storedTookOver({ writing: false }, before, TURN, 4, 5)).toBe(true)
     // Never while the words are still being written.
-    expect(storedTookOver({ writing: true }, sig, sig, 4, 5)).toBe(false)
+    expect(storedTookOver({ writing: true }, before, TURN, 4, 5)).toBe(false)
   })
 
   it('the count is the session\'s own: another session of the node moves nothing', () => {
@@ -187,14 +198,15 @@ describe('a thread being written is lifted into sight, through the list\'s hold'
   })
 })
 
-describe('his message the words answer', () => {
+describe('his message the words answer: the store\'s own rule, called (reply-part.ts turnMessages; 2026-12-10 review, M2)', () => {
+  const ids = (t: Parameters<typeof liveAnswers>[0], sid?: string) => liveAnswers(t, sid).map((m) => m.id)
   it('the newest of his with no answer or only holding words; none when the newest is answered', () => {
     const t = thread(A, { messages: [
       { id: 'tm-1', at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty.', at: at(2) } },
       { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat', answer: { text: 'On it.', at: at(4), interim: true } },
     ] })
-    expect(answeredByLive(t)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
-    expect(answeredByLive(thread(A, { messages: [{ id: 'tm-1', at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty.', at: at(2) } }] }))).toBeNull()
+    expect(ids(t)).toEqual(['tm-2'])
+    expect(ids(thread(A, { messages: [{ id: 'tm-1', at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty.', at: at(2) } }] }))).toEqual([])
   })
 
   // 2026-12-06: his second question on the thread still waits in the queue while the turn answers
@@ -204,28 +216,28 @@ describe('his message the words answer', () => {
 
   it('two unanswered, the first taken: the words answer the first, never the one still waiting', () => {
     const t = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } })
-    expect(answeredByLive(t, SID)).toMatchObject({ m: { id: 'tm-1' }, n: 1 })
+    expect(ids(t, SID)).toEqual(['tm-1'])
     // Another session's queue says nothing of this one's turn.
-    expect(answeredByLive(t, 'sess-other')).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
+    expect(ids(t, 'sess-other')).toEqual(['tm-2'])
   })
 
   it('three, the second taken: the second, whether the first was answered or not', () => {
-    const one = thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } })
-    expect(answeredByLive(one, SID)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
-    const none = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } })
-    expect(answeredByLive(none, SID)).toMatchObject({ m: { id: 'tm-2' }, n: 2 })
+    expect(ids(thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } }), SID)).toEqual(['tm-2'])
+    expect(ids(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3), ask('tm-3', 5)], queued: { [SID]: ['tm-3'] } }), SID)).toEqual(['tm-2'])
+  })
+
+  it('an older message an errored turn left unanswered is not grouped with the new one (the store files under its newest only)', () => {
+    expect(ids(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)] }), SID)).toEqual(['tm-2'])
   })
 
   it('none taken yet: no message of his is the one (the words are the node\'s own update: card-live-thread.ts)', () => {
-    const both = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-1', 'tm-2'] } })
-    expect(answeredByLive(both, SID)).toBeNull()
+    expect(ids(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)], queued: { [SID]: ['tm-1', 'tm-2'] } }), SID)).toEqual([])
     // The earlier one answered, the newer still waiting: not the newer's box either.
-    const after = thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } })
-    expect(answeredByLive(after, SID)).toBeNull()
+    expect(ids(thread(A, { messages: [ask('tm-1', 1, true), ask('tm-2', 3)], queued: { [SID]: ['tm-2'] } }), SID)).toEqual([])
   })
 
-  it('a server that does not say (no `queued`): the older rule, the newest with no answer', () => {
-    expect(answeredByLive(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)] }), SID)).toMatchObject({ m: { id: 'tm-2' } })
+  it('one the description answered since is not the one (it came before the thread\'s last write)', () => {
+    expect(ids(thread(A, { messages: [ask('tm-1', 1)], replyAt: at(2) }), SID)).toEqual([])
   })
 })
 
@@ -276,7 +288,7 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
     const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
     const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
-    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, bare: true, line: { state: 'answered' } }])
+    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false }])
     // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
     // while the retry has only its opening the card would show the failed half's words.
     const early = block(cardOpenLine(A), 'm2')

@@ -58,6 +58,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
 const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack', 'seen', 'handedTo', 'history',
   // The carried note's entry behind Earlier: its time line ("before <the summary's time>") and its unread dot.
   'before', 'unread', 'shared', 'entry', 'exchange',
+  // The answer being written (card-live-thread.ts liveRow): its words are the stream's, drawn by StreamWords alone.
+  'live',
   // A read holding box behind Earlier (threads_holding_ack), still counted by the compact card's line.
   'heldRead',
   // A box of his the server marked answered past (toldWaits, result_since): its time line is its time alone.

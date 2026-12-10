@@ -13,11 +13,12 @@ import { isInterim, mayFillHeld, resultOfHandOff } from './thread-answer-facts.j
 import { handOffHold } from './thread-handed-on.js';
 import { handedFills, withResultOf } from './thread-handed-result.js';
 import type { HandOffLinks } from './thread-handed-result.js';
+import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
-/** An answer kept whole up to this; the view folds it to a few lines. */
-export const THREAD_ANSWER_MAX = 16_000;
+/** An answer kept whole up to this (thread-answer-max.ts: a module the web reads too). */
+export { THREAD_ANSWER_MAX };
 
 export interface ThreadAnswer {
   /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */

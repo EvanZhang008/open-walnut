@@ -3,20 +3,19 @@
  * words a turn's messages hold so far, when the stored card takes their place, and which threads
  * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
-import { cardStreamParts, type CardStreamLine } from '../../../../src/lib/card-stream';
+import { cardStreamParts } from '../../../../src/lib/card-stream';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
-import { bareHold, isInterim, waitsForAnswer } from '@open-walnut/thread-view';
 
 /**
- * One thread's words of the session's reply: `writing` while its end line has not come, then `line`,
- * what that line says (its state and latest: lib/card-stream.ts); `at`, when this page first drew
- * them (LiveStore.put), the time the card reads them as written until the stored answer has its own;
- * `bare`, whether they are as short as bare holding words (bareHold), which the stored row's
- * Acknowledge reads, so the live row keeps the room the stored one will have.
+ * One thread's words of the session's reply: `writing` while its end line has not come; `at`, when
+ * this page first drew them (LiveStore.put, on the server's clock), the time the live row reads as
+ * its own until the stored answer has one. What the end line says (a state, a latest line) is never
+ * read here: the card draws the stored thread above the words until the store wrote it (rule 2 of
+ * card-live-thread.ts).
  */
-export interface LiveCard { thread: string; words: string; writing: boolean; bare: boolean; at?: string; line?: CardStreamLine }
+export interface LiveCard { thread: string; words: string; writing: boolean; at?: string }
 export type LiveCards = ReadonlyMap<string, LiveCard>;
 
 export const NONE: LiveCards = new Map();
@@ -91,34 +90,33 @@ export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'comple
  */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const p of cardStreamParts(texts, { lines: true })) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, bare: bareHold(p.words), ...(p.line ? { line: p.line } : {}) });
+  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended });
   return out;
 }
 
 /**
- * What the stored card answers with now: each answer under his messages (by message, with its
- * time), and its description as the line's write leaves it (its digest, its time, the length of its
- * head). A new one (the turn's own write of the card) changes it; his new message with no answer yet
- * does not, nor the latest line it takes off as the thread goes to work (latestFollowsState): read
- * while the words were written, that took the words away before the write came, and the card shrank
- * and came back (2026-12-10, card-stream-onscreen.spec.ts). A turn that writes this thread only a line
- * says so through `cards_read`. Pure.
+ * Whether thread `t` as stored holds a write made at or after `since` (an ISO time on the server's
+ * clock: the turn's start, LiveStore.turnAt): an answer under a message of his, its description, or
+ * its latest line. His own new message is no write of the turn, and the latest line it takes off as
+ * the thread goes to work (latestFollowsState) leaves no time. Pure.
  */
-export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'replyKey'>): string {
-  const desc = [t.replyAt ?? '', t.replyKey ?? '', t.reply?.length ?? -1].join(',');
-  return [desc, ...t.messages.flatMap((m) => (m.answer ? [`${m.id}@${m.answer.at}${isInterim(m) ? '~' : ''}`] : []))].join('|');
+export function wroteSince(t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_at'>, since: string): boolean {
+  if (!since) return false;
+  return (t.replyAt ?? '') >= since || (t.latest_at ?? '') >= since || t.messages.some((m) => (m.answer?.at ?? '') >= since);
 }
 
 /**
  * Whether the stored card has taken the live words' place: their end line came (they are no longer
- * being written) and either the card's stored answers changed since the words began (`sigAtStart`:
- * the turn's own write, keyed by what the card answers, never by comparing the words), or the server
- * said a turn end of the session wrote its card lines since then (`readAtStart`, `readNow`: the
- * thread's `cards_read` for the session) and this card got nothing from it, so its stored card
- * stands. Either way the stored card is what the same render draws. Pure.
+ * being written) and the stored thread holds this turn's write (wroteSince the turn's start
+ * `turnAt`), or the server said a turn end of the session wrote its card lines since the turn began
+ * (`readAtStart`, `readNow`: the thread's `cards_read` for the session) and this card got nothing
+ * from it, so its stored card stands. It reads only the stored thread as it is now, never what the
+ * card looked like when it was first drawn: a card first drawn after the write (a new thread that
+ * came with its answer, a page that read the stream late) never draws the words at all. Either way
+ * the stored card is what the same render draws. Pure.
  */
-export function storedTookOver(live: { writing: boolean }, sigAtStart: string, sigNow: string, readAtStart = 0, readNow = 0): boolean {
-  return !live.writing && (sigNow !== sigAtStart || readNow !== readAtStart);
+export function storedTookOver(live: { writing: boolean }, t: Pick<OrgThread, 'messages' | 'replyAt' | 'latest_at'>, turnAt: string, readAtStart = 0, readNow = 0): boolean {
+  return !live.writing && (wroteSince(t, turnAt) || readNow !== readAtStart);
 }
 
 /** A thread's count of written turn ends for session `sid` (cards_read), 0 when none is known. Pure. */
@@ -163,23 +161,4 @@ export function nextLift(prev: LiftState, live: readonly string[], reading: bool
 export function nextLiftAt(s: LiftState): number | null {
   const ats = Object.values(s.doneAt);
   return ats.length ? Math.min(...ats) + LIFT_READ_MS : null;
-}
-
-/**
- * His message the words of session `sid` answer: the newest of his on the thread with no answer, or
- * only holding words, that the session's queue does not still hold (`queued`, the server's word:
- * core/org/turn-queued.ts). A message still waiting behind the turn is never the one it answers; when
- * every unanswered one waits, none is, and the words go in a box of their own (liveSlotOf). A server
- * that does not say (no `queued`) leaves the older rule: the newest with no answer. Pure.
- */
-export function answeredByLive(t: Pick<OrgThread, 'messages' | 'queued'>, sid?: string): { m: OrgThread['messages'][number]; n: number } | null {
-  const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
-  for (let i = t.messages.length - 1; i >= 0; i--) {
-    const m = t.messages[i];
-    if (m.via === 'letter' || waiting.has(m.id)) continue;
-    // The record's reading, never the told one: live words attach to the newest message the store holds no answer for.
-    if (waitsForAnswer(t, m)) return { m, n: i + 1 };
-    return null;
-  }
-  return null;
 }

@@ -7,6 +7,11 @@
  * wherever its copy of the stored row's form fell behind (the 2026-12-10 live slot review, M1 to M6,
  * m1, m2).
  *
+ * 2026-12-10 review of the whole change, B1: a marker written into the thread's own text reached every
+ * other reader of the card (the decision box, the held ask, the open conversation, the task chips).
+ * The live answer is now a typed row of the row models only (card-live-thread.ts LiveMark), and the
+ * thread every reader is handed is the stored one.
+ *
  * Read from the source:
  *  - the stream's words are read in one file only, card-live-words.tsx (StreamWords): every export of
  *    card-stream.ts that hands out a thread's words, and the stream's store itself
@@ -14,7 +19,11 @@
  *  - the live words are drawn only through RowWords, the one component that draws a row's text, stored
  *    or live, and every row that draws an answer's text (an entry, a holding row, a box, the
  *    description) draws it through RowWords, never ThreadReplyDescription with its text directly;
- *  - no component draws a live row of its own (`data-testid="org-thread-live"` only in StreamWords).
+ *  - no component draws a live row of its own (`data-testid="org-thread-live"` only in StreamWords);
+ *  - the card hands every reader the stored thread: the rows thread (card-live-thread.ts
+ *    liveRowsThread) is read only by the card, only to build its row models, and each model built
+ *    from it goes through the live marking (liveRows, liveRow, liveBoxes in useCardBoxes) before
+ *    anything draws it; its build words are no export.
  * A new surface, hook or entry kind that draws the live words anywhere else fails here.
  */
 import fs from 'node:fs'
@@ -82,7 +91,7 @@ describe('the live words are drawn by the stored row, in its place', () => {
   it('the live words are mounted only by RowWords, the one component that draws a row\'s text, stored or live', () => {
     const src = sources.get(WORDS)!
     expect(bodyOf(src, 'StreamWords')).toMatch(/\buseLiveWords\(/)
-    expect(bodyOf(src, 'RowWords'), 'one component draws both').toMatch(/isLiveText\(text\) \? <StreamWords\b[^:]*: <ThreadReplyDescription text=\{text\}/)
+    expect(bodyOf(src, 'RowWords'), 'one component draws both, by the row\'s typed mark').toMatch(/live \? <StreamWords\b[^:]*: <ThreadReplyDescription text=\{text\}/)
     const mounts = files.flatMap((f) => [...sources.get(f)!.matchAll(/<StreamWords\s/g)].map(() => f))
     expect(mounts, 'StreamWords is mounted by RowWords alone').toEqual([WORDS])
     expect(src.replace(bodyOf(src, 'RowWords'), '')).not.toMatch(/<StreamWords\s/)
@@ -92,7 +101,8 @@ describe('the live words are drawn by the stored row, in its place', () => {
   // Every row that draws an answer's text: its text goes through RowWords, so a live answer is that row.
   const ROWS: Array<{ file: string; fn: string; texts: string[] }> = [
     { file: `${ORG}/thread-reply-entries.tsx`, fn: 'ThreadReplyEntries', texts: ['e.text', 'h.answer!.text.trim()'] },
-    { file: `${ORG}/thread-card-boxes.tsx`, fn: 'CardBoxRow', texts: ['b.text'] },
+    { file: `${ORG}/thread-card-boxes.tsx`, fn: 'CardBoxRow', texts: ["b.text ?? ''"] },
+    { file: `${ORG}/thread-card-boxes.tsx`, fn: 'DecisionRow', texts: ["words ?? ''"] },
     { file: `${ORG}/thread-reply-body.tsx`, fn: 'ThreadReplyBody', texts: ['head'] },
   ]
   for (const r of ROWS) {
@@ -109,6 +119,23 @@ describe('the live words are drawn by the stored row, in its place', () => {
   it('the card never draws the live words or a live row: it hands its rows the thread as the store will hold it', () => {
     const card = sources.get(`${ORG}/OrgThreads.tsx`)!
     expect(card).not.toMatch(/<StreamWords\b|<RowWords\b|\buseLiveWords\b/)
-    expect(card, 'its rows are built from the live thread (card-live-thread.ts)').toMatch(/= useLiveThread\(stored, live, liveSid\)/)
+    expect(card, 'its rows thread (card-live-thread.ts)').toMatch(/const rows = useLiveRowsThread\(t, live, liveSid\)/)
+  })
+
+  it('the card hands every reader the stored thread; the rows thread only builds row models, each marked live before it is drawn (B1)', () => {
+    const lt = sources.get(`${ORG}/card-live-thread.ts`)!
+    expect(lt, 'the build words are no export').not.toMatch(/export const FILL\b/)
+    const users = files.filter((f) => f !== `${ORG}/card-live-thread.ts` && /\b(?:useLiveRowsThread|liveRowsThread)\b/.test(sources.get(f)!))
+    expect(users, 'only the card reads the rows thread').toEqual([`${ORG}/OrgThreads.tsx`])
+    const card = bodyOf(sources.get(`${ORG}/OrgThreads.tsx`)!, 'ThreadCard')
+    expect(card, 'the card is handed `t` and keeps it: no second thread under that name').toMatch(/^function ThreadCard\(\{ t, /)
+    expect(card).not.toMatch(/\b(?:const|let)\s+\{?\s*t\b\s*[,}=]/)
+    // Each use of the rows thread and of what is built from it, line by line.
+    const lines = card.split('\n')
+    const uses = (re: RegExp) => lines.filter((l) => re.test(l) && !/^\s*\/\//.test(l))
+    for (const l of uses(/\brows\??\.t\b/)) expect(l, 'the rows thread goes only into a row model').toMatch(/cardView\(rows\.t\b|storedOfHeld\(rows\?\.t\b/)
+    for (const l of uses(/\browCard\b/).filter((l) => !/const rowCard =/.test(l))) expect(l, 'what is built from it is marked live (liveRows, liveRow) or goes to the boxes').toMatch(/liveRows\(d\.entries\)|liveRow\(rowCard\.summary\)|const boxView = /)
+    for (const l of uses(/\bboxThread\b/).filter((l) => !/const boxThread =/.test(l))) expect(l, 'the boxes thread builds the boxes only (useCardBoxes marks them: liveBoxes)').toMatch(/const boxView = |useCardBoxes\(boxThread\b/)
+    expect(bodyOf(sources.get(`${ORG}/thread-card-boxes.tsx`)!, 'useCardBoxes'), 'every box is marked before it is drawn').toMatch(/return liveBoxes\(/)
   })
 })

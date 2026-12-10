@@ -1,7 +1,7 @@
 /**
  * The live card's words go to the box of the message the running turn answers, never to one of his
  * still waiting in the queue behind it (experiment threads_card_stream; src/core/org/turn-queued.ts,
- * web/src/components/org/card-stream-model.ts answeredByLive).
+ * web/src/components/org/card-live-thread.ts liveAnswers, the store's turnMessages).
  *
  * 2026-12-06, found by the builder of the per-message fence: with his second question on the same
  * thread queued while the turn answered the first, the words showed in the second's box until the
@@ -32,7 +32,9 @@ import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
 import { cliStarts, cliTakes, filedUnder, flow, hostLineStarts, hostTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamPieces } from '../helpers/reply-card-flow.js'
 import { noteHeldOnHost, noteHostReportsLines, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { forgetHostJudged, noteHostJudged } from '../../src/core/sessions/judge-of.js'
-import { answeredByLive } from '../../web/src/components/org/card-stream-model.js'
+import { liveAnswers } from '../../web/src/components/org/card-live-thread.js'
+/** His message the live words answer (the newest the store would file them under), or null. */
+const answeredByLive = (t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'>, sid: string) => liveAnswers(t, sid).at(-1) ?? null
 import type { OrgThread } from '../../web/src/api/org-threads.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0c51'
@@ -93,9 +95,9 @@ describe('the leader\'s own CLI: two questions on one thread, the first turn hel
     const q2 = t.messages.find((m) => m.text === 'And how many rolls?')!
     expect(t.queued, 'only the second still waits').toEqual({ [SID]: [q2.id] })
     await vi.waitFor(() => { expect(notices.at(-1), 'the pages are told the list as the read gives it').toEqual({ [id]: { [SID]: [q2.id] } }) }, { timeout: 5000, interval: 50 })
-    expect(answeredByLive(t, SID)?.m.id, 'the live words answer the first').toBe(q1.id)
+    expect(answeredByLive(t, SID)?.id, 'the live words answer the first').toBe(q1.id)
     // Today's rule (no `queued`) picked the second.
-    expect(answeredByLive({ messages: t.messages }, SID)?.m.id).toBe(q2.id)
+    expect(answeredByLive({ messages: t.messages }, SID)?.id).toBe(q2.id)
 
     // The turn ends: the stored answer lands under the first, the second still waits.
     await resultEnds(first, ['Here is the plan.', '', cardOpenLine(id), LOAVES, cardTagLine(id)].join('\n'))
@@ -111,7 +113,7 @@ describe('the leader\'s own CLI: two questions on one thread, the first turn hel
     cliStarts(second)
     t = await listed(id)
     expect(t.queued).toBeUndefined()
-    expect(answeredByLive(t, SID)?.m.id).toBe(q2.id)
+    expect(answeredByLive(t, SID)?.id).toBe(q2.id)
     await resultEnds(second, [cardOpenLine(id), ROLLS, cardTagLine(id)].join('\n'))
     await vi.waitFor(async () => { expect((await listed(id)).messages.find((m) => m.id === q2.id)?.answer?.text).toBe(ROLLS) }, { timeout: 15_000, interval: 200 })
     expect((await listed(id)).messages.find((m) => m.id === q1.id)?.answer?.text).toBe(LOAVES)
@@ -165,13 +167,13 @@ describe('a session a host runs and judges: the same two questions', () => {
     await vi.waitFor(() => { expect(notices.slice(heard).at(-1)).toEqual({ [id]: { [SID]: [q2.id] } }) }, { timeout: 5000, interval: 50 })
     t = await listed(id)
     expect(t.queued).toEqual({ [SID]: [q2.id] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1.id)
+    expect(answeredByLive(t, SID)?.id).toBe(q1.id)
 
     await hostTurnEnds(first, [cardOpenLine(id), 'Thirty baps for the cafe.', cardTagLine(id)].join('\n'), { next: () => hostLineStarts(second) })
     await vi.waitFor(async () => { expect((await listed(id)).messages.find((m) => m.id === q1.id)?.answer?.text).toBe('Thirty baps for the cafe.') }, { timeout: 15_000, interval: 200 })
     t = await listed(id)
     expect(t.queued).toBeUndefined()
-    expect(answeredByLive(t, SID)?.m.id).toBe(q2.id)
+    expect(answeredByLive(t, SID)?.id).toBe(q2.id)
   }, 120_000)
 })
 
@@ -201,18 +203,18 @@ describe('a restart between the line\'s start and the result (F2)', () => {
     const { id, q1, rows } = await asked('How many baguettes for Sunday?')
     let t = await listed(id)
     expect(t.queued).toBeUndefined()
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
 
     await restart(rows)
     t = await listed(id)
     expect(t.queued, 'unsure is not waiting for the live card').toBeUndefined()
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
     // Its next delivery: held by the CLI again, with no word of this server's runner yet: still unsure.
     const again = await markProcessing(SID, undefined, { tracked: true })
     expect(again.map((r) => r.id)).toEqual(rows.map((r) => r.id))
     t = await listed(id)
     expect(t.queued).toBeUndefined()
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
     await resultEnds(again, [cardOpenLine(id), 'Two dozen baguettes.', cardTagLine(id)].join('\n'))
     await vi.waitFor(async () => { expect((await listed(id)).messages.find((m) => m.id === q1)?.answer?.text).toBe('Two dozen baguettes.') }, { timeout: 15_000, interval: 200 })
   }, 120_000)
@@ -223,17 +225,17 @@ describe('a restart between the line\'s start and the result (F2)', () => {
     let t = await listed(id)
     const q2 = t.messages.find((m) => m.text === 'And how many pretzels?')!.id
     expect(t.queued).toEqual({ [SID]: [q2] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
 
     await restart(rows)
     t = await listed(id)
     expect(t.queued, 'the first is unsure, the second certainly waits').toEqual({ [SID]: [q2] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
     const again = await markProcessing(SID, undefined, { tracked: true })
     expect(again.map((r) => r.id), 'the next delivery takes the first line alone').toEqual(rows.map((r) => r.id))
     t = await listed(id)
     expect(t.queued).toEqual({ [SID]: [q2] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
     await resultEnds(again, [cardOpenLine(id), 'Two dozen bagels.', cardTagLine(id)].join('\n'))
     await vi.waitFor(async () => { expect((await listed(id)).messages.find((m) => m.id === q1)?.answer?.text).toBe('Two dozen bagels.') }, { timeout: 15_000, interval: 200 })
     for (const r of await getQueue(SID)) await deleteMessage(SID, r.id)
@@ -252,7 +254,7 @@ describe('he deletes his queued question mid-turn (F1)', () => {
     let t = await listed(id)
     const [q1, q2] = [t.messages.find((m) => m.text === 'How many pies for the fair?')!.id, t.messages.find((m) => m.text === 'And how many tarts?')!.id]
     expect(t.queued).toEqual({ [SID]: [q2] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
 
     // His Delete of the waiting row (the chat's queued bubble: session:delete-queued).
     const row = (await getQueue(SID)).find((r) => r.status === 'pending')!
@@ -261,9 +263,9 @@ describe('he deletes his queued question mid-turn (F1)', () => {
     t = await listed(id)
     expect(t.messages.some((m) => m.id === q2), 'his deleted question stays on the thread').toBe(true)
     expect(t.queued, 'taken back, it is never the one the turn answers').toEqual({ [SID]: [q2] })
-    expect(answeredByLive(t, SID)?.m.id).toBe(q1)
+    expect(answeredByLive(t, SID)?.id).toBe(q1)
     // The rule without the list put the words in the deleted question's box.
-    expect(answeredByLive({ messages: t.messages }, SID)?.m.id).toBe(q2)
+    expect(answeredByLive({ messages: t.messages }, SID)?.id).toBe(q2)
     await resultEnds(first, [cardOpenLine(id), 'Twelve pies.', cardTagLine(id)].join('\n'))
     expect(queueKinds).toBe(0)
   }, 120_000)

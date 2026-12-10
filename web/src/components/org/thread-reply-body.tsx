@@ -13,13 +13,14 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyEntries } from './thread-reply-entries';
 import { PreviousSummary } from './thread-reply-card';
 import { RowWords } from './card-live-words';
+import type { LiveMark } from './card-live-thread';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
 export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks }: {
-  t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; holding: readonly ThreadExchange<OrgThreadMessage>[];
+  t: OrgThread; entries: readonly (CardEntry<OrgThreadMessage> & LiveMark)[]; holding: readonly (ThreadExchange<OrgThreadMessage> & LiveMark)[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
-  desc: SummaryLine<OrgThreadMessage> | null;
+  desc: (SummaryLine<OrgThreadMessage> & LiveMark) | null;
   name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
@@ -41,7 +42,7 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   const source = desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t);
   return (<>
     {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-    <RowWords t={t} text={head} source={source} />
+    <RowWords t={t} text={head} source={source} live={!!desc.live} />
     {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
     <PreviousSummary main={head} earlier={desc.earlier ?? note} source={source} now={now} />
   </>);

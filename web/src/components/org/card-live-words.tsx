@@ -1,9 +1,11 @@
 /**
  * The parts of a card row that differ while its answer is still written (threads_card_stream,
- * card-live-thread.ts): the row is the stored row, drawn by the stored row's own component; only
- *  - its words, read from the stream here alone (useLiveWords), so a delta redraws this text and never
- *    the card or a sibling row (StreamWords);
- *  - its time line's word, "Writing" while its end line has not come (LiveWhen);
+ * card-live-thread.ts): the row is a typed live row of the card's own models (`live`), drawn by the
+ * stored row's own component; only
+ *  - its words, read from the stream here alone (useLiveWords) and drawn as the store will write them
+ *    (liveWordsOf), so a delta redraws this text and never the card or a sibling row (StreamWords);
+ *  - its time line's word, "Writing" while its end line has not come (LiveWhen, which reads only
+ *    whether the words are written: useLiveWriting);
  *  - a control of the answer not stored yet, which keeps its room hidden and inert (LiveRoom): out of
  *    the tab order, unread, not clickable, and never a sticky row's key (org-threads.css reads
  *    `.org-thread-ack-all` only).
@@ -11,22 +13,22 @@
  */
 import type { ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { useCardStreamSession, useLiveWords } from './card-stream';
-import { isLiveText } from './card-live-thread';
+import { useCardStreamSession, useLiveWords, useLiveWriting } from './card-stream';
+import { liveWordsOf } from './card-live-thread';
 import { ThreadReplyDescription } from './thread-reply-card';
 import { threadAnswerSource } from './thread-text-source';
 
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
-/** A row's words: the stored text, or the live words where the row's answer is the one being written. */
-export function RowWords({ t, text, source }: { t: OrgThread; text: string; source: Source }) {
-  return isLiveText(text) ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} source={source} />;
+/** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
+export function RowWords({ t, text, source, live }: { t: OrgThread; text: string; source: Source; live?: boolean }) {
+  return live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} source={source} />;
 }
 
 function StreamWords({ t }: { t: OrgThread }) {
   const live = useLiveWords(t);
   const sid = useCardStreamSession();
-  const words = live?.words ?? '';
+  const words = liveWordsOf(live?.words ?? '');
   return (
     <div className="org-thread-live" data-testid="org-thread-live" {...(live?.writing ? { 'data-writing': '' } : {})}>
       <ThreadReplyDescription text={words} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} />
@@ -40,7 +42,7 @@ export function LiveWhen({ t, live, children }: { t: OrgThread; live: boolean; c
 }
 
 function LiveWriting({ t, children }: { t: OrgThread; children: ReactNode }) {
-  const writing = !!useLiveWords(t)?.writing;
+  const writing = useLiveWriting(t);
   return writing ? <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span> : <>{children}</>;
 }
 

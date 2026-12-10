@@ -5,7 +5,7 @@
  * shared with the web client (the thread cards beside a session's chat:
  * web/src/components/org/card-stream.ts).
  */
-import { cardSpans, stripCardTags, type CardRead, type CardReadOptions } from './card-tag.js';
+import { cardSpans, stripCardTags, type CardReadOptions } from './card-tag.js';
 import { segText } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { joinTurnWords, readCardTurn, turnPiecesOf } from './card-turn.js';
@@ -27,15 +27,8 @@ const HEAD = '<walnut-card';
 // so the live card takes under with apart only together with that port.
 export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, reply: true };
 
-/**
- * One thread's words of a turn that may still stream: `closed` once its end line came
- * (threads_card_stream), and then `line`, what that line says of the thread (its state and its
- * latest line), so the live card draws what the stored one will from the moment the line comes.
- */
-export interface CardStreamPart { thread: string; words: string; closed: boolean; line?: CardStreamLine }
-
-/** What a thread's end line says that changes its card: its state and its latest line, as read. */
-export interface CardStreamLine { state?: string; latest?: string }
+/** One thread's words of a turn that may still stream: `closed` once its end line came (threads_card_stream). */
+export interface CardStreamPart { thread: string; words: string; closed: boolean }
 
 /**
  * The threads' words of a turn so far, its messages oldest first (card-pairs.ts): each thread
@@ -43,9 +36,9 @@ export interface CardStreamLine { state?: string; latest?: string }
  * its messages: card-turn.ts joinTurnWords), and whether it came. A
  * tag that has started and not closed at the end ends the text there; the words still being written
  * show no step of a tag. A second opening of a thread, and words after an opening that went wrong,
- * are no card's: never streamed. `lines`: each closed part carries what its end line says. Pure.
+ * are no card's: never streamed. Pure.
  */
-export function cardStreamParts(texts: readonly string[], opts: { lines?: boolean } = {}): CardStreamPart[] {
+export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   if (!texts.some((t) => t.includes(HEAD))) return [];
   // An opening written inline goes on a line of its own first, as the reader reads it (card-open-inline.ts).
   const msgs = texts.map((t) => openingsAlone(t).text);
@@ -65,18 +58,8 @@ export function cardStreamParts(texts: readonly string[], opts: { lines?: boolea
       if (seg.before) pieces.push({ words: seg.before, held: true });
       pieces.push({ words: i === carry.current ? soFar(segText(seg)) : segText(seg), held: false });
     }
-    const line = opts.lines && seg.taken ? lineOf(reads, seg.thread) : undefined;
-    return { thread: seg.thread, words: joinTurnWords(pieces).words, closed: seg.taken, ...(line ? { line } : {}) };
+    return { thread: seg.thread, words: joinTurnWords(pieces).words, closed: seg.taken };
   });
-}
-
-/** The newest end line of `thread` the turn's messages hold so far: its state and latest line. Pure. */
-function lineOf(reads: readonly CardRead[], thread: string): CardStreamLine | undefined {
-  for (let i = reads.length - 1; i >= 0; i--) {
-    const c = [...reads[i]!.cards].reverse().find((x) => x.thread === thread);
-    if (c) return { ...(c.state ? { state: c.state } : {}), ...(c.latest !== undefined ? { latest: c.latest } : {}) };
-  }
-  return undefined;
 }
 
 /**

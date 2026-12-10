@@ -35,7 +35,7 @@ import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
 import { BOX_KINDS, boxFootOf, boxesOfCard, type BoxKind, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { BOX_INPUT, compactCountsOf, compactLineOf, earlierNew, readByCard } from '../../web/src/components/org/thread-card-boxes-model'
-import { liveThreadOf } from '../../web/src/components/org/card-live-thread'
+import { liveBoxes as markLive, liveRowsThread } from '../../web/src/components/org/card-live-thread'
 import { NO_STAYS, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
 import { drawStays } from '../../web/src/components/org/ack-stay-draw'
 import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
@@ -361,7 +361,7 @@ describe('the read holding boxes behind Earlier change nothing else on the card 
     const loose: string[] = []
     for (const { name, t } of held) {
       // The words being written filed as the store files them (card-live-thread.ts): the card draws that thread's boxes.
-      const b = boxesOf(liveThreadOf(t as never, { writing: true, at: new Date(NOW).toISOString() }).t as never)
+      const b = markLive(boxesOf(liveRowsThread(t as never, { at: new Date(NOW).toISOString() }).t as never))
       for (const earlierOpen of [false, true]) {
         // What the card draws (ThreadCardBoxes): the decision, each open box, and Earlier when open.
         const drawn = [...(b.decision ? [b.decision] : []), ...b.open, ...(earlierOpen ? b.earlier : [])]

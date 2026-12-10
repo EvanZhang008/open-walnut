@@ -15,7 +15,6 @@ import { boxGreyed } from './ack-stay';
 import { boxesAckAll, ackRepliesLabel } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { AckStayContext } from './useAckStay';
-import { isLiveText } from './card-live-thread';
 import { LiveRoom } from './card-live-words';
 
 export function CardAckAll({ t, boxes, compact, decides, onAck }: {
@@ -30,7 +29,7 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   const m = useContext(AckStayContext);
   const opts = { compact, decides };
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button.
-  const liveAck = (a: { id: string }) => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].some((b) => b.ack?.id === a.id && isLiveText(b.text));
+  const liveAck = (a: { id: string }) => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].some((b) => b.ack?.id === a.id && !!b.live);
   const all = boxesAckAll(t, boxes, { ...opts, greyed: (a) => liveAck(a) || boxGreyed(m, t.id, a.id, a.at) });
   if (!all) {
     const had = boxesAckAll(t, boxes, opts);

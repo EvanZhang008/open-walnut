@@ -42,7 +42,6 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { ThreadReplyDescription } from './thread-reply-card';
 import { Words, clock } from './thread-card-text';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom } from './thread-opener-from';
@@ -54,8 +53,8 @@ import { writeSeen, useSeenOnScreen } from './thread-seen-write';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
-import { isLiveText } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
+import { liveBoxes } from './card-live-thread';
 import { AckStayContext, AckStayDrawnContext, useCardGreyed } from './useAckStay';
 import { DecisionStayLabel, useBoxStay } from './stay-label';
 import { DECISION_BOX } from './ack-stay';
@@ -148,9 +147,11 @@ function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave
  */
 function DecisionRow({ b, t, name, parts, onShow }: { b: Box; t: OrgThread; name: string; parts: DecisionParts; onShow: ((m: OrgThreadMessage) => void) | null }) {
   // The card's words for the decision (its held ask's description: the node's summary), else the box's own.
-  const words = parts.description?.trim() ? parts.description : b.text;
-  const source = parts.description?.trim() ? threadSummarySource(t) : sourceOfBox(b, t);
-  const description = words ? <ThreadReplyDescription text={words} source={source} /> : null;
+  const own = !parts.description?.trim();
+  const words = own ? b.text : parts.description;
+  const source = own ? sourceOfBox(b, t) : threadSummarySource(t);
+  // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
+  const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   const lead = b.messages.length ? b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />) : null;
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
@@ -163,7 +164,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
   const label = labelOf(b, t, name, useOpenerFrom(t.opener));
   const ack = !earlier ? b.ack : null;
   // Its answer is the one being written (card-live-thread.ts): the stream's words, the room of its Acknowledge.
-  const live = isLiveText(b.text);
+  const live = !!b.live;
   // Acknowledged while the card stays for him (threads_ack_stays): greyed in place until the list's timer.
   const stay = useBoxStay(t.id, ack?.id, ack?.at);
   const cardStay = useCardGreyed(t.id);
@@ -197,7 +198,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
         </div>
       )}
       {b.messages.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
-      {b.text ? <RowWords t={t} text={b.text} source={sourceOfBox(b, t)} /> : null}
+      {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}
       {follow && !earlier && BOX_INPUT[b.kind] === true && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
@@ -246,7 +247,8 @@ export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | nu
   return useMemo(() => {
     if (!card) return NO_BOXES;
     const b = boxesOfCard(t, card, shared, decision, now);
-    return cardReads ? readByCard(b) : b;
+    // The answer being written is a typed live box (card-live-thread.ts), never its build words.
+    return liveBoxes(cardReads ? readByCard(b) : b);
   }, [t, card, shared, decision, now, cardReads]);
 }
 
@@ -288,7 +290,7 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   // Its boxes with their own Acknowledge, compact or not, told to its list: his choice on its decision greys the card whole only with none (useAckStay.tsx hold).
   const noteDrawn = useContext(AckStayDrawnContext);
   // An answer still written is no answer to read yet (card-live-thread.ts): never counted.
-  const acks = useMemo(() => pictured.flatMap((b) => (b.ack && !isLiveText(b.text) ? [b.ack] : [])), [pictured]);
+  const acks = useMemo(() => pictured.flatMap((b) => (b.ack && !b.live ? [b.ack] : [])), [pictured]);
   useLayoutEffect(() => {
     if (!noteDrawn) return undefined;
     noteDrawn(t.id, acks);
