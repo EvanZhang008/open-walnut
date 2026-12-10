@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { quotedStrings } from '../../helpers/source-literals'
+import { blankComments, quotedStrings, sourceLiterals } from '../../helpers/source-literals'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -89,9 +89,24 @@ const WEB_READERS: Record<string, { marked: boolean; why: string }> = {
   'web/src/components/board/kanban/useTeamThreadStates.ts': { marked: false, why: 'a mark moves no thread state' },
 }
 
+/**
+ * The web files that name the event in code: any quoted literal of its name (single, double or back
+ * quotes: a `useEvent`, a multi-event hook's list, a raw socket `on`), or a use of a constant that
+ * holds it (the constant's own declaration names nothing). Comments are left out.
+ */
+const webNamers = (name: string): string[] => {
+  const src = new Map(files('web/src').map((f) => [f, blankComments(read(f))]))
+  const decl = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=;]+)?=\\s*(['"\`])${name}\\2`, 'g')
+  const consts = [...src.values()].flatMap((s) => [...s.matchAll(decl)].map((m) => m[1]!))
+  return [...src].filter(([, s]) => {
+    const rest = s.replace(decl, '')
+    return sourceLiterals(rest).some((l) => l.quote !== '/' && l.value === name) || consts.some((c) => new RegExp(`(?<![\\w$.])${c.replace(/\$/g, '\\$')}\\b`).test(rest))
+  }).map(([f]) => f).sort()
+}
+
 describe('the web readers of org-threads:changed', () => {
   it('are found from the source, each is listed, and each hears the quiet kind or skips it through marksOnly', () => {
-    const web = files('web/src').filter((f) => /(?:useEvent|onEvent)\(\s*'org-threads:changed'/.test(code(f))).sort()
+    const web = webNamers('org-threads:changed')
     expect(web, 'a new web reader of org-threads:changed: list it in WEB_READERS').toEqual(Object.keys(WEB_READERS).sort())
     for (const [f, r] of Object.entries(WEB_READERS)) expect(/\bmarksOnly\(/.test(code(f)), `${f}: ${r.why}`).toBe(!r.marked)
   })
@@ -113,7 +128,7 @@ describe('the live card\'s notice (org-threads:queued)', () => {
   })
 
   it('in the web, the threads store alone hears it, never the board', () => {
-    const web = files('web/src').filter((f) => /useEvent\(\s*'org-threads:queued'/.test(code(f)) || /onEvent\(\s*'org-threads:queued'/.test(code(f)))
+    const web = webNamers('org-threads:queued')
     expect(web).toEqual(['web/src/components/org/useOrgThreads.ts'])
     expect(code('web/src/components/board/kanban/useTeamThreadStates.ts')).not.toContain('org-threads:queued')
   })
