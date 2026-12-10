@@ -1,0 +1,131 @@
+/**
+ * A text box fitted to its text, for one box or for every box of the page at once.
+ *
+ * A fit writes the box's height to auto and reads its scroll height: a write then a read, so each
+ * box fitted in turn laid the whole page out again. On the user's Home (43 to 45 boxes mounted:
+ * each chat's composer, each thread card's answer box) that was 138 ms at boot, every box fitted by
+ * its own mount, and again for each composer whose width moved (a column opening beside them)
+ * (2026-12-10, a profile of his data). Boxes asked for together are fitted in phases: every mode
+ * decided, every full fit set to auto, every size read, every height written, so the page is laid
+ * out once or twice for all of them. A key typed in a chat's composer still fits that box at once
+ * (fitTextarea, growTextarea); the smaller boxes fit after the commit of their text, still before
+ * the frame paints.
+ */
+
+/** A full fit (auto, then its height), or only ever taller (a box that got narrower: its lines can only wrap more). */
+export type FitMode = 'fit' | 'grow';
+type ModeOf = FitMode | (() => FitMode);
+
+/**
+ * The computed max-height of a textarea in pixels. Falls back to 200 because getComputedStyle
+ * returns "none" when max-height is unset, which makes parseFloat return NaN.
+ */
+function maxHeightOf(el: HTMLTextAreaElement): number {
+  return parseFloat(getComputedStyle(el).maxHeight) || 200;
+}
+
+function setHeight(el: HTMLTextAreaElement, scrollHeight: number, max: number): void {
+  el.style.height = Math.min(scrollHeight, max) + 'px';
+  el.style.overflowY = scrollHeight > max ? 'auto' : 'hidden';
+}
+
+/** Fit the textarea to its text, up to its max height. It scrolls only past that height: a
+ *  scrollbar between a width change and the re-fit (a column narrowing as a draft opens beside it
+ *  re-wraps the placeholder) showed for a frame. */
+export function fitTextarea(el: HTMLTextAreaElement): void {
+  el.style.height = 'auto';
+  setHeight(el, el.scrollHeight, maxHeightOf(el));
+}
+
+/**
+ * Only ever taller, for a box that got narrower (its lines can only wrap more). It never sets the
+ * height to auto first: that collapse clamps the transcript beside the composer when it sits at
+ * its end, and when the height then comes back the same, nothing resized for its pin to answer,
+ * so the newest row stayed 73px under the composer (the scrollbar a full box shows narrows it).
+ */
+export function growTextarea(el: HTMLTextAreaElement): void {
+  if (el.scrollHeight <= el.clientHeight) return;
+  setHeight(el, el.scrollHeight, maxHeightOf(el));
+}
+
+/** A box's own rules: its most height (read with the sizes), and whether it scrolls only past it. */
+export interface FitRules { max: (el: HTMLTextAreaElement) => number; overflow: boolean }
+const COMPOSER: FitRules = { max: maxHeightOf, overflow: true };
+
+/** Every ask a box got before its fit, each mode worked out once at the fit (one may keep its own
+ *  bookkeeping, a width it was fitted at); any full fit wins. */
+interface Asks { modes: ModeOf[]; rules: FitRules }
+type Queue = Map<HTMLTextAreaElement, Asks>;
+
+/** Asks made in a commit (fitted in a microtask after it) and asks made by a resize (in the next
+ *  frame), kept apart: a commit inside an observer's delivery never fits a box early. */
+const afterCommit: Queue = new Map();
+const nextFrame: Queue = new Map();
+let frame = 0;
+/** Read then written once the commit's boxes are fitted: a height that depends on theirs. */
+let afterFits: Array<() => (() => void) | void> = [];
+
+function add(due: Queue, el: HTMLTextAreaElement, mode: ModeOf, rules: FitRules): void {
+  const asks = due.get(el);
+  if (!asks) { due.set(el, { modes: [mode], rules }); return; }
+  // The same ask again (a box's width moved twice before its frame) is the one ask.
+  if (!asks.modes.includes(mode)) asks.modes.push(mode);
+  asks.rules = rules;
+}
+
+/** Fitted once this commit's effects are done, before the frame paints, with every box asked in it. */
+export function fitAfterCommit(el: HTMLTextAreaElement, mode: FitMode, rules: FitRules = COMPOSER): void {
+  if (afterCommit.size === 0) queueMicrotask(() => fitDue(afterCommit));
+  add(afterCommit, el, mode, rules);
+}
+
+/** Fitted in the next frame with every box asked before it. `mode` may be worked out then (it reads the box). */
+export function fitNextFrame(el: HTMLTextAreaElement, mode: ModeOf, rules: FitRules = COMPOSER): void {
+  add(nextFrame, el, mode, rules);
+  if (frame) return;
+  frame = requestAnimationFrame(() => { frame = 0; fitDue(nextFrame); });
+}
+
+/** Takes back a box's ask for the next frame (its observer went); the frame is not asked for when
+ *  no box is left in it. A fit asked by a commit stays: StrictMode's cleanup runs on a box that stays. */
+export function dropFitNextFrame(el: HTMLTextAreaElement): void {
+  nextFrame.delete(el);
+  if (nextFrame.size > 0 || !frame) return;
+  cancelAnimationFrame(frame);
+  frame = 0;
+}
+
+/**
+ * `measure` runs after the boxes asked in this commit are fitted, with every other one asked here
+ * (all their reads, then the writes they return). An element that holds a box (a panel's composer,
+ * whose height pads the transcript) is read with the box's new height in the same frame. Nothing
+ * waits when no box was asked.
+ */
+export function afterCommitFits(measure: () => (() => void) | void): void {
+  if (afterCommit.size > 0) afterFits.push(measure);
+}
+
+function modeOf(asks: Asks): FitMode {
+  // Every mode is worked out, each once: one may record what it decided.
+  const modes = asks.modes.map((m) => (typeof m === 'function' ? m() : m));
+  return modes.includes('fit') ? 'fit' : 'grow';
+}
+
+/** Every box asked, in phases: modes (their reads), autos (writes), sizes (reads), heights (writes). */
+export function fitDue(due: Queue = afterCommit): void {
+  const jobs = [...due].filter(([el]) => el.isConnected);
+  due.clear();
+  const then = due === afterCommit ? afterFits : [];
+  if (due === afterCommit) afterFits = [];
+  const modes = jobs.map(([, a]) => modeOf(a));
+  jobs.forEach(([el], i) => { if (modes[i] === 'fit') el.style.height = 'auto'; });
+  const sizes = jobs.map(([el, a]) => ({ scroll: el.scrollHeight, client: el.clientHeight, max: a.rules.max(el) }));
+  jobs.forEach(([el, a], i) => {
+    const s = sizes[i]!;
+    if (modes[i] === 'grow' && s.scroll <= s.client) return;
+    if (a.rules.overflow) setHeight(el, s.scroll, s.max);
+    else el.style.height = Math.min(s.scroll, s.max) + 'px';
+  });
+  const writes = then.map((measure) => measure());
+  for (const write of writes) write?.();
+}

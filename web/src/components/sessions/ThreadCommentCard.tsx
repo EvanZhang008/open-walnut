@@ -27,7 +27,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { CardGrown } from '@/utils/thread-card';
 import type { ThreadViewStatus } from '@/utils/thread-meta';
 import { ICON_CLOSE, ICON_COLLAPSE, ICON_EXPAND, ICON_SEND } from '@/components/common/Icons';
-import { fitRows } from '@/components/common/fit-rows';
+import { fitRowsAfterCommit } from '@/components/common/fit-rows';
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useImageAttachments, type ImageAttachments } from '@/components/common/image-attachments';
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
@@ -294,7 +294,7 @@ export const ThreadCommentCard = memo(function ThreadCommentCard(p: ThreadCommen
   const grow = useCallback(() => {
     const el = boxRef.current;
     if (!el) return;
-    fitRows(el, 5);
+    fitRowsAfterCommit(el, 5);
   }, []);
   useEffect(() => { grow(); }, [text, grow]);
 

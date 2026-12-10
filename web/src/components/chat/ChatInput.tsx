@@ -56,6 +56,7 @@ import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type Recall
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
 import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
+import { dropFitNextFrame, fitAfterCommit, fitNextFrame, fitTextarea, growTextarea } from '@/components/common/textarea-fit';
 
 // Picture types, limit, read and paste rule are shared with every answer box (image-attachments.ts).
 
@@ -68,38 +69,6 @@ import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
  */
 function formatMentionPath(relPath: string): string {
   return /\s/.test(relPath) ? `@"${relPath}"` : `@${relPath}`;
-}
-
-/**
- * Read the computed max-height of a textarea element in pixels.
- * Falls back to 200 because getComputedStyle returns "none" when max-height is
- * unset, which makes parseFloat return NaN.
- */
-function getMaxHeight(el: HTMLTextAreaElement): number {
-  return parseFloat(getComputedStyle(el).maxHeight) || 200;
-}
-
-/** Fit the textarea to its text, up to its max height. It scrolls only past that height: a
- *  scrollbar between a width change and the re-fit (a column narrowing as a draft opens beside it
- *  re-wraps the placeholder) showed for a frame. */
-function fitTextarea(el: HTMLTextAreaElement): void {
-  el.style.height = 'auto';
-  const max = getMaxHeight(el);
-  el.style.height = Math.min(el.scrollHeight, max) + 'px';
-  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
-}
-
-/**
- * Only ever taller, for a box that got narrower (its lines can only wrap more). It never sets the
- * height to auto first: that collapse clamps the transcript beside the composer when it sits at
- * its end, and when the height then comes back the same, nothing resized for its pin to answer,
- * so the newest row stayed 73px under the composer (the scrollbar a full box shows narrows it).
- */
-function growTextarea(el: HTMLTextAreaElement): void {
-  if (el.scrollHeight <= el.clientHeight) return;
-  const max = getMaxHeight(el);
-  el.style.height = Math.min(el.scrollHeight, max) + 'px';
-  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
 }
 
 /**
@@ -542,12 +511,16 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // from the input handler and the render). Anything else (a delete, a paste over a
   // selection, a whole new text) fits in full.
   const fittedTextRef = useRef<string | null>(null);
-  const fitForText = useCallback((el: HTMLTextAreaElement) => {
+  // `afterCommit`: fitted with every other box of the commit, before the frame paints (a mount, a
+  // text set from outside); a typed key fits its own box at once (textarea-fit.ts).
+  const fitForText = useCallback((el: HTMLTextAreaElement, afterCommit = false) => {
     const text = el.value;
     const prev = fittedTextRef.current;
     if (prev === text) return;
     fittedTextRef.current = text;
-    if (prev !== null && prev !== '' && text.startsWith(prev)) growTextarea(el);
+    const mode = prev !== null && prev !== '' && text.startsWith(prev) ? 'grow' : 'fit';
+    if (afterCommit) fitAfterCommit(el, mode);
+    else if (mode === 'grow') growTextarea(el);
     else fitTextarea(el);
   }, []);
 
@@ -961,7 +934,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    fitForText(el);
+    fitForText(el, true);
   }, [value, fitForText]);
 
   // Report the composed text upward (read-only mirror — see onValueChange). ONE
@@ -983,23 +956,26 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     let lastWidth = el.clientWidth;
     // Fitted on the next frame, never inside the observer's callback: the new height
     // there would leave the observer's notifications undelivered (a page error in WebKit).
-    let frame = 0;
+    // That frame fits every box whose width moved together (a column opening narrows them all).
     // Narrower is judged against the width of the last fit, not the last observed one: a
     // wider-then-narrower run inside one frame that ends wider must still shrink.
     let fittedWidth = lastWidth;
+    const modeNow = (): 'fit' | 'grow' => {
+      const now = el.clientWidth;
+      const mode = now < fittedWidth ? 'grow' : 'fit';
+      fittedWidth = now;
+      return mode;
+    };
     const ro = new ResizeObserver(() => {
       const width = el.clientWidth;
       if (width === lastWidth) return;
       lastWidth = width;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const now = el.clientWidth;
-        if (now < fittedWidth) growTextarea(el); else fitTextarea(el);
-        fittedWidth = now;
-      });
+      fitNextFrame(el, modeNow);
     });
     ro.observe(el);
-    return () => { ro.disconnect(); cancelAnimationFrame(frame); };
+    // Only this observer's own ask goes with it: the commit's fit of the text stays, as StrictMode
+    // runs this cleanup on a box that stays (a box that left the page is skipped at the fit).
+    return () => { ro.disconnect(); dropFitNextFrame(el); };
   }, []);
 
   // Ref mirror for palette state — guarantees handleKeyDown always reads latest values

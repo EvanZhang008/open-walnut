@@ -16,7 +16,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { useDraft } from '@/hooks/useDraft';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { ICON_SEND } from '@/components/common/Icons';
-import { fitRows } from '@/components/common/fit-rows';
+import { fitRowsAfterCommit } from '@/components/common/fit-rows';
 import '@/styles/thread-card.css';
 
 export interface ThreadReplyBoxProps {
@@ -53,7 +53,7 @@ export const ThreadReplyBox = memo(function ThreadReplyBox(p: ThreadReplyBoxProp
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    fitRows(el, 5);
+    fitRowsAfterCommit(el, 5);
   }, [text]);
   // A recording still running belongs to the question the box was for.
   useEffect(() => () => { mic.current?.clear(); }, [p.draftKey]);

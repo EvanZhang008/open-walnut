@@ -15,7 +15,7 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { BoxMic, type BoxMicHandle } from '@/components/common/BoxMic';
 import { ICON_SEND } from '@/components/common/Icons';
-import { fitRows, maxRowsHeight } from '@/components/common/fit-rows';
+import { fitRows, fitRowsAfterCommit, maxRowsHeight } from '@/components/common/fit-rows';
 import type { ImageAttachments } from '@/components/common/image-attachments';
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
@@ -74,7 +74,8 @@ export function AnswerBox({
     const el = box.current;
     if (!el) return;
     const fit = () => fitRows(el, maxRows);
-    fit();
+    // With every other box of this commit (a page of cards each mounts one), before the frame paints.
+    fitRowsAfterCommit(el, maxRows);
     // Measured while its column was still sliding in (narrow, the placeholder wrapped):
     // the height is read again once the width settles. Only a width change refits, so
     // the box's own new height never loops back here.

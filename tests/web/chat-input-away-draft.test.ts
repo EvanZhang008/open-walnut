@@ -202,7 +202,9 @@ describe('textarea width refitting', () => {
     const pending = frames.length
     width = 350
     resize()
-    expect(cancel).toHaveBeenCalledWith(pending)
+    // Both widths are one ask in one frame (textarea-fit.ts), fitted at the width the frame reads.
+    expect(frames).toHaveLength(pending)
+    expect(cancel).not.toHaveBeenCalled()
     frames.at(-1)!()
     expect(ta.style.height).toBe('40px')
     width = 100

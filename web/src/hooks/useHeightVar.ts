@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { frameLater } from '@/utils/frame-later';
+import { afterCommitFits } from '@/components/common/textarea-fit';
 
 /**
  * Track an overlay element's height into a CSS custom property on a host
@@ -37,7 +38,8 @@ export function useHeightVar(
     const host = hostRef.current;
     if (!el || !host || !enabled) return;
 
-    const apply = () => {
+    /** The height read now, and its write. */
+    const measure = () => {
       // An element with NO BOX measures 0: a session column the mobile layout
       // hides, a panel inside a display:none tab, anything mounted before its
       // container is shown. Writing that 0 is worse than writing nothing — the
@@ -46,15 +48,18 @@ export function useHeightVar(
       // so the CSS fallback (a real header's height) is what applies until the
       // box is back, and re-measure then.
       if (el.offsetHeight === 0 && el.getClientRects().length === 0) {
-        host.style.removeProperty(varName);
-        return;
+        return () => host.style.removeProperty(varName);
       }
       const next = `${el.offsetHeight}px`;
-      if (host.style.getPropertyValue(varName) === next) return;
-      host.style.setProperty(varName, next);
+      return () => { if (host.style.getPropertyValue(varName) !== next) host.style.setProperty(varName, next); };
     };
+    const apply = () => measure()();
 
     apply();
+    // A composer inside fits its text box after this commit (textarea-fit.ts): read again then,
+    // with the other boxes, so the first frame pads by the fitted height, not the one-row one.
+    let live = true;
+    afterCommitFits(() => (live ? measure() : undefined));
     // A resize is written on the next frame, never inside the observer's callback: the property
     // pads the transcript beside the measured element, and a box outside what this observer
     // watches changing inside its callback is what WebKit reports as 'ResizeObserver loop
@@ -69,6 +74,7 @@ export function useHeightVar(
     // ends up serving a measurement taken while it had no box.
     if (host !== el) ro.observe(host);
     return () => {
+      live = false;
       ro.disconnect();
       later.cancel();
       host.style.removeProperty(varName);
