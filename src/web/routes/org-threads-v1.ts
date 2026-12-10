@@ -69,6 +69,7 @@ import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, type AckSkipped, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
+import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
@@ -500,14 +501,20 @@ function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread 
 
 /**
  * `hold_replaced` (additive, 2026-12-06): his messages whose holding words (or hand-off row) a later
- * result on the thread replaced (thread-answer-facts.ts holdReplaced), judged here on the whole thread:
- * a client reads them as answered history, never as "No answer yet", with no rule of its own. The
+ * result on the thread replaced (thread-answer-facts.ts holdReplaced), or, with threads_reply_said in
+ * force, whose answer the node corrected since (thread-answer-replaced.ts answerReplacedInRequests,
+ * 2026-12-10: the phone drew such an answer as a box of its own beside the correction), judged here
+ * on the whole thread, as thread-view.ts exchangesOf reads both: a client reads them as answered
+ * history, never as "No answer yet" nor as an answer to read, with no rule of its own. The
  * record's reading, never the told one: the phone reads these as known (read), and the told fact must
  * change nothing unread. What he is told still waits travels apart, as `result_since` (additive,
  * 2026-12-10: core/org/still-waits.ts withResultSince, judged here on the whole thread too).
  */
 function replacedHolds(t: OrgThread): ReadonlySet<string> {
-  const ids = t.messages.filter((m) => holdReplaced(t, m)).map((m) => m.id)
+  // A corrected answer that is holding words keeps its question owed on the server (heldOpen reads
+  // holdReplaced alone), and the phone reads the mark as "no longer owed" too: only a real answer
+  // takes it, so the two read the card alike (review of 2026-12-10).
+  const ids = t.messages.filter((m) => holdReplaced(t, m) || (m.answer?.interim !== true && answerReplacedInRequests(t, m))).map((m) => m.id)
   return ids.length ? new Set(ids) : NO_IDS
 }
 const NO_IDS: ReadonlySet<string> = new Set()

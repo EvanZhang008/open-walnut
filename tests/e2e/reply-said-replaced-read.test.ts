@@ -33,9 +33,14 @@ function correctedRead() {
   const f = corrected()
   return { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === 'tm-e00032' ? { ...m, readAt: m.answer!.at } : m)) })) }
 }
-const SHAPES = { corrected, correctedRead, revert, twoForOne }
+/** The correction of holding words: the store keeps them, so the server still owes his question (heldOpen). */
+function correctedHeld() {
+  const f = corrected()
+  return { ...f, threads: f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === 'tm-e00031' ? { ...m, answer: { ...m.answer!, interim: true } } : m)) })) }
+}
+const SHAPES = { corrected, correctedRead, correctedHeld, revert, twoForOne }
 type Name = keyof typeof SHAPES
-const ID: Record<Name, string> = { corrected: 'th-eeeeee000061', correctedRead: 'th-eeeeee000064', revert: 'th-eeeeee000062', twoForOne: 'th-eeeeee000063' }
+const ID: Record<Name, string> = { corrected: 'th-eeeeee000061', correctedRead: 'th-eeeeee000064', correctedHeld: 'th-eeeeee000065', revert: 'th-eeeeee000062', twoForOne: 'th-eeeeee000063' }
 
 let base = ''
 let node = ''
@@ -97,5 +102,25 @@ describe('the phone\'s read of a thread with a `replaces`', () => {
     const counted = async (lead: string) => (JSON.parse(await read(lead, 'correctedRead')) as { thread: { counted: boolean } }).thread.counted
     expect(await counted(twin)).toBe(true)
     expect(await counted(node)).toBe(false)
+  })
+
+  it('threads_reply_said on: the message whose answer was corrected carries hold_replaced, so the phone draws it as history, once (2026-12-10)', async () => {
+    // The phone draws its boxes itself and reads no `replaces`: the route's mark is how it draws the old answer behind Earlier.
+    const marks = async (lead: string, name: Name) => (JSON.parse(await read(lead, name)) as { thread: { messages: Array<{ id: string; hold_replaced?: true }> } })
+      .thread.messages.map((m) => `${m.id}${m.hold_replaced ? ' replaced' : ''}`)
+    for (const name of ['corrected', 'correctedRead'] as const) {
+      expect(await marks(node, name), name).toEqual(['tm-e00031 replaced', 'tm-e00032'])
+      expect(await marks(twin, name), name).toEqual(['tm-e00031', 'tm-e00032'])
+    }
+    // Corrected holding words are no answer: no mark, so the phone keeps the question owed as the server does.
+    expect(await marks(node, 'correctedHeld')).toEqual(['tm-e00031', 'tm-e00032'])
+    // The list read carries it too.
+    const res = await fetch(`${base}/api/v1/tasks/${node}/threads`)
+    const list = (await res.json()) as { threads: Array<{ id: string; messages: Array<{ id: string; hold_replaced?: true }> }> }
+    expect(list.threads.find((t) => t.id === ID.corrected)!.messages.map((m) => !!m.hold_replaced)).toEqual([true, false])
+    // Switched off again: no mark (the first test reads every shape byte-identical to its twin).
+    await config({ ...CARD_ON, threads_reply_said: false })
+    await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
+    expect(await marks(node, 'corrected')).toEqual(['tm-e00031', 'tm-e00032'])
   })
 })

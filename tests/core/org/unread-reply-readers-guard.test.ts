@@ -74,6 +74,7 @@ const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FA
 
 /** Readers of the holding fact whose decision is not his sight, each with why. */
 const NOT_SIGHT: Record<string, string> = {
+  'src/web/routes/org-threads-v1.ts > replacedHolds': 'the v1 mark of answers that are history (hold_replaced): a corrected answer that is holding words is left unmarked so the phone keeps its question owed, as heldOpen does; what is unread for him stays the view\'s',
   'src/core/org/thread-requests.ts > answerKind': 'threads_requests storage: the kind a reply is stored with (holding words or the result); what he sees is the request status rule, which reads acts, never this fact',
   'src/core/org/thread-requests-replies.ts > fileReplies': 'threads_reply_said storage: holding words a result line could not place keep the rule\'s kind (answerKind); the kind a reply is stored with, as answerKind',
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
