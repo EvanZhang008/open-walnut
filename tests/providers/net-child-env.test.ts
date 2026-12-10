@@ -20,7 +20,7 @@ afterAll(() => { if (root.includes('wn-net-env-')) fs.rmSync(root, { recursive: 
 
 describe('walnut-net congestion controller', () => {
   it('is Cubic unless the environment names one, and a named one is passed on as it is', () => {
-    expect(netChildEnv({ PATH: '/bin' })).toEqual({ PATH: '/bin', WALNUT_NET_CC: 'cubic' })
+    expect(netChildEnv({ LANG: 'C' })).toEqual({ LANG: 'C', WALNUT_NET_CC: 'cubic' })
     expect(netChildEnv({ WALNUT_NET_CC: '  ' }).WALNUT_NET_CC).toBe('cubic')
     expect(netChildEnv({ WALNUT_NET_CC: 'bbr' }).WALNUT_NET_CC).toBe('bbr')
     expect(netChildEnv({ WALNUT_NET_CC: 'cubic' }).WALNUT_NET_CC).toBe('cubic')
