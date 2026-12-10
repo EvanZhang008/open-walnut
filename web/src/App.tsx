@@ -50,16 +50,17 @@ import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
 import { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } from './contexts/RouteShownContext';
 import { usePageSwitchLatency } from './utils/page-switch-latency';
-import { isWebKitRendering } from './utils/webkit-engine';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
 ensureCoreAppsRegistered();
 
 const StableMainPage = memo(MainPage);
-/** Hidden Home skips its layout (globals.css .main-page-wrapper-skipped), except in WebKit, which
- *  still reports size changes of skipped content to every resize watcher under it. */
-const HIDDEN_HOME_SKIPS_LAYOUT = !isWebKitRendering();
+/** Hidden Home is never skipped with content-visibility (2026-12-10): in Chromium a page opened
+ *  while Home was skipped could stay without layout boxes for seconds (a new note's editor had no
+ *  box, so it never took the caret: quick-question-names.spec.ts), and WebKit, the Mac app's
+ *  engine, still reported size changes of skipped content. Its readers read nothing while it is
+ *  away instead (RouteShownContext.ts). */
 
 function SessionsRedirect() {
   const [searchParams] = useSearchParams();
@@ -204,7 +205,7 @@ export function App() {
       <FirstRunHost />
       <TopicDialogsHost />
       <DialogResizeEdges />
-      <div className={isHome ? 'main-page-wrapper' : `main-page-wrapper main-page-wrapper-hidden${HIDDEN_HOME_SKIPS_LAYOUT ? ' main-page-wrapper-skipped' : ''}`}>
+      <div className={isHome ? 'main-page-wrapper' : 'main-page-wrapper main-page-wrapper-hidden'}>
         <RouteShownSignalSetter signal={homeShown} shown={isHome} />
         <RouteShownContext.Provider value={isHome}>
           <RouteShownSignalContext.Provider value={homeShown}>

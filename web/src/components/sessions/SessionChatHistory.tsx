@@ -3874,7 +3874,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // step until its rows are drawn (windowGrowth moves); the effect running again for anything else
   // keeps it. While the box scrolls the turn goes, and comes back first once it is still.
   // None while the page is away (Home behind another route): nothing of it shows, and each step
-  // reads the box, which there lays the whole of Home out again (home-hidden-reads-no-layout.spec.ts).
+  // reads the box, which there lays the whole of Home out again.
   // Back on show it goes on where it stopped.
   useEffect(() => {
     if (heldRows <= 0 || !routeShown) return;

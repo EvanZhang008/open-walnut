@@ -257,7 +257,7 @@ test('a re-sort that takes the row at the top of the view away does not scroll t
   expect(Math.abs(nextAfter!.top - next.top), 'the list followed the row it re-sorted').toBeLessThanOrEqual(40)
 })
 
-// Hidden Home reads no box of its own (home-hidden-reads-no-layout.spec.ts): the list's place is
+// Hidden Home reads no box of its own (useScrollAnchor.ts): the list's place is
 // not held while Home is behind Org, and the row the person read goes back where it stood as Home
 // shows again, however the list changed above it meanwhile (2026-12-10).
 test('the rows on screen are where they were after a visit to Org while tasks came and went above them', async ({ page, baseURL }) => {

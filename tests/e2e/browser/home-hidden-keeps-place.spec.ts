@@ -2,10 +2,8 @@
  * Home, hidden behind another page, comes back as it was left: each chat column where its reader
  * was, the same row at the top of the box.
  *
- * Off WebKit, hidden Home skips its layout and paint while away (`.main-page-wrapper-skipped`,
- * content-visibility: hidden; 2026-12-10, on the user's page weight every layout of the page in
- * front laid out Home's 17k nodes too), and in either engine nothing of it is read while away
- * (useScrollAnchor, SessionChatHistory). That must cost nothing he sees: the boxes keep their
+ * In either engine nothing of hidden Home is read while it is away (useScrollAnchor,
+ * SessionChatHistory). That must cost nothing he sees: the boxes keep their
  * scroll places, in both engines (the Mac app is WebKit).
  */
 import { test, expect, type Page } from '@playwright/test'

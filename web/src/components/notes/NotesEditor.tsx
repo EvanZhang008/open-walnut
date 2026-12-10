@@ -58,6 +58,7 @@ import type { NoteListItem } from '@/api/notes-v2';
 import type { Task } from '@open-walnut/core';
 import { openExternalLink, openInDefaultBrowser } from '@/plugins/link-handlers';
 import { loadsAs } from './editor-keep-source';
+import { focusWhenLaidOut } from '@/utils/focus-when-laid-out';
 import './notes-editor.css';
 import './editor-mic.css';
 
@@ -387,11 +388,9 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       ] : []),
     ],
     content: normalizeForEditor(entityRefsToMarkdownLinks(content)),
-    // 'start', NOT 'end' — focusing 'end' scrolls every opened note to the
-    // BOTTOM (user-reported). The shell restores the remembered per-doc scroll
-    // after mount (MarkdownEditorPanel scroll memory), so top is only the
-    // first-visit default.
-    autofocus: autoFocus ? 'start' : false,
+    // Never tiptap's own focus-at-create option: it focuses once, a tick after mount, and the editor may have no
+    // box yet then (the focus lands nowhere). The effect below focuses it once it is laid out.
+    autofocus: false,
     onUpdate: ({ editor, transaction }) => {
       if (isExternalUpdate.current) return;
       // `setEditable` (a phone's Edit / Done) emits an update with no change to the document.
@@ -556,6 +555,14 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
   // Keep editorRef in sync
   useEffect(() => {
     editorRef.current = editor;
+  }, [editor]);
+
+  // An editor made to take the caret gets it once it has a box (utils/focus-when-laid-out.ts), at
+  // the start: 'end' scrolls every opened note to its bottom (user-reported). Only when it is made.
+  const autoFocusAtMount = useRef(autoFocus);
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !autoFocusAtMount.current) return;
+    return focusWhenLaidOut(editor.view.dom as HTMLElement, () => { if (!editor.isDestroyed) editor.commands.focus('start'); });
   }, [editor]);
 
   // The notes list came or changed: links are drawn again, so a missing one shows as missing.
