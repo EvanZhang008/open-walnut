@@ -20,6 +20,8 @@ import type { Task } from '../types.js';
 import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
 import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
+import { nodeClosesNow } from './thread-node-close.js';
+import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
 export interface HeldRow { id: string; title: string; state: ThreadState; updatedAt: string; task?: { id: string; title: string } }
@@ -32,6 +34,12 @@ export interface ThreadsHeldState {
   below: HeldRow[];
   /** Its own threads closed in the last 24 hours (a move to another node is no close). */
   closedDay: number;
+  /**
+   * Its pile of old answered threads to clear (thread-tidy-stale.ts), where it may close a finished
+   * thread itself. Worked out only when the whole inventory is said (one send in ten): the state is
+   * built on every send, and the pile of a node with hundreds of threads takes tens of milliseconds.
+   */
+  stale?: () => StalePile | null;
   /** Each own open thread: who opened it. */
   openedBy: Record<string, ThreadWriter | undefined>;
   /** Each own thread id no longer open: who ended it (its close, or who merged it away) and when. */
@@ -67,8 +75,10 @@ const GROUPS: ReadonlyArray<{ head: string; has: (s: ThreadState) => boolean }> 
 ];
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
-export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number): ThreadsHeldState {
+export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false): ThreadsHeldState {
   const own = threads.filter((t) => !t.closed && !t.movedTo);
+  let pile: StalePile | null | undefined;
+  const stale = tidy ? () => (pile === undefined ? (pile = stalePileOf({ taskId: node, threads: threads as OrgThread[] }, now)) : pile) : undefined;
   const openedBy: ThreadsHeldState['openedBy'] = {};
   const endedBy: ThreadsHeldState['endedBy'] = {};
   const endedAt: ThreadsHeldState['endedAt'] = {};
@@ -85,6 +95,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
     below: below.filter((t) => !t.closed && !mine.has(t.id) && t.owner && t.owner.task_id !== node)
       .map((t) => rowOf(t, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
+    ...(stale ? { stale } : {}),
     openedBy, endedBy, endedAt,
   };
 }
@@ -96,6 +107,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
     + `${s.below.length ? ` (${s.below.length} held by tasks below)` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.`;
+  const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
     return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
@@ -111,7 +123,8 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
     }
     // A group head with no line under it after the cut says nothing.
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
-    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : [])].join('\n');
+    // The tidy ask is kept whatever the cut: the list gives way to it.
+    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
   };
   for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {
     const text = render(n);
@@ -277,7 +290,7 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
     if (!task || !keepsThreads(task) || task.phase === 'COMPLETE') return null;
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(task.id)).threads;
-    const s = heldStateOf(task.id, threads, await belowOf(task.id, threads, now), now);
+    const s = heldStateOf(task.id, threads, await belowOf(task.id, threads, now), now, nodeClosesNow());
     return s.own.length || s.below.length ? s : null;
   } catch {
     return null;
