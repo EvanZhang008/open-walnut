@@ -50,6 +50,10 @@ export interface SignInAsk {
   heldAt?: number
   /** When that request ran out with the person not there: their yes can no longer bring the prompt up by itself. */
   lapsed?: number
+  /** When the tab last went to the person for this ask (their Take over, their yes on a card): from then they are expected to finish and press Done. */
+  takenAt?: number
+  /** When they were reminded that the tab still waits for them (sign-in-late.ts): once per time the tab went to them. */
+  still?: number
   at: number
   end?: { why: SignInEnd; at: number }
   /** The agent read that end in an answer of its own call; absent a moment after the end, Walnut tells its task (sign-in-late.ts). */
@@ -58,15 +62,26 @@ export interface SignInAsk {
 
 /** An ask is kept this long at most, answered or not. */
 export const ASK_MS = 60 * 60_000
+/**
+ * Unless the person took the tab for it: then it is kept this long from that moment, so their
+ * Done still ends it, and reaches the task, when they come back to that computer hours or days
+ * later (the tab closed, Stop and Done end it sooner).
+ */
+export const TAKEN_KEEP_MS = 7 * 24 * 60 * 60_000
 /** An answered ask stays readable this long, for the agent's next call. */
 const ENDED_KEEP_MS = 10 * 60_000
 
 const asks = keptMap<SignInAsk>('browser-sign-in')
+
+/** Until when an open ask is kept. */
+export function askUntil(a: Pick<SignInAsk, 'at' | 'takenAt'>): number {
+  return a.takenAt ? Math.max(a.at + ASK_MS, a.takenAt + TAKEN_KEEP_MS) : a.at + ASK_MS
+}
 const waiters = new Map<string, Set<() => void>>()
 
 function sweep(now = Date.now()): void {
   for (const [id, a] of asks) {
-    if (now - a.at > ASK_MS || (a.end && now - a.end.at > ENDED_KEEP_MS)) {
+    if (now > askUntil(a) || (a.end && now - a.end.at > ENDED_KEEP_MS)) {
       asks.delete(id)
       for (const fn of waiters.get(id) ?? []) fn()
       waiters.delete(id)
@@ -129,6 +144,27 @@ export function markLapsed(id: string): void {
   const a = asks.get(id)
   if (!a || a.end || a.lapsed) return
   a.lapsed = Date.now()
+  asks.changed()
+}
+
+/**
+ * The tab went to the person (every way it does: routes/browser-view-v1.ts takeOver): its open ask
+ * waits on them at that computer from now. A reminder they got for an earlier time is behind them.
+ */
+export function markTaken(device: string, tab: number, owner: string, now = Date.now()): SignInAsk | undefined {
+  const a = openAsk(device, tab, owner)
+  if (!a) return undefined
+  a.takenAt = now
+  delete a.still
+  asks.changed()
+  return a
+}
+
+/** The person was reminded that the tab still waits for them. */
+export function markStill(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.end || a.still) return
+  a.still = Date.now()
   asks.changed()
 }
 

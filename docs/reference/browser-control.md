@@ -260,6 +260,16 @@ extension's Settings, reached from the key's popover in the side panel or the to
   notification that was not sent; and the button by its name on your screen (the card's
   Approve; Take over only in the Browser view). Quiet mode itself is unchanged: it holds the
   push, and the card stays in Walnut's window and under Needs you.
+- **A tab that went to you and was left.** Your yes on a card can come from your phone, far from
+  the computer the tab comes up on; the tab is yours then, so nothing lapses, and nobody is there
+  to press Done. Every way a tab goes to you (Take over in the Browser view, Approve on a card,
+  the tab that follows your "ready"; `TAKEN_REMINDS`) starts a clock: with the sign-in not
+  finished after 5 minutes you get one card, "Still waiting at your computer: ...", saying where
+  the tab is and what to press there (once per time the tab went to you). **Approve** on it
+  brings the tab to the front again; **Deny** ends the ask and gives the tab back to the agent.
+  The agent's waiting call says you may be away and to leave the tab alone (`still: true`). An
+  ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
+  whenever it comes, ends it and wakes the task.
 - **A wait crosses a Walnut restart.** A deploy restarts Walnut many times a day, so every ask that
   waits on you (a sign-in, a trusted upload, a step that buys, sends or deletes, a new site, a new
   sign-in on a site you have open, a saved login's fill) is kept in `WALNUT_HOME/kept-asks/`

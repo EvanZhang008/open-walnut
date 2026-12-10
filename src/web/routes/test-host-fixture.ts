@@ -336,6 +336,12 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       const { PASSKEY_HOLD_MS } = await import('../../core/browser-control/sign-in-late.js')
       return { lapsed: await lapseDue(Date.now() + PASSKEY_HOLD_MS + 60_000) }
     }
+    case 'sign-in-idle': {
+      // The tabs that went to the person were left unfinished (sign-in-late.ts), as after their few minutes.
+      const { remindDue } = await import('../../core/browser-control/sign-in-ring.js')
+      const { TAKEN_IDLE_MS } = await import('../../core/browser-control/sign-in-late.js')
+      return { reminded: await remindDue(Date.now() + TAKEN_IDLE_MS + 60_000) }
+    }
     case 'advance-clock': {
       advanceFixtureClock(typeof body.ms === 'number' ? body.ms : 0)
       pushAll()

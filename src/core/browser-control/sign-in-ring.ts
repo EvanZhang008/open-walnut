@@ -20,6 +20,10 @@
  * (`readyTakeOver`), with no second card. And an answer of theirs that no call of the agent's read
  * (ready, Done) is told to the task (`tellUnheard`).
  *
+ * A tab that went to the person and was left unfinished (their yes came from a phone, away from
+ * that computer) gets one card saying where it waits (`remind`); its Approve brings the tab to the
+ * front again, its Deny gives the tab back to the agent.
+ *
  * It asks whatever the Approvals switch says: nothing here is an agent's step waiting for a yes,
  * it is a step only the person's hands can take (as a host's sign-in letter is).
  */
@@ -28,8 +32,8 @@ import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
-import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markRung, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
-import { endNote, grantReady, lapsedAsks, lateWords, readyNote, taskSession, takeReady, tellTask } from './sign-in-late.js'
+import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markRung, markStill, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { endNote, grantReady, idleAsks, lapsedAsks, lateWords, readyNote, stillWords, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
 
@@ -39,6 +43,8 @@ interface Prompt {
   took?: true
   /** The card that replaced a passkey's once its page stopped waiting: the one reminder of that ask. */
   late?: true
+  /** The card that reminds them of a tab that went to them and waits, unfinished, at their computer. */
+  still?: true
   /** The browser's name, for the words of the card that replaces this one. */
   browser?: string
   testRun?: string
@@ -230,6 +236,8 @@ export interface RingDeps {
   takeOver: (at: { owner: string; device: string; tab: number }, from: 'approval' | 'ready') => Promise<boolean>
   /** Whether the person has the tab now (they took it over). */
   driving: (at: { owner: string; device: string; tab: number }) => boolean
+  /** The tab goes back to the agent (their no on the reminder of a tab left with them). */
+  handBack: (at: { owner: string; device: string; tab: number }) => Promise<void>
   /** Who asks, as a card names them: the task and its session. */
   requester: (owner: string) => Promise<ApprovalRequester>
 }
@@ -271,6 +279,49 @@ export async function lapseDue(now = Date.now()): Promise<string[]> {
   if (!d) return []
   const due = lapsedAsks(now, (a) => d.driving(a))
   await Promise.all(due.map((a) => lapse(a, d)))
+  return due.map((a) => a.id)
+}
+
+/** The asks whose reminder is being made, or was tried since the tab went to them: one try per time (in memory; a restart tries once more). */
+const reminding = new Map<string, number>()
+
+/**
+ * The tab went to the person and nothing was finished there (sign-in-late.ts): they may have said
+ * yes far from that computer. One card says where the tab waits; it is withdrawn with the ask
+ * (their Done). Not one of the rings the hourly limit counts: it follows their own act, once.
+ */
+async function remind(a: SignInAsk, d: RingDeps, now: number): Promise<void> {
+  if (reminding.get(a.id) === a.takenAt) return
+  reminding.set(a.id, a.takenAt ?? 0)
+  // The site and browser as the tab's last card named them: the tab's own address, never the agent's name for it.
+  const last = [...prompts.values()].filter((p) => sameTab(p, a)).sort((x, y) => y.at - x.at)[0]
+  const site = last?.site ?? a.page
+  try {
+    const requester = await d.requester(a.owner)
+    const cur = openAsk(a.device, a.tab, a.owner)
+    // Done, or the tab went to them anew, while that was read.
+    if (!cur || cur.id !== a.id || cur.takenAt !== a.takenAt || !d.driving(a)) return
+    const made = await card(stillWords({ site, taskTitle: requester.taskTitle, browser: last?.browser, kind: a.kind, sinceMs: now - (a.takenAt ?? now) }), requester, last?.testRun)
+    prompts.set(made.approval.id, {
+      owner: a.owner, device: a.device, tab: a.tab, at: Date.now(), still: true, took: true,
+      ...(site ? { site } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(last?.browser ? { browser: last.browser } : {}), ...(last?.testRun ? { testRun: last.testRun } : {}),
+    })
+    log.web.info('browser sign-in ask: the tab is with the person and nothing was finished, they are reminded where it waits', { device: a.device, owner: a.owner, tab: a.tab, site, approvalId: made.approval.id, sinceSec: Math.round((now - (a.takenAt ?? now)) / 1000) })
+    if (!openAsk(a.device, a.tab, a.owner)) { withdraw(a, 'The tab is past that step', true); return }
+    markStill(a.id)
+    markRung(a.id, await cardOnly(requester.taskId))
+    ownerChanged(a.owner)
+  } catch (err) {
+    log.web.warn('browser sign-in ask: the reminder of a tab left with the person was not made', { device: a.device, owner: a.owner, tab: a.tab, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** Every ask whose tab went to the person and was left unfinished by `now` gets its one reminder; the asks it found. */
+export async function remindDue(now = Date.now()): Promise<string[]> {
+  const d = deps
+  if (!d) return []
+  const due = idleAsks(now, (a) => d.driving(a))
+  await Promise.all(due.map((a) => remind(a, d, now)))
   return due.map((a) => a.id)
 }
 
@@ -338,7 +389,10 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   p.ended = Date.now()
   prompts.changed()
   if (a.status === 'denied') {
+    // Their no on the reminder of a tab left with them: the agent gets the tab back with the answer.
+    const theirs = deps.driving(p)
     if (endSignIn(p.device, p.tab, 'stopped', p.owner)) {
+      if (theirs) await deps.handBack(p).catch((err) => log.web.warn('browser sign-in ask: handing the tab back after their no failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) }))
       ownerChanged(p.owner)
       // The ask's own end tells the agent (its waiting call, or its task: tellIfUnheard), in the
       // words of a sign-in: not a second time as "your approval request", which it never made.
@@ -358,7 +412,8 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   // (A passkey's ask swept after its hour is long past its page's few minutes.)
   // The site their yes is for: the one the card named. With none named, the tab comes up as before.
   const page = open?.page ?? (p.site ? siteKey(`https://${p.site}`)?.domain : undefined)
-  const requester = page && (open ? open.lapsed : p.kind === 'passkey') ? await deps.requester(p.owner).catch(() => null) : null
+  // (A tab they have already is not asked again by the agent: their yes there brings it to the front, below.)
+  const requester = page && !deps.driving(p) && (open ? open.lapsed : p.kind === 'passkey') ? await deps.requester(p.owner).catch(() => null) : null
   if (page && requester && await taskSession(requester).catch(() => null)) {
     grantReady(p.owner, p.device, page)
     p.took = true
@@ -405,7 +460,11 @@ export function initSignInRing(d: RingDeps): void {
     if (a && prompts.has(a.id) && deps) void onSignInAnswer(a, deps)
   }, { global: true, interest: ['approval:changed'] })
   // (A leader switch's stop began: nothing more is written to the home.)
-  const t = setInterval(() => { if (homeWritesStopped()) return; void lapseDue().catch(() => undefined) }, LAPSE_CHECK_MS)
+  const t = setInterval(() => {
+    if (homeWritesStopped()) return
+    void lapseDue().catch(() => undefined)
+    void remindDue().catch(() => undefined)
+  }, LAPSE_CHECK_MS)
   t.unref?.()
 }
 
@@ -413,6 +472,7 @@ export function initSignInRing(d: RingDeps): void {
 export function _resetSignInRingForTesting(): void {
   prompts.clear()
   ringing.clear()
+  reminding.clear()
 }
 
 /** Tests: what the ring reaches the browser and the task through; answers what it was. */

@@ -17,6 +17,13 @@
  *     agent's read within a moment is told to the task's session, which wakes it (`tellTask`);
  *   - the agent is told where the person was really asked (`whereAsked`): a card in Walnut only
  *     while quiet mode holds the notification, and the name of the button they press.
+ *
+ * And a tab that went to the person and was left there. Their yes on a card can come from their
+ * phone, far from the computer the tab comes up on; nothing lapses then (the tab is theirs) and
+ * nobody is there to press Done. So every way a tab goes to them (TAKEN_REMINDS) starts a clock:
+ * with no Done after TAKEN_IDLE_MS they get one card saying where the tab waits and that Done is left
+ * (`stillWords`, sign-in-ring.ts `remind`), the agent is told they may be away (`stillNote`), and
+ * the ask is kept for days, so their Done, whenever it comes, still reaches the task.
  */
 import { log } from '../../logging/index.js'
 import type { ApprovalRequester } from '../approvals/types.js'
@@ -51,6 +58,60 @@ export const END_TOLD: Record<SignInEnd, true | string> = {
   ready: true,
   stopped: true,
   gone: 'not the person\'s answer: the tab closed, went to another site or to another task, and the agent\'s next step in it says so',
+}
+
+/**
+ * Every way a tab goes to the person (routes/browser-view-v1.ts takeOver `from`): whether a tab
+ * left unfinished there gets the reminder, or why not. They can say yes from any device, so no way
+ * is known to have them at that computer. A new way is decided here (a test reads the ways).
+ */
+export const TAKEN_REMINDS: Record<'view' | 'approval' | 'ready', true | string> = {
+  view: true,
+  approval: true,
+  ready: true,
+}
+
+/** How long a tab is left with the person, nothing finished, before they are reminded where it waits. */
+export const TAKEN_IDLE_MS = 5 * 60_000
+
+/** The open asks whose tab went to the person this long ago, still theirs, not yet reminded. */
+export function idleAsks(now: number, driving: (a: SignInAsk) => boolean): SignInAsk[] {
+  return openAsks().filter((a) => a.takenAt !== undefined && !a.still && now - a.takenAt >= TAKEN_IDLE_MS && driving(a))
+}
+
+/** "about 5 minutes", "about 2 hours": how long ago, for a person. */
+function ago(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000))
+  if (min < 90) return `${min} minute${min === 1 ? '' : 's'}`
+  const h = Math.round(min / 60)
+  return `${h} hour${h === 1 ? '' : 's'}`
+}
+
+/** The card that reminds the person of a tab that went to them and waits, unfinished, at their computer. */
+export function stillWords(o: { site?: string; taskTitle?: string; browser?: string; kind?: 'passkey'; sinceMs: number }): { what: string; detail: string } {
+  const site = o.site || 'a site'
+  const who = o.taskTitle ? `"${o.taskTitle.slice(0, 60)}"` : 'a Walnut agent'
+  const task = o.taskTitle ? `The task "${o.taskTitle}"` : 'A Walnut agent'
+  const where = o.browser ? `in ${o.browser}` : 'in the browser on your computer'
+  const step = o.kind === 'passkey'
+    ? 'press the page\'s "Try again" if no passkey prompt shows, and use your passkey'
+    : 'sign in on the page'
+  return {
+    what: `Still waiting at your computer: ${o.kind === 'passkey' ? 'your passkey' : 'your sign-in'} on ${site} for ${who}`.slice(0, 300),
+    detail: [
+      `${o.site ? `The ${o.site} tab` : 'A tab'} came up ${where} ${ago(o.sinceMs)} ago (you said yes, or took it over), and Done was not pressed there since. ${task} waits for it: the agent cannot use the tab while it is yours. It can only be finished at that computer.`,
+      `Signed in already? Press Done on the tab's pill or in the task's Browser view: that is all that is left. If not, ${step} first. Approve on that computer brings the tab to the front again.`,
+      'Deny, and the task is told you did not sign in and gets the tab back.',
+    ].join('\n'),
+  }
+}
+
+/** What the agent hears while the tab is with the person, unfinished, after they were reminded. */
+export function stillNote(a: Pick<SignInAsk, 'site' | 'kind' | 'takenAt' | 'quiet'>, now = Date.now()): string {
+  const on = a.site ? ` on ${a.site}` : ''
+  return `The tab went to the person ${ago(now - (a.takenAt ?? now))} ago${on} and they have not pressed Done: they may not be at that computer (a yes on Walnut's card can come from their phone), or they signed in and left the tab. `
+    + `Walnut reminded them with a card that says where the tab waits${a.quiet ? ' (in Walnut only: their Focus or quiet mode holds the notification)' : ' and a notification'}. `
+    + 'Do not act in this tab (it is theirs until Done) and make no second request. Wait with request_sign_in and this request: it answers done when they press Done, however late (if you are not waiting then, Walnut tells this task).'
 }
 
 /** The open asks whose page stopped waiting (PAGE_WAITS: the held request of their kind ran out) with the person not on the tab. */
@@ -113,7 +174,8 @@ export function whereAsked(a: { rung?: boolean; quiet?: boolean; driving?: boole
 }
 
 /** What the agent tells the person to press, by the words on their screen. `lapsed`: the page stopped waiting for their passkey. */
-export function howToAct(a: { rung?: boolean; driving?: boolean; lapsed?: boolean }): string {
+export function howToAct(a: { rung?: boolean; driving?: boolean; lapsed?: boolean; still?: boolean }): string {
+  if (a.driving && a.still) return 'go to the computer the tab is on (Approve on Walnut\'s card that starts "Still waiting at your computer" brings it to the front there), finish in the tab, then press Done on the tab\'s pill or in this task\'s Browser view'
   if (a.driving) return 'finish in the tab that is in front of them, then press Done on the tab\'s pill or in this task\'s Browser view'
   const view = 'open this task\'s Browser view (the browser chip at the top of this task\'s chat) and press Take over'
   if (a.lapsed) {

@@ -911,17 +911,21 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
   // Where the person was really asked (sign-in-ring.ts): never a notification that was not sent, and the button by its name.
   const said = { rung: now.rung === true, quiet: now.quiet === true, driving: facts?.driving === true }
   const lapsed = now.kind === 'passkey' && !!now.lapsed && !said.driving
+  // The tab went to them and was left unfinished: they were reminded where it waits (sign-in-late.ts).
+  const still = said.driving && !!now.still
   res.status(202).json({
-    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, rung: said.rung, ...(said.quiet ? { quiet: true } : {}), ...(said.driving ? { driving: true } : {}), ...(lapsed ? { lapsed: true } : {}),
+    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, rung: said.rung, ...(said.quiet ? { quiet: true } : {}), ...(said.driving ? { driving: true } : {}), ...(lapsed ? { lapsed: true } : {}), ...(still ? { still: true } : {}),
     ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
     // Open until they answer, and their answer is told to the task when no call waits (sign-in-ring.ts tellIfUnheard): a command that gave up says so.
-    untilBack: true, expiresAt: new Date(now.at + si.ASK_MS).toISOString(),
-    how: late.howToAct({ ...said, lapsed }),
+    untilBack: true, expiresAt: new Date(si.askUntil(now)).toISOString(),
+    how: late.howToAct({ ...said, lapsed, still }),
     error: lapsed
       ? late.lapsedNote(now.site ?? now.page, said)
-      : now.kind === 'passkey'
-        ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: ${late.whereAsked(said)}. The passkey prompt shows once they have the tab`
-        : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: ${late.whereAsked(said)}. Then they sign in and press Done`,
+      : still
+        ? late.stillNote(now)
+        : now.kind === 'passkey'
+          ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: ${late.whereAsked(said)}. The passkey prompt shows once they have the tab`
+          : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: ${late.whereAsked(said)}. Then they sign in and press Done`,
   })
   return undefined
 }

@@ -581,3 +581,110 @@ test('the page stopped waiting before the person came: the card says so, their A
   await verify().close().catch(() => undefined)
   await mine.close()
 })
+
+/** The cards that remind the person of a tab that went to them and waits, unfinished, at their computer. */
+const stillCards = async (page: Page): Promise<Array<{ id: string; what: string }>> =>
+  ((await (await page.request.get(`${base}/api/v1/approvals?status=pending`)).json()) as { approvals?: Array<{ id: string; what: string }> }).approvals?.filter((a) => a.what.startsWith('Still waiting at your computer')) ?? []
+
+// The person's yes can come from their phone, far from the computer: the tab comes up there with
+// nobody in front of it, it is theirs (so nothing lapses), and before this nothing more reached
+// them. Five minutes with nothing finished: one card says where the tab waits; its Approve brings
+// the tab to the front again; and their Done, with no call of the agent's waiting, wakes the task.
+test('their Approve came from a phone, away from the computer: the tab left there gets one reminder, and their late Done wakes the task', async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  await expect(column(page)).toBeVisible({ timeout: 30_000 })
+  const mine = await ctx.newPage()
+  await mine.goto('about:blank')
+  await mine.bringToFront()
+  expect(await pending(page)).toHaveLength(0)
+  expect(await stillCards(page)).toHaveLength(0)
+
+  const opened = await act(page, { action: 'open', url: `${site.url()}?auto=1&away=1` })
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200)
+  const tab = opened.body.tab as number
+  const away = (): Page => ctx.pages().filter((p) => p.url().includes('away=1')).at(-1)!
+  let off: Record<string, any> | undefined
+  await expect.poll(async () => {
+    off = (await act(page, { action: 'snapshot', tab })).body.hand_off
+    return off?.why
+  }, { timeout: 20_000 }).toBe('passkey_needs_person')
+  const request = off!.request as string
+  await expect.poll(async () => (await pending(page)).length, { timeout: 20_000 }).toBe(1)
+  const top = async (p: Page, px: number) => { await p.evaluate((t) => { const c = document.getElementById('proof-caption'); if (c) { c.style.bottom = 'auto'; c.style.top = `${t}px` } }, px).catch(() => undefined) }
+  const proof = await startProofVideo(page)
+  const tabProof = await startProofVideo(away())
+  if (proof.on) { await top(page, 96); await top(away(), 300) }
+  await proof.caption('A task\'s agent is at a step that asks for your passkey, in a tab behind your window. Walnut asks you with this card, on your phone too')
+  await tabProof.caption('The agent\'s tab, behind your window')
+  await expect(page.getByTestId('approval-what').first()).toContainText(`Take over the ${RP} tab to use your passkey`)
+  await proof.hold(3000)
+
+  // Their yes from the phone: the answer route, as the phone app calls it. Nobody is at the computer.
+  const before = authLog().length
+  const [first] = await pending(page)
+  await proof.caption('You tap Approve on your phone, away from the computer (sent here as the phone app sends it)')
+  const yes = await page.request.post(`${base}/api/v1/approvals/${first.id}/answer`, { data: { decision: 'approve', device: { kind: 'ios-app', name: 'Test Phone' } } })
+  expect(yes.ok(), await yes.text()).toBe(true)
+  await expect.poll(() => frontOf(tab), { timeout: 20_000 }).toEqual({ active: true, focused: true })
+  await tabProof.caption('The tab came up on the computer, with its passkey prompt. Nobody is there to answer it')
+  await proof.caption('The tab is yours now, so nothing expires, and the agent waits for your Done. Before this fix nothing more reached you')
+  await proof.hold(3500)
+  expect(authLog().length).toBe(before)
+  const waiting = await act(page, { action: 'request_sign_in', tab, request })
+  expect(waiting.status, JSON.stringify(waiting.body)).toBe(202)
+  expect(waiting.body).toMatchObject({ code: 'sign_in_waiting', driving: true })
+  expect(waiting.body.still).toBeUndefined()
+  expect(await stillCards(page)).toHaveLength(0)
+
+  // Five minutes with nothing finished there (the fixture says they passed).
+  const r = await page.request.post(`${base}/api/test/host-fixture`, { data: { action: 'sign-in-idle' } })
+  expect(((await r.json()) as { reminded?: string[] }).reminded).toContain(request)
+  await expect.poll(async () => (await stillCards(page)).length, { timeout: 20_000 }).toBe(1)
+  await expect(page.getByTestId('approval-what').first()).toContainText(`Still waiting at your computer: your passkey on ${RP}`, { timeout: 20_000 })
+  await proof.caption('5 minutes later, nothing was finished there. Walnut reminds you once: this card (and a notification) says where the tab waits')
+  await page.screenshot({ path: path.join(SHOTS, 'still-card.png') })
+  await proof.hold(4500)
+  // The agent is told they may be away, and to leave the tab alone.
+  const told = await act(page, { action: 'request_sign_in', tab, request })
+  expect(told.body).toMatchObject({ code: 'sign_in_waiting', driving: true, still: true })
+  expect(told.body.error).toMatch(/they may not be at that computer/)
+  expect((await act(page, { action: 'snapshot', tab })).body.code).toBe('person_driving')
+  // Once: more minutes make no second card.
+  await page.request.post(`${base}/api/test/host-fixture`, { data: { action: 'sign-in-idle' } })
+  expect(await stillCards(page)).toHaveLength(1)
+
+  // Back at the computer, in another window: Approve on the card brings the tab to the front again.
+  await mine.bringToFront()
+  await expect.poll(() => frontOf(tab), { timeout: 20_000 }).not.toEqual({ active: true, focused: true })
+  await proof.caption('Later you are back at the computer and press Approve on the card: the tab comes to the front again')
+  await page.getByTestId('approval-approve').first().click()
+  await expect.poll(() => frontOf(tab), { timeout: 20_000 }).toEqual({ active: true, focused: true })
+  await expect.poll(async () => (await stillCards(page)).length, { timeout: 20_000 }).toBe(0)
+  // The page's own "Try again", and their passkey (a test key stands in for Touch ID).
+  await personPasskey(away())
+  await tabProof.caption('You press the page\'s sign-in button again and use your passkey (a test key stands in for Touch ID)')
+  await away().locator('#signin').click()
+  await expect(status(away())).toHaveText(`Signed in as ${userName} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+  await away().screenshot({ path: path.join(SHOTS, 'still-signed-in.png') })
+  await tabProof.hold(2500)
+
+  // Done, long after the agent gave up waiting: no call of its reads it, so Walnut wakes the task.
+  await press(page, chip(page))
+  await expect(hand(page)).toContainText('You have this tab in your browser', { timeout: 20_000 })
+  await proof.caption('You press Done. The agent gave up waiting long ago, so Walnut wakes its task: "the person signed in"')
+  await press(page, hand(page).getByRole('button', { name: 'Done' }))
+  await expect.poll(async () => JSON.stringify(await (await page.request.get(`/api/v1/sessions/${sid}/history?tail=50`)).json()).includes(`pressed Done on tab ${tab}: the tab is yours again`), { timeout: 60_000 }).toBe(true)
+  expect((await act(page, { action: 'snapshot', tab })).status).toBe(200)
+  expect(await stillCards(page)).toHaveLength(0)
+  await proof.caption('The task was told and goes on, signed in')
+  await proof.hold(2500)
+  await proof.stop('agent-passkey-away-walnut')
+  await tabProof.stop('agent-passkey-away-tab')
+  await away().close().catch(() => undefined)
+  await mine.close()
+})

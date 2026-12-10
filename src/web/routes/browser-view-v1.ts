@@ -35,7 +35,7 @@ import { log } from '../../logging/index.js'
 import { bus, EventNames } from '../../core/event-bus.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { endStream, streamFrame, streamPush, _resetBrowserStreamsForTesting } from './browser-view-stream.js'
-import { endSignIn, openAsk } from '../../core/browser-control/sign-in-ask.js'
+import { endSignIn, markTaken, openAsk } from '../../core/browser-control/sign-in-ask.js'
 import { siteKey } from '../../core/vault/url-match.js'
 
 const hub = () => import('../../core/browser-control/hub.js')
@@ -255,6 +255,9 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     const out = (await h.send(at.device, 'view_takeover', { tab: at.tab, owner: at.owner }, allow, 15_000) ?? {}) as Record<string, unknown>
     h.noteTab(at.device, at.tab, { driving: true })
     h.noteActed(at.device, at.tab)
+    // A sign-in asked of them there waits on them at that computer from now: left unfinished, they
+    // are reminded where the tab is (sign-in-late.ts TAKEN_REMINDS: every `from`).
+    markTaken(at.device, at.tab, at.owner)
     log.web.info('browser view take over', { device: at.device, owner: at.owner, tab: at.tab, by: 'person', from })
     return out
   }
@@ -280,6 +283,13 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       return true
     },
     driving: (at) => h.viewOf(at.owner).tabs.some((t) => t.device === at.device && t.tab === at.tab && t.driving === true),
+    handBack: async (at) => {
+      const s = await sites()
+      await h.send(at.device, 'view_handback', { tab: at.tab, owner: at.owner }, s.allowOf(await s.readSites()), 10_000)
+      h.noteTab(at.device, at.tab, { driving: false })
+      h.noteActed(at.device, at.tab)
+      log.web.info('browser view hand back', { device: at.device, owner: at.owner, tab: at.tab, by: 'person', from: 'card' })
+    },
     requester: (owner) => d.requesterFor(owner),
   })).catch(() => undefined)
 

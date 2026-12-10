@@ -80,6 +80,13 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
           next: `Tell the person in one line that the page stopped waiting for their passkey and to ${how}. Then ${again} until it answers ready (or done), and on ready do the passkey step again. ${orEnd}`,
         }
       }
+      // The tab went to them and was left unfinished: they may have said yes away from that computer, and were reminded.
+      if (body.still === true) {
+        return {
+          outcome: String(body.error ?? 'The tab is with the person and nothing was finished there.'),
+          next: `Do not act in the tab. Tell the person once, in one line, that the tab waits at their computer and to ${how}. Then ${again} until it answers done. ${orEnd}`,
+        }
+      }
       return {
         outcome: String(body.error ?? 'Waiting for the person to sign in themselves.'),
         // A passkey shows only once they have the tab (passkey-ask.ts): never "press Touch ID" before that.
