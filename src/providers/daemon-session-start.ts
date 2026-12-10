@@ -179,9 +179,12 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       return sendError(ws, id, result.message, { errorKind: result.errorKind, code, reason, home, state, ...(to ? { to } : {}) }, 'warn')
     }
     if (result instanceof Error) return sendError(ws, id, result.message, { errorKind: result.errorKind, ...(result.errorKind === 'budget_paused' ? { reason: 'budget_paused', code: 'BUDGET_PAUSED' } : result.errorKind === 'budget_checking' ? { reason: 'budget_checking', code: 'BUDGET_CHECKING' } : result.errorKind === 'session_live' ? { reason: 'session_live', code: 'SESSION_LIVE' } : result.errorKind === 'session_other_walnut' ? { reason: 'session_other_walnut', code: 'SESSION_NOT_OURS' } : {}) })
-    // The answer goes after the lines between its offset and the watcher's, as before. A replay
-    // that could not read the file never turns a started session into a failed start.
-    try { await addSubscriber(ws, sid, result.offset) } catch { /* logged by the replay */ }
+    // Subscribed (and its live lines held) at once; the answer goes now, before the first line
+    // the replay sends (that starts on a later microtask). The client takes the answer's offset as
+    // its floor, so the lines after it, replayed or live, all count. Not awaited: a start never
+    // waits on a replay read off the event loop, nor holds a daemon swap's drain for one.
+    const subscribed = addSubscriber(ws, sid, result.offset)
+    void Promise.resolve(subscribed).catch(() => { /* logged by the replay */ })
     return sendOk(ws, id, result)
   }
 

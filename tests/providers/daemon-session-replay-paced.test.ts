@@ -219,4 +219,22 @@ describe('the replay\'s edge cases', () => {
     // The held line still goes: no replay sent its range.
     expect(sent.map((e) => e.line)).toEqual(['{"live":1}'])
   })
+
+  it('a start answers before the first replayed line, so it never waits on the replay', async () => {
+    const { file, ends } = streamFile(50)
+    const frames: string[] = []
+    const ws = { readyState: 1, data: {} }
+    const sid = 's1'
+    const session = { jsonlPath: file, watcher: { offset: ends[ends.length - 1]!, pollTimer: null }, subscribers: new Subscribers<typeof ws>() }
+    const tailer = createDaemonSessionTailer({
+      sessions: new Map([[sid, session]]), wsId: () => 1, logMsg: () => {}, parsedFor: () => undefined,
+      sendEvent: (_ws: unknown, ev: string) => { frames.push(ev) }, socketBuffered: () => 0, closeClient: () => {},
+    } as never)
+    // What cmdStart does: subscribe, then answer in the same tick.
+    const replayed = tailer.addSubscriber(ws as never, sid, 0)
+    frames.push('ANSWER')
+    await replayed
+    expect(frames[0]).toBe('ANSWER')
+    expect(frames.filter((f) => f === 'jsonl').length).toBe(50)
+  })
 })
