@@ -52,7 +52,7 @@ import { ReadProgress, currentReadProgress, runWithReadAsk, runWithReadProgress 
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
 import { isHostAwayError, saysHostAway } from './remote-read-error.js'
-import { POLLED_JOIN_SLOW_READ_MS } from './polled-read-wait.js'
+import { joinCeilingOf } from './polled-read-wait.js'
 
 /** How long a request waits on a dial it started itself. */
 export const HOST_READ_DIAL_CAP_MS = 5_000
@@ -662,7 +662,7 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     return entry.work as Promise<T>
   }
   const onCut = (): void => { if (entry.started) { entry.cut = true; entry.outlived = true } }
-  return boundHostReadIn(host, join, { ...withTestBounds(deps), ...joinCeiling(entry, deps), onCut }, entry.progress).then((value) => {
+  return boundHostReadIn(host, join, { ...withTestBounds(deps), ...(entry.started && entry.outlived ? joinCeilingOf(deps) : {}), onCut }, entry.progress).then((value) => {
     // A request got the result itself: nothing is left to hand over.
     entry.cut = false
     cutResults.delete(fullKey)
@@ -675,18 +675,6 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     // Every request for it was answered before any let it run: it never will.
     if (!entry.started && entry.holders === 0 && sharedReads.get(fullKey) === entry) sharedReads.delete(fullKey)
   })
-}
-
-/**
- * A page's request (preferCopy, with a ceiling) that joins a read an earlier request already gave up
- * waiting on answers by POLLED_JOIN_SLOW_READ_MS at most (polled-read-wait.ts): the read is known slow,
- * and it goes on for the next request either way. Any other request keeps its own ceiling. (A host-judged
- * read's half, for the reads that are no shared bound read: sessions/host-history-reads.ts joinRead.)
- */
-function joinCeiling(entry: SharedRead, deps: Partial<BoundDeps>): Partial<BoundDeps> {
-  if (!entry.started || !entry.outlived || deps.preferCopy !== true || deps.answerByAt === undefined || !Number.isFinite(deps.answerByAt)) return {}
-  const answerByAt = Math.min(deps.answerByAt, Date.now() + POLLED_JOIN_SLOW_READ_MS)
-  return { answerByAt, answerByMs: Math.max(0, answerByAt - Date.now()) }
 }
 
 /** The thing behind `key` changed (a save): a kept or running read of it is out of date. */

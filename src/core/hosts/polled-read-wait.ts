@@ -25,16 +25,28 @@ export const POLLED_HOST_READ_MS = 4_500
 export const POLLED_JOIN_SLOW_READ_MS = 1_500
 
 /**
+ * The ceiling of a page's request (preferCopy, with a ceiling) that joins a read already known slow:
+ * POLLED_JOIN_SLOW_READ_MS at most, within its own. Any other request keeps its own (empty). Used by
+ * remote-read-bound.ts for a shared read an earlier request gave up on, and through slowJoinWaitMs
+ * by sessions/host-history-inflight.ts for a host-judged read older than a whole ceiling.
+ */
+export function joinCeilingOf(ask: { preferCopy?: boolean; answerByAt?: number }): { answerByAt: number; answerByMs: number } | Record<string, never> {
+  if (ask.preferCopy !== true || ask.answerByAt === undefined || !Number.isFinite(ask.answerByAt)) return {}
+  const now = Date.now()
+  const answerByAt = Math.min(ask.answerByAt, now + POLLED_JOIN_SLOW_READ_MS)
+  return { answerByAt, answerByMs: Math.max(0, answerByAt - now) }
+}
+
+/**
  * How long a page's request that joins a read started at `startedAt` waits for it before it answers
- * "still loading" (sessions/host-history-reads.ts joinRead): null while the read is younger than a
- * whole POLLED_HOST_READ_MS (wait for it as before) or the request has no ceiling, else what is left
- * of POLLED_JOIN_SLOW_READ_MS within the request's own ceiling `answerByAt`. Only a wait on a read
- * already under way: the read itself is bounded where it started.
+ * "still loading": null while the read is younger than a whole POLLED_HOST_READ_MS (wait for it as
+ * before) or the request has no ceiling, else its joinCeilingOf. Only a wait on a read already under
+ * way: the read itself is bounded where it started.
  */
 export function slowJoinWaitMs(startedAt: number, answerByAt: number): number | null {
-  const now = Date.now()
-  if (!Number.isFinite(answerByAt) || now - startedAt < POLLED_HOST_READ_MS) return null
-  return Math.max(0, Math.min(answerByAt, now + POLLED_JOIN_SLOW_READ_MS) - now)
+  if (Date.now() - startedAt < POLLED_HOST_READ_MS) return null
+  const c = joinCeilingOf({ preferCopy: true, answerByAt })
+  return 'answerByMs' in c ? c.answerByMs : null
 }
 
 /**
