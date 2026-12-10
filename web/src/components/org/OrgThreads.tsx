@@ -610,8 +610,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const byState = useGroupsByState(place, owner);
   // The cards drawn open for him in the last read: only a node's close of one of them stays greyed in
   // place (node-close-stay.ts); a card in a folded group or a closed list just moves, with its line.
+  // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
+  // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
   const drawnOpen = useRef<ReadonlySet<string>>(new Set());
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { seen: (t) => drawnOpen.current.has(t.id) });
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, seen: (t) => drawnOpen.current.has(t.id) });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;

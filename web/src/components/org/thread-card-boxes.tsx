@@ -146,7 +146,7 @@ function BoxField({ b, t, leave, follow, greyed }: { b: Box; t: OrgThread; leave
   const ref = boxRefOf(b);
   return (
     <div className="org-thread-box-field" {...(greyed ? { inert: true, 'aria-hidden': true, 'data-greyed': '' } : {})}>
-      <FollowUp threadId={t.id} title={t.title} owner={follow.owner} box={{ key: b.key, name: boxQuestionName(b) }}
+      <FollowUp threadId={t.id} title={t.title} owner={follow.owner} box={{ key: b.key, name: boxQuestionName(b) }} held={greyed}
         onSend={(text, images) => leave.boxWords({ re: ref.re, seen: b.ack }, text, () => follow.onFollowUp(t.id, text, images, ref))} />
     </div>
   );

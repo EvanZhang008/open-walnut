@@ -17,7 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
-import { useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecisionStayLabel } from './stay-label';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
@@ -30,7 +30,7 @@ export type { OnFollowUp };
  *  (chat/ReplyComposer.tsx): @, /, pictures and the mic as in the chat, its words kept per thread
  *  until sent, and kept in the box when a send fails. It never takes the focus by itself: a page
  *  shows many of them. */
-export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft }: {
+export function FollowUp({ threadId, title, owner, onSend, failure, box, placeholder, draft, held }: {
   threadId: string; title: string;
   /** Its words while empty, where it is a field of its own kind (the decision's: DECISION_FIELD). */
   placeholder?: string;
@@ -46,9 +46,13 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
    * (thread-box-draft.ts), named by the question it follows (`name`: its first words).
    */
   box?: { key: string; name: string };
+  /** Its own part of the card stays greyed in place (a box, a decision): with the card greyed whole, the box keeps its height at his send. */
+  held?: boolean;
 }) {
   // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
   const [failed, setFailed] = useState<boolean | string>(false);
+  // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
+  const cardHeld = useCardGreyed(threadId);
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
@@ -62,6 +66,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
         {...(box ? { label: named } : {})}
         testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
+        holdHeight={cardHeld || !!held}
         onSend={async (text, images) => {
           setFailed(false);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
@@ -203,6 +208,8 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
  */
 export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState; field?: { owner: Task | undefined } }) {
   const choice = useThreadChoice(t, onFollowUp, state);
+  // His choice on the decision greys its box in place (useAckStay.tsx hold): its field keeps its height.
+  const choiceHeld = useChoiceHeld(t.id);
   // Before its composer first reads its draft: the card's one field's words, into the decision's own (C3).
   useState(() => { if (field) carryCardDraftToDecision(t.id); return null; });
   if (!onFollowUp) return null;
@@ -212,7 +219,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
       {field && (
-        <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} onSend={async (text, images) => {
+        <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={async (text, images) => {
           const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
           if (ok) choice.markSent();
           return ok;

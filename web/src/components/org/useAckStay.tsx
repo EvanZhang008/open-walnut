@@ -72,8 +72,9 @@ export interface AckStayList {
 
 /**
  * How a list holds his presses. `every`: every press of his on a card greys it in place for the stay,
- * his Follow up and his Snooze too (which leave at once on the other lists): the new Threads screen's
- * old cards (request-view-old-cards.tsx), where the screen's rule is that nothing he does takes a card away.
+ * his Follow up and his Snooze too (which leave at once on a list without it): the Threads list
+ * (OrgThreads.tsx) and the new Threads screen's old cards (request-view-old-cards.tsx), where the rule
+ * is that nothing he does takes a card away. Guard: tests/web/request-view-old-cards-stay.test.ts.
  * `seen`: a card the list drew open for him in its last read; a node's close of one of them stays greyed
  * in its place (node-close-stay.ts). None given: every card counts as seen.
  */

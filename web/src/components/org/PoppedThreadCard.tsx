@@ -49,7 +49,7 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
-import { AckStayContext, ackStayAttrs, useChoiceHeld } from './useAckStay';
+import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld } from './useAckStay';
 import { AckStayLabel } from './stay-label';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
@@ -157,8 +157,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const stays = useContext(AckStayContext);
   // His choice on its decision held greyed: the card drawn as at his press, so no "Sent" line is added to it (ack-stay-draw.ts pictureOf).
   const choiceHeld = useChoiceHeld(t.id);
+  // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
+  const cardHeld = useCardGreyed(t.id);
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
-  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" onSend={reply('reply')} />;
+  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} onSend={reply('reply')} />;
   // The decision box's parts: its question (this card has no title of its own), its description once, its choices and its field.
   const decision: DecisionParts | undefined = decides ? {
     question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />,
@@ -215,6 +217,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             taskId={owner.task_id}
             testId="org-thread-popped-input"
             sendTestId="org-thread-popped-send"
+            holdHeight={choiceHeld || cardHeld}
             onSend={reply('reply')}
           />
           {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
