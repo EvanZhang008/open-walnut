@@ -418,7 +418,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...withResultSince(answerMax === undefined ? t : withoutWhole(t), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
+    ...below.map((t) => ({ ...withResultSince((answerMax === undefined ? t : withoutWhole(t)), t), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t, true) })),
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all, feed)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).

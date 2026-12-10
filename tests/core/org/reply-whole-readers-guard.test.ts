@@ -101,7 +101,7 @@ const CALLERS: Record<string, [number, string]> = {
 /** Where threads are spread whole into an answer: each row a read with answer_max lists leaves the whole out. */
 const ROW_SPREADS: Array<[RegExp, string]> = [
   [/markShared\(answerMax === undefined \? t : clipAnswers\(t, /, 'his own threads: clipAnswers leaves the whole out'],
-  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), \.\.\.replyOfField\(t\), shown: true, counted/, 'the rows that pop up from below'],
+  [/withResultSince\(\(answerMax === undefined \? t : withoutWhole\(t\)\), t\), \.\.\.replyOfField\(t\), shown: true, counted/, 'the rows that pop up from below (the still-waits mark is judged on the whole thread, the row itself leaves the whole out)'],
   [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true \}/, 'a task\'s own line rows'],
   [/out\.map\(\(t\) => \(\{ \.\.\.t, one_card: true \}\)\)/, 'the rows above, already cut'],
 ]
