@@ -19,10 +19,11 @@
  *   the FILL is a typed live row (`live: true`), the FILL taken out of every field of it.
  *
  * Where the answer goes is the store's own rule, called, not copied (src/core/org/reply-part.ts):
- * under his messages the turn answers (turnMessages, `after` his newest message a result answers, the
- * nearest a page knows of what the last ended turn read; with none, the store's rule for a turn whose
- * start is unknown: his newest still waiting; never one the session's queue still holds, `queued`), else the node's own update, its description, as the store
- * files a part that is not bare holding words. Which of those it is the store decides only from the
+ * under his messages the turn's part is filed under (partMessageIds, the store's one rule: the turn's
+ * messages after his newest one with any answer, the nearest a page knows of what the last ended turn
+ * read, and an earlier held one its result may fill; never one the session's queue still holds,
+ * `queued`), else the node's own update, its description, as the store files a part that is not bare
+ * holding words. Which of those it is the store decides only from the
  * end line (partWords: a working or waiting line over bare words moves only the state and latest
  * line); the live side never reads the end line, so such a reply is drawn as the description until
  * the stored card takes over, which then draws no words there: a switch at the hand-over, accepted
@@ -30,8 +31,9 @@
  * holds (afterAll), so its row is the newest, as the stored one will be. Pure but for the memo hook.
  */
 import { useMemo } from 'react';
-import { partWords, REPLY_PART_MAX, turnMessages } from '../../../../src/core/org/reply-part';
-import { waitsForAnswer } from '@open-walnut/thread-view';
+import { partMessageIds, partWords, REPLY_PART_MAX } from '../../../../src/core/org/reply-part';
+import { replyEarlierOf } from '../../../../src/core/org/reply-earlier-of';
+import { replyKeyOf } from '../../../../src/core/org/thread-reply-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
 
@@ -41,6 +43,14 @@ export interface LiveMark { live?: true }
 /** Whether a row is the answer being written: a mark of the row models, never a field of the thread. */
 export const isLive = (r: LiveMark): boolean => !!r.live;
 
+/**
+ * Whether one of the rows a card draws is the answer being written. None (a card that is asked, holds
+ * its task's ask, or was acknowledged, whose body draws no entry and no description): the card draws
+ * one live row of its own (card-live-words.tsx LiveOwnRow), so the words show exactly once (2026-12-10
+ * review 2, F1). Pure.
+ */
+export const liveInRows = (drawn: ReadonlyArray<object | null | undefined>): boolean => drawn.some((r) => !!r && isLive(r as LiveMark));
+
 /** The live answer's words in the rows thread only: never in a row handed out (liveRows takes it out). */
 const FILL = '\u2063';
 
@@ -48,19 +58,19 @@ const FILL = '\u2063';
 export const liveWordsOf = (words: string): string => partWords({ part: words, state: 'answered' }, true, REPLY_PART_MAX).progress ?? '';
 
 /**
- * His messages the live answer is filed under: the store's turnMessages, with the turn's start not
- * known (a page never knows what the last ended turn read), and a message the session's queue still
- * holds never one the reply saw. Pure.
+ * His messages the live answer is filed under: the store's own rule, called (reply-part.ts
+ * partMessageIds, which partAnswers calls at the turn's end), with the turn's start as near as a page
+ * knows it, and a message the session's queue still holds never one the reply saw. Pure.
  */
-export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'>, sid: string | undefined): OrgThreadMessage[] {
+export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued' | 'state'>, sid: string | undefined): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
-  // What the last ended turn read, as near as a page knows it: his newest message that no longer waits (the
-  // store's one rule, waitsForAnswer: holding words are no end of his question). None: the store's own rule
-  // for a turn with no start known.
-  const answered = (m: OrgThreadMessage) => !waitsForAnswer(t as unknown as Parameters<typeof waitsForAnswer>[0], m as unknown as Parameters<typeof waitsForAnswer>[1]);
-  const read = t.messages.filter((m) => m.via !== 'letter' && answered(m)).reduce((a, m) => (m.at > a ? m.at : a), '');
+  // What the last ended turn saw, as near as a page knows it (the store reads the session's read mark):
+  // his newest message with any answer, holding words included. None: the store's own rule for a turn
+  // with no start known.
+  const read = t.messages.filter((m) => m.via !== 'letter' && m.answer).reduce((a, m) => (m.at > a ? m.at : a), '');
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
-  return turnMessages(t as unknown as Parameters<typeof turnMessages>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)) as unknown as OrgThreadMessage[];
+  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)));
+  return t.messages.filter((m) => ids.has(m.id));
 }
 
 /** The thread the card's row models are built from while a reply is written. */
@@ -77,6 +87,10 @@ export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at'>, sid?: st
   if (on.size) return { t: { ...t, messages: t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) } };
   const next: OrgThread = { ...t, reply: FILL, replyIs: 'reply', replyAt: at };
   delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;
+  // A stored description he has not read stays readable beside the words, as the store keeps it at the
+  // turn's end (reply-earlier-of.ts replyEarlierOf, the store's own rule, called), tied to this `reply`.
+  const earlier = replyEarlierOf(t as unknown as Parameters<typeof replyEarlierOf>[0], '');
+  if (earlier) { next.replyEarlier = earlier; next.replyKey = replyKeyOf(FILL); }
   return { t: next };
 }
 
@@ -91,14 +105,14 @@ function afterAll(t: OrgThread, at: string): string {
 
 /** Whether `x` holds the FILL anywhere (a row and what it carries: its exchange, entry, answer). */
 function holdsFill(x: unknown, depth = 0): boolean {
-  if (x === FILL) return true;
+  if (typeof x === 'string') return x.includes(FILL);
   if (!x || typeof x !== 'object' || depth > 8) return false;
   return Object.values(x as object).some((v) => holdsFill(v, depth + 1));
 }
 
-/** `x` with every FILL in it an empty text. */
+/** `x` with every FILL in it taken out (a text that held it, composed or cut by a model, keeps the rest of its words). */
 function withoutFill<X>(x: X, depth = 0): X {
-  if (x === FILL) return '' as X;
+  if (typeof x === 'string') return (x.includes(FILL) ? x.split(FILL).join('').trim() : x) as X;
   if (!x || typeof x !== 'object' || depth > 8) return x;
   if (Array.isArray(x)) return x.map((v) => withoutFill(v, depth + 1)) as X;
   return Object.fromEntries(Object.entries(x as object).map(([k, v]) => [k, withoutFill(v, depth + 1)])) as X;

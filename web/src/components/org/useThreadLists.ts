@@ -26,14 +26,27 @@ export interface ThreadLists {
   clock: number;
 }
 
-export function useThreadLists(all: readonly OrgThread[] | null, now: number, needsFirst: boolean, stable: boolean, tick: number): ThreadLists {
+/**
+ * The threads his view lists: the ones listedForHim lists, and one whose reply its session writes
+ * now (`writing`: the live card's ids, card-stream.ts LiveStore idsKey) while it is open and not put
+ * aside, where its stored state alone would hide it (working, pending): a card with a live reply has
+ * something for him, so it stays listed from its first words until the stored card takes over, which
+ * then lists it by its unread reply (2026-12-10 brief, A2 item 5: the card left the Threads-only list
+ * for 4 to 5 s around the write). In the order `list` holds them. Pure.
+ */
+export function listedNow(list: readonly OrgThread[], at: number, writing: ReadonlySet<string>): OrgThread[] {
+  const listed = new Set(listedForHim(list, at));
+  return list.filter((t) => listed.has(t) || (writing.has(t.id) && !t.closed && !snoozedNow(t, at)));
+}
+
+export function useThreadLists(all: readonly OrgThread[] | null, now: number, needsFirst: boolean, stable: boolean, tick: number, writingKey = ''): ThreadLists {
   return useMemo(() => {
     // The page's clock ticks once a minute; the re-read at a snooze's end (useOrgThreads) must not wait for it.
     const at = Math.max(now, Date.now());
     const list = all ?? [];
     const order = (l: OrgThread[], opts?: { needsFirst?: boolean }) => (stable ? inEntryOrder(l, null) : orderedForHim(l, opts));
-    // The list the header and the tab count (thread-view.ts listedForHim), so they agree.
-    const listed = listedForHim(list, at);
+    // The list the header and the tab count (thread-view.ts listedForHim), so they agree; with a card being written (listedNow).
+    const listed = listedNow(list, at, new Set(writingKey ? writingKey.split(' ') : []));
     // A card from below listed only while his reply is on its way goes with the ones in progress (forHimInList).
     const forHim = forHimInList(listed, at);
     const shownSet = new Set(forHim);
@@ -53,5 +66,5 @@ export function useThreadLists(all: readonly OrgThread[] | null, now: number, ne
       hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && !shownSet.has(t) && !inTriage.has(t))),
       snoozed: list.filter((t) => snoozedNow(t, at)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until)),
     };
-  }, [all, now, needsFirst, stable, tick]);
+  }, [all, now, needsFirst, stable, tick, writingKey]);
 }

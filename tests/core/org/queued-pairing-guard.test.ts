@@ -73,6 +73,11 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-card.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'src/core/org/reply-part.ts > hisInTurn': 'whether the turn answered any message of the thread, with its caller\'s saw predicate',
+    'src/core/org/reply-part.ts > partMessageIds': 'the messages a part is filed under, with the saw predicate its caller hands it',
+  },
+  // The one rule of which messages a part goes under, the store's and the live card's (2026-12-10 review 2, F2).
+  partMessageIds: {
+    'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
     'web/src/components/org/card-live-thread.ts > liveAnswers': 'the messages the words being written go under on the live card, never one the session\'s queue still holds (the thread\'s `queued`)',
   },
   hisInTurn: { 'src/core/org/reply-card.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage' },

@@ -30,6 +30,10 @@ export interface CardAckGates {
   needs: boolean; choice: boolean; letter: boolean;
 }
 
+/** Every gate of a card besides the switch, by name: a new gate fails the type check until named here (tests/web/card-live-gates-render.test.ts draws each). */
+const GATE_NAMES: Record<Exclude<keyof CardAckGates, 'replyCard'>, true> = { asked: true, held: true, known: true, needs: true, choice: true, letter: true };
+export const CARD_GATES = Object.keys(GATE_NAMES) as ReadonlyArray<keyof typeof GATE_NAMES>;
+
 /** The entries and the holding rows the card draws (none on a card whose body is its ask or his acknowledgement). */
 export function cardDrawn<M extends ViewMessage>(card: CardView<M>, g: Pick<CardAckGates, 'replyCard' | 'asked' | 'held' | 'known'>): { entries: CardEntry<M>[]; holding: CardView<M>['waiting'] } {
   const own = g.replyCard && !g.asked && !g.held && !g.known;

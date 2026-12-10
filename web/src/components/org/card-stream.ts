@@ -132,6 +132,12 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
   return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read) ? null : live;
 }
 
+/** The threads whose words are being written now, as one sorted key (LiveStore idsKey): a list reads it, never the words. */
+export function useLiveIdsKey(): string {
+  const { store } = useContext(CardStreamContext);
+  return useSyncExternalStore(store?.subscribe ?? noSub, () => store?.idsKey() ?? '');
+}
+
 /** Whether thread `t`'s words are being written now: its "Writing" mark's own slice, never the words (a delta redraws no mark). */
 export function useLiveWriting(t: Pick<OrgThread, 'id' | 'was'>): boolean {
   const { store } = useContext(CardStreamContext);
@@ -144,8 +150,7 @@ export function useLiveWriting(t: Pick<OrgThread, 'id' | 'was'>): boolean {
  * once its words are done. `inSight`: the list draws it where it is now (or it is closed).
  */
 export function useLiftedLive(inSight: (id: string) => boolean, reading: boolean): readonly string[] {
-  const { store } = useContext(CardStreamContext);
-  const key = useSyncExternalStore(store?.subscribe ?? noSub, () => store?.idsKey() ?? '');
+  const key = useLiveIdsKey();
   const [lift, setLift] = useState<LiftState>(NO_LIFT);
   const [, setTick] = useState(0);
   const live = useMemo(() => (key ? key.split(' ') : []), [key]);

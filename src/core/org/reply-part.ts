@@ -31,7 +31,7 @@ import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
-import { bareHold, waitsForAnswer } from './thread-answer-facts.js';
+import { bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -89,6 +89,19 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
   let wrote = t.replyAt ?? '';
   for (const m of t.messages) if (m !== newest && m.answer && m.answer.at > wrote) wrote = m.answer.at;
   return newest.at > wrote ? [newest] : [];
+}
+
+/**
+ * The ids of his messages a turn's part is filed under, oldest first: the turn's messages
+ * (turnMessages) that are not holding words, and every earlier one held by holding words that the
+ * result may fill (thread-answer-facts.ts mayFillHeld: never while a newer message of his there still
+ * waits), as one exchange. `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
+ * another read of a turn already filed). The one rule of both the store (partAnswers) and the live
+ * card (web card-live-thread.ts liveAnswers). Pure.
+ */
+export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean): string[] {
+  const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
+  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */

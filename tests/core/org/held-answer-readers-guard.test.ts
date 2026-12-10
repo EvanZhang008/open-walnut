@@ -78,7 +78,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/reflection/context.ts > threadTurns': 'the reflection replays the exchange as it was, holding words included',
   'src/core/org/reflection/pipeline.ts > languageFinding': 'a reflection finding quotes the answer it is about',
   'src/core/org/reply-card.ts > sawMessage': 'a message with any answer was seen by the node: holding words are proof it read it',
-  'src/core/org/reply-earlier.ts > replyEarlierOf': 'an earlier result is not kept twice when an answer already shows its words',
+  'src/core/org/reply-earlier-of.ts > replyEarlierOf': 'an earlier result is not kept twice when an answer already shows its words',
   'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
   'src/core/org/thread-answer-off.ts > carryAnswer': 'one message from two copies keeps the answer either holds, holding marks and all',
   'src/core/org/thread-answer-off.ts > normalizedAnswerOff': 'the stored shape of a mark that took a reply off',

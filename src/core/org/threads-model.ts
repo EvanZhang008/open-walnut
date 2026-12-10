@@ -112,6 +112,7 @@ import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
+import { THREAD_REPLY_MAX } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
 
 export { isPlainReaction };
@@ -131,7 +132,7 @@ export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
 export const THREAD_TITLE_MAX = 120;
 export const THREAD_ASK_MAX = 400;
-export const THREAD_REPLY_MAX = 2000;
+export { THREAD_REPLY_MAX };
 export const THREAD_MESSAGE_MAX = 8000;
 export const THREAD_TASKS_MAX = 12;
 /** How many ids of threads merged into one it keeps (OrgThread.was). */

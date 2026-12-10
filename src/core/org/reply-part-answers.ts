@@ -47,9 +47,9 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
-import { isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { waitsForAnswer } from './thread-answer-facts.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
-import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
+import { partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
 import { HANDED_TO_MAX, handedAsksOf, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
@@ -122,10 +122,9 @@ export function partAnswers(
     if (!text || !t || t.closed || t.movedTo) continue;
     // His messages this turn answered, and every earlier one whose holding words these may fill
     // (mayFillHeld: never while a newer message of his there still waits, whatever this turn's window held): one exchange.
+    // The one rule the live card calls too (reply-part.ts partMessageIds); `his`, the turn's own, names a hand-off below.
     const his = turnMessages(t, turn, (m) => saw(t, m));
-    const now = new Set(his.filter((m) => !isInterim(m)).map((m) => m.id));
-    if (again) for (const m of t.messages) if (m.answer?.part && m.answer.at === again) now.add(m.id);
-    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
+    const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined);
     if (!messages.length) continue;
     done.add(t.id);
     const by = blocks && blocks.length > 1 ? partByMessage(file, t, blocks, messages) : null;

@@ -19,7 +19,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
-import { EARLIER_HEADS, EARLIER_NOTE, earlierHeadFor, flat } from './thread-reply-view.js';
+import { EARLIER_HEADS, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -27,6 +27,8 @@ import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { cutEnd } from '../text-cut.js';
+import { cardSummaryOf, withoutEarlier } from './reply-earlier-of.js';
+import { EARLIER_MAX } from './thread-answer-max.js';
 
 // The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
 import { oneMatterNow } from './one-matter-switch.js';
@@ -129,7 +131,7 @@ export function takesNewCard(
 }
 
 /** How much of an earlier result rides under a new summary. */
-export const EARLIER_MAX = 400;
+export { EARLIER_MAX };
 // The note an earlier write left at the summary's end (the next one replaces it: a card is no log of
 // its thread), and its heads: one pattern, in thread-reply-view.ts.
 
@@ -142,10 +144,8 @@ export function earlierInline(summary: string): string {
   return summary.replace(EARLIER_HEADS, '\n\n').trim();
 }
 
-/** A summary without the earlier note a write left at its end. Pure. */
-export function withoutEarlier(summary: string): string {
-  return summary.replace(EARLIER_NOTE, '').trim();
-}
+// A summary without its earlier note, and the summary a card stands for: reply-earlier-of.ts (light imports, the web reads them).
+export { cardSummaryOf, withoutEarlier };
 
 /** The words a card holds that a write's earlier note may copy: its summary with its own note, and a result a status line held. Pure. */
 export function cardWordsOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
@@ -210,14 +210,6 @@ export function earlierWholeRoom(summary: string, earlier: string, max: number):
 
 const headFor = earlierHeadFor;
 
-/**
- * The summary a card stands for, as the rules that keep it read it: on a card a status line's words
- * went above a result he has not read (thread-words-over.ts heldResult), that result; else the
- * summary without its earlier note. Pure.
- */
-export function cardSummaryOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
-  return heldResult(t) ?? withoutEarlier(t.reply ?? '');
-}
 
 /**
  * The earlier result a write would take off the card, when no answer under it still says it: the

@@ -193,7 +193,10 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // A holding answer gives way only to a write that may fill it.
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/was\.interim \? !!opts\.fillsHeld && /)
     // The two selectors that take a held message as a target ask it too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m\)/)
+    // The part's selector is one rule, the live card's too (reply-part.ts partMessageIds; 2026-12-10 review 2, F2).
+    expect(code('src/core/org/reply-part.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m\)/)
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/= partMessageIds\(t, turn, /)
+    expect(code('web/src/components/org/card-live-thread.ts')).toMatch(/partMessageIds\(/)
     expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m\)/)
   })
 
@@ -222,7 +225,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
     expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
+    expect(code('src/core/org/reply-part.ts')).toMatch(/now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 

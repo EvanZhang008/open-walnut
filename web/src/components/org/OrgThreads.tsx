@@ -134,9 +134,9 @@ import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model'
 import { useOpenerFrom } from './thread-opener-from';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
-import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
-import { liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
-import { LiveRoom } from './card-live-words';
+import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
+import { liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
+import { LiveOwnRow, LiveRoom } from './card-live-words';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
 import { RequestWatchRow } from './request-view-watching';
@@ -300,8 +300,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = cardAckDrawn(t, ackGates, ackPatch);
-  // Boxed (threads_card_boxes): its follow-ups as boxes; an acknowledged card keeps its
-  // acknowledgement, its words behind Earlier. Worked out once: the footer asks them too.
+  // Boxed (threads_card_boxes): its follow-ups as boxes; an acknowledged card keeps its acknowledgement, its words behind Earlier. Worked out once: the footer asks them too.
   // Turning into a decision changes no box (2026-12-07): a card that holds its task's ask draws the
   // boxes of the thread as stored (storedOfHeld); one asked in a task keeps its own. Its decision is one
   // box among them, by when it was asked (thread-card-decision.tsx; 2026-12-08, round 2, B1 and B3).
@@ -315,6 +314,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
   const footAck = cardAckKept(boxed, boxes);
+  // The answer being written in none of the rows drawn (asked, held, acknowledged): one live row of its own, where its words go (F1).
+  const liveOwn = !!live && !liveInRows(boxed ? [boxes.decision, ...boxes.open, ...boxes.earlier] : drawn ? [...entries, ...holding] : bodyDesc && !asked && !held && !known ? [bodyDesc] : []);
   // Each live box its own Follow up field (threads_box_input): then the card draws none of its own.
   // By the thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInput = useExperimental('threads_box_input') && boxed && takesBoxInput(t) && !!onFollowUp;
@@ -439,12 +440,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </CardWords>}
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
+      {liveOwn && <LiveOwnRow t={t} />}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
-      {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).
-          Once, on the card in its own group: never again on its copy in Watching. */}
+      {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx). Once, on the card in its own group: never again on its copy in Watching. */}
       {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} state={state} />}
-      {/* The card is its title and summary: the new answers fold behind one line until a click
-          (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
+      {/* The card is its title and summary: the new answers fold behind one line until a click (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
       {!boxed && !drawn && !open && unread.length > 0 && (
         <DisclosureButton expanded={unfolded} className="org-thread-toggle" data-testid="org-thread-unread-toggle" onClick={() => setUnfolded(!unfolded)}>
           {newLine(unread)}
@@ -643,7 +643,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   // Each list newest change first, or with threads_feed_stable in the order its cards came (useThreadLists.ts).
   const stable = useExperimental('threads_feed_stable');
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick);
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey());
   const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return stable ? inEntryOrder(l, null) : l; }, [all, triageIds, stable]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);

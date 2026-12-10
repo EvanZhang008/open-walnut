@@ -14,6 +14,8 @@ import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from
 import { partWords, REPLY_PART_MAX } from '../../src/core/org/reply-part'
 import { cardDrawn, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
 import { liveBoxes, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
+import { replyEarlierOf } from '../../src/core/org/reply-earlier'
+import { earlierNoteOf } from '../../src/core/org/thread-reply-view'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
 import { NO_ACTION_TAG } from '../../src/lib/turn-end-marker'
 
@@ -134,5 +136,25 @@ describe('the words drawn are the words the store writes from the part (reply-pa
     const long = 'x'.repeat(REPLY_PART_MAX + 50)
     expect(liveWordsOf(long)).toBe(partWords({ part: long, state: 'answered' }, true, REPLY_PART_MAX).progress)
     expect(liveWordsOf(long).length).toBeLessThanOrEqual(REPLY_PART_MAX)
+  })
+})
+
+describe('a stored description he has not read stays readable while the next reply is written (2026-12-10 review 2, F3)', () => {
+  const RESULT = 'The soil test came back: pH 6.4, enough nitrogen, low on potassium; add wood ash before planting.'
+  const update = (extra: Partial<T> = {}): T => ({ id: 'th-0a1b2c3d4e21', title: 'Soil', state: 'answered', reply: RESULT, replyIs: 'reply', replyAt: at(20), messages: [], ...extra } as never)
+  it('unread: the rows thread carries it as the earlier note beside the words, as the store sets it at the turn\'s end', () => {
+    const t = update()
+    const r = liveRowsThread(t as never, { at: LIVE_AT }).t
+    expect(earlierNoteOf(r)).toBe(replyEarlierOf(t as never, ''))
+    expect(earlierNoteOf(r)).toContain('pH 6.4')
+    const desc = cardView(r as never, new Set(), { reply: true }).summary
+    expect(desc.earlier, 'the description row draws it under the words (thread-reply-body.tsx PreviousSummary)').toContain('pH 6.4')
+    expect(JSON.stringify(liveRow(desc)).includes(FILL)).toBe(false)
+  })
+  it('read: no earlier note', () => {
+    const t = update({ known: { by: 'human', at: at(10) } } as never)
+    const r = liveRowsThread(t as never, { at: LIVE_AT }).t
+    expect(earlierNoteOf(r)).toBeUndefined()
+    expect(cardView(r as never, new Set(), { reply: true }).summary.earlier).toBeUndefined()
   })
 })

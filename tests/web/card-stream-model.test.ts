@@ -10,6 +10,8 @@
 import { describe, expect, it } from 'vitest'
 import { cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep, wroteSince } from '../../web/src/components/org/card-stream-model'
 import { liveAnswers } from '../../web/src/components/org/card-live-thread'
+import { partAnswers } from '../../src/core/org/reply-part-answers'
+import { listedNow } from '../../web/src/components/org/useThreadLists'
 import { neverReadBlocks } from '../../web/src/stream/render-filter'
 import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
@@ -198,7 +200,7 @@ describe('a thread being written is lifted into sight, through the list\'s hold'
   })
 })
 
-describe('his message the words answer: the store\'s own rule, called (reply-part.ts turnMessages; 2026-12-10 review, M2)', () => {
+describe('his message the words answer: the store\'s own rule, called (reply-part.ts partMessageIds; 2026-12-10 reviews, M2 and F2)', () => {
   const ids = (t: Parameters<typeof liveAnswers>[0], sid?: string) => liveAnswers(t, sid).map((m) => m.id)
   it('the newest of his with no answer or only holding words; none when the newest is answered', () => {
     const t = thread(A, { messages: [
@@ -238,6 +240,32 @@ describe('his message the words answer: the store\'s own rule, called (reply-par
 
   it('one the description answered since is not the one (it came before the thread\'s last write)', () => {
     expect(ids(thread(A, { messages: [ask('tm-1', 1)], replyAt: at(2) }), SID)).toEqual([])
+  })
+
+  // 2026-12-10 review 2, F2: the store's filing and the live grouping are one rule (reply-part.ts
+  // partMessageIds), so each case runs on both sides and they give the same message ids. The store's
+  // turn starts after what the last ended turn read (`after`); the page knows only the thread.
+  const stored = (t: ReturnType<typeof thread>, after: string) => {
+    const file = { version: 1, threads: [t] } as unknown as Parameters<typeof partAnswers>[0]
+    const parts = partAnswers(file, [{ thread: A, part: 'Forty centimetres, edged with oak.', state: 'answered' }], () => true, { after, upTo: at(30) }, at(30))
+    return parts.flatMap((p) => p.messages)
+  }
+  it('(a) the hand-off flow: his first question held ("on it"), his second answered; the result goes under the first on both sides', () => {
+    const t = thread(A, { messages: [
+      { id: 'tm-1', at: at(1), text: 'Order the oak edging?', via: 'chat', answer: { text: 'On it, handed to the yard task.', at: at(2), interim: true, part: true } },
+      { id: 'tm-2', at: at(3), text: 'And the gravel?', via: 'chat', answer: { text: 'Two bags of gravel.', at: at(4), part: true } },
+    ] })
+    expect(stored(t, at(3))).toEqual(['tm-1'])
+    expect(ids(t, SID)).toEqual(stored(t, at(3)))
+  })
+  it('(b) his first question held, a second one waiting: the turn answers the second only and the first keeps its holding words, on both sides', () => {
+    const t = thread(A, { messages: [
+      { id: 'tm-0', at: at(0), text: 'Is the bed dug?', via: 'chat', answer: { text: 'Dug and raked.', at: at(0), part: true } },
+      { id: 'tm-1', at: at(1), text: 'Order the oak edging?', via: 'chat', answer: { text: 'On it.', at: at(2), interim: true, part: true } },
+      { id: 'tm-2', at: at(9), text: 'How deep is the bed?', via: 'chat' },
+    ] })
+    expect(stored(t, at(1))).toEqual(['tm-2'])
+    expect(ids(t, SID)).toEqual(stored(t, at(1)))
   })
 })
 
@@ -303,5 +331,27 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const zh = '\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\uff0c\u6625\u5929\u518d\u52a0\u4e00\u5c42\u5806\u80a5\u3002'
     // Long enough for the check to read it as his language (reply-language-live.ts SHOW_MIN_WORDS).
     expect(words([block([cardOpenLine(A), zh + zh].join('\n'), 'm3')], new Set(), 'han')).toEqual([zh + zh])
+  })
+})
+
+describe('a card being written stays in the list it is in (2026-12-10 brief, A2 item 5)', () => {
+  // His follow-up on a read card: the stored thread is the node's move now (working, his message
+  // waiting), which alone takes it out of his list until the stored reply lands (thread-view.ts shownToHim).
+  const NOW = Date.parse(at(12))
+  const followed = thread(A, { state: 'working', updatedAt: at(10), messages: [
+    { id: 'tm-1', at: at(1), text: 'How deep should the bed be?', via: 'chat', answer: { text: 'Forty centimetres.', at: at(2), part: true }, readAt: at(3) },
+    { id: 'tm-2', at: at(10), text: 'And the width?', via: 'chat' },
+  ] })
+  const other = thread(B, { state: 'needs', updatedAt: at(11) })
+  const list = [other, followed] as unknown as Parameters<typeof listedNow>[0]
+  const ids = (writing: string[], l = list) => listedNow(l, NOW, new Set(writing)).map((t) => t.id)
+  it('its stored state alone hides it; from its first words until the hand-over it is listed, in the place the list holds it', () => {
+    expect(ids([])).toEqual([B])
+    expect(ids([A])).toEqual([B, A])
+    expect(ids([A], [...list].reverse())).toEqual([A, B])
+  })
+  it('a closed or snoozed card is not brought back by its words', () => {
+    expect(ids([A], [other, { ...followed, closed: { at: at(11), by: 'human' } }] as never)).toEqual([B])
+    expect(ids([A], [other, { ...followed, snoozed: { until: at(60) } }] as never)).toEqual([B])
   })
 })
