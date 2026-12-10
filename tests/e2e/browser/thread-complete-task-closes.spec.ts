@@ -114,6 +114,9 @@ test('the switch on: his answered card leaves For your information for Done, "Cl
   const listed = await (await request.get(`/api/v1/tasks/${CT_TASK_ID}/threads`)).json() as { threads: Array<{ id: string; known?: unknown; closed?: { why?: string }; messages: Array<{ readAt?: string }> }> }
   const t1 = listed.threads.find((t) => t.id === th(1))!
   expect(t1.closed?.why).toMatch(/^Its task was completed \d{4}-\d{2}-\d{2}\.$/)
+  // A folded group draws a row per card: Show opens it whole.
+  const show = card.getByRole('button', { name: 'Show', exact: true })
+  if (await show.count()) await show.click()
   await expect(card.getByTestId('org-thread-closed')).toContainText(`Closed by Walnut: ${t1.closed!.why}`)
   await expect(card.getByTestId('org-thread-reopen')).toBeVisible()
   // Nothing of his marked read.
