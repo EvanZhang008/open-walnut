@@ -302,9 +302,11 @@ describe('the two titles', () => {
     // Only the latest line again, or a write of the same description: it stays, with its time.
     const same = updateThread(f, fence, { reply: 'Two metres keeps the deer out.', latest: 'Result: two metres' }, BY, at(7)).thread
     expect(same).toMatchObject({ latest: 'Result: two metres', latest_at: at(6) })
-    // New words with the same latest line: both stay, the line with its own time.
+    // New words with the same latest line: both stay, the line said of the new words, with their time, so
+    // the card still shows it (latestLine drops a line older than its description; live slot review, M3b).
     const kept = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.', latest: 'Result: two metres' }, BY, at(7)).thread
-    expect(kept).toMatchObject({ reply: 'Two and a half metres: the deer jump.', latest: 'Result: two metres', latest_at: at(6) })
+    expect(kept).toMatchObject({ reply: 'Two and a half metres: the deer jump.', latest: 'Result: two metres', latest_at: at(7) })
+    expect(kept.latest_at! >= kept.replyAt!).toBe(true)
     const both = updateThread(f, fence, { reply: 'Two and a half metres: the deer jump.', latest: 'Result: 2.5 m' }, BY, at(7)).thread
     expect(both).toMatchObject({ latest: 'Result: 2.5 m', latest_at: at(7) })
     // New words alone (any door: an op's summary here): the old line goes, the card reads the new words' first sentence.

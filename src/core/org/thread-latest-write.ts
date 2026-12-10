@@ -24,8 +24,13 @@ export const TITLE_KEPT = 'Walnut keeps the subject a thread was first given, so
 export function applyLatest(next: OrgThread, cur: OrgThread, latest: string | undefined, at: string): void {
   if (latest === undefined) return;
   const line = latest.trim() ? cutToWidth(latest, LATEST_MAX) : '';
-  // The same line again (a new description took it off: setReply): it stays, with its own time.
-  if (line === (cur.latest ?? '')) { if (line) { next.latest = line; if (cur.latest_at) next.latest_at = cur.latest_at; } return; }
+  // The same line again: it stays. Over new words (a new description took it off: setReply) it is said
+  // of them, so it takes this write's time, or the card reads it as older than they are and drops it
+  // (thread-reply-card-model.ts latestLine; 2026-12-10 live slot review, M3b); else it keeps its own.
+  if (line === (cur.latest ?? '')) {
+    if (line) { next.latest = line; const over = next.replyAt !== cur.replyAt; if (over) next.latest_at = at; else if (cur.latest_at) next.latest_at = cur.latest_at; }
+    return;
+  }
   if (line) { next.latest = line; next.latest_at = at; } else { delete next.latest; delete next.latest_at; }
 }
 
