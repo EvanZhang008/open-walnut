@@ -212,6 +212,8 @@ final class ThreadsAckStaysUITests: XCTestCase {
         let before = try moment()
         let belowBefore = try XCTUnwrap(before.card(c)?.frame ?? before.card(b)?.frame, "no card under the first")
         let heightBefore = try XCTUnwrap(before.card(a)?.frame.height)
+        // Where its Acknowledge stands: drawn hidden once the card greys, it is in no tree to tap by name.
+        let ackAAt = ackA.frame
         let tappedA = Date()
         ackA.tap()
         XCTAssertTrue(poll(3) { state.writeAt(a) != nil }, "the Acknowledge was not sent at once")
@@ -225,7 +227,8 @@ final class ThreadsAckStaysUITests: XCTestCase {
         shot(app, "1-one-greyed")
 
         // Its controls take no touch: a tap where its Acknowledge was sends nothing.
-        ackA.tap()
+        XCTAssertFalse(ackA.exists, "the greyed card's hidden Acknowledge is still in the accessibility tree")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: ackAAt.midX, dy: ackAAt.midY)).tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(state.writes(a), 1, "a tap on the greyed card sent a write")
 

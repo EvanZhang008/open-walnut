@@ -23,9 +23,12 @@ import SwiftUI
 struct LetterMarkdownBody: View {
     let markdown: String
     var linkSource = LinkSource()
+    /// `.skip` for words still being written (`OrgCardLiveWords`): each delta is a new text that
+    /// would only push settled ones out of the shared cache.
+    var cache: MarkdownParser.CacheMode = .shared
 
     var body: some View {
-        MarkdownView(blocks: Self.blocks(for: markdown), linkSource: linkSource)
+        MarkdownView(blocks: Self.blocks(for: markdown, cache: cache), linkSource: linkSource)
     }
 
     func linked(from source: LinkSource) -> LetterMarkdownBody {
@@ -34,8 +37,22 @@ struct LetterMarkdownBody: View {
         return copy
     }
 
-    static func blocks(for markdown: String) -> [MarkdownBlock] {
-        sanitized(MarkdownParser.parse(markdown, cache: .skip, clipOversized: false))
+    /// Settled text of a bounded size is parsed once (the shared cache): a thread card or letter
+    /// drawn again, a group of cards folded and opened again, reads its blocks back instead of
+    /// parsing every answer anew (2026-12-09: with no cache, opening a group of long answers parsed
+    /// each of them again). Words still being written (`cache: .skip`) and a text past
+    /// `MarkdownParser.oversizedRowClipLimit` are parsed each time, never cached: a stream puts a
+    /// new text in every 150 ms and would cycle the cache's cost budget within a minute, evicting
+    /// the session timeline's rows, and a long letter breaks the budget's bound per entry. A letter
+    /// is drawn whole, never clipped.
+    static func blocks(for markdown: String, cache: MarkdownParser.CacheMode = .shared) -> [MarkdownBlock] {
+        OrgThreadsPerf.count(.markdown)
+        return sanitized(MarkdownParser.parse(markdown, cache: cacheMode(for: markdown, asked: cache), clipOversized: false))
+    }
+
+    /// The shared cache only for settled text no longer than the cache's per-entry bound.
+    static func cacheMode(for markdown: String, asked: MarkdownParser.CacheMode) -> MarkdownParser.CacheMode {
+        asked == .shared && markdown.utf8.count <= MarkdownParser.oversizedRowClipLimit ? .shared : .skip
     }
 
     /// True when loading this reference would make a request to something other

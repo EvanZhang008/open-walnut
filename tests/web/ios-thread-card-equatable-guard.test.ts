@@ -1,0 +1,161 @@
+/**
+ * A thread card on the phone draws again only when what it shows changed, and nothing it shows is
+ * left out of that test (2026-12-09: on a heavy Threads page every redraw of the list ran every
+ * card's body, its boxes and their Markdown, so every tap lagged and a page opened for a thread
+ * stuttered on each scroll frame). The list wraps each `OrgThreadCard` in `.equatable()`, and
+ * `OrgThreadCardEquality.swift` compares its inputs. A stored property that is neither compared
+ * there nor listed as an action would leave a card drawn with a stale value: this fails on one.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ORG = path.resolve(__dirname, '../../ios-native/Walnut/Views/Org')
+const read = (f: string) => fs.readFileSync(path.join(ORG, f), 'utf8')
+
+/** The card's stored inputs: `let`/`var` at the struct's own level, not wrappers, not computed, not static. */
+function storedInputs(src: string): string[] {
+  const start = src.indexOf('struct OrgThreadCard: View {')
+  expect(start, 'OrgThreadCard is declared in OrgThreadsView.swift').toBeGreaterThan(-1)
+  const body = src.slice(start, src.indexOf('\n}\n', start))
+  const out: string[] = []
+  for (const line of body.split('\n')) {
+    const m = /^ {4}(?:let|var) (\w+)\s*(?::[^={]*)?(=.*)?$/.exec(line)
+    if (!m) continue
+    // A computed property opens a brace on its line and assigns nothing.
+    if (!m[2] && /\{\s*$/.test(line)) continue
+    out.push(m[1])
+  }
+  return out
+}
+
+describe('a thread card is compared by everything it shows', () => {
+  const card = read('OrgThreadsView.swift')
+  const eq = read('OrgThreadCardEquality.swift')
+  const actions = [...(/static let actions = \[([\s\S]*?)\]/.exec(eq)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1])
+  const compared = new Set([...eq.matchAll(/\ba\.(\w+)\b/g)].map((m) => m[1]))
+  // Compared by what the card shows from them: each read by a computed property `==` compares.
+  const shownFrom = [...(/static let comparedByWhatItShows = \[([\s\S]*?)\]/.exec(eq)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1])
+  for (const name of shownFrom) {
+    const derived = [...eq.matchAll(/private var (\w+)[^{]*\{([^\n]*)\}/g)].filter((m) => new RegExp(`\\b${name}\\b`).test(m[2])).map((m) => m[1])
+    if (derived.some((d) => compared.has(d))) compared.add(name)
+  }
+
+  it('reads the card inputs from source', () => {
+    const inputs = storedInputs(card)
+    expect(inputs).toContain('thread')
+    expect(inputs).toContain('onEdit')
+    expect(inputs.length).toBeGreaterThan(30)
+  })
+
+  it('every stored input is compared or is an action', () => {
+    const missing = storedInputs(card).filter((p) => !compared.has(p) && !actions.includes(p))
+    expect(missing, `compare these in OrgThreadCardEquality.swift, or list them as actions: ${missing.join(', ')}`).toEqual([])
+  })
+
+  it('every listed action is a stored input of the card', () => {
+    const inputs = storedInputs(card)
+    expect(actions.filter((a) => !inputs.includes(a))).toEqual([])
+  })
+
+  it('an optional action is compared by whether it is there', () => {
+    for (const a of actions) {
+      const optional = new RegExp(`^ {4}var ${a}: \\(\\(.*\\)\\?`, 'm').test(card)
+      if (optional) expect(eq, a).toContain(`(a.${a} == nil) == (b.${a} == nil)`)
+    }
+  })
+
+  it('no environment value a card reads is a closure', () => {
+    // A closure is a new value on every draw of the list, so every card reading it drew again
+    // whatever the gate said (2026-12-09: the Conversation opener, measured while scrolling).
+    const start = card.indexOf('struct OrgThreadCard: View {')
+    const body = card.slice(start, card.indexOf('\n}\n', start))
+    const keys = [...new Set([...body.matchAll(/@Environment\(\\\.(\w+)\)/g)].map((m) => m[1]))]
+    expect(keys).toContain('orgThreadConversationOpened')
+    const APP = path.resolve(__dirname, '../../ios-native/Walnut')
+    const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? all(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : [])
+    const sources = all(APP).map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+    for (const k of keys) {
+      const decl = new RegExp(`(?:@Entry )?var ${k}: ([^={\\n]+)`).exec(sources)
+      // SwiftUI's own keys (colorScheme, dynamicTypeSize) are declared outside the app.
+      if (!decl) continue
+      expect(decl[1], `${k} is a closure`).not.toMatch(/->/)
+    }
+  })
+
+  it('the list draws each card through the equatable gate', () => {
+    const at = card.indexOf('return OrgThreadCard(')
+    expect(at).toBeGreaterThan(-1)
+    const after = card.slice(at, card.indexOf('\n    }\n', at))
+    expect(after).toMatch(/\n\s*\)\n(?:\s*\/\/.*\n)*\s*\.equatable\(\)/)
+  })
+})
+
+/**
+ * A card's boxes and entries are worked out once per key (`OrgThreadCardMemo`): every input of the
+ * pass it caches (`OrgThreadBoxes.of`, `OrgThreadEntries.body`) and every mutable static a type it
+ * reads holds (the holding rule's moments, `OrgHoldingAck.since` and `readFrom`) must be in that
+ * key, or a card shows boxes worked out for an older input (2026-12-09 review).
+ */
+describe('a card caches its boxes and entries under every input they read', () => {
+  const APP = path.resolve(__dirname, '../../ios-native/Walnut')
+  const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? all(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : [])
+  const files = all(APP).map((f) => [path.relative(APP, f), fs.readFileSync(f, 'utf8')] as const)
+  const memo = read('OrgThreadCardEquality.swift')
+  const key = (name: string) => {
+    const at = memo.indexOf(`struct ${name}: Equatable {`)
+    expect(at, `${name} is declared in OrgThreadCardEquality.swift`).toBeGreaterThan(-1)
+    return memo.slice(at, memo.indexOf('\n    }\n', at))
+  }
+  const fields = (k: string) => [...k.matchAll(/^\s+(?:let|var) (\w+)/gm)].map((m) => m[1])
+  /** Mutable statics of a type that are not read for a card's boxes or entries, and why. */
+  const NOT_READ: Record<string, string> = {
+    'OrgThreadsPerf.counts': 'the DEBUG counters: written, never read by a pass',
+    'OrgThreadsStore.nodes': 'the stores by node: the entries pass names the store only in a comment',
+  }
+
+  for (const [pass, fn, keyName] of [
+    ['Views/Org/OrgThreadBoxes.swift', 'of', 'BoxesKey'],
+    ['Views/Org/OrgThreadEntries.swift', 'body', 'EntriesKey'],
+  ] as const) {
+    const src = fs.readFileSync(path.join(APP, pass), 'utf8')
+    const k = key(keyName)
+
+    it(`${keyName} holds every parameter of ${fn}`, () => {
+      const sig = new RegExp(`static func ${fn}\\(([^)]*)\\)`).exec(src)
+      expect(sig, `${pass} declares static func ${fn}`).not.toBeNull()
+      const params = sig![1].split(',').map((p) => p.trim()).filter(Boolean).map((p) => {
+        const [label, name] = p.split(':')[0].trim().split(/\s+/)
+        // The unlabelled thread is the key's `thread`.
+        return label === '_' ? 'thread' : (name ?? label)
+      })
+      expect(params.length).toBeGreaterThan(2)
+      expect(params.filter((p) => !fields(k).includes(p)), `add these to ${keyName}`).toEqual([])
+    })
+
+    it(`${keyName} holds every mutable static a type ${fn} reads holds`, () => {
+      const types = [...new Set([...src.matchAll(/\b(Org\w+|ServerClientSettings)\.\w+/g)].map((m) => m[1]))]
+      const statics: string[] = []
+      for (const t of types) {
+        const decl = files.find(([, s]) => new RegExp(`^(?:final class|class|struct|enum|extension) ${t}\\b`, 'm').test(s))
+        if (!decl) continue
+        for (const m of decl[1].matchAll(/^\s*(?:nonisolated\(unsafe\) )?(?:private(?:\(set\))? )?static var (\w+)(\s*:[^={\n]*)?(\s*=[^\n]*)?\s*$/gm)) {
+          statics.push(`${t}.${m[1]}`)
+        }
+      }
+      expect(statics).toContain('OrgHoldingAck.since')
+      const missing = statics.filter((v) => !(v in NOT_READ) && !k.includes(`= ${v}`))
+      expect(missing, `add these to ${keyName} as a var set from each, or to NOT_READ with why`).toEqual([])
+    })
+  }
+
+  it('NOT_READ names statics that are still there', () => {
+    for (const v of Object.keys(NOT_READ)) {
+      const [t, name] = v.split('.')
+      const decl = files.find(([, s]) => new RegExp(`^(?:final class|class|struct|enum|extension) ${t}\\b`, 'm').test(s))
+      expect(decl?.[1] ?? '', v).toMatch(new RegExp(`static var ${name}\\b`))
+    }
+  })
+})

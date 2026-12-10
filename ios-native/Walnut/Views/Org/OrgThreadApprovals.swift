@@ -71,25 +71,16 @@ enum OrgThreadApprovalsModel {
 
 struct OrgThreadApprovals: View {
     let thread: OrgThread
-    let all: [OrgThread]
+    /// Its own approvals, worked out once by the list for all cards (`OrgThreadApprovalsModel.byThread`).
+    let mine: [Approval]
 
-    @Environment(TasksStore.self) private var tasks
     @State private var center = ApprovalCenter.shared
     /// An answer on its way from this card, by approval id.
     @State private var working: [String: String] = [:]
     @State private var failed: [String: String] = [:]
 
-    private var mine: [Approval] {
-        guard thread.closed == nil else { return [] }
-        let list = all.isEmpty ? [thread] : all
-        let byThread = OrgThreadApprovalsModel.byThread(list, approvals: center.pending) { id in
-            tasks.tasks.first { $0.id == id }?.parentTaskId
-        }
-        return byThread[thread.id] ?? []
-    }
-
     var body: some View {
-        let list = mine
+        let list = thread.closed == nil ? mine : []
         if !list.isEmpty {
             // No container of its own around the rows: a lone row's container (its id) folded into it.
             VStack(alignment: .leading, spacing: 8) {

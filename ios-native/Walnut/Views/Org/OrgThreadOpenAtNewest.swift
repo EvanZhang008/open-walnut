@@ -28,8 +28,20 @@ final class OrgThreadConversationEnds {
     }
 }
 
+/// Brings a card's just-opened Conversation to its newest message (`OrgThreadsView.keepAtNewest`).
+/// One object the list keeps and points at its newest scroll reader on each draw: the environment
+/// holds the same object across redraws. A closure there was a new value on every redraw, and every
+/// card reading it drew again each time (2026-12-09, measured on a heavy page while he scrolled).
+@MainActor
+final class OrgThreadConversationOpener {
+    private var open: (String) -> Void = { _ in }
+    /// Where the next open goes (the list's current scroll reader).
+    func use(_ open: @escaping (String) -> Void) { self.open = open }
+    func opened(_ threadId: String) { open(threadId) }
+}
+
 private struct ConversationOpenedKey: EnvironmentKey {
-    static let defaultValue: @MainActor (String) -> Void = { _ in }
+    static let defaultValue: OrgThreadConversationOpener? = nil
 }
 
 private struct ConversationEndsKey: EnvironmentKey {
@@ -38,7 +50,7 @@ private struct ConversationEndsKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// A card's Conversation just opened: the list brings its newest message into view.
-    var orgThreadConversationOpened: @MainActor (String) -> Void {
+    var orgThreadConversationOpened: OrgThreadConversationOpener? {
         get { self[ConversationOpenedKey.self] }
         set { self[ConversationOpenedKey.self] = newValue }
     }

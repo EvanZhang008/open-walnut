@@ -287,3 +287,9 @@ enum OrgThreadCardLayout {
         return words > 900
     }
 }
+
+/// The requested card's place in the viewport (`OrgThreadRevealModel.CardTop`), as last reported.
+/// A plain object the list keeps: writing it as he scrolls redraws nothing (`OrgThreadsView.focusTop`).
+final class OrgThreadFocusTop {
+    var value: OrgThreadRevealModel.CardTop?
+}

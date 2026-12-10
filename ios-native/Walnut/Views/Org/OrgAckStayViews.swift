@@ -225,13 +225,35 @@ struct OrgAckKeySlot<Content: View>: View {
     }
 }
 
-/// A control of a greyed card: hidden with its room kept, no touch, no focus.
+/// A control of a greyed card: hidden with its room kept, out of reach of a touch and of VoiceOver.
+/// Drawn hidden (`.hidden()`), not hidden by flags: with the flags (opacity 0, no hit testing,
+/// accessibility hidden) the controls of a greyed card still stood in the accessibility tree, as
+/// Disabled buttons, in the build before 2026-12-09 and after it alike, and a UI test judged a hidden
+/// choice tappable or not depending on what the list happened to draw after it. Drawn hidden, a
+/// control is in neither the tree nor the hit test. For controls that hold no state of their own
+/// (keys, choices, tools, toggles): drawn anew when the card greys and again when it comes back.
 struct OrgAckStayHidden: ViewModifier {
+    @Environment(\.orgAckStayed) private var stayed
+    func body(content: Content) -> some View {
+        if stayed {
+            content.hidden().accessibilityHidden(true)
+        } else {
+            content
+        }
+    }
+}
+
+/// A greyed card's own Follow up field: invisible with its room kept, no touch, no focus, and
+/// disabled, but the same field (its focus and its height kept, its words in the drafts store), so a
+/// greyed card coming back live is the field he left. Its send is refused too while the card stands
+/// greyed (`OrgThreadsView`'s `onFollowUp`).
+struct OrgAckStayInert: ViewModifier {
     @Environment(\.orgAckStayed) private var stayed
     func body(content: Content) -> some View {
         content
             .opacity(stayed ? 0 : 1)
             .allowsHitTesting(!stayed)
+            .disabled(stayed)
             .accessibilityHidden(stayed)
     }
 }

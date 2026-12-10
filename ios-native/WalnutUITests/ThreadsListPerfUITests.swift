@@ -1,0 +1,368 @@
+import XCTest
+
+/// What a heavy Threads list costs on the phone (2026-12-09: on a page with many long answers every
+/// scroll stuttered and every tap lagged). A page as heavy as the user's own: 40 open threads (four
+/// waiting on his decision, 28 answered with two to eight boxes of long Markdown each, eight in
+/// progress, two watched, three under a parent) and 10 closed. One test flings the list up and down
+/// under XCTest's scroll metrics; the other taps group heads, Acknowledge keys and a box's own
+/// Follow up field. Both print what the app counted (`OrgThreadsPerf`, DEBUG with
+/// `-walnut.debugThreadsPerf`): body evaluations, Markdown parses, frame gaps, and each tap's stall
+/// (from the tap to the next frame). Simulator numbers compare only with the same simulator.
+///
+/// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
+final class ThreadsListPerfUITests: XCTestCase {
+
+    private var fixture: ChatPlaceFixtureServer?
+
+    private static let taskID = ChatPlaceFixtureServer.askTaskID
+    private static let sessionID = ChatPlaceFixtureServer.askSessionID
+
+    private static func iso(_ minutesAgo: Double) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date().addingTimeInterval(-minutesAgo * 60))
+    }
+
+    private static func id(_ n: Int) -> String { String(format: "th-7a%06x", n) }
+
+    private static let topics = [
+        "Garden shed roof", "Seed order", "Fence paint", "Gutter clean", "Porch light", "Kitchen tiles",
+        "Boiler service", "Window seals", "Attic insulation", "Driveway gravel", "Hedge trim", "Water butt",
+        "Compost bins", "Greenhouse glass", "Patio slabs", "Gate hinge", "Bird feeders", "Tool rack",
+        "Bike shelter", "Pond pump", "Raised beds", "Lawn feed", "Path lights", "Log store",
+        "Chimney sweep", "Drain survey", "Loft ladder", "Porch steps", "Side gate", "Wall ties",
+        "Damp check", "Shed lock", "Paint order", "Trellis", "Rain chain", "Leaf blower",
+        "Skip hire", "Mower blades", "Hose reel", "Soil test",
+    ]
+
+    /// A long answer as the agents write them: a lead line, bold-led bullets, a numbered list, a path,
+    /// and every third one a small table. Each is its own text (no two cards share a parse).
+    private static func answer(_ t: Int, _ m: Int) -> String {
+        let topic = topics[t % topics.count].lowercased()
+        var s = "**Done for the \(topic), step \(m + 1):** the crew checked the north side and the shed, "
+            + "and wrote down what they found before anything was ordered.\n\n"
+        let parts = ["Roof", "Walls", "Gutters", "Doors", "Paint", "Budget", "Timing"]
+        for (k, p) in parts.enumerated() {
+            s += "- **\(p):** item \(t)-\(m)-\(k) on the \(topic) needs a second look; the quote came in at "
+                + "\(120 + t * 7 + k * 13) and the supplier can deliver `batch-\(t)-\(m)-\(k)` on Thursday morning.\n"
+        }
+        s += "\n### What happens next\n\n"
+        s += "1. Book the crew for the \(topic) once the parts arrive.\n2. Send you the photos from the visit.\n"
+            + "3. Close this out when you have seen them.\n\n"
+        if (t + m) % 3 == 0 {
+            s += "| Part | Cost | When |\n|---|---|---|\n| Tiles \(t) | \(40 + m) | Thu |\n| Nails | 6 | Thu |\n| Labour \(m) | 180 | Fri |\n\n"
+        }
+        s += "The full notes are in /tmp/garden/notes-\(t)-\(m).md."
+        return s
+    }
+
+    private static func ask(_ t: Int, _ m: Int) -> String {
+        "What did they find on the \(topics[t % topics.count].lowercased()) (\(m + 1))?"
+    }
+
+    /// `count` messages, each answered; the first `read` of them he has read.
+    private static func messages(_ t: Int, count: Int, read: Int, from minutes: Double) -> [[String: Any]] {
+        (0..<count).map { m in
+            let at = minutes - Double(m) * 3
+            var msg: [String: Any] = ["id": String(format: "tm-7a%04x%02x", t, m), "at": iso(at), "text": ask(t, m), "via": "chat",
+                                      "answer": ["text": answer(t, m), "at": iso(at - 1)]]
+            if m < read { msg["readAt"] = iso(at - 1.5) }
+            return msg
+        }
+    }
+
+    private static let options: [[String: Any]] = [
+        ["id": "o1", "label": "Go ahead with the first quote", "recommended": true],
+        ["id": "o2", "label": "Wait for the second quote"],
+        ["id": "o3", "label": "Drop it for this year"],
+    ]
+
+    /// The first decision card: the push opens the page on it.
+    static let firstDecision = id(0)
+    static let parentID = id(32)
+
+    static let threads: [[String: Any]] = {
+        var out: [[String: Any]] = []
+        // Four waiting on his decision.
+        for t in 0..<4 {
+            let msgs = messages(t, count: 2, read: 1, from: 30 + Double(t))
+            out.append(["id": id(t), "title": topics[t] + " choice", "state": "needs", "one_card": true, "options": options,
+                        "reply": "Which way for the \(topics[t].lowercased())? " + answer(t, 9), "replyAt": iso(28),
+                        "messages": msgs, "entered": ["group": "needs", "at": iso(28)],
+                        "createdAt": iso(40), "updatedAt": iso(28), "shown": true, "counted": true])
+        }
+        // 28 answered, two to four boxes each; every fifth carries eight messages, five of them read (Earlier).
+        for t in 4..<32 {
+            let long = t % 5 == 0
+            var row: [String: Any] = ["id": id(t), "title": topics[t], "state": "answered",
+                                      "messages": messages(t, count: long ? 8 : 2 + t % 3, read: long ? 5 : 0, from: 300 - Double(t) * 8),
+                                      "entered": ["group": "read", "at": iso(200 - Double(t) * 5)],
+                                      "createdAt": iso(400), "updatedAt": iso(200 - Double(t) * 5), "shown": true, "counted": true]
+            if t == 6 || t == 11 { row["watched"] = ["at": iso(500)] }
+            if (29..<32).contains(t) {
+                row["branchOf"] = ["id": parentID, "name": topics[32], "by": "node", "at": iso(300), "via": "said"]
+            }
+            out.append(row)
+        }
+        // Eight in progress, everything read.
+        for t in 32..<40 {
+            out.append(["id": id(t), "title": topics[t], "state": "working",
+                        "messages": messages(t, count: 2, read: 2, from: 600 - Double(t) * 4),
+                        "entered": ["group": "working", "at": iso(500)],
+                        "createdAt": iso(700), "updatedAt": iso(500), "shown": false])
+        }
+        return out
+    }()
+
+    /// Ten closed (Done): the closed read (`closed=1`).
+    static let closed: [[String: Any]] = (40..<50).map { t in
+        ["id": id(t), "title": topics[t % topics.count] + " (done)", "state": "answered",
+         "messages": messages(t, count: 2, read: 2, from: 2000 - Double(t) * 10),
+         "closed": ["how": "acked", "at": iso(1500), "by": "human"],
+         "createdAt": iso(3000), "updatedAt": iso(1500), "shown": false, "counted": false]
+    }
+
+    private static func taskRow() -> [String: Any] {
+        var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: "Plan the spring move", phase: "IN_PROGRESS")
+        row["session_ids"] = [sessionID]
+        row["session_id"] = sessionID
+        row["threads_on"] = true
+        row["threads_only"] = true
+        return row
+    }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        continueAfterFailure = false
+    }
+
+    override func tearDown() {
+        fixture?.stop()
+        fixture = nil
+        super.tearDown()
+    }
+
+    /// The user's own thread switches (his config, 2026-12-09).
+    private static let experiments: [String: Any] = [
+        "threads_modes": true, "threads_close_settled": true, "threads_done_group": true, "threads_reply_is_card": true,
+        "threads_reply_tag": true, "threads_one_matter": true, "threads_card_boxes": true, "threads_close_motion": true,
+        "threads_ack_stays": true, "threads_box_input": true, "threads_feed_stable": true, "threads_fold_by_state": true,
+        "threads_layers": true, "threads_layers_auto": true, "threads_card_stream": true, "threads_one_card": true,
+        "threads_decision_one_card": true, "threads_ask_is_needs": true, "ack_means_known": true,
+    ]
+
+    private func startFixture() throws {
+        let server = try ChatPlaceFixtureServer()
+        server.extraRoutes = { method, target, _ in
+            let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
+            let task = "/api/v1/tasks/\(Self.taskID)"
+            switch (method, path) {
+            case ("GET", "/api/v1/config"):
+                return (200, ["config": ["experimental": Self.experiments]])
+            case ("GET", "/api/v1/tasks"):
+                return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])
+            case ("GET", task):
+                return (200, ["task": Self.taskRow()])
+            case ("GET", "\(task)/threads"):
+                let shown = Self.threads.filter { $0["shown"] as? Bool == true }.count
+                return (200, ["threads": target.contains("closed=1") ? Self.closed : Self.threads,
+                              "closed_count": Self.closed.count, "shown_count": shown])
+            case ("PATCH", _) where path.hasPrefix("\(task)/threads/"):
+                return (200, ["ok": true])
+            default:
+                return nil
+            }
+        }
+        try server.start()
+        fixture = server
+    }
+
+    private func launch(_ extra: [String] = []) throws -> XCUIApplication {
+        let server = try XCTUnwrap(fixture).url
+        let token = "chat-place-fixture"
+        let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
+                                       "-walnut.debugThreadsPerf", "YES",
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(Self.firstDecision)"] + extra)
+        let tokenField = app.secureTextFields["setup.token"]
+        if tokenField.waitForExistence(timeout: 5) {
+            tokenField.tap()
+            tokenField.typeText(token)
+            app.buttons["setup.connect"].tap()
+        }
+        XCTAssertTrue(element(app, "org.thread.\(Self.firstDecision)").waitForExistence(timeout: 60), "the heavy list did not show")
+        XCTAssertTrue(element(app, "debug.threadsPerf").waitForExistence(timeout: 10), "no perf probe (a DEBUG build?)")
+        // The reveal's checks end, the reads land.
+        Thread.sleep(forTimeInterval: 4)
+        return app
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// The app's counters now.
+    private func perf(_ app: XCUIApplication) -> [String: String] {
+        var out: [String: String] = [:]
+        for pair in element(app, "debug.threadsPerf").label.split(separator: " ") {
+            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            if kv.count == 2 { out[kv[0]] = kv[1] }
+        }
+        return out
+    }
+
+    private static let counted = ["list", "card", "boxStack", "boxRow", "markdown", "parse", "replyBox", "sections", "boxes",
+                                  "frames", "hitches", "hitchMs", "over50", "over100", "over250", "skipped"]
+
+    /// What changed between two reads, as one evidence line.
+    private func report(_ phase: String, _ a: [String: String], _ b: [String: String]) {
+        let deltas = Self.counted.map { k in "\(k)=\((Int(b[k] ?? "") ?? 0) - (Int(a[k] ?? "") ?? 0))" }
+        let tapsBefore = (a["taps"] ?? "").split(separator: ",").count
+        let taps = (b["taps"] ?? "").split(separator: ",").dropFirst(tapsBefore)
+        print("[evidence] \(phase): \(deltas.joined(separator: " ")) worstMsSoFar=\(b["worstMs"] ?? "?") worstFrameSinceTapMs=\(b["worstSinceTapMs"] ?? "?") tapStallsMs=\(taps.joined(separator: ","))")
+    }
+
+    private func poll(_ seconds: TimeInterval, _ ok: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if ok() { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return ok()
+    }
+
+    /// One fling of the list (up: toward its end), from the middle of the screen, then its glide.
+    private func fling(_ app: XCUIApplication, up: Bool) {
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.68 : 0.3))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.3 : 0.68))
+        origin.press(forDuration: 0.02, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 1.2)
+    }
+
+    /// Waits until `el` holds still (a tap on a list still gliding only stops the glide).
+    private func settle(_ el: XCUIElement) {
+        var last = el.frame
+        _ = poll(10) {
+            Thread.sleep(forTimeInterval: 0.4)
+            let now = el.frame
+            defer { last = now }
+            return now == last
+        }
+    }
+
+    // MARK: - The tests
+
+    func testFlingingTheHeavyListUpAndDown() throws {
+        try startFixture()
+        let app = try launch()
+        shot(app, "heavy-top")
+        let before = perf(app)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTOSSignpostMetric.scrollDraggingMetric, XCTOSSignpostMetric.scrollDecelerationMetric], options: options) {
+            for _ in 0..<4 { fling(app, up: true) }
+            for _ in 0..<4 { fling(app, up: false) }
+        }
+        let after = perf(app)
+        report("scroll (\(options.iterationCount + 1) rounds of 4 flings up and 4 down)", before, after)
+        fling(app, up: true)
+        shot(app, "heavy-scrolled")
+    }
+
+    /// Taps `head` and waits until `card` is there (`shows`) or gone; prints the time and the counts.
+    /// The list scrolls itself (a DEBUG driver, one step a frame at a fling's speed) with no test
+    /// query meanwhile: an XCTest drag snapshots the whole accessibility tree around each gesture,
+    /// which on this page holds the main thread longer than the scroll does, and his phone takes no
+    /// such snapshot. The driver's own frames are the evidence.
+    func testTheHeavyListScrollingItselfWithNoTestQuery() throws {
+        try startFixture()
+        let app = try launch(["-walnut.debugThreadsAutoScroll", "20"])
+        // The driver starts 8 s after the launch's first read and runs 20 s: nothing reads meanwhile.
+        Thread.sleep(forTimeInterval: 32)
+        let after = perf(app)
+        let auto = (after["auto"] ?? "none").split(separator: "/").map(String.init)
+        XCTAssertEqual(auto.count, 8, "the driver did not run: \(after["auto"] ?? "nil")")
+        guard auto.count == 8 else { return }
+        print("[evidence] self-scroll 20 s: frames=\(auto[0]) hitches=\(auto[1]) hitchMs=\(auto[2]) over50=\(auto[3]) over100=\(auto[4]) over250=\(auto[5]) worstMs=\(auto[6]) points=\(auto[7]) list=\(after["list"] ?? "?") card=\(after["card"] ?? "?")")
+        XCTAssertGreaterThan(Int(auto[7]) ?? 0, 5000, "the list hardly moved")
+    }
+
+    private func tapHead(_ app: XCUIApplication, _ head: XCUIElement, _ card: XCUIElement, shows: Bool, _ phase: String) {
+        // From the list's top: an opened group brings its head to the top, under the page's floating
+        // header, where a tap reaches the header (the head still reads as hittable there).
+        for _ in 0..<2 { fling(app, up: false) }
+        settle(head)
+        XCTAssertTrue(head.isHittable, "\(phase): its head is not in sight")
+        let before = perf(app)
+        head.tap()
+        // No look at the app while it answers: a look waits for the main thread, and the frame gap
+        // it shares is left out of the counts (`OrgThreadsPerf.Frames.readAt`).
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(poll(10) { card.exists == shows }, "\(phase): the group did not change")
+        report(phase, before, perf(app))
+    }
+
+    func testTapsOnTheHeavyList() throws {
+        try startFixture()
+        let app = try launch()
+        let first = element(app, "org.thread.\(Self.firstDecision)")
+        let review = element(app, "org.thread.\(Self.id(4))")
+
+        // The push left the list on the first decision, under its head: back to the top first.
+        let needs = element(app, "org.threads.group.needs")
+        let read = element(app, "org.threads.group.read")
+        XCTAssertTrue(needs.waitForExistence(timeout: 5), "no Needs you head")
+        for _ in 0..<2 { fling(app, up: false) }
+        // Needs you folds its four decisions, To review (right under it then) its 28 cards; both open again.
+        tapHead(app, needs, first, shows: false, "fold Needs you")
+        tapHead(app, read, review, shows: false, "fold To review")
+        tapHead(app, read, review, shows: true, "open To review")
+        tapHead(app, needs, first, shows: true, "open Needs you")
+
+        // Two Acknowledge keys in sight: each greys its box where it is.
+        var p = perf(app)
+        for n in 0..<2 {
+            let acks = app.descendants(matching: .any).matching(identifier: "org.thread.box.ack")
+            var key = acks.allElementsBoundByIndex.first { $0.isHittable }
+            for _ in 0..<12 where key == nil {
+                fling(app, up: true)
+                key = acks.allElementsBoundByIndex.first { $0.isHittable }
+            }
+            let ack = try XCTUnwrap(key, "no Acknowledge in sight")
+            settle(ack)
+            p = perf(app)
+            ack.tap()
+            Thread.sleep(forTimeInterval: 3)
+            let q = perf(app); report("Acknowledge \(n + 1)", p, q); p = q
+        }
+        shot(app, "heavy-acked")
+
+        // A Follow up field (a box's own, or the card's): focus it and type.
+        let fields = app.textViews.matching(NSPredicate(format:
+            "identifier ENDSWITH '.input' AND (identifier BEGINSWITH 'org.thread.boxFollowUp.' OR identifier BEGINSWITH 'org.thread.followUp.')"))
+        var found = fields.allElementsBoundByIndex.first { $0.isHittable }
+        for _ in 0..<12 where found == nil {
+            fling(app, up: true)
+            found = fields.allElementsBoundByIndex.first { $0.isHittable }
+        }
+        let field = try XCTUnwrap(found, "no Follow up field in sight")
+        settle(field)
+        p = perf(app)
+        field.tap()
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard for the Follow up")
+        var q = perf(app); report("focus Follow up", p, q); p = q
+        let t0 = Date()
+        field.typeText("Thanks, go ahead please")
+        print("[evidence] type 23 characters: \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        Thread.sleep(forTimeInterval: 1)
+        q = perf(app); report("type 23 characters", p, q)
+        shot(app, "heavy-typing")
+    }
+}

@@ -38,6 +38,10 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
         private let lock = NSLock()
         private var read: [String: String] = [:]
         private var writes: [String] = []
+        private var followUps = 0
+        /// A Follow up the page sent (its announce or the message itself).
+        func followedUp() { lock.lock(); defer { lock.unlock() }; followUps += 1 }
+        var followUpCount: Int { lock.lock(); defer { lock.unlock() }; return followUps }
         func add(_ thread: String, _ json: [String: Any]) {
             lock.lock(); defer { lock.unlock() }
             writes.append(thread)
@@ -117,6 +121,10 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
                 let closed = all.filter { $0["closed"] != nil }
                 return (200, ["threads": target.contains("closed=1") ? closed : open,
                               "closed_count": closed.count, "shown_count": open.count])
+            case ("PUT", _) where path.contains("/follow-ups/"), ("POST", _) where path.hasSuffix("/messages"):
+                // A Follow up: counted, then answered as the fixture answers any write.
+                state.followedUp()
+                return nil
             case ("PATCH", _) where path.hasPrefix("\(task)/threads/"):
                 let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
                 state.add(String(path.dropFirst("\(task)/threads/".count)), json)
@@ -226,6 +234,14 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
         // 3. His last box: the card greys whole, one grey with no box greyed in it, and the head counts it.
         let last = card.descendants(matching: .any).matching(identifier: "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, last), "the second box's Acknowledge is not in sight")
+        // Where its Acknowledge, the card's Follow up field and its Send stand, for the taps on the
+        // greyed card below (each is hidden then, its room kept).
+        let keyAt = last.frame
+        let input = element(app, "org.thread.followUp.\(Self.boxed).input")
+        let send = element(app, "org.thread.followUp.\(Self.boxed).send")
+        XCTAssertTrue(input.exists && send.exists, "the card has no Follow up field")
+        let inputAt = input.frame, sendAt = send.frame
+        XCTAssertLessThan(sendAt.maxY, app.frame.maxY - 120, "the card's Follow up is not on screen with its last box")
         let tapped = Date()
         last.tap()
         XCTAssertTrue(poll(3) { self.state.readAt("tm-d102") != nil || self.state.readAt("close:\(Self.boxed)") != nil },
@@ -235,6 +251,22 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
         XCTAssertTrue(poll(3) { (try? self.moment())?.acked?.contains("1 acknowledged") == true }, "the head does not count the card")
         XCTAssertEqual((try moment()).card?.frame.height ?? -1, height, accuracy: 1, "the card changed its height when it greyed whole")
         shot(app, "7-card-greyed-whole")
+
+        // 3b. Taps where the greyed card's hidden controls stand write nothing: its last box's
+        // Acknowledge, its Follow up field (no keyboard comes) and its Send (2026-12-09 review).
+        let writesGreyed = state.count(Self.boxed)
+        let at = { (r: CGRect) in app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.midX, dy: r.midY)) }
+        at(keyAt).tap()
+        at(inputAt).tap()
+        XCTAssertFalse(app.keyboards.element.waitForExistence(timeout: 2), "the greyed card's hidden Follow up field took the keyboard")
+        at(sendAt).tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(state.count(Self.boxed), writesGreyed, "a tap on the greyed card's hidden Acknowledge sent a write")
+        XCTAssertEqual(state.followUpCount, 0, "a tap on the greyed card's hidden Follow up sent a Follow up")
+        let hidden = try moment()
+        XCTAssertEqual(hidden.keys, 0, "a hidden Acknowledge of the greyed card is still in the accessibility tree")
+        XCTAssertEqual(hidden.card?.frame.height ?? -1, height, accuracy: 1, "the taps on the greyed card changed its height")
+        print("[evidence] taps on the greyed card's hidden controls: writes \(state.count(Self.boxed) - writesGreyed), follow-ups \(state.followUpCount)")
 
         // 4. The timer runs out: the card leaves, the card below stays.
         XCTAssertTrue(poll(Self.hold + 8) { (try? self.moment())?.card == nil }, "the greyed card did not leave when the timer ran out")

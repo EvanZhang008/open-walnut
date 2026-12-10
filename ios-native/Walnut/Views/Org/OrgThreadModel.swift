@@ -281,6 +281,7 @@ enum OrgThreadModel {
     /// leaves the open cards for its own fold (`finished`); with only threads_close_settled on, it is
     /// drawn under Done (the web's drawnGroups). Off, as before.
     static func sections(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off, entry: Bool = false) -> Sections {
+        OrgThreadsPerf.count(.sections)
         let shared = sharedAnswers(threads)
         var s = Sections()
         // On his cards unless the server drew it in Working or Waiting (a thread of a task below

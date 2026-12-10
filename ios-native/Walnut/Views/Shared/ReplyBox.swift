@@ -105,6 +105,7 @@ struct ReplyBox: View {
     }
 
     var body: some View {
+        let _ = OrgThreadsPerf.count(.replyBox)
         VStack(alignment: .leading, spacing: 6) {
             if acceptsPictures {
                 ReplyPictureStrip(images: pictures, notice: $pictureNotice, idPrefix: idPrefix, size: 44)
@@ -170,7 +171,7 @@ struct ReplyBox: View {
         .onChange(of: scope) { _, next in suggest.scope = next }
         .onChange(of: draftKey) { _, next in suggest.attach(draftKey: next) }
         // The `/` list is read once the box is used, never for every card on a board.
-        .onChange(of: focused) { _, isFocused in if isFocused { suggest.prefetchCommands() } }
+        .onChange(of: focused) { _, isFocused in if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
         .onChange(of: focusRequest) { _, _ in if !letsGo, !inert { focused = true } }
         .accessibilityElement(children: .contain)

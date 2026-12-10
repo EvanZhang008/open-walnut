@@ -123,6 +123,7 @@ enum MarkdownParser {
     }
 
     private static func parseUncached(_ content: String) -> [MarkdownBlock] {
+        OrgThreadsPerf.count(.parse)
         let lines = content.components(separatedBy: "\n")
         var blocks: [MarkdownBlock] = []
         var nextID = 0

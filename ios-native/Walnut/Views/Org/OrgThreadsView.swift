@@ -72,6 +72,8 @@ struct OrgThreadsView: View {
     }
     /// When a merged record leaves Pending triage, the page draws again (`OrgThreadTriage.nextEnd`).
     @State private var triageNow: Date?
+    /// The list's clock: it moves a minute at a time (`body`).
+    @State private var minuteClock = Date()
     /// The approvals ("<node>/<approval id>") whose thread's fold was opened for them already: a
     /// fold he closes again stays closed until another approval comes (`approvalFolds`).
     @State private var approvalsShown: Set<String> = []
@@ -91,13 +93,19 @@ struct OrgThreadsView: View {
     /// The hold for a reveal ran its limit (`holdSeconds`); the cards show whatever the read does.
     @State private var holdExpired = false
     /// Where the requested thread's card sits in the list's viewport, and that viewport's height:
-    /// a reveal checks the jump landed (`land`).
-    @State private var focusTop: OrgThreadRevealModel.CardTop?
+    /// a reveal checks the jump landed (`land`). The card's place is kept in a plain object: it
+    /// changes on every frame he scrolls, and a state of this view written that often marked the
+    /// whole list for update on each frame (2026-12-09, measured in a time profile of a heavy page).
+    @State private var focusTop = OrgThreadFocusTop()
+    /// What `content(now:)` works out once for all the cards it draws (`OrgThreadsDrawn`).
+    @State private var drawn = OrgThreadsDrawn()
     @State private var listHeight: CGFloat = 0
     /// A reveal checking its jump landed; his own scroll or jump ends it.
     @State private var landing: Task<Void, Never>?
     /// Where the open conversations end, and the hold that keeps one just opened at its newest.
     @State private var ends = OrgThreadConversationEnds()
+    /// What a card's opened Conversation calls (`OrgThreadConversationOpener`).
+    @State private var conversationOpener = OrgThreadConversationOpener()
     @State private var keepingEnd: Task<Void, Never>?
     /// The last move under a parent, for its Undo (thread, the parent it had, the words).
     @State private var lastMove: (threadId: String, previous: OrgThread.BranchOf?, text: String, at: Date)?
@@ -199,6 +207,22 @@ struct OrgThreadsView: View {
     }
     private func foldBinding(_ fold: Fold) -> Binding<Bool> { foldBinding(fold.rawValue) }
 
+    /// The list's clock is behind `threads` at `at`: one of them changed a minute or more after it
+    /// (its times would read "in 1 min"; under a minute they read "now", `RelativeTime.short`), or a
+    /// snooze ran out between the clock and `at`. Pure.
+    static func clockBehind(_ threads: [OrgThread], clock: Date, at: Date) -> Bool {
+        threads.contains { t in
+            if let changed = WalnutTask.parseISO(t.updatedAt), changed.timeIntervalSince(clock) >= 60 { return true }
+            if let until = t.snoozed.flatMap({ WalnutTask.parseISO($0.until) }), until > clock, until <= at { return true }
+            return false
+        }
+    }
+
+    /// The list's clock to this moment, when it is older than `seconds`.
+    private func moveClock(ifOlderThan seconds: TimeInterval) {
+        if Date().timeIntervalSince(minuteClock) > seconds { minuteClock = Date() }
+    }
+
     /// A group a card brought into view opens for this visit only, never in his kept choice.
     private func revealFold(_ id: String) {
         openFolds.insert("\(store.taskId)/\(id)")
@@ -206,9 +230,26 @@ struct OrgThreadsView: View {
     private func revealFold(_ fold: Fold) { revealFold(fold.rawValue) }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            let now = max(ctx.date, triageNow ?? .distantPast).addingTimeInterval(AppClock.demoOffset)
-            content(now: now)
+        // A minute's tick in this view's state, never a TimelineView around the list (2026-12-09,
+        // measured on a heavy page): a TimelineView from `.now` gave each redraw a new date, so every
+        // card drew again on every redraw, and any TimelineView ties what it holds to the frame
+        // clock, so the whole list was marked for update on every frame he scrolled.
+        let now = max(minuteClock, triageNow ?? .distantPast).addingTimeInterval(AppClock.demoOffset)
+        content(now: now)
+        .task {
+            // Back on screen after a while: the times move on at once (a fresh one draws nothing again).
+            moveClock(ifOlderThan: 5)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { minuteClock = Date() }
+            }
+        }
+        // A read that answered moves the times on when the clock is behind it: what it brought would
+        // read "in 1 min", or a snooze ran out since the clock moved. Only then: moving it draws
+        // every card again (each card's times), and most reads (his own Acknowledge's) need none.
+        .onChange(of: store.lastRead) { _, read in
+            if read?.failed == false, Self.clockBehind(store.threads ?? [], clock: minuteClock.addingTimeInterval(AppClock.demoOffset),
+                                                                at: Date().addingTimeInterval(AppClock.demoOffset)) { minuteClock = Date() }
         }
         .task(id: keptKey) {
             keptLoaded = false
@@ -218,6 +259,7 @@ struct OrgThreadsView: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
+        let _ = OrgThreadsPerf.count(.list)
         // The rules read threads_holding_ack's moment (`OrgHoldingAck`); read here so a new one redraws.
         let _ = ServerClientSettings.shared.holdingAckSince
         let _ = ServerClientSettings.shared.heldReadFrom
@@ -243,7 +285,15 @@ struct OrgThreadsView: View {
         let approvalGroups = OrgThreadApprovalsModel.groups(sections, all: all, approvals: ApprovalCenter.shared.pending, now: now) { id in
             tasks.tasks.first { $0.id == id }?.parentTaskId
         }
+        // Worked out once for every card of this draw: each card's own approvals (a card compares
+        // only its own, never the whole list) and where the node's chat runs.
+        let _ = drawn.set(
+            approvals: OrgThreadApprovalsModel.byThread(store.threads ?? [], approvals: ApprovalCenter.shared.pending) { id in
+                tasks.tasks.first { $0.id == id }?.parentTaskId
+            },
+            place: nodeSessionPlace)
         ScrollViewReader { proxy in
+            let _ = conversationOpener.use { id in keepAtNewest(id, proxy: proxy) }
             ScrollView {
                 // A plain stack: only the open cards render (the rest sit behind folds), and a
                 // lazy stack re-measuring folded Markdown as cards came into view never settled.
@@ -322,7 +372,7 @@ struct OrgThreadsView: View {
                 .opacity(hides ? 0 : 1)
             }
             .environment(\.orgThreadConversationEnds, ends)
-            .environment(\.orgThreadConversationOpened) { id in keepAtNewest(id, proxy: proxy) }
+            .environment(\.orgThreadConversationOpened, conversationOpener)
             .coordinateSpace(.named(Self.scrollSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             .onScrollGeometryChange(for: OrgThreadFeedView.self) { g in
@@ -376,11 +426,11 @@ struct OrgThreadsView: View {
                 guard phase == .interacting else { return }
                 // He scrolls: a reveal still checking its jump stops putting the thread back, and a
                 // conversation just opened stops keeping its newest in view.
+                // Each cleared only when set: every scroll starts here, and the mark is drawn.
                 endLanding()
-                keepingEnd?.cancel()
-                keepingEnd = nil
+                if let k = keepingEnd { k.cancel(); keepingEnd = nil }
                 #if DEBUG
-                testMark = nil
+                if testMark != nil { testMark = nil }
                 #endif
             }
             // Each request once: when it comes, and again as reads land until one has it.
@@ -476,6 +526,7 @@ struct OrgThreadsView: View {
         #if DEBUG
         // The last reveal, kept until the next one (`DebugRevealRecord`).
         .overlay(alignment: .topLeading) { DebugRevealRecord.Marker() }
+        .background(alignment: .topLeading) { if OrgThreadsPerf.on { OrgThreadsPerf.Probe().frame(width: 1, height: 1) } }
         #endif
         // A container, so the list's identifier does not replace those inside it (the cards' and folds').
         .accessibilityElement(children: .contain)
@@ -496,6 +547,8 @@ struct OrgThreadsView: View {
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
             startsOpen: t.id == focusThreadId, compact: compact, followUpSentAt: store.followUpSentAt[t.id],
             followUpKey: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), nodeTaskId: store.taskId, nodeSessionId: sessionId,
+            nodeSessionPlace: drawn.place,
+            approvals: drawn.approvals[t.id] ?? [],
             highlighted: highlight?.threadId == t.id || lit.contains(t.id),
             highlightFocus: highlight?.threadId == t.id ? highlight : nil,
             testMarked: testMark?.threadId == t.id,
@@ -520,7 +573,9 @@ struct OrgThreadsView: View {
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
             onFollowUp: { text, images, decision in
-                guard let sessionId else { return false }
+                // A card greyed whole (his Acknowledge or his choice held) sends nothing: its field is
+                // inert (`OrgAckStayInert`), and this refuses a send that reached it anyway.
+                guard !stayed, let sessionId else { return false }
                 noteAct(t.id, nil)
                 // His words in the field of a card waiting on his decision answer it: the card is held
                 // greyed as at his send, saying "Replied" (`holdChoice`); not sent, it is live again.
@@ -530,7 +585,8 @@ struct OrgThreadsView: View {
                 return ok
             },
             onBoxFollowUp: { ref, boxKey, text, images in
-                guard let sessionId else { return .notSent(nil) }
+                // A card greyed whole sends nothing from any of its boxes (each field is inert too).
+                guard !stayed, let sessionId else { return .notSent(nil) }
                 noteAct(t.id, nil)
                 // Once the server took it, the box it reads greys saying "Followed up", never the card
                 // whole, also from its last box: then the card keeps its place till the timer, his new
@@ -563,18 +619,30 @@ struct OrgThreadsView: View {
             moveTargets: layersOn && t.owner == nil && t.closed == nil ? OrgThreadLayers.moveTargets(store.threads ?? [], threadId: t.id) : nil,
             onMove: { target in move(t, under: target) }
         )
+        // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
+        .equatable()
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
         .opacity(ackFading.contains(t.id) ? 0 : 1)
         .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: t.id))
         // Where it was laid out and the dot of new cards waiting beside it. A copy (Watching's) is a
         // row under its own key; a card's grey box is the card's row (a card is never drawn twice).
         .orgThreadFeedMark(feedOn ? feed : nil, id: t.id, key: feedKey, spacing: Self.cardSpacing) { landFeed($0) }
-        // The requested card's place in the viewport, for the reveal to check its jump.
-        // Nil on every other card, so only the requested one reports, and it reports again as it
-        // becomes the requested one.
-        .onGeometryChange(for: CGFloat?.self) { focused ? $0.frame(in: .named(Self.scrollSpace)).minY : nil } action: { top in
-            if let top { focusTop = .init(id: t.id, top: top) }
+        // The requested card's place in the viewport, for the reveal to check its jump. Measured
+        // by a background only the requested card draws: a place in the viewport moves with every
+        // frame he scrolls, so no other card watches one (2026-12-09, a time profile of a heavy page).
+        .background {
+            if focused {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.scrollSpace)).minY } action: { top in
+                    focusTop.value = .init(id: t.id, top: top)
+                }
+            }
         }
+    }
+
+    /// Where the node's chat runs, for the cards' `/` lists (read once a draw: `drawn`).
+    private var nodeSessionPlace: OrgThreadSessionPlace {
+        let session = sessionId.flatMap { id in tasks.sessions.first { $0.id == id } }
+        return OrgThreadSessionPlace(cwd: session?.cwd, host: session?.host)
     }
 
     /// His edit on card `t` (`card`: from the card's own Acknowledge, else a box's, an entry's or a tool's).
@@ -840,7 +908,7 @@ struct OrgThreadsView: View {
             var inView = 0
             var previous: OrgThreadRevealModel.CardTop?
             while !Task.isCancelled, Date() < deadline {
-                let now = focusTop
+                let now = focusTop.value
                 if OrgThreadRevealModel.landed(now, threadId: focus.threadId, viewport: listHeight, previous: previous) {
                     inView += 1
                     if scrolling { scrolling = false }
@@ -881,8 +949,7 @@ struct OrgThreadsView: View {
     }
 
     private func endLanding() {
-        landing?.cancel()
-        landing = nil
+        if let l = landing { l.cancel(); landing = nil }
         if scrolling { scrolling = false }
     }
 
@@ -1217,6 +1284,7 @@ struct OrgThreadsView: View {
     private func foldHead(_ id: String, label: String, count: Int, acked: Int, dot: Bool, open: Binding<Bool>, proxy: ScrollViewProxy,
                           identifier: String) -> some View {
         Button {
+            OrgThreadsPerf.tapped()
             endLanding()
             let opening = !open.wrappedValue
             // What opens or folds does so under the head he tapped: the keeper holds that head.
@@ -1321,6 +1389,11 @@ struct OrgThreadCard: View {
     /// The node's own task (left out of `@`) and its chat (whose commands `/` lists).
     var nodeTaskId: String? = nil
     var nodeSessionId: String? = nil
+    /// Where the node's chat runs (its folder and machine), for the `/` list: read by the list, so a
+    /// card never watches every session of the app (each session's change redrew every card).
+    var nodeSessionPlace = OrgThreadSessionPlace()
+    /// The approvals its work waits on (`OrgThreadApprovalsModel.byThread`, worked out by the list).
+    var approvals: [Approval] = []
     /// Just revealed for a push or a link: marked for a moment so the eye finds it.
     var highlighted = false
     /// The reveal `highlighted` is for (DEBUG: noted once its outline is drawn).
@@ -1397,6 +1470,8 @@ struct OrgThreadCard: View {
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
     @State private var expanded = false
+    /// Its boxes and entries, worked out once per thread as drawn (`OrgThreadCardMemo`).
+    @State private var memo = OrgThreadCardMemo()
     @State private var pickedKey: String? = nil
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
@@ -1415,8 +1490,10 @@ struct OrgThreadCard: View {
     /// With it on and the card open: its unread answers each with its own key, and the questions still waiting.
     private var entries: OrgThreadEntries.Body? {
         guard replyIsCard, !closed, !known, t.askedIn == nil else { return nil }
-        let b = OrgThreadEntries.body(t, shared: shared, now: now)
-        return b.isEmpty ? nil : b
+        return memo.entries(.init(thread: t, shared: shared, now: now)) {
+            let b = OrgThreadEntries.body(t, shared: shared, now: now)
+            return b.isEmpty ? nil : b
+        }
     }
     /// With it on and the card open: a question of his still waits for its answer (the card's own
     /// Acknowledge then reads what it draws and keeps the card, as the server does).
@@ -1429,8 +1506,11 @@ struct OrgThreadCard: View {
     /// A card whose body is its acknowledgement or the task that asks it keeps its words behind Earlier.
     private var boxes: OrgThreadBoxes.Boxes? {
         guard boxed else { return nil }
-        let b = OrgThreadBoxes.of(t, shared: shared, decision: waitsOnHim, now: now, bodyless: known || t.askedIn != nil)
-        return b.isEmpty ? nil : b
+        let decision = waitsOnHim, bodyless = known || t.askedIn != nil
+        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: decision, bodyless: bodyless)) {
+            let b = OrgThreadBoxes.of(t, shared: shared, decision: decision, now: now, bodyless: bodyless)
+            return b.isEmpty ? nil : b
+        }
     }
     /// Another box drawn on the card, besides its decision, still shows its own Acknowledge (the
     /// boxes he greyed in this stay left out): his choice then greys only the decision box. Read from
@@ -1451,6 +1531,11 @@ struct OrgThreadCard: View {
     private var inView: Bool { OrgThreadModel.inView(t, shared: shared, now: now, doneKinds: doneKinds) }
 
     var body: some View {
+        let _ = OrgThreadsPerf.count(.card)
+        // The holding rule's moments (`OrgHoldingAck`): a card kept from an earlier draw
+        // (`OrgThreadCardEquality.swift`) draws again when they move.
+        let _ = ServerClientSettings.shared.holdingAckSince
+        let _ = ServerClientSettings.shared.heldReadFrom
         if compact && !expanded && !startsOpen {
             compactRow
         } else {
@@ -1466,6 +1551,7 @@ struct OrgThreadCard: View {
 
     private var compactRow: some View {
         Button {
+            OrgThreadsPerf.tapped()
             withAnimation(.snappy) { expanded = true }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -1568,7 +1654,7 @@ struct OrgThreadCard: View {
             }
             chips
             // An approval its work waits on, answered here or in the sheet (OrgThreadApprovals.swift).
-            OrgThreadApprovals(thread: t, all: all)
+            OrgThreadApprovals(thread: t, mine: approvals)
             if !conversation, entries == nil, boxes == nil {
                 let unread = OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard)
                 ForEach(unread) { x in OrgThreadAnswer(exchange: x, name: name, now: now, quote: x.opener == nil) }
@@ -1609,7 +1695,7 @@ struct OrgThreadCard: View {
             // Each live box has its own field instead (threads_box_input): the card draws none of its own.
             // A card waiting on his decision: this field is the decision's, inert while his choice holds.
             if canFollowUp, !closed, !boxFieldsOn {
-                followUpBox.modifier(OrgAckStayHidden()).environment(\.orgAckStayed, ackStayed || choiceHeld)
+                followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
             }
             tools
                 .modifier(OrgAckStayHidden())
@@ -1922,7 +2008,7 @@ struct OrgThreadCard: View {
             Button {
                 withAnimation(.snappy) { conversation.toggle() }
                 // Opened: its newest message comes into view (OrgThreadOpenAtNewest.swift).
-                if conversation { conversationOpened(t.id) }
+                if conversation { conversationOpened?.opened(t.id) }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: conversation ? "chevron.down" : "chevron.right")
@@ -2001,7 +2087,7 @@ struct OrgThreadCard: View {
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
             // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx); boxed, one plain key.
             let quiet = OrgThreadDoneKind.finished(t, doneKinds)
-            Button { (onCardAck ?? onEdit)(cardAck.edit) } label: { actionLabel(boxes != nil ? "Acknowledge" : cardAck.label, fullWidth: wide) }
+            Button { OrgThreadsPerf.tapped(); (onCardAck ?? onEdit)(cardAck.edit) } label: { actionLabel(boxes != nil ? "Acknowledge" : cardAck.label, fullWidth: wide) }
                 .buttonStyle(.walnut(quiet ? .secondary : .primary, size: .small, fullWidth: wide))
                 .disabled(busy)
                 .accessibilityIdentifier("org.thread.ack")
@@ -2081,9 +2167,8 @@ struct OrgThreadCard: View {
     /// the mic, its own draft per thread, never focused by itself (a page shows many). One send
     /// per thread at a time, across the boxes that show it (`OrgThreadFollowUpSends`).
     private var followUpScope: ComposerSuggestController.Scope {
-        let session = nodeSessionId.flatMap { id in tasks.sessions.first { $0.id == id } }
-        return .init(selfTaskId: nodeTaskId, commands: nodeSessionId != nil,
-                     commandsCwd: session?.cwd, commandsHost: session?.host)
+        .init(selfTaskId: nodeTaskId, commands: nodeSessionId != nil,
+              commandsCwd: nodeSessionPlace.cwd, commandsHost: nodeSessionPlace.host)
     }
 
     /// The Follow up box's placeholder: whole on an iPhone at the default text size.
@@ -2433,6 +2518,7 @@ struct FoldToggle: View {
 
     var body: some View {
         Button {
+            OrgThreadsPerf.tapped()
             withAnimation(.snappy) { whole.toggle() }
         } label: {
             HStack(spacing: 3) {

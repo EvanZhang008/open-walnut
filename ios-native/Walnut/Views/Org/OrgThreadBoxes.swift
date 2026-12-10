@@ -378,6 +378,7 @@ enum OrgThreadBoxes {
     /// waits on his decision. `bodyless`: a card whose body is its acknowledgement or the task that
     /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`). Pure.
     static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false) -> Boxes {
+        OrgThreadsPerf.count(.boxes)
         var shown = t
         shown.messages = OrgThreadEntries.cardMessages(t, now: now)
         let xs = OrgThreadEntries.exchanges(shown)

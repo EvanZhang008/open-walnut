@@ -165,6 +165,7 @@ struct OrgThreadBoxStack: View {
     }
 
     var body: some View {
+        let _ = OrgThreadsPerf.count(.boxStack)
         let slot = liveSlot
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows(slot)) { d in
@@ -331,6 +332,7 @@ struct OrgThreadBoxRow: View {
     }
 
     var body: some View {
+        let _ = OrgThreadsPerf.count(.boxRow)
         VStack(alignment: .leading, spacing: 6) {
             if let label {
                 HStack(spacing: 6) {
@@ -378,7 +380,7 @@ struct OrgThreadBoxRow: View {
                         (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom(ackId: box.ack?.id))
                     } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
                         OrgAckKeySlot {
-                            Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                            Button { OrgThreadsPerf.tapped(); onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                                 .buttonStyle(.walnut(.secondary, size: .small))
                                 .disabled(busy)
                                 .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")

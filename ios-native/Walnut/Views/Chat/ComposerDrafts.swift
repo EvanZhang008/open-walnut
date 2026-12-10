@@ -22,16 +22,44 @@ import os
 final class ComposerDrafts {
     static let shared = ComposerDrafts()
 
-    private var text: [String: String] = [:]
-    private var images: [String: [SelectedImage]] = [:]
+    // Observed per key, never as a whole: a box reading its own draft is drawn again when that
+    // draft changes, not when another box's does (2026-12-09: on a Threads page with a field in
+    // every box, each keystroke in one redrew every box on the page). Every store below is kept
+    // out of observation; a change to a key bumps that key's `ComposerDraftSlot` (`changed`), which `observe`
+    // registers on each read.
+    @ObservationIgnored private var text: [String: String] = [:] {
+        didSet { changed(oldValue, text) { $0 } }
+    }
+    @ObservationIgnored private var images: [String: [SelectedImage]] = [:] {
+        didSet { changed(oldValue, images) { $0.map(\.id) } }
+    }
     /// Attached files (a session's videos and documents). Memory-only like the
     /// images; the bytes are the app's copies in `ComposerFileStore`.
-    private var files: [String: [ComposerFile]] = [:]
+    @ObservationIgnored private var files: [String: [ComposerFile]] = [:] {
+        didSet { changed(oldValue, files) { $0 } }
+    }
     /// Each draft's picked references, `@[label]` -> its `<task-ref/>` tag
     /// (`ComposerSuggestController`): the draft keeps the token, this keeps what it stands for,
     /// so a box built again (a row scrolled back, a letter opened again, a relaunch) still sends
     /// the tag. Kept on disk beside the words; written only on a pick or a send, never per keystroke.
-    private var refs: [String: [String: String]] = [:]
+    @ObservationIgnored private var refs: [String: [String: String]] = [:] {
+        didSet { changed(oldValue, refs) { $0 } }
+    }
+
+    @ObservationIgnored private var slots: [String: ComposerDraftSlot] = [:]
+
+    /// The reader of `key` is redrawn when `key` changes.
+    private func observe(_ key: String) {
+        if let slot = slots[key] { _ = slot.changes; return }
+        let slot = ComposerDraftSlot()
+        slots[key] = slot
+        _ = slot.changes
+    }
+
+    /// Bumps each read key whose value differs between `old` and `new` (by `identity`).
+    private func changed<V, I: Equatable>(_ old: [String: V], _ new: [String: V], identity: (V) -> I) {
+        for (key, slot) in slots where old[key].map(identity) != new[key].map(identity) { slot.changes &+= 1 }
+    }
 
     private static let storageKey = "walnut.composerDrafts"
     private static let refsStorageKey = "walnut.composerDraftRefs"
@@ -72,7 +100,7 @@ final class ComposerDrafts {
         LifecycleHub.shared.register(self)
     }
 
-    func draft(_ key: String) -> String { text[key] ?? "" }
+    func draft(_ key: String) -> String { observe(key); return text[key] ?? "" }
 
     func setDraft(_ value: String, key: String) {
         guard text[key] != value else { return }
@@ -83,8 +111,10 @@ final class ComposerDrafts {
     /// Why words came back into a box (`HeldSessionSends`: held for the Mac, never delivered),
     /// said under it until the box is sent or emptied. In memory: the put-back runs on each
     /// return to the app, so the box it fills is read in the same run.
-    private(set) var returnNotes: [String: String] = [:]
-    func returnNote(_ key: String) -> String? { returnNotes[key] }
+    @ObservationIgnored private var returnNotes: [String: String] = [:] {
+        didSet { changed(oldValue, returnNotes) { $0 } }
+    }
+    func returnNote(_ key: String) -> String? { observe(key); return returnNotes[key] }
     func setReturnNote(_ note: String?, key: String) { returnNotes[key] = note }
 
     /// Keeps at most `max` text drafts under `prefix` besides `keeping`, which always stays: a
@@ -109,7 +139,7 @@ final class ComposerDrafts {
     }
 
     /// The references picked into `key`'s draft (label -> tag).
-    func refs(_ key: String) -> [String: String] { refs[key] ?? [:] }
+    func refs(_ key: String) -> [String: String] { observe(key); return refs[key] ?? [:] }
 
     /// Picks and sends are rare, so this writes at once: a reference picked a moment before a
     /// background kill still sends as its tag after the relaunch.
@@ -119,13 +149,13 @@ final class ComposerDrafts {
         persistRefs()
     }
 
-    func images(_ key: String) -> [SelectedImage] { images[key] ?? [] }
+    func images(_ key: String) -> [SelectedImage] { observe(key); return images[key] ?? [] }
 
     func setImages(_ value: [SelectedImage], key: String) {
         if value.isEmpty { images[key] = nil } else { images[key] = value }
     }
 
-    func files(_ key: String) -> [ComposerFile] { files[key] ?? [] }
+    func files(_ key: String) -> [ComposerFile] { observe(key); return files[key] ?? [] }
 
     func setFiles(_ value: [ComposerFile], key: String) {
         if value.isEmpty { files[key] = nil } else { files[key] = value }
@@ -201,6 +231,13 @@ final class ComposerDrafts {
         }
         AppPrefs.defaults.set(refs, forKey: Self.refsStorageKey)
     }
+}
+
+/// One draft key's change count, observed by whoever read that key (`ComposerDrafts.observe`).
+@Observable
+@MainActor
+final class ComposerDraftSlot {
+    var changes = 0
 }
 
 extension ComposerDrafts: LifecycleSuspendable {
