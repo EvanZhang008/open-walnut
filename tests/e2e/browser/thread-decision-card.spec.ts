@@ -418,25 +418,40 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   await field.fill(question)
   const placed = (await card.boundingBox())!
   const decidedAt = (await decisionOf(card).boundingBox())!
+  // Does another box of the card wait for him (drawn with its Acknowledge)? Alone, Y still draws an unread
+  // answer; in file order the Follow up test before this one has read it. stayChose has a rule for each.
+  const othersWait = (await boxesOf(card).and(card.locator('[data-testid="org-thread-entry"]:not([data-kind="decision"])')).filter({ has: page.getByTestId('org-thread-entry-ack') }).count()) > 0
+  test.info().annotations.push({ type: 'others-wait', description: String(othersWait) })
   await field.press('Enter')
   const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; heldAsk?: unknown; messages: Array<{ id: string; text: string; answer?: { text: string } }> }> }).threads.find((t) => t.id === cards.y.id)!
   await expect.poll(async () => (await threadNow()).messages.some((m) => m.text.includes(question)), { timeout: 30_000 }).toBe(true)
   // While the session answers: not in Needs you on the server, his words his message on it.
   await expect.poll(async () => { const t = await threadNow(); return `${t.state}:${!!t.heldAsk}` }, { timeout: 30_000 }).toBe('working:false')
-  // On his screen the card stays where he typed. Y still draws an unread answer with its Acknowledge, so
-  // only the decision box greys, saying "Replied", and the card keeps its place and its group's word as
-  // at his press (ack-stay.ts stayChose, othersWait): the card's top and the decision box's top held.
+  // On his screen the card stays where he typed, its top as at his press (ack-stay.ts stayChose).
   const decision = decisionOf(card)
-  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
-  await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
-  await expect(card).not.toHaveAttribute('data-ack-stay', '')
-  await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
+  if (othersWait) {
+    // Another box still waits for him: only the decision box greys, saying "Replied", and the card keeps
+    // its place and its group's word as at his press; the decision box's top held too.
+    await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+    await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+    await expect(card).not.toHaveAttribute('data-ack-stay', '')
+    await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
+    expect(Math.abs((await decision.boundingBox())!.y - decidedAt.y), 'the decision box\'s top as at his press').toBeLessThanOrEqual(1)
+  } else {
+    // Nothing else on it waits for him: the card greys whole in its place, saying "Replied", and its
+    // group's head counts it acknowledged.
+    await expect(card).toHaveAttribute('data-ack-stay', '')
+    await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(REPLIED_WORD)
+    await expect(card.getByTestId('org-thread-state').first()).toHaveText(REPLIED_WORD)
+    await expect.poll(() => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-head"] [data-testid="thread-ack-stay-head"]')?.textContent ?? null)).toBe('\u00b7 1 acknowledged')
+  }
   expect(Math.abs((await card.boundingBox())!.y - placed.y), 'the card\'s top as at his press').toBeLessThanOrEqual(1)
-  expect(Math.abs((await decision.boundingBox())!.y - decidedAt.y), 'the decision box\'s top as at his press').toBeLessThanOrEqual(1)
   await still(card, `${TAG}-Y-decision-field-replied`)
-  // The stay runs out (the way a page shown again after a sleep sees it): the card goes where it belongs.
+  // The stay runs out (the way a page shown again after a sleep sees it): nothing of the card is greyed,
+  // and it goes where it belongs.
   expect(await endTimer(page)).toBeGreaterThan(0)
-  await expect(decisionOf(cardIn(page, cards.y.id)).and(page.locator('[data-ack-stay-box]'))).toHaveCount(0, { timeout: 15_000 })
+  const ycard = `[data-testid="org-thread"][data-thread-id="${cards.y.id}"]`
+  await expect(page.locator(`${ycard}[data-ack-stay], ${ycard} [data-ack-stay-box]`)).toHaveCount(0, { timeout: 15_000 })
   const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
   // A task's own Threads group by state as the Org page does (thread-list-place.ts): the card is in Working, its group folded.
   const workingGroup = view.locator('section[data-testid="org-thread-group"][data-group="working"]')
