@@ -73,11 +73,49 @@ test.describe('Walnut Health', () => {
     expect(errors).toEqual([])
   })
 
+  // 2026-12-10: at 390 px the five fixed columns left the alarm no room (its name wrapped a word a line under the
+  // "Now" header). A small pane renders three columns, and the opened row holds the other two.
+  test('a narrow window keeps the alarm readable: three columns, the other two in the opened row', async ({ page }) => {
+    await openHealth(page)
+    const table = page.locator('#walnut-health table.health-table')
+    await expect(table).toHaveAttribute('data-fit', 'mid')
+    await expect(table.locator('thead th')).toHaveCount(5)
+
+    await page.setViewportSize({ width: 420, height: 900 })
+    // A phone-wide window shows the list first: the pane opens by its row.
+    const nav = page.getByTestId('settings-nav-walnut-health')
+    if (await nav.isVisible()) await nav.click()
+    await expect(table).toHaveAttribute('data-fit', 'small')
+    await expect(table.locator('thead th')).toHaveText(['State', 'Alarm', 'Now'])
+    const widths = () => table.locator('thead th').evaluateAll((ths) => ths.map((th) => ({ w: Math.round(th.getBoundingClientRect().width), cut: th.scrollWidth > th.clientWidth + 1 })))
+    const before = await widths()
+    expect(before[1].w, 'the alarm column has room for a name').toBeGreaterThanOrEqual(120)
+    expect(before.filter((c) => c.cut), 'no header is cut').toEqual([])
+
+    // An opened row spans exactly the three columns: the columns keep their widths, and it holds what was left out.
+    const link = table.locator(`tr[data-alarm="host.link{host=${HEALTH_HOST}}"]`)
+    await link.click()
+    const facts = page.getByTestId('health-small-facts')
+    await expect(facts).toContainText('Last 24 h')
+    await expect(facts).toContainText('Last action')
+    await expect(facts).toContainText('filed a fix task')
+    expect(await widths()).toEqual(before)
+    const box = await table.evaluate((t) => ({ table: Math.round(t.getBoundingClientRect().width), card: Math.round(t.closest('.settings-group')!.getBoundingClientRect().width), scroll: t.scrollWidth }))
+    expect(box.table, 'the table stays inside its card').toBeLessThanOrEqual(box.card)
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(table).toHaveAttribute('data-fit', 'mid')
+    await expect(table.locator('thead th')).toHaveCount(5)
+    await expect(page.getByTestId('health-small-facts')).toHaveCount(0)
+  })
+
   /** Answer the page's reads of the monitor with its actions on or off (the server's own reads are left alone). */
   async function actionsSay(page: Page, on: boolean): Promise<void> {
     await page.route((url) => url.pathname === '/api/v1/health-monitor', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback()
-      const res = await route.fetch()
+      // A read still in flight when the test ends has no page to answer: that is the end of the test, not a failure of it.
+      const res = await route.fetch().catch(() => null)
+      if (!res) return
       return route.fulfill({ response: res, json: { ...(await res.json()), actions: on } })
     })
   }

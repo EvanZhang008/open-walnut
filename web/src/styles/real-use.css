@@ -2,8 +2,9 @@
  * Settings > Real Use (RealUseSection.tsx, RealUseTables.tsx, RealUseWatches.tsx). Rows, their
  * hover, the opened row and task links are Walnut Health's (health-monitor.css: health-row,
  * health-detail-row, health-detail, health-task-link, health-dim); this file adds the columns,
- * sparks, summary and legends. The tables never scroll sideways: columns that do not fit hide
- * (ru-wide under 860 px, ru-mid under 560 px) and their numbers show in the opened row.
+ * sparks, summary and legends. The tables never scroll sideways: a column that does not fit is not
+ * rendered (table-fit.ts: `wide` ones over 860 px only, `mid` ones over 560 px) and its number shows in
+ * the opened row.
  */
 
 /* Like Remote Hosts, the page may grow past the 680 px column on a wide window: 12 columns. */
@@ -12,7 +13,6 @@
 }
 
 .real-use {
-  container: real-use / inline-size;
   font-size: var(--font-size-md);
   color: var(--fg-secondary);
 }
@@ -111,6 +111,9 @@
 .ru-spark-bad { stroke: var(--error); }
 
 .ru-detail { font-size: var(--font-size-sm); line-height: 16px; }
+/* The columns the pane left out, a name and its value on a line each (the list is Walnut Health's). */
+.health-small-facts.ru-left dt { width: 108px; }
+.health-small-facts.ru-left .ru-spark-cell { width: 104px; }
 .ru-more-row td { padding: 8px; border-bottom: 1px solid var(--border); }
 
 /* States: the dot keeps its colour; the words reach 4.5:1 on white, and wrap rather than cut
@@ -142,23 +145,17 @@
 .ru-when { min-width: 80px; font-variant-numeric: tabular-nums; }
 .ru-note-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 
-/* ── Narrow panes: hide columns, show their numbers in the opened row ── */
-.ru-wide-only, .ru-mid-only { display: none; }
-@container real-use (max-width: 860px) {
-  .ru-wide { display: none; }
-  .ru-detail .ru-wide-only { display: block; }
-}
-@container real-use (max-width: 560px) {
-  .ru-mid { display: none; }
-  .ru-detail .ru-mid-only { display: block; }
-  .ru-w-size { width: 64px; }
-  .ru-w-state { width: 96px; }
-  .ru-toolbar-label { margin-left: 0; }
-  .settings-container .real-use .ru-find { flex: 1 1 100%; width: auto; }
-  /* A watch reads as a short stack of lines: five columns do not fit a phone. */
-  .ru-watch-table, .ru-watch-table tbody { display: block; }
-  .ru-watch-table thead { display: none; }
-  .ru-watch-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); }
-  /* The card's own side padding on every line of the stack (the card's rule pads only a row's first and last cell). */
-  .settings-data-row > .ru-watch-table td { display: block; padding: 2px var(--settings-row-pad-x); border-bottom: 0; }
-}
+/* ── Narrow panes ── */
+/* A small pane (`data-fit`, RealUseSection.tsx from table-fit.ts: 560 px or less). The columns themselves are
+   rendered by the fit, never hidden here. */
+.real-use[data-fit='small'] .ru-w-size { width: 64px; }
+.real-use[data-fit='small'] .ru-w-state { width: 96px; }
+.real-use[data-fit='small'] .ru-toolbar-label { margin-left: 0; }
+.settings-container .real-use[data-fit='small'] .ru-find { flex: 1 1 100%; width: auto; }
+/* A watch reads as a short stack of lines: five columns do not fit a phone. */
+.real-use[data-fit='small'] :is(.ru-watch-table, .ru-watch-table tbody) { display: block; }
+.real-use[data-fit='small'] .ru-watch-table thead { display: none; }
+.real-use[data-fit='small'] .ru-watch-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); }
+/* The card's own side padding on every line of the stack (the card's rule pads only a row's first and last cell). */
+.real-use[data-fit='small'] .settings-data-row > .ru-watch-table td { display: block; padding: 2px var(--settings-row-pad-x); border-bottom: 0; }
+.real-use[data-fit='small'] .settings-data-row > .ru-watch-table > tbody > tr:last-child { border-bottom: 0; }

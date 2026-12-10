@@ -30,6 +30,12 @@
 .health-table th:nth-child(4) { width: 136px; }
 .health-table th:nth-child(5) { width: 24%; }
 .health-row { cursor: pointer; }
+/* The columns a small pane leaves out, in the opened row: a name and its value on a line each. */
+.health-small-facts { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; color: var(--fg-secondary); }
+.health-small-facts > div { display: flex; align-items: center; gap: 8px; }
+.health-small-facts dt { flex: none; width: 76px; color: var(--fg-muted); }
+.health-small-facts dd { margin: 0; min-width: 0; }
+.health-small-facts .health-spark { width: 120px; }
 .health-row td {
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);

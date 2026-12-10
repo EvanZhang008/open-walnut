@@ -3,7 +3,8 @@
  * the browser and the phone, and page errors. One table component for all three: a row opens (its
  * name is a button, Enter and Space too) to its alarm, every failure code, its sizes and a link to
  * Walnut Health; each table shows its first rows and a "Show all". Columns that do not fit a
- * narrow pane hide, and their numbers move into the opened row, so the list never scrolls sideways.
+ * narrow pane are not rendered (table-fit.ts) and their values are listed in the opened row, so the list never
+ * scrolls sideways.
  */
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -16,6 +17,7 @@ import { SegmentedControl } from '../inputs/SegmentedControl';
 import { sparkPaths } from './host-fleet-dashboard-model';
 import { EmptyState } from '@/components/common/EmptyState';
 import { SettingsDataCard } from '../SettingsDataCard';
+import { columnFits, type ColumnNeed, type TableFit } from '../table-fit';
 import {
   ROWS_SHOWN, alarmLine, alarmStatus, failuresText, isToolSort, matchesFind, msText, pageKindParts, pctText, rangeWord,
   realErrors, rowKey, seriesTitle, sizeText, sizesText, slowText, slowIsHigh, sortRows, spilledText, stepWord, type ToolSort,
@@ -29,8 +31,8 @@ const SORT_OPTIONS: ReadonlyArray<{ value: ToolSort; label: string; testId: stri
   { value: 'name', label: 'Name', testId: 'real-use-sort-name' },
 ];
 
-/** One column: its head, its cell, and classes (ru-num right-aligned, ru-wide hidden when narrow, a width). */
-interface Col { head: ReactNode; title?: string; cls: string; cell: (r: UsageRow) => ReactNode }
+/** One column: its head, its cell, its classes (ru-num right-aligned, a width), and the pane it needs to be shown (table-fit.ts). */
+interface Col { head: ReactNode; title?: string; cls: string; need?: ColumnNeed; cell: (r: UsageRow) => ReactNode }
 
 function Num({ n, bad }: { n: number; bad?: boolean }) {
   return <span className={n === 0 ? 'ru-zero' : bad ? 'ru-bad' : undefined}>{n.toLocaleString('en-US')}</span>;
@@ -55,7 +57,7 @@ function PageKind({ name }: { name: string }) {
 }
 
 function sparkCol(range: UsageRange): Col {
-  return { head: rangeWord(range), cls: 'ru-w-spark ru-mid', cell: (r) => <span className="ru-spark-cell" title={seriesTitle(r, range)}><UsageSpark row={r} /></span> };
+  return { head: rangeWord(range), cls: 'ru-w-spark', need: 'mid', cell: (r) => <span className="ru-spark-cell" title={seriesTitle(r, range)}><UsageSpark row={r} /></span> };
 }
 
 const STATE_COL: Col = {
@@ -70,12 +72,12 @@ function toolCols(range: UsageRange): Col[] {
       head: 'Errors', title: 'Server errors and timeouts', cls: 'ru-num ru-w-err',
       cell: (r) => <><Num n={realErrors(r)} />{realErrors(r) > 0 && <span className="ru-share"> ({pctText(realErrors(r), r.calls)})</span>}</>,
     },
-    { head: 'Refused', title: 'Designed refusals: a guard said no; they never ring', cls: 'ru-num ru-w-refused ru-wide', cell: (r) => <Num n={r.refused} /> },
-    { head: 'Bad args', title: 'Calls the tool refused for their arguments', cls: 'ru-num ru-w-small ru-wide', cell: (r) => <Num n={r.badArgs} /> },
-    { head: 'Cut (confirmed)', cls: 'ru-num ru-w-cut ru-mid', cell: (r) => <Num n={r.cut} bad /> },
-    { head: 'Over budget', cls: 'ru-num ru-w-over ru-wide', cell: (r) => <Num n={r.overLimit} /> },
-    { head: 'Answer p95', title: 'The answer size 95% of calls stay under, in characters', cls: 'ru-num ru-w-size ru-mid', cell: (r) => sizeText(r.sizeP95) },
-    { head: 'Largest (chars)', cls: 'ru-num ru-w-largest ru-wide', cell: (r) => sizeText(r.largest) },
+    { head: 'Refused', title: 'Designed refusals: a guard said no; they never ring', cls: 'ru-num ru-w-refused', need: 'wide', cell: (r) => <Num n={r.refused} /> },
+    { head: 'Bad args', title: 'Calls the tool refused for their arguments', cls: 'ru-num ru-w-small', need: 'wide', cell: (r) => <Num n={r.badArgs} /> },
+    { head: 'Cut (confirmed)', cls: 'ru-num ru-w-cut', need: 'mid', cell: (r) => <Num n={r.cut} bad /> },
+    { head: 'Over budget', cls: 'ru-num ru-w-over', need: 'wide', cell: (r) => <Num n={r.overLimit} /> },
+    { head: 'Answer p95', title: 'The answer size 95% of calls stay under, in characters', cls: 'ru-num ru-w-size', need: 'mid', cell: (r) => sizeText(r.sizeP95) },
+    { head: 'Largest (chars)', cls: 'ru-num ru-w-largest', need: 'wide', cell: (r) => sizeText(r.largest) },
     sparkCol(range),
     STATE_COL,
   ];
@@ -85,8 +87,8 @@ function requestCols(range: UsageRange): Col[] {
   return [
     { head: 'Requests', cls: 'ru-num ru-w-size', cell: (r) => <Num n={r.calls} /> },
     { head: 'Slow 5\u00a0s+', cls: 'ru-num ru-w-size', cell: (r) => <Num n={r.slow} bad={slowIsHigh(r)} /> },
-    { head: 'Server errors', cls: 'ru-num ru-w-size ru-mid', cell: (r) => <Num n={r.serverErrors} /> },
-    { head: 'Latency p95', cls: 'ru-num ru-w-size ru-mid', cell: (r) => msText(r.msP95) },
+    { head: 'Server errors', cls: 'ru-num ru-w-size', need: 'mid', cell: (r) => <Num n={r.serverErrors} /> },
+    { head: 'Latency p95', cls: 'ru-num ru-w-size', need: 'mid', cell: (r) => msText(r.msP95) },
     sparkCol(range),
     STATE_COL,
   ];
@@ -96,22 +98,11 @@ function pageCols(range: UsageRange): Col[] {
   return [{ head: 'Times', cls: 'ru-num ru-w-num', cell: (r) => <Num n={r.calls} /> }, sparkCol(range), STATE_COL];
 }
 
-/**
- * The numbers of the columns a narrow pane hides, for the opened row: `wide` while the ru-wide
- * columns are hidden (under 860 px), `small` while the ru-mid ones are too (under 560 px).
- */
-function hiddenNumbers(r: UsageRow): { wide: string | null; small: string | null } {
-  const n = (v: number) => v.toLocaleString('en-US');
-  if (r.kind === 'op') return { wide: `Refused ${n(r.refused)} · Bad args ${n(r.badArgs)} · Over budget ${n(r.overLimit)} · Largest ${sizeText(r.largest)} characters`, small: `Cut (confirmed) ${n(r.cut)}` };
-  if (r.kind === 'http') return { wide: null, small: `Server errors ${n(r.serverErrors)} · Latency p95 ${msText(r.msP95)}` };
-  return { wide: null, small: null };
-}
-
-function RowDetail({ row, now, range }: { row: UsageRow; now: number; range: UsageRange }) {
+/** The opened row. `left` are the columns the pane has no room for: their values are listed here, from the columns themselves. */
+function RowDetail({ row, now, range, left }: { row: UsageRow; now: number; range: UsageRange; left: Col[] }) {
   const sizes = row.kind === 'op' ? sizesText(row) : null;
   const slow = row.kind === 'http' ? slowText(row) : null;
   const spilled = row.kind === 'op' ? spilledText(row.spilled) : null;
-  const narrow = hiddenNumbers(row);
   return (
     <div className="health-detail ru-detail" data-testid="real-use-detail">
       <p>{row.kind === 'page' ? <PageKind name={row.name} /> : <code className="ru-mono">{row.name}</code>} · {alarmLine(row.alarm, now)}</p>
@@ -121,8 +112,11 @@ function RowDetail({ row, now, range }: { row: UsageRow; now: number; range: Usa
         : <p>{failuresText(row.codes, row.kind === 'http' ? 'error answer' : 'failure')}</p>}
       {sizes && <p>{sizes}</p>}
       {spilled && <p>{spilled}</p>}
-      {narrow.wide && <p className="ru-wide-only">{narrow.wide}</p>}
-      {narrow.small && <p className="ru-mid-only">{narrow.small}</p>}
+      {left.length > 0 && (
+        <dl className="health-small-facts ru-left" data-testid="real-use-detail-left">
+          {left.map((c, i) => <div key={i}><dt title={c.title}>{c.head}</dt><dd>{c.cell(row)}</dd></div>)}
+        </dl>
+      )}
       {row.alarm && <p><Link className="settings-addons-link" to={HEALTH_PATH}>Open the alarm in Walnut Health</Link></p>}
     </div>
   );
@@ -131,7 +125,11 @@ function RowDetail({ row, now, range }: { row: UsageRow; now: number; range: Usa
 const NOUN: Record<UsageKind, [string, string]> = { op: ['Tool', 'tools'], http: ['Request', 'requests'], page: ['Kind', 'kinds'] };
 
 /** One table of rows already filtered and in order: first rows, Show all, one row opened at a time. */
-function UsageTable({ kind, rows, cols, range, now, empty }: { kind: UsageKind; rows: UsageRow[]; cols: Col[]; range: UsageRange; now: number; empty: ReactNode }) {
+function UsageTable({ kind, rows, cols: every, range, now, empty, fit }: { kind: UsageKind; rows: UsageRow[]; cols: Col[]; range: UsageRange; now: number; empty: ReactNode; fit: TableFit }) {
+  // Only the columns the pane has room for are rendered, so a row that spans the table spans exactly those;
+  // the rest are listed in the opened row.
+  const cols = every.filter((c) => columnFits(c.need, fit));
+  const left = every.filter((c) => !columnFits(c.need, fit));
   const [all, setAll] = usePageView<boolean>('settings', `real-use.all-${kind}`, false, isBoolean);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [head, noun] = NOUN[kind];
@@ -152,7 +150,7 @@ function UsageTable({ kind, rows, cols, range, now, empty }: { kind: UsageKind; 
           const key = rowKey(r);
           const open = openKey === key;
           return (
-            <UsageRowView key={key} row={r} cols={cols} open={open} span={span} range={range} now={now}
+            <UsageRowView key={key} row={r} cols={cols} left={left} open={open} span={span} range={range} now={now}
               onToggle={() => setOpenKey(open ? null : key)} />
           );
         })}
@@ -171,7 +169,7 @@ function UsageTable({ kind, rows, cols, range, now, empty }: { kind: UsageKind; 
   );
 }
 
-function UsageRowView({ row, cols, open, span, range, now, onToggle }: { row: UsageRow; cols: Col[]; open: boolean; span: number; range: UsageRange; now: number; onToggle: () => void }) {
+function UsageRowView({ row, cols, left, open, span, range, now, onToggle }: { row: UsageRow; cols: Col[]; left: Col[]; open: boolean; span: number; range: UsageRange; now: number; onToggle: () => void }) {
   const state = row.alarm?.state ?? 'none';
   return (
     <>
@@ -189,7 +187,7 @@ function UsageRowView({ row, cols, open, span, range, now, onToggle }: { row: Us
       </tr>
       {open && (
         <tr className="health-detail-row">
-          <td colSpan={span}><RowDetail row={row} now={now} range={range} /></td>
+          <td colSpan={span}><RowDetail row={row} now={now} range={range} left={left} /></td>
         </tr>
       )}
     </>
@@ -205,9 +203,9 @@ function FindBox({ value, onChange }: { value: string; onChange: (v: string) => 
   );
 }
 
-interface BlockProps { rows: UsageRow[]; range: UsageRange; now: number }
+interface BlockProps { rows: UsageRow[]; range: UsageRange; now: number; fit: TableFit }
 
-export function ToolsBlock({ rows, range, now }: BlockProps) {
+export function ToolsBlock({ rows, range, now, fit }: BlockProps) {
   // A typed search is a passing thing and starts empty (utils/view-memory.ts).
   const [find, setFind] = useState('');
   const [sort, setSort] = usePageView<ToolSort>('settings', 'real-use.sort', 'problems', isToolSort);
@@ -225,7 +223,7 @@ export function ToolsBlock({ rows, range, now }: BlockProps) {
         <span className="ru-toolbar-label">Sort</span>
         <SegmentedControl<ToolSort> value={sort} options={SORT_OPTIONS} onChange={setSort} aria-label="Sort tools" />
       </div>
-      <UsageTable kind="op" rows={shown} cols={toolCols(range)} range={range} now={now} empty={empty} />
+      <UsageTable kind="op" rows={shown} cols={toolCols(range)} range={range} now={now} empty={empty} fit={fit} />
       <p className="ru-legend">
         <b>Cut (confirmed)</b>: Claude Code said it saved the answer to a file, so the agent read only its start; one rings an alarm.{' '}
         <b>Over budget</b>: answers bigger than the asking client takes (25,000 characters through MCP, 10,240 bytes through the CLI).{' '}
@@ -237,13 +235,13 @@ export function ToolsBlock({ rows, range, now }: BlockProps) {
   );
 }
 
-export function RequestsBlock({ rows, range, now }: BlockProps) {
+export function RequestsBlock({ rows, range, now, fit }: BlockProps) {
   const http = sortRows(rows.filter((r) => r.kind === 'http'), 'problems');
   return (
     <section className="ru-block" data-testid="real-use-requests">
       <h4 className="ru-h">Requests</h4>
       <p className="ru-caption">Requests from the browser and the phone (a tool's own calls are counted under Tools) · {rangeWord(range)}</p>
-      <UsageTable kind="http" rows={http} cols={requestCols(range)} range={range} now={now} empty={<EmptyState size="row" title={`No requests in the last ${rangeWord(range)}`} />} />
+      <UsageTable kind="http" rows={http} cols={requestCols(range)} range={range} now={now} empty={<EmptyState size="row" title={`No requests in the last ${rangeWord(range)}`} />} fit={fit} />
       <p className="ru-legend">
         <b>Slow</b>: reads over 5 s, long polls and streams not counted; 10 in 60 minutes ring an alarm.{' '}
         <b>Server errors</b>: 5xx answers except 501; 5 in 60 minutes ring.{' '}
@@ -253,13 +251,13 @@ export function RequestsBlock({ rows, range, now }: BlockProps) {
   );
 }
 
-export function PageErrorsBlock({ rows, range, now }: BlockProps) {
+export function PageErrorsBlock({ rows, range, now, fit }: BlockProps) {
   const pages = sortRows(rows.filter((r) => r.kind === 'page'), 'problems');
   return (
     <section className="ru-block" data-testid="real-use-pages">
       <h4 className="ru-h">Page errors</h4>
       <p className="ru-caption">Errors in Walnut's pages · {rangeWord(range)}</p>
-      <UsageTable kind="page" rows={pages} cols={pageCols(range)} range={range} now={now} empty={<EmptyState size="row" title={`No page errors in the last ${rangeWord(range)}`} />} />
+      <UsageTable kind="page" rows={pages} cols={pageCols(range)} range={range} now={now} empty={<EmptyState size="row" title={`No page errors in the last ${rangeWord(range)}`} />} fit={fit} />
       <p className="ru-legend">Kept as the request it failed on, or the error's type and the part of Walnut's built code it came from; never its message.</p>
     </section>
   );

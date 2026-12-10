@@ -100,6 +100,30 @@ test('a cut answer is counted, a shipped task names a watch before it closes, an
   await watch.scrollIntoViewIfNeeded()
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'real-use-watches.png') })
 
+  // 2026-12-10: in a narrow pane the columns left out were only hidden, so an opened row (it spans the table) kept
+  // their room and the tool's name had 28 px. The pane renders the columns that fit, and the opened row holds the rest.
+  const tools = pane.getByTestId('real-use-table-op')
+  await expect(pane).toHaveAttribute('data-fit', /^(wide|mid)$/)
+  await page.setViewportSize({ width: 420, height: 900 })
+  const nav = page.getByTestId('settings-nav-real-use')
+  if (await nav.isVisible()) await nav.click()
+  await expect(pane).toHaveAttribute('data-fit', 'small')
+  await expect(tools.locator('thead th')).toHaveText(['Tool', 'Calls', 'Errors', 'State'])
+  const heads = await tools.locator('thead th').evaluateAll((ths) => ths.map((th) => ({ w: Math.round(th.getBoundingClientRect().width), cut: th.scrollWidth > th.clientWidth + 1 })))
+  expect(heads[0].w, "the tool's name has room with a row opened").toBeGreaterThanOrEqual(96)
+  expect(heads.filter((c) => c.cut), 'no header is cut').toEqual([])
+  await expect(pane.getByTestId('real-use-detail')).toBeVisible()
+  const left = pane.getByTestId('real-use-detail-left')
+  await expect(left).toContainText('Refused')
+  await expect(left.locator('div').filter({ hasText: 'Cut (confirmed)' }).locator('dd')).toHaveText('1')
+  await expect(left.locator('dt')).toHaveCount(7)
+  if (SHOTS) { await left.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'real-use-narrow.png') }) }
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(pane).toHaveAttribute('data-fit', /^(wide|mid)$/)
+  // Back in a wide or mid pane the columns are back, and the opened row lists only what is still left out.
+  await expect(tools.locator('thead th')).not.toHaveCount(4)
+  await expect(left.locator('dt')).not.toHaveCount(7)
+
   // Search narrows the tools; no match says so.
   await pane.getByTestId('real-use-find').fill('zzz-none')
   await expect(pane.getByTestId('real-use-tools')).toContainText('No tool matches')

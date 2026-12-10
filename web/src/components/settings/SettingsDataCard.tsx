@@ -8,13 +8,19 @@
  * ground, beside three panes whose tables were in cards. `tests/web/settings-table-card-guard.test.ts`
  * holds it.
  */
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { SettingsGroup } from './SettingsSection'
 
-export function SettingsDataCard({ children, className, 'data-testid': testId }: { children: ReactNode; className?: string; 'data-testid'?: string }) {
+export function SettingsDataCard({ children, className, boxRef, 'data-testid': testId }: {
+  children: ReactNode
+  className?: string
+  /** The box the table stands in, for a table that fits its columns to its width (table-fit.ts). */
+  boxRef?: Ref<HTMLDivElement>
+  'data-testid'?: string
+}) {
   return (
     <SettingsGroup className={className} data-testid={testId}>
-      <div className="settings-row settings-row-stacked settings-data-row" data-wide="true">{children}</div>
+      <div className="settings-row settings-row-stacked settings-data-row" data-wide="true" ref={boxRef}>{children}</div>
     </SettingsGroup>
   )
 }

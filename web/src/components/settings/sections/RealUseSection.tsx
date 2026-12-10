@@ -12,6 +12,8 @@ import { fetchUsageWatch, type UsageRange, type UsageWatchView } from '@/api/usa
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
 import { usePageView } from '@/utils/view-memory';
+import { useElementWidth } from '@/hooks/useElementWidth';
+import { tableFit, type TableFit } from '../table-fit';
 import { SettingsGroup, SettingsLoadingRow, SettingsNotice } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SectionCard } from '../inputs/SectionCard';
@@ -55,7 +57,7 @@ function Summary({ view }: { view: UsageWatchView }) {
   );
 }
 
-function Body({ view }: { view: UsageWatchView }) {
+function Body({ view, fit }: { view: UsageWatchView; fit: TableFit }) {
   const now = view.now;
   return (
     <>
@@ -81,9 +83,9 @@ function Body({ view }: { view: UsageWatchView }) {
         </SettingsGroup>
       ) : (
         <>
-          <ToolsBlock rows={view.rows} range={view.range} now={now} />
-          <RequestsBlock rows={view.rows} range={view.range} now={now} />
-          <PageErrorsBlock rows={view.rows} range={view.range} now={now} />
+          <ToolsBlock rows={view.rows} range={view.range} now={now} fit={fit} />
+          <RequestsBlock rows={view.rows} range={view.range} now={now} fit={fit} />
+          <PageErrorsBlock rows={view.rows} range={view.range} now={now} fit={fit} />
         </>
       )}
       <WatchesBlock watches={view.watches} now={now} />
@@ -99,6 +101,9 @@ export function RealUseSection() {
   const [loading, setLoading] = useState(false);
   // Only the newest read lands: a range switched mid-read never shows the old range's answer.
   const seq = useRef(0);
+  // The columns the tables have room for: by this box's width, the one fact its tables and its stylesheet read.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const fit = tableFit(useElementWidth(boxRef));
 
   const load = useLeanCallback(async () => {
     const mine = ++seq.current;
@@ -135,7 +140,7 @@ export function RealUseSection() {
 
   return (
     <SectionCard id="real-use" title="Real Use" actions={actions}>
-      <div className="real-use" data-testid="real-use" data-range={range}>
+      <div className="real-use" data-testid="real-use" data-range={range} data-fit={fit} ref={boxRef}>
         <p className="ru-note">
           Only names, sizes, times and error codes are kept, never what was sent or answered. A problem rings an alarm in{' '}
           <Link className="settings-addons-link" to={HEALTH_PATH} data-testid="real-use-open-health">Walnut Health</Link>, which tells the task that shipped the change.
@@ -146,7 +151,7 @@ export function RealUseSection() {
             {view ? `Could not refresh Real Use: ${error}` : `Could not load Real Use: ${error}`}
           </SettingsNotice>
         )}
-        {view && <Body view={view} />}
+        {view && <Body view={view} fit={fit} />}
       </div>
     </SectionCard>
   );

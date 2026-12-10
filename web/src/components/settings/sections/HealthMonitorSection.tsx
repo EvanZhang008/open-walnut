@@ -4,7 +4,9 @@
  * condition and 24-hour spark; a row opens to its history and what Walnut did
  * (an auto-fix, a fix task, a card), with Mute and Turn off.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useElementWidth } from '@/hooks/useElementWidth';
+import { tableFit } from '../table-fit';
 import { Link } from 'react-router-dom';
 import { changeAlarm, fetchAlarm, fetchHealth, setFixTasks, type AlarmDetail, type AlarmRow, type AlarmState, type FixTasksMode, type HealthView } from '@/api/health-monitor';
 import { useEvent } from '@/hooks/useWebSocket';
@@ -156,7 +158,6 @@ export function HealthMonitorSection() {
   const [view, setView] = useState<HealthView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -190,25 +191,41 @@ export function HealthMonitorSection() {
             {/* What Walnut may do sits with the control that sets it, apart from the counts (2026-11-22 audit). */}
             <FixTasksRow mode={view.fixTasks ?? 'record'} onChanged={() => void load()}
               fixesToday={view.fixesToday} fixesPerDay={view.fixesPerDay} actionsOn={view.actions} />
-            <SettingsDataCard>
-            <table className="health-table">
-              <thead>
-                <tr><th>State</th><th>Alarm</th><th>Now</th><th>Last 24 h</th><th>Last action</th></tr>
-              </thead>
-              <tbody>
-                {view.alarms.map((row) => (
-                  <AlarmRows key={row.id} row={row} now={now} open={openId === row.id}
-                    onToggle={() => setOpenId(openId === row.id ? null : row.id)} onChanged={() => void load()} />
-                ))}
-              </tbody>
-            </table>
-            </SettingsDataCard>
+            <AlarmTable alarms={view.alarms} now={now} onChanged={() => void load()} />
           </>
         )}
       </div>
     </SectionCard>
     <HealthErrorLog />
     </>
+  );
+}
+
+/**
+ * The alarms, one row each, one opened at a time. A small pane (table-fit.ts) has room for the state, the
+ * alarm and its reading: the last 24 hours and the last action are then rendered in the opened row, never
+ * as hidden columns (a fixed-layout table keeps a hidden column's room: 2026-12-10 audit, the alarm names
+ * wrapped a word a line at 390 px).
+ */
+export function AlarmTable({ alarms, now, onChanged }: { alarms: AlarmRow[]; now: number; onChanged: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const fit = tableFit(useElementWidth(boxRef));
+  const small = fit === 'small';
+  return (
+    <SettingsDataCard boxRef={boxRef}>
+      <table className="health-table" data-fit={fit}>
+        <thead>
+          <tr><th>State</th><th>Alarm</th><th>Now</th>{!small && <><th>Last 24 h</th><th>Last action</th></>}</tr>
+        </thead>
+        <tbody>
+          {alarms.map((row) => (
+            <AlarmRows key={row.id} row={row} now={now} small={small} open={openId === row.id}
+              onToggle={() => setOpenId(openId === row.id ? null : row.id)} onChanged={onChanged} />
+          ))}
+        </tbody>
+      </table>
+    </SettingsDataCard>
   );
 }
 
@@ -247,8 +264,9 @@ function FixTasksRow({ mode, actionsOn, onChanged, fixesToday, fixesPerDay }: {
   );
 }
 
-function AlarmRows({ row, now, open, onToggle, onChanged }: { row: AlarmRow; now: number; open: boolean; onToggle: () => void; onChanged: () => void }) {
+export function AlarmRows({ row, now, small, open, onToggle, onChanged }: { row: AlarmRow; now: number; small: boolean; open: boolean; onToggle: () => void; onChanged: () => void }) {
   const label = row.signature ?? (row.labels ? Object.values(row.labels).join(', ') : '');
+  const did = whatWalnutDid(row, now);
   return (
     <>
       <tr className={`health-row health-row-${row.state}${open ? ' is-open' : ''}`} data-alarm={row.id} onClick={onToggle}
@@ -261,12 +279,19 @@ function AlarmRows({ row, now, open, onToggle, onChanged }: { row: AlarmRow; now
           <span className="health-since">since {ago(row.since, now)}</span>
         </td>
         <td className="health-value">{fmt(row.value, row.unit)}</td>
-        <td><Spark points={row.spark} state={row.state} /></td>
-        <td className="health-did">{whatWalnutDid(row, now)}</td>
+        {!small && <><td><Spark points={row.spark} state={row.state} /></td><td className="health-did">{did}</td></>}
       </tr>
       {open && (
         <tr className="health-detail-row">
-          <td colSpan={5}><AlarmDetailView id={row.id} now={now} onChanged={onChanged} /></td>
+          <td colSpan={small ? 3 : 5}>
+            {small && (
+              <dl className="health-small-facts" data-testid="health-small-facts">
+                <div><dt>Last 24 h</dt><dd><Spark points={row.spark} state={row.state} /></dd></div>
+                {did && <div><dt>Last action</dt><dd className="health-did">{did}</dd></div>}
+              </dl>
+            )}
+            <AlarmDetailView id={row.id} now={now} onChanged={onChanged} />
+          </td>
         </tr>
       )}
     </>
