@@ -26,7 +26,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-trigger-same-daemon'))
 
 import { MockDaemon } from '../helpers/mock-daemon.js'
-import { DaemonConnection, pushTriggersToHost, sameDaemonHosts, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
+import { DaemonConnection, pushTriggersToHost, sameDaemonHosts, sameDaemonHostsOf, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { setTriggerPayloadProvider, type TriggerPayloadProvider } from '../../src/core/routines/trigger-bridge.js'
 import { updateConfig, getConfig } from '../../src/core/config-manager.js'
 import { linkTarget } from '../../src/core/hosts/link.js'
@@ -421,6 +421,33 @@ describe('two aliases of one daemon push one trigger set', () => {
       clock.mockRestore()
     }
     await waitFor(async () => (await recorded('studio')).length === 0 && (await recorded('studio-net')).length === 0)
+  })
+
+  // 2026-12-10 (CI flaked 3 times): a look that began before a link moved to its new process (a trigger
+  // push still holding the old instance id) ran between the two reads and restarted the grace clock as if
+  // the pair agreed again. A stale look neither splits nor ends the mismatch.
+  it('a look holding an alias\'s old process id leaves the mismatch clock running', async () => {
+    _resetSameDaemonMismatchForTesting()
+    const ssh = await connect('studio')
+    const net = await connect('studio-net')
+    expect(await recorded('studio')).toEqual(['studio-net'])
+    other = new MockDaemon()
+    other.enableTriggers()
+    await other.start()
+    net.disconnect()
+    await net.connectDirect(`ws://127.0.0.1:${other.port}`)
+    await waitFor(() => net.liveInstanceId === other.instanceId && ssh.liveInstanceId === daemon.instanceId)
+    const t0 = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => t0)
+    try {
+      expect(await sameDaemonHosts('studio-net')).toEqual(['studio', 'studio-net'])
+      // The stale look: studio-net's process as it was before the move.
+      await sameDaemonHostsOf('studio-net', daemon.instanceId)
+      clock.mockImplementation(() => t0 + MISMATCH_GRACE_MS)
+      expect(await sameDaemonHosts('studio-net')).toEqual(['studio-net'])
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('an alias with no instance id and no record is its alias alone, as before', async () => {
