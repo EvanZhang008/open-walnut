@@ -48,6 +48,28 @@ export function slowTickWarnMs(budgetMs: number): number {
   return Math.round(budgetMs / 4)
 }
 
+/**
+ * Whether a slow tick warns: its OWN time (wall time minus the time it waited on another
+ * machine's Walnut server, remote-wait.ts) against slowTickWarnMs. A tick slow only
+ * because a loaded remote host answers slowly is that host's condition, which its own
+ * probe-timeout and stall lines report; warning for it again counted one host's load
+ * as 31 slow ticks an hour (2026-12-10). Every slow-tick warning of periodic work is
+ * gated by this verdict (tests/core/periodic-slow-tick-ratchet.test.ts).
+ */
+export function slowTickVerdict(opts: {
+  totalMs: number
+  budgetMs: number
+  /** Time the tick waited on other machines and on nothing of its own (RemoteWaitMeter.waitMs); 0 when not metered. */
+  remoteWaitMs?: number
+  /** The loop thread's CPU over the tick: a busy loop is the tick's own time, whatever it waited on. */
+  loopCpuMs?: number
+  /** A lowest warn line, for a short interval. */
+  floorMs?: number
+}): { warn: boolean; ownMs: number } {
+  const ownMs = Math.max(opts.loopCpuMs ?? 0, opts.totalMs - Math.min(opts.totalMs, Math.max(0, opts.remoteWaitMs ?? 0)))
+  return { warn: ownMs >= Math.max(opts.floorMs ?? 0, slowTickWarnMs(opts.budgetMs)), ownMs }
+}
+
 export function runPeriodic(
   name: string,
   intervalMs: number,

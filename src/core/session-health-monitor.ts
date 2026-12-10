@@ -18,7 +18,8 @@ import fsp from 'node:fs/promises'
 import { log } from '../logging/index.js'
 import { isSessionProcessAlive, isLocalJsonlFresh } from '../utils/session-liveness.js'
 import { bus, EventNames } from './event-bus.js'
-import { runPeriodic, slowTickWarnMs, type PeriodicHandle, type TickContext } from './periodic-task.js'
+import { runPeriodic, slowTickVerdict, slowTickWarnMs, type PeriodicHandle, type TickContext } from './periodic-task.js'
+import { currentRemoteWaitMeter, openRemoteWaitLane, withRemoteWaitMeter, type RemoteWaitHost } from './remote-wait.js'
 import type { ProcessStatus, SessionRecord, Task, TaskPhase } from './types.js'
 import type { SessionWillReapEvent } from './event-types.js'
 import { emitSessionStatusChanged, settleStoppedPrompt, settleUnrescuableStoppedPrompts } from './session-tracker.js'
@@ -96,6 +97,21 @@ export { LIVENESS_PROBE_CONCURRENCY }
 export const DAEMON_RPC_CONCURRENCY = 4
 /** A tick slower than this logs at warn with its phase breakdown; faster ones at debug. */
 export const SLOW_TICK_WARN_MS = slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)
+
+/**
+ * A stretch of a tick that started at `t0`, with `waitAtT0` of remote wait already counted:
+ * its wall time and how much of it waited on another machine's Walnut server (remote-wait.ts).
+ */
+function tickStretch(t0: number, waitAtT0 = 0): { totalMs: number; remoteWaitMs: number } {
+  const totalMs = Date.now() - t0
+  const remoteWaitMs = Math.min(totalMs, Math.max(0, (currentRemoteWaitMeter()?.waitMs() ?? 0) - waitAtT0))
+  return { totalMs, remoteWaitMs }
+}
+
+/** The hosts the whole tick waited on, for its slow line (only when it waited on any). */
+function tickRemoteHosts(remoteWaitMs: number): Record<string, RemoteWaitHost> | undefined {
+  return remoteWaitMs > 0 ? currentRemoteWaitMeter()?.facts().remoteHosts : undefined
+}
 /**
  * After the owner refuses an idle stop, the same process is not asked again for
  * IDLE_REAP_RETRY_BACKOFF_MS, or IDLE_REAP_LASTING_BACKOFF_MS when the refusal stands while it lives
@@ -230,7 +246,9 @@ const TIMED_OUT = Symbol('probe-timeout')
  * must never be reaped on a probe that merely timed out.
  */
 export async function probeWithTimeout<T>(
-  probe: Promise<T> | T,
+  /** The probe, or a function that starts it: a started one's daemon commands are counted in the
+   *  tick's remote wait (remote-wait.ts) until the probe answers or is given up here. */
+  probe: Promise<T> | T | (() => Promise<T> | T),
   fallback: T,
   label: string,
   sessionId: string,
@@ -240,6 +258,18 @@ export async function probeWithTimeout<T>(
    *  (noteProbeAnswered): a probe can answer fast without reaching the host. */
   host: string | null | undefined,
 ): Promise<T> {
+  const lane = typeof probe === 'function' ? openRemoteWaitLane() : null
+  if (typeof probe === 'function') {
+    try {
+      const start = probe as () => Promise<T> | T
+      probe = lane ? lane.run(start) : start()
+    } catch (err) {
+      log.session.debug('health monitor: per-session probe failed', {
+        sessionId, probe: label, error: err instanceof Error ? err.message : String(err),
+      })
+      return fallback
+    }
+  }
   if (!(probe instanceof Promise)) return probe
   const timeoutMs = sessionProbeTimeoutMs()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -250,6 +280,8 @@ export async function probeWithTimeout<T>(
     })
     const winner = await Promise.race([probe, timeout])
     if (winner === TIMED_OUT) {
+      // The tick stops waiting: from here the call is no longer part of its remote wait.
+      lane?.giveUp()
       noteProbeTimeout(host, { sessionId, probe: label, timeoutMs, assumed: String(fallback) })
       // Abandon the loser rather than awaiting it — that is the whole point of the
       // ceiling. Safe: Promise.race has already subscribed to it, so a rejection
@@ -306,7 +338,7 @@ export class SessionHealthMonitor {
       'health-monitor.check',
       HEALTH_CHECK_INTERVAL_MS,
       HEALTH_CHECK_BUDGET_MS,
-      (ctx) => this.checkInner(ctx),
+      (ctx) => this.runTick(ctx),
     )
     // Adaptive interval: any session activity snaps the cadence back to 30s.
     // (Slow-down to 5min happens in checkInner when the active set stays empty.)
@@ -357,7 +389,9 @@ export class SessionHealthMonitor {
     }
     const deadlineMs = Math.max(PHASE_MIN_MS, HEALTH_CHECK_BUDGET_MS - ctx.elapsedMs()) + PHASE_GRACE_MS
     const startedAt = Date.now()
-    const work = run()
+    // A phase the tick stops waiting for stops counting as the tick's remote wait (remote-wait.ts).
+    const lane = openRemoteWaitLane()
+    const work = lane ? lane.run(run) : run()
     let timer: ReturnType<typeof setTimeout> | undefined
     const overran = Symbol('overran')
     const outcome = await Promise.race([
@@ -369,6 +403,7 @@ export class SessionHealthMonitor {
       }),
     ]).finally(() => { if (timer) clearTimeout(timer) })
     if (outcome !== overran) return outcome as T
+    lane?.giveUp()
     this.phasesInFlight.set(name, startedAt)
     log.session.warn('health monitor: phase overran its deadline, the tick moves on', { phase: name, deadlineMs })
     work.then(
@@ -398,7 +433,12 @@ export class SessionHealthMonitor {
    */
   async check(ctx?: TickContext): Promise<void> {
     const noBudget: TickContext = { overBudget: () => false, elapsedMs: () => 0 }
-    await this.checkInner(ctx ?? noBudget)
+    await this.runTick(ctx ?? noBudget)
+  }
+
+  /** One tick, metered for the time it waits on other machines (remote-wait.ts). */
+  private runTick(ctx: TickContext): Promise<void> {
+    return withRemoteWaitMeter(() => this.checkInner(ctx))
   }
 
   private async checkInner(ctx: TickContext): Promise<void> {
@@ -542,9 +582,12 @@ export class SessionHealthMonitor {
       // dropped above by isTerminalSession), and a wedged record must not need
       // some OTHER session to be live before anyone looks at it.
       if (!ctx.overBudget()) await this.phase('snapshotPull', ctx, undefined, () => this.checkSnapshotPull(sessions, ctx, allSessions))
-      const total = Date.now() - checkT0
-      const slowLog = total >= SLOW_TICK_WARN_MS ? log.session.warn : log.session.debug
-      if (total > 500) slowLog('health monitor: check() slow (no active sessions)', { totalMs: total, orphanMs: tOrphan - checkT0, recoverMs: tRecover - tOrphan, ...tickLoadFacts(loopCpuT0) })
+      const v = tickStretch(checkT0)
+      const load = tickLoadFacts(loopCpuT0)
+      const verdict = slowTickVerdict({ totalMs: v.totalMs, budgetMs: HEALTH_CHECK_BUDGET_MS, remoteWaitMs: v.remoteWaitMs, loopCpuMs: load.loopCpuMs })
+      // A tick slow only from waiting on another machine is that host's state: info, with the wait named.
+      const slowLog = verdict.warn ? log.session.warn : v.totalMs >= SLOW_TICK_WARN_MS ? log.session.info : log.session.debug
+      if (v.totalMs > 500) slowLog('health monitor: check() slow (no active sessions)', { totalMs: v.totalMs, ownMs: verdict.ownMs, remoteWaitMs: v.remoteWaitMs, remoteHosts: tickRemoteHosts(v.remoteWaitMs), orphanMs: tOrphan - checkT0, recoverMs: tRecover - tOrphan, ...load })
       return
     }
 
@@ -886,18 +929,24 @@ export class SessionHealthMonitor {
     endPhase('taskPhases')
 
     // Log total check duration. Most of it is awaited daemon I/O (the loop is free
-    // meanwhile), so only a tick past SLOW_TICK_WARN_MS warns; others stay at debug.
-    const checkTotal = Date.now() - checkT0
+    // meanwhile), so only a tick whose OWN time (its wall time less the wait on other
+    // machines) passes SLOW_TICK_WARN_MS warns. One slow only from a loaded remote host
+    // logs at info with that wait named (its probe-timeout and stall lines report the host).
+    const v = tickStretch(checkT0)
+    const checkTotal = v.totalMs
     if (checkTotal > 500) {
       // `phases` names the actual cost centre. `slowestPhase` is what to read first.
       const slowest = Object.entries(phaseMs).sort((a, b) => b[1] - a[1])[0]
-      const slowLog = checkTotal >= SLOW_TICK_WARN_MS ? log.session.warn : log.session.debug
+      const load = tickLoadFacts(loopCpuT0)
+      const verdict = slowTickVerdict({ totalMs: checkTotal, budgetMs: HEALTH_CHECK_BUDGET_MS, remoteWaitMs: v.remoteWaitMs, loopCpuMs: load.loopCpuMs })
+      const slowLog = verdict.warn ? log.session.warn : checkTotal >= SLOW_TICK_WARN_MS ? log.session.info : log.session.debug
       slowLog('health monitor: check() slow', {
-        totalMs: checkTotal, orphanMs: tOrphan - checkT0, recoverMs: tRecover - tOrphan,
+        totalMs: checkTotal, ownMs: verdict.ownMs, remoteWaitMs: v.remoteWaitMs, remoteHosts: tickRemoteHosts(v.remoteWaitMs),
+        orphanMs: tOrphan - checkT0, recoverMs: tRecover - tOrphan,
         sessionCount: sessions.length, taskCount: taskMap.size,
         phases: phaseMs,
         slowestPhase: slowest ? `${slowest[0]}=${slowest[1]}ms` : 'none',
-        ...tickLoadFacts(loopCpuT0),
+        ...load,
       })
     }
   }
@@ -942,9 +991,11 @@ export class SessionHealthMonitor {
       }
       const startedAt = Date.now()
       this.pendingBgInFlight.set(sid, startedAt)
-      const work = Promise.resolve().then(() => runner!.reconcilePendingBackgroundTasks(sid))
-      void work.finally(() => { if (this.pendingBgInFlight.get(sid) === startedAt) this.pendingBgInFlight.delete(sid) }).catch(() => {})
-      await probeWithTimeout(work, undefined, 'reconcilePendingBackgroundTasks', sid, cliHostOf(session))
+      await probeWithTimeout(() => {
+        const work = Promise.resolve().then(() => runner!.reconcilePendingBackgroundTasks(sid))
+        void work.finally(() => { if (this.pendingBgInFlight.get(sid) === startedAt) this.pendingBgInFlight.delete(sid) }).catch(() => {})
+        return work
+      }, undefined, 'reconcilePendingBackgroundTasks', sid, cliHostOf(session))
     }))
   }
 
@@ -1021,7 +1072,7 @@ export class SessionHealthMonitor {
       // assume busy (true) — the flagged path only writes a UI banner, so a false
       // "busy" costs one tick of visibility, while an unbounded wait costs the tick.
       if (await probeWithTimeout(
-        runner.isBackgroundWorkActive(session.claudeSessionId), true,
+        () => runner.isBackgroundWorkActive(session.claudeSessionId), true,
         'isBackgroundWorkActive', session.claudeSessionId, cliHostOf(session),
       )) continue
 
@@ -1313,7 +1364,7 @@ export class SessionHealthMonitor {
       // of this check leads to killing the session, so an unknown answer must never
       // be read as "idle" — that would reap a live workflow because a host was slow.
       if (await probeWithTimeout(
-        runner?.isBackgroundWorkActive?.(session.claudeSessionId) ?? false, true,
+        () => runner?.isBackgroundWorkActive?.(session.claudeSessionId) ?? false, true,
         'isBackgroundWorkActive', session.claudeSessionId, cliHostOf(session),
       )) {
         log.session.debug('health monitor: skipping idle check — background work active', {
@@ -1479,7 +1530,7 @@ export class SessionHealthMonitor {
       if (!await cachedIsAlive(hit.session)) { over--; continue }
       // A background workflow keeps its turn open with no output (see checkIdleTimeout).
       probes++
-      if (await probeWithTimeout(runner.isBackgroundWorkActive?.(c.claudeSessionId) ?? false, true, 'isBackgroundWorkActive', c.claudeSessionId, cliHostOf(hit.session))) continue
+      if (await probeWithTimeout(() => runner.isBackgroundWorkActive?.(c.claudeSessionId) ?? false, true, 'isBackgroundWorkActive', c.claudeSessionId, cliHostOf(hit.session))) continue
       victims.push({ ...hit, quietMs: c.quietMs })
     }
     // Announce first, stop on a later tick: only a session announced at least one tick ago on the
@@ -1843,7 +1894,7 @@ export class SessionHealthMonitor {
           try {
             const canRecoverConnection = await captureSnapshotReadGuard(s.claudeSessionId)
             const resp = await probeWithTimeout(
-              conn.send('getState', { sid: s.claudeSessionId, ...(memoryOnly ? { memoryOnly: true } : {}) }),
+              () => conn.send('getState', { sid: s.claudeSessionId, ...(memoryOnly ? { memoryOnly: true } : {}) }),
               null as Record<string, unknown> | null,
               'snapshot-pull-getState', s.claudeSessionId, pullHost,
             )
@@ -2426,6 +2477,8 @@ export class SessionHealthMonitor {
     // phase 9 to 21 s of a tick (2026-11-30, 10 ticks over 5 s). Read-only, so the order of the
     // answers changes nothing; the buckets below are filled in the sessions' own order.
     const probeStarted = Date.now()
+    const waitAtProbeStart = currentRemoteWaitMeter()?.waitMs() ?? 0
+    const loopCpuAtProbeStart = readLoopCpuUs()
     const slowest = { sessionId: '', step: '', ms: 0 }
     const timed = async <T>(sessionId: string, step: string, run: () => Promise<T>): Promise<T> => {
       const t0 = Date.now()
@@ -2542,10 +2595,15 @@ export class SessionHealthMonitor {
         }
       }
     }
-    const totalMs = Date.now() - probeStarted
-    if (totalMs >= slowTickWarnMs(HEALTH_CHECK_BUDGET_MS)) {
-      log.session.warn('health monitor: task phases slow', {
-        totalMs, probeMs, decideMs: totalMs - probeMs, probed: candidates.length, tasks: taskSessions.size,
+    const stretch = tickStretch(probeStarted, waitAtProbeStart)
+    const totalMs = stretch.totalMs
+    // Slow only from waiting on another machine: the same line at info (that host's own lines report it).
+    if (totalMs >= SLOW_TICK_WARN_MS) {
+      const { loopCpuMs } = tickLoadFacts(loopCpuAtProbeStart)
+      const phasesVerdict = slowTickVerdict({ totalMs, budgetMs: HEALTH_CHECK_BUDGET_MS, remoteWaitMs: stretch.remoteWaitMs, loopCpuMs })
+      const slowLog = phasesVerdict.warn ? log.session.warn : log.session.info
+      slowLog('health monitor: task phases slow', {
+        totalMs, ownMs: phasesVerdict.ownMs, remoteWaitMs: stretch.remoteWaitMs, loopCpuMs, probeMs, decideMs: totalMs - probeMs, probed: candidates.length, tasks: taskSessions.size,
         slowestId: slowest.sessionId, slowestStep: slowest.step, slowestMs: slowest.ms,
       })
     }

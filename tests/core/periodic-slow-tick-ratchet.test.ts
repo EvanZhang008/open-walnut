@@ -1,11 +1,13 @@
 /**
- * Ratchet: a slow-tick warning in periodic work is judged against the tick's
- * budget (slowTickWarnMs), never a fixed small wall time.
+ * Ratchet: a slow-tick warning in periodic work is judged by slowTickVerdict: the
+ * tick's OWN time (less its wait on other machines) against its budget, never a
+ * fixed small wall time and never the wall time alone.
  *
  * A periodic tick's wall time is mostly awaited I/O. The health monitor warned past
- * 500 ms and so warned on almost every tick (about 2,000 lines a day, 2026-11-13).
+ * 500 ms and so warned on almost every tick (about 2,000 lines a day, 2026-11-13),
+ * then warned 31 times an hour on 2026-12-10 for a loaded remote host's slow answers.
  * This scans every file that runs periodic work (runPeriodic) and fails when one of
- * its warn lines about being slow is not gated by the budget-derived threshold.
+ * its warn lines about being slow is not gated by slowTickVerdict.
  */
 
 import { describe, it, expect } from 'vitest'
@@ -23,14 +25,14 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-describe('periodic slow-tick warnings use slowTickWarnMs', () => {
+describe('periodic slow-tick warnings use slowTickVerdict', () => {
   const files = walk(path.join(ROOT, 'src')).filter(f => /\brunPeriodic\(/.test(fs.readFileSync(f, 'utf8')))
 
   it('finds the periodic work (the scan is not vacuous)', () => {
     expect(files.some(f => f.endsWith('session-health-monitor.ts'))).toBe(true)
   })
 
-  it('every slow-tick warn is gated by the budget threshold', () => {
+  it('every slow-tick warn is gated by slowTickVerdict', () => {
     const offenders: string[] = []
     for (const f of files) {
       const text = fs.readFileSync(f, 'utf8')
@@ -42,7 +44,7 @@ describe('periodic slow-tick warnings use slowTickWarnMs', () => {
         // The gate must be CODE in the lines just before the call, not a comment.
         const code = text.split('\n').slice(Math.max(0, lineNo - 4), lineNo)
           .map(l => l.replace(/\/\/.*$/, '')).join('\n')
-        if (!/SLOW_TICK_WARN_MS|slowTickWarnMs\(/.test(code)) {
+        if (!/\bslowTickVerdict\(/.test(code)) {
           offenders.push(`${path.relative(ROOT, f)}:${lineNo}: ${m[0].replace(/\s+/g, ' ')}`)
         }
       }

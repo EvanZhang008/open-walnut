@@ -8320,11 +8320,11 @@ function startPluginSyncPolling(): void {
           }
         }
         // A sync tick waits on the provider's network; warn only once it has used a
-        // real share of its interval (slowTickWarnMs, at least 2 s for a short
+        // real share of its interval (slowTickVerdict, at least 2 s for a short
         // configured interval), never a fixed small wall time.
         const syncElapsed = Date.now() - syncT0
-        const { slowTickWarnMs } = await import('../core/periodic-task.js')
-        if (syncElapsed >= Math.max(2000, slowTickWarnMs(intervalMs))) {
+        const { slowTickVerdict } = await import('../core/periodic-task.js')
+        if (slowTickVerdict({ totalMs: syncElapsed, budgetMs: intervalMs, floorMs: 2000 }).warn) {
           log.web.warn(`${plugin.id} sync: slow tick`, { elapsed: syncElapsed })
         }
       } catch (err) {

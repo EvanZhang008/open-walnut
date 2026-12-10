@@ -45,6 +45,7 @@ import crypto from 'node:crypto'
 import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { log } from '../logging/index.js'
+import { meterRemoteWait } from '../core/remote-wait.js'
 import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { ownBridgeHeld } from '../core/leader/own-bridge-hold.js'
 import { BridgePushRetry } from './bridge-push-retry.js'
@@ -3822,7 +3823,9 @@ export class DaemonConnection {
       if (off) params = off
     }
     try {
-      return await this.sendAdmitted(cmd, params, timeoutMs)
+      // Periodic work counts its wait on another machine apart from its own time (core/remote-wait.ts):
+      // from here, past this Walnut's own holds, the command waits on the host.
+      return await meterRemoteWait(this.hostKey, () => this.sendAdmitted(cmd, params, timeoutMs))
     } finally { admitted() }
   }
 
