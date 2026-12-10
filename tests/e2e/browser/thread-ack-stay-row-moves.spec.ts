@@ -1,6 +1,6 @@
 /**
  * Two presses of his whose card the live list takes away at once, which must grey in place for the
- * stay all the same (experiment threads_ack_stays; web/src/components/org/ack-stay.ts settleStays,
+ * stay all the same (experiment threads_ack_stays; web/src/components/org/ack-stay-draw.ts settleStays,
  * drawStays, boxPressMoved; useAckStay.tsx), on the Org page's rail of a lead, with production's
  * page switches, on invented garden cards:
  *  1. the card of a task below (threads_pop_up), its two follow-ups answered and unread: his

@@ -29,7 +29,7 @@ import { CHAT_ROW_GONE_TEXT } from './thread-card-boxes';
 import { useLeaveCard, type CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { CardWriteFailure } from './thread-write-failure';
-import { StayLabel } from './useAckStay';
+import { StayLabel } from './stay-label';
 import { ACK_WORD, BRANCHED_WORD, BRANCHING_WORD, REPLIED_WORD } from './stay-words';
 import { replyAcks } from './thread-card-actions';
 import { ackRepliesLabel } from './thread-card-ack';

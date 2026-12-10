@@ -9,7 +9,7 @@ import { threadAnswerSource } from './thread-text-source';
 import type { OnFollowUp } from './thread-follow-up-send';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { StayLabel } from './useAckStay';
+import { StayLabel } from './stay-label';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
 import type { FiledRecord, RequestStay, StayRecord } from './useRequestStay';
@@ -174,7 +174,7 @@ export function cardData(c: ReplyCard, word: string | undefined, until: number |
   return { 'data-name': c.name, 'data-kind': c.kind, ...(word ? { 'data-ack-stay': '', 'data-ack-stay-box': '', ...(until ? { 'data-ack-until': String(until) } : {}) } : {}) };
 }
 
-/** What a greyed card says where its keys were, with its Undo when the press can be taken back: the one label of a greyed card (useAckStay.tsx StayLabel). */
+/** What a greyed card says where its keys were, with its Undo when the press can be taken back: the one label of a greyed card (stay-label.tsx StayLabel). */
 export const Stayed = ({ word, undo }: { word: string | undefined; undo?: () => void }) => <StayLabel on={!!word} scope=".org-request-card" place="start" {...(word ? { word } : {})} {...(undo ? { undo } : {})} />;
 
 export function sourceOf(r: ThreadReply) {

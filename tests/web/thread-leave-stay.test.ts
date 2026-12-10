@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { NO_STAYS, boxGreyed, settleStays, stayBoxes } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, stayBoxes } from '../../web/src/components/org/ack-stay'
+import { settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { wentOf } from '../../web/src/components/org/thread-went'
 import { CLOSED_WORD, MERGED_WORD, MOVED_WORD } from '../../web/src/components/org/stay-words'

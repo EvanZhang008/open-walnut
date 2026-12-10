@@ -1,13 +1,14 @@
 /**
  * A card greyed by his press stays drawn when its row leaves the list (experiment threads_ack_stays;
- * web/src/components/org/ack-stay.ts settleStays, drawStays). A lead's list holds no closed thread of
+ * web/src/components/org/ack-stay-draw.ts settleStays, drawStays). A lead's list holds no closed thread of
  * a task below (src/core/org/thread-view.ts listedAbove), so his press that closes such a card takes
  * its row out of the very next read; before, the stay was dropped with the row and the card vanished
  * at once. Now the card is drawn from the row held at his press, greyed, until the list's one timer.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, boxPressAnswered, cardGreyed, drawStays, releaseIds, settleStays, stayBoxes, stayAcked, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxPressAnswered, cardGreyed, stayBoxes, stayAcked, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { listedAbove, listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 

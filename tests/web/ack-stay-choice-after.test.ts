@@ -18,7 +18,8 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 
 const { AckStayContext, AckStayDrawnOfContext, useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { ThreadState } = await import('../../web/src/components/org/ThreadState')
-const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, drawStays, headWordOf, pressFiled, refuseChoice, settleStays, stayBoxes, stayChose, stayLastBox, undoStay } = await import('../../web/src/components/org/ack-stay')
+const { DECISION_BOX, NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, choseWordOf, headWordOf, pressFiled, refuseChoice, stayBoxes, stayChose, stayLastBox, undoStay } = await import('../../web/src/components/org/ack-stay')
+const { drawStays, settleStays } = await import('../../web/src/components/org/ack-stay-draw')
 const { choseWord, stateWordOf } = await import('../../web/src/components/org/stay-words')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type AckStays = import('../../web/src/components/org/ack-stay').AckStays

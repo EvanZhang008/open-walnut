@@ -103,7 +103,7 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
 .org-request-thread-head .org-request-reopen { margin-left: auto; }
 
 /* Greyed in place: the look of every greyed box (thread-ack-stay.css [data-ack-stay-box]), its size
-   kept. What he could do on it gives its room to the label (useAckStay.tsx StayLabel), so nothing moves. */
+   kept. What he could do on it gives its room to the label (stay-label.tsx StayLabel), so nothing moves. */
 .org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close) { visibility: hidden; }
 /* "Acknowledge n replies" after his press: its row kept, its key hidden, the stay's label in its place. */
 .org-request-foot.is-stayed > .btn { visibility: hidden; }

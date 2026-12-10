@@ -6,7 +6,8 @@
  * mid-stay. Pure. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, approvalBox, approvalsGreyed, boxGreyed, cardGreyed, choseWordOf, drawStays, releaseIds, settleStays, stayApproved } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, approvalBox, approvalsGreyed, boxGreyed, cardGreyed, choseWordOf, stayApproved } from '../../web/src/components/org/ack-stay'
+import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 

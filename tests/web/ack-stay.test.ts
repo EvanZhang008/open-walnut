@@ -7,7 +7,8 @@
  * the card's last box greys the card whole, one grey. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, drawStays, dropStay, refusePress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayedIn } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, refusePress, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
+import { drawStays, dropStay, releaseBoxes, releaseIds, settleStays, stayedIn } from '../../web/src/components/org/ack-stay-draw'
 import { COVER_OPACITY, OUT_MS, REDUCED_FADE_MS, closePlan, glideMs } from '../../web/src/components/org/close-motion'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'

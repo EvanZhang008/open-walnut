@@ -10,7 +10,8 @@
  * place for its stay; anywhere else the answer is only written, as before.
  */
 import { useContext, useEffect, useMemo, useRef } from 'react';
-import { AckStayContext, StayLabel } from '@/components/org/useAckStay';
+import { AckStayContext } from '@/components/org/useAckStay';
+import { StayLabel } from '@/components/org/stay-label';
 import { approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';

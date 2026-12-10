@@ -58,7 +58,7 @@ import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { answeredByLive } from './card-stream-model';
 import { useLiveWords } from './card-stream';
-import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './useAckStay';
+import { BoxStayLabelContext, BoxStaySlot, useBoxStay } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
 import { useOpenerFrom } from './thread-opener-from';
 import { STILL_WAITING } from '../../../../src/core/org/thread-card-words';

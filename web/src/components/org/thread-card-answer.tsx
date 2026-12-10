@@ -17,7 +17,8 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
-import { DecisionStayLabel, useChoiceHeld } from './useAckStay';
+import { useChoiceHeld } from './useAckStay';
+import { DecisionStayLabel } from './stay-label';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 

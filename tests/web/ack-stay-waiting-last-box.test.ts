@@ -8,7 +8,8 @@
  * live with its place fields, the Acknowledge's own among them, as they stood. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NO_STAYS, PLACE_FIELDS, boxPressAnswered, boxPressMoved, cardGreyed, drawStays, settleStays, stayBoxes, stayLastBox, unreadAnswerLeft } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxPressAnswered, boxPressMoved, cardGreyed, stayBoxes, stayLastBox, unreadAnswerLeft } from '../../web/src/components/org/ack-stay'
+import { PLACE_FIELDS, drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { cardMoves } from '../../web/src/components/org/thread-left'
 import { threadGroupOf } from '../../src/core/org/thread-groups'
 import { listedForHim } from '../../src/core/org/thread-view'

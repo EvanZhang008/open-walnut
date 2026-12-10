@@ -12,7 +12,7 @@
  * Never production.
  *
  * The same on the cards of a task below the lead (threads_pop_up) and on a card of the lead's own
- * with another box still waiting for him (ack-stay.ts pictureOf, othersWait): after his choice or his
+ * with another box still waiting for him (ack-stay-draw.ts pictureOf, ack-stay.ts othersWait): after his choice or his
  * typed answer, with the server's write landed, the card's top and height are read on every frame for
  * two seconds and once more after the page's next read of the list: nothing leaves the card, nothing
  * new is drawn on it, and only its decision box greys while another box still has its Acknowledge.

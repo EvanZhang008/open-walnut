@@ -16,7 +16,8 @@ import fs from 'node:fs'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, drawStays, refusePress, settleStays, stayBoxes, stayFollowed, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, refusePress, stayBoxes, stayFollowed, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { blankComments } from '../helpers/source-literals'
 import type { OrgThread } from '../../web/src/api/org-threads'

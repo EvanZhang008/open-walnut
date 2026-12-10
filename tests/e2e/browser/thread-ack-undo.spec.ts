@@ -1,6 +1,6 @@
 /**
  * His Undo on a box or card greyed by his Acknowledge (threads_ack_stays: web/src/components/org/
- * useAckStay.tsx StayLabel, ack-stay.ts undoOf/undoStay; the server's inverse:
+ * stay-label.tsx StayLabel, ack-stay.ts undoOf/undoStay; the server's inverse:
  * src/core/org/thread-ack-undo.ts), through the built page, on a node's Threads:
  *  - a card with two unread boxes: he acknowledges one, it greys with "Acknowledged" and an Undo key
  *    that takes the keyboard; Undo puts the box back with its Acknowledge, and after a reload the box

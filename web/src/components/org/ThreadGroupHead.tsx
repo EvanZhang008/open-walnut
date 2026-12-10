@@ -12,7 +12,8 @@
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
-import { ACK_STAY_MS, stayedIn } from './ack-stay';
+import { ACK_STAY_MS } from './ack-stay';
+import { stayedIn } from './ack-stay-draw';
 import { AckStayContext } from './useAckStay';
 import { fullMotion } from '@/utils/motion';
 

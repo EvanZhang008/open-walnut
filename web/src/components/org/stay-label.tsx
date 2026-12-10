@@ -1,0 +1,115 @@
+/**
+ * What a greyed card or box says where its controls were ("Acknowledged", what he chose, with its
+ * Undo), and the quiet it puts on the controls around it while it is drawn: the label UI of a list
+ * that greys (useAckStay.tsx holds the list's model and his presses; ack-stay.ts the model itself).
+ */
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ICON_CHECK } from '@/components/common/Icons';
+import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, choseWordOf, snoozeHeld, undoOf, type AckStays } from './ack-stay';
+import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
+import { AckStayContext, AckUndoContext } from './useAckStay';
+
+/**
+ * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
+ * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
+ * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole.
+ */
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: { 'data-ack-stay-box'?: ''; 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
+  const m = useContext(AckStayContext);
+  const on = boxGreyed(m, threadId, ackId, at);
+  // Read by his Follow up from its own field, not its Acknowledge: it says so.
+  const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
+  const undo = useContext(AckUndoContext);
+  const can = on && !!undo && !!undoOf(m, threadId, ackId);
+  return {
+    attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
+    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
+    on,
+  };
+}
+
+/** What he could act on in a card: none of it works while the card is greyed. */
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
+/** What still works on a greyed card: the stay's own label (its Undo), and a key marked live (a greyed reply card's Reply, request-view-cards.tsx). */
+const STAY_LIVE = '.thread-ack-stay-label, [data-stay-live]';
+
+/**
+ * Its controls out of the keyboard's way and closed to a click while `card` is greyed (a click a
+ * screen reader sends included), each put back as it was when it is not. The returned undo does it.
+ */
+function quietControls(card: HTMLElement): () => void {
+  const was = new Map<HTMLElement, { tab: string | null; off: string | null }>();
+  for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
+    if (el.closest(STAY_LIVE)) continue;
+    was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
+    el.setAttribute('tabindex', '-1');
+    el.setAttribute('aria-disabled', 'true');
+  }
+  const refuse = (e: Event) => {
+    // The stay's own label (its Undo) is the one thing in it that works.
+    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS) || e.target.closest(STAY_LIVE)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  card.addEventListener('click', refuse, true);
+  return () => {
+    card.removeEventListener('click', refuse, true);
+    for (const [el, w] of was) {
+      if (w.tab === null) el.removeAttribute('tabindex'); else el.setAttribute('tabindex', w.tab);
+      if (w.off === null) el.removeAttribute('aria-disabled'); else el.setAttribute('aria-disabled', w.off);
+    }
+  };
+}
+
+/**
+ * A greyed card's "Acknowledged", drawn first in its row of controls (hidden with its room kept), at
+ * the row's start. A screen reader hears it once, as a status. While it is drawn the card's controls
+ * take no focus and no click (quietControls). Null for any other card.
+ */
+export function AckStayLabel({ m, threadId }: { m: AckStays; threadId: string }) {
+  const undo = useContext(AckUndoContext);
+  const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+}
+
+/**
+ * Where a decision's choices are drawn (thread-decision-box.tsx): what he chose, while the card is
+ * greyed whole (AckStayLabel) or only its decision box is (the box's label). Null while it is live.
+ */
+export function DecisionStayLabel({ threadId }: { threadId: string }) {
+  const m = useContext(AckStayContext);
+  if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
+  const word = choseWordOf(m, threadId, DECISION_BOX);
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} place="start" {...(word ? { word } : {})} />;
+}
+
+/**
+ * "Acknowledged" while `on`, drawn in the row of controls it stands in for (a card's, or a box's
+ * foot where its Acknowledge is) and placed there by the layout (thread-ack-stay.css: at the row's
+ * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
+ * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile.
+ * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
+ */
+export function StayLabel({ on, scope, place, word = ACK_WORD, undo }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const host = ref.current?.closest<HTMLElement>(scope);
+    return host ? quietControls(host) : undefined;
+  }, [on, scope]);
+  if (!on) return null;
+  const label = <span ref={undo ? undefined : ref} className={`thread-ack-stay-label is-${place}`} data-testid="thread-ack-stay-label" role="status">{ICON_CHECK}{word}</span>;
+  if (!undo) return label;
+  // His Undo of the press that greyed it, beside the word, on the side away from the row's edge: the one
+  // key in it that works (quietControls lets the label's own through). The word keeps its place.
+  const key = <button type="button" className="btn btn-sm thread-ack-stay-undo" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button>;
+  return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{key}{label}</> : <>{label}{key}</>}</span>;
+}
+
+/** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */
+export const BoxStayLabelContext = createContext<ReactNode>(null);
+
+/** Where a box row's Acknowledge is drawn: its "Acknowledged" while the row is greyed (useBoxStay). */
+export function BoxStaySlot() {
+  return <>{useContext(BoxStayLabelContext)}</>;
+}

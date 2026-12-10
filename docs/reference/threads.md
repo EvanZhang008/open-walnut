@@ -871,7 +871,7 @@ card's next box Acknowledge, else to the next card. The head's "N acknowledged" 
 whole: a card with a greyed box still has something for him. Every file that names `ack_answers`
 is classed in `tests/web/ack-stay-guard.test.ts` (PARTS, with its count of names outside strings),
 and every row with its own Acknowledge greys in place.
-Model: `web/src/components/org/ack-stay.ts`; the list's hook: `useAckStay.tsx`; the one close:
+Model: `web/src/components/org/ack-stay.ts` (its read side: `ack-stay-draw.ts`); the list's hook: `useAckStay.tsx` (its labels: `stay-label.tsx`); the one close:
 `ack-stay-release.ts`.
 `threads_holding_ack` (2026-12-08, its own switch too; in force only with `threads_card_boxes` and
 the reply as the card): holding words he can read are his first response to acknowledge (below).

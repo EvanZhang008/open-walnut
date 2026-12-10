@@ -49,7 +49,8 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
-import { AckStayContext, AckStayLabel, ackStayAttrs, useChoiceHeld } from './useAckStay';
+import { AckStayContext, ackStayAttrs, useChoiceHeld } from './useAckStay';
+import { AckStayLabel } from './stay-label';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
@@ -154,7 +155,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
   // Greyed in place after his Acknowledge, in a list (threads_ack_stays, useAckStay.tsx).
   const stays = useContext(AckStayContext);
-  // His choice on its decision held greyed: the card drawn as at his press, so no "Sent" line is added to it (ack-stay.ts pictureOf).
+  // His choice on its decision held greyed: the card drawn as at his press, so no "Sent" line is added to it (ack-stay-draw.ts pictureOf).
   const choiceHeld = useChoiceHeld(t.id);
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
   const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" onSend={reply('reply')} />;

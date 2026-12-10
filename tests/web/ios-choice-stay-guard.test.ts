@@ -21,7 +21,8 @@ const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 const CHOICE = read('ios-native/Walnut/Views/Org/OrgAckStayChoice.swift')
 const STAY = read('ios-native/Walnut/Views/Org/OrgAckStay.swift')
-const WEB = read('web/src/components/org/ack-stay.ts')
+// The stay's model and its read side (settleStays) together.
+const WEB = read('web/src/components/org/ack-stay.ts') + read('web/src/components/org/ack-stay-draw.ts')
 
 describe('the phone holds his choice on a decision as the web does', () => {
   it('the same words and the same cut', () => {
