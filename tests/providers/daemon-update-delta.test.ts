@@ -28,8 +28,8 @@ import { LAB_STAGING, labDaemon, labHost, notArithmetic } from '../helpers/net-u
 
 // This file's own version: chunk dirs are named by it, so another file's cases never share them.
 const LAB_VERSION = 'walnut-daemon-de17a0000001'
-/** The chunk dir of a payload kind of LAB_VERSION (daemon-service-update.ts chunkDirName). */
-const chunkDirOf = (kind: 'binary' | 'gz' | 'delta') => `/tmp/open-walnut-update.r${crypto.createHash('sha256').update(`${LAB_VERSION}\0${kind}`).digest('hex').slice(0, 24)}`
+/** This file's own piece store (daemon-update-pieces.ts): another file's cases never share it. */
+const PIECE_STORE = `/tmp/open-walnut-update.r${crypto.createHash('sha256').update(`${LAB_VERSION}\0pieces`).digest('hex').slice(0, 24)}`
 const left = () => [...made].filter((d) => fs.existsSync(d))
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-update-delta-')))
@@ -50,7 +50,7 @@ beforeEach(() => {
   fs.mkdirSync(home)
 })
 
-const fast = (): NetUpdateIoOptions => ({ pauseSeconds: 0.2, settleSeconds: 0, pollMs: 100, waitMs: 30_000, holdWaitMs: 0, latestMarker: path.join(work, 'latest') })
+const fast = (): NetUpdateIoOptions => ({ pauseSeconds: 0.2, settleSeconds: 0, pollMs: 100, waitMs: 30_000, holdWaitMs: 0, latestMarker: path.join(work, 'latest'), pieceStore: PIECE_STORE })
 const calls = () => (fs.existsSync(path.join(state, 'calls')) ? fs.readFileSync(path.join(state, 'calls'), 'utf8').trim().split('\n') : [])
 /** The executable the update ran, copied out by the fake daemon as it ran (`$0`). */
 const BUILT = () => path.join(state, 'built')
@@ -74,6 +74,8 @@ function pair(o: { changeAt?: number[]; version?: string; oldPad?: string } = {}
 
 const host = (o: Parameters<typeof labHost>[1] = {}) => labHost({ work, home, made }, o)
 const chunkWrites = (h: { writes: string[] }) => h.writes.filter((p) => /\/chunk_\d{4}$/.test(p))
+/** A delta over the host network goes as content pieces into the one piece store (daemon-update-pieces.ts). */
+const pieceWrites = (h: { writes: string[] }) => h.writes.filter((p) => /\/p_[0-9a-f]{64}$/.test(p))
 const deltaLines = (h: { lines: string[] }) => h.lines.filter((l) => l.includes("W_D='"))
 
 describe('a daemon update sent as the blocks that differ from the installed file', () => {
@@ -89,8 +91,9 @@ describe('a daemon update sent as the blocks that differ from the installed file
     expect(changed[0]).toBe(0)
     expect(changed.length).toBeLessThanOrEqual(3)
     expect(Math.ceil(fresh.length / DELTA_BLOCK_BYTES)).toBeGreaterThan(6)
-    expect(chunkWrites(h).length).toBeLessThan(Math.ceil(gz.length / 262_144))
-    expect(new Set(chunkWrites(h).map((p) => path.dirname(p)))).toEqual(new Set([chunkDirOf('delta')]))
+    expect(chunkWrites(h)).toEqual([])
+    expect(pieceWrites(h).length).toBeGreaterThan(0)
+    expect(new Set(pieceWrites(h).map((p) => path.dirname(p)))).toEqual(new Set([PIECE_STORE]))
     // Applied: nothing of it stays on the host.
     expect(left()).toEqual([])
   }, 60_000)
@@ -160,24 +163,76 @@ describe('a daemon update sent as the blocks that differ from the installed file
     await expect(updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(h, fast()), 'user'))
       .rejects.toThrow('The uploaded Walnut build differs; the installed service was not changed')
     expect(deltaLines(h)).toHaveLength(1)
-    const dirs = new Set(chunkWrites(h).map((p) => path.dirname(p)))
-    expect(dirs.size).toBe(1)
+    expect(chunkWrites(h)).toEqual([])
+    expect(new Set(pieceWrites(h).map((p) => path.dirname(p)))).toEqual(new Set([PIECE_STORE]))
     expect(calls()).toEqual([])
   }, 60_000)
 
-  it('a delta cut mid-upload sends only its missing chunks on the next try', async () => {
+  it('a delta cut mid-upload sends only its missing pieces on the next try', async () => {
     const { base, fresh, gz } = pair({ changeAt: [0.2, 0.5, 0.8] })
-    const first = host({ corrupt: (p) => /chunk_0001$/.test(p) })
+    // One piece cannot get through: the first try fails, the pieces that went stay in the store.
+    let broken = ''
+    const first = host({ corrupt: (p) => /\/p_[0-9a-f]{64}$/.test(p) && (broken ||= p) === p })
     await expect(updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(first, fast()), 'user'))
       .rejects.toThrow('the installed service was not changed')
-    expect(chunkWrites(first).map((p) => p.slice(-4))).toEqual(['0000', '0001', '0001', '0001'])
-    expect(new Set(chunkWrites(first).map((p) => path.dirname(p)))).toEqual(new Set([chunkDirOf('delta')]))
+    const landed = new Set(pieceWrites(first).filter((p) => p !== broken))
+    expect(landed.size).toBeGreaterThan(0)
+    for (const p of landed) expect(fs.existsSync(p)).toBe(true)
     const second = host()
     await updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(second, fast()), 'user')
     expect(deltaLines(second)).toHaveLength(1)
-    expect(chunkWrites(second).map((p) => p.slice(-4))[0]).toBe('0001')
+    // Only what the first try did not land goes again.
+    expect(pieceWrites(second).length).toBeGreaterThan(0)
+    for (const p of pieceWrites(second)) expect(landed.has(p)).toBe(false)
+    expect(pieceWrites(second)).toContain(broken)
     expect(fs.readFileSync(BUILT()).equals(fresh)).toBe(true)
+    expect(left()).toEqual([])
   }, 90_000)
+
+  it('the next build after a cut sends only the pieces the host does not hold from the last one', async () => {
+    // The Mac restarts with a new build mid-upload (2026-12-10: each deploy sent the whole 36 MB delta
+    // again). Two builds of one daemon version whose changed region is the same text with a short insert.
+    const pad = crypto.randomBytes(1_600_000).toString('base64')
+    const onUpdate = [`cat "$0" > '${BUILT()}'`]
+    const base = labDaemon({ work, state }, { file: 'installed-daemon', version: 'walnut-daemon-0ld000000000', padText: pad, onUpdate })
+    const region = (insert: string) => {
+      const at = Math.floor(pad.length * 0.3), end = Math.floor(pad.length * 0.7)
+      const changed = pad.slice(at, end).split('').reverse().join('')
+      const mid = Math.floor(changed.length / 2)
+      return pad.slice(0, at) + changed.slice(0, mid) + insert + changed.slice(mid, changed.length - insert.length) + pad.slice(end)
+    }
+    const buildA = zlib.gzipSync(fs.readFileSync(labDaemon({ work, state }, { file: 'build-a', version: LAB_VERSION, padText: region(''), onUpdate })))
+    const freshB = fs.readFileSync(labDaemon({ work, state }, { file: 'build-b', version: LAB_VERSION, padText: region('inserted by the next commit'), onUpdate }))
+    // Build A is cut by the restart after its pieces went up (the build line is never reached).
+    const cut = host({ beforeRun: (line) => { if (line.includes("W_D='")) throw new Error('DaemonConnection not connected to devbox') } })
+    await expect(updateRemoteDaemonService({ binary: null, gz: buildA, base }, LAB_VERSION, createNetUpdateIo(cut, fast()), 'user')).rejects.toThrow()
+    const heldFromA = new Set(pieceWrites(cut))
+    expect(heldFromA.size).toBeGreaterThan(8)
+    // Build B: most of its pieces are A's.
+    const next = host()
+    await updateRemoteDaemonService({ binary: null, gz: zlib.gzipSync(freshB), base }, LAB_VERSION, createNetUpdateIo(next, fast()), 'user')
+    expect(fs.readFileSync(BUILT()).equals(freshB)).toBe(true)
+    const sentB = pieceWrites(next)
+    expect(sentB.length).toBeGreaterThan(0)
+    expect(sentB.length).toBeLessThan(heldFromA.size / 2)
+    for (const p of sentB) expect(heldFromA.has(p)).toBe(false)
+    expect(left()).toEqual([])
+  }, 90_000)
+
+  it('the store keeps only the pieces of the last join', async () => {
+    const { base, gz } = pair({ changeAt: [0.3, 0.6] })
+    // An older build's piece the new one does not share, left in the store.
+    fs.mkdirSync(PIECE_STORE, { recursive: true, mode: 0o700 })
+    made.add(PIECE_STORE)
+    const stale = path.join(PIECE_STORE, `p_${'a'.repeat(64)}`)
+    fs.writeFileSync(stale, 'an older build')
+    const h = host()
+    // Held after the build: the store stays, pruned to this build's pieces.
+    await updateRemoteDaemonService({ binary: null, gz, base }, LAB_VERSION, createNetUpdateIo(h, fast()), 'user', { onStaged: () => false })
+    expect(fs.existsSync(stale)).toBe(false)
+    const kept = fs.readdirSync(PIECE_STORE).map((f) => path.join(PIECE_STORE, f)).sort()
+    expect(kept).toEqual([...new Set(pieceWrites(h))].sort())
+  }, 60_000)
 
   // 2026-11-19: `$((sha256sum f || shasum f) | awk ..)` passed on a Mac (bash) and failed on CI's dash.
   it('the lab host refuses a `$((` that dash reads as arithmetic, and lets real arithmetic run', () => {

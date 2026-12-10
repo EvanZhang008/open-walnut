@@ -11,7 +11,13 @@
  *                 shares the output, so the line prints a marker of its own first and
  *                 only what follows it is the answer.
  *   chunk         fs.writePart (fs-write-part-v1): one file per chunk, its size and
- *                 sha256 checked by the host before the file appears.
+ *                 sha256 checked by the host before the file appears. The bytes go as
+ *                 bytes where the daemon reads binary parts (fs-write-part-raw-v1), else
+ *                 as base64 (DaemonConnection partEncoding), and on the link's pace
+ *                 (link-upload-pace.ts): 2026-12-10, a 36 MB delta went up as 48 MB of
+ *                 base64 in 256 KB frames, and the host's history reads took 8 to 9 s.
+ *   piece         the same, for a delta's content pieces (daemon-update-pieces.ts), a few
+ *                 at once.
  *   serviceUpdate the final `walnut daemon update` runs from a script (written with
  *                 fs.writePart) started DETACHED: out of the exec job's process group,
  *                 which the daemon signals when the job ends, and off its pipes,
@@ -35,6 +41,7 @@ import { installRootLine, laterLines, latestMarkerWord, RUNNER_BEAT_SECONDS, ser
 import { PROBATION_FAILED_NAME, PROBATION_REFUSE_SECONDS, probationRecordLines, SNAPSHOT_DIR } from './daemon-update-probation.js'
 import { parseUpdateTail, TAIL_FILE, tailSteppedIn, updateSnapshotLines, updateTailLines, type UpdateTail, type UpdateTailOptions } from './daemon-update-tail.js'
 import { STAGING } from './daemon-update-staging.js'
+import { PIECE_WINDOW } from './daemon-update-pieces.js'
 
 export interface NetUpdateConn {
   send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
@@ -56,6 +63,8 @@ export interface NetUpdateIoOptions {
   holdWaitMs?: number
   /** The file naming the latest update's staging dir (tests point it elsewhere). */
   latestMarker?: string
+  /** The host's piece store for a delta's pieces (daemon-update-pieces.ts PIECE_STORE; a test file keeps its own). */
+  pieceStore?: string
   /** True once nobody waits for the answer any more (the connection was closed for good). */
   cancelled?: () => boolean
   /** The detached update is running on the host (its staging dir): the link may drop now. */
@@ -312,7 +321,8 @@ export function createNetUpdateIo(conn: NetUpdateConn, opts: NetUpdateIoOptions 
   async function writeFile(path: string, data: Buffer): Promise<boolean> {
     const sum = sha256(data)
     try {
-      const reply = await conn.send('fs.writePart', { path, offset: 0, data: data.toString('base64'), final: true, size: data.length, sha256: sum }, 60_000)
+      // The bytes themselves: one binary frame to a daemon that reads them, base64 to an older one (partEncoding).
+      const reply = await conn.send('fs.writePart', { path, offset: 0, data, final: true, size: data.length, sha256: sum }, 60_000)
       return reply.ok === true && reply.done === true && reply.sha256 === sum
     } catch {
       return false
@@ -324,6 +334,9 @@ export function createNetUpdateIo(conn: NetUpdateConn, opts: NetUpdateIoOptions 
   return {
     run,
     chunk: (data, directory, index) => writeFile(`${directory}/chunk_${String(index).padStart(4, '0')}`, data),
+    piece: (data, directory, name) => (/^[A-Za-z0-9._-]+$/.test(name) ? writeFile(`${directory}/${name}`, data) : Promise.resolve(false)),
+    pieceWindow: PIECE_WINDOW,
+    ...(opts.pieceStore ? { pieceStore: opts.pieceStore } : {}),
     serviceUpdate: (update) => runDetachedUpdate({ run, writeFile, readText }, update, opts),
   }
 }

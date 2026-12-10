@@ -8,6 +8,7 @@
  * Refuses to run anywhere but a net-sim machine: its data home must be under /sim/.
  */
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
@@ -48,10 +49,22 @@ if (seedTasks > 0) {
     seeded.push(t.id)
     if (i % 10 === 0 && boardKb > 0) await bs.setBoardHtml(t.id, `<h1>Board ${i}</h1>${Array.from({ length: Math.ceil(boardKb / 2) }, () => `<p>${text(2000)}</p>`).join('')}`, { by: 'human' })
   }
-  ;(await import('node:fs')).writeFileSync('/sim/run/seeded.json', JSON.stringify(seeded))
+  fs.writeFileSync('/sim/run/seeded.json', JSON.stringify(seeded))
 }
 const addr = server.address()
 process.stdout.write(JSON.stringify({ ready: true, port: typeof addr === 'object' && addr ? addr.port : port, taskId: task.id, sid, pid: process.pid }) + '\n')
+// The upload drill (upload-drill.ts): `netsim.sh upload` writes its request here, and it runs in this process.
+const DRILL_REQ = '/sim/run/upload-drill.req.json'
+const drillPoll = setInterval(() => {
+  if (!fs.existsSync(DRILL_REQ)) return
+  const req = JSON.parse(fs.readFileSync(DRILL_REQ, 'utf8'))
+  fs.renameSync(DRILL_REQ, `${DRILL_REQ}.taken`)
+  void import(path.join(REPO, 'scripts/net-sim/node/upload-drill.ts')).then((m) => m.runUploadDrill(req)).then(
+    () => fs.appendFileSync('/sim/run/upload-drill.out.jsonl', '{"drill":"done"}\n'),
+    (e: unknown) => fs.appendFileSync('/sim/run/upload-drill.out.jsonl', JSON.stringify({ drill: 'failed', error: String(e) }) + '\n'),
+  )
+}, 1_000)
+drillPoll.unref()
 let closing = false
 const close = async () => { if (closing) return; closing = true; try { await stopServer() } catch { /* best effort */ } process.exit(0) }
 process.on('SIGTERM', close)

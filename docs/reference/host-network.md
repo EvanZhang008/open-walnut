@@ -421,7 +421,9 @@ the same probe the SSH path uses (`src/core/host-server/host-target.ts`) and tak
 daemon for it: the prebuilt `dist/daemon-binaries/daemon-<target>` when there is one, else, on
 the compiled Mac (which ships no daemon binaries), the machine's walnut file of this build
 (`src/core/host-server/host-file.ts`, as the SSH path's daemon deploy does). It writes the gz
-there in chunks (`fs.writePart`, each checked by sha256), checks the whole file and that its
+there in chunks (`fs.writePart`, each checked by sha256; a delta from the file the service runs
+goes as content pieces the machine keeps across tries and builds, `daemon-update-pieces.ts`, and
+every part goes on the uplink's shared pace in slices, `link-upload-pace.ts`), checks the whole file and that its
 `__daemon --version` is this build's daemon (else nothing on the machine changes), and starts
 `walnut daemon update --scope <scope>` from a script detached from the daemon, which exits
 during the handover. The script asks again while the old daemon answers "has active
@@ -526,7 +528,7 @@ the Mac keeps its bulk bytes off the stream its commands and pongs ride:
 | Connection to the port | Carries |
 |---|---|
 | the session socket | commands, their answers, events, pongs; the small copies bound to it (`triggers.configure`, `bridge.configure`) |
-| the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`) |
+| the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`); a file part (`fs.writePart`) in slices on the uplink's one pace (`link-upload-pace.ts`) |
 | the stream lane (`stream-lane-v1`, while a host server runs there) | every byte stream: the follower's copies, a session's channel and calls, a page from the host server (`DaemonConnection.netLaneForward`) |
 
 On one connection, `src/lib/link-window.ts` keeps each stream to its window and all streams of
@@ -547,6 +549,15 @@ swap never waits on a slow replay), and the session's events meanwhile (live lin
 follow the answer. A terminal the link's room stopped goes on once the link is half empty, not
 at every ack. Past the daemon's socket, walnut-net's QUIC stream window (about 1.25 MB by default)
 still holds what the link has not carried yet.
+
+A stream of its own keeps a frame from waiting behind another stream's frame inside walnut-net,
+not behind its bytes in the uplink's queue: whatever the bulk socket writes at once leaves through
+the same queue as the session socket's commands and pongs. So a file part written to a machine
+goes as slices of about 250 ms of the pace every upload of this Mac shares (SSH and link alike,
+`upload-yield.ts`: it follows the host links' ping times, grows while they are quiet and halves
+when their frames queue), each slice written only once the pace lets it go
+(`src/providers/link-upload-pace.ts`). 2026-12-10: a Walnut server update went up as 256 KB frames,
+48 MB a try, and the machine's history reads took 8 to 9 s while it ran.
 
 The host copy goes as what changed since the one the daemon holds (`host-slice-delta-v1`,
 `src/providers/host-slice-delta-core.ts`): the daemon checks it makes the copy the Mac named and

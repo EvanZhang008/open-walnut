@@ -145,6 +145,7 @@ import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type Late
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
 import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type UploadYield } from './upload-yield.js'
+import { holdLinkPace, sendWritePartPaced, type LinkPace } from './link-upload-pace.js'
 import { ownTimeDeadline, writePaced } from './paced-stdin.js'
 import type { UploadPacer } from '../lib/upload-pacer.js'
 import { noteSingleStreamFailed, singleStreamFailure, sshDialFailed, UploadTransferError } from './ssh-upload-route.js'
@@ -3848,7 +3849,30 @@ export class DaemonConnection {
       // A try that lands on a daemon without them (a swap to an older one) sends the start in full.
       return sendStartWithRefs(host, traced, (p, full) => this.sendResending(cmd, p, timeoutMs, current, full))
     }
+    // A file part onto a host network machine goes in slices on the uplink's one pace (link-upload-pace.ts).
+    const paced = cmd === 'fs.writePart' ? this.holdLinkPace() : null
+    if (paced) {
+      try {
+        return await sendWritePartPaced(traced, (p) => this.sendResending(cmd, p, timeoutMs, current), paced.pace) as DaemonCommandResult
+      } finally { paced.release() }
+    }
     return this.sendResending(cmd, traced, timeoutMs, current)
+  }
+
+  /**
+   * The pace a file part written over this link takes (link-upload-pace.ts): only a host network
+   * machine's, whose bulk socket shares one uplink queue with its session socket. An SSH host's bulk
+   * channel has a paced connection of its own (paced-send-gate.ts); this Mac's own daemon in this
+   * process has no uplink. Null: unpaced (WALNUT_UPLOAD_YIELD=0, a test's choice).
+   */
+  private holdLinkPace(): { pace: LinkPace; release(): void } | null {
+    if (!this.isNetHost || (this.ws && isInProcessDaemonSocket(this.ws))) return null
+    if (this.uploadYieldFactory) {
+      const own = this.uploadYieldFactory()
+      return own ? { pace: own, release: () => own.stop() } : null
+    }
+    if (process.env.WALNUT_UPLOAD_YIELD === '0') return null
+    return holdLinkPace(() => this.makeUploadYield())
   }
 
   /** `send` without the start's argument refs: a daemon swap is invisible here. */
@@ -5074,17 +5098,22 @@ export class DaemonConnection {
       return own ? { pacer: own.pacer, release: () => own.stop() } : null
     }
     if (process.env.WALNUT_UPLOAD_YIELD === '0') return null
+    const { flow, release } = sharedUploadYield(() => this.makeUploadYield())
+    return { pacer: flow.pacer, release }
+  }
+
+  /** The one pace every upload of this process shares (sharedUploadYield builds it once): SSH and link uploads alike. */
+  private makeUploadYield(): UploadYield {
     const kb = (n: number | null) => (n === null ? null : Math.round(n / 1024))
     // Made outside any person's mark: the one loop serves every later upload too (person-call.ts).
-    const { flow, release } = sharedUploadYield(() => outsidePersonCall(() => startUploadYield({
+    return outsidePersonCall(() => startUploadYield({
       probe: () => lookAtLinks(),
       onChange: ({ from, to, why }) => {
         // Growth on a quiet link is every few seconds: only the slow-downs and the switches are logged.
         if (why === 'the host links are quiet') return
-        log.session.info('DaemonConnection: SSH upload pace follows the host links', { fromKBps: kb(from), toKBps: kb(to), why })
+        log.session.info('DaemonConnection: upload pace follows the host links', { fromKBps: kb(from), toKBps: kb(to), why })
       },
-    })))
-    return { pacer: flow.pacer, release }
+    }))
   }
 
   /**
@@ -8741,14 +8770,17 @@ export class DaemonConnection {
   private async deployWalnutFileDelta(slot: string, file: { gz: Buffer; sha256: string }, fit: SlotFit): Promise<boolean> {
     const t0 = Date.now()
     try {
+      // One gzip stream: this path's chunks are per SSH connection, too few for pieces (content-pieces.ts).
       const planned = await planDeltaAgainst((command, timeout) => this.sshExec(command, timeout), slot, () => file.gz)
       if (!planned) {
         log.session.info('DaemonConnection: walnut file delta skipped (no file in the slot, or most blocks changed)', { host: this.hostKey })
         return false
       }
       const delta = planned.plan
+      const payload = delta.payload
+      if (!payload) return false
       const remote = slotDeltaPath(slot)
-      await this.uploadFile(remote, delta.payload, { sha256: delta.payloadSha256, onProgress: (done, total) => this._transfer.report('upload', done, total) })
+      await this.uploadFile(remote, payload, { sha256: delta.payloadSha256, onProgress: (done, total) => this._transfer.report('upload', done, total) })
       const installed = await this.sshExec(slotDeltaInstallScript(slot, remote, file.sha256, {
         blocks: delta.blocks, changed: delta.changed, blockBytes: DELTA_BLOCK_BYTES,
       }, fit), 180_000)
@@ -8756,7 +8788,7 @@ export class DaemonConnection {
       if (answer === 'unrunnable') this.walnutFileUnfit(parseSlotDetail(installed).said)
       if (answer !== 'installed') throw new Error('the walnut file built from its delta did not go into the Walnut server slot')
       log.session.info('DaemonConnection: walnut file sent as a delta', {
-        host: this.hostKey, blocks: delta.blocks, changed: delta.changed.length, payloadBytes: delta.payload.length,
+        host: this.hostKey, blocks: delta.blocks, changed: delta.changed.length, payloadBytes: payload.length,
         fullGzBytes: file.gz.length, ms: Date.now() - t0,
       })
       return true

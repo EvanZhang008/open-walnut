@@ -23,6 +23,7 @@ import zlib from 'node:zlib'
 import { shq } from './remote-sh.js'
 import { sha256Hex } from './upload-resume.js'
 import { log } from '../logging/index.js'
+import { createPieceCutter, namePiece, piecesSha256, type NamedPiece } from './content-pieces.js'
 
 /** One block, the unit compared and sent. */
 export const DELTA_BLOCK_BYTES = 262_144
@@ -76,8 +77,14 @@ export interface WalnutFileDelta {
   blocks: number
   /** Indexes of the blocks that differ from the base, ascending (their bytes are `payload`, in this order). */
   changed: number[]
-  /** gz of the changed blocks' bytes, one after another. */
-  payload: Buffer
+  /** gz of the changed blocks' bytes, one after another (null when cut into `pieces`). */
+  payload: Buffer | null
+  /**
+   * With `pieces`: the changed blocks' bytes cut by content (content-pieces.ts), each its own gzip
+   * member, in order; their members one after another unpack to what `payload` would.
+   */
+  pieces: NamedPiece[] | null
+  /** The sha256 of `payload`, or of the pieces' members one after another. */
   payloadSha256: string
   /** The new file's raw size. */
   size: number
@@ -93,15 +100,18 @@ export interface WalnutFileDelta {
  * and the changed blocks go straight into the payload's gzip, so only the
  * compressed payload is held.
  */
-export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly string[]): Promise<WalnutFileDelta | null> {
+export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly string[], opts: { pieces?: boolean } = {}): Promise<WalnutFileDelta | null> {
   // ISIZE: the raw size mod 2^32 (a walnut file is far below 4 GB).
   const rawSize = gz.length >= 18 ? gz.readUInt32LE(gz.length - 4) : 0
   const limit = Math.ceil(rawSize / DELTA_BLOCK_BYTES) * DELTA_MAX_CHANGED_SHARE
   const changed: number[] = []
   const out: Buffer[] = []
-  const zip = zlib.createGzip()
-  zip.on('data', (c: Buffer) => out.push(c))
-  const zipped = new Promise<void>((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject) })
+  // Pieces: each gzipped on the thread pool as it is cut, kept in order. Else one gzip stream.
+  const cutter = opts.pieces ? createPieceCutter() : null
+  const named: Array<Promise<NamedPiece>> = []
+  const zip = cutter ? null : zlib.createGzip()
+  zip?.on('data', (c: Buffer) => out.push(c))
+  const zipped = zip ? new Promise<void>((resolve, reject) => { zip.on('end', resolve); zip.on('error', reject) }) : Promise.resolve()
   let blocks = 0
   let size = 0
   let pending: Buffer[] = []
@@ -116,7 +126,8 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
     if (baseHashes[i] === sum) return
     changed.push(i)
     if (changed.length > limit) tooMany = true
-    else zip.write(block)
+    else if (cutter) for (const piece of cutter.push(block)) named.push(namePiece(piece))
+    else zip!.write(block)
   }
   await new Promise<void>((resolve, reject) => {
     const gunzip = zlib.createGunzip()
@@ -140,12 +151,19 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
     gunzip.on('error', reject)
     gunzip.end(gz)
   })
-  zip.end()
+  zip?.end()
   await zipped
-  if (tooMany || blocks === 0 || changed.length > blocks * DELTA_MAX_CHANGED_SHARE) return null
+  if (cutter && !tooMany) for (const piece of cutter.end()) named.push(namePiece(piece))
+  if (tooMany || blocks === 0 || changed.length > blocks * DELTA_MAX_CHANGED_SHARE) {
+    // Pieces gzipped before the count ran over: settled, never read.
+    await Promise.allSettled(named)
+    return null
+  }
+  const pieces = cutter ? await Promise.all(named) : null
+  if (pieces) return { blocks, changed, payload: null, pieces, payloadSha256: await piecesSha256(pieces), size, sha256: whole.digest('hex') }
   const payload = Buffer.concat(out)
   const payloadSha256 = await sha256Hex(payload)
-  return { blocks, changed, payload, payloadSha256, size, sha256: whole.digest('hex') }
+  return { blocks, changed, payload, pieces: null, payloadSha256, size, sha256: whole.digest('hex') }
 }
 
 /**
@@ -155,13 +173,13 @@ export async function planWalnutFileDelta(gz: Buffer, baseHashes: readonly strin
  * WALNUT_DAEMON_DELTA=0 turns deltas off.
  */
 export async function planDeltaAgainst(
-  run: (command: string, timeoutMs: number) => Promise<string>, base: string, gz: () => Buffer | Promise<Buffer>,
+  run: (command: string, timeoutMs: number) => Promise<string>, base: string, gz: () => Buffer | Promise<Buffer>, opts: { pieces?: boolean } = {},
 ): Promise<{ plan: WalnutFileDelta; baseSize: number } | null> {
   if (process.env.WALNUT_DAEMON_DELTA === '0') return null
   try {
     const hashed = parseBlockHashes(await run(blockHashScript(base), 120_000))
     if (!hashed) return null
-    const plan = await planWalnutFileDelta(await gz(), hashed.hashes)
+    const plan = await planWalnutFileDelta(await gz(), hashed.hashes, opts)
     return plan ? { plan, baseSize: hashed.size } : null
   } catch (error) {
     log.session.warn('walnut file delta: could not plan; the whole file goes', { base, error: (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 200) })

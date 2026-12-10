@@ -84,8 +84,10 @@ export function labHost(dirs: { work: string; home: string; made: Set<string> },
       if (cmd === 'fs.writePart') {
         const p = String(params.path)
         host.writes.push(p)
-        let data = String(params.data)
-        if (o.corrupt?.(p)) { const b = Buffer.from(data, 'base64'); b[0] ^= 0xff; data = b.toString('base64') }
+        // As the daemon takes them: the bytes of a binary part, or the base64 of a JSON one.
+        const given = params.data
+        let data: Uint8Array | string = given instanceof Uint8Array ? Buffer.from(given) : String(given)
+        if (o.corrupt?.(p)) { const b = typeof data === 'string' ? Buffer.from(data, 'base64') : Buffer.from(data); b[0] ^= 0xff; data = typeof given === 'string' ? b.toString('base64') : b }
         try { return { ok: true, ...(await core.writePart({ ...params, data })) } } catch (e) { return { ok: false, error: (e as Error).message, code: (e as { code?: string }).code } }
       }
       if (cmd === 'fs.read') {

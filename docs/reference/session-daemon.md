@@ -1205,6 +1205,20 @@ their waits for the pace (`paced-stdin.ts`); the stream's wall clock is capped a
 gets chunks from the start for 24 h (`ssh-upload-route.ts`, machine-local). A delta whose chunks ran out of
 retries is not followed by the whole file: the step fails, and the next try resumes the delta's chunks.
 
+**A file written over a host network link takes the same pace** (2026-12-10: a dev host's update went up
+its link as 256 KB fs.writePart frames, 48 MB of base64 a try, and that host's history reads took 8 to 9 s
+while it ran): on a host network machine every fs.writePart part goes as slices of about 250 ms of the one
+shared pace, each written only once the pace lets its bytes go, and the host appends them to the part's
+staging file at their offsets; only the last slice carries the part's `final`, size and sha256
+(`link-upload-pace.ts`). The parts go as bytes to a host Walnut server that reads binary parts (`fs-write-part-raw-v1`),
+base64 to an older one. The update's delta goes up as content pieces (`content-pieces.ts`: cut where the
+bytes say, 32 KB on average, each its own gzip member named by its sha256) into one piece store per user on
+the host (`daemon-update-pieces.ts`), so a try cut by a Mac restart, or the next build's try, sends only
+the pieces the host does not hold yet (about 60% of a delta stays between two builds an hour apart); the
+join reads them in the update's order, checks the payload's sha256, and prunes the store to them.
+`WALNUT_DAEMON_PIECES=0` sends the delta as one gzip stream in 256 KB chunks, as before. An SSH host's
+delta keeps those chunks (one SSH connection per chunk is too few for pieces).
+
 ## CLI scheduled tasks (crons) are DIRECTORY-scoped, not session-scoped
 
 Upstream docs say "session-scoped". They are wrong, and a 2026-08-09 incident here proved it: session A's recurring cron fired *inside session B* (same cwd) as a bare user message, running a multi-hour unattended job under `bypassPermissions` with zero provenance. Behavior model, established by controlled experiment (CLI 2.1.224):

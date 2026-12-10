@@ -8,6 +8,8 @@
 #   netsim.sh measure <name>...  shape it, measure, write <run dir>/results/<name>.json
 #   netsim.sh sweep              every profile in order, then results/summary.md
 #   netsim.sh load <n> [rate]    n busy sessions on the host (their output streams to the leader)
+#   netsim.sh upload <json>      a Walnut server update's upload to the host over the link (node/upload-drill.ts)
+#   netsim.sh upload-stop        stop it; its lines are in <run dir>/leader/run/upload-drill.out.jsonl
 #   netsim.sh status | logs [leader|follower|relay] | down
 #
 # Env: NETSIM_REPO (the tree to run, with node_modules; default this checkout), NETSIM_DIR (run
@@ -264,6 +266,17 @@ cmd_load() {
   fi
 }
 
+# The upload drill runs in the leader server's process (leader-boot.ts takes the request file).
+cmd_upload() {
+  local req="${1:?a JSON request with gz, base and version}"
+  jq -e . <<<"$req" >/dev/null || die "the request is not JSON"
+  rm -f "$DIR/leader/run/upload-drill.stop"
+  printf '%s\n' "$req" >"$DIR/leader/run/upload-drill.req.json.tmp"
+  mv -f "$DIR/leader/run/upload-drill.req.json.tmp" "$DIR/leader/run/upload-drill.req.json"
+  say "upload drill asked"
+}
+cmd_upload_stop() { : >"$DIR/leader/run/upload-drill.stop"; say "upload drill stopping"; }
+
 cmd_status() {
   docker ps -a --filter "name=^$P-" --format '{{.Names}}  {{.Status}}'
   docker exec "$LEADER" true 2>/dev/null && { say "path: $(path_kind)"; host_connected && say "host linked" || say "host not linked"; }
@@ -292,6 +305,8 @@ case "${1:-}" in
   measure) shift; cmd_measure "$@" ;;
   sweep) shift; cmd_sweep "$@" ;;
   load) shift; cmd_load "$@" ;;
+  upload) shift; cmd_upload "$@" ;;
+  upload-stop) cmd_upload_stop ;;
   status) cmd_status ;;
   logs) shift; cmd_logs "$@" ;;
   down) shift; cmd_down "$@" ;;

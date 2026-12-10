@@ -17,6 +17,8 @@ import { remoteSha256Command } from './upload-resume.js'
 import { serviceLauncherWanted } from './service-launcher-flag.js'
 import { serviceSetWords, type SetAsk } from './service-set-leader.js'
 import { parseServiceSetLine } from './service-set.js'
+import type { NamedPiece } from './content-pieces.js'
+import { joinPiecesLine, parsePieceStore, PIECE_LIST, PIECE_LIST_LINES, PIECE_STORE, pieceListBytes, sendMissingPieces } from './daemon-update-pieces.js'
 
 // Judged and read in daemon-update-readback.ts, which tests do not replace with a double.
 export { judgeServiceUpdate, sshUpdateHost }
@@ -31,6 +33,17 @@ export interface ServiceUpdateSpec {
 export interface RemoteDaemonUpdateIo {
   run(command: string, timeoutMs?: number): Promise<string>
   chunk(data: Buffer, directory: string, index: number): Promise<boolean>
+  /**
+   * Write one file `name` into `directory`, whole (a content piece, daemon-update-pieces.ts). Only an
+   * io whose writes are cheap and paced has it (the host network's, each a few fs.writePart frames):
+   * a delta then goes up as pieces the host keeps across builds. Absent (SSH: one connection per
+   * chunk): the 256 KB chunks of one gzip stream, as before.
+   */
+  piece?(data: Buffer, directory: string, name: string): Promise<boolean>
+  /** How many pieces go up at once (PIECE_WINDOW by default). */
+  pieceWindow?: number
+  /** The host's piece store (PIECE_STORE by default; a test file keeps one of its own). */
+  pieceStore?: string
   /**
    * Run the final `walnut daemon update` line and answer what it printed (its JSON) and
    * what the tail found after it (daemon-update-tail.ts). Absent (SSH): the same detached
@@ -110,7 +123,7 @@ const failWith = (marker: string) => `{ echo ${marker}; echo ${marker} >&2; exit
  * before. The same line removes this user's chunk dirs of other versions an hour old, and the
  * try dirs of updates a day old.
  */
-export function chunkDirCommand(dir: string): string {
+export function chunkDirCommand(dir: string, o: { pieces?: boolean } = {}): string {
   // `/tmp/`: on a Mac /tmp is a link, which find does not enter without the slash.
   const sweep = (match: string, minutes: number) => `find /tmp/ -maxdepth 1 ${match} -user "$(id -u)" -mmin +${minutes} ! -name "\${d##*/}" -exec rm -rf {} + 2>/dev/null`
   return [
@@ -120,7 +133,8 @@ export function chunkDirCommand(dir: string): string {
     `mkdir "$d" 2>/dev/null`,
     // A Mac has no sha256sum: shasum there, as the reassembly check does.
     'h() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi; }',
-    `if [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && chmod 700 "$d"; then echo "DIR $d"; for f in "$d"/chunk_*; do [ -f "$f" ] && echo "HAVE \${f##*/} $(wc -c < "$f") $(h "$f" | cut -c1-64)"; done; else echo "DIR $(mktemp -d ${STAGING_PREFIX}XXXXXXXXXX)"; fi`,
+    // Pieces are named by their sha256 and appear only whole: their names alone (daemon-update-pieces.ts).
+    `if [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && chmod 700 "$d"; then echo "DIR $d"; ${o.pieces ? PIECE_LIST_LINES : 'for f in "$d"/chunk_*; do [ -f "$f" ] && echo "HAVE ${f##*/} $(wc -c < "$f") $(h "$f" | cut -c1-64)"; done'}; else echo "DIR $(mktemp -d ${STAGING_PREFIX}XXXXXXXXXX)"; fi`,
     // A dir with no chunks yet ends the loop on a false test: the line still answered.
     'true',
   ].join('; ')
@@ -171,9 +185,9 @@ function chunkDirName(version: string, kind: StagePayload['kind']): string {
   return `${RESUMABLE}${createHash('sha256').update(`${version}\0${kind}`).digest('hex').slice(0, 24)}`
 }
 
-/** After an update is applied: every chunk dir of its version goes (a whole file's a cut fallback left, too). */
+/** After an update is applied: every chunk dir of its version goes (a whole file's a cut fallback left, too), and the piece store. */
 async function removeVersionChunks(io: RemoteDaemonUpdateIo, version: string): Promise<void> {
-  const dirs = (['binary', 'gz', 'delta'] as const).map((kind) => chunkDirName(version, kind))
+  const dirs = [...(['binary', 'gz', 'delta'] as const).map((kind) => chunkDirName(version, kind)), ...(io.piece ? [pieceStoreOf(io)] : [])]
   await io.run(`rm -rf ${dirs.join(' ')}`, 15_000).catch(() => {})
 }
 
@@ -182,6 +196,8 @@ interface StagePayload {
   /** Names the chunk dir with the version: one dir per kind, so a delta never feeds a whole file. */
   kind: 'binary' | 'gz' | 'delta'
   chunks: AsyncIterable<unknown> | Iterable<Buffer>
+  /** Instead of `chunks`: content pieces, kept in the host's piece store by name (daemon-update-pieces.ts). */
+  pieces?: readonly NamedPiece[]
   checksum: string
   /** The sh that turns the checked gz (`gz`) into `executable`; a base that proves to differ prints BASE_WRONG. */
   build(gz: string, executable: string, directory: string): string
@@ -260,15 +276,19 @@ async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => B
   // A JS daemon's service runs node or bun: nothing of a walnut file to share.
   // Quoted wherever it goes: a Mac's install root has spaces (Application Support/Open Walnut).
   if (!base.startsWith('/') || base.length > 1024 || /[\u0000-\u001f]/.test(base) || /(^|\/)(node|bun)$/.test(base)) return null
-  const planned = await planDeltaAgainst((command, timeoutMs) => io.run(command, timeoutMs), base, gz)
+  // Pieces where the io writes cheap paced files (the host network's); WALNUT_DAEMON_PIECES=0: one gzip stream.
+  const pieces = !!io.piece && process.env.WALNUT_DAEMON_PIECES !== '0'
+  const planned = await planDeltaAgainst((command, timeoutMs) => io.run(command, timeoutMs), base, gz, { pieces })
   if (!planned) return null
   const { plan, baseSize } = planned
+  const payloadBytes = plan.pieces ? plan.pieces.reduce((n, p) => n + p.gz.length, 0) : plan.payload?.length ?? 0
   log.session.info('DaemonConnection: daemon update goes up as a delta', {
-    blocks: plan.blocks, changed: plan.changed.length, payloadBytes: plan.payload.length,
+    blocks: plan.blocks, changed: plan.changed.length, payloadBytes, ...(plan.pieces ? { pieces: plan.pieces.length } : {}),
   })
   const baseWrong = failWith(BASE_WRONG)
   return {
-    kind: 'delta', checksum: plan.payloadSha256, chunks: slices(plan.payload), timeoutMs: 180_000,
+    kind: 'delta', checksum: plan.payloadSha256, timeoutMs: 180_000,
+    ...(plan.pieces ? { pieces: plan.pieces, chunks: [] } : { chunks: slices(plan.payload!) }),
     build: (deltaGz, executable, directory) => {
       const raw = `${directory}/delta.raw`
       const lines = [
@@ -289,6 +309,56 @@ async function planHostDelta(io: RemoteDaemonUpdateIo, base: string, gz: () => B
 
 /** Send `payload`'s chunks (those the host does not hold yet) and build the executable from them. */
 async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: RemoteDaemonUpdateIo): Promise<{ executable: string; directory: string; chunks: string | null }> {
+  const sent = payload.pieces && io.piece ? await sendPieces(payload.pieces, io) : await sendChunks(payload, expectedVersion, io)
+  const { chunkDir, resumable } = sent
+  const directory = resumable ? (await io.run(MKTEMP_STAGING)).trim() : chunkDir
+  if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
+  const gz = `${directory}/daemon.gz`
+  const executable = `${directory}/daemon`
+  // A Mac has no sha256sum (a host that joined over the host network may be one): shasum then.
+  const line = `printf '%s  %s\\n' '${payload.checksum}' '${gz}'`
+  const check = `{ if command -v sha256sum >/dev/null 2>&1; then ${line} | sha256sum -c - >/dev/null; else ${line} | shasum -a 256 -c - >/dev/null; fi; }`
+  const verify = `{ ${check} || ${failWith(CHUNKS_WRONG)}; }`
+  // What the build proved wrong, set inside the run's callback too (an object, so no narrowing hides it).
+  const proof: { wrong: StagedWrongError['why'] | null } = { wrong: null }
+  try {
+    // Pieces: their list goes into this try's dir, and the join reads them from the store in its order.
+    if ('pieces' in sent && !(await io.piece!(pieceListBytes(sent.pieces), directory, PIECE_LIST))) {
+      throw new Error('The Walnut update upload failed; the installed service was not changed')
+    }
+    const join = 'pieces' in sent ? joinPiecesLine(chunkDir, `${directory}/${PIECE_LIST}`, gz) : `cat ${sent.files.join(' ')} > ${gz}`
+    const version = await io.run(
+      `${join} && ${verify} && ${payload.build(gz, executable, directory)} && chmod 700 ${executable} && ${executable} ${DAEMON_VERSION_ARGS}`,
+      payload.timeoutMs,
+    ).catch((error: unknown) => {
+      const proved = provedWrong(error)
+      if (!proved) throw error
+      proof.wrong = proved
+      throw new StagedWrongError(error instanceof Error ? error.message : String(error), proved)
+    })
+    if (version.trim().split('\n').pop()?.trim() !== expectedVersion) {
+      proof.wrong = 'version'
+      throw new StagedWrongError('The uploaded Walnut build differs; the installed service was not changed', 'version')
+    }
+  } catch (error) {
+    await removeStaging(io, directory)
+    // Chunks that do not add up to this build are of no use to the next try; a link that
+    // dropped during the check leaves them for it (2026-11-18 review). Pieces are kept by their
+    // content, whatever build they were sent for: only a join that did not hash right drops them.
+    if (resumable && proof.wrong && (!('pieces' in sent) || proof.wrong === 'chunks')) await removeStaging(io, chunkDir)
+    throw error
+  }
+  // The chunks stay until the update is applied: a refused or held update sends nothing again.
+  return { executable, directory, chunks: resumable ? chunkDir : null }
+}
+
+/** The io's piece store: its own when it names one of a staging dir's shape, else the user's one. */
+function pieceStoreOf(io: RemoteDaemonUpdateIo): string {
+  return io.pieceStore && STAGING.test(io.pieceStore) ? io.pieceStore : PIECE_STORE
+}
+
+/** The 256 KB chunks of one gzip stream, in a dir named by the version and kind: those the host holds are kept by index and sha256. */
+async function sendChunks(payload: StagePayload, expectedVersion: string, io: RemoteDaemonUpdateIo): Promise<{ chunkDir: string; resumable: boolean; files: string[] }> {
   // Named by the version and the payload's kind, not its checksum: one dir per version on the
   // host whatever the build, and holds() keeps only the chunks that match this one.
   const named = chunkDirName(expectedVersion, payload.kind)
@@ -314,38 +384,31 @@ async function sendAndBuild(payload: StagePayload, expectedVersion: string, io: 
     index++
   }
   if (kept) log.session.info('DaemonConnection: daemon upload resumed', { kept, of: index })
-  const directory = resumable ? (await io.run(MKTEMP_STAGING)).trim() : chunkDir
-  if (!STAGING.test(directory)) throw new Error('Invalid Walnut update staging directory')
-  const gz = `${directory}/daemon.gz`
-  const executable = `${directory}/daemon`
-  // A Mac has no sha256sum (a host that joined over the host network may be one): shasum then.
-  const line = `printf '%s  %s\\n' '${payload.checksum}' '${gz}'`
-  const check = `{ if command -v sha256sum >/dev/null 2>&1; then ${line} | sha256sum -c - >/dev/null; else ${line} | shasum -a 256 -c - >/dev/null; fi; }`
-  const verify = `{ ${check} || ${failWith(CHUNKS_WRONG)}; }`
-  let wrong = false
+  return { chunkDir, resumable, files }
+}
+
+/**
+ * Content pieces into the host's piece store (daemon-update-pieces.ts): only those it does not hold
+ * yet go up, whichever build or try left the others.
+ */
+async function sendPieces(pieces: readonly NamedPiece[], io: RemoteDaemonUpdateIo): Promise<{ chunkDir: string; resumable: boolean; pieces: readonly NamedPiece[] }> {
+  const store = pieceStoreOf(io)
+  const listed = await io.run(chunkDirCommand(store, { pieces: true }))
+  const chunkDir = parseChunkDir(listed).directory
+  if (!STAGING.test(chunkDir)) throw new Error('Invalid Walnut update staging directory')
+  const resumable = chunkDir === store
+  const have = resumable ? parsePieceStore(listed) : new Set<string>()
   try {
-    const version = await io.run(
-      `cat ${files.join(' ')} > ${gz} && ${verify} && ${payload.build(gz, executable, directory)} && chmod 700 ${executable} && ${executable} ${DAEMON_VERSION_ARGS}`,
-      payload.timeoutMs,
-    ).catch((error: unknown) => {
-      const proved = provedWrong(error)
-      if (!proved) throw error
-      wrong = true
-      throw new StagedWrongError(error instanceof Error ? error.message : String(error), proved)
+    const done = await sendMissingPieces(pieces, have, (p) => io.piece!(p.gz, chunkDir, p.name), { window: io.pieceWindow })
+    log.session.info('DaemonConnection: daemon upload pieces', {
+      pieces: pieces.length, kept: done.kept, sent: done.sent, sentBytes: done.sentBytes,
+      totalBytes: pieces.reduce((n, p) => n + p.gz.length, 0),
     })
-    if (version.trim().split('\n').pop()?.trim() !== expectedVersion) {
-      wrong = true
-      throw new StagedWrongError('The uploaded Walnut build differs; the installed service was not changed', 'version')
-    }
   } catch (error) {
-    await removeStaging(io, directory)
-    // Chunks that do not add up to this build are of no use to the next try; a link that
-    // dropped during the check leaves them for it (2026-11-18 review).
-    if (resumable && wrong) await removeStaging(io, chunkDir)
+    if (!resumable) await removeStaging(io, chunkDir)
     throw error
   }
-  // The chunks stay until the update is applied: a refused or held update sends nothing again.
-  return { executable, directory, chunks: resumable ? chunkDir : null }
+  return { chunkDir, resumable, pieces }
 }
 
 async function removeStaging(io: RemoteDaemonUpdateIo, directory: string): Promise<void> {
