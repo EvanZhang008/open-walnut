@@ -108,9 +108,10 @@ export function gaveUp(id: string, kind: PassKind, nowMs = Date.now()): boolean 
 /**
  * One more pass of this kind looked for each of these messages and found no answer (one write for
  * them all, none when nothing changed). One that already gave up for this kind is not bumped and its
- * time not refreshed, so its give-up runs out REACH_KEEP_MS after it was reached.
+ * time not refreshed, so its give-up runs out REACH_KEEP_MS after it was reached. Answers whether a
+ * count moved, which is whether the file is written.
  */
-export function noteTries(ids: readonly string[], kind: PassKind, nowMs = Date.now()): void {
+export function noteTries(ids: readonly string[], kind: PassKind, nowMs = Date.now()): boolean {
   let changed = false;
   for (const id of ids) {
     if (gaveUp(id, kind, nowMs)) continue;
@@ -122,9 +123,10 @@ export function noteTries(ids: readonly string[], kind: PassKind, nowMs = Date.n
     tries.set(id, next);
     changed = true;
   }
-  if (!changed) return;
+  if (!changed) return false;
   while (tries.size > TRIES_KEPT_MAX) tries.delete(tries.keys().next().value!);
   saveRowsReach();
+  return true;
 }
 
 /**

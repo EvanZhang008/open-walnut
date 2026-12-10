@@ -355,13 +355,14 @@ describe('a give-up is kept as it was reached, and the file is written only when
     await settled(file)
     const text = fs.readFileSync(file, 'utf8')
     expect(text).not.toMatch(/\n /)
-    const stamp = fs.statSync(file).mtimeMs
-    await new Promise((r) => setTimeout(r, 30))
-    reach.noteTries(['tm-hose'], 'turn')
-    reach.noteTries(['tm-hose'], 'page')
-    await new Promise((r) => setTimeout(r, 100))
-    expect(fs.statSync(file).mtimeMs).toBe(stamp)
+    // A message that gave up moves no count for either kind of pass, so no write is started
+    // (noteTries answers whether one was).
+    expect(reach.noteTries(['tm-hose'], 'turn')).toBe(false)
+    expect(reach.noteTries(['tm-hose'], 'page')).toBe(false)
     expect(fs.readFileSync(file, 'utf8')).toBe(text)
+    // One that has not given up moves its count, and that is written.
+    expect(reach.noteTries(['tm-rake'], 'turn')).toBe(true)
+    await vi.waitFor(() => { expect(fs.readFileSync(file, 'utf8')).toContain('tm-rake') })
   })
 })
 

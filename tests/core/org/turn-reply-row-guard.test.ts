@@ -96,6 +96,7 @@ describe('a turn\'s card lines land on its own reply row, in every order of its 
     expect([isHistoryUserTurn({ role: 'user', text: OPENERS.peer }), isHistorySentRow({ role: 'user', text: OPENERS.peer })]).toEqual([false, true])
   })
 
+  // skip: 2026-12-10 the history keeps no row for lines after a turn's last tool call; reading them needs a row field and a cache schema bump
   it.todo('lines alone after the turn\'s last tool call (`WTL`): the parse folds them into the tool row, and the turn reads as still working')
 
   it.each(all.map((s, k) => [s.join(''), k]))('%s, then an ordinary turn', (name, k) => {
