@@ -32,7 +32,7 @@
  * turns as its own page shows them, so a person's message is answered by the
  * last words filed under its own question.
  */
-import { readTurnMarker, turnStartsOf, type MarkerTurnMessage } from './turn-end-marker';
+import { lastWordRow, readTurnMarker, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from './turn-end-marker';
 
 export type TurnKind = 'hidden' | 'answered' | 'open';
 
@@ -162,18 +162,12 @@ function shapeRun(
   bounds.forEach((b, k) => segs.push({ from: b.sent ? b.at : -1, lead: b.at, to: k + 1 < bounds.length ? bounds[k + 1].at : messages.length, start: b.start, opener: b.opener }));
   const firstOf = (seg: { from: number; lead: number }) => (seg.from >= 0 ? seg.from + 1 : seg.lead);
 
-  const lastRowOf = (lo: number, to: number): number => {
-    for (let i = to - 1; i >= lo; i--) {
-      const m = messages[i];
-      if (m.role === 'system' && m.systemVariant !== 'error') continue;
-      return i;
-    }
-    return -1;
-  };
-  const endsInAnswer = (seg: Seg): boolean => {
-    const i = lastRowOf(firstOf(seg), seg.to);
-    return i >= 0 && messages[i].role === 'assistant' && (messages[i].tools?.length ?? 0) === 0;
-  };
+  // The server's turn rule (turn-end-marker.ts lastWordRow, spanEndsInAnswer), on rows lo..to-1: a
+  // line the CLI put in (a Stop hook's sent-back note) is no word of the turn. A second copy here read
+  // that note as one, so a peer's note after a turn Walnut sent back joined it, and the first reply
+  // folded away with its thread lines (2026-12-10).
+  const lastRowOf = (lo: number, to: number): number => lastWordRow(messages, lo - 1, to);
+  const endsInAnswer = (seg: Seg): boolean => spanEndsInAnswer(messages, firstOf(seg) - 1, seg.to);
 
   // Chains of segments: a delivery mid-work joins the turn it interrupted.
   const chains: Seg[] = [];

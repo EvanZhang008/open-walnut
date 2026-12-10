@@ -223,6 +223,9 @@ export function noActionRows(
     if (final.role !== 'assistant' || (final.tools?.length ?? 0) > 0) return;
     const read = readTurnMarker(stripTag(final.text));
     if (!read.noAction || read.text.trim()) return;
+    // A line the CLI put in after the ack (Walnut's Stop check sent it back): the session went on,
+    // and an answer of card lines alone folds into this row, so the turn wrote a thread line.
+    for (let i = last + 1; i < end; i++) if (messages[i].role === 'user' && messages[i].injected) return;
     // Back over deliveries that arrived mid-work, to where this turn began.
     let j = k;
     // A hidden start is where the CLI began a turn: the one before it was over.

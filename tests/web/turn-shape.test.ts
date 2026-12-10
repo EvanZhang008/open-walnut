@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest'
 import { NO_ACTION_TAG, noActionRows } from '@/utils/turn-end-marker'
 import { shapeTurns } from '@/utils/turn-shape'
+import { isHistorySentRow, isHistoryUserTurn } from '../../src/lib/history-turn-window.js'
+import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
+import { wholeTurns } from '../../src/core/org/turn-wrote.js'
 
 type Row = Parameters<typeof shapeTurns>[0][number]
 const person = (text = 'Go.'): Row => ({ role: 'user', text })
@@ -52,6 +55,34 @@ describe('shapeTurns', () => {
 
   it('a window that starts inside a turn shapes it from the first row', () => {
     expect(shapes([said('', [{ name: 'Read' }]), said('Result.'), notice(), line])).toEqual([['answered', -1, 1], ['hidden', 2, -1]])
+  })
+})
+
+describe('a turn Walnut sent back (2026-12-10)', () => {
+  // The Stop check's note as the CLI writes it: a user row it put in, not one sent to the session.
+  const stopNote: Row = { role: 'user', text: 'Stop hook feedback:\nWalnut: your reply holds no card line for a thread.', injected: true }
+  const peer = (body: string): Row => ({ role: 'user', text: buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Seed trays [0000beef]' }, body }) })
+  // The chat's own predicates (SessionChatHistory.tsx) and the server's turn split (turn-wrote.ts).
+  const real = (rows: Row[]) => {
+    const clean = noActionRows(rows, false, undefined, undefined, isHistorySentRow, isHistoryUserTurn)
+    return shapeTurns(rows, { isSent: isHistorySentRow, isPerson: isHistoryUserTurn, isCleanNoAction: (i) => clean.has(i), streaming: false })
+      .map((t) => [t.kind, t.start, t.end, t.answer])
+  }
+  const server = (rows: Row[]) => wholeTurns(rows as Parameters<typeof wholeTurns>[0]).map((t) => [t.from, t.end, t.reply])
+
+  it('ended: a peer\'s note after it starts a turn of its own, and the first reply stays its answer', () => {
+    const rows = [person('Does the rain barrel overflow?'), said('Fit a diverter.'), stopNote, peer('Water the seed trays.'), said('Trays watered.')]
+    expect(real(rows)).toEqual([['answered', 0, 3, 1], ['answered', 3, 5, 4]])
+    // The server places the first turn's lines on that same reply.
+    expect(server(rows)).toEqual([[0, 3, 1], [3, 5, 4]])
+  })
+
+  it('an acknowledgement Walnut sent back is no clean acknowledgement: its turn stays open', () => {
+    const rows = [peer('The hose is fixed.'), said(NO_ACTION_TAG), stopNote]
+    expect([...noActionRows(rows, false, undefined, undefined, isHistorySentRow, isHistoryUserTurn)]).toEqual([])
+    expect(real(rows)).toEqual([['open', 0, 3, -1]])
+    // Not sent back: hidden, as before.
+    expect(real(rows.slice(0, 2))).toEqual([['hidden', 0, 2, -1]])
   })
 })
 
