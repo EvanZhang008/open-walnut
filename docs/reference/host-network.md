@@ -530,13 +530,16 @@ the Mac keeps its bulk bytes off the stream its commands and pongs ride:
 | the stream lane (`stream-lane-v1`, while a host server runs there) | every byte stream: the follower's copies, a session's channel and calls, a page from the host server (`DaemonConnection.netLaneForward`) |
 
 On one connection, `src/lib/link-window.ts` keeps each stream to its window and all streams of
-the link to 1 MiB on the wire, so a command waits behind at most that much; the lane takes the
+the link to 1 MiB in flight, so a command waits behind at most that much; the lane takes the
 streams' bytes off the session socket altogether, which counts on a thin uplink (1 MiB is 32 s at
 256 kbit/s). The daemon keeps the same room for its own port and terminal streams of each link
 (`stream-relay-core.ts`, `pty-stream-core.ts`, `rooms`): a source with a piece in flight pauses
-while its link has 1 MiB on the wire, a terminal by stopping its foreground group. On the wire,
-not unacked: the link is ordered, so once a later piece of any stream is acked, the bytes of a
-stream whose reader stopped no longer count against the others (its own window still holds it).
+while its link has 1 MiB counted, a terminal by stopping its foreground group. A reader that
+stopped counts one piece: the link is ordered, so once a later piece of any stream is acked, a
+stream with no ack for 3 s whose bytes that ack proved delivered counts at most one piece against
+the others (its own window still holds it). Every other unacked byte counts: freeing ordinary
+streams whose acks were only behind kept the drill's 256 kbit/s uplink fuller, and session starts
+there waited longer.
 A session's catch-up replay after a reconnect (`daemon-session-replay.ts`) reads its stream file
 in 64 KB pieces and sends the next only while the session socket holds under 256 KB unwritten;
 the attach answers after the last replayed line (outside the daemon's command drain, so a
