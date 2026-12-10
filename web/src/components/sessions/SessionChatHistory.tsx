@@ -712,6 +712,8 @@ function heldCountPhrase(rows: ReadonlyArray<{ queueId: string; heldReason?: str
  *  reader's own doing (see the follower below). A click's layout lands within a
  *  frame or two, so this only has to cover a gesture, not a thought. */
 const FOLLOW_INPUT_QUIET_MS = 700;
+/** Frames the transcript must hold its height before the streaming follower stops its frame loop. */
+const FOLLOW_STILL_FRAMES = 30;
 
 /** Serial for quote-pin highlight slices. Two timelines can show the SAME session
  *  (a column plus the fullscreen overlay), so the session id alone is not a
@@ -2970,20 +2972,49 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         closes = 0; maxGap = 0;
       }
     };
+    const tick = () => { step(); look.owed = owed; look.top = el.scrollTop; };
+    // Per-frame while streaming text grows the transcript: text arrives every ~150ms, and half a
+    // second of lag behind live output is visible as the view trailing the words. Only while it
+    // grows: the frames stop once the transcript held its height for FOLLOW_STILL_FRAMES frames, and the
+    // next growth (seen by the content observer, or the 2Hz tick) starts them again. A frame loop
+    // for the whole turn read scrollHeight at every frame of a turn that wrote nothing for minutes
+    // (a tool running), forcing a style and layout of the page per frame per streaming column
+    // (2026-12-10, the Mac app's page on Org; tests/e2e/browser/idle-frame-loops.spec.ts).
+    let raf = 0;
+    let still = 0;
+    const loop = () => {
+      raf = 0;
+      const was = prevSh;
+      tick();
+      // A follow held by fresh input acts within the input-quiet window, so it keeps the frames; one
+      // held by a selection may wait for minutes, and the 2Hz tick closes it once the selection ends.
+      const actsSoon = owed && Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS;
+      if (Math.abs(prevSh - was) > 0.5 || actsSoon) still = 0; else still++;
+      if (still < FOLLOW_STILL_FRAMES) raf = requestAnimationFrame(loop);
+    };
+    const burst = () => { still = 0; if (isStreaming && !raf) raf = requestAnimationFrame(loop); };
     // 2Hz always: the post-turn shapes (scrollbar track, font swap, decoded
     // image) each open the gap once, and one tick closes it.
-    const tick = () => { step(); look.owed = owed; look.top = el.scrollTop; };
-    const timer = setInterval(tick, 500);
-    // Per-frame while streaming: text arrives every ~150ms, and half a second of
-    // lag behind live output is visible as the view trailing the words.
-    let raf = 0;
-    if (isStreaming) {
-      const loop = () => { tick(); raf = requestAnimationFrame(loop); };
-      raf = requestAnimationFrame(loop);
+    const timer = setInterval(() => { const was = prevSh; tick(); if (Math.abs(prevSh - was) > 0.5) burst(); }, 500);
+    // A row that grows or a row that arrives wakes the frames; only while streaming, the frames' one use.
+    const content = isStreaming && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(burst) : null;
+    let rows: MutationObserver | null = null;
+    if (content) {
+      for (const child of el.children) content.observe(child);
+      rows = new MutationObserver((records) => {
+        for (const r of records) {
+          for (const n of r.removedNodes) if (n instanceof Element) content.unobserve(n);
+          for (const n of r.addedNodes) if (n instanceof Element) content.observe(n);
+        }
+      });
+      rows.observe(el, { childList: true });
     }
+    burst();
     return () => {
       clearInterval(timer);
       if (raf) cancelAnimationFrame(raf);
+      content?.disconnect();
+      rows?.disconnect();
     };
   }, [sid8, isStreaming, selectionActive, noteSuppressedScroll, routeShown]);
 

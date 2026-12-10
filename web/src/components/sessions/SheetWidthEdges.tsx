@@ -26,6 +26,8 @@ export const SHEET_MIN_WIDTH = 640;
 export const SHEET_WINDOW_GAP = 12;
 /** One arrow-key step on a focused edge. */
 const KEY_STEP = 32;
+/** Frames the sheet's box must hold still before its watch stops reading it. */
+const STILL_FRAMES = 30;
 
 function stored(key: string): number | null {
   try {
@@ -228,7 +230,12 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     // resize the panel or change its own attributes (measured at once by the observers); the sidebar
     // sliding it over without resizing it (--fullscreen-left lives on <html>) and a sheet opened over
     // it hiding it (:has(.fv-fullscreen) in fullscreen-tab.css) reach no observer on the panel, so
-    // each frame also reads its box and visibility, and measures on a change.
+    // after each thing that can move or cover it (an attribute on <html>, a press, a key, a
+    // transition starting) the box and visibility are read each frame until they hold still for
+    // STILL_FRAMES frames. Never every frame for as long as the sheet is open: that read forced a
+    // full style and layout of the page at every frame while the page's animations ran (2026-12-10,
+    // the Mac app's page on Org: a quarter of its main thread; tests/e2e/browser/idle-frame-loops.spec.ts).
+    // A cover opened inside the panel by no press or key (a restore) is seen by the inner watch below.
     const measure = () => setRange((r) => {
       const n = rangeOf(panel);
       return r && (Object.keys(n) as Array<keyof Range>).every((k) => r[k] === n[k]) ? r : n;
@@ -236,19 +243,44 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     measure();
     let seen = '';
     let frame = 0;
+    let still = 0;
     const watch = () => {
+      frame = 0;
       const b = panel.getBoundingClientRect();
       const now = `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)},${getComputedStyle(panel).visibility},${panel.className},${panel.getAttribute('data-sheet-width')}`;
-      if (now !== seen) { seen = now; measure(); }
-      frame = requestAnimationFrame(watch);
+      if (now !== seen) { seen = now; still = 0; measure(); } else still++;
+      if (still < STILL_FRAMES) frame = requestAnimationFrame(watch);
     };
-    frame = requestAnimationFrame(watch);
+    const wake = () => { still = 0; if (!frame) frame = requestAnimationFrame(watch); };
+    wake();
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
     const mo = new MutationObserver(measure);
     mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width'] });
+    const root = new MutationObserver(wake);
+    root.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    // The covers fullscreen-tab.css hides the sheet under (its :has rule).
+    const coverSel = '.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen';
+    let covered = panel.querySelector(coverSel) !== null;
+    const inner = new MutationObserver(() => {
+      const now = panel.querySelector(coverSel) !== null;
+      if (now !== covered) { covered = now; wake(); }
+    });
+    inner.observe(panel, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    const nudges = ['pointerdown', 'pointerup', 'keydown', 'transitionrun'] as const;
+    for (const t of nudges) document.addEventListener(t, wake, { capture: true, passive: true });
     window.addEventListener('resize', measure);
-    return () => { cancelAnimationFrame(frame); ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', measure); apply(panel, null); panel.removeAttribute('data-sheet-wide'); };
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      mo.disconnect();
+      root.disconnect();
+      inner.disconnect();
+      for (const t of nudges) document.removeEventListener(t, wake, { capture: true });
+      window.removeEventListener('resize', measure);
+      apply(panel, null);
+      panel.removeAttribute('data-sheet-wide');
+    };
   }, [panelRef, wide, widthKey]);
   return (
     <>
