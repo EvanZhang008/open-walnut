@@ -38,7 +38,7 @@ const REACH_FILE = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json');
 /** The file's key for the give-up counts: never a session id. */
 const TRIES_KEY = '#tries';
 
-/** A message read for this many times without its row found is not looked for again (until REACH_KEEP_MS after the last). */
+/** A message read for this many times without its row found is not looked for again (until REACH_KEEP_MS after the read that got there). */
 const TRIES_MAX = 6;
 const TRIES_KEPT_MAX = 2000;
 /**
