@@ -76,6 +76,10 @@ export interface StreamLaneOptions {
    * (upload-pace.ts, unpaced until a cut teaches it); tests set a fixed one, null is unpaced.
    */
   pace?: { bytesPerSec: number; burstBytes: number } | null
+  /** How long a stream open on the lane waits for its answer (link-stream.ts openTimeoutMs), read at each open. */
+  openTimeoutMs?: () => number
+  /** The longest an open goes on waiting while the lane is busy bringing other bytes (link-stream.ts openWhileHearingMs). */
+  openWhileHearingMs?: number
 }
 
 const BEAT_MS = 15_000
@@ -113,6 +117,8 @@ export class StreamLane {
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private beatTimer: ReturnType<typeof setInterval> | null = null
   private heardAt = 0
+  /** Bytes this lane's sockets heard so far (what tells a busy lane from one that only keeps alive). */
+  private heardBytes = 0
   /** Bumped by every teardown, so a dial that finishes late installs nothing. */
   private gen = 0
   private _ready = false
@@ -219,6 +225,10 @@ export class StreamLane {
           ws.send(JSON.stringify(frame))
         },
         accept: this.opts.accept,
+        heardAgoMs: () => (this.heardAt > 0 ? Date.now() - this.heardAt : null),
+        heardBytes: () => this.heardBytes,
+        ...(this.opts.openTimeoutMs ? { openTimeoutMs: this.opts.openTimeoutMs } : {}),
+        ...(this.opts.openWhileHearingMs !== undefined ? { openWhileHearingMs: this.opts.openWhileHearingMs } : {}),
         // A background stream's upload is paced: a relay ends a connection that bursts (ssh-upload-budget.ts).
         pace: (purpose) => (PACED_STREAM_PURPOSES.has(purpose) ? pacer : null),
         sent: (purpose, bytes) => { sentByPurpose.set(purpose || 'none', (sentByPurpose.get(purpose || 'none') ?? 0) + bytes) },
@@ -232,6 +242,7 @@ export class StreamLane {
       })
       ws.on('message', (data) => {
         this.heardAt = Date.now()
+        this.heardBytes += Array.isArray(data) ? data.reduce((n, b) => n + b.byteLength, 0) : (data as ArrayBuffer).byteLength
         let msg: Record<string, unknown>
         try { msg = JSON.parse(data.toString()) as Record<string, unknown> } catch { return }
         if (typeof msg.id === 'number' && pending.has(msg.id)) {
@@ -356,6 +367,27 @@ export function laneUploadSummary(sent: ReadonlyMap<string, number>, upAt: numbe
   let total = 0
   for (const [purpose, bytes] of sent) { kb[purpose] = Math.round(bytes / 1024); total += bytes }
   return { lifeS: upAt ? Math.round((now - upAt) / 1000) : null, sentKB: Math.round(total / 1024), sentKBByPurpose: kb }
+}
+
+/**
+ * A forward that is already there: a host network machine's walnut-net port, which the session
+ * socket uses too. Nothing runs for it, so it never ends by itself; stop() only tells its
+ * listener. walnut-net carries every connection to that port as a QUIC stream of its own
+ * (native/walnut-net node.rs `forward`), so a lane on it never waits in line behind the session
+ * socket's bytes, nor they behind its.
+ */
+export function existingPortForward(port: number): LaneForward {
+  const exits: Array<(why: string) => void> = []
+  let stopped = false
+  return {
+    port,
+    onExit: (cb) => { if (stopped) cb(STOPPED); else exits.push(cb) },
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      for (const cb of exits.splice(0)) cb(STOPPED)
+    },
+  }
 }
 
 let forwardForTesting: ((hostKey: string) => Promise<LaneForward>) | null = null

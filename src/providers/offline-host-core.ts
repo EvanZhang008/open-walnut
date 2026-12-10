@@ -1023,6 +1023,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return { changed }
   }
 
+  /** The copy this daemon holds for `home` (a delta is made against it, host-slice-delta-v1), or undefined. */
+  function heldSlice(home: string): HostSlice | undefined {
+    return home ? slices.get(home) : undefined
+  }
+
   /**
    * This daemon holds exactly the copy `hash` for `home` (a probe, host-slice-probe-v1).
    * Holding it, the copy is as fresh as the Mac's probe: `asOf` moves to its time.
@@ -4554,7 +4559,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   return {
     /** The slices on disk again (the boot migration copied some here). */
     reloadSlices: load,
-    configure, foldHome, holdsSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
+    configure, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */

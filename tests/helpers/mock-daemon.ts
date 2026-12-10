@@ -485,6 +485,11 @@ export class MockDaemon {
     }
   }
 
+  /** stream.open is accepted and its data acked (a sink), instead of finding nobody there. */
+  acceptStreams = false
+  /** Stream bytes this sink took (acceptStreams). */
+  streamBytesIn = 0
+
   private _answers = new Map<string, Record<string, unknown>>()
   /** Answer `cmd` with `reply` (ok), whatever the switch below does with it. */
   answerWith(cmd: string, reply: Record<string, unknown>): void { this._answers.set(cmd, reply) }
@@ -574,9 +579,22 @@ export class MockDaemon {
       // 'client-role-v1': record who announced itself as a probe.
       case 'client.role': this.clientRoles.push(String(cmd.role)); return this.sendOk(ws, id, {})
       case 'stream.open': {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ev: 'stream-close', sid: cmd.sid, error: 'mock: nobody there' }))
+        if (ws.readyState !== WebSocket.OPEN) return
+        // acceptStreams: a sink that takes every stream and acks its bytes as they come.
+        if (this.acceptStreams) { ws.send(JSON.stringify({ ev: 'stream-accept', sid: cmd.sid })); return }
+        ws.send(JSON.stringify({ ev: 'stream-close', sid: cmd.sid, error: 'mock: nobody there' }))
         return
       }
+      case 'stream.data': {
+        if (!this.acceptStreams || typeof cmd.d !== 'string') return
+        const n = Buffer.from(cmd.d, 'base64').length
+        this.streamBytesIn += n
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ev: 'stream-ack', sid: cmd.sid, n }))
+        return
+      }
+      case 'stream.ack': case 'stream.end': case 'stream.close':
+        if (this.acceptStreams) return
+        return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)
       case 'fs.read': return this.cmdFsRead(ws, id, cmd)
       case 'usage.sessionCost': {
         const projectsDir = this.usageDirs.projects

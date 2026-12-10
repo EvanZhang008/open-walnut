@@ -57,6 +57,7 @@ import { createClaudeDownload } from './claude-download-core.js'
 import { createDtachBuild } from './dtach-build-core.js'
 import { createClaudeCheck } from './claude-check-core.js'
 import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type HostSlice, type LeaderDelivery, type OfflineTrigger } from './offline-host-core.js'
+import { applyHostSliceDelta } from './host-slice-delta-core.js'
 import { createJournalMigration, createOfflineJournal } from './offline-journal-core.js'
 import { createHostJournal } from './host-journal-core.js'
 import { createLeaderBook } from './leader-core.js'
@@ -4144,10 +4145,28 @@ function cmdHostSlice(ws: ServerWebSocket<WsData>, id: number, cmd: Record<strin
       if (have) bindGatewayClientHome(ws, cmd.home)
       return sendOk(ws, id, have ? { have: true, changed: false, pendingHandover: offlineHost.hasRecords(cmd.home) } : { have: false })
     }
-    // host-slice-gz-v1: the copy gzipped (a tenth of the bytes on the shared link).
-    let slice = (typeof cmd.sliceGz === 'string'
-      ? JSON.parse(zlib.gunzipSync(Buffer.from(cmd.sliceGz, 'base64')).toString('utf8'))
-      : cmd.slice) as HostSlice
+    // host-slice-delta-v1: what changed since the copy held here (host-slice-delta-core.ts). One this
+    // daemon cannot make into the copy it names is answered applied: false, and the whole copy follows.
+    let slice: HostSlice
+    if (cmd.deltaGz !== undefined || cmd.delta !== undefined) {
+      const delta = typeof cmd.deltaGz === 'string'
+        ? JSON.parse(zlib.gunzipSync(Buffer.from(cmd.deltaGz, 'base64')).toString('utf8')) as unknown
+        : cmd.delta
+      const home = delta && typeof delta === 'object' && typeof (delta as { home?: unknown }).home === 'string' ? (delta as { home: string }).home : ''
+      if (home && refuseMovedHome(ws, cmd, home)) return
+      if (refuseForeignHome(ws, id, { home }, 'host.slice')) return
+      const made = applyHostSliceDelta(offlineHost.heldSlice(walnutScope.canonical(home)), delta)
+      if ('refused' in made) {
+        logMsg('info', 'host slice: a delta made no copy here; the whole copy is asked for', { home, why: made.refused })
+        return sendOk(ws, id, { applied: false, why: made.refused })
+      }
+      slice = made.slice
+    } else {
+      // host-slice-gz-v1: the copy gzipped (a tenth of the bytes on the shared link).
+      slice = (typeof cmd.sliceGz === 'string'
+        ? JSON.parse(zlib.gunzipSync(Buffer.from(cmd.sliceGz, 'base64')).toString('utf8'))
+        : cmd.slice) as HostSlice
+    }
     // A copy from a home its Walnut moved away from is refused, as every command naming it is.
     if (slice && typeof slice.home === 'string' && refuseMovedHome(ws, cmd, slice.home)) return
     // The copy names its Walnut by the home its server has now: it is kept under the first one here.
@@ -4158,7 +4177,7 @@ function cmdHostSlice(ws: ServerWebSocket<WsData>, id: number, cmd: Record<strin
     // host-slice-unbound-v1: a copy sent on the bulk channel names no socket (that
     // socket drops stream frames); the session socket is bound by the probe or leader.configure.
     if (cmd.bind !== false) bindGatewayClientHome(ws, slice.home)
-    sendOk(ws, id, { changed: r.changed, pendingHandover: offlineHost.hasRecords(slice.home) })
+    sendOk(ws, id, { changed: r.changed, pendingHandover: offlineHost.hasRecords(slice.home), ...(cmd.deltaGz !== undefined || cmd.delta !== undefined ? { applied: true } : {}) })
   } catch (err) {
     sendError(ws, id, 'host.slice: ' + (err as Error).message)
   }

@@ -347,6 +347,7 @@ SOURCES=(
   src/providers/git-attribution-core.ts
   src/providers/git-commit-core.ts
   src/providers/offline-host-core.ts
+  src/providers/host-slice-delta-core.ts
   src/ops/close-call.ts
   src/ops/arg-hints.ts
   src/ops/arg-renames.ts

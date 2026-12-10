@@ -55,7 +55,7 @@ import { bareHost, isLoopbackHostname } from '../core/service-url.js'
 import { registerForwardSocket } from '../lib/forward-lane-ports.js'
 import { LEADER_RELAY_PURPOSE } from '../lib/leader-relay-names.js'
 import { PLUGIN_BACKEND_PURPOSE } from '../lib/plugin-backend-names.js'
-import { bulkForwardHook, laneForwardForTesting, sshLaneForward, StreamLane, type LaneForward } from './stream-lane.js'
+import { bulkForwardHook, existingPortForward, laneForwardForTesting, sshLaneForward, StreamLane, type LaneForward } from './stream-lane.js'
 import { resolveDaemonSourceVersion } from './daemon-version-resolve.js'
 import { REQUIRED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
 import { ACP_BUSY_FILE, acpTurnsHold } from './acp-upgrade-hold.js'
@@ -135,7 +135,9 @@ import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hos
 import { inPersonCall, outsidePersonCall } from '../core/session-channel/person-call.js'
 import { notLinuxSentence, classifyHostConnectError, CONNECT_IN_FLIGHT_PHASES, credentialRetryDelayMs, PROXY_LOGIN_EVIDENCE } from '../core/sessions/host-connect-hint.js'
 import { isSshTransportFailure, markedUploadCommand, extractMarkedOutput, runRemoteSh, runSshBounded, shq } from './remote-sh.js'
-import { PACED_STREAM_PURPOSES, rideMaster } from './ssh-upload-budget.js'
+import { PACED_STREAM_PURPOSES, rideMaster, UPLOAD_FRAME_MAX_SECS } from './ssh-upload-budget.js'
+import { diffHostSlice, sliceKeys, type HostSliceDelta, type SliceKeys } from './host-slice-delta-core.js'
+import type { HostSlice } from './offline-host-core.js'
 import { pacedForward } from './paced-forward.js'
 import { uploadPaceFor } from './upload-pace.js'
 import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
@@ -1071,6 +1073,12 @@ export class DaemonConnection {
   private hostSlicePushInFlight = false
   private hostSlicePushRerun = false
   private lastHostSlicePushHash: string | null = null
+  /**
+   * The rows of the copy this host's daemon took last (host-slice-delta-v1), whatever link it came on:
+   * the next copy goes as what changed since it. Kept across reconnects; a daemon that holds another
+   * copy says so, and that copy goes whole.
+   */
+  private sliceKeysHeld: SliceKeys | null = null
   /** The sessions the copy last pushed here names (host-slice.ts pushes a session it lacks at once). */
   private hostSliceSids: ReadonlySet<string> = new Set()
   /** The daemon's offline journal may hold records: set on connect and on its offline-journal event. */
@@ -1215,6 +1223,19 @@ export class DaemonConnection {
 
   /** Command timeout in ms. Generous for initial deploy operations. */
   private static COMMAND_TIMEOUT_MS = 30_000
+  /** The slowest uplink a whole copy is given time for (bytes a second): about 64 kbit/s. */
+  static COPY_MIN_BYTES_PER_SEC = 8 * 1024
+  /**
+   * How long a copy of `bytes` waits for its answer: the command timeout, or as long as the copy
+   * takes to go up at COPY_MIN_BYTES_PER_SEC, never past one frame's longest time up (the daemon's
+   * keepalive closes a client still sending one frame after about 120 s). 2026-12-09, the network
+   * drill: a 0.9 MB copy on a 256 kbit/s uplink timed out at 30 s while it was still going up, and
+   * its retry sent all of it again.
+   */
+  static copyTimeoutMs(bytes: number): number {
+    const upMs = Math.ceil(bytes / DaemonConnection.COPY_MIN_BYTES_PER_SEC) * 1000
+    return Math.min(UPLOAD_FRAME_MAX_SECS * 1000, Math.max(DaemonConnection.COMMAND_TIMEOUT_MS, upMs))
+  }
   /**
    * A bulk command (BULK_COMMANDS) whose socket is still delivering bytes keeps
    * waiting past its timeout, one timeout at a time: for it the timeout is an
@@ -3062,6 +3083,7 @@ export class DaemonConnection {
             const probe = await this.send('host.slice', { home: slice.home, hash: slice.hash, asOf: slice.asOf }) as Record<string, unknown>
             if (probe.ok === true && probe.have === true) {
               this.lastHostSlicePushHash = slice.hash
+              this.sliceKeysHeld = sliceKeys(slice)
               this.copyAckedInstance = this._daemonInstanceId
               this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
               // Paced like a copy sent now: the next change waits behind it.
@@ -3095,40 +3117,65 @@ export class DaemonConnection {
             }
             break
           }
-          // Gzipped where the daemon reads it (host-slice-gz-v1): the bytes on the shared link
-          // are what pacing and the relay count. Compressed off the event loop.
-          // Written out once, with the hash (host-slice.ts hostSliceJson).
-          const json = hostSliceJson(slice)
-          // The Mac's own daemon takes it plain, unless plain would be over the frame cap.
-          const sliceGz = (this.hostKey !== '__local__' || json.length * 3 > DAEMON_FRAME_MAX_BYTES) && this.hasCapability('host-slice-gz-v1')
-            ? (await gzipAsync(Buffer.from(json))).toString('base64') : null
-          const bytes = sliceGz ? sliceGz.length : json.length
-          // A big copy is held while the session link could not log in again after a cut (AUTOMATIC_COPIES).
-          if (bytes >= DaemonConnection.COPY_HOLD_BYTES && this.copiesWaitForOwnBulk()) {
-            if (!this.heldCopies.has('host.slice')) {
-              log.session.info('DaemonConnection: host copy waits for the bulk channel\'s own connection', { host: this.hostKey, bytes, refusal: this.bulkOwnRefusal })
+          // What changed since the copy the daemon took last (host-slice-delta-v1): runs of its rows that
+          // stay and the new rows whole, a few KB where the whole copy is 0.9 MB. A daemon that cannot
+          // make this copy from it (it holds another, or changed a row while this Mac was away) answers
+          // applied: false, and the whole copy goes below.
+          let reply: DaemonCommandResult | null = null
+          const delta = this.sliceDeltaFor(slice, hostSliceJson(slice).length)
+          if (delta) {
+            const deltaGz = this.hasCapability('host-slice-gz-v1') ? (await gzipAsync(Buffer.from(delta.text))).toString('base64') : null
+            const bytes = deltaGz ? deltaGz.length : delta.text.length
+            const unbound = this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch(() => false)
+            const answer = await this.send('host.slice', { ...(deltaGz ? { deltaGz } : { delta: delta.delta as unknown as Record<string, unknown> }), ...(unbound ? { bind: false } : {}) }, DaemonConnection.copyTimeoutMs(bytes))
+            this.hostSliceSentAt = Date.now()
+            this.hostSliceSentBytes = bytes
+            if (answer.ok === true && answer.applied === true) {
+              reply = answer
+              this.sliceKeysHeld = delta.keys
+            } else {
+              log.session.info('DaemonConnection: the host could not make the copy from what changed; it goes whole', {
+                host: this.hostKey, why: typeof answer.why === 'string' ? answer.why : typeof answer.error === 'string' ? answer.error : undefined,
+              })
             }
-            this.heldCopies.add('host.slice')
-            break
           }
-          // The whole copy is the biggest thing the link uploads (about 0.9 MB, again after
-          // every reconnect), and a relay ends an SSH connection a few MB in (2026-11-11:
-          // 14 drops in 30 min, each push and re-push on the session link). With a bulk
-          // channel on its own connection it rides that one, naming no socket there
-          // (host-slice-unbound-v1); leader.configure binds the session socket first.
-          // A daemon that refuses leader.configure takes the copy bound, on the session link, as before.
-          const unbound = !!sliceGz && this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
-            log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
-            return false
-          })
-          const reply = await this.send('host.slice', sliceGz ? { sliceGz, ...(unbound ? { bind: false } : {}) } : { slice: slice as unknown as Record<string, unknown> })
-          this.hostSliceSentAt = Date.now()
-          this.hostSliceSentBytes = bytes
-          if (reply.ok !== true) {
-            log.session.warn('DaemonConnection: host slice push rejected', {
-              host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+          if (!reply) {
+            // Gzipped where the daemon reads it (host-slice-gz-v1): the bytes on the shared link
+            // are what pacing and the relay count. Compressed off the event loop.
+            // Written out once, with the hash (host-slice.ts hostSliceJson).
+            const json = hostSliceJson(slice)
+            // The Mac's own daemon takes it plain, unless plain would be over the frame cap.
+            const sliceGz = (this.hostKey !== '__local__' || json.length * 3 > DAEMON_FRAME_MAX_BYTES) && this.hasCapability('host-slice-gz-v1')
+              ? (await gzipAsync(Buffer.from(json))).toString('base64') : null
+            const bytes = sliceGz ? sliceGz.length : json.length
+            // A big copy is held while the session link could not log in again after a cut (AUTOMATIC_COPIES).
+            if (bytes >= DaemonConnection.COPY_HOLD_BYTES && this.copiesWaitForOwnBulk()) {
+              if (!this.heldCopies.has('host.slice')) {
+                log.session.info('DaemonConnection: host copy waits for the bulk channel\'s own connection', { host: this.hostKey, bytes, refusal: this.bulkOwnRefusal })
+              }
+              this.heldCopies.add('host.slice')
+              break
+            }
+            // The whole copy is the biggest thing the link uploads (about 0.9 MB, again after
+            // every reconnect), and a relay ends an SSH connection a few MB in (2026-11-11:
+            // 14 drops in 30 min, each push and re-push on the session link). With a bulk
+            // channel on its own connection it rides that one, naming no socket there
+            // (host-slice-unbound-v1); leader.configure binds the session socket first.
+            // A daemon that refuses leader.configure takes the copy bound, on the session link, as before.
+            const unbound = !!sliceGz && this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
+              log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
+              return false
             })
-            continue
+            reply = await this.send('host.slice', sliceGz ? { sliceGz, ...(unbound ? { bind: false } : {}) } : { slice: slice as unknown as Record<string, unknown> }, DaemonConnection.copyTimeoutMs(bytes))
+            this.hostSliceSentAt = Date.now()
+            this.hostSliceSentBytes = bytes
+            if (reply.ok !== true) {
+              log.session.warn('DaemonConnection: host slice push rejected', {
+                host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
+              })
+              continue
+            }
+            this.sliceKeysHeld = this.hostKey === '__local__' ? null : sliceKeys(slice)
           }
           this.lastHostSlicePushHash = slice.hash
           this.hostSliceSids = new Set(slice.sessions.map((s) => s.sid))
@@ -3175,6 +3222,20 @@ export class DaemonConnection {
         this.hostSlicePushInFlight = false
       }
     })()
+  }
+
+  /**
+   * The copy `slice` as what changed since the one the daemon took last (host-slice-delta-v1), or null:
+   * a daemon without it, no copy taken yet, this machine's own daemon (it shares the disk), or a copy
+   * that changed through and through (more than half its text new), which goes whole.
+   */
+  private sliceDeltaFor(slice: HostSlice, wholeChars: number): { delta: HostSliceDelta; text: string; keys: SliceKeys } | null {
+    const held = this.sliceKeysHeld
+    if (!held || this.hostKey === '__local__' || !this.hasCapability('host-slice-delta-v1')) return null
+    const { delta, keys } = diffHostSlice(held, slice)
+    const text = JSON.stringify(delta)
+    if (text.length * 2 > wholeChars) return null
+    return { delta, text, keys }
   }
 
   /**
@@ -3269,8 +3330,19 @@ export class DaemonConnection {
    * by leader.configure, with that channel set up as a connection of its own.
    */
   private sliceRidesOwnBulk(): boolean {
-    return this.hostKey !== '__local__' && this.bulkOwnLink
+    return this.hostKey !== '__local__' && (this.bulkOwnLink || this.bulkOnOwnNetStream())
       && this.hasCapability('host-slice-unbound-v1') && this.hasCapability('leader-epoch-v1')
+  }
+
+  /**
+   * A host network machine's bulk socket is a second connection to its walnut-net port, which
+   * walnut-net carries as a QUIC stream of its own: nothing on it waits behind the session socket,
+   * nor the other way round, so the whole copy goes there, as on an SSH host's own connection.
+   * 2026-12-09, the network drill (scripts/net-sim/): bound on the session socket, the 0.9 MB copy
+   * a new session pushes held every command and pong behind it, 20 to 35 s on a 256 kbit/s uplink.
+   */
+  private bulkOnOwnNetStream(): boolean {
+    return this.isNetHost && this.bulkChannelActive && !isInProcessDaemonSocket(this.bulkWs!)
   }
 
   /**
@@ -5008,8 +5080,11 @@ export class DaemonConnection {
 
   /**
    * Keep a stream lane to this host's daemon (stream-lane.ts) while a server
-   * this Mac keeps there wants one. A lane is its own SSH connection, so only a
-   * host reached over SSH with a daemon that has 'stream-lane-v1' gets one.
+   * this Mac keeps there wants one, on a daemon that has 'stream-lane-v1'. A host
+   * reached over SSH gets it on an SSH connection of its own; a host network
+   * machine on one more connection to its walnut-net port, which walnut-net
+   * carries as a QUIC stream of its own (netLaneForward). A host dialled straight
+   * to a URL (a cloud tunnel, a test's daemon) gets none.
    */
   keepStreamLane(on: boolean): void {
     this.laneWanted = on
@@ -5028,11 +5103,14 @@ export class DaemonConnection {
     if (!this.laneWanted || this.lane || !this._connected || this._destroyed) return
     if (!this.hasCapability('stream-lane-v1')) return
     const testForward = laneForwardForTesting()
+    // A host network machine: its walnut-net port, no SSH (buildSshArgs throws for one).
+    const onNet = !testForward && this.isNetHost
     const remotePort = this.remotePort
-    if (!testForward && (this.noSsh || !this.sshTarget || this._dialledDirect || !remotePort)) return
-    const sshArgs = testForward ? [] : this.buildSshArgs({ useControlMaster: false })
-    const sshHost = testForward ? '' : this.sshHostString
-    const laneOpts = testForward ? {} : this.laneForwardOpts()
+    if (!testForward && !onNet && (this.noSsh || !this.sshTarget || this._dialledDirect || !remotePort)) return
+    if (onNet && this.netSessionPort() === null) return
+    const sshArgs = testForward || onNet ? [] : this.buildSshArgs({ useControlMaster: false })
+    const sshHost = testForward || onNet ? '' : this.sshHostString
+    const laneOpts = testForward || onNet ? {} : this.laneForwardOpts()
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const conn = this
     this.lane = new StreamLane({
@@ -5040,10 +5118,41 @@ export class DaemonConnection {
       home: WALNUT_HOME,
       walnutId: async () => (await import('../core/device-auth.js')).getInstanceId(),
       daemonInstanceId: () => conn._daemonInstanceId,
-      forward: () => (testForward ? testForward(conn.hostKey) : sshLaneForward(sshArgs, sshHost, remotePort!, laneOpts)),
+      forward: () => (testForward ? testForward(conn.hostKey) : onNet ? conn.netLaneForward() : sshLaneForward(sshArgs, sshHost, remotePort!, laneOpts)),
       accept: (info) => (info.from === 'follower' ? conn.followerStreamPlug(info.purpose) : null),
+      // An open on the lane waits as one on the session socket does (streamEndpoint): its window
+      // follows the link's round trip, and more while the lane is busy bringing other bytes.
+      openTimeoutMs: () => conn.probeDeadlineMs(DaemonConnection.STREAM_OPEN_MS),
+      openWhileHearingMs: DaemonConnection.STREAM_OPEN_WHILE_HEARING_MS,
     })
     this.lane.start()
+  }
+
+  /**
+   * The walnut-net port this host network machine's session socket was dialled on, or null (not a
+   * host network machine, or not dialled). One walnut-net forward per machine: every connection to
+   * it is a stream of its own on the one QUIC connection (native/walnut-net node.rs `forward`).
+   */
+  private netSessionPort(): number | null {
+    if (!this.isNetHost) return null
+    const m = /^ws:\/\/127\.0\.0\.1:(\d+)$/.exec(this._lastWsUrl ?? '')
+    const port = m ? Number(m[1]) : 0
+    return port > 0 && port < 65536 ? port : null
+  }
+
+  /**
+   * A host network machine's lane: another connection to the walnut-net port of its session socket,
+   * so its streams (the follower's copies, a session's channel and calls, a page from the host
+   * server) never wait behind the session socket's frames, nor its commands and pongs behind theirs.
+   * 2026-12-09, the network drill (scripts/net-sim/): with one socket for all of it, a busy leader's
+   * host_exec took up to 7.6 s on public Wi-Fi against a link floor of 1 s, and stream opens timed out
+   * while the link was still hearing frames. A port that changed (walnut-net restarted) drops the
+   * session socket too, and the lane is set up again on the next one.
+   */
+  private async netLaneForward(): Promise<LaneForward> {
+    const port = this.netSessionPort()
+    if (port === null) throw new Error(`${this.hostKey}: no host network port to put a lane on`)
+    return existingPortForward(port)
   }
 
   private closeLane(): void {
@@ -5057,6 +5166,12 @@ export class DaemonConnection {
     if (!this.streams) {
       this.streams = createStreamEndpoint({
         heardAgoMs: () => { const at = this.lastHeardAt(); return at > 0 ? Date.now() - at : null },
+        // An open's answer rides the same link as everything else: a window scaled to its round trip,
+        // and more while the link is busy bringing other bytes (its answer is in line, not lost).
+        openTimeoutMs: () => this.probeDeadlineMs(DaemonConnection.STREAM_OPEN_MS),
+        openWhileHearingMs: DaemonConnection.STREAM_OPEN_WHILE_HEARING_MS,
+        // On a host network machine the bulk socket is a QUIC stream of its own: its bytes put no open in line.
+        heardBytes: () => this._heardBytes - (this.isNetHost ? this._bulkHeardBytes : 0),
         send: (frame) => {
           assertPersonOnlyReach(this.hostKey, String(frame.cmd), frame)
           const ws = this.ws
@@ -11292,6 +11407,14 @@ export class DaemonConnection {
 
   /** At most this long for a probe, whatever the round trip (a link slower than that reads as silent). */
   static readonly PROBE_DEADLINE_MAX_MS = 20_000
+  /** A stream open's first window on a quick link (link-stream.ts openTimeoutMs; longer on a slow round trip, as a probe's). */
+  static readonly STREAM_OPEN_MS = 10_000
+  /**
+   * The longest a stream open waits while the link is busy bringing other bytes (link-stream.ts
+   * openWhileHearingMs): under a host read's own 60 s stream cap (HOST_READ_STREAM_CAP_MS), so the
+   * read's request still answers by its cap with room for the call after the open.
+   */
+  static readonly STREAM_OPEN_WHILE_HEARING_MS = 45_000
   /** What this Mac put on the link within PROBE_SENDING_LOOKBACK_MS that says it is busy sending, not dead. */
   static PROBE_SENDING_BYTES = 256 * 1024
   static PROBE_SENDING_LOOKBACK_MS = 10_000

@@ -20,6 +20,7 @@ import zlib from 'node:zlib'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import type { HostSlice } from '../../src/providers/offline-host-core.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
+import { diffHostSlice, sliceBodyHash, sliceKeys } from '../../src/providers/host-slice-delta-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -245,6 +246,74 @@ describe.skipIf(!BUN)('host.slice probe on the real standalone daemon', () => {
       const g = await gateway(d.sock, A, 'task_get', { id: TASK_A })
       expect(g.ok, JSON.stringify(g)).toBe(true)
       if (g.ok) expect(JSON.stringify(g.result)).toContain(new Date(T0 + 3_600_000).toISOString().slice(0, 16))
+    }, { timeout: 15_000, interval: 50 })
+  }, 30_000)
+})
+
+/** A copy whose hash is its body's, as the server's buildHostSlice writes it (host-slice-delta-v1 checks it). */
+function realCopy(title: string, asOf = T0): HostSlice {
+  const body = {
+    home: HOME, host: 'devbox',
+    sessions: [{ sid: A, taskId: TASK_A, title: 'Parent work' }],
+    tasks: [{ id: TASK_A, title, phase: 'IN_PROGRESS', project: 'Acme' }, ...Array.from({ length: 50 }, (_, i) => ({ id: `mtask-${i}`, title: `Other ${i}`, phase: 'TODO', project: 'Acme' }))],
+    requests: [], boards: [], boardOf: {},
+  }
+  return { v: 1, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf } as HostSlice
+}
+
+describe.skipIf(!BUN)('host.slice as what changed (host-slice-delta-v1) on the real standalone daemon', () => {
+  let d: Daemon
+
+  beforeAll(async () => {
+    d = await spawnDaemon()
+    const mock = path.join(d.dir, 'mock-cli.cjs')
+    fs.writeFileSync(mock, MOCK_CLI)
+    const ws = await connectWs(d.port)
+    const started = await cmd(ws, {
+      cmd: 'start', sid: A, cwd: d.dir, message: 'init',
+      args: [process.execPath, mock, A], origin: { home: HOME, task: TASK_A },
+    })
+    expect(started.ok, JSON.stringify(started)).toBe(true)
+    await waitFor(() => {
+      try { return fs.readFileSync(path.join(d.dir, 'streams', `${A}.jsonl`), 'utf8').includes('"state":"idle"') } catch { return false }
+    }, 20_000, 'the session idle')
+    ws.close()
+  }, 60_000)
+
+  afterAll(() => { if (d) stopDaemon(d) })
+
+  it('advertises it', () => {
+    expect(ADVERTISED_DAEMON_CAPABILITIES).toContain('host-slice-delta-v1')
+  })
+
+  it('makes the named copy from the held one and answers from it; a delta against another copy asks for the whole', async () => {
+    const held = realCopy('Parent work')
+    const next = realCopy('Renamed work', T0 + 60_000)
+    const ws = await connectWs(d.port)
+    try {
+      expect((await cmd(ws, { cmd: 'host.slice', slice: held, bind: false })).ok).toBe(true)
+      const { delta } = diffHostSlice(sliceKeys(held), next)
+      // A few hundred bytes for one renamed row of 51.
+      expect(JSON.stringify(delta).length).toBeLessThan(JSON.stringify(next).length / 5)
+      const deltaGz = zlib.gzipSync(Buffer.from(JSON.stringify(delta))).toString('base64')
+      const r = await cmd(ws, { cmd: 'host.slice', deltaGz, bind: false })
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      expect(data(r)).toMatchObject({ applied: true, changed: true })
+      // Held under the hash the server named: a probe of it says so.
+      expect(data(await cmd(ws, { cmd: 'host.slice', home: HOME, hash: next.hash, asOf: next.asOf, bind: false }))).toMatchObject({ have: true })
+      // Made against a copy no longer held: nothing changes, and the whole copy is asked for.
+      const stale = await cmd(ws, { cmd: 'host.slice', delta: diffHostSlice(sliceKeys(held), realCopy('Third name')).delta, bind: false })
+      expect(stale.ok, JSON.stringify(stale)).toBe(true)
+      expect(data(stale)).toMatchObject({ applied: false, why: 'not_held' })
+      // One that does not make the copy it names is never taken.
+      const wrong = await cmd(ws, { cmd: 'host.slice', delta: { ...diffHostSlice(sliceKeys(next), realCopy('Fourth name')).delta, hash: '0'.repeat(16) }, bind: false })
+      expect(data(wrong)).toMatchObject({ applied: false, why: 'mismatch' })
+      expect(data(await cmd(ws, { cmd: 'host.slice', home: HOME, hash: next.hash, bind: false }))).toMatchObject({ have: true })
+    } finally { ws.close() }
+    await vi.waitFor(async () => {
+      const g = await gateway(d.sock, A, 'task_get', { id: TASK_A })
+      expect(g.ok, JSON.stringify(g)).toBe(true)
+      if (g.ok) expect(JSON.stringify(g.result)).toContain('Renamed work')
     }, { timeout: 15_000, interval: 50 })
   }, 30_000)
 })

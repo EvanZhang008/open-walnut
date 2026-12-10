@@ -365,6 +365,14 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // the path ends a connection every few MB carried up). Optional: without
   // it the copy rides the session socket.
   'host-slice-unbound-v1',
+  // 'host-slice-delta-v1' (host-slice-delta-core.ts): `host.slice {deltaGz | delta, bind?}` carries
+  // the copy as what changed since the one the daemon holds (`base`): runs of the held rows that
+  // stay, and the new rows whole. The daemon makes the copy, checks it is the one named `hash`, and
+  // takes it as a pushed copy; else it answers `{applied: false, why}` and the server sends it whole
+  // (2026-12-09, the network drill: whole copies of about 0.9 MB for every new session were half of
+  // what a busy Walnut sent its host, 30 s each on a 256 kbit/s uplink). Optional: without it every
+  // change sends the whole copy.
+  'host-slice-delta-v1',
   // 'replica-sync-gz-v1' (replica-sync-gz.ts): `replica.sync {listsGz}` carries the manifest's lists
   // (entries, changed, removed, renamed) gzipped, base64. The whole notes manifest (about 1.7 MB)
   // took longer than this daemon's 120 s keepalive to go up a paced bulk connection, which was cut

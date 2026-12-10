@@ -518,6 +518,24 @@ capabilities, nothing writable), and the env Walnut needs to hand machines their
 The AWS stack (`infra/lib/walnut-cloud-stack.ts`) opens UDP 7842. On a companion whose
 firewall does not, machines still connect, through the relay on 443.
 
+## What rides which stream
+
+walnut-net carries every connection to a machine's forward port as a QUIC stream of its own, so
+the Mac keeps its bulk bytes off the stream its commands and pongs ride:
+
+| Connection to the port | Carries |
+|---|---|
+| the session socket | commands, their answers, events, pongs; the small copies bound to it (`triggers.configure`, `bridge.configure`) |
+| the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`) |
+| the stream lane (`stream-lane-v1`, while a host server runs there) | every byte stream: the follower's copies, a session's channel and calls, a page from the host server (`DaemonConnection.netLaneForward`) |
+
+The host copy goes as what changed since the one the daemon holds (`host-slice-delta-v1`,
+`src/providers/host-slice-delta-core.ts`): the daemon checks it makes the copy the Mac named and
+otherwise asks for the whole one. A daemon without one of these capabilities gets what it had
+before: the copy bound on the session socket, the streams there too. A stream open waits for its
+answer as long as the link's round trip asks, and longer while the link is busy bringing other
+bytes (`openWhileHearingMs`, up to 45 s). Guard: `tests/providers/net-host-own-streams.test.ts`.
+
 ## Trying it on a bad network (net-sim)
 
 `scripts/net-sim/` runs a leader and a follower host as two docker containers on two internal
