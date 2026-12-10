@@ -46,7 +46,8 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *             KNOWN_CLOSE_MS before Walnut's rule places it (thread-known.ts)
  *   finished  Done, folded: the node said done on it, nothing for him to review (thread-done-kind.ts,
  *             only with threads_close_settled on; drawn inside Done unless threads_done_group is on:
- *             drawnGroups)
+ *             drawnGroups); also a thread its node closed as finished with its reason
+ *             (closedAsFinished, threads_node_closes_finished)
  *   done      Closed: really over (acknowledged, dropped, moved on)
  *   archived  Archived: closed ARCHIVE_AFTER_MS ago or more
  * The ids are the wire's (GET /api/v1/thread-states, kept view choices), so older clients read them;
@@ -78,7 +79,14 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
 }
 
 /** A thread as the groups read it. `entered`: when it entered its group (thread-entered.ts). */
-export type GroupedThread = ViewThread & { state: string; closed?: { at?: string }; tasks?: readonly string[]; entered?: ThreadEntered };
+export type GroupedThread = ViewThread & { state: string; closed?: { at?: string; why?: string; by?: string }; tasks?: readonly string[]; entered?: ThreadEntered };
+
+/**
+ * A thread its node closed as finished or no longer valid, with its one line of why and no reaction of
+ * his (thread-node-close.ts, threads_node_closes_finished): drawn in Done, never Closed, until it is
+ * archived. Pure.
+ */
+export const closedAsFinished = (t: { closed?: { why?: string; by?: string } }): boolean => !!t.closed?.why && t.closed.by !== 'human';
 
 /**
  * Why a thread is in Waiting: every way into the group goes through `waits`, which names one of
@@ -170,7 +178,7 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */
 function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?: WorkingTasks, node?: string): GroupWhy {
   if (archivedNow(t, now)) return only('archived');
-  if (t.closed) return only('done');
+  if (t.closed) return only(closedAsFinished(t) ? 'finished' : 'done');
   // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,
   // goes by its own state and by whether its task is working.
   const byTask = !!working && workingByTaskOn();

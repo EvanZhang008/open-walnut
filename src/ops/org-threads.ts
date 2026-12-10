@@ -15,6 +15,7 @@ import type { OpCall } from './core.js'
 import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model.js'
+import { FINISHED_DOOR } from '../core/org/thread-node-close.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { messagesAwaitingReply, type StandingThread } from '../core/org/thread-reply-standing.js'
@@ -140,6 +141,8 @@ function withCorrectedCall(op: string, args: Record<string, unknown>, keys: read
   else if (code === 'needs_options' || (code === 'user_kind' && /Pass options|as options/.test(msg))) fix = `${op} ${callArgs(given, OPTIONS_FIX)}`
   else if (code === 'user_kind' && /has no summary/.test(msg)) fix = `${op} ${callArgs(given, { reply: '<first what he decides and what you recommend, then the key points>' })}`
   // A claim his words were read against offers no retry with user_words: the refusal says what closes it.
+  // threads_node_closes_finished: a finished thread's close needs no reaction of his, only its reason (core/org/thread-node-close.ts).
+  else if (code === 'not_reacted' && given.close && msg.includes(FINISHED_DOOR)) fix = `${op} ${callArgs(given, { close_why: '<one line: what finished it, or what changed>' })} if it is over, or ${op} ${callArgs(given, { user_words: '<his words asking to close it>' })}`
   else if (code === 'not_reacted' && given.close && !msg.includes(READ_REFUSAL)) fix = `${op} ${callArgs(given, { user_words: '<his words asking to close it, quoted from his latest message>' })}`
   else if (code === 'same_ask') fix = `${op} ${callArgs(given, { same_ask_reason: '<one line: why this is a different decision>' })}, or leave the ask to that task and keep this thread working`
   else if (code === 'last_message' && typeof given.merge_into === 'string') fix = `thread_update {"id":"${String(given.id)}","merge_into":"${given.merge_into}"} (its only message moves with the whole thread)`
@@ -354,7 +357,8 @@ const UPDATE_INPUT = {
   // Kept small (thread-op-size.test.ts): the route checks each item (thread-requests.ts parseAckReplies).
   ack_replies: z.array(z.object({ req: z.number(), node: z.string().optional(), name: z.string() })).max(ACK_REPLIES_MAX).optional().describe('Replies he read: request number, name (A1)'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
-  close: z.enum(['acked', 'dropped']).optional().describe('acked (he reacted to it as finished) or dropped (no longer wanted). Refused before he reacted, unless user_words quotes him'),
+  close: z.enum(['acked', 'dropped']).optional().describe('acked (finished) or dropped (no longer wanted); before he reacted, only with user_words or close_why'),
+  close_why: z.string().max(200).optional().describe('With close: why it is over; no reaction of his needed (if on)'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message here, after all else said in it (merge the thread holding them first). With merge_into: asking to combine them, from any message of his'),
   reopen: z.boolean().optional().describe('Reopen a closed thread'),
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working (its work runs). Only with place_why'),

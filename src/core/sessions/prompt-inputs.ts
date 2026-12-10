@@ -30,6 +30,7 @@ import { setThreadsBelow } from '../org/thread-below-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
+import { setNodeCloses } from '../org/thread-node-close.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
 
@@ -64,6 +65,8 @@ async function readSwitches(): Promise<void> {
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
+    // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
+    setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 

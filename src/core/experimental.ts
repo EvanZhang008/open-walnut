@@ -834,6 +834,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_node_closes_finished',
+    name: 'Finished threads close without your click',
+    description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in For your information. Off: a node closes a thread only after you reacted to it, as before.',
+    summary: 'A node closes its own finished thread with a one-line reason; it goes to Done without your click.',
+    default: false,
+  },
+  {
     id: 'threads_request_readable',
     name: 'A readable version of your long or other-language requests',
     description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet: the new Threads screen shows it. Off: none is made; what was made is kept and ignored.',

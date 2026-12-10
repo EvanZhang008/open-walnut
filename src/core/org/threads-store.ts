@@ -991,7 +991,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // time (thread-seen-check.ts). A close his Acknowledge placed is no such claim. One that quotes
   // him is: where the claim is refused, the quote closes the thread only when those words ask for a
   // close, and only then do they move under it (a thanks about another answer, quoted, did both).
-  const seenCheck = by !== 'human' && !placing && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) ? await import('./thread-seen-check.js') : null;
+  // A node's finished close claims no reaction of his (thread-node-close.ts): nothing for the seen check to judge.
+  const finishedClose = by !== 'human' && !!rest.close && rest.close_why !== undefined && rest.known === undefined && rest.ack_answer === undefined && rest.ack_answers === undefined
+    && await (await import('./thread-node-close.js')).nodeClosesOn();
+  const seenCheck = by !== 'human' && !placing && !finishedClose && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) ? await import('./thread-seen-check.js') : null;
   const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
   const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];

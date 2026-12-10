@@ -1911,6 +1911,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   carries `awaits`: `{ tasks: [{ id, title, what?, waitingOn?, until? }], replies, letter }`, what
   holds it (`what`: what that task is to finish), empty lists once nothing does. An older client
   reads it as a pending thread.
+  Additive, 2026-12-10 (experiment `threads_node_closes_finished`): a closed thread's `closed` may
+  carry `why`, the node's one line saying why it is over, when the node closed its own thread as
+  finished or no longer valid with no reaction of the user (PATCH `close` with `close_why`, from that
+  node only; a card line `state="done"` with its `latest`). `closed.how` stays `acked` or `dropped`
+  and nothing of his is marked read. Its group is `finished` (Done) until it is archived. Refused
+  with `409 not_reacted` while it waits on his decision or for another node's thread, `409 no_answer`
+  while a question of his has no answer, `400 bad_input` for an empty `close_why`. An older client
+  ignores `why` and reads an ordinary close by the node.
   Additive, 2026-12-02 (experiment `threads_reply_is_card`): a thread may carry `latest`, one line
   under its title saying what is newest on it (at most 60 width units: a CJK character counts 2),
   with `latest_at`, when it was written, and `replyIs: "reply"` when `reply` is the node's chat

@@ -1836,6 +1836,8 @@ async function experimentSwitched(): Promise<boolean> {
   // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts): read by every reply's tell above.
   (await import('./org/thread-below-switch.js')).setThreadsBelow(experimentalEnabled(flags, 'threads_below'));
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
+  // A node closes its own finished thread with its reason (org/thread-node-close.ts): read by every close and its rules.
+  (await import('./org/thread-node-close.js')).setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'));
   (await import('./org/thread-one-object-switch.js')).setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');

@@ -97,6 +97,7 @@
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
+import { withNodeCloses } from '../org/thread-node-close.js'
 import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, type ReplyRule } from '../org/thread-rules.js'
 import { threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
@@ -581,7 +582,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   const only = threadsOnlyFor(task)
   const R = replyIsCardNow() ? (cardStreamNow() ? TASK_LINES_STREAM : TASK_LINES_REPLY) : null
   const lines = (settleNow() ? (only ? R?.onlyKinds ?? TASK_ONLY_LINES_KINDS : R?.kinds ?? TASK_LINES_KINDS) : (only ? R?.only ?? TASK_ONLY_LINES : R?.lines ?? TASK_LINES))[modeNow()]
-  if (keepsThreads(task)) return [['org-role', withLayers(replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain, replyTagNow())]]
+  if (keepsThreads(task)) return [['org-role', withNodeCloses(withLayers(replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain, replyTagNow()))]]
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
   return []
@@ -633,7 +634,7 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
   const lines = (settleNow() ? (stream ? ORG_LINES_KINDS_STREAM : reply ? ORG_LINES_KINDS_REPLY : ORG_LINES_KINDS) : (stream ? ORG_LINES_STREAM : reply ? ORG_LINES_REPLY : ORG_LINES))[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
-  return withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag) + MESSAGE_ABOUT_LINE
+  return withNodeCloses(withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag)) + MESSAGE_ABOUT_LINE
 }
 
 /**

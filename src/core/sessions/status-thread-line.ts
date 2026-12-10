@@ -35,6 +35,7 @@ import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import type { Described } from '../org/thread-reply-view.js';
+import { nodeClosesNow } from '../org/thread-node-close.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
 export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
@@ -203,6 +204,9 @@ function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: strin
   return !doneHoldsResult(shown);
 }
 
+/** A done line that closes its thread as finished: the switch on and its latest, the reason, given (org/thread-node-close.ts). */
+export const finishedLine = (line: Pick<StatusThreadLine, 'state' | 'latest'>): boolean => line.state === 'done' && !!line.latest?.trim() && nodeClosesNow();
+
 const none = (why: LineUnwrittenReason): LinePlan => ({ patch: null, why });
 const wrote = (patch: ThreadPatch, room?: number, lost?: boolean): LinePlan => ({ patch, why: 'written', ...(room !== undefined ? { room } : {}), ...(lost ? { lost: true as const } : {}) });
 
@@ -224,6 +228,10 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   // (review 2026-11-23); the next question asks for the line again.
   if (line.progress && !reply) return none('words_dropped');
   if (line.state === 'done') {
+    // threads_node_closes_finished: the node says it is over, its latest the reason; it closes to his
+    // Done with no reaction of his (org/thread-node-close.ts refuses it while his question waits: the
+    // fallback below writes it answered then).
+    if (finishedLine(line)) return wrote({ close: nodeOpened(t) ? 'dropped' : 'acked', close_why: line.latest!, ...(reply ? { reply } : {}) });
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return wrote({ close: 'dropped', ...(reply ? { reply } : {}) });
     // Its words above the node's own result, kept whole (lineSummary). Words that do not fit: on a card
@@ -435,7 +443,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
-    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
+    const own = !t.closed && line.state === 'done' && !finishedLine(line) && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
     const plan = replyIsCard ? withReplyMarks(t, line, planned) : planned;

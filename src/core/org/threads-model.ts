@@ -111,6 +111,7 @@ import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
+import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
 
 export { isPlainReaction };
 
@@ -346,6 +347,13 @@ export interface ThreadClosed {
    * by the node.
    */
   onHisWord?: boolean;
+  /**
+   * The node closed it as finished or no longer valid, with no reaction of his, and said why in one
+   * line (thread-node-close.ts, threads_node_closes_finished): his card in Done shows it. Nothing of
+   * his is marked read by it. An older build keeps it (normalizeThread spreads the close) and an
+   * older phone, which decodes only how, at and by, reads an ordinary close by the node.
+   */
+  why?: string;
 }
 
 /** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts). */
@@ -1546,6 +1554,8 @@ export interface ThreadPatch {
   /** Add these tasks to the list. */
   add_tasks?: string[];
   close?: ThreadCloseHow;
+  /** With close from the node itself, threads_node_closes_finished on: one line why it is over; no reaction of his needed (thread-node-close.ts). Stored as `closed.why`. */
+  close_why?: string;
   reopen?: boolean;
   /** He already knows every exchange through this message (tm-...), or "all": they fold to context. */
   known?: string;
@@ -1667,6 +1677,7 @@ function checkPatch(p: ThreadPatch): void {
   if (p.title !== undefined && (typeof p.title !== 'string' || !p.title.trim())) throw new ThreadError('bad_input', 400, 'title must be a few words.');
   if (p.state !== undefined && !THREAD_STATES.includes(p.state)) throw new ThreadError('bad_input', 400, `state must be one of ${THREAD_STATES.join(', ')}.`);
   if (p.close !== undefined && !THREAD_CLOSE_HOWS.includes(p.close)) throw new ThreadError('bad_input', 400, `close must be one of ${THREAD_CLOSE_HOWS.join(', ')}.`);
+  if (p.close_why !== undefined && !p.close) throw new ThreadError('bad_input', 400, 'close_why goes with close: acked (finished) or dropped (no longer valid).');
   if (p.close && p.reopen) throw new ThreadError('bad_input', 400, 'close and reopen cannot go together.');
   if (p.snooze !== undefined && typeof p.snooze !== 'string') throw new ThreadError('bad_input', 400, 'snooze must be an ISO datetime, a duration like "4h", or "".');
   if (p.close && p.snooze) throw new ThreadError('bad_input', 400, 'close and snooze cannot go together.');
@@ -1863,7 +1874,8 @@ function notReacted(what: string, at: string, words?: string, read = false): Thr
       + (quoted
         ? 'The user_words you quoted are not in a message of his in this thread written after everything said in it: quote his words exactly, from his latest message (merge it into this thread first when it was filed elsewhere).'
         : 'If he asked you in his own words to close it, or said it is done or no longer wanted, close it with user_words quoting them.');
-  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}`);
+  // threads_node_closes_finished: a close names the door that needs no reaction of his (thread-node-close.ts).
+  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}${what === 'closed' && nodeClosesNow() ? ` ${FINISHED_DOOR}` : ''}`);
 }
 
 /** He watches it: a node's write may not end his watch (an unwatch, or a close that takes it out of Watching). */
@@ -2120,7 +2132,17 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
-  if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
+  // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
+  // none of the reaction checks below, only its own refusals (his decision, his question, another node).
+  const finished = !!patch.close && patch.close_why !== undefined && by !== 'human' && nodeClosesNow() && !cur.closed;
+  if (finished) {
+    const why = closeWhyOf(patch.close_why);
+    if (typeof why !== 'string') throw new ThreadError(why.code, why.status, why.message);
+    const refused = finishedCloseRefusal(file, cur, by);
+    if (refused) throw new ThreadError(refused.code, refused.status, refused.message);
+    next.closed = { how: patch.close!, at, by, why };
+    delete next.snoozed;
+  } else if (patch.close && (!(cur.closed && cur.closed.how === patch.close) || by === 'human' && cur.closed.reacted)) {
     // A thread the node opened that he never answered may be dropped by it: he was never asked yet.
     const ownUnseen = patch.close === 'dropped' && !!cur.opener && !cur.messages.length && by === cur.opener.by;
     // A close of what he acknowledged with its result, by a line or the node's own thread_update: his
