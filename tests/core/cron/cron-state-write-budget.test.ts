@@ -86,7 +86,7 @@ function writeTimer(state: CronServiceState) {
 
 beforeEach(async () => {
   // setTimeout too: the store's real write timer (persistRoutineCheck, ROUTINE_WRITE_DELAY_MS) must
-  // never end on its own. A run slowed past 30 s of real time (a loaded test host) let it flush
+  // never end on its own. A run slowed past the delay in real time (a loaded test host) let it flush
   // in the middle of a burst, one write more than the test clock allows: writeTimer drives it.
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   vi.setSystemTime(now.value)
@@ -108,7 +108,8 @@ describe('a quiet check cycle rewrites cron-state.json at most once per ROUTINE_
     const runTimer = writeTimer(state)
     _resetJsonIoForTesting()
 
-    const SPAN_MS = 4 * MIN
+    // Three write delays and a little: several shared writes, and rereads in between.
+    const SPAN_MS = 3 * ROUTINE_WRITE_DELAY_MS + MIN
     const EDIT_AT_MS = 95 * SEC
     const writes: Array<{ atMs: number; edit: boolean; stop?: boolean }> = []
     const lastCheck = new Map<string, number>()

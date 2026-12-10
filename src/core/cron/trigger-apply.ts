@@ -436,9 +436,16 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
  * one of the largest sources of the server's garbage. Losing the last few seconds of such lines to
  * a crash loses no fire, no notice and no error count: those always write at once. At 10 s it
  * was still 8 writes of the 1.1 MB file a minute (2026-11-25, 222 triggers checking about once a
- * second between them), so the checks wait up to 30 s: about 2 a minute.
+ * second between them), so the checks waited up to 30 s: about 2 a minute.
+ *
+ * Five minutes since 2026-12-10: at 30 s the file was still written whole 21 to 25 times in 10
+ * minutes on the live server (1.2 MB each, about 3.5 GB of disk writes a day for lines nobody
+ * reads from the file). Nothing reads them there but this server's next start: every reader in
+ * the process reads the store in memory, the routines copy leaves a trigger's check record out
+ * (replication/kinds/routines.ts), a stop writes what waits (flushRoutineChecks), and after a
+ * crash each host's first configure replays every trigger's latest check.
  */
-export const ROUTINE_WRITE_DELAY_MS = 30_000;
+export const ROUTINE_WRITE_DELAY_MS = 5 * 60_000;
 
 /** Record a routine check: `store` holds it now, one write within ROUTINE_WRITE_DELAY_MS carries it. */
 export function persistRoutineCheck(state: CronServiceState): void {

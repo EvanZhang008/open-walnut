@@ -71,7 +71,9 @@ describe('routine trigger checks share one write', () => {
     for (let i = 0; i < 5; i++) { const e = checked(job.id); last = e.atMs; await applyTriggerChecked(state, e) }
     expect(stateWrites(state)).toBe(0)
     expect(state.routineWriteTimer).toBeDefined()
-    expect(ROUTINE_WRITE_DELAY_MS).toBeLessThanOrEqual(30_000)
+    // Long enough that the 1.2 MB file is not written whole twice a minute; short enough that a crash loses minutes of check lines, never more.
+    expect(ROUTINE_WRITE_DELAY_MS).toBeGreaterThanOrEqual(5 * 60_000)
+    expect(ROUTINE_WRITE_DELAY_MS).toBeLessThanOrEqual(10 * 60_000)
     // A reader in this process sees every check at once.
     const [listed] = await ops.list(state, { includeDisabled: true })
     expect(listed!.state.lastCheck?.atMs).toBe(last)
