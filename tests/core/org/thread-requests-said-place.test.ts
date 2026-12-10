@@ -91,11 +91,16 @@ describe('continues (C3, C8, C12)', () => {
     expect(shape(f).map((r) => r.replies)).toEqual([['A1 working', 'A2 answer'], ['B1 working']])
   })
 
-  it('the place goes with the words this write put there: a decision stays under his newest request', () => {
+  it('the place goes with the words this write put there: a decision stays under his newest request, and a needs line\'s continues is refused and told', () => {
     const ask = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'needs', ask: 'Compost now or after planting?', askId: 'ak-0000000011', options: [{ label: 'Now' }, { label: 'After' }], reply: 'Compost now or after?', needsAt: at(8) } as OrgThread)
     const f = run(garden(), ask, 8, [said('ask', { reqs: [1] })])
-    expect(f.refused).toEqual([])
+    const why = 'a decision stays under his newest request, so a needs line names no earlier one'
+    expect(f.refused).toEqual([{ thread: T, what: 'continues', code: 'needs', attr: 'continues="#1"', why, text: `${T}: its line's continues="#1" was not applied (${why}), so its reply was filed where Walnut places it by itself.` }])
     expect(f.file).toEqual(write(garden(), ask, 8, [said('ask')]))
+    // The Stop check's dry run refuses it too, before anything is filed.
+    expect(saidRefusedNow(garden().threads, said('ask', { reqs: [1] }))).toEqual(f.refused)
+    // Its newest request named alone is refused all the same: a needs line takes no continues at all.
+    expect(run(garden(), ask, 8, [said('ask', { reqs: [3] })]).refused.map((r) => r.code)).toEqual(['needs'])
   })
 })
 
@@ -238,6 +243,7 @@ describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (
     ['continues and a refused replaces', garden, said('answer', { reqs: [1], replaces: { req: 3 } })],
     ['C3 continues that holds', garden, said('answer', { reqs: [1] })],
     ['C8 two that hold', garden, said('answer', { reqs: [1, 3] })],
+    ['continues on a needs line', garden, said('ask', { reqs: [1] })],
     ['C6 replaces that holds', () => write(garden(), part('tm-f00011', DEPTH, 6), 6, [said('answer', { reqs: [1] })]), said('answer', { replaces: { req: 1 } })],
   ]
   for (const [name, before, line] of lines) {

@@ -257,13 +257,17 @@ yet. "Every experiment on" turns it on.
   refuses the attributes and the store hears no word, as with the switch off.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
   requests on: one sentence of the card rules, right after the states (`thread-rules.ts`
-  `SAID_RULE`, `session-context.ts` `withSaid`; 213 bytes, on top of the close rule: a task's block
-  3,233 to 3,446 bytes, Main's and a lead's 2,867 to 3,080): `update` is news for him while the work
-  goes on (a working line shows him nothing), a reply to an earlier request than his newest adds
-  `continues="#57"`, one correcting the node's answer there `replaces="#57"`. The note on each
-  message of his says its number right after where it went (" as #58", found by the store's own
-  step on the planned filing: `thread-capture-said.ts`) and lists `update` among the states: about
-  15 bytes a message. No reply names are given: `replaces` names the request, and Walnut takes the
+  `SAID_RULE`, `session-context.ts` `withSaid`; 221 bytes, on top of the close rule: a task's block
+  3,233 to 3,454 bytes, Main's and a lead's 2,867 to 3,088): `state="update"` is news for him while
+  the work goes on (a working line shows him nothing; written as the state, so no agent writes an
+  `update` attribute), a reply to an earlier request than his newest adds `continues="#57"`, one
+  correcting the node's answer there `replaces="#57"`. The note on each message of his says its
+  number right after where it went (" as #58"; a new thread "filed as new thread th-x for now (#58)"), found
+  by the store's own step on the planned filing (`thread-capture-said.ts`), run on a slice of the
+  node: the threads with words still to number and the marks the whole file leaves (on an invented
+  node of 400 threads and 4,800 messages, 0.9 ms a send, where the whole file took 45 ms), and it
+  lists `update` among the states: about 15 bytes a message. A needs line's `continues` is refused
+  and told (`validateSaid`, code `needs`): a decision stays under his newest request. No reply names are given: `replaces` names the request, and Walnut takes the
   node's newest answer there. A task's Threads block reworded by a switch gets a version of its own
   words (`session-context.ts` `reversioned`), so a running session is told the new sentence.
   The live card (`lib/card-stream.ts`) still reads lines by pairs only: it reads these attributes

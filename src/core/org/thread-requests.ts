@@ -232,6 +232,21 @@ export function validReplies(v: unknown): ThreadReply[] {
 }
 
 const validNo = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1;
+const validReqNode = (v: unknown): v is string => isStr(v) && v.length > 0 && v.length <= 128;
+const validReactsTo = (v: RequestFields['reactsTo']): boolean => !!v && typeof v === 'object' && validNo(v.req) && (v.reqNode === undefined || isStr(v.reqNode));
+
+/**
+ * A message's or first post's number as normalizeRequestFields keeps it (its node too), and whether it
+ * keeps a reaction, without reading its replies: what a scan of a whole node needs (the note's number,
+ * thread-capture-said.ts), cheap on a long file. Pure.
+ */
+export function requestNumberOf(x: RequestFields): { req: number | undefined; reqNode: string | undefined; reacts: boolean } {
+  return {
+    req: validNo(x.req) ? x.req : undefined,
+    reqNode: validReqNode(x.reqNode) ? x.reqNode : undefined,
+    reacts: x.reactsTo !== undefined && validReactsTo(x.reactsTo),
+  };
+}
 
 /**
  * The requests' fields of a message or first post as an older or another writer may have left them:
@@ -242,11 +257,11 @@ export function normalizeRequestFields<T extends RequestFields>(x: T): T {
   if (x.req === undefined && x.reqNode === undefined && x.round === undefined && x.replies === undefined && x.reactsTo === undefined && x.answerFiled === undefined && x.readable === undefined) return x;
   const drop: Array<keyof RequestFields> = [];
   if (x.req !== undefined && !validNo(x.req)) drop.push('req');
-  if (x.reqNode !== undefined && !(isStr(x.reqNode) && x.reqNode.length > 0 && x.reqNode.length <= 128)) drop.push('reqNode');
+  if (x.reqNode !== undefined && !validReqNode(x.reqNode)) drop.push('reqNode');
   if (x.round !== undefined && !(isStr(x.round) && /^[A-Z]{1,4}$/.test(x.round))) drop.push('round');
   if (x.answerFiled !== undefined && !(isStr(x.answerFiled) && x.answerFiled.length <= 64)) drop.push('answerFiled');
   if (x.readable !== undefined && !(x.readable && typeof x.readable === 'object' && (['title', 'summary', 'lang', 'at', 'of'] as const).every((k) => isStr(x.readable![k])))) drop.push('readable');
-  if (x.reactsTo !== undefined && !(x.reactsTo && typeof x.reactsTo === 'object' && validNo(x.reactsTo.req) && (x.reactsTo.reqNode === undefined || isStr(x.reactsTo.reqNode)))) drop.push('reactsTo');
+  if (x.reactsTo !== undefined && !validReactsTo(x.reactsTo)) drop.push('reactsTo');
   const replies = x.replies === undefined ? undefined : validReplies(x.replies);
   const repliesBad = x.replies !== undefined && !(Array.isArray(x.replies) && replies!.length === x.replies.length);
   if (!drop.length && !repliesBad) return x;

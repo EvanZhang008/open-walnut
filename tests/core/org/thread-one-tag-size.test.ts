@@ -142,11 +142,12 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
  * threads_reply_said (stage 3d; thread-rules.ts SAID_RULE through session-context.ts withSaid): one
  * sentence, after the states, only while the contract is in force (the reply as the card, numbered
  * requests on). Measured 2026-12-10 on top of the lead's close rule (thread-node-close.ts
- * NODE_CLOSE_SWAPS, which costs these blocks no byte): 213 bytes, so a task's block is 3,446 bytes on
- * (3,233 off), Main's and a lead's 3,080 and 3,063 (2,867 and 2,850), a Threads-only task's 3,774 (3,561).
+ * NODE_CLOSE_SWAPS, which costs these blocks no byte): 221 bytes (213 first; review 3d M2 wrote the state
+ * as state="update" so no agent reads update as an attribute, +8), so a task's block is 3,454 bytes on
+ * (3,233 off), Main's and a lead's 3,088 and 3,071 (2,867 and 2,850), a Threads-only task's 3,782 (3,561).
  */
 describe('with the agent\'s word on its reply, the block grows by its one sentence only', () => {
-  const SAID_MAX = 215
+  const SAID_MAX = 223
   const TODAY = { task: { tag: 3_233 }, org: { tagOn: 2_867, tagOff: 2_850 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
@@ -177,7 +178,7 @@ describe('with the agent\'s word on its reply, the block grows by its one senten
         const on = withSaid(base)
         expect(bytes(on) - bytes(base), name).toBe(bytes(SAID_RULE))
         expect(on.split(SAID_RULE).length, name).toBe(2)
-        expect(on, name).toMatch(/or done \([^)]*\)\. update: news for him, work goes on/)
+        expect(on, name).toMatch(/or done \([^)]*\)\. state="update": news for him, work goes on/)
         expect(on.replace(SAID_RULE, ''), name).toBe(base)
       }
     }
@@ -190,7 +191,9 @@ describe('with the agent\'s word on its reply, the block grows by its one senten
   })
 
   it('says each new word the way the reader takes it: update, continues and replaces by number, from the note', () => {
-    expect(SAID_RULE).toContain('update:')
+    expect(SAID_RULE).toContain('state="update":')
+    // Never a bare `update:`, which the rules' `latest:` and `summary:` would make read as an attribute.
+    expect(SAID_RULE).not.toMatch(/(^|[^"])update:/)
     expect(SAID_RULE).toContain('continues="#57"')
     expect(SAID_RULE).toContain('replaces="#57"')
     expect(SAID_RULE).toContain('the note on his message')

@@ -191,7 +191,8 @@ const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
 /**
  * The line's own word on its reply (experiment threads_reply_said, reply-said.ts; stage 3 plan,
- * "Prompt bytes"): what the reply is (update: news while the work goes on; a working line shows him
+ * "Prompt bytes"): what the reply is (state="update": news while the work goes on, written as the
+ * state so no agent reads it as an attribute of its own; a working line shows him
  * nothing) and, for an earlier request than his newest, which one it continues or whose answer it
  * corrects, by the number the note on his message gives (thread-capture.ts). No reply names: a
  * replaces names the request, and Walnut takes the node's newest answer there. Said in the card rules
@@ -199,7 +200,7 @@ const ONE_TAG_CARD_STREAM = cardReply(true);
  * checks every place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts).
  * tests/core/org/thread-one-tag-size.test.ts caps its bytes.
  */
-export const SAID_RULE = 'update: news for him, work goes on (working shows nothing). A reply to an earlier request than his newest adds continues="#57"; '
+export const SAID_RULE = 'state="update": news for him, work goes on (working shows nothing). A reply to an earlier request than his newest adds continues="#57"; '
   + 'one correcting your answer there, replaces="#57" (numbers: the note on his message). ';
 /** The sentence of the card rules SAID_RULE goes before: right after the states, in both forms of the reply as the card. */
 export const SAID_AT = 'Use only a thread id Walnut gave you, never a made-up one. ';

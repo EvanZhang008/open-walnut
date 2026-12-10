@@ -180,7 +180,8 @@ With the experiment `threads_reply_tag` on, for a session the status question as
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
 With `threads_reply_said` in force and numbered requests on, the line also says the number the
-message takes, right after where it went ("filed there as #58"), and names `update` among the
+message takes, right after where it went ("filed there as #58", "filed as new thread th-x for now (#58)"),
+and names `update` among the
 states, so a reply for an earlier request can say `continues="#57"` or `replaces="#57"`: 15 bytes a
 message for a two-digit number (`thread-capture-said.ts`; the rule itself is one sentence of the
 prompt, `thread-rules.ts` `SAID_RULE`). The server checks every number a line names

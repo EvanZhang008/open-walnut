@@ -400,6 +400,9 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.movedTo) return `a follow-up in thread ${s.threadId} ${q(s.title)}, which moved to ${s.movedTo.title} (${s.movedTo.task}) with its work: filed there, and ${s.movedTo.title} reads it. Not yours to act on; at most tell him it is with ${s.movedTo.title} now.`;
   // threads_reply_said: the number his message takes, right after where it went ('' with it off: today's words).
   const n = s.said?.req !== undefined ? ` as #${s.said.req}` : '';
+  // A new thread already reads "filed as": its number in brackets, so the note says "as" once, and its
+  // head stays the one the reader knows (reply-thread.ts HEAD_RE).
+  const nNew = s.said?.req !== undefined ? ` (#${s.said.req})` : '';
   if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   else if (s.followUp) {
     text = s.joined === 'reopened'
@@ -412,11 +415,11 @@ export function threadHintText(s: ThreadHintState): string {
   }
   else if (s.created && s.branchedOut) {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
-    text = `filed as new thread ${s.threadId}${n}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
+    text = `filed as new thread ${s.threadId}${nNew}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();
-    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}${n}.`;
+    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}${nNew}.`;
     // Walnut keeps the threads (threads-kept.ts): its title comes with the status answer, so only a merge is the node's.
     const kept = threadsKeptNow();
     const open = s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ');

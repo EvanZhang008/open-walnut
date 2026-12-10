@@ -33,7 +33,7 @@ const bed = async (id: string) => of((await readThreads(flow.taskId)).threads, i
 const shape = async (id: string) => requestsOf(await bed(id)).map((r) => ({ no: r.no, replies: r.replies.map((x) => `${x.name} ${x.kind}`) }))
 const prompt = async () => (await buildSessionContext(flow.taskId)).systemPrompt
 /** The number the note on his message gave it. */
-const numberIn = (hint: string): number => Number(/ as #(\d+)[.,:]/.exec(hint)?.[1] ?? NaN)
+const numberIn = (hint: string): number => Number(/(?: as #|\(#)(\d+)[).,:]/.exec(hint)?.[1] ?? NaN)
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Bulb planting helper', project: 'Garden' })
@@ -53,7 +53,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     const first = await cliTakes()
     id = filedUnder(first[0])
     const bulbs = numberIn(hintOf(first[0]))
-    expect(hintOf(first[0])).toContain(`filed as new thread ${id} for now as #${bulbs}.`)
+    expect(hintOf(first[0])).toContain(`filed as new thread ${id} for now (#${bulbs}).`)
     await questionAfter(await turnEnds(first, `Checking how clay changes the depth first.\n\n<walnut-card thread="${id}" state="waiting"/>`))
 
     await say('And should the bed get compost first?', id)
