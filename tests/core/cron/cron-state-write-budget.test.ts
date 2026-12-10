@@ -53,6 +53,9 @@ async function addTriggers(state: CronServiceState, n: number): Promise<string[]
     } as any)
     ids.push(job.id)
   }
+  // Added on a frozen clock, so each id differs only in its 16 random bits: two jobs with one id
+  // share one sidecar entry and a check row goes missing (job-id-collision.test.ts).
+  expect(new Set(ids).size, 'every trigger has its own id').toBe(ids.length)
   return ids
 }
 

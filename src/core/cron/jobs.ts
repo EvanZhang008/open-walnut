@@ -239,9 +239,25 @@ function wakeAtMsOf(state: CronServiceState, j: CronJob): number | undefined {
   return typeof guard === 'number' && guard > next ? guard : next;
 }
 
+/**
+ * An id no job in the store holds. generateId() is base36(now) plus 16 random bits, so ids minted
+ * in one millisecond collide (200 of them: about one time in four). Two jobs with one id share one
+ * entry of cron-state.json (keyed by id), so the next write kept only the second job's state: the
+ * first one's checks, error count and next run were lost without a word.
+ */
+function unusedJobId(state: CronServiceState): string {
+  const taken = new Set(state.store?.jobs.map((j) => j.id));
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const id = generateId();
+    if (!taken.has(id)) return id;
+  }
+  throw new Error('cron: no unused job id after 100 tries');
+}
+
 export function createJob(state: CronServiceState, input: CronJobCreate, givenId?: string): CronJob {
   const now = state.deps.nowMs();
-  const id = givenId || generateId();
+  // A given id that is taken is the caller's to handle (ops.add returns the job that holds it).
+  const id = givenId || unusedJobId(state);
   const schedule =
     input.schedule.kind === 'every'
       ? { ...input.schedule, anchorMs: resolveEveryAnchorMs(input.schedule, now) }
