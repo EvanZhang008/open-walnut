@@ -37,6 +37,7 @@ import {
   clearAll,
   listNoteSyncMeta,
   touchNoteStat,
+  noteStatIs,
   type NoteRow,
   type LinkEdge,
   type TagEdge,
@@ -254,8 +255,12 @@ async function reconcileNoteInternal(
   if (getNoteHash(relPath) === fileHash) {
     // Unchanged content — but refresh the stat columns so an mtime-only touch
     // doesn't keep re-flagging this note in every boot's drift scan.
+    // A row that holds this stat already is left as it is, with no lock taken for it (2026-12-10:
+    // 7,400 unchanged notes were reconciled three times in 25 minutes on the maintainer's Mac).
+    const modified = stat.mtime.toISOString()
+    if (noteStatIs(relPath, modified, stat.size)) return null
     await withFileLock(NOTES_INDEX_PATH, async () => {
-      touchNoteStat(relPath, stat.mtime.toISOString(), stat.size)
+      touchNoteStat(relPath, modified, stat.size)
     })
     return null
   }

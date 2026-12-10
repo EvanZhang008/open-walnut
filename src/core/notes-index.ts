@@ -122,13 +122,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
 -- The 3 standard external-content triggers keep notes_fts coherent automatically.
 -- An external-content FTS5 table is NOT auto-maintained: on UPDATE/DELETE we must
 -- issue the FTS5 'delete' command WITH THE OLD column values, THEN insert new ones.
+-- The update trigger names the indexed columns: an update of a row's other columns
+-- (its stat, its hash) leaves the full-text index alone (dropWideFtsUpdateTriggers below).
 CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
   INSERT INTO notes_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body);
 END;
 CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
   INSERT INTO notes_fts(notes_fts, rowid, title, body) VALUES('delete', old.rowid, old.title, old.body);
 END;
-CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN
+CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE OF title, body ON notes BEGIN
   INSERT INTO notes_fts(notes_fts, rowid, title, body) VALUES('delete', old.rowid, old.title, old.body);
   INSERT INTO notes_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body);
 END;
@@ -160,7 +162,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS attach_ad AFTER DELETE ON attachment_text BEGIN
   INSERT INTO attachment_fts(attachment_fts, rowid, text) VALUES('delete', old.rowid, old.text);
 END;
-CREATE TRIGGER IF NOT EXISTS attach_au AFTER UPDATE ON attachment_text BEGIN
+CREATE TRIGGER IF NOT EXISTS attach_au AFTER UPDATE OF text ON attachment_text BEGIN
   INSERT INTO attachment_fts(attachment_fts, rowid, text) VALUES('delete', old.rowid, old.text);
   INSERT INTO attachment_fts(rowid, text) VALUES (new.rowid, new.text);
 END;
@@ -192,6 +194,32 @@ export function getNotesIndexDb(): DatabaseType | null {
   }
 }
 
+/**
+ * The update triggers of an index made before they named their columns: `AFTER UPDATE ON notes`
+ * ran for every update, so one that changed only a row's stat took the note's whole body out of
+ * the full-text index and put it back, each in its own transaction.
+ *
+ * Why (2026-12-10 on the maintainer's Mac, read from the WAL's frames): 7,400 notes holding 26 MB
+ * of text were reconciled with nothing changed, three times in 25 minutes, and each pass wrote
+ * about 350 MB to this file: 68,000 frames of full-text data, 75,000 of pages it then freed, and
+ * only 324 of the notes themselves. It was the largest writer of a server that wrote 89 GiB a day.
+ * CREATE TRIGGER IF NOT EXISTS keeps an old definition, so an old one is dropped before the schema
+ * runs and the schema makes it again, from its one definition. A drop that fails (another process
+ * holds the file) leaves the old trigger for the next open: it is slower, never wrong.
+ */
+const FTS_UPDATE_TRIGGERS = ['notes_au', 'attach_au']
+
+function dropWideFtsUpdateTriggers(handle: DatabaseType): void {
+  try {
+    for (const name of FTS_UPDATE_TRIGGERS) {
+      const row = handle.prepare(`SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?`).get(name) as { sql: string } | undefined
+      if (row && !/AFTER\s+UPDATE\s+OF\b/i.test(row.sql)) handle.exec(`DROP TRIGGER IF EXISTS ${name}`)
+    }
+  } catch (err) {
+    log.memory.warn('notes-index: the old full-text update triggers stay for now', { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
 /** Open and initialize the sidecar (getNotesIndexDb, and a test's reopen after a wipe). */
 function openNotesIndexDb(): DatabaseType {
   fs.mkdirSync(path.dirname(NOTES_INDEX_PATH), { recursive: true })
@@ -202,6 +230,7 @@ function openNotesIndexDb(): DatabaseType {
     handle.pragma('synchronous = NORMAL')
     // What a delete frees inside a page is zeroed (a locked note's old text, locked-note-residue.ts).
     handle.pragma('secure_delete = FAST')
+    dropWideFtsUpdateTriggers(handle)
     handle.exec(SCHEMA_SQL)
     // v1→v2: section-heading search leg needs a headings column on pre-existing
     // DBs (CREATE TABLE IF NOT EXISTS won't add it). Content is backfilled by the
@@ -648,11 +677,19 @@ export function listNoteSyncMeta(): NoteSyncMeta[] {
 }
 
 /** Refresh the stat columns on a hash-skip so an mtime-only touch (id back-write,
- * `touch`, git checkout) doesn't re-appear in every boot's drift scan. */
+ * `touch`, git checkout) doesn't re-appear in every boot's drift scan. A row that already holds
+ * this stat is not written: a reconcile of a note nobody changed costs no page. */
 export function touchNoteStat(relPath: string, modified: string, size: number): void {
   const d = getNotesIndexDb()
   if (!d) return
-  d.prepare(`UPDATE notes SET modified=?, size=? WHERE path=?`).run(modified, size, relPath)
+  d.prepare(`UPDATE notes SET modified=?, size=? WHERE path=? AND (modified IS NOT ? OR size IS NOT ?)`).run(modified, size, relPath, modified, size)
+}
+
+/** True when the note's row already holds this stat: nothing to refresh, and no lock to take for it. */
+export function noteStatIs(relPath: string, modified: string, size: number): boolean {
+  const d = getNotesIndexDb()
+  if (!d) return false
+  return !!d.prepare(`SELECT 1 FROM notes WHERE path=? AND modified IS ? AND size IS ?`).get(relPath, modified, size)
 }
 
 export function getNoteHash(relPath: string): string | undefined {
