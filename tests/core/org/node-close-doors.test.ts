@@ -56,7 +56,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
 
 /** Each write that asks updateThread for a close, and what it rests on. `rule`: a node's own close, which must apply the finished-close rule there. */
 const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = {
-  'src/core/sessions/status-thread-line.ts': { n: 4, what: 'a reply\'s card line done: his Acknowledge covering it, the finished close (its latest the reason), a thread the node opened, his reaction to the answer', rule: /finishedLine\(line\)\) return wrote\(\{ close: [^}]*close_why: line\.latest/ },
+  'src/core/sessions/status-thread-line.ts': { n: 3, what: 'a reply\'s card line done, not a finished close, as on main: his Acknowledge covering it, a thread the node opened, his reaction to the answer (each held to his reaction by the seen check)' },
   'src/core/org/threads-store.ts': { n: 2, what: 'his Acknowledge of the last entry, and a place: closed after his Acknowledge (both rest on his act)' },
   'src/core/org/reply-card-decision.ts': { n: 1, what: 'his own decision on the card, quoted as user_words' },
 };
@@ -85,6 +85,8 @@ describe('every close door is named, and a node\'s own close takes the finished-
     expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'), 'utf8')).toMatch(/'user_words', 'close_why'/);
     // Such a close asks no model whether he reacted.
     expect(fs.readFileSync(path.join(ROOT, 'src/core/org/threads-store.ts'), 'utf8')).toMatch(/!placing && !finishedClose &&/);
-    expect(fs.readFileSync(path.join(ROOT, 'src/core/sessions/status-threads.ts'), 'utf8')).toMatch(/l\.state === 'done' && !finishedLine\(l\)/);
+    // A reply's card line done is read as on main: every done line is a claim the seen check reads, and the line path writes no reason.
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/sessions/status-threads.ts'), 'utf8')).toMatch(/\.\.\.lines\.filter\(\(l\) => l\.state === 'done'\)\.map/);
+    for (const f of ['src/core/sessions/status-thread-line.ts', 'src/core/sessions/status-threads.ts']) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/close_why|thread-node-close/);
   });
 });

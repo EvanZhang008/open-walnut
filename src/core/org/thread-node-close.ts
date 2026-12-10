@@ -11,9 +11,9 @@
  * The close is the existing one (close: acked, or dropped for a matter no longer wanted) plus its
  * reason (`close_why`), stored as `closed.why`. No new close kind: `closed.how` is a value an older
  * phone decodes strictly, while an added optional field is one it ignores. Every door a node closes
- * through applies this one rule (tests/core/org/node-close-doors.test.ts): thread_update close with
- * close_why (threads-model.ts updateThread), and a reply's card line state="done", its `latest` the
- * reason (sessions/status-thread-line.ts). Refused: a thread that waits on his
+ * through applies this one rule (tests/core/org/node-close-doors.test.ts): there is one, thread_update
+ * close with close_why (threads-model.ts updateThread). A reply's card line state="done" is not such a
+ * close: it is read as before the switch (sessions/status-thread-line.ts). Refused: a thread that waits on his
  * decision (needs, its options, a decision a task asks), one that holds a question of his without its
  * answer (holding words only, or none), and a thread of another node. Such a close marks nothing as
  * read or known by him and asks no model whether he reacted (thread-seen-check.ts): it claims no
@@ -24,7 +24,6 @@ import { heldOpen } from './thread-answer-facts.js';
 import { owesHim } from './thread-answer-ack.js';
 import { cardView, sharedAnswers } from './thread-view.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-import { replyIsCardNow } from './reply-is-card-switch.js';
 
 const flag = experimentCache('threads_node_closes_finished');
 /** The switch as last read (the status sync and the prompt inputs set it). */
@@ -78,26 +77,30 @@ export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads
 
 /**
  * The Threads rules a node reads, with this rule said in place of the sentence it changes, never
- * longer in bytes (tests/core/org/node-close-rules.test.ts): `[old, new, needs the reply as card]`.
- * The card line form names `latest` as the reason, read only while the reply is the card.
+ * longer in bytes (tests/core/org/thread-node-close.test.ts): `[old, new]`. One door, thread_update
+ * close with close_why, in each form of the rules: the card rules (thread-rules.ts, the summary line
+ * and the reply as the card), the op form and the kept form.
  */
-export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string, boolean]> = [
-  // The reply's card line (thread-rules.ts cardReply): `latest` carries the reason.
-  ['When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". ',
-    'Finished or not valid now, no ask of his open: state="done" latest="<why>", or words="<his>". ', true],
+export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string]> = [
+  // The card rules with a summary line apart (thread-rules.ts ONE_TAG_CARD).
+  ['Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. ',
+    'thread_update: split, move, a fuller summary, tidy; close one over, nothing of his open (close, close_why). '],
+  // The card rules with the reply as the card (thread-rules.ts cardReply).
+  ['Use thread_update to split or move a thread, and for what a "threads to tidy" note names. ',
+    'thread_update: split, move, tidy; close one over, nothing of his open (close, close_why). '],
   // The op form (thread-rules.ts THREADS_KNOWN_RULE).
   ['Silence after your answer is NOT knowing, however clear the answer: the thread stays open in answered with your answer on its card, and you never mark it known or close it then (Walnut refuses). ',
-    'Silence is NOT knowing: an answer he should read stays answered; one finished or no longer valid, with no decision or question of his open, you close with close_why (why): it goes to his Done. ', false],
+    'Silence is NOT knowing: an answer he asked for and should read stays answered; one finished or no longer valid, nothing for him to decide, no question of his unanswered: close it with close_why. '],
   // The kept form (thread-rules.ts KEPT_BODY).
   ['a close he asked for in his own words (close with user_words quoting him)',
-    'a close (user_words quoting him; close_why: why a finished one is over)', false],
+    'a close (user_words quoting him; close_why: why a finished one is over)'],
 ];
 
-/** `text` with the rule said, while the switch is on; byte for byte the same when off. Pure but for the switches. */
-export function withNodeCloses(text: string, on: boolean = nodeClosesNow(), reply: boolean = replyIsCardNow()): string {
+/** `text` with the rule said, while the switch is on; byte for byte the same when off. Pure but for the switch. */
+export function withNodeCloses(text: string, on: boolean = nodeClosesNow()): string {
   if (!on) return text;
   let out = text;
-  // A function, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  for (const [was, now, needsReply] of NODE_CLOSE_SWAPS) if (!needsReply || reply) out = out.split(was).join(now);
+  // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
+  for (const [was, now] of NODE_CLOSE_SWAPS) out = out.split(was).join(now);
   return out;
 }

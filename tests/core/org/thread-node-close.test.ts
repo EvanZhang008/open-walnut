@@ -1,7 +1,7 @@
 /**
  * A node closes its own finished thread with its reason and no reaction of his (experiment
- * threads_node_closes_finished, src/core/org/thread-node-close.ts), through thread_update's close
- * (close_why) and through a reply's card line state="done" (its latest the reason). Refused while it
+ * threads_node_closes_finished, src/core/org/thread-node-close.ts), through its one door, thread_update's
+ * close with close_why; a reply's card line state="done" is read as before the switch. Refused while it
  * waits on his decision, while a question of his has no answer, and for another node's thread. His
  * unread state stays as it was. With the switch off every close is held to his reaction, as before.
  */
@@ -77,37 +77,37 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     expect(his.thread.closed?.why).toBeUndefined();
   });
 
-  it('the line door: a done line with latest closes it as finished; off, it is answered as before', () => {
+  it('a card line done is no finished close: switch on, a done line on a thread he has not reacted to is read as on main', () => {
     const lines = [{ id: 'th-aaaaaa', title: 'Tomato stakes', state: 'done' as const, latest: 'Canes in, all six beds staked', upTo: 'tm-aaaaaa' }];
     const off = planThreadWrites(answered(), lines, []);
-    expect(off.writes[0]?.patch.close).toBeUndefined();
     setNodeCloses(true);
     const on = planThreadWrites(answered(), lines, []);
-    expect(on.writes[0]?.patch).toMatchObject({ close: 'acked', close_why: 'Canes in, all six beds staked' });
-    // Written through the line path, it closes with its reason; a question of his still open refuses it and the fallback writes answered.
-    const done = model.updateThread(answered(), 'th-aaaaaa', on.writes[0]!.patch, by, at(70), undefined, { line: true });
-    expect(done.thread.closed?.why).toBe('Canes in, all six beds staked');
-    // No latest: not the finished close (today's done).
-    const bare = planThreadWrites(answered(), [{ ...lines[0]!, latest: undefined }], []);
-    expect(bare.writes[0]?.patch.close_why).toBeUndefined();
+    expect(on).toEqual(off);
+    expect(on.writes.every((w) => w.patch.close === undefined && w.patch.close_why === undefined)).toBe(true);
+    // Written through the line path, it does not close.
+    for (const w of on.writes) expect(model.updateThread(answered(), 'th-aaaaaa', w.patch, by, at(70), undefined, { line: true }).thread.closed).toBeUndefined();
   });
 
   it('the rules a node reads say it, in no more bytes than the sentences they replace', () => {
     for (const [was, now] of NODE_CLOSE_SWAPS) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was));
     const text = NODE_CLOSE_SWAPS.map(([was]) => was).join('|');
-    expect(withNodeCloses(text, false, true)).toBe(text);
-    const on = withNodeCloses(text, true, true);
+    expect(withNodeCloses(text, false)).toBe(text);
+    const on = withNodeCloses(text, true);
     for (const [, now] of NODE_CLOSE_SWAPS) expect(on).toContain(now);
-    // The card line form only where the reply is the card (it carries latest).
-    expect(withNodeCloses(text, true, false)).toContain(NODE_CLOSE_SWAPS[0]![0]);
+    // Every form names the one door, and none names the card line as a close.
+    for (const [, now] of NODE_CLOSE_SWAPS) expect(now).toContain('close_why');
+    for (const [, now] of NODE_CLOSE_SWAPS) expect(now).not.toContain('state="done"');
   });
 
   it('each sentence it replaces is in the rules a node reads today, so no swap is silently lost', () => {
-    const [card, op, kept] = NODE_CLOSE_SWAPS;
+    const [summaryCard, replyCard, op, kept] = NODE_CLOSE_SWAPS;
+    const card = threadsOneTagRules('beside your chat', '', false);
+    expect(card).toContain(summaryCard![0]);
     for (const reply of [true, 'stream'] as const) {
       const rules = threadsOneTagRules('beside your chat', '', reply);
-      expect(rules).toContain(card![0]);
-      expect(Buffer.byteLength(withNodeCloses(rules, true, true))).toBeLessThanOrEqual(Buffer.byteLength(rules));
+      expect(rules).toContain(replyCard![0]);
+      expect(withNodeCloses(rules, true)).toContain('close_why');
+      expect(Buffer.byteLength(withNodeCloses(rules, true))).toBeLessThanOrEqual(Buffer.byteLength(rules));
     }
     expect(THREADS_KNOWN_RULE).toContain(op![0]);
     expect(THREADS_KEPT_RULE).toContain(kept![0]);

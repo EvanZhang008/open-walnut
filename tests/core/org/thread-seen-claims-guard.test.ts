@@ -93,7 +93,7 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     const lines = fs.readFileSync(path.join(SRC, 'core/sessions/status-threads.ts'), 'utf8')
     const apply = lines.slice(lines.indexOf('export async function applyThreadLines('))
     expect(apply.indexOf('unseenClaims(')).toBeLessThan(apply.indexOf('writeOwnThreads(taskId'))
-    // A seen mark and a done line are both claims, but a done line that closes its thread as finished with its reason (thread-node-close.ts).
-    expect(apply).toMatch(/marks\.seen \?\? \[\]\)\.map\(\(m\) => m\.id\), \.\.\.lines\.filter\(\(l\) => l\.state === 'done' && !finishedLine\(l\)\)/)
+    // A seen mark and a done line are both claims.
+    expect(apply).toMatch(/marks\.seen \?\? \[\]\)\.map\(\(m\) => m\.id\), \.\.\.lines\.filter\(\(l\) => l\.state === 'done'\)/)
   })
 })

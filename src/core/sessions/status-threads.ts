@@ -45,7 +45,7 @@ import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPar
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
 import type { OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
-import { finishedLine, lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
+import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
 export { listForQuestion, threadQuestionFor, threadQuestionOf, type QuestionMemory } from './status-thread-question.js';
 
@@ -407,8 +407,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // A seen mark, and a done line (it may close), rest on his reaction: his words since are read,
     // not only their time (org/thread-seen-check.ts). The write the claim rests on is refused for
     // the threads it names, so their answer stays on his card.
-    // A done line that closes its thread as finished (its latest the reason, org/thread-node-close.ts) claims no reaction: not read.
-    const claimed = [...new Set([...(marks.seen ?? []).map((m) => m.id), ...lines.filter((l) => l.state === 'done' && !finishedLine(l)).map((l) => l.id)])];
+    const claimed = [...new Set([...(marks.seen ?? []).map((m) => m.id), ...lines.filter((l) => l.state === 'done').map((l) => l.id)])];
     const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed) : undefined;
     let held: string[] = [];
     let asked: string[] = [];
