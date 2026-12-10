@@ -79,15 +79,16 @@ const RULE: Record<string, string> = {
   'src/core/org/reply-card-decision.ts needsPatch: reply: c.summary': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: \'\'': 'built only by applyNeedsCard, after its opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts needsPatch: reply: part': 'threads_reply_is_card: the reply\'s words above a decision line with no summary; built only by applyNeedsCard, after its opWroteThisTurn check',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#4': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#5': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#5': 'threads_reply_is_card: a done line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#6': 'threads_reply_is_card: a state line\'s words are the chat reply itself (line.part), planned only past cardLines\' opWroteThisTurn check',
   'src/core/org/reply-card-decision.ts openNewDecision: reply: patch.reply': 'reached only from applyNeedsCard, after its check; a new thread holds no op\'s summary',
   'src/core/org/reply-card-decision.ts openNewDecision: reply: card.since ?? \'\'': 'reached only from applyNeedsCard, after its check',
 }
 const EXEMPT: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'he acknowledged its result: a done line closes it under his Acknowledge, nothing he has not read is lost',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
-  'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'a done line that moves the card to answered with words that do not fit above the node\'s picture: the words go on alone and the session is told the picture is gone (picture_lost, reply-card-told.ts lostPictureText)',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'threads_node_closes_finished: the node closes its finished card with its reason (latest); the card goes to his Done readable, its words its last note, nothing he has not read is lost (org/thread-node-close.ts)',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
+  'src/core/sessions/status-thread-line.ts linePatch: reply#4': 'a done line that moves the card to answered with words that do not fit above the node\'s picture: the words go on alone and the session is told the picture is gone (picture_lost, reply-card-told.ts lostPictureText)',
   'src/core/sessions/status-thread-line.ts planThreadWrites: reply: words': 'he reacted to its answer in his own words: the done line closes it as acknowledged',
   'src/core/org/reply-card-decision.ts applyCloseCard: reply: card.summary': 'he asked to close it in his own words (user_words): the card closes on his word',
 }
