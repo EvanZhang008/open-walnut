@@ -690,10 +690,10 @@
   "code": {
     "apps/mail/mail-html.ts": 1,
     "components/board/board-runtime.css.ts": 5,
-    "components/chat/ChatInput.tsx": 2,
     "components/common/AppErrorBoundary.tsx": 1,
     "components/common/FileSourceEditor.tsx": 1,
     "components/common/MicPopover.tsx": 1,
+    "components/common/textarea-fit.ts": 1,
     "components/notes/RawMarkdownView.tsx": 1,
     "components/sessions/FileTreeContextMenu.tsx": 1,
     "utils/inline-overlay-fit.ts": 1,
