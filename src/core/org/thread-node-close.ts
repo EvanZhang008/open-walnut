@@ -43,6 +43,10 @@ export interface NodeCloseRefusal { code: 'bad_input' | 'not_reacted' | 'no_answ
 /** The field a node adds to close a finished thread, named in every refusal that sends it there. */
 export const CLOSE_WHY_FIELD = 'close_why';
 
+/** Words of the refusals below that the op's corrected call reads (ops/org-threads.ts withCorrectedCall). */
+export const OTHER_NODE_WORDS = 'only that node closes it as finished';
+export const HIS_DECISION_WORDS = 'waits on his decision';
+
 /** The words the not_reacted refusal adds while the switch is on (threads-model.ts notReacted). */
 export const FINISHED_DOOR = `Finished or no longer valid, with nothing for him to decide? close it with its reason: ${CLOSE_WHY_FIELD} "<one line: what finished it, or what changed>".`;
 
@@ -60,10 +64,10 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
  */
 export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads'>, t: OrgThread, by: ThreadWriter): NodeCloseRefusal | null {
   if (by !== `task:${file.taskId}`) {
-    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} is on the Threads of ${file.taskId}; only that node closes it as finished (${CLOSE_WHY_FIELD}). Tell it instead.` };
+    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} is on the Threads of ${file.taskId}; ${OTHER_NODE_WORDS} (${CLOSE_WHY_FIELD}). Tell it instead.` };
   }
   if (t.state === 'needs' || (t.options?.length ?? 0) > 0 || t.askOwner) {
-    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} waits on his decision. His answer, or his own words asking to close it (user_words), closes it; a decision no longer wanted is taken off its card first (state answered or pending, with what changed).` };
+    return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} ${HIS_DECISION_WORDS}. His answer, or his own words asking to close it (user_words), closes it; a decision no longer wanted is taken off its card first (state answered or pending, with what changed).` };
   }
   const held = t.messages.find((m) => heldOpen(t, m));
   const card = held ? null : cardView(t, sharedAnswers(file.threads), { reply: true });

@@ -15,7 +15,7 @@ import type { OpCall } from './core.js'
 import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model.js'
-import { FINISHED_DOOR } from '../core/org/thread-node-close.js'
+import { FINISHED_DOOR, HIS_DECISION_WORDS, OTHER_NODE_WORDS } from '../core/org/thread-node-close.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
 import { ACK_REPLIES_MAX } from '../core/org/thread-requests.js'
 import { messagesAwaitingReply, type StandingThread } from '../core/org/thread-reply-standing.js'
@@ -130,7 +130,7 @@ const OPTIONS_FIX = { options: [{ label: '<your pick>', recommended: true }, { l
  * fields (status, code, whether its answer was lost), so the executor reads it as before; the
  * caller's error object is left as it was.
  */
-function withCorrectedCall(op: string, args: Record<string, unknown>, keys: readonly string[], err: unknown): never {
+export function withCorrectedCall(op: string, args: Record<string, unknown>, keys: readonly string[], err: unknown): never {
   if (!(err instanceof Error)) throw err
   const code = (err as { code?: unknown }).code
   const status = (err as { status?: unknown }).status
@@ -143,6 +143,10 @@ function withCorrectedCall(op: string, args: Record<string, unknown>, keys: read
   // A claim his words were read against offers no retry with user_words: the refusal says what closes it.
   // threads_node_closes_finished: a finished thread's close needs no reaction of his, only its reason (core/org/thread-node-close.ts).
   else if (code === 'not_reacted' && given.close && msg.includes(FINISHED_DOOR)) fix = `${op} ${callArgs(given, { close_why: '<one line: what finished it, or what changed>' })} if it is over, or ${op} ${callArgs(given, { user_words: '<his words asking to close it>' })}`
+  // A finished close refused for another node's thread offers no retry (that node closes it); one refused while it waits
+  // on his decision offers his words without close_why, which would take the same refused path again.
+  else if (code === 'not_reacted' && given.close_why !== undefined && msg.includes(OTHER_NODE_WORDS)) fix = ''
+  else if (code === 'not_reacted' && given.close && given.close_why !== undefined && msg.includes(HIS_DECISION_WORDS)) fix = `${op} ${callArgs(Object.fromEntries(Object.entries(given).filter(([k]) => k !== 'close_why')), { user_words: '<his words asking to close it, quoted from his latest message>' })}`
   else if (code === 'not_reacted' && given.close && !msg.includes(READ_REFUSAL)) fix = `${op} ${callArgs(given, { user_words: '<his words asking to close it, quoted from his latest message>' })}`
   else if (code === 'same_ask') fix = `${op} ${callArgs(given, { same_ask_reason: '<one line: why this is a different decision>' })}, or leave the ask to that task and keep this thread working`
   else if (code === 'last_message' && typeof given.merge_into === 'string') fix = `thread_update {"id":"${String(given.id)}","merge_into":"${given.merge_into}"} (its only message moves with the whole thread)`
