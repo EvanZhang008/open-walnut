@@ -13,10 +13,13 @@
  *   3. a turn that wrote none, and a quiet write (add_tasks, a title): no link;
  *   4. a card line in the turn's last words, its end heard after his next message: the reply of
  *      that turn is linked, not the next one;
- *   5. a server restart between the op and the turn's end: still linked;
- *   6. a delta read: a reply whose call came in an earlier read, a write heard after the reply, a
+ *   5. a card line read at a real turn end (the runner's result on the bus), with the messages the
+ *      turn streamed and with none (a stream read again, a settle no stream reached): linked, the
+ *      change names the session, and the held rows' read carries the line;
+ *   6. a server restart between the op and the turn's end: still linked;
+ *   7. a delta read: a reply whose call came in an earlier read, a write heard after the reply, a
  *      line that moves from a reply of a running turn to its last words, a turn of 1,000 rows;
- *   7. the switch off: nothing linked, no change names a session, no delta carries held lines,
+ *   8. the switch off: nothing linked, no change names a session, no delta carries held lines,
  *      and a write then leaves no mark.
  * Only the Claude CLI is mocked (no CLI runs), and the local daemon's file reader is served from the
  * test's own Claude home.
@@ -136,6 +139,7 @@ async function threads(): Promise<OrgThread[]> {
 }
 
 let calls = 0
+let turnGen = 0
 /** One op call's id (lib/op-call-id.ts shape) and the op id its write carries. */
 const newCall = () => `oc-garden${String(++calls).padStart(8, '0')}`
 const opIdOf = (call: string | undefined, seq = 0): Record<string, string> => (call ? { 'x-walnut-op-id': `${call}-0a1b2c3d-${seq}` } : {})
@@ -249,6 +253,41 @@ describe('a reply linked to the threads its turn wrote', () => {
     const rows = await webRows()
     expect(wroteOf(rows, 'fixed with new hinges')).toEqual([shed])
     expect(rowOf(rows, 'Got the other note')?.wrote).toBeUndefined()
+  })
+
+  it('a card line read at a real turn end, with or without the messages it streamed: its reply carries the thread, live and after a fresh read', async () => {
+    // The turn ends as the runner says it (its result on the bus): the turn-end hook reads the line and writes the thread.
+    const endsWith = async (note: string, words: string, summary: string, streamed: boolean): Promise<Array<{ wroteBy?: string }>> => {
+      await writeChat([{ type: 'user', text: peerNote(note) }])
+      const reply = `${words}\n<walnut-card thread="${shed}" state="answered" summary="${summary}"/>`
+      const [msgId] = await writeChat([{ type: 'assistant', text: reply }])
+      const heard: Array<{ taskId?: string; wroteBy?: string }> = []
+      bus.subscribe('test-card-end', (e) => { if (e.name === EventNames.ORG_THREADS_CHANGED) heard.push(e.data as { taskId?: string; wroteBy?: string }) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
+      try {
+        // A stream read again after a reconnect, or a settle no stream reached: the end knows no message of the turn.
+        if (streamed) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: SID, taskId: leadId, delta: reply, msgId }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+        bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId: leadId, turnGen: ++turnGen, result: reply, isError: false, totalCost: 0.01, costDelta: 0.01, duration: 1000 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+        const deadline = Date.now() + 15_000
+        while (Date.now() < deadline && (await threads()).find((t) => t.id === shed)?.reply !== summary) await new Promise((r) => setTimeout(r, 100))
+        expect((await threads()).find((t) => t.id === shed)).toMatchObject({ reply: summary, state: 'answered' })
+        return heard.filter((d) => d.taskId === leadId)
+      } finally {
+        bus.unsubscribe('test-card-end')
+      }
+    }
+    for (const streamed of [true, false]) {
+      const words = streamed ? 'The shed door swings freely now.' : 'The shed door is oiled and quiet.'
+      const heard = await endsWith(streamed ? 'The door was planed.' : 'The hinges were oiled.', words, streamed ? 'Planed, it swings freely.' : 'Oiled, it is quiet now.', streamed)
+      // Live: the change names the session, so its open chat reads its rows again.
+      expect(heard.some((d) => d.wroteBy === SID), `streamed: ${streamed}`).toBe(true)
+      const rows = await webRows()
+      expect(wroteOf(rows, words), `streamed: ${streamed}`).toEqual([shed])
+      // The held rows' read that change causes gives the reply its line too.
+      const before = rows.slice(0, rows.findIndex((r) => (r.text ?? '').includes(words)) + 1)
+      const late = await deltaRows(before, { lines: true })
+      const replyId = rowOf(rows, words)?.msgId
+      expect(late.rowLines?.find((l) => l.msgId === replyId)?.wrote?.map((t) => t.id), `streamed: ${streamed}`).toEqual([shed])
+    }
   })
 
   it('a server restart between the op and the turn\'s end: the reply is still linked', async () => {

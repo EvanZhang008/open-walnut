@@ -80,6 +80,33 @@ describe('every way a turn writes a thread is seen by the link', () => {
     expect(TURN_WRITE_DOORS['inbox update filed as a thread']).toMatch(/^links/)
   })
 
+  it('every writtenByTurn call in src places its mark by something its rows keep: an op call, or the reply row', () => {
+    // A mark with neither is placed by its time alone, and a turn within seconds of it (or an end heard
+    // late) leaves the reply with no line (2026-12-10: card lines read at an end that streamed nothing).
+    const TIME_ONLY: Record<string, string> = {
+      'src/core/org/reply-card-stop.ts': 'the check runs while the turn still works, at the moment its last words are written: its own time is that turn\'s',
+    }
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(rel)
+        else if (rel.endsWith('.ts') && rel !== 'src/core/org/turn-wrote.ts') files.push(rel)
+      }
+    }
+    walk('src')
+    const calls: Array<{ file: string; door: string }> = []
+    for (const file of files) {
+      const src = read(file)
+      for (const m of src.matchAll(/writtenByTurn\((?!turn)/g)) calls.push({ file, door: src.slice(m.index! + 'writtenByTurn('.length).split('=>')[0]! })
+    }
+    expect(calls.length).toBeGreaterThan(5)
+    for (const c of calls) {
+      if (/^\s*opTurn\(/.test(c.door) || /\brow\b/.test(c.door)) continue
+      expect(TIME_ONLY[c.file], `${c.file}: writtenByTurn(${c.door.slice(0, 80)}) names no op call and no reply row: pass row (turn-lines-durable.ts endReplyRow), or list it in TIME_ONLY with why its time places it`).toBeDefined()
+    }
+  })
+
   it('only a new thread, a new summary, or a move to answered or needs links', () => {
     const t = { reply: 'Two weeks.', state: 'answered' as const }
     expect(linkingWrite(undefined, t)).toBe(true)

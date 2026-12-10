@@ -119,16 +119,44 @@ export function turnRows(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromT
  */
 export async function turnFromTranscript(sessionId: string, end: TurnEndKnown): Promise<TurnFromTranscript | null> {
   try {
-    const { getSessionByClaudeId } = await import('../session-tracker.js');
-    const rec = await getSessionByClaudeId(sessionId).catch(() => null);
-    const { readSessionHistoryTail } = await import('../session-history.js');
-    const rows = await withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), TURN_READ_MS, () => null);
+    const rows = await transcriptRows(sessionId);
     if (!rows) return null;
     const turn = turnRows(rows, end);
     return turn.texts.length ? turn : null;
   } catch (err) {
     log.task.warn('reply card lines: a late turn\'s messages could not be read', { sessionId, error: err instanceof Error ? err.message : String(err) });
     return null;
+  }
+}
+
+/** The session's transcript tail as rows, within TURN_READ_MS; null when the read failed or ran out of time. */
+async function transcriptRows(sessionId: string): Promise<readonly SessionHistoryMessage[] | null> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const rec = await getSessionByClaudeId(sessionId).catch(() => null);
+  const { readSessionHistoryTail } = await import('../session-history.js');
+  return withDeadline(readSessionHistoryTail(sessionId, rec?.cwd, rec?.host ?? undefined).catch(() => null), TURN_READ_MS, () => null);
+}
+
+/**
+ * The chat row of a turn end's reply (its message id), for the mark its card lines leave on the threads
+ * they write (experiment reply_turn_threads, turn-wrote.ts): the last message the leader streamed for
+ * the turn, else the transcript's row of the end's own words (endRow by its words, never by its time
+ * alone: a wrong line is worse than none). An end with no streamed message (a stream read again after a
+ * reconnect, a settle no stream reached, a host's end) placed its mark by time, and a turn within
+ * seconds of it, or an end heard late, left the reply with no line (2026-12-10). Undefined when neither
+ * is known: the mark is placed by its time then. Never throws.
+ */
+export async function endReplyRow(sessionId: string, end: { replyIds?: readonly string[]; words?: string; untilMs: number }): Promise<string | undefined> {
+  const streamed = end.replyIds?.at(-1);
+  if (streamed) return streamed;
+  if (!end.words?.trim()) return undefined;
+  try {
+    const rows = await transcriptRows(sessionId);
+    if (!rows) return undefined;
+    const e = endRow(rows, { words: end.words, untilMs: end.untilMs });
+    return e.at >= 0 && !e.byTime ? rows[e.at]!.msgId : undefined;
+  } catch {
+    return undefined;
   }
 }
 
