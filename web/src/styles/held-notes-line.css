@@ -1,0 +1,18 @@
+/* What waits for a session's next message (HeldNotesLine, experiment held_notes_visible): the
+   quiet queued-note line, and its list open under it. Titles wrap in full; only the sender and
+   time line is metadata. */
+.held-notes-line { margin-top: 4px; }
+.held-notes-list {
+  list-style: none;
+  margin: 4px 0 0 auto;
+  padding: 0;
+  width: fit-content;
+  max-width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.held-notes-item { display: flex; flex-direction: column; gap: 0; }
+.held-notes-title { color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; white-space: normal; }
+.held-notes-meta { color: var(--fg-muted); font-size: var(--font-size-xs); }

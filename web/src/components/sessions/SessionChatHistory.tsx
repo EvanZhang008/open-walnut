@@ -52,6 +52,7 @@ import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneT
 import { dedupeOptimisticMessages } from './optimistic-dedup';
 import { headsAsLaunch, nextTryLabel, parkedWords } from './parked-bubbles';
 import { AgentWaitNote } from './AgentWaitNote';
+import { HeldNotesLine } from './HeldNotesLine';
 import { EngineSignInNote, parseNotSignedIn } from './EngineSignInNote';
 import { HistoryGapDivider } from './HistoryGapDivider';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
@@ -884,6 +885,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // place is kept by the message rows on screen (reader-row.ts). Off, today's code paths, untouched.
   const windowBoundOn = useExperimental('chat_render_window_bound');
   const compactionNoteOn = useExperimental('compaction_hold_note');
+  const heldNotesOn = useExperimental('held_notes_visible');
   // Where the reader is before a step opens rows above them, for the session it was taken in: the
   // row at the box's top and how far below the top it sits (else, no such row, the distance from
   // the bottom). Kept current by their own scrolling; held until the step's own pass commits, so a
@@ -7428,6 +7430,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {/* The resolved / failed strip after the page's turns (spec 4, item 5),
             when the last answer has no Asked-from list to go before. */}
         {!stripPlaced && pageStrip}
+        {/* What waits for this session's next message, unseen otherwise (experiment held_notes_visible). */}
+        {heldNotesOn && !onQuestionPage && sessionId && <HeldNotesLine sessionId={sessionId} refreshKey={historyVersion} />}
         {!isStreaming && rowsBelow === 0 && <SessionWorkingIndicator sessionId={sessionId} />}
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}

@@ -39,6 +39,7 @@ import { dashboardRouter } from './routes/dashboard.js'
 import { sessionsRouter } from './routes/sessions.js'
 import { sessionTurnsRouter } from './routes/session-turns.js'
 import { sessionCommitRouter } from './routes/session-commit.js'
+import { sessionHeldNotesRouter } from './routes/session-held-notes.js'
 import { searchRouter } from './routes/search.js'
 import { replicasStatusRouter } from './routes/replicas-status.js'
 import { searchAgentRouter } from './routes/search-agent.js'
@@ -3091,6 +3092,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // settings ride every daemon connect and config change.
   app.use('/api/sessions', sessionTurnsRouter)
   app.use('/api/sessions', sessionCommitRouter) // commit / push / PR from the Changed tab
+  app.use('/api/sessions', sessionHeldNotesRouter) // what waits for a session's next message (held_notes_visible)
   void import('../core/turn-snapshots/settings-push.js').then((m) => m.startTurnSnapshotSettingsSync()).catch(() => {})
   app.use('/api/sessions', sessionsRouter)
   // Agent search mounts BEFORE /api/search so Express never routes it there.
