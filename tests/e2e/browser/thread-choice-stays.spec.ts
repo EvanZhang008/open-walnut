@@ -130,7 +130,11 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ request }) => {
-  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])))
+  // His choice reads every box on the card unless threads_choice_reads_box is on; the walks below the two
+  // that turn it on rely on that read (his press on another box then reads nothing). Held off by name:
+  // another spec holding every_experiment on the shared fixture server turns on every switch never set
+  // alone, and his Undo then wrote an unack (CI, 2026-12-10: "no write for a press the server read nothing of").
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, { ...Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])), threads_choice_reads_box: false })
 })
 
 test.afterEach(async ({ request }) => {
