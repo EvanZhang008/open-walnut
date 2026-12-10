@@ -89,7 +89,7 @@ export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'comple
  */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, ...(p.line ? { line: p.line } : {}) });
+  for (const p of cardStreamParts(texts, { lines: true })) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, ...(p.line ? { line: p.line } : {}) });
   return out;
 }
 

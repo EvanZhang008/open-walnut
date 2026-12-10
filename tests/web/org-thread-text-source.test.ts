@@ -111,13 +111,14 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     // A box's answer and the decision box's own words: its entry's, its opener's or its exchange's
     // writer (sourceOfBox); words being written: their session's answer. A new block must be listed
     // here with its writer.
-    const desc = elements('ThreadReplyDescription')
-    expect(desc).toHaveLength(3)
+    // A box's answer goes through RowWords (card-live-words.tsx), which draws the words being written with their session's answer as writer.
+    const desc = [...elements('ThreadReplyDescription'), ...elements('RowWords')]
+    expect(desc).toHaveLength(2)
     expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
     // The decision box's words: the card's (its held ask's description, the node's summary), else the box's own writer.
     expect(desc.filter((a) => /source=\{source\}/.test(a))).toHaveLength(1)
     expect(src).toMatch(/const source = parts\.description\?\.trim\(\) \? threadSummarySource\(t\) : sourceOfBox\(b, t\);/)
-    expect(desc.filter((a) => /source=\{threadAnswerSource\(/.test(a))).toHaveLength(1)
+    expect(code('web/src/components/org/card-live-words.tsx')).toMatch(/<ThreadReplyDescription text=\{words\} source=\{threadAnswerSource\(/)
     // The node's earlier update behind Earlier (a summary a newer one replaced): the card's summary, written by its node.
     expect(src).toMatch(/if \(b\.history\) return threadSummarySource\(t\);/)
     expect(elements('AgentText')).toHaveLength(0)

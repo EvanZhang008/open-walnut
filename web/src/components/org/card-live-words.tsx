@@ -44,7 +44,7 @@ function LiveWriting({ t, children }: { t: OrgThread; children: ReactNode }) {
   return writing ? <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span> : <>{children}</>;
 }
 
-/** The room of a control the stored answer brings: the same button, hidden and inert. */
-export function LiveRoom({ className, children }: { className: string; children: ReactNode }) {
-  return <button type="button" className={className} disabled tabIndex={-1} aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}>{children}</button>;
+/** The room of a control the stored answer brings: the same button (`primary`, an entry's `ack` key), hidden and inert. */
+export function LiveRoom({ primary = false, ack = false, children }: { primary?: boolean; ack?: boolean; children: ReactNode }) {
+  return <button type="button" className={`btn btn-sm${primary ? ' btn-primary' : ''}${ack ? ' org-thread-entry-ack' : ''}`} disabled tabIndex={-1} aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}>{children}</button>;
 }

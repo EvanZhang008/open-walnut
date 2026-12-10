@@ -210,14 +210,16 @@ describe('thread card words', () => {
       const src = read(file)
       return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => ({ file: path.relative(WEB, file), src, at: m.index! }))
     })
-    const boxes = mountsOf('ThreadReplyDescription')
+    // A row's words, stored or being written (card-live-words.tsx RowWords), are the reply box too.
+    const WORDS_FILE = 'components/org/card-live-words.tsx'
+    const boxes = [...mountsOf('ThreadReplyDescription'), ...mountsOf('RowWords')]
     expect(boxes.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain(BODY_FILE)
     expect(boxes.map((m) => m.file)).toContain(ENTRIES_FILE)
     // The boxes (threads_card_boxes) are a reply-card part too: mounted only where `boxed` is on, which
     // is the switch and replyCard both (thread-card-boxes-guard.test.ts checks every card kind).
     const BOXES_FILE = 'components/org/thread-card-boxes.tsx'
     expect(boxes.map((m) => m.file)).toContain(BOXES_FILE)
-    const parts = new Set([ENTRIES_FILE, BODY_FILE, BOXES_FILE])
+    const parts = new Set([ENTRIES_FILE, BODY_FILE, BOXES_FILE, WORDS_FILE])
     const mountsIn = [...boxes, ...mountsOf('ThreadReplyEntries'), ...mountsOf('ThreadReplyBody')].filter((m) => !parts.has(m.file))
     expect(mountsIn.map((m) => m.file), 'the body is mounted by the card').toContain('components/org/OrgThreads.tsx')
     expect(mountsIn.map((m) => m.file), 'and by a thread of a task below').toContain('components/org/PoppedThreadCard.tsx')
@@ -280,7 +282,9 @@ describe('thread card words', () => {
     // Every file that mounts the reply box for an answer or a description mounts the fold too.
     for (const file of walkTsx(WEB)) {
       const src = read(file)
-      if (file.endsWith('thread-reply-card.tsx') || !tags(src, 'ThreadReplyDescription').length) continue
+      if (file.endsWith('thread-reply-card.tsx') || !(tags(src, 'ThreadReplyDescription').length || tags(src, 'RowWords').length)) continue
+      // A row's words, stored or being written (threads_card_stream): the row that mounts RowWords draws its fold.
+      if (file.endsWith('card-live-words.tsx')) continue
       // A card drawn as boxes (threads_card_boxes, the approved design of 2026-12-05): a box draws his
       // messages, one answer, its keys and its time line; the summary a newer one replaced is the node's
       // earlier update behind the card's Earlier (2026-12-05, one reply is one thing, point 7), never in a box.

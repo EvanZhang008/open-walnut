@@ -441,8 +441,8 @@ describe('every kind of thread card folds through the one fold', () => {
     expect(cards).toEqual(expect.arrayContaining([`${ORG}/OrgThreads.tsx`, `${ORG}/PoppedThreadCard.tsx`, `${ORG}/MergedThreadRow.tsx`, `${ORG}/thread-fold.tsx`]))
     for (const f of cards.filter((x) => !x.endsWith('/thread-fold.tsx'))) {
       const src = read(f)
-      expect(src, f).toMatch(/useThreadFold\(t, badge, /)
-      expect(src, f).toMatch(/<ThreadFoldedItem t=\{t\} badge=\{badge\} onShow=\{fold\.show\}/)
+      expect(src, f).toMatch(/useThreadFold\((?:t|stored), badge, /)
+      expect(src, f).toMatch(/<ThreadFoldedItem t=\{(?:t|stored)\} badge=\{badge\} onShow=\{fold\.show\}/)
       expect(src, f).toMatch(/org-thread-close/)
     }
   })

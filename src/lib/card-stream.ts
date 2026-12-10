@@ -43,9 +43,9 @@ export interface CardStreamLine { state?: string; latest?: string }
  * its messages: card-turn.ts joinTurnWords), and whether it came. A
  * tag that has started and not closed at the end ends the text there; the words still being written
  * show no step of a tag. A second opening of a thread, and words after an opening that went wrong,
- * are no card's: never streamed. Pure.
+ * are no card's: never streamed. `lines`: each closed part carries what its end line says. Pure.
  */
-export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
+export function cardStreamParts(texts: readonly string[], opts: { lines?: boolean } = {}): CardStreamPart[] {
   if (!texts.some((t) => t.includes(HEAD))) return [];
   // An opening written inline goes on a line of its own first, as the reader reads it (card-open-inline.ts).
   const msgs = texts.map((t) => openingsAlone(t).text);
@@ -65,7 +65,7 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
       if (seg.before) pieces.push({ words: seg.before, held: true });
       pieces.push({ words: i === carry.current ? soFar(segText(seg)) : segText(seg), held: false });
     }
-    const line = seg.taken ? lineOf(reads, seg.thread) : undefined;
+    const line = opts.lines && seg.taken ? lineOf(reads, seg.thread) : undefined;
     return { thread: seg.thread, words: joinTurnWords(pieces).words, closed: seg.taken, ...(line ? { line } : {}) };
   });
 }

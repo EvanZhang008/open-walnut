@@ -210,7 +210,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
           {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
           {ack && !live && <CardWriteFailure failure={leave.failure} box={ack.id} />}
           {stay.label}
-          {ack && live && <LiveRoom className="btn btn-sm org-thread-entry-ack">Acknowledge</LiveRoom>}
+          {ack && live && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
           {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
@@ -232,7 +232,7 @@ export function CardBoxFootAck({ onAck, room = false }: { onAck: () => void; roo
     <span className="org-thread-foot-ack">
       {/* While a reply is written into the card its press would read an answer not stored yet: its room (card-live-words.tsx). */}
       {room
-        ? <LiveRoom className="btn btn-sm org-thread-entry-ack">Acknowledge</LiveRoom>
+        ? <LiveRoom ack>Acknowledge</LiveRoom>
         : <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-ack" onClick={onAck}>Acknowledge</button>}
     </span>
   );

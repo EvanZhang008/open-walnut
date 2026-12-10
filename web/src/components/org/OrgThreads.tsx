@@ -510,7 +510,7 @@ function ThreadCard({ t: stored, all, shared, tasks, state, onFollowUp, name, no
             {/* Boxed, two or more boxes with their own Acknowledge: the card's own button reads them all, in one write (CardAckAll). */}
             {boxed && <CardAckAll t={t} boxes={boxes} compact={!!compact} decides={!!decisionKind} onAck={(p) => void leave.patch(p)} />}
             {/* While a reply is written its press would read an answer not stored yet: its room (card-live-words.tsx). */}
-            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && live && <LiveRoom className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom>}
+            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && live && <LiveRoom primary={!quietAck}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</LiveRoom>}
             {!boxed && cardAck && showsAcknowledge(t) && ackPatch && !live && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter && !boxFields ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />

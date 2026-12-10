@@ -175,7 +175,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
                 <div className="org-thread-entry-ackline">
                   <CardWriteFailure failure={leave.failure} box={ackId} />
                   <BoxStaySlot />
-                  {holdAck && ackId && writing && <LiveRoom className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'}>Acknowledge</LiveRoom>}
+                  {holdAck && ackId && writing && <LiveRoom primary={holdPrimary} ack>Acknowledge</LiveRoom>}
                   {holdAck && ackId && !writing && <button type="button" className={holdPrimary ? 'btn btn-sm btn-primary org-thread-entry-ack' : 'btn btn-sm org-thread-entry-ack'} {...(holdPrimary ? { 'data-primary': '' } : {})} data-testid="org-thread-entry-ack" title="Mark this reply as read. The question stays open until its answer comes." onClick={() => void leave.patch(ackAnswersPatch([{ id: ackId, at: h.answer!.at }]), ackId)}>Acknowledge</button>}
                 </div>
               )}
@@ -195,7 +195,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}><LiveWhen t={t} live={writing}>{when(e.at, now)}</LiveWhen></span>}
               {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}
               {entryAck && <CardWriteFailure failure={leave.failure} box={ackSeenOfEntry(e).id} />}
-              {entryAck && writing && <LiveRoom className="btn btn-sm org-thread-entry-ack">Acknowledge</LiveRoom>}
+              {entryAck && writing && <LiveRoom ack>Acknowledge</LiveRoom>}
               {entryAck && !writing && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ackSeenOfEntry(e)]), ackSeenOfEntry(e).id)}>Acknowledge</button>}
               <BoxStaySlot />
             </div>
