@@ -18,7 +18,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
-import { writeJsonFile } from '../../utils/fs.js';
+import { writeJsonText } from '../../utils/fs.js';
 import { ROW_AFTER_MS } from './thread-answer-rows.js';
 import type { AnswerRow } from './thread-row-words.js';
 import type { ThreadMessage } from './threads-model.js';
@@ -86,7 +86,8 @@ export function loadRowsReach(): Promise<void> {
 function saveRowsReach(): void {
   const data: Record<string, unknown> = Object.fromEntries(rowsReach);
   if (tries.size) data[TRIES_KEY] = Object.fromEntries(tries);
-  void writeJsonFile(REACH_FILE, data).catch(() => { /* a cache: the next deep read notes it again */ });
+  // Compact: the counts ride every pass that bumps one.
+  void writeJsonText(REACH_FILE, JSON.stringify(data) + '\n').catch(() => { /* a cache: the next deep read notes it again */ });
 }
 
 /** A count still running: one whose last bump is within REACH_KEEP_MS (a give-up that ran out starts again). */
@@ -104,17 +105,24 @@ export function gaveUp(id: string, kind: PassKind, nowMs = Date.now()): boolean 
   return kind === 'page' && liveCount(t.p ?? 0, t.pAtMs ?? 0, nowMs) >= TRIES_MAX;
 }
 
-/** One more pass of this kind looked for each of these messages and found no answer (one write for them all). */
+/**
+ * One more pass of this kind looked for each of these messages and found no answer (one write for
+ * them all, none when nothing changed). One that already gave up for this kind is not bumped and its
+ * time not refreshed, so its give-up runs out REACH_KEEP_MS after it was reached.
+ */
 export function noteTries(ids: readonly string[], kind: PassKind, nowMs = Date.now()): void {
-  if (!ids.length) return;
+  let changed = false;
   for (const id of ids) {
+    if (gaveUp(id, kind, nowMs)) continue;
     const t = tries.get(id) ?? { n: 0, atMs: nowMs };
     const next: Tries = kind === 'turn'
       ? { ...t, n: liveCount(t.n, t.atMs, nowMs) + 1, atMs: nowMs }
       : { ...t, p: liveCount(t.p ?? 0, t.pAtMs ?? 0, nowMs) + 1, pAtMs: nowMs };
     tries.delete(id);
     tries.set(id, next);
+    changed = true;
   }
+  if (!changed) return;
   while (tries.size > TRIES_KEPT_MAX) tries.delete(tries.keys().next().value!);
   saveRowsReach();
 }

@@ -294,6 +294,57 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
   })
 })
 
+// 2026-12-10 review, m1 and m2: a message that gave up was bumped again and its time refreshed on
+// every pass another message kept its session waiting, and each pass rewrote the whole file.
+describe('a give-up is kept as it was reached, and the file is written only when a count moved', () => {
+  beforeEach(async () => {
+    fake.rows = chat()
+    fake.msgs = messages()
+    fake.olderPages = []
+    fake.status = 'idle'
+    await new Promise((r) => setTimeout(r, 150))
+    fs.rmSync(await REACH_FILE(), { force: true })
+    vi.useFakeTimers({ toFake: ['Date'] })
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  const keptTries = async () => JSON.parse(fs.readFileSync(await REACH_FILE(), 'utf8'))['#tries'] as Record<string, { n: number; atMs: number; p?: number }>
+
+  it('a message given up is not bumped while another keeps its session waiting: its give-up runs out from when it was reached', async () => {
+    const file = await REACH_FILE()
+    const mod = await restart()
+    for (let i = 0; i < 3; i++) await pass(mod)
+    // A later message keeps the session waiting after the first two give up.
+    fake.msgs.push({ id: 'tm-rake', at: iso(Date.now() - MIN), text: 'Where did the rake go?', via: 'chat', sid: SID })
+    for (let i = 0; i < 3; i++) await pass(mod)
+    await settled(file)
+    const reached = (await keptTries())['tm-hose']
+    expect(reached.n).toBe(6)
+    for (let i = 0; i < 2; i++) { vi.setSystemTime(Date.now() + 3600_000); await pass(mod) }
+    await settled(file)
+    const now = await keptTries()
+    expect(now['tm-hose']).toEqual(reached)
+    expect(now['tm-rake'].n).toBe(5)
+  })
+
+  it('a pass that moved no count writes nothing, and the file is compact', async () => {
+    const file = await REACH_FILE()
+    await restart()
+    const reach = await import('../../../src/core/org/thread-answer-reach.js')
+    for (let i = 0; i < 6; i++) reach.noteTries(['tm-hose'], 'turn')
+    await settled(file)
+    const text = fs.readFileSync(file, 'utf8')
+    expect(text).not.toMatch(/\n /)
+    const stamp = fs.statSync(file).mtimeMs
+    await new Promise((r) => setTimeout(r, 30))
+    reach.noteTries(['tm-hose'], 'turn')
+    reach.noteTries(['tm-hose'], 'page')
+    await new Promise((r) => setTimeout(r, 100))
+    expect(fs.statSync(file).mtimeMs).toBe(stamp)
+    expect(fs.readFileSync(file, 'utf8')).toBe(text)
+  })
+})
+
 // The class: every reader that pages a chat back through rowsSince / rowsSinceRead shares its one
 // paging rule (the page before `since` read too). They are read from the source, so a new caller is named here.
 describe('every caller of the paging read', () => {
