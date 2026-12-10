@@ -19,6 +19,14 @@
  *  - a merge the task's own Threads refuse, and a line's under="..." (threads_layers) the store would refuse;
  *  - a close on his own words (state done with words) the store refuses: written here like a
  *    decision line, so a session never needs a thread_update to close what he asked to close;
+ *  - with threads_reply_said in force (and threads_requests), a line's continues or replaces the turn
+ *    end's write would refuse (thread-requests-said.ts validateSaid, the same check on the threads as
+ *    they stand: saidRefusedNow): held ONCE for that place, whatever turn names it again, with the
+ *    thread's numbers or where the request is now; nothing of the line is written here. Its next stop
+ *    is never checked (the hook's `stop_hook_active`), so the turn end's brake takes a line still wrong:
+ *    its state written, its reply filed by today's rule, told once (reply-card-told.ts refusal.said). A
+ *    decision line is not held for it: its ask stays under his newest request whatever it names, and
+ *    it is written here as before, its refused place handed to the turn's end (holdCards `said`);
  *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
  *    holding nothing new for him (done-has-result.ts; one read for all such lines, begun before the
  *    other checks so it runs beside them). The line stays held as written: if the session gives none
@@ -57,12 +65,16 @@ import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
-import type { SaidRefusal } from './thread-requests-said.js';
+import { saidRefusedNow, type SaidRefusal } from './thread-requests-said.js';
+import { saidLinesNow } from './reply-said.js';
+import { threadsRequestsNow } from './thread-requests-switch.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
+/** A place a line names (threads_reply_said) holds a turn once: after that the turn end's brake tells it. */
+export const SAID_NUDGES = 1;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
 const OWED_MS = 6 * 3600_000;
 /** The hook waits five seconds for all its checks: this one gives up well before. */
@@ -153,6 +165,8 @@ export const CARD_STOP_LINES = {
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */
   under: (thread: string, why: string) => `${thread} was not put under another thread: ${period(why)} Give it a line with its own state, or under="th-..." naming an open thread.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
+  /** A line's continues or replaces the turn end's write would refuse (thread-requests-said.ts validateSaid): `why` names the thread's numbers, or where the request is now. */
+  said: (r: Pick<SaidRefusal, 'thread' | 'what' | 'attr' | 'why'>) => `the line for ${r.thread} names a place for its reply that Walnut cannot take: ${r.attr} (${r.why}). Its line again with ${r.what}="..." naming one that holds, or without ${r.what} for Walnut to place the reply itself.`,
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; ${underNow() ? 'if it serves the work of another open thread, its line with merge="th-..."; if a separate question of it, add under="th-..."' : 'if it is the same matter as another open thread, its line with merge="th-..."'}; if it asks him, its decision line (state="needs" with ask and options); if the result is in, ${replyIsCardNow() ? 'say it in the reply above the same line, with its proof\'s path or link' : 'the same line again with summary="<the result, with its proof\'s path or link>"'}.`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
@@ -193,6 +207,17 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
   if (!ids.length) return;
   noteLineAsks(taskId, ids, []);
   log.task.info('reply card lines: a decision line was not read, the status question names it', { taskId, threads: ids });
+}
+
+/**
+ * The places a line names that the turn end's write would refuse, on the file as it stands: none with
+ * threads_reply_said or threads_requests off (the line is read and held as before), and none for a
+ * decision line (see the header). Pure but for the switches.
+ */
+export function placeRefusedAtStop(file: ThreadsFile, c: CardTag): SaidRefusal[] {
+  if (c.state === 'needs' || !threadsRequestsNow()) return [];
+  const said = saidLinesNow([c])?.[0];
+  return said ? saidRefusedNow(file.threads, said) : [];
 }
 
 async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: boolean }): Promise<CardStop | null> {
@@ -236,6 +261,12 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // threads_reply_said: the places of the lines it writes that the store refused, handed on for the turn's end to tell.
   const saidOut: SaidRefusal[] = [];
   const named = new Set<string>();
+  // threads_reply_said: a place the turn end's write would refuse holds the turn once (SAID_NUDGES), nothing of its line written here.
+  const placeHeld = (c: CardTag): boolean => {
+    const rs = placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${refusal.said(r).key}`) ?? 0) < SAID_NUDGES);
+    for (const r of rs) things.push({ key: refusal.said(r).key, kind: 'said', thread: c.thread, line: CARD_STOP_LINES.said(r) });
+    return rs.length > 0;
+  };
   const now = cardsNow(file, read.cards);
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
   // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it.
@@ -246,6 +277,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
     // He asked to close it, in his own words on the line: closed here, by the store's own rules.
     if (closesNow(c)) {
+      if (placeHeld(c)) continue;
       // The turn's end stopped waiting for this check: it writes nothing more (reply-card.ts stopCheckLive).
       if (!stopCheckLive(sid, turn)) continue;
       noteStopWrite(sid, turn, closeKey(c), true);
@@ -277,6 +309,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
+    if (placeHeld(c)) continue;
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
     // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
     if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }

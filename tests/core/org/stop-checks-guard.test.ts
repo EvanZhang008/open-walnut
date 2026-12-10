@@ -20,7 +20,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, cardStopEnd, cardStopReason } from '../../../src/core/org/reply-card-stop.js'
+import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -158,6 +158,7 @@ describe('the card line check sends back only lines to write', () => {
       missing: CARD_STOP_LINES.missing(t),
       returned: CARD_STOP_LINES.returned(t.id, ['since', 'decision']),
       nothing: CARD_STOP_LINES.nothing(t.id, 'handed'),
+      said: CARD_STOP_LINES.said({ thread: t.id, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${t.id}; its requests: #1, #2` }),
     }
     for (const [kind, text] of Object.entries(texts)) expect(text, kind).not.toMatch(THREAD_WRITE)
     // The store's fields in a decision's refusal are given as the line's own attributes.
@@ -166,6 +167,21 @@ describe('the card line check sends back only lines to write', () => {
     // A close the store refused comes back as a line to write again, with the store's field under the line's name.
     expect(texts.close).toContain('In a card line user_words is words="...".')
     expect(texts.close).toMatch(/its line again with words="\.\.\." quoting him exactly\.$/)
+    // A refused place names the line's attribute and the thread's numbers, and asks for the line again.
+    expect(texts.said).toContain(`continues="#9" (#9 is no request of ${t.id}; its requests: #1, #2). Its line again with continues="..."`)
+  })
+
+  it('a place the turn end would refuse (threads_reply_said) holds a turn once; a stop that follows a hold runs no card check', () => {
+    expect(SAID_NUDGES).toBe(1)
+    expect(src).toContain('placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${refusal.said(r).key}`) ?? 0) < SAID_NUDGES)')
+    // The check is validateSaid itself, on the threads as they stand (thread-requests-said.ts saidRefusedNow), never a copy.
+    expect(src).toContain('saidRefusedNow(file.threads, said)')
+    expect(src).not.toMatch(/\bvalidateSaid\(/)
+    // The hook's second stop of a turn (stop_hook_active) asks the route with again=true: only the language check runs there.
+    const branch = stopBranch()
+    const again = branch.slice(branch.indexOf("if (req.query.again === 'true') {"), branch.indexOf('const { checksWithin }'))
+    expect(again).toContain('replyLanguageAtStop(')
+    expect(again).not.toContain('cardLinesAtStop(')
   })
 
   it('a line that names no open thread, or no thread at all, holds no turn by itself: there is nothing to write in its place', () => {

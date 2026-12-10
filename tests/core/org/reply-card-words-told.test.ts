@@ -37,6 +37,7 @@ const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
   forNow: () => [CARD_STOP_LINES.forNow({ thread, candidates: [thread] }), CARD_STOP_LINES.forNow({ thread, candidates: [thread], under: true })],
   under: () => [CARD_STOP_LINES.under(T, 'threads_layers is off')],
   nothing: () => DONE_KINDS.map((k) => CARD_STOP_LINES.nothing(T, k)),
+  said: () => [CARD_STOP_LINES.said({ thread: T, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3` }), CARD_STOP_LINES.said({ thread: T, what: 'replaces', attr: 'replaces="#2"', why: `#2 is on th-bbbbbbbbbbbb: say it in th-bbbbbbbbbbbb's line` })],
 }
 
 /** One sample of each told refusal: a new builder fails until it has one. */
@@ -60,7 +61,7 @@ const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   cut: () => [refusal.cut(T, 20_000, 16_000, T, 'part'), refusal.cut(T, 400, 240, T, 'summary')],
   newer: () => [refusal.newer(T)],
   turnUnread: () => [refusal.turnUnread('2026-12-08T01:35:09.000Z')],
-  said: () => [refusal.said({ thread: T, what: 'continues', code: 'unknown', text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` })],
+  said: () => [refusal.said({ thread: T, what: 'continues', code: 'unknown', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3`, text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` })],
 }
 
 async function everyText(): Promise<string[]> {

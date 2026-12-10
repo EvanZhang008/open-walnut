@@ -13,6 +13,7 @@ import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/or
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
 import type { SaidLine } from '../../../src/core/org/reply-said.js'
+import { saidRefusedNow } from '../../../src/core/org/thread-requests-said.js'
 
 const NODE = 'node-garden'
 const T = 'th-eeeeee000011'
@@ -150,7 +151,7 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
 
   it('C4: continues="#9" names the thread\'s requests', () => {
     const refused = refusedLike(garden(), summary(DEPTH, 9), said('answer', { reqs: [9] }))
-    expect(refused).toEqual([{ thread: T, what: 'continues', code: 'unknown', text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` }])
+    expect(refused).toEqual([{ thread: T, what: 'continues', code: 'unknown', attr: 'continues="#9"', why: `#9 is no request of ${T}; its requests: #1, #3`, text: `${T}: its line's continues="#9" was not applied (#9 is no request of ${T}; its requests: #1, #3), so its reply was filed where Walnut places it by itself.` }])
   })
 
   it('one unknown number drops the whole continues', () => {
@@ -220,5 +221,37 @@ describe('refused places: told, and the reply filed as with no place (C4, C5, C7
     const b = withRequests(before, next, o)
     expect(b).toEqual(a)
     expect(b.refused).toHaveLength(1)
+  })
+})
+
+describe('the Stop check\'s dry run refuses what the turn end\'s write refuses (slice 3c, saidRefusedNow)', () => {
+  const ask = (x: ThreadsFile) => put(x, { ...get(x, T), state: 'needs', ask: 'Compost now or after planting?', askId: 'ak-0000000012', options: [{ label: 'Now' }, { label: 'After' }], reply: 'Compost now or after?', needsAt: at(5) } as OrgThread)
+  const branched = (x: ThreadsFile) => put(x, { ...get(x, OTHER), branchOf: { id: T, by: 'human', at: at(4), via: 'moved' } } as OrgThread)
+  const lines: Array<[string, () => ThreadsFile, SaidLine]> = [
+    ['C4 unknown', garden, said('answer', { reqs: [9] })],
+    ['one unknown of two', garden, said('answer', { reqs: [1, 9] })],
+    ['C5 on another thread', garden, said('answer', { reqs: [2] })],
+    ['moved into a sub-thread', () => write(garden(), branched, 4), said('answer', { replaces: { req: 2 } })],
+    ['nothing to replace', garden, said('answer', { replaces: { req: 3 } })],
+    ['no such reply', garden, said('answer', { replaces: { req: 1, name: 'A7' } })],
+    ['a decision', () => write(garden(), ask, 5), said('answer', { replaces: { req: 3 } })],
+    ['continues and a refused replaces', garden, said('answer', { reqs: [1], replaces: { req: 3 } })],
+    ['C3 continues that holds', garden, said('answer', { reqs: [1] })],
+    ['C8 two that hold', garden, said('answer', { reqs: [1, 3] })],
+    ['C6 replaces that holds', () => write(garden(), part('tm-f00011', DEPTH, 6), 6, [said('answer', { reqs: [1] })]), said('answer', { replaces: { req: 1 } })],
+  ]
+  for (const [name, before, line] of lines) {
+    it(name, () => {
+      const f = before()
+      const wrote = run(f, summary(DEPTH, 9), 9, [line]).refused
+      expect(saidRefusedNow(f.threads, line)).toEqual(wrote)
+    })
+  }
+
+  it('a line that names no place, a thread not in the file, and a thread with no numbered request yet: nothing', () => {
+    expect(saidRefusedNow(garden().threads, said('answer'))).toEqual([])
+    expect(saidRefusedNow(garden().threads, said('answer', { reqs: [9] }, 'th-eeeeee000099'))).toEqual([])
+    // Written before threads_requests: its node's next write numbers it whole, so only that write can judge the number.
+    expect(saidRefusedNow([thread(T, 1, [msg('tm-f00015', 1, 'Water the beans?')])], said('answer', { reqs: [1] }))).toEqual([])
   })
 })
