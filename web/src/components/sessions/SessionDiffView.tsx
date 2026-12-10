@@ -1389,7 +1389,7 @@ export const FileDiffPane = memo(function FileDiffPane({
         {onToggleRendered && (
           <button
             type="button"
-            className={`session-diff-rendered-toggle${rendered ? ' is-active' : ''}`}
+            className="btn btn-sm session-diff-rendered-toggle"
             onClick={onToggleRendered}
             aria-pressed={rendered}
             title={rendered ? 'Showing the rendered markdown: click for the diff' : 'Show the markdown rendered'}

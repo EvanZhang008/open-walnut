@@ -84,7 +84,7 @@ export function FileSearchBar({
       />
       <button
         type="button"
-        className={`fv-search-case${caseSensitive ? ' active' : ''}`}
+        className="btn btn-icon btn-sm fv-search-case"
        
         onClick={onToggleCase}
         title="Match case"

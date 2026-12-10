@@ -323,8 +323,10 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     // The lighter accent of a link under the pointer is never a fill: in the dark theme it is
     // lighter than the accent, and white read 2.8:1 on it.
     expect(rules.filter((r) => /(?:^|[;\s])background(?:-color)?:[^;]*var\(--accent-hover\)/.test(r.body)).map((r) => r.at)).toEqual([])
-    // The fill is used: a rename that leaves the rules on a token nobody declares fails here.
-    expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(40)
+    // The fill is used: a rename that leaves the rules on a token nobody declares fails here. The
+    // count falls as a hand-drawn solid key becomes the family's (39 on 2026-12-10, when the diff
+    // view's Rendered key lost its own fill), so the floor sits well under it.
+    expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(30)
   })
 
   it('no rule writes white on a state colour as it comes, and the words on one read 4.5:1 or more', () => {

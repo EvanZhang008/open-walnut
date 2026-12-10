@@ -19748,29 +19748,10 @@ a.file-link:hover {
 .fv-search-input[data-empty="true"] {
   border-color: color-mix(in srgb, var(--error) 30%, var(--border));
 }
-/* The case key shows words (Aa), so it keeps a box of its own, in the colours of the icon keys
-   beside it. */
-.fv-search-case {
-  padding: 2px 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  line-height: 1.4;
-}
-.fv-search-case:hover {
-  background: var(--btn-fill);
-  color: var(--fg);
-}
-.fv-search-case.active {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-/* The arrows and the close are the family's 24 px icon keys (buttons.css); the row is as tall as
-   Aa (about 23 px), so a 1 px negative block margin keeps it from growing. */
+/* Match case (Aa, on or off), the arrows and the close are the family's 24 px icon keys
+   (buttons.css); the row is as tall as its field (about 23 px), so a 1 px negative block margin
+   keeps it from growing. */
+.fv-search-case,
 .fv-search-nav,
 .fv-search-close { margin-block: -1px; }
 .fv-search-count {
@@ -21897,19 +21878,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 /* Toolbar: (md) Rendered toggle. (The tree collapse control moved into the
    tree pane itself — .sfe-tree-collapse-btn / .sfe-tree-collapsed-rail,
    shared with the Files tab.) */
-.session-diff-rendered-toggle {
-  /* Off reads like the other off toggles; on is filled (like a selected segment). */
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg-muted);
-  border-radius: var(--radius-full);
-  padding: 3px 10px;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-.session-diff-rendered-toggle.is-active { background: var(--accent-fill); color: var(--on-accent); }
-.session-diff-filepane-head .session-diff-rendered-toggle { flex: 0 0 auto; padding: 2px 8px; font-size: var(--font-size-sm); }
+/* The Rendered key is the family's on/off key (btn btn-sm with aria-pressed, as Next unviewed
+   beside it): no look of its own. On the file's monospace header line it reads in the UI font. */
+.session-diff-filepane-head .session-diff-rendered-toggle { flex: 0 0 auto; font-family: var(--font-sans); }
 
 /* Body = [ file tree | resize | single-file diff ] */
 .session-diff-body {
