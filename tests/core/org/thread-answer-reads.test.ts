@@ -191,8 +191,13 @@ describe('the answer reader reads older pages only when they can hold something 
   it('a give-up runs out with the reach: the message is looked for again six hours on', async () => {
     const file = await REACH_FILE()
     const mod = await restart()
-    for (let i = 0; i < 6; i++) await pass(mod)
-    await settled(file)
+    const { TRIES_MAX } = await import('../../../src/core/org/thread-answer-reach.js')
+    for (let i = 0; i < TRIES_MAX; i++) await pass(mod)
+    // The last pass's write is the one that holds the give-up: wait for it, or it lands over the edit below.
+    await vi.waitFor(() => {
+      const t = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n: number }>
+      expect([t['tm-hose']?.n, t['tm-tulip']?.n]).toEqual([TRIES_MAX, TRIES_MAX])
+    })
     expect(await pass(mod)).toBe(0)
     const kept = JSON.parse(fs.readFileSync(file, 'utf8'))
     for (const id of Object.keys(kept['#tries'])) kept['#tries'][id].atMs -= 6 * 3600_000 + 1
