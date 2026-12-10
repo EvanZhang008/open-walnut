@@ -5,8 +5,9 @@
  * thread only after he reacted (threads-model.ts checkClose, the rule of 2026-11-01: an answer he had
  * not acknowledged was removed from his list), so finished work stayed as cards asking for his
  * Acknowledge. Both hold together this way: nothing he has not read may VANISH (the card goes to his
- * Done group, readable with its result and the node's one line of why), and nothing finished asks
- * for his click.
+ * Done group for a day, then to the folded Archived group as every close does, readable with its
+ * result and the node's one line of why, and kept while unread: threads-model.ts closedKept), and
+ * nothing finished asks for his click.
  *
  * The close is the existing one (close: acked, or dropped for a matter no longer wanted) plus its
  * reason (`close_why`), stored as `closed.why`. No new close kind: `closed.how` is a value an older
@@ -60,9 +61,10 @@ export function closeWhyOf(raw: unknown): string | NodeCloseRefusal {
 /**
  * Why the node `by` may not close thread `t` of `file` as finished, or null when it may. Only the
  * node whose Threads hold it (a lead never closes a task's thread below this way); never while it
- * waits on his decision; never while a question of his on it has no answer. Pure.
+ * waits on his decision; never while a question of his on it has no answer. `shared`: the file's
+ * sharedAnswers, when a caller judging many threads of one file computed it once. Pure.
  */
-export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads'>, t: OrgThread, by: ThreadWriter): NodeCloseRefusal | null {
+export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads'>, t: OrgThread, by: ThreadWriter, shared?: ReadonlySet<string>): NodeCloseRefusal | null {
   if (by !== `task:${file.taskId}`) {
     return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} is on the Threads of ${file.taskId}; ${OTHER_NODE_WORDS} (${CLOSE_WHY_FIELD}). Tell it instead.` };
   }
@@ -70,7 +72,7 @@ export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads
     return { code: 'not_reacted', status: 409, message: `Not closed: thread ${t.id} ${HIS_DECISION_WORDS}. His answer, or his own words asking to close it (user_words), closes it; a decision no longer wanted is taken off its card first (state answered or pending, with what changed).` };
   }
   const held = t.messages.find((m) => heldOpen(t, m));
-  const card = held ? null : cardView(t, sharedAnswers(file.threads), { reply: true });
+  const card = held ? null : cardView(t, shared ?? sharedAnswers(file.threads), { reply: true });
   if (held || (card && owesHim(card))) {
     // His question as the card draws it owed (thread-answer-ack.ts owesHim), or the one on holding words.
     const words = held?.text ?? (card!.asks ?? card!.waiting)[0]?.messages.at(-1)?.text ?? '';

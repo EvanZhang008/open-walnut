@@ -4,14 +4,14 @@
  * refusal, the 24 hour edges, the cap per pass, a reopen that never closes again for the same
  * completion, and nothing of his marked read. Invented garden data.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import {
   COMPLETE_CLOSE_AFTER_MS, COMPLETE_CLOSE_QUIET_MS, COMPLETE_CLOSES_MAX, COMPLETE_CLOSE_STAYS, completeCloseFile, completeCloseVerdict,
-  completeCloseWhy, completeTaskStay, type CompleteTask,
+  COMPLETE_CLOSE_WHY, completeTaskStay, type CompleteTask,
 } from '../../../src/core/org/thread-complete-close.js';
 import { reopenSettled, settledByWalnut, type SettleTask } from '../../../src/core/org/thread-settle.js';
-import { closedAsFinished } from '../../../src/core/org/thread-groups.js';
+import { ARCHIVE_AFTER_MS, closedAsFinished, setDoneKindRead, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
 
 const DAY = 24 * 3600_000;
@@ -33,6 +33,8 @@ const verdict = (t: model.OrgThread, k: CompleteTask = task(), extra: { tasks?: 
   completeCloseVerdict(t, fileOf(t), k, { now: extra.now ?? NOW, ...(extra.tasks ? { tasks: extra.tasks } : {}) });
 
 describe('a completed task\'s answered threads close into Done (threads_complete_task_closes)', () => {
+  afterEach(() => setDoneKindRead(() => ({ counts: false, group: false })));
+
   it('the experiment is registered off, with a short summary', () => {
     const f = EXPERIMENTAL_FEATURES.find((x) => x.id === 'threads_complete_task_closes') as { default: boolean; summary?: string } | undefined;
     expect(f?.default).toBe(false);
@@ -46,8 +48,9 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     const r = completeCloseFile(fileOf(t), task(), { now: NOW });
     expect(r.closed).toEqual(['th-mint']);
     const c = r.file.threads[0]!;
-    expect(c.closed).toEqual({ how: 'acked', at: new Date(NOW).toISOString(), by: 'agent', settled: 'complete', why: completeCloseWhy(DONE_AT) });
-    expect(c.closed!.why).toBe(`Its task was completed ${DONE_AT.slice(0, 10)}.`);
+    expect(c.closed).toEqual({ how: 'acked', at: new Date(NOW).toISOString(), by: 'agent', settled: 'complete', why: COMPLETE_CLOSE_WHY });
+    // No date in the stored sentence: the closed row shows when it closed.
+    expect(c.closed!.why).toBe('Its task was completed.');
     expect(c.completeClosed).toBe(DONE_AT);
     // Nothing of his read, known or reacted; the messages as they were.
     expect(c.messages).toEqual(t.messages);
@@ -73,6 +76,8 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     const t = thread('th-sage');
     expect(verdict(t, task({ org_role: 'lead' }))).toEqual({ closes: false, why: 'node' });
     expect(verdict(t, task({ org_role: 'main' }))).toEqual({ closes: false, why: 'node' });
+    // Every org node, not a list of two: a router too (thread-ended.ts hasOrgRole).
+    expect(verdict(t, task({ org_role: 'router' }))).toEqual({ closes: false, why: 'node' });
     expect(verdict(t, task({ phase: 'IN_PROGRESS' }))).toEqual({ closes: false, why: 'not_complete' });
     expect(verdict(t, task({ completed_at: undefined }))).toEqual({ closes: false, why: 'no_completion' });
     expect(verdict(t, task({ completed_at: iso(2 * 3600_000) }))).toEqual({ closes: false, why: 'too_recent' });
@@ -101,7 +106,13 @@ describe('a completed task\'s answered threads close into Done (threads_complete
 
   it('nothing waits on him or on the node: a decision, an ask owner, his question unanswered or on holding words, his reply on its way', () => {
     expect(verdict(thread('th-b', { options: [{ id: 'o1', label: 'Straw' }, { id: 'o2', label: 'Bark' }] }))).toEqual({ closes: false, why: 'decision' });
-    expect(verdict(thread('th-b', { askOwner: { task: 'bed', at: iso(2 * DAY) } }))).toEqual({ closes: false, why: 'decision' });
+    expect(verdict(thread('th-b', { askOwner: { task: 'bed', at: iso(2 * DAY), by: 'task:bed' } }))).toEqual({ closes: false, why: 'decision' });
+    // A decision asked in another task: owned there (askOwner), or read so by his view (nodeView's askedIn, through extras).
+    expect(verdict(thread('th-b', { askOwner: { task: 'fence', decision: 'd-fence', at: iso(2 * DAY), by: 'task:fence' } }))).toEqual({ closes: false, why: 'decision' });
+    const asks = thread('th-b');
+    const extras = new Map([[asks.id, { askedIn: { task: 'fence', title: 'Mend the fence', ask: 'Wood or wire?', via: 'owner' as const } }]]);
+    expect(completeCloseVerdict(asks, fileOf(asks), task(), { now: NOW, extras })).toEqual({ closes: false, why: 'waits', waits: 'decision' });
+    expect(completeCloseFile(fileOf(asks), task(), { now: NOW, extras }).closed).toEqual([]);
     const asked = thread('th-b');
     const open = { ...asked, messages: [...asked.messages, { id: 'tm-q2', at: iso(2 * DAY - 1_000), text: 'And how thick should the straw be?', via: 'chat' as const }] };
     expect(verdict(open)).toEqual({ closes: false, why: 'owed' });
@@ -155,5 +166,17 @@ describe('a completed task\'s answered threads close into Done (threads_complete
   it('a task that is reopened does not reopen its closed threads', () => {
     const closed = completeCloseFile(fileOf(thread('th-f')), task(), { now: NOW }).file;
     expect(completeCloseFile(closed, task({ phase: 'IN_PROGRESS', completed_at: undefined }), { now: NOW }).file.threads[0]!.closed?.settled).toBe('complete');
+  });
+
+  it('like every close: Done for a day, then Archived, and kept from every prune while he has not read it', () => {
+    setDoneKindRead(() => ({ counts: true, group: true }));
+    const c = completeCloseFile(fileOf(thread('th-g')), task(), { now: NOW }).file.threads[0]!;
+    expect(threadGroupOf(c, true, NOW)).toBe('finished');
+    expect(threadGroupOf(c, true, NOW + ARCHIVE_AFTER_MS - 1)).toBe('finished');
+    expect(threadGroupOf(c, true, NOW + ARCHIVE_AFTER_MS)).toBe('archived');
+    expect(threadGroupOf(c, true, NOW + 30 * DAY)).toBe('archived');
+    // Still unread there: no prune, cap or sweep takes it.
+    expect(model.closedKept(c)).toBe(true);
+    expect(model.sweepClosed(fileOf(c), iso(-30 * DAY)).dropped).toBe(0);
   });
 });

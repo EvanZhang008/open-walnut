@@ -108,12 +108,21 @@ function endedFor(task: EndedTask | undefined, now: number): boolean {
 }
 
 /**
+ * An org node: any task with an `org_role` (Main, a VP, a router, and any role added later). It never
+ * completes as work does, so a rule about a completed task's threads leaves it out
+ * (thread-complete-close.ts too). Pure.
+ */
+export function hasOrgRole(task: Pick<Task, 'org_role'>): boolean {
+  return !!task.org_role;
+}
+
+/**
  * The node's own task is complete and has been for ENDED_MS: no session will write on its threads
- * again. An org node (Main, a VP) never completes, so a completed one is not taken as ended.
+ * again. An org node (hasOrgRole) never completes, so a completed one is not taken as ended.
  */
 function nodeDone(node: string, tasks: ReadonlyMap<string, EndedTask>, now: number): boolean {
   const own = tasks.get(node);
-  return !!own && !own.org_role && endedFor(own, now);
+  return !!own && !hasOrgRole(own) && endedFor(own, now);
 }
 
 /** Every task in `ids` ended and none still shows him a thread of its own (a decision or a result there). Pure. */

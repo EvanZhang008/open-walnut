@@ -4,7 +4,7 @@
  *
  *   A task completed three days ago keeps an answered card he never acknowledged.
  *   1. off: the thread follow pass closes nothing, as before;
- *   2. on: the pass closes it by Walnut with "Its task was completed <date>.", drawn in Done, and
+ *   2. on: the pass closes it by Walnut with "Its task was completed.", drawn in Done, and
  *      nothing of his marked read; on the same pass a card with his decision asked, one with his
  *      question unanswered, one he watches, and a card of a task completed two hours ago all stay;
  *   3. his Reopen opens it, and the next pass leaves it open;
@@ -111,7 +111,7 @@ describe('a completed task\'s answered threads close into Done', () => {
     }, { timeout: 30_000, interval: 500 })
     const done = await stored(bed, card(1).id)
     const completedAt = (await api<{ task: { completed_at: string } }>('GET', `/api/tasks/${bed}`)).json.task.completed_at
-    expect(done.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'complete', why: `Its task was completed ${completedAt.slice(0, 10)}.` })
+    expect(done.closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'complete', why: 'Its task was completed.' })
     expect(closedAsFinished(done)).toBe(true)
     const listed = (await api<{ threads: OrgThread[] }>('GET', `/tasks/${bed}/threads`)).json.threads.find((t) => t.id === card(1).id)!
     expect(listed.closed?.why).toBe(done.closed!.why)

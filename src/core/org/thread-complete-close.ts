@@ -7,8 +7,9 @@
  * waiting for his Acknowledge, many for days.
  *
  * Walnut closes thread `t` of task `task` when ALL hold:
- *   1. `task` is a task, never Main or a lead (a VP is a lead), whose phase is COMPLETE and has been
- *      for COMPLETE_CLOSE_AFTER_MS (`completed_at`; a task with no completion time does not count);
+ *   1. `task` is a task, never an org node (any `org_role`: Main, a VP, a router; thread-ended.ts
+ *      hasOrgRole), whose phase is COMPLETE and has been for COMPLETE_CLOSE_AFTER_MS (`completed_at`;
+ *      a task with no completion time does not count);
  *   2. `t` is open, answered, and nothing on it is newer than COMPLETE_CLOSE_QUIET_MS (his message,
  *      the node's answer, a summary write, any change);
  *   3. nothing waits on him or on the node: the checks a node's finished close makes
@@ -21,12 +22,15 @@
  *      `completeClosed` names the completion it was closed for; a later completion may close it).
  * The close is the existing one: `how: acked` (a value an older phone decodes), by Walnut (`agent`),
  * `settled: 'complete'` so his words on it open it again as any close Walnut made by itself
- * (thread-settle.ts settledByWalnut), and `why`, one line from a constant, so his card stands in Done
- * (thread-groups.ts closedAsFinished) and is never pruned while unread (threads-model.ts closedKept).
- * It marks nothing as read, known or reacted and asks no model. Pure; the pass is
- * thread-complete-close-run.ts.
+ * (thread-settle.ts settledByWalnut), and `why`, one sentence from a constant (no date: the closed row
+ * shows when it closed), so his card follows the rule every close follows: Done for a day
+ * (thread-groups.ts closedAsFinished), then the folded Archived group (archivedNow), kept while unread
+ * (threads-model.ts closedKept), never deleted while it holds something he has not read. It marks
+ * nothing as read, known or reacted and asks no model. Pure; the pass is thread-complete-close-run.ts.
  */
 import { finishedCloseRefusal } from './thread-node-close.js';
+import { hasOrgRole } from './thread-ended.js';
+import { sharedAnswers } from './thread-view.js';
 import { waitsOnHim, type SettleOpts, type SettleStay } from './thread-settle.js';
 import { summaryAt } from './thread-reply-standing.js';
 import { holdsHisWords, type OrgThread, type ThreadsFile } from './threads-model.js';
@@ -45,8 +49,8 @@ export const COMPLETE_CLOSE_QUIET_MS = 24 * 3600_000;
 /** At most this many closes in one pass; the rest close on the next. */
 export const COMPLETE_CLOSES_MAX = 50;
 
-/** The sentence his closed card shows after "Closed by Walnut: ". */
-export const COMPLETE_CLOSE_WHY = 'Its task was completed';
+/** The sentence his closed card shows after "Closed by Walnut: " (`closed.why`); the row shows when it closed. */
+export const COMPLETE_CLOSE_WHY = 'Its task was completed.';
 
 /** Why a task's threads stay open by this rule. */
 export const COMPLETE_TASK_STAYS = ['node', 'not_complete', 'no_completion', 'too_recent'] as const;
@@ -62,7 +66,7 @@ export type CompleteTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'comp
 
 /** Why no thread of `task` closes by this rule now, or null when its threads may. Pure. */
 export function completeTaskStay(task: CompleteTask, now: number): CompleteTaskStay | null {
-  if (task.org_role === 'main' || task.org_role === 'lead') return 'node';
+  if (hasOrgRole(task)) return 'node';
   if (task.phase !== 'COMPLETE') return 'not_complete';
   const at = Date.parse(task.completed_at ?? '');
   if (!Number.isFinite(at)) return 'no_completion';
@@ -80,8 +84,11 @@ function newestOn(t: OrgThread): string {
   return s && s > at ? s : at;
 }
 
+/** What a verdict reads. `shared`: the file's shared answers (thread-view.ts sharedAnswers), computed once per file by completeCloseFile. */
+export type CompleteCloseOpts = Pick<SettleOpts, 'now' | 'tasks' | 'extras'> & { shared?: ReadonlySet<string> };
+
 /** Whether `t` of `file` closes by this rule now, and if not the first condition that keeps it. Pure. */
-export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: CompleteTask, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): CompleteCloseVerdict {
+export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: CompleteTask, opts: CompleteCloseOpts): CompleteCloseVerdict {
   const stay = (why: CompleteCloseStay, waits?: SettleStay): CompleteCloseVerdict => ({ closes: false, why, ...(waits ? { waits } : {}) });
   const off = completeTaskStay(task, opts.now);
   if (off) return stay(off);
@@ -91,21 +98,16 @@ export function completeCloseVerdict(t: OrgThread, file: ThreadsFile, task: Comp
   if (!Number.isFinite(newest) || opts.now - newest < COMPLETE_CLOSE_QUIET_MS) return stay('recent');
   if (t.completeClosed && t.completeClosed === task.completed_at) return stay('reopened');
   if (holdsHisWords(t)) return stay('his_words');
-  const refused = finishedCloseRefusal(file, t, `task:${file.taskId}`);
+  const refused = finishedCloseRefusal(file, t, `task:${file.taskId}`, opts.shared);
   if (refused) return stay(refused.code === 'no_answer' ? 'owed' : 'decision');
   const waits = waitsOnHim(t, file, opts);
   return waits ? stay('waits', waits) : { closes: true };
 }
 
-/** The reason his card shows: "Its task was completed <day>." (the day of `completedAt`, UTC). Pure. */
-export function completeCloseWhy(completedAt: string): string {
-  return `${COMPLETE_CLOSE_WHY} ${completedAt.slice(0, 10)}.`;
-}
-
 /** `t` closed by this rule at `at`: nothing of his marked, its options and snooze gone as every close does. Pure. */
 export function completeClosedThread(t: OrgThread, completedAt: string, at: string): OrgThread {
   const { snoozed: _s, options: _o, ...rest } = t;
-  return { ...rest, completeClosed: completedAt, closed: { how: 'acked', at, by: 'agent', settled: 'complete', why: completeCloseWhy(completedAt) } };
+  return { ...rest, completeClosed: completedAt, closed: { how: 'acked', at, by: 'agent', settled: 'complete', why: COMPLETE_CLOSE_WHY } };
 }
 
 /** Every thread of `file` (task `task`'s) that closes now, at most `max`, closed; their ids. Pure. */
@@ -114,8 +116,10 @@ export function completeCloseFile(file: ThreadsFile, task: CompleteTask, opts: P
   const max = opts.max ?? COMPLETE_CLOSES_MAX;
   if (max <= 0 || completeTaskStay(task, opts.now) || file.taskId !== task.id) return { file, closed };
   const at = new Date(opts.now).toISOString();
+  // Once per file, not once per thread: every verdict of this file reads the same shared answers.
+  const each = { ...opts, shared: sharedAnswers(file.threads) };
   const threads = file.threads.map((t) => {
-    if (closed.length >= max || !completeCloseVerdict(t, file, task, opts).closes) return t;
+    if (closed.length >= max || !completeCloseVerdict(t, file, task, each).closes) return t;
     closed.push(t.id);
     return completeClosedThread(t, task.completed_at!, at);
   });

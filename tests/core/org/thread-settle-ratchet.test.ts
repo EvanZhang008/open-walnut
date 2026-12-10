@@ -100,7 +100,7 @@ describe('every way a thread closes or reads as known without his reaction', () 
     // A completed task's answered threads (thread-complete-close.ts): its one writer judges each by its verdict, which asks it.
     const done = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-complete-close.ts'), 'utf8')
     expect(done).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
-    expect(done).toMatch(/export function completeCloseFile[\s\S]*?completeCloseVerdict\(t, file, task, opts\)\.closes[\s\S]*?completeClosedThread\(/)
+    expect(done).toMatch(/export function completeCloseFile[\s\S]*?completeCloseVerdict\(t, file, task, \w+\)\.closes[\s\S]*?completeClosedThread\(/)
     for (const rel of sources('src')) if (rel !== 'src/core/org/thread-complete-close.ts') expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bcompleteClosedThread\(/)
   })
 })

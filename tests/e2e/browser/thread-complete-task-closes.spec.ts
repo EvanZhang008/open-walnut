@@ -5,7 +5,7 @@
  * The task (complete-task-close-fixture.ts) completed three days ago; its cards are two days quiet.
  *  1. With the switch off his answered card stands in For your information; the switch turned on
  *     closes it with no click of his: it leaves For your information and stands in Done, reading
- *     "Closed by Walnut: Its task was completed <date>." with Reopen. His decision card stays in
+ *     "Closed by Walnut: Its task was completed." with Reopen. His decision card stays in
  *     Needs you. Nothing of his is marked read.
  *  2. Five answered cards closed in one go leave one "5 moved to Done" line, not five.
  * Pictured at 1280x800. This file writes only its own task's Threads and puts its switches back.
@@ -19,6 +19,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, serverFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
 import { CT_SESSION_ID, CT_TASK_ID } from './complete-task-close-fixture'
+import { COMPLETE_CLOSE_WHY } from '../../../src/core/org/thread-complete-close'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const SHOTS = process.env.COMPLETE_CLOSES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/complete-closes`
@@ -113,7 +114,7 @@ test('the switch on: his answered card leaves For your information for Done, "Cl
   await expect(card).toHaveCount(1)
   const listed = await (await request.get(`/api/v1/tasks/${CT_TASK_ID}/threads`)).json() as { threads: Array<{ id: string; known?: unknown; closed?: { why?: string }; messages: Array<{ readAt?: string }> }> }
   const t1 = listed.threads.find((t) => t.id === th(1))!
-  expect(t1.closed?.why).toMatch(/^Its task was completed \d{4}-\d{2}-\d{2}\.$/)
+  expect(t1.closed?.why).toBe(COMPLETE_CLOSE_WHY)
   // A folded group draws a row per card: Show opens it whole.
   const show = card.getByRole('button', { name: 'Show', exact: true })
   if (await show.count()) await show.click()
