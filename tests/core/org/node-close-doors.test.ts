@@ -23,18 +23,27 @@ function sources(dir: string): string[] {
   return out;
 }
 
-/** Code lines only: a comment that names a close is no door. */
-const codeLines = (text: string): string[] => text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l));
+/** Code lines only, their string literals emptied: a comment or a rule's words that name a close are no door. */
+const codeLines = (text: string): string[] => text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
+  .map((l) => l.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''"));
 
 /** A close stored directly on a thread (a `closed` object written whole). */
 const DIRECT = /\bclosed(?::\s*ThreadClosed)?\s*[:=]\s*\{/g;
-/** A write that asks updateThread to close (a patch's close). */
-const PATCH = /\bclose: (?:'(?:acked|dropped)'|nodeOpened)|\.close = '(?:acked|dropped)'/g;
+/**
+ * A write of the close field, whatever its value (a literal, a variable, a shorthand): `close: <value>`,
+ * `{ close }` and `.close = <value>`, in a file that writes threads (it names updateThread, patchThread,
+ * writeOwnThreads, planThreadWrites or ThreadPatch). A type (`close?: string`), a function (`close: () =>`),
+ * a schema (`close: z.enum`) and a destructuring that drops it (`close: _c`) are no write.
+ */
+const PATCH = /\bclose:\s*(?![(]|async\b|string\b|unknown\b|boolean\b|ThreadCloseHow\b|_|z\.)[^\s,}]|\.close\s*=(?!=)|[{,]\s*close\s*[,}]/g;
+const WRITER = /\b(updateThread|patchThread|writeOwnThreads|planThreadWrites|ThreadPatch)\b/;
 
-function count(re: RegExp): Record<string, number> {
+function count(re: RegExp, only?: RegExp): Record<string, number> {
   const out: Record<string, number> = {};
   for (const f of sources('src')) {
-    const n = codeLines(fs.readFileSync(path.join(ROOT, f), 'utf8')).reduce((k, l) => k + (l.match(re)?.length ?? 0), 0);
+    const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    if (only && !only.test(text)) continue;
+    const n = codeLines(text).reduce((k, l) => k + (l.match(re)?.length ?? 0), 0);
     if (n) out[f] = n;
   }
   return out;
@@ -69,10 +78,16 @@ describe('every close door is named, and a node\'s own close takes the finished-
   });
 
   it('no new write asks for a close without being named', () => {
-    const found = count(PATCH);
+    const found = count(PATCH, WRITER);
     const want = Object.fromEntries(Object.entries(PATCH_DOORS).map(([f, d]) => [f, d.n]));
     expect(found, 'a new close patch: list it in PATCH_DOORS, and a node\'s own close carries close_why').toEqual(want);
     for (const [f, d] of Object.entries(PATCH_DOORS)) if (d.rule) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(d.rule);
+  });
+
+  it('sees a close written with any value, and no type, function or schema', () => {
+    const hits = (l: string) => codeLines(l).reduce((k, x) => k + (x.match(PATCH)?.length ?? 0), 0);
+    for (const door of ["wrote({ close: how, reply })", "patch.close = how;", "const p = { ...rest, close };", "{ close: 'acked' }", "{ close: nodeOpened(t) ? 'dropped' : 'acked' }"]) expect(hits(door), door).toBe(1);
+    for (const none of ['close?: ThreadCloseHow;', 'close: string;', 'close: () => sock.close(),', "close: z.enum(['acked']),", 'const { close: _c, ...r } = rest;', "'close: acked'", 'if (a.close === b) {}']) expect(hits(none), none).toBe(0);
   });
 
   it('updateThread, where every node close and the thread_update route land, applies the rule before any reaction check', () => {
