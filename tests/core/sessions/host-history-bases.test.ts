@@ -90,4 +90,15 @@ describe('a host\'s delta bases outlive its restart', () => {
     const names = await fsp.readdir(path.dirname(file()))
     expect(names.filter((n) => n.startsWith('host-history-bases'))).toEqual(['host-history-bases.bin'])
   })
+
+  it('a write that failed is written again: the next flush (a timer, or the stop) still has the bases to write', async () => {
+    // A folder where the file goes: the atomic write's rename onto it fails.
+    await fsp.mkdir(path.join(file(), 'blocker'), { recursive: true })
+    noteAnswered('v-kept', hashes(7, 8))
+    await flushAnswerBases()
+    await expect(fsp.stat(path.join(file(), 'blocker'))).resolves.toBeTruthy()
+    await fsp.rm(file(), { recursive: true, force: true })
+    await restart()
+    expect(await answeredRowsOf('v-kept')).toEqual(hashes(7, 8))
+  })
 })
