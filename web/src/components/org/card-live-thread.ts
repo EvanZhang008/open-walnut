@@ -19,9 +19,9 @@
  *   the FILL is a typed live row (`live: true`), the FILL taken out of every field of it.
  *
  * Where the answer goes is the store's own rule, called, not copied (src/core/org/reply-part.ts):
- * under his messages the turn answers (turnMessages, with the turn's start unknown to a page: his
- * newest message still waiting that came after the thread's last answer, and that the session's
- * queue does not still hold, `queued`), else the node's own update, its description, as the store
+ * under his messages the turn answers (turnMessages, `after` his newest message a result answers, the
+ * nearest a page knows of what the last ended turn read; with none, the store's rule for a turn whose
+ * start is unknown: his newest still waiting; never one the session's queue still holds, `queued`), else the node's own update, its description, as the store
  * files a part that is not bare holding words. Which of those it is the store decides only from the
  * end line (partWords: a working or waiting line over bare words moves only the state and latest
  * line); the live side never reads the end line, so such a reply is drawn as the description until
@@ -53,8 +53,11 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
  */
 export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'>, sid: string | undefined): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
+  // What the last ended turn read, as near as a page knows it: his newest message with a result under it
+  // (holding words are no end of his question). None: the store's own rule for a turn with no start known.
+  const read = t.messages.filter((m) => m.via !== 'letter' && m.answer && !m.answer.interim).reduce((a, m) => (m.at > a ? m.at : a), '');
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
-  return turnMessages(t as unknown as Parameters<typeof turnMessages>[0], { upTo: '\uffff' }, (m) => !waiting.has(m.id)) as unknown as OrgThreadMessage[];
+  return turnMessages(t as unknown as Parameters<typeof turnMessages>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)) as unknown as OrgThreadMessage[];
 }
 
 /** The thread the card's row models are built from while a reply is written. */
