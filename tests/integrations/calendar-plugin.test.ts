@@ -106,7 +106,8 @@ describe('calendar plugin lifecycle over a real server', () => {
     server = await startServer({ port: 0, dev: true });
     const addr = server.address();
     port = typeof addr === 'object' && addr ? addr.port : 0;
-  });
+    // A real server start takes 13 s on an idle dev host and more under load: past the quick tier's 15 s.
+  }, 60_000);
 
   afterAll(async () => {
     _setCalendarServiceForTest(null);
