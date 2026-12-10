@@ -1,17 +1,29 @@
 /**
- * Where a Threads list stands for its search (useThreadsViewSearch.ts): the first card in its view and
- * that card's place on screen, read as the search starts covering the list, and the one write that
- * puts the list back there as it ends (2026-12-10, QA: closing the search with Esc left a scrolled
- * list 56 to 81 px from where it stood, a scroll position saved and written back as a number while the
- * field's row came and went above the list).
+ * Where a Threads list stands for its search (useThreadsViewSearch.ts): the first card whose top is
+ * in its view and that card's place on screen, and the one write that puts the list back as the
+ * search ends (2026-12-10, QA: closing the search with Esc left a scrolled list 56 to 81 px from where
+ * it stood, a scroll position saved and written back as a number while the field's row came and went
+ * above the list).
  *
  * The place is the card, not the number: a scroll position means another place once the box above the
  * list changed height or the list's own room moved, the card on screen is what he sees.
+ *
+ * Which place an ending owes (placeOwed, 2026-12-10 review): the one read as his words came only when
+ * the hits stood over the list he looked at; with the list itself on screen as the search ends, what
+ * is on screen then, so his own scrolling is never thrown away. Either way the list moves back up by
+ * what opening the field moved it down (`shift`, measured as it opened) when the field goes.
+ *
+ * Every mounted view of a node notes its own place (watchSearchPlace): two views of one node (a
+ * task's pane and the Org page's Threads view) share its search, and the one that did not open it
+ * keeps its own list as well.
  */
+import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import type { ThreadsViewSearchKept } from './threads-view-search';
 import { THREAD_CARD_ROWS, threadRowKey } from './useThreadsHold';
 
 export interface ListPlace {
-  /** The first card in view (its thread in its group), null when the list draws none. */
+  /** The first card whose top is in view (its thread in its group), null when the list draws none. */
   key: string | null;
   /** That card's top on screen (viewport y) when the place was read. */
   y: number;
@@ -19,14 +31,14 @@ export interface ListPlace {
   scrollTop: number;
 }
 
-/** Where `scroller`'s list stands now. */
+/** Where `scroller`'s list stands now: the first card whose top is in view, as the list's keeper picks it (firstWhole). */
 export function placeOf(scroller: HTMLElement): ListPlace {
+  const list = Array.from(scroller.querySelectorAll(THREAD_CARD_ROWS));
   const edge = scroller.getBoundingClientRect().top;
-  for (const card of Array.from(scroller.querySelectorAll(THREAD_CARD_ROWS))) {
-    const r = card.getBoundingClientRect();
-    if (r.height > 0 && r.bottom > edge) return { key: threadRowKey(card), y: r.top, scrollTop: scroller.scrollTop };
-  }
-  return { key: null, y: 0, scrollTop: scroller.scrollTop };
+  const i = firstReaching(list, edge, 0);
+  if (i < 0) return { key: null, y: 0, scrollTop: scroller.scrollTop };
+  const card = list[firstWhole(scroller, list, i, edge, scroller.clientHeight)]!;
+  return { key: threadRowKey(card), y: card.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
 }
 
 function cardOf(scroller: HTMLElement, key: string): Element | null {
@@ -36,9 +48,55 @@ function cardOf(scroller: HTMLElement, key: string): Element | null {
   return null;
 }
 
-/** Puts the list back at `place`: its card at the same y on screen (a card gone since: the scroll it had). */
-export function restorePlace(scroller: HTMLElement, place: ListPlace): void {
+/** How far the card of `place` moved on screen since it was read (0 when it is gone). */
+export function movedSince(scroller: HTMLElement, place: ListPlace): number {
   const card = place.key ? cardOf(scroller, place.key) : null;
-  const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - place.y : place.scrollTop;
-  if (Math.abs(to - scroller.scrollTop) >= 0.5) scroller.scrollTop = to;
+  return card ? card.getBoundingClientRect().top - place.y : 0;
+}
+
+/**
+ * Puts the list back at `place`, `shift` px lower than it was read (the field's row gone: minus what
+ * opening moved it): its card there on screen (a card gone since: the scroll it had).
+ */
+export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0): void {
+  const card = place.key ? cardOf(scroller, place.key) : null;
+  const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrollTop;
+  if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }
+}
+
+/** Where the search stands: the field open, and words in it. */
+export interface SearchStep { open: boolean; words: boolean }
+
+export const searchStepOf = (k: ThreadsViewSearchKept): SearchStep => ({ open: k.open, words: k.open && !!k.q.trim() });
+
+/**
+ * The place a change of the search owes the list, or null when nothing ended: the words gone or the
+ * field closed. `covered`: the hits stood over the list as it ended (words, no hit's card on show).
+ * Pure.
+ */
+export function placeOwed(was: SearchStep, will: SearchStep, covered: boolean): 'words' | 'now' | null {
+  const ends = (was.open && !will.open) || (was.words && !will.words);
+  if (!ends) return null;
+  return was.words && covered ? 'words' : 'now';
+}
+
+/** One mounted view's noter: reads its own list's place as the node's search changes. */
+export type PlaceNoter = { current: (was: ThreadsViewSearchKept, will: ThreadsViewSearchKept) => void };
+
+const viewsOf = new Map<string, Set<PlaceNoter>>();
+
+/** A view of `node` notes its place on each change of the node's search from now on; the return stops it. */
+export function watchSearchPlace(node: string, noter: PlaceNoter): () => void {
+  const views = viewsOf.get(node) ?? new Set<PlaceNoter>();
+  viewsOf.set(node, views);
+  views.add(noter);
+  return () => {
+    views.delete(noter);
+    if (!views.size && viewsOf.get(node) === views) viewsOf.delete(node);
+  };
+}
+
+/** The node's search is about to change from `was` to `will`: every view of it notes its own place. */
+export function noteSearchPlaces(node: string, was: ThreadsViewSearchKept, will: ThreadsViewSearchKept): void {
+  for (const noter of Array.from(viewsOf.get(node) ?? [])) noter.current(was, will);
 }

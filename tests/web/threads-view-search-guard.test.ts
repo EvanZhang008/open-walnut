@@ -9,8 +9,9 @@
  *
  * And every way the search ends goes through its one place keeper (2026-12-10, QA: Esc left a
  * scrolled list 56 to 81 px from where it stood): the search's state is written in one place
- * (`change` in useThreadsViewSearch.ts, which reads where the list stands and owes it back), nothing
- * else in web/src writes it, and the list's scroll is put back by restorePlace alone.
+ * (`change` in useThreadsViewSearch.ts, which has every mounted view of the node note where its list
+ * stands first, noteSearchPlaces), nothing else in web/src writes it, and the list's scroll is put
+ * back by restorePlace alone, a write marked as the page's own (markProgrammaticScroll).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -94,7 +95,12 @@ describe('threads view search guard', () => {
     expect(writes, 'a new way to change the search writes its state through change(), never setKept itself').toHaveLength(1);
     const body = code(src).slice(code(src).indexOf('const change = '));
     expect(body.indexOf('setKept('), 'the one write is inside change()').toBeGreaterThan(0);
-    expect(body.slice(0, body.indexOf('setKept(')), 'change() reads the place before it writes').toMatch(/placeOf\(/);
+    expect(body.slice(0, body.indexOf('setKept(')), 'change() has every view note its place before it writes').toMatch(/noteSearchPlaces\(/);
+    expect(code(src).match(/\bnoteSearchPlaces\(/g), 'only change() has the views note their places').toHaveLength(1);
+    // Each mounted view registers its own noter, which reads its own list's place.
+    expect(code(src)).toMatch(/watchSearchPlace\(node, noter\)/);
+    const noter = code(src).slice(code(src).indexOf('const notePlace = '), code(src).indexOf('const noter = '));
+    expect(noter, 'the noter reads where its list stands').toMatch(/placeOf\(/);
     // Every way the search opens, gets words, loses them or closes calls change().
     for (const op of ['openField', 'close', 'setQuery', 'setAllAgents']) {
       const at = code(src).indexOf(`const ${op} = `);
@@ -110,6 +116,11 @@ describe('threads view search guard', () => {
     const hook = all.find((f) => f.rel === HOOK)!.src;
     expect(hook, 'the hook writes no scroll of its own: restorePlace does').not.toMatch(/scrollTop\s*=[^=]/);
     expect(hook.match(/\brestorePlace\(/g), 'one restore, in the layout effect').toHaveLength(1);
+    // The restore's write is the page's own: a held locate never takes it for his scroll.
+    const place = all.find((f) => f.rel === 'components/org/threads-search-place.ts')!.src;
+    const scrollWrites = place.split('\n').filter((l) => /scrollTop\s*=[^=]/.test(l));
+    expect(scrollWrites.length).toBeGreaterThan(0);
+    for (const l of scrollWrites) expect(l, 'marked as the page\'s own scroll').toMatch(/markProgrammaticScroll\(\);\s*scroller\.scrollTop\s*=/);
   });
 
   it('the checks above catch a second writer and a way that skips change()', () => {

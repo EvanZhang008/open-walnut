@@ -52,8 +52,9 @@ const drawn = (el: Element | null): el is Element => !!el && el.isConnected && h
  * The index of the first row in `list` (document order) whose box reaches below the top edge, or -1.
  * The search starts at `from`, the row held before: a scroll or a commit moves the view by a few
  * rows, so a long list reads the boxes of a handful of rows instead of every row above the view.
+ * Shared with the Threads view search's place (components/org/threads-search-place.ts).
  */
-function firstReaching(list: Element[], edge: number, from: number): number {
+export function firstReaching(list: Element[], edge: number, from: number): number {
   const reaches = (el: Element) => hasBox(el) && el.getBoundingClientRect().bottom - edge > 0;
   let i = Math.max(0, Math.min(from, list.length - 1));
   while (i < list.length && !reaches(list[i])) i++;
@@ -70,7 +71,7 @@ function firstReaching(list: Element[], edge: number, from: number): number {
  * `i`, or when its row is cut by the top edge (or sits under a header drawn over it, coveredTop), the
  * next row outside it whose top is in view.
  */
-function firstWhole(box: HTMLElement, list: Element[], i: number, edge: number, height: number): number {
+export function firstWhole(box: HTMLElement, list: Element[], i: number, edge: number, height: number): number {
   const row = list[i]!;
   const cover = coveredTop(box);
   edge += cover;

@@ -13,12 +13,13 @@
  *   view lists are kept (keepListedHere: a server that ignores the scope answers every agent's).
  * - A hit listed in this view opens its card here (open-thread.ts `here`): the hits step aside, the
  *   words stay, and Back to results (or more typing) brings them back.
- * - His list never jumps: every way the search ends (Esc, the clear key, the magnifier again, the
- *   words emptied) goes through `change`, which reads where the list stands as the search starts
- *   covering it (the field opening, the words coming) and puts it back as it ends: each card on
- *   screen at the same y again (threads-search-place.ts), once the list is drawn back (after a hit
- *   he opened and Results too, as clearing always did). Places are the node's own: another node's
- *   view never gets them.
+ * - His list never jumps: every way the search ends (Esc, the clear key, the magnifier with no
+ *   words, the words emptied) goes through `change`, which has every mounted view of the node note
+ *   its own place before the search changes (threads-search-place.ts): where the list stood as the
+ *   words came when the hits stood over it, else where it stands as the search ends (his own
+ *   scrolling kept), and puts it back once the list is drawn again: each card at that y, moved up
+ *   only by what opening the field moved it down. Places are the node's own: another node's view
+ *   never gets them.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -33,7 +34,7 @@ import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
 import { useThreadHitStates } from './thread-hit-states';
 import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf, type ThreadsViewSearchKept } from './threads-view-search';
-import { placeOf, restorePlace, type ListPlace } from './threads-search-place';
+import { movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchStepOf, watchSearchPlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -85,10 +86,13 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const keyRef = useRef<HTMLButtonElement | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  /** Where this node's list stood as the field opened and as the words came (see `change`). */
-  const placeAt = useRef<{ node: string; open: ListPlace | null; words: ListPlace | null }>({ node: '', open: null, words: null });
-  /** The place the list is owed once it is drawn back (the layout effect below). */
-  const owed = useRef<{ node: string; open: boolean; words: boolean; place: ListPlace } | null>(null);
+  /**
+   * This view's places for its node: where the list stood as the field opened (until the open render
+   * measured `shift`, how far opening moved it down) and as the words came (see `notePlace`).
+   */
+  const placeAt = useRef<{ node: string; opening: ListPlace | null; shift: number; words: ListPlace | null }>({ node: '', opening: null, shift: 0, words: null });
+  /** The place the list is owed once it is drawn back, `shift` px from where it was read (the layout effect below). */
+  const owed = useRef<{ node: string; open: boolean; words: boolean; place: ListPlace; shift: number } | null>(null);
   const openThread = useOpenThread();
   /** The list as it is now, for the answer that lands after it changed. */
   const threadsNow = useRef(threads);
@@ -128,6 +132,9 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const answerQuery = answer ? got!.q : q;
   const busy = !!q && !failed && got?.key !== askKey;
   const showHits = open && !!q && hitCard === null;
+  /** Whether a hit's card is on show now, for the place noted as the search changes. */
+  const hitCardNow = useRef(hitCard);
+  hitCardNow.current = hitCard;
   const states = useThreadHitStates(node, threads, showHits);
 
   // The list under the hits is out of reach while they cover it (keyboard and screen reader alike).
@@ -141,40 +148,53 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   }, [on, showHits]);
 
   /**
-   * The one way the field opens, gets words, loses them or closes: where the list stood is read as
-   * the search starts covering it (the field opening, the words coming) and owed back as it ends
-   * (the words going: where they came; the field closing: where it opened), the list put back once
-   * the render that ends it is drawn (the layout effect below).
+   * This view notes its own place as the node's search changes, whichever view changed it (both
+   * share it): read as the field opens and as the words come, and owed back as the search ends (the
+   * words going, the field closing), where placeOwed says. Called before the change is drawn.
    */
+  const notePlace = (was: ThreadsViewSearchKept, will: ThreadsViewSearchKept) => {
+    const scroller = scrollerOf(hostRef.current);
+    if (placeAt.current.node !== node) placeAt.current = { node, opening: null, shift: 0, words: null };
+    const at = placeAt.current;
+    const a = searchStepOf(was);
+    const b = searchStepOf(will);
+    if (scroller) {
+      if (!a.open && b.open) { at.opening = placeOf(scroller); at.shift = 0; }
+      if (!a.words && b.words) at.words = placeOf(scroller);
+      const owe = placeOwed(a, b, hitCardNow.current === null);
+      const place = owe === 'words' ? at.words ?? placeOf(scroller) : owe === 'now' ? placeOf(scroller) : null;
+      if (place) owed.current = { node, open: b.open, words: b.words, place, shift: b.open ? 0 : -at.shift };
+    }
+    if (!b.words) at.words = null;
+    if (!b.open) { at.opening = null; at.shift = 0; }
+  };
+  const noter = useRef(notePlace);
+  noter.current = notePlace;
+  useLayoutEffect(() => watchSearchPlace(node, noter), [node]);
+
+  /** The one way the field opens, gets words, loses them or closes: every view of the node notes its place first. */
   const change = (next: ThreadsViewSearchKept | ((k: ThreadsViewSearchKept) => ThreadsViewSearchKept)) => {
     const now = typeof next === 'function' ? next(kept) : next;
-    const scroller = scrollerOf(hostRef.current);
-    if (placeAt.current.node !== node) placeAt.current = { node, open: null, words: null };
-    const at = placeAt.current;
-    const was = { open: kept.open, words: kept.open && !!kept.q.trim() };
-    const will = { open: now.open, words: now.open && !!now.q.trim() };
-    if (scroller) {
-      if (!was.open && will.open) at.open = placeOf(scroller);
-      if (!was.words && will.words) at.words = placeOf(scroller);
-      const place = was.open && !will.open ? at.open : was.words && !will.words ? at.words : null;
-      if (place) owed.current = { node, open: will.open, words: will.words, place };
-    }
-    if (!will.words) at.words = null;
-    if (!will.open) at.open = null;
+    noteSearchPlaces(node, kept, now);
     setKept(now);
   };
 
-  // The list owed its place is put back by the render that ended the search (the field gone, or the
-  // hits), after its own layout and the list's hold (a child's layout effect runs first), before it
-  // is painted. A render of anything else in between waits.
+  // After the list's own hold (a child's layout effect runs first), before paint: the render that
+  // opened the field measures how far that moved the list; the render that ended the search (the
+  // field gone, or the hits) puts the list back where it is owed. A render of anything else waits.
   useLayoutEffect(() => {
+    const scroller = scrollerOf(hostRef.current);
+    const at = placeAt.current;
+    if (at.node === node && at.opening && open) {
+      if (scroller) at.shift = movedSince(scroller, at.opening);
+      at.opening = null;
+    }
     const due = owed.current;
     if (!due) return;
     if (due.node !== node) { owed.current = null; return; }
     if (due.open !== open || due.words !== (open && !!q)) return;
     owed.current = null;
-    const scroller = scrollerOf(hostRef.current);
-    if (scroller) restorePlace(scroller, due.place);
+    if (scroller) restorePlace(scroller, due.place, due.shift);
   });
 
   // Focus in the field as it opens: pressing the key is asking to type (a reload that finds it open
