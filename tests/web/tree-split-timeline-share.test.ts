@@ -40,7 +40,8 @@ describe('the timeline share', () => {
 
 describe('the left half reads the panel\'s timeline and fetches nothing', () => {
   it('a reader opens no history request and no stream of its own', () => {
-    expect(SCH).toMatch(/useSessionHistory\(readTimeline \? null : sessionId, historyVersion, routeShown\)/);
+    // The fact is the null session id of a reader; arguments after routeShown (the row lines ask) do not open a request.
+    expect(SCH).toMatch(/useSessionHistory\(readTimeline \? null : sessionId, historyVersion, routeShown[,)]/);
     expect(SCH).toMatch(/useSessionStream\(readTimeline \? null : sessionId\)/);
   });
 
