@@ -294,9 +294,16 @@ export function inView(el: Locator): Promise<boolean> {
   })
 }
 
-/** The card's top and height on every frame for `ms` (performance clock), and the frames it was not drawn in. */
+/** The fewest frames heldPlace judges a card's place by. */
+const FRAMES_HELD = 11
+
+/**
+ * The card's top and height on every frame for `ms` (performance clock) and for at least FRAMES_HELD
+ * frames, and the frames it was not drawn in. The count is a fact the page draws, never a rate: a
+ * page starved on a loaded host drew one frame in 500 ms (2026-12-10, load 129 on 48 cores).
+ */
 export async function framesOfCard(page: Page, sel: string, ms = 2_000): Promise<{ frames: number; missing: number; tops: number[]; heights: number[] }> {
-  return page.evaluate(({ sel, ms }) => new Promise((resolve) => {
+  return page.evaluate(({ sel, ms, least }) => new Promise((resolve) => {
     const out = { frames: 0, missing: 0, tops: [] as number[], heights: [] as number[] }
     const since = performance.now()
     const step = () => {
@@ -304,15 +311,15 @@ export async function framesOfCard(page: Page, sel: string, ms = 2_000): Promise
       out.frames++
       if (!el) out.missing++
       else { const r = el.getBoundingClientRect(); out.tops.push(r.top); out.heights.push(r.height) }
-      if (performance.now() - since < ms) requestAnimationFrame(step); else resolve(out)
+      if (performance.now() - since < ms || out.frames < least) requestAnimationFrame(step); else resolve(out)
     }
     requestAnimationFrame(step)
-  }), { sel, ms })
+  }), { sel, ms, least: FRAMES_HELD })
 }
 
 /** Every frame read kept the card's top and height as at his press, within `px` (a pixel; 0: exactly). */
 export function heldPlace(label: string, before: { top: number; height: number }, f: { frames: number; missing: number; tops: number[]; heights: number[] }, px = 1): void {
-  expect(f.frames, `${label}: frames read`).toBeGreaterThan(10)
+  expect(f.frames, `${label}: frames read`).toBeGreaterThanOrEqual(FRAMES_HELD)
   expect(f.missing, `${label}: frames with no card`).toBe(0)
   const off = (xs: number[], y: number) => Math.max(...xs.map((x) => Math.abs(x - y)))
   expect(off(f.tops, before.top), `${label}: its top as at his press`).toBeLessThanOrEqual(px)

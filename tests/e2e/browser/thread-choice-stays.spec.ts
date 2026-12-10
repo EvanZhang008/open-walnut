@@ -63,7 +63,7 @@ const B_ASKED = 'b4'
 /** The lead's own card with another answer still unread on it. */
 const OWN_TWO = 'e1'
 const TYPED = 'Sow them under the cloche'
-/** A card of another task below, an answer filed just before his choice: too long to have been read by it. */
+/** A card of another task below with an answer his choice leaves unread (freshCard, readsBoxOnly). */
 const B_FRESH = 'f1'
 /** The same with two such answers: the header's word after his choice, then after both boxes read. */
 const B_FRESH_TWO = 'f2'
@@ -130,9 +130,9 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.beforeEach(async ({ request }) => {
-  // His choice reads every box on the card unless threads_choice_reads_box is on; the walks below the two
-  // that turn it on rely on that read (his press on another box then reads nothing). Held off by name:
-  // another spec holding every_experiment on the shared fixture server turns on every switch never set
+  // His choice reads every box on the card unless threads_choice_reads_box is on; the walks that do not
+  // turn it on (readsBoxOnly) rely on that read (his press on another box then reads nothing). Held off by
+  // name: another spec holding every_experiment on the shared fixture server turns on every switch never set
   // alone, and his Undo then wrote an unack (CI, 2026-12-10: "no write for a press the server read nothing of").
   releaseServer = await holdServerFlags(request, walnutHomeOfRun, { ...Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])), threads_choice_reads_box: false })
 })
@@ -141,6 +141,16 @@ test.afterEach(async ({ request }) => {
   await releaseServer?.(request)
   releaseServer = undefined
 })
+
+/**
+ * This walk's server holds threads_choice_reads_box on (and `more`): his choice reads the decision's own
+ * box alone, so every other box is unread after it by rule. With it off his choice reads every answer it
+ * came readMsFor (thread-view.ts readAfter) after, a time a loaded host's walk outlasts (2026-12-10).
+ */
+async function readsBoxOnly(request: import('@playwright/test').APIRequestContext, more: readonly string[] = []): Promise<void> {
+  await releaseServer?.(request)
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries([...SERVER_FLAGS, 'threads_choice_reads_box', ...more].map((f) => [f, true])))
+}
 
 test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
@@ -342,7 +352,7 @@ test('on a card of the lead\'s own with another unread answer, his choice greys 
   await stillOf(card, 'own-two-2-after-undo')
 })
 
-/** A task below of its own with card `k`, each answer filed now and too long for his choice a few seconds on to have read it (thread-view.ts readAfter). */
+/** A task below of its own with card `k`, its answers unread, each a box of its own; a walk on it holds readsBoxOnly so his choice leaves them unread. */
 async function freshCard(request: import('@playwright/test').APIRequestContext, k: string, title: string, questions: string[]): Promise<string> {
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `${title} ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(node)
@@ -357,10 +367,19 @@ async function freshCard(request: import('@playwright/test').APIRequestContext, 
   return node
 }
 
+/** When the server holds answer `msg` of thread `id` on task `node` read, or undefined while unread. */
+async function readAtOf(request: import('@playwright/test').APIRequestContext, node: string, id: string, msg: string): Promise<string | undefined> {
+  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
+  return stored?.messages.find((m) => m.id === msg)?.readAt
+}
+
 test('after his choice the card\'s header says Needs you while a box waits, Chose once he read both, and Needs you again after the Undo of the last', async ({ page, request }) => {
+  await readsBoxOnly(request)
   const node = await freshCard(request, B_FRESH_TWO, 'Squash rows', ['How much sun does the fence bed get?', 'Does the shed bed drain?'])
   const id = tid(B_FRESH_TWO)
   const { card, decision, before } = await chooseAndHold(page, request, B_FRESH_TWO, { kind: 'option', label: 'The fence bed' }, node, undefined, TALL)
+  // What this walk stands on: his choice left both answers unread on the server.
+  for (const i of [1, 2]) expect(await readAtOf(request, node, id, mid(B_FRESH_TWO, i)), `answer ${i} unread after his choice`).toBeUndefined()
   const word = card.getByTestId('org-thread-state').first()
   await expect(decision).toHaveAttribute('data-ack-stay-box', '')
   await expect(word, 'two boxes wait: the group\'s word').toHaveText(NEEDS_WORD)
@@ -391,15 +410,15 @@ test('after his choice the card\'s header says Needs you while a box waits, Chos
 })
 
 test('his Acknowledge of another box after his choice greys that box with its Undo, and the Undo puts back only that box', async ({ page, request }) => {
-  // A task below of its own, its one answer filed now (freshCard): it stays unread on the server after
-  // his choice, and his press on it is a recorded press (thread-ack-undo.ts).
+  // A task below of its own, its one answer unread (freshCard, readsBoxOnly): it stays unread on the
+  // server after his choice, and his press on it is a recorded press (thread-ack-undo.ts).
+  await readsBoxOnly(request)
   const node = await freshCard(request, B_FRESH, 'Squash beds', ['How much sun does the fence bed get?'])
   const id = tid(B_FRESH)
   const { card: drawn, decision } = await chooseAndHold(page, request, B_FRESH, { kind: 'option', label: 'The fence bed' }, node)
   await expect(decision).toHaveAttribute('data-ack-stay-box', '')
   // What this walk stands on: his choice left that answer unread on the server.
-  const stored = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
-  expect(stored?.messages.find((m) => m.id === mid(B_FRESH, 1))?.readAt, 'the other answer unread after his choice').toBeUndefined()
+  expect(await readAtOf(request, node, id, mid(B_FRESH, 1)), 'the other answer unread after his choice').toBeUndefined()
   const other = boxOf(drawn, mid(B_FRESH, 1))
   const ack = other.getByTestId('org-thread-entry-ack')
   await expect(ack).toBeVisible()
@@ -420,8 +439,7 @@ test('his Acknowledge of another box after his choice greys that box with its Un
   heldPlace('two seconds after his Undo', held, await framesOfCard(page, cardSel(id)), 0)
   await expect(drawn.getByTestId('org-thread-write-failed'), 'no refusal said on it').toHaveCount(0)
   await still(page, 'fresh-2-after-undo')
-  const after = (((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ id: string; readAt?: string }> }> }).threads ?? []).find((t) => t.id === id)
-  expect(after?.messages.find((m) => m.id === mid(B_FRESH, 1))?.readAt, 'unread on the server again').toBeUndefined()
+  expect(await readAtOf(request, node, id, mid(B_FRESH, 1)), 'unread on the server again').toBeUndefined()
 })
 
 /**
@@ -432,8 +450,7 @@ test('his Acknowledge of another box after his choice greys that box with its Un
  * held its place to 0 px while the stay held. Before, his choice read them all and the card left.
  */
 test('after his choice and past the stay, the card\'s other unread boxes are still there with their Acknowledge', async ({ page, request }) => {
-  await releaseServer?.(request)
-  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries([...SERVER_FLAGS, 'threads_choice_reads_box'].map((f) => [f, true])))
+  await readsBoxOnly(request)
   const k = 'd1'
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Pea rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(node)
@@ -472,8 +489,7 @@ test('after his choice and past the stay, the card\'s other unread boxes are sti
  * with the Brief off (brief_off); the page's switches are the eight this walk reads.
  */
 test('after his choice and past the stay, a card whose opening post is unread is in the results group with its Acknowledge, and leaves it once he presses it', async ({ page, request }) => {
-  await releaseServer?.(request)
-  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries([...SERVER_FLAGS, 'threads_choice_reads_box', 'threads_card_boxes', 'brief_off'].map((f) => [f, true])))
+  await readsBoxOnly(request, ['threads_card_boxes', 'brief_off'])
   const k = 'c7'
   const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Leek rows ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(node)
