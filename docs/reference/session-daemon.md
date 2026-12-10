@@ -202,6 +202,15 @@ tries again by itself, later and later, and goes to Walnut Health.
   row so judged is judged again once this computer's own daemon links (`manager.ts connected`). A daemon
   that says it is another process is another machine even when it names this machine's id (a container sharing this
   HOME, a disk image that carried `~/.local/state`): logged once (`manager.ts onThisMachine`).
+- **A status read with no answer is no verdict** (`host-server/status-unanswered.ts`): on a link still up, a
+  `server.status` that gets no answer (it queued behind other bytes on a thin link) leaves a view that reads
+  running as it is, while the report names the very process the daemon said it runs and the last answer
+  (a status reply, or a configure reply naming that same running process) is under 2 minutes old. Only a
+  deadline that passed with no answer counts this way; an answer, or a refusal made here before anything
+  was sent, is a verdict as before. A first-report wait whose reads
+  get no answer waits one more window instead of refusing the build. 2026-12-09: after a wake onto a slow
+  network the reconcile's wait read "did not answer within a minute", set the view to `error`, and every
+  history read of the host's sessions answered from the cache for minutes (the reads gate follows the phase).
 - **Nothing happens on a host that is not connected**: its follower starts on the connect the host gets
   anyway (a follower on by default dials nothing; `hostRunsServer` counts only the person's switch and the
   tunnel). The upload is the resumable one on connections of its own, with no deadline, and hosts on by

@@ -56,7 +56,7 @@ import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-h
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, ONE_OFF_READS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { thisHostKey } from './session-row-owner.js'
-import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
+import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
@@ -255,7 +255,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
     const ms = staleWaitFor(host, key)
     if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
-    return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true) as T
+    return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   const shared = inflight.get(key)
   if (shared) return await shared as T
@@ -308,7 +308,8 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     // itself (2026-12-09: every history read of clouddev's sessions answered 502 while its stream
     // opens timed out). A read never sent says so, so the log points at the link, not the host.
     const why = requestNotSent(err) ? `the read of ${sid} could not be sent to the host ${host}: ${msg}` : `the host ${host} did not answer the read of ${sid}: ${msg}`
-    return unavailable(host, key, member, why, isHostAwayError(err))
+    // The link failure's kind goes on with it, so the answer tells a link lost from a host slow to answer.
+    return unavailable(host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err) })
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt
@@ -454,7 +455,7 @@ async function recovered(host: string): Promise<void> {
  * The host cannot answer now: the last answer kept here, else the reader's failed read. The whole
  * history always throws, so its callers say "stale" over the copy they find (getCachedSessionHistory).
  */
-async function unavailable(host: string, key: string, member: HostHistoryRead, why: string, unreachable = false): Promise<unknown> {
+async function unavailable(host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
   await noteDegraded(host, member, why, kept.has(key))
   if (member !== 'readSessionHistory' && kept.has(key)) return kept.peek(key)!.value
   switch (member) {
@@ -468,7 +469,8 @@ async function unavailable(host: string, key: string, member: HostHistoryRead, w
       return { error: 'The plan could not be read: its host did not answer.' }
     default: {
       const { HistoryReadFailedError: Failed } = await import('../session-history.js')
-      throw new Failed(why, unreachable) as HistoryReadFailedError
+      const failed = new Failed(why, unreachable, o.gateShut === true) as HistoryReadFailedError
+      throw o.link ? markLinkFailure(failed, o.link) : failed
     }
   }
 }

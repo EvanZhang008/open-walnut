@@ -10,8 +10,12 @@ describe('staleBannerText', () => {
     expect(staleBannerText("Can't reach Garden box right now.")).toBe("Showing cached history. Can't reach Garden box right now. Reconnecting...")
     expect(staleBannerText('Daemon unreachable\u2026 ')).toBe('Showing cached history. Daemon unreachable. Reconnecting...')
   })
+  it('never says Reconnecting for a host whose link is up (it did not answer in time)', () => {
+    expect(staleBannerText('Garden box did not answer in time')).toBe('Showing cached history. Garden box did not answer in time. Trying again...')
+    expect(staleBannerText('Garden box is not answering')).toBe('Showing cached history. Garden box is not answering. Trying again...')
+  })
   it('has no brackets and no doubled punctuation', () => {
-    for (const r of ['Reconnecting to X.', 'Timed out.', '']) {
+    for (const r of ['Reconnecting to X.', 'Timed out.', '', 'X did not answer in time.']) {
       const t = staleBannerText(r)
       expect(t).not.toMatch(/[()]/)
       expect(t).not.toMatch(/\.\s+\./)

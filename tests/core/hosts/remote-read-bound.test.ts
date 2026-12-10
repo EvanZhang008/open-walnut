@@ -301,6 +301,37 @@ describe('boundHostRead', () => {
     expect(neverDialled.message).toBe('Unknown host: devbox')
   })
 
+  // 2026-12-09: three session panels read "Showing cached history. Reconnecting to <host>" for minutes
+  // while the link to that host read connected the whole time. A read whose link stayed up says the
+  // host did not answer in time; only a link that went away or is being dialled says reconnecting.
+  it('a read whose link stayed connected says the host did not answer, never reconnecting', async () => {
+    const away = new HistoryReadFailedError('the host devbox does not answer reads now', true, true)
+    const got = await boundHostRead('devbox', () => Promise.reject(away), { wouldWait: () => 'connected', label }).catch((e) => e)
+    expect(got).toBeInstanceOf(HostReconnectingError)
+    expect(got.message).toBe('devbox is not answering')
+    expect(got.extra).toMatchObject({ code: HOST_RECONNECTING })
+    const timedOut = markLinkFailure(new Error('daemon command timeout: session.history (15000ms)'), 'no-answer')
+    const slow = await boundHostRead('devbox', () => Promise.reject(timedOut), { wouldWait: () => 'connected', label }).catch((e) => e)
+    expect(slow.message).toBe('devbox did not answer in time')
+    const notSent = markLinkFailure(new Error('the request did not reach the host devbox: no answer from the follower within 10s'), 'no-link')
+    const unsent = await boundHostRead('devbox', () => Promise.reject(notSent), { wouldWait: () => 'connected', label }).catch((e) => e)
+    expect(unsent.message).toBe('devbox did not answer in time')
+    // A host-judged read that failed on the link carries the link's kind: no answer is slow, a link
+    // lost (or a kind it no longer knows) under a read whose link reads connected again is reconnecting.
+    const judgedSlow = markLinkFailure(new HistoryReadFailedError('the host devbox did not answer the read of s1: no answer in 20000 ms', true), 'no-answer')
+    expect((await boundHostRead('devbox', () => Promise.reject(judgedSlow), { wouldWait: () => 'connected', label }).catch((e) => e)).message).toBe('devbox did not answer in time')
+    const judgedLost = new HistoryReadFailedError('the host devbox did not answer the read of s1: connection closed', true)
+    expect((await boundHostRead('devbox', () => Promise.reject(judgedLost), { wouldWait: () => 'connected', label }).catch((e) => e)).message).toBe('Reconnecting to devbox')
+    // A link lost under the read and dialled back at once is reconnecting, not a slow host.
+    const lost = markLinkFailure(new Error('DaemonConnection not connected to devbox: the link stopped answering'), 'lost')
+    const back = await boundHostRead('devbox', () => Promise.reject(lost), { wouldWait: () => 'connected', label }).catch((e) => e)
+    expect(back.message).toBe('Reconnecting to devbox')
+    // A link that dropped under the read is reconnecting.
+    let state: 'connected' | 'dialing' = 'connected'
+    const dropped = await boundHostRead('devbox', async () => { state = 'dialing'; throw away }, { wouldWait: () => state, label }).catch((e) => e)
+    expect(dropped.message).toBe('Reconnecting to devbox')
+  })
+
   // 2026-11-24: a deploy's closed dial gate (RemoteReadError, unreachable) and a host-judged read whose
   // host was away (HistoryReadFailedError, unreachable) answered the history route's 502, a server
   // error of the route, while the link stayed up in the pool's eyes. Every reader error that says its
@@ -308,12 +339,13 @@ describe('boundHostRead', () => {
   it('a reader\'s error that says its host is away answers reconnecting, whatever the pool thinks; the same kind without it keeps its error', async () => {
     const away = [
       new RemoteReadError('Remote read failed (devbox): Not connecting to devbox: this Walnut server is shutting down, and the next one connects', 'devbox', 'Not connecting', true),
-      new HistoryReadFailedError('the host devbox does not answer reads now', true),
+      new HistoryReadFailedError('the host devbox does not answer reads now', true, true),
     ]
     for (const err of away) {
       const got = await boundHostRead('devbox', () => Promise.reject(err), { wouldWait: () => 'connected', label }).catch((e) => e)
       expect(got, err.name).toBeInstanceOf(HostReconnectingError)
       expect(got.extra).toMatchObject({ code: HOST_RECONNECTING })
+      expect(got.message, err.name).toBe(err instanceof HistoryReadFailedError && err.gateShut ? 'devbox is not answering' : 'Reconnecting to devbox')
     }
     const own = [
       new RemoteReadError('Remote read failed (devbox): parse error', 'devbox', 'parse error', false),

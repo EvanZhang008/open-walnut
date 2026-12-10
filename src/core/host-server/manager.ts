@@ -54,7 +54,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { linkFailureFields } from '../../providers/link-failure.js'
+import { linkFailureFields, linkFailureKind } from '../../providers/link-failure.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -84,6 +84,7 @@ import type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps, WorkingProgram, HostRecord, HostProgram,
 } from './manager-types.js'
 import { HOST_SERVER_POLL_MS } from './manager-types.js'
+import { configureKeepsProcess, keepsRunningUnanswered } from './status-unanswered.js'
 import { HOST_SERVICE_PORT_BASE, HOST_SERVICE_PORT_SPAN } from './service-ports.js'
 import { clause } from '../../utils/format.js'
 
@@ -161,6 +162,16 @@ export function createHostServerManager(deps: ManagerDeps) {
     return { message: `${message}${end} Walnut ${kind === 'gate' || kind === 'proof' ? 'looks' : 'tries'} again in ${inWords(next.ms)}.`, at: next.at }
   }
   const polls = new Map<string, ReturnType<typeof setInterval>>()
+  /** When each host's daemon last answered a status read of its server (status-unanswered.ts). */
+  const statusAnsweredAt = new Map<string, number>()
+  /** When a status read of each host last got no answer at all (its deadline passed on a link still up). */
+  const statusUnansweredAt = new Map<string, number>()
+  /** What answered before a configure says nothing of the process it may have started: only its
+   *  reply naming the very process that reported counts as an answer (status-unanswered.ts). */
+  function noteConfigureAnswer(hostKey: string, replyStatus: unknown): void {
+    if (configureKeepsProcess(view(hostKey), replyStatus)) statusAnsweredAt.set(hostKey, deps.now())
+    else statusAnsweredAt.delete(hostKey)
+  }
   /** Per host set up: the copy target, the spec last sent (for a tunnel retry), the server pid the target last heard of. */
   const links = new Map<string, { target?: HostCopyTarget; spec?: Record<string, unknown>; ranAs?: number }>()
   /** Bumped by "retry the tunnel": the server retries when it sees it change. */
@@ -457,7 +468,14 @@ export function createHostServerManager(deps: ManagerDeps) {
   async function refreshStatus(host: HostServerHost, opts: { onlyRunning?: boolean; still?: () => boolean } = {}): Promise<HostServerStatus | undefined> {
     const asked = deps.now()
     const daemonEpoch = host.connectionEpoch
-    const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch(() => null)
+    // Only the command's own deadline passing with no answer (a 'no-answer' link failure) is "no
+    // answer": a refusal made here before anything was sent is a verdict as before.
+    let unanswered = false
+    const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch((err: unknown) => { unanswered = linkFailureKind(err) === 'no-answer'; return null })
+    // No answer on a slow link is no verdict on a server that answered moments ago (status-unanswered.ts).
+    if (daemon) statusAnsweredAt.set(host.hostKey, deps.now())
+    else if (unanswered) statusUnansweredAt.set(host.hostKey, deps.now())
+    if (!daemon && unanswered && keepsRunningUnanswered(view(host.hostKey), { connected: host.connected, connectionEpoch: host.connectionEpoch, answeredAt: statusAnsweredAt.get(host.hostKey), now: deps.now() })) return undefined
     const status = (daemon?.status ?? undefined) as HostServerStatus | undefined
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
     // A look that only tells a server already running (reconcileOnce's first look): anything else waits for the reconcile.
@@ -538,6 +556,9 @@ export function createHostServerManager(deps: ManagerDeps) {
     const nextPid = (reply.status as HostServerStatus | undefined)?.pid
     const replaced = firstLookRan.has(hostKey) && typeof reportPid === 'number' && typeof nextPid === 'number' && reportPid !== nextPid
     if (replaced) firstLookRan.delete(hostKey)
+    // What answered before this configure says nothing of the process it may have started: only its
+    // reply naming the very process that reported counts as an answer now (status-unanswered.ts).
+    noteConfigureAnswer(hostKey, reply.status)
     set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus), ...(replaced ? { phase: 'starting' as const, message: 'Starting the server on the host.' } : {}) })
     const link = links.get(hostKey) ?? {}
     link.spec = spec
@@ -549,13 +570,19 @@ export function createHostServerManager(deps: ManagerDeps) {
    * service keeps it off as the leader of this Walnut (refreshStatus says so; the poll sees it start), else why not.
    */
   async function firstReport(host: HostServerHost, logFile: string): Promise<string | null | 'held'> {
-    const until = deps.now() + (deps.firstReportMs ?? FIRST_REPORT_MS)
+    const windowMs = deps.firstReportMs ?? FIRST_REPORT_MS
+    const until = deps.now() + windowMs
     for (;;) {
+      const askedAt = deps.now()
       const status = await refreshStatus(host)
       if (view(host.hostKey).phase === 'running') return null
       if (status?.held === 'leads') return 'held'
-      if (deps.now() > until) {
-        return `the server on the host did not answer within a minute${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
+      // A read that got no answer on a link still up says nothing of the new process: the wait goes
+      // on for one more window (a thin link must not refuse a build that works, status-unanswered.ts).
+      const unanswered = (statusUnansweredAt.get(host.hostKey) ?? -Infinity) >= askedAt
+      if (deps.now() > until && !(unanswered && host.connected && deps.now() <= until + windowMs)) {
+        const within = deps.now() > until + windowMs ? `${inWords(2 * windowMs)} (its status reads got no answer on a slow link)` : 'a minute'
+        return `the server on the host did not answer within ${within}${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
       }
       await new Promise((r) => setTimeout(r, deps.installPollMs ?? 2_000))
     }
@@ -1378,6 +1405,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     },
     disconnected(hostKey: string): void {
       stopPoll(hostKey)
+      statusAnsweredAt.delete(hostKey)
+      statusUnansweredAt.delete(hostKey)
       dropLink(hostKey)
       // Looks over a link that dropped say nothing of the next one: its first unsure look starts a fresh 30 s.
       switchUnsureSince.delete(hostKey)
@@ -1431,6 +1460,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       const next = { ...spec, settings: { ...(spec.settings as Record<string, unknown>), exposeRetry: n } }
       const reply = await host.send('server.configure', { home: deps.home, spec: next }, 15_000)
       if (reply.ok !== true) throw new Error(`Walnut on the host refused it: ${String(reply.error ?? '')}`)
+      noteConfigureAnswer(hostKey, reply.status)
       links.get(hostKey)!.spec = next
       await refreshStatus(host)
     },

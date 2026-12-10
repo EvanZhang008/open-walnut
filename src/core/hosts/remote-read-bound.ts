@@ -738,6 +738,17 @@ async function degraded(
   log.web.info('host read answered degraded: the host is not reachable', {
     host, before, after, link, error: err instanceof Error ? err.message : String(err),
   })
+  // The link stayed up the whole read: nothing is reconnecting, and the words say what is true
+  // (2026-12-09: "Reconnecting to <host>" for minutes while the link read connected). A read the
+  // host's reads gate refused (HistoryReadFailedError gateShut: the view of its server is not
+  // running) says the host is not answering; a read with no answer in time (its answer in line on a
+  // thin link, a stream open that heard nothing) says so. A link lost under the read and dialled back,
+  // and the other readers' away errors (this server shutting down, a closed dial gate), stay reconnecting.
+  if (before === 'connected' && after === 'connected') {
+    if (link === null && (err as { gateShut?: unknown } | null)?.gateShut === true) return new HostReconnectingError(host, name, `${name} is not answering`)
+    const slow = link === 'no-answer' || (link === 'no-link' && /: no answer from the /.test(err instanceof Error ? err.message : String(err)))
+    if (slow) return new HostReconnectingError(host, name, `${name} did not answer in time`)
+  }
   // Dialling again, back already, or (after a link failure) waiting out the
   // loop's backoff: the pool is on it, and the client's next poll gets the read.
   if (after === 'dialing' || after === 'connected' || (link && after === 'cold')) return new HostReconnectingError(host, name)

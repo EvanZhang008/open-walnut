@@ -404,10 +404,15 @@ describe('a read the leader gave up on (S2)', () => {
     const notSent = await viaJudgingHost(SID, HOST, 'readSessionHistory', [{ skipSubagents: true }], here).catch((e) => e)
     expect(notSent).toBeInstanceOf(HistoryReadFailedError)
     expect(notSent.unreachable).toBe(true)
+    // The link failure's kind goes on with it (remote-read-bound.ts words a slow host from a lost link by it).
+    const { linkFailureKind } = await import('../../../src/providers/link-failure.js')
+    expect(linkFailureKind(notSent)).toBe('no-link')
+    expect(notSent.gateShut).toBe(false)
     setHostHistoryCaller((async () => { throw new Error('the reader threw on the host') }) as never)
     const own = await viaJudgingHost(SID, HOST, 'readSessionHistory', [{ skipSubagents: true }], here).catch((e) => e)
     expect(own).toBeInstanceOf(HistoryReadFailedError)
     expect(own.unreachable).toBe(false)
+    expect(linkFailureKind(own)).toBeNull()
     expect(here).not.toHaveBeenCalled()
   })
 })
@@ -423,6 +428,8 @@ describe('a host that answered reads is never parsed here while its service is d
     expect(failed).toBeInstanceOf(HistoryReadFailedError)
     // Its host is away, not the read wrong: the bound answers it as the 503 every host outage is (2026-11-24: a 502).
     expect(failed.unreachable).toBe(true)
+    // It never went: the reads gate refused it, which its answer says ("<host> is not answering").
+    expect(failed.gateShut).toBe(true)
     // What the history route and the phone's rich history serve, marked stale, on a failed read.
     expect(getCachedSessionHistory(SID, HOST)).toBe(whole)
     expect(await readSessionHistoryTailWindow(SID, CWD, HOST, 1024)).toBeNull()
