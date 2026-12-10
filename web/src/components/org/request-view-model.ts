@@ -260,11 +260,17 @@ export function compactName(replies: readonly ThreadReply[]): string {
   return `${round}(${places.join(',')})`;
 }
 
+/** Where a card is drawn under its request: among its cards in sight, or in its read fold. */
+export type CardPlace = 'sight' | 'read';
+
 /**
  * The cards of one request. `keep`: names of replies he acted on in this stay (drawn where they
- * were, greyed); `now`: the time that decides a fold (the stay holds it still). Pure.
+ * were, greyed); `now`: the time that decides a fold (the stay holds it still); `pin`: reply names
+ * of a card he is busy on (an open, unsent field, a Branch out on its way; useCardPin.ts), held in
+ * the place it was drawn in when he began, whatever its reads and the stay say: React would mount
+ * it anew in the other list and drop his open box with it. Pure.
  */
-export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySet<string> = new Set()): RequestCards {
+export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySet<string> = new Set(), pin: ReadonlyMap<string, CardPlace> = new Map()): RequestCards {
   const unread = (x: ThreadReply) => !x.acted;
   const replies = r.replies;
   // The newest decision that still waits on him: only the status rule knows; a needs request has one.
@@ -302,9 +308,11 @@ export function requestCards(r: ThreadRequestView, now: number, keep: ReadonlySe
   // Holding words said after every card: the one quiet line ("OK, understood" is no card).
   const last = replies[replies.length - 1];
   const holding = last && last.kind === 'working' && last.at >= lastCardAt ? last : null;
-  const kept = (c: ReplyCard) => namesOf(c).some((n) => keep.has(n));
-  const inSight = all.filter((c) => c.unread || kept(c));
-  const read = all.filter((c) => !c.unread && !kept(c));
+  const pinOf = (c: ReplyCard): CardPlace | undefined => { for (const n of namesOf(c)) { const p = pin.get(n); if (p) return p; } return undefined; };
+  // Pinned in sight counts as kept there: a fold he is busy on stays that fold.
+  const kept = (c: ReplyCard) => namesOf(c).some((n) => keep.has(n)) || pinOf(c) === 'sight';
+  const inSight = all.filter((c) => pinOf(c) !== 'read' && (c.unread || kept(c)));
+  const read = all.filter((c) => !inSight.includes(c));
   return { cards: foldUnread(inSight, now, kept), read, holding };
 }
 

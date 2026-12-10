@@ -27,18 +27,21 @@ import { AskOptions } from './OrgInlineAnswer';
 import { REPLIED_WORD, SNOOZED_WORD, changedWord, choseWord } from './stay-words';
 import { cardData, OPEN_DECISION, pressed, sendTo, snoozePress, sourceOf, Stayed, type CardProps } from './request-view-parts';
 import { choiceOf, earlierChoicesOf, type ReplyCard } from './request-view-model';
+import { useCardPin, type CardPin } from './useCardPin';
 
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
 /** His key on a greyed or answered decision: the choices again, his new answer sent as a correction. */
 const CHANGE_WORD = 'Change answer';
 
-export function DecisionCard({ e, c, now, stay, acts, owner }: CardProps & { c: Extract<ReplyCard, { kind: 'decision' }>; owner: Task | undefined }) {
+export function DecisionCard({ e, c, now, stay, acts, owner, pin }: CardProps & { c: Extract<ReplyCard, { kind: 'decision' }>; owner: Task | undefined; pin?: CardPin }) {
   const pressedWord = stay.word(e.key, [c.name]);
   const r = c.reply;
   const choice = useThreadChoice(e.t, acts.onFollowUp, acts.state);
   const fold = useAskFold('org-request', `${e.key}|${c.name}`, `${c.name}|${r.askId ?? ''}`);
   const [changing, setChanging] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  // While he changes his answer, and while the stay shows the one he gave, it stays in the list it is in (useCardPin.ts).
+  useCardPin(changing || (chosen !== null && !!pressedWord), c.name, [c.name], pin);
   // While he changes his answer the card is live again (never greyed under his hand).
   const word = changing ? undefined : pressedWord;
   // The thread's own choices carry which one is recommended; the reply's stored labels otherwise.

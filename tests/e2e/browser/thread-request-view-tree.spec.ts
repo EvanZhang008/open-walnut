@@ -12,7 +12,8 @@
  *                 top, yet a sub-thread by its stored parent, so no Branch out key on it
  *   Old trellis   a closed thread on its own: the Tree folds it under "Closed"
  *   Herb spiral   #104 A1, #105 B1, #106 C1, one per case: a card's Branch out under a slow or
- *                 dropped config read, with his Reply opened meanwhile, and the stay ending
+ *                 dropped config read, with his Reply opened meanwhile, and the stay ending;
+ *                 #107 D1, which he has read: a Branch out from it in the opened read fold
  *
  * Off (threads_request_view off): the side panel is the cards as before, the old "Parent:" line on
  * the sub-thread's card, no List / Tree bar. On: the sub-thread's header says "Parent: Garden plan",
@@ -28,7 +29,8 @@
  * After a card's Branch out its Reply opens a box at once; the page's own menu keeps Move under... and
  * Take out. A card's Branch out is locked from his press (a slow check shows it on its way with no box
  * to type a second one in), its answer closes only its own box (a Reply opened meanwhile stays, through
- * the stay's end too), a failure with his Reply open is said on the card; a new Sub-threads row comes
+ * the stay's end too, the card kept among its request's cards till he closes it), a card he is busy on
+ * in the read fold stays there through its Branch out and the stay (its line and his Reply box kept), a failure with his Reply open is said on the card; a new Sub-threads row comes
  * in above the card he uses without moving it; the thread page keeps List / Tree. Never production.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -123,6 +125,7 @@ function threadsFile(node: string) {
           { id: 'tm-e2d01201', at: at(40), text: 'Which herbs for the spiral?', via: 'chat', readsNothing: true, req: 104, round: 'A', replies: [reply('A1', 35, 'answer', 'Thyme and sage at the top, mint at the foot.')] },
           { id: 'tm-e2d01202', at: at(34), text: 'Which side faces south?', via: 'chat', readsNothing: true, req: 105, round: 'B', replies: [reply('B1', 33, 'answer', 'The side with the thyme.')] },
           { id: 'tm-e2d01203', at: at(32), text: 'How tall should it be?', via: 'chat', readsNothing: true, req: 106, round: 'C', replies: [reply('C1', 31, 'answer', 'About 80 cm at the top.')] },
+          { id: 'tm-e2d01204', at: at(30), text: 'Where does the water butt go?', via: 'chat', readsNothing: true, req: 107, round: 'D', replies: [{ ...reply('D1', 29, 'answer', 'At the foot, by the mint.'), acted: { at: at(28), how: 'ack' } }] },
         ],
       },
     ],
@@ -630,7 +633,7 @@ test('on: a Reply opened while a card\'s Branch out is on its way stays open whe
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
   const setConfig = await heldConfig(page, PINNED_ON)
   const rail = await openLeadRail(page)
-  const { a1 } = await herbsCard(rail, 105, 'B1')
+  const { herbs, a1 } = await herbsCard(rail, 105, 'B1')
   await a1.getByTestId('org-request-branch-reply').click()
   // A box keeps what an earlier test left (a refused second press's words): start from empty.
   await emptyBox(page, a1.getByTestId('org-thread-box-follow-input'))
@@ -651,15 +654,66 @@ test('on: a Reply opened while a card\'s Branch out is on its way stays open whe
   await expect(box).toBeVisible()
   await expect(box).toHaveValue(mine)
   await still(page, 't17-reply-open-branch-made', rail)
-  // The stay ends: the card, read by his Branch out, folds behind its request's read replies (as every
-  // card he read does; stage2b/left4.md 1); his unsent Reply words are kept: Reply there shows them.
+  // The stay ends: his Branch out's line goes; the card, read by it, stays among #105's cards while his
+  // Reply box is open and unsent, his words in it (stage2b/left4.md 1), never folded away under his hand.
   await page.clock.fastForward('05:30')
   await expect(sent).toHaveCount(0, { timeout: 15_000 })
-  const fold = a1.page().locator(`[data-testid="org-request"][data-no="105"] [data-testid="org-request-read-toggle"]`)
-  await fold.click()
-  await a1.getByTestId('org-request-reply-key').click()
+  const req = herbs.locator('[data-testid="org-request"][data-no="105"]')
+  await expect(req.locator('ol.org-request-cards:not(.is-read) > [data-testid="org-request-card"][data-name="B1"]')).toHaveCount(1)
+  await expect(req.getByTestId('org-request-read')).toHaveCount(0)
+  await expect(box).toBeVisible()
   await expect(box).toHaveValue(mine)
   await still(page, 't18-stay-ended-reply-kept', rail)
+  // He closes it: the card goes where his read puts it, behind "1 read reply".
+  await emptyBox(page, box)
+  await a1.getByTestId('org-request-reply-key').click()
+  await expect(req.getByTestId('org-request-read-toggle')).toHaveText(/1 read reply/, { timeout: 15_000 })
+  await expect(a1).toBeHidden()
+})
+
+test('on: a Branch out from a reply he has read stays in the opened read fold: its line on its way, his Reply box, the result and the stay\'s end', async ({ page, request }) => {
+  await page.clock.install()
+  await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
+  const setConfig = await heldConfig(page, PINNED_ON)
+  const rail = await openLeadRail(page)
+  const { herbs, a1: d1 } = await herbsCard(rail, 107, 'D1')
+  const req = herbs.locator('[data-testid="org-request"][data-no="107"]')
+  const inFold = req.locator('[data-testid="org-request-read"] [data-testid="org-request-card"][data-name="D1"]')
+  await req.getByTestId('org-request-read-toggle').click()
+  await expect(inFold).toBeVisible()
+  await d1.getByTestId('org-request-branch-reply').click()
+  await emptyBox(page, d1.getByTestId('org-thread-box-follow-input'))
+  const words = `Lavender by the water butt? ${STAMP}`
+  await page.keyboard.type(words)
+  setConfig({ delay: 4_000 })
+  await page.keyboard.press('Enter')
+  const sent = d1.getByTestId('org-request-branch-sent')
+  await expect(sent).toHaveAttribute('data-result', 'pending', { timeout: 1_000 })
+  // His Reply, opened while it is on its way.
+  await d1.getByTestId('org-request-reply-key').click()
+  const box = d1.getByTestId('org-thread-box-follow-input')
+  await expect(box).toBeVisible()
+  await box.click()
+  const mine = `Keep the path clear ${STAMP}`
+  await page.keyboard.type(mine)
+  setConfig({})
+  // The press greys the card: it stays in the fold, never mounted anew among the cards in sight.
+  await expect(d1).toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
+  await expect(sent).toHaveAttribute('data-result', 'made', { timeout: 30_000 })
+  await expect(inFold).toHaveCount(1)
+  await expect(req.locator('ol.org-request-cards:not(.is-read) > [data-testid="org-request-card"]')).toHaveCount(0)
+  await expect(box).toBeVisible()
+  await expect(box).toHaveValue(mine)
+  await still(page, 't20-read-card-branch-made', rail)
+  const made = (await threadsOf(request)).filter((t) => t.messages.some((m) => m.text.includes(words)))
+  expect(made, 'one Branch out went').toHaveLength(1)
+  expect(made[0]!.branchOf).toMatchObject({ id: HERBS, from: { req: 107, name: 'D1' } })
+  // The stay ends: the line goes, the card and his open Reply box stay in the fold.
+  await page.clock.fastForward('05:30')
+  await expect(sent).toHaveCount(0, { timeout: 15_000 })
+  await expect(inFold).toHaveCount(1)
+  await expect(box).toHaveValue(mine)
+  await still(page, 't21-read-card-stay-ended', rail)
   await emptyBox(page, box)
 })
 

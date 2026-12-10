@@ -151,6 +151,32 @@ describe('the cards under a request', () => {
     expect(c.cards.map((x) => x.name)).toEqual(['A2']);
     expect(c.read.map((x) => x.name)).toEqual(['A1']);
   });
+
+  it('a card he is busy on stays in the list it was drawn in: in sight after its stay, in the read fold when his press keeps it', () => {
+    const acked = { acted: { at: at(1), how: 'ack' } };
+    const e = entry([reply('A1', 30, 'update', 'Seeds ordered.', acked), reply('A2', 20, 'update', 'Trays ordered.', acked), reply('A3', 10, 'update', 'Labels ordered.')]);
+    // His Reply box open on A2 after the stay that kept it ended: A2 stays in sight.
+    const sight = requestCards(e.r, NOW, new Set(), new Map([['A2', 'sight']]));
+    expect(sight.cards.map((x) => x.name)).toEqual(['A2', 'A3']);
+    expect(sight.read.map((x) => x.name)).toEqual(['A1']);
+    // His Branch out from A1 in the read fold: its press keeps A1, the pin keeps it in the fold.
+    const read = requestCards(e.r, NOW, new Set(['A1']), new Map([['A1', 'read']]));
+    expect(read.cards.map((x) => x.name)).toEqual(['A3']);
+    expect(read.read.map((x) => x.name)).toEqual(['A1', 'A2']);
+    // Pinned in the fold, an unread card stays there too; no pin, the reads decide as before.
+    expect(requestCards(e.r, NOW, new Set(), new Map([['A3', 'read']])).read.map((x) => x.name)).toEqual(['A1', 'A2', 'A3']);
+    expect(requestCards(e.r, NOW, new Set(['A1'])).cards.map((x) => x.name)).toEqual(['A1', 'A3']);
+  });
+
+  it('a read fold A(1,2,3) he is busy on in sight stays that one fold, by any of its names', () => {
+    const acted = { acted: { at: at(1), how: 'ack' } };
+    const old = [reply('A1', 200, 'update', 'Soil tested.', acted), reply('A2', 190, 'update', 'pH 7.4.', acted), reply('A3', 180, 'update', 'Six of eleven fail.', acted)];
+    const pin = new Map(['A1', 'A2', 'A3'].map((n) => [n, 'sight'] as const));
+    expect(requestCards(entry(old).r, NOW, new Set(), pin).cards.map((x) => `${x.kind}:${x.name}`)).toEqual(['compact:A(1,2,3)']);
+    // A correction filed since names its chain anew: a pin on an earlier name holds it.
+    const fixed = entry([reply('A1', 30, 'answer', 'Mint in the shade.', acted), reply('A2', 10, 'answer', 'Mint in half sun.', { ...acted, replaces: 'A1' })]);
+    expect(requestCards(fixed.r, NOW, new Set(), new Map([['A1', 'sight']])).cards.map((x) => x.name)).toEqual(['A2']);
+  });
 });
 
 describe('what one Acknowledge sends and reads', () => {

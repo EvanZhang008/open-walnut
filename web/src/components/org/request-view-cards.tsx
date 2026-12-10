@@ -33,12 +33,13 @@ import { StayLabel } from './useAckStay';
 import { ACK_WORD, BRANCHED_WORD, BRANCHING_WORD, REPLIED_WORD } from './stay-words';
 import { replyAcks } from './thread-card-actions';
 import { ackRepliesLabel } from './thread-card-ack';
-import { ackAllOf, ackPatchOf, ackSeenOf, askedBy, cardKey, choiceOf, followUpOf, followUpsOf, namesOf, readableOf, readByAck, requestCards, requestMessages, requestNo, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type ReplyCard, type RequestEntry } from './request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, askedBy, cardKey, choiceOf, followUpOf, followUpsOf, namesOf, readableOf, readByAck, requestCards, requestMessages, requestNo, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type CardPlace, type ReplyCard, type RequestEntry } from './request-view-model';
 import { ackPress, cardData, KIND_LABEL, pressed, sendTo, sourceOf, Stayed, type CardProps, type RequestActs } from './request-view-parts';
 import { DecisionCard } from './request-view-decision';
 import { RequestParentLine, StartedHere } from './request-view-tree';
 import { branchableRequest, branchResult, shownName, startedAt, startedFrom, type BranchResult } from './request-view-tree-model';
 import { BranchOutKey, BranchSent, useRevealed } from './request-view-branch';
+import { useCardPin, useRequestPins, type CardPin } from './useCardPin';
 
 export type { RequestActs } from './request-view-parts';
 
@@ -100,7 +101,7 @@ function HisWords({ e, acts }: { e: RequestEntry; acts: RequestActs }) {
   );
 }
 
-function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardProps & { c: Extract<ReplyCard, { kind: 'reply' | 'compact' }>; owner: Task | undefined; leave: CardLeave; primary: boolean }) {
+function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary, pin }: CardProps & { c: Extract<ReplyCard, { kind: 'reply' | 'compact' }>; owner: Task | undefined; leave: CardLeave; primary: boolean; pin: CardPin }) {
   // The field open under the card: his Reply, or his Branch out's words (a new sub-thread from this reply).
   const [field, setField] = useState<'reply' | 'branch' | null>(null);
   const writing = field !== null;
@@ -112,6 +113,8 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary }: CardPro
   const fieldNow = useRef(field);
   fieldNow.current = field;
   const [sent, setSent] = useState(false);
+  // While a field is open or his Branch out is not settled the card stays in the list it is in (useCardPin.ts).
+  useCardPin(writing || branch !== null, cardKey(c), namesOf(c), pin);
   // The height a sent field is held at while the card stays, and whose it is (his Reply's field, or his Branch out's place).
   const [held, setHeld] = useState<{ h: number; of: 'reply' | 'branch' } | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -246,7 +249,9 @@ export function ThreadWriteFailure({ t, state }: { t: OrgThread; state: OrgThrea
  * (`page`) its status, what it follows up, and the cards he has read folded behind one line.
  */
 export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: CardProps & { name: string; owner: Task | undefined; page?: boolean }) {
-  const { cards, read, holding } = requestCards(e.r, stay.clock(now), stay.kept(e.key));
+  // A card he is busy on stays in the list it is drawn in (useCardPin.ts).
+  const pins = useRequestPins();
+  const { cards, read, holding } = requestCards(e.r, stay.clock(now), stay.kept(e.key), pins.byName);
   const leave = useLeaveCard(acts.state, e.t.id);
   const [readOn, setReadOn] = usePageViewOf(REQUEST_VIEW_PAGE, 'read', `${acts.node}|${e.key}`, false, isFlag);
   // A "started from" link to a reply he has read: its fold opens.
@@ -264,9 +269,9 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
   const asking = cards.some((c) => c.kind === 'decision' && c.open);
   // One blue key per request: its decision's recommended choice; else "Acknowledge n replies"; else the first card's Acknowledge.
   const primaryAt = asking || all ? -1 : cards.findIndex((c) => c.kind !== 'decision' && c.unread && !greyed(c));
-  const card = (c: ReplyCard, i: number, primary: boolean) => (c.kind === 'decision'
-    ? <DecisionCard key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} />
-    : <ReplyCardView key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} leave={leave} primary={primary && i === primaryAt} />);
+  const card = (c: ReplyCard, i: number, at: CardPlace) => (c.kind === 'decision'
+    ? <DecisionCard key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} pin={{ at, set: pins.set }} />
+    : <ReplyCardView key={cardKey(c)} e={e} c={c} now={now} stay={stay} acts={acts} owner={owner} leave={leave} primary={at === 'sight' && i === primaryAt} pin={{ at, set: pins.set }} />);
   const follows = page ? noOf(followUpOf(e)) : null;
   const followUps = page ? followUpsOf(e).map(noOf).filter((n): n is number => n !== null) : [];
   // His final choice on an answered decision among the cards he has read.
@@ -284,7 +289,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       <HisWords e={e} acts={acts} />
       {following && <FollowUp threadId={e.t.id} title={e.t.title} owner={owner} failure={leave.failure} placeholder="" box={{ key: e.key, name: no ?? e.r.round }} onSend={async (text, images) => { const ok = await sendTo(acts, leave, e, null, text, images, true).catch(() => false); if (ok) setFollowing(false); return ok; }} />}
       {e.r.shared?.length ? <p className="org-request-note" data-testid="org-request-shared">Answered with {e.r.shared.map((s) => `#${s.no} ${s.name}`).join(', ')}</p> : null}
-      {cards.length > 0 && <ol className="org-request-cards">{cards.map((c, i) => card(c, i, true))}</ol>}
+      {cards.length > 0 && <ol className="org-request-cards">{cards.map((c, i) => card(c, i, 'sight'))}</ol>}
       {all && <div className="ask-card-answer org-request-foot"><button type="button" className={`btn${asking ? '' : ' btn-primary'}`} data-testid="org-request-ack-all" onClick={() => { setFootPressed(all.names); acts.focusOn(e.key, ''); void ackPress(acts, leave, e, all.names, all.patch); }}>{ackRepliesLabel(all.n)}</button></div>}
       {held && (
         <div className="ask-card-answer org-request-foot is-stayed" data-testid="org-request-foot-held">
@@ -297,14 +302,14 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       {page && e.r.status === 'working' && cards.length > 0 && <p className="org-request-note" data-testid="org-request-still">Still working on the rest</p>}
       {page && acts.tree && <StartedHere branches={startedAt(acts.tree.branches(e.t.id), e)} nav={acts.tree.nav} />}
       {followUps.length > 0 && <p className="org-request-note" data-testid="org-request-followups">Follow-ups: {followUps.map((n, i) => <span key={n}>{i ? ', ' : ''}<RequestLink t={e.t} no={n} acts={acts} /></span>)}</p>}
-      {read.length > 0 && (page || !cards.length) && (
+      {read.length > 0 && (page || !cards.length || read.some((c) => namesOf(c).some((n) => pins.byName.get(n) === 'read'))) && (
         <div className={`org-request-read${readOn ? ' is-open' : ''}`} data-testid="org-request-read">
           <DisclosureButton expanded={readOn} className="org-request-read-toggle" data-testid="org-request-read-toggle" onClick={() => setReadOn((v) => !v)}>
             {`${read.length} read ${read.length === 1 ? 'reply' : 'replies'}`}
           </DisclosureButton>
           {/* His answer to a decision stays in sight on the folded line (the decision itself is behind it). */}
           {!readOn && answered && <span className="org-request-note" data-testid="org-request-read-choice">Your answer: {answered}</span>}
-          {readOn && <ol className="org-request-cards is-read">{read.map((c, i) => card(c, i, false))}</ol>}
+          {readOn && <ol className="org-request-cards is-read">{read.map((c, i) => card(c, i, 'read'))}</ol>}
         </div>
       )}
     </section>
