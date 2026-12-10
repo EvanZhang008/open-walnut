@@ -32,6 +32,8 @@ const HANDS_OUT = /\bsaidOut\b/
 /** A line's own doors, which build its word themselves, and the files that call them. */
 const LINE_DOORS = ['applyNeedsCard', 'applyCloseCard'] as const
 const LINE_DOOR_FILES = ['reply-card.ts', 'reply-card-stop.ts'] as const
+/** A door whose out object carries the list (its line outcomes and refused places in one), by how the file builds that object. */
+const OUT_IN_OBJECT: Readonly<Record<string, RegExp>> = { applyThreadLines: /const said: [^\n]*= \{ said: saidOut \};/ }
 /** Doors into the store that are no `store.` call. */
 const DOORS = ['applyThreadLines', 'filePartAnswers', 'setThreadAnswers', 'writeOwnThreads', 'patchThread'] as const
 
@@ -77,7 +79,8 @@ describe('every write a card line makes hands the store its word', () => {
   })
 
   it.each(FILES)('%s: each call that hands the word hands the list of its refused places too', (file) => {
-    const bad = all.filter((c) => c.file === file && HANDS_SAID.test(c.args) && !HANDS_OUT.test(c.args))
+    const src = fs.readFileSync(path.join(ORG, file), 'utf8')
+    const bad = all.filter((c) => c.file === file && HANDS_SAID.test(c.args) && !HANDS_OUT.test(c.args) && !OUT_IN_OBJECT[c.name]?.test(src))
     expect(bad.map((c) => `${c.name}(${c.args.replace(/\s+/g, ' ').slice(0, 120)})`)).toEqual([])
   })
 

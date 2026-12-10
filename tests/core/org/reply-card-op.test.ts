@@ -240,9 +240,9 @@ describe('member 4: a decision line yields to the op\'s decision card of the sam
   it('both callers pass the turn\'s bound, and the turn\'s end tells a yielded decision', () => {
     const src = (f: string) => fs.readFileSync(path.join('src', 'core', 'org', f), 'utf8')
     // Inside the reply_turn_threads door (turn-wrote.ts writtenByTurn), which hands its answer back as it is.
-    expect(src('reply-card-stop.ts')).toMatch(/writtenByTurn\(\{ sid, at: [^}]+\}, \(\) => applyNeedsCard\(taskId, sid, c, turnBound\(sid, prevEnd\)\)\)\)\.yielded/)
+    expect(src('reply-card-stop.ts')).toMatch(/writtenByTurn\(\{ sid, at: [^}]+\}, \(\) => applyNeedsCard\(taskId, sid, c, turnBound\(sid, prevEnd\)(?:, saidOut)?\)\)\)\.yielded/)
     const end = src('reply-card.ts')
-    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound\)/)
+    expect(end).toMatch(/applyNeedsCard\(task\.id, sessionId, c, bound(?:, saidOut)?\)/)
     expect(end).toMatch(/if \(r\.yielded\) \{ refuse\(refusal\.yielded\(c, !bound\.since\)\)/)
   })
 })
