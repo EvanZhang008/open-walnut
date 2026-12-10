@@ -107,12 +107,23 @@ function drawnHere(t: OrgThread, now: number, placed?: ReadonlyMap<string, Reque
 
 /**
  * The threads drawn with their old card: open, not snoozed, popped up from a task below or waited on
- * by an approval; the ones waiting on him first, then the newest. Pure.
+ * by an approval; the ones waiting on him first, then the newest. `all` is the section's rows as its
+ * stay draws them (useAckStay drawStays). While the stay runs (QA recheck 2026-12-10: his choice took
+ * the card out of the section within half a second, to read Waiting far down the list), a card it
+ * holds (`held`: greyed whole or in part by his press) stays in the section whatever the server files
+ * meanwhile (an approval answered, the thread his reply made the node's turn), and the cards keep the
+ * order they were drawn in (`order`: the ids as drawn before; one that comes meanwhile joins at the
+ * end). Pure.
  */
-export function oldCardThreads(all: readonly OrgThread[], waiting: ReadonlyMap<string, number>, now: number): OrgThread[] {
-  return all
-    .filter((t) => !t.closed && !t.mergedInto && !t.movedTo && !snoozedNow(t, now) && (!!t.owner || waiting.has(t.id)))
+export function oldCardThreads(all: readonly OrgThread[], waiting: ReadonlyMap<string, number>, now: number, held?: { has: (id: string) => boolean }, order?: readonly string[] | null): OrgThread[] {
+  const list = all
+    .filter((t) => !!held?.has(t.id) || (!t.closed && !t.mergedInto && !t.movedTo && !snoozedNow(t, now) && (!!t.owner || waiting.has(t.id))))
     .sort((a, b) => Number(b.state === 'needs') - Number(a.state === 'needs') || changedForHimAt(b).localeCompare(changedForHimAt(a)) || a.id.localeCompare(b.id));
+  if (!order?.length) return list;
+  const at = new Map(order.map((id, i) => [id, i]));
+  const place = (t: OrgThread) => at.get(t.id) ?? Infinity;
+  // A stable sort: the ones drawn before in their order, the new ones after them in the order above.
+  return list.sort((a, b) => place(a) - place(b));
 }
 
 /**

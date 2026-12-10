@@ -471,7 +471,15 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   groups that need him come first (`request-view-model.ts oldCardsAfter`); in no group: a thread popped up from a task
   below (`owner`: its card answers the task, `PoppedThreadCard`) and a thread an approval waits on
   (`useWaitingApprovals`: its card holds the approval's keys). Its controls write as on the old screen,
-  under that screen's own stay (`useAckStay`). Its head wraps rather than cut its count; a card's
+  under that screen's own stay keeper (`useAckStay` with `every`), which also decides what the section
+  holds (`useOldCards`): read from the rows as the stay draws them, a card he pressed stays in the
+  section, in its place and order, greyed, for the whole stay, whatever the server files meanwhile (an
+  approval answered, the thread his words made the node's turn), and leaves when the stay ends (QA
+  recheck 2026-12-10: his choice moved the card far down the list, reading Waiting, within half a
+  second). Here every press greys: his choice, Reply, Acknowledge (the card's or a box's), his words in a
+  box, an answer the card holds, his Follow up ("Replied") and his Snooze ("Snoozed", its Undo his
+  Unsnooze); on the other lists Follow up and Snooze still leave at once. Guard
+  `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind from the source. Its head wraps rather than cut its count; a card's
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never
   its id (`thread-origin.ts`, for the old screen's cards too: the card's reply boxes, its box hint and

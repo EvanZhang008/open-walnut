@@ -1,0 +1,244 @@
+/**
+ * The new Threads screen (threads_request_view) with production's flags: every press of his on an old
+ * card in "From tasks below and approvals" keeps the card where it is, greyed, its height and the card
+ * below it unmoved, for the whole stay, while the server files the press as taking the card out of the
+ * section (QA recheck 2026-12-10: his choice moved the card far down the list, reading Waiting, within
+ * half a second). Only the stay's end lets it go. Walked with real clicks at 800 and 390 px on invented
+ * garden threads of tasks below popped up on a lead (the lead's Threads read as the server sends them,
+ * each write answered as the server files it). The guard over every press kind is
+ * tests/web/request-view-old-cards-stay.test.ts. Never production.
+ */
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
+import fs from 'node:fs'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { STAMP } from './threads-hold-changes'
+import { PROD, endTimer, preparePage } from './thread-leave-stay-helpers'
+import { loadHome } from './draft-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const PROJECT = `Potting shed ${STAMP}`
+const STILLS = process.env.OLD_CARDS_STILLS ?? 'test-results/request-view-old-cards'
+const made: string[] = []
+let releaseServer: RestoreServerFlags | undefined
+let walnutHomeOfRun = ''
+const ids = { lead: '', below: '' }
+const ABOVE = 'th-0c0000000a1'
+const PRESSED = 'th-0c0000000a2'
+const NEXT = 'th-0c0000000a3'
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(300_000)
+
+const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  walnutHomeOfRun = walnutHome
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Repot the seedlings ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+  made.push(ids.below)
+  ids.lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(ids.lead)
+  // One thread of the lead's own, so its list is drawn as the new screen's groups.
+  const own = {
+    id: 'th-0c0000000b1', title: `Compost turn ${STAMP}`, titled: true, state: 'answered', tno: 31, createdAt: at(90), updatedAt: at(30),
+    messages: [{ id: 'tm-0c00b001', at: at(90), text: 'Is the compost ready to turn?', via: 'chat', readsNothing: true, req: 11, round: 'A',
+      replies: [{ name: 'A1', at: at(30), filedAt: at(30), kind: 'update', text: 'Turned it this morning; it is warm inside.', from: 'answer' }] }],
+  }
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [own] }))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
+  await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
+})
+
+test.beforeEach(async ({ request }) => {
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, { threads_requests: true, threads_reply_is_card: true, threads_one_card: true, threads_ack_stays: true, threads_pop_up: true })
+})
+test.afterEach(async ({ request }) => {
+  await releaseServer?.(request)
+  releaseServer = undefined
+})
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+type Kind = 'needs' | 'carries'
+/** A thread of the task below popped up on the lead: waiting on his choice, or carrying its result for his thread (Acknowledge). */
+function popped(id: string, title: string, kind: Kind, minAgo: number): Record<string, unknown> {
+  const base = { id, title: `${title} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(minAgo), owner: { task_id: ids.below, title: `Repot the seedlings ${STAMP}` } }
+  const ask = `${title}: clay pots or wooden crates?`
+  return kind === 'needs'
+    ? { ...base, state: 'needs', needsAt: at(minAgo), reply: ask, ask, options: [{ id: 'o-clay', label: 'Clay pots', recommended: true }, { id: 'o-wood', label: 'Wooden crates' }],
+        messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `How should the ${title.toLowerCase()} be potted?`, via: 'chat' }] }
+    : { ...base, state: 'answered', carries: 'th-0c0000000b1', reply: `The ${title.toLowerCase()} are in clay pots now.`,
+        messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `Pot the ${title.toLowerCase()}?`, via: 'chat', answer: { text: `The ${title.toLowerCase()} are in clay pots now.`, at: at(minAgo) } }] }
+}
+/** As the server files his press: no longer a thread popped up here (its owner gone from the row), the node's turn. */
+function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): Record<string, unknown> {
+  const { owner: _o, needsAt: _n, ask: _a, options: _p, carries: _c, ...rest } = t
+  return {
+    ...rest, state: 'waiting', updatedAt: new Date().toISOString(),
+    ...(how === 'ack' ? { closed: { how: 'acked', at: new Date().toISOString(), by: 'human' } } : {}),
+    ...(how === 'snooze' ? { snoozed: { until: new Date(Date.now() + 2 * 3600_000).toISOString(), at: new Date().toISOString(), by: 'human' } } : {}),
+  }
+}
+
+/** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
+async function serve(page: Page, kind: Kind): Promise<{ writes: () => number }> {
+  let pressed = popped(PRESSED, 'Basil seedlings', kind, 4)
+  let writes = 0
+  const list = () => [popped(ABOVE, 'Tomato seedlings', kind, 2), pressed, popped(NEXT, 'Pepper seedlings', kind, 6)]
+  await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route: Route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (req.method() === 'GET' && url.pathname.endsWith('/threads')) {
+      const res = await route.fetch()
+      const body = await res.json() as { threads?: unknown[] }
+      return route.fulfill({ response: res, json: { ...body, threads: [...(body.threads ?? []), ...list()] } })
+    }
+    const data = req.postDataJSON() as Record<string, unknown> | null
+    // His reply or choice on a thread of a task below (replyOnOrgThread).
+    if (req.method() === 'POST' && url.pathname.endsWith('/threads') && data?.thread === PRESSED) {
+      writes++
+      const message = { id: 'tm-0c0his01', at: new Date().toISOString(), text: String(data.text), via: 'chat' }
+      pressed = filedOf(pressed, 'words')
+      pressed = { ...pressed, messages: [...(pressed.messages as unknown[]), message] }
+      return route.fulfill({ json: { thread: pressed, message } })
+    }
+    if (req.method() === 'PATCH' && url.pathname.endsWith(`/threads/${PRESSED}`)) {
+      writes++
+      if (data && 'snooze' in data && data.snooze === '') { pressed = popped(PRESSED, 'Basil seedlings', kind, 4); return route.fulfill({ json: { thread: pressed } }) }
+      pressed = filedOf(pressed, data && 'snooze' in data ? 'snooze' : 'ack')
+      return route.fulfill({ json: { thread: pressed } })
+    }
+    return route.continue()
+  })
+  return { writes: () => writes }
+}
+
+async function openLeadThreads(page: Page, width: number): Promise<Locator> {
+  // A phone has no sidebar: the Org page is opened wide, then the window narrowed (as thread-request-view-qa.spec.ts does).
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, [...PROD, 'threads_request_view'], [])
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  const key = `project:${PROJECT.trim().toLowerCase()}`
+  await page.locator(`[data-testid="org-channel"][data-key="${key}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', key)
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  const view = page.getByTestId('org-rail').locator('[data-testid="org-requests"][data-view="list"]')
+  await expect(view).toBeVisible({ timeout: 30_000 })
+  if (width < 800) await page.setViewportSize({ width, height: 844 })
+  return view
+}
+
+const oldCard = (view: Locator, id: string) => view.getByTestId('org-request-old').locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+/** Where a card stands (its top and height, in the page's coordinates, so a scroll of the list moves nothing). */
+const placeOf = (card: Locator) => card.evaluate((el) => { const r = el.getBoundingClientRect(); const box = el.closest('.org-requests')!.getBoundingClientRect(); return { top: Math.round(r.top - box.top), height: Math.round(r.height) } })
+
+/** A still of the side panel as he sees it (the section scrolls inside it). */
+async function still(page: Page, name: string): Promise<void> {
+  fs.mkdirSync(STILLS, { recursive: true })
+  await page.getByTestId('org-rail').screenshot({ path: `${STILLS}/${name}.png` })
+}
+
+/**
+ * Every frame from now for `ms`: how far the card's top and height and the next card's top strayed
+ * from where they stood (px), read in the page so no frame between two reads is missed.
+ */
+async function watchPlace(page: Page, ids: { card: string; next: string }, ms: number): Promise<void> {
+  await page.evaluate(([card, next, ms]) => {
+    const sel = (id: string) => `[data-testid="org-request-old"] [data-testid="org-thread"][data-thread-id="${id}"]`
+    const place = (id: string) => { const el = document.querySelector<HTMLElement>(sel(id)); const box = el?.closest('.org-requests')?.getBoundingClientRect(); const r = el?.getBoundingClientRect(); return el && box && r ? { top: r.top - box.top, height: r.height } : null }
+    const a0 = place(card)!
+    const b0 = place(next)!
+    const w = window as unknown as { __placeDrift?: { card: number; height: number; next: number; gone: number } }
+    const d = (w.__placeDrift = { card: 0, height: 0, next: 0, gone: 0 })
+    const end = performance.now() + ms
+    const tick = () => {
+      const a = place(card)
+      const b = place(next)
+      if (!a || !b) d.gone++
+      else { d.card = Math.max(d.card, Math.abs(a.top - a0.top)); d.height = Math.max(d.height, Math.abs(a.height - a0.height)); d.next = Math.max(d.next, Math.abs(b.top - b0.top)) }
+      if (performance.now() < end) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, [ids.card, ids.next, ms] as const)
+}
+const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __placeDrift: { card: number; height: number; next: number; gone: number } }).__placeDrift)
+
+interface Act { name: string; kind: Kind; writes: boolean; press: (card: Locator, page: Page) => Promise<void> }
+/** Every key an old card of a task below offers him (the guard over every press kind is the unit test named above). */
+const ACTS: readonly Act[] = [
+  { name: 'option', kind: 'needs', writes: true, press: async (card) => { await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click() } },
+  { name: 'reply', kind: 'needs', writes: true, press: async (card) => {
+    const box = card.getByTestId('org-thread-popped-input').first()
+    await box.click()
+    await box.pressSequentially('Use the crates by the water butt')
+    await card.getByTestId('org-thread-popped-send').first().click()
+  } },
+  { name: 'acknowledge', kind: 'carries', writes: true, press: async (card) => { await card.getByTestId('org-thread-ack').click() } },
+  { name: 'snooze', kind: 'needs', writes: true, press: async (card, page) => {
+    await card.getByTestId('org-thread-snooze').click()
+    await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
+  } },
+]
+
+for (const width of [800, 390]) {
+  for (const a of ACTS) {
+    test(`on, ${width} px: ${a.name} on an old card greys it in place for the stay, then it leaves`, async ({ page }) => {
+      const served = await serve(page, a.kind)
+      const view = await openLeadThreads(page, width)
+      const card = oldCard(view, PRESSED)
+      await expect(card).toBeVisible({ timeout: 30_000 })
+      await card.scrollIntoViewIfNeeded()
+      await still(page, `${width}-${a.name}-1-before`)
+      await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
+      await a.press(card, page)
+      await expect(card, 'greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+      if (a.writes) await expect.poll(served.writes, { timeout: 10_000 }).toBeGreaterThan(0)
+      await still(page, `${width}-${a.name}-2-pressed`)
+      // The server filed it as no card of this section, the node's turn: every frame, the card holds its place and height, and the card below it stays.
+      await page.waitForTimeout(4_200)
+      const drift = await driftOf(page)
+      expect(drift.gone, 'never out of the section').toBe(0)
+      expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+      await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
+      await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+      await still(page, `${width}-${a.name}-3-stay`)
+      // The stay's end lets it go (the clock moved past it, as thread-ack-stays.spec.ts does).
+      expect(await endTimer(page)).toBeGreaterThan(0)
+      await expect(card, 'gone from the section once the stay ends').toHaveCount(0, { timeout: 10_000 })
+      await still(page, `${width}-${a.name}-4-after`)
+    })
+  }
+
+  test(`on, ${width} px: the old card's x folds it to one line in its place, and his Undo of a Snooze brings it back live`, async ({ page }) => {
+    const served = await serve(page, 'needs')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    // Snooze, then its Undo: the snooze taken off, the card live again where it was.
+    const was = await placeOf(card)
+    await card.getByTestId('org-thread-snooze').click()
+    await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Snoozed')
+    await card.getByTestId('thread-ack-stay-undo').click()
+    await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
+    expect(served.writes()).toBe(2)
+    expect((await placeOf(card)).top).toBe(was.top)
+    await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).toBeVisible()
+    // Its x: one line in this list, in the same place (it writes nothing).
+    await card.getByTestId('org-thread-close').click()
+    const line = view.getByTestId('org-request-old').locator(`[data-thread-id="${PRESSED}"]`).first()
+    await expect(line).toBeVisible()
+    expect((await placeOf(line)).top).toBe(was.top)
+    expect(served.writes()).toBe(2)
+  })
+}

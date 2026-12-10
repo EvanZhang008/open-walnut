@@ -7,15 +7,18 @@
  *     (PoppedThreadCard), which the new cards cannot;
  *   - a thread an approval waits on (ThreadApprovals): its card holds the approval's keys.
  * Such a thread is drawn here alone, never in the request groups too (OrgRequestView `oldIds`). Each
- * card's controls write as they do on the old screen, under that screen's own stay (useAckStay).
+ * card's controls write as they do on the old screen, under that screen's own stay keeper (useAckStay),
+ * which holds every press here (`every`: his Follow up and Snooze too) and also decides which threads
+ * the section holds: a card he pressed keeps its place, greyed, for the whole stay, never moved to a
+ * group because the server filed his press (useOldCards; QA recheck 2026-12-10).
  */
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { AtWorkProvider, useWorkingTasksOf } from './at-work-hooks';
-import { useAckStay } from './useAckStay';
+import { useAckStay, type AckStayList } from './useAckStay';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import type { OrgThreadsState } from './useOrgThreads';
 import { oldCardThreads } from './request-view-model';
@@ -27,18 +30,30 @@ export type OldCard = (t: OrgThread, ctx: OldCardContext) => ReactNode;
 /** The section's head: what its cards are. */
 export const OLD_CARDS_LABEL = 'From tasks below and approvals';
 
-/** The node's threads drawn with their old card, and how many approvals wait on each, read again when the threads or the approvals change. */
-export function useOldCardThreads(all: readonly OrgThread[] | null, tasks: readonly Task[], now: number): { threads: OrgThread[]; waiting: ReadonlyMap<string, number> } {
-  const waiting = useWaitingApprovals(all, tasks);
-  const threads = useMemo(() => oldCardThreads(all ?? [], waiting, now), [all, waiting, now]);
-  return { threads, waiting };
+/** The section's threads, how many approvals wait on each, and the stay keeper its cards are drawn and pressed through. */
+export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, number>; stay: AckStayList }
+
+/**
+ * The node's threads drawn with their old card, read from the rows as the section's stay draws them
+ * (each card he pressed as it stood at his press) and held there with their order while the stay
+ * runs (request-view-model.ts oldCardThreads); read again when the threads, the approvals or the stay change.
+ */
+export function useOldCards(given: OrgThreadsState, node: string, tasks: readonly Task[], now: number): OldCards {
+  const stay = useAckStay(given, `${node}|old-cards`, { every: true });
+  const rows = stay.state.threads;
+  const waiting = useWaitingApprovals(rows, tasks);
+  const held = stay.greyed.stays;
+  // The section's order as last drawn: kept while a card he pressed stays (nothing in it moves meanwhile).
+  const order = useRef<readonly string[] | null>(null);
+  const threads = useMemo(() => oldCardThreads(rows ?? [], waiting, now, held, held.size ? order.current : null), [rows, waiting, now, held]);
+  order.current = threads.map((t) => t.id);
+  return { threads, waiting, stay };
 }
 
-export function RequestOldCards({ threads, node, state: given, tasks, now, card }: {
-  threads: readonly OrgThread[]; node: string; state: OrgThreadsState; tasks: readonly Task[]; now: number; card: OldCard;
+export function RequestOldCards({ old, given, tasks, now, card }: {
+  old: OldCards; given: OrgThreadsState; tasks: readonly Task[]; now: number; card: OldCard;
 }) {
-  // The old screen's own stay for these cards: an Acknowledge greys a card in place there as it does today.
-  const { state, provide } = useAckStay(given, `${node}|old-cards`);
+  const { threads, stay: { state, provide } } = old;
   const all = given.threads ?? [];
   const shared = useMemo(() => sharedAnswers(all), [all]);
   const working = useWorkingTasksOf(tasks);

@@ -26,7 +26,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, pressGone, refusePress, localPress, releaseBoxes, releaseIds, settleStays, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, dropStay, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, pressGone, refusePress, localPress, releaseBoxes, releaseIds, settleStays, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
@@ -65,8 +65,16 @@ export interface AckStayList {
   greyed: AckStays;
 }
 
+/**
+ * How a list holds his presses. `every`: every press of his on a card greys it in place for the stay,
+ * his Follow up and his Snooze too (which leave at once on the other lists): the new Threads screen's
+ * old cards (request-view-old-cards.tsx), where the screen's rule is that nothing he does takes a card away.
+ */
+export interface AckStayOpts { every?: boolean }
+
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
-export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
+export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
+  const every = !!opts?.every;
   const on = useExperimental('threads_ack_stays');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
@@ -122,6 +130,13 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     const last = how === 'ack' && box !== undefined && seen.length === 1;
     const boxes = row && (how === null || last) && !opts?.quiet && seen.length ? seen.map((a) => a.id) : undefined;
     const at = Object.fromEntries(seen.map((a) => [a.id, a.at]));
+    // His Snooze on a list that holds every press: the card greys "Snoozed" in place (staySnoozed), never taken away.
+    const snooze = every && how === 'snooze' && !!row;
+    const wasStay = snooze ? latest.current.stays.get(threadId) : undefined;
+    if (snooze) {
+      focusOnward(threadId, CARD_ROWS);
+      setHeld((h) => ({ key: h.key, m: staySnoozed(h.m, row!, Date.now()) }));
+    }
     if (whole || boxes) {
       focusOnward(threadId, whole ? CARD_ROWS : ENTRY_ROWS);
       if (boxes) boxSeen.current.set(threadId, all);
@@ -142,14 +157,15 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
     const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, given.threads ?? undefined); owed = !!t && unreadAnswerLeft(t); onFiled(t); opts?.saved?.(t); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
     const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : opts;
-    const ok = await given.update(threadId, patch, whole || boxes ? undefined : card, told);
+    const ok = await given.update(threadId, patch, whole || boxes || snooze ? undefined : card, told);
+    if (snooze && !ok) setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, wasStay, false) }));
     if ((whole || boxes) && !ok) setHeld((h) => ({ key: h.key, m: refusePress(h.m, threadId, boxes) }));
     else if (last) setHeld((h) => ({ key: h.key, m: boxPressAnswered(h.m, threadId, !none, Date.now()) }));
     else if (oneBox && moved && !none) setHeld((h) => ({ key: h.key, m: boxPressMoved(h.m, row!, owed, Date.now()) }));
     const record = ok && (whole || boxes) ? pressRecordOf(filed, boxes, none, Date.now()) : undefined;
     if (record) setHeld((h) => ({ key: h.key, m: pressFiled(h.m, threadId, record) }));
     return ok;
-  }, [given.update, given.threads]);
+  }, [given.update, given.threads, every]);
 
   // His Follow up from one box's own field (threads_box_input): that box greys with "Followed up", one
   // timer, one release; never the card whole, also from its last box (ack-stay.ts stayFollowed): then
@@ -174,18 +190,20 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). The undo, for a write that did not go.
   const hold = useLeanCallback((threadId: string, how: LeaveHow, words?: string): (() => void) | undefined => {
-    if (!holdsChoice(how)) return undefined;
+    // His Follow up on a list that holds every press greys the card whole, as his reply on a decision does.
+    const followUp = every && how === 'follow-up';
+    if (!holdsChoice(how) && !followUp) return undefined;
     const row = (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
     // Another box on the card as drawn still waits for him: only the decision box greys (its row's own answers when it draws no boxes).
-    const owed = othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row);
+    const owed = !followUp && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
     focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS);
     if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).
     const was = latest.current.stays.get(threadId);
     setHeld((h) => ({ key: h.key, m: stayChose(h.m, row, Date.now(), choiceWord(row, how, words), owed) }));
     return () => setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) }));
-  }, [given.threads]);
+  }, [given.threads, every]);
 
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
@@ -202,9 +220,13 @@ export function useAckStay(given: OrgThreadsState, key: string): AckStayList {
   const undo = useLeanCallback(async (threadId: string, ackId?: string): Promise<void> => {
     const press = undoOf(latest.current, threadId, ackId);
     const key = `${threadId}\n${ackId ?? ''}`;
-    if (!press || undoing.current.has(key)) return;
+    const unsnooze = ackId === undefined && snoozeHeld(latest.current, threadId);
+    if ((!press && !unsnooze) || undoing.current.has(key)) return;
     undoing.current.add(key);
     try {
+      // His Undo of his Snooze (staySnoozed): the snooze taken off, then the card is live again in its place.
+      if (unsnooze) { if (await given.update(threadId, { snooze: '' })) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); return; }
+      if (!press) return;
       // A press the server read nothing of: nothing to take back there, the box goes back as the card drew it before.
       if (press.local) { setHeld((h) => ({ key: h.key, m: undoStay(h.m, threadId, press) })); return; }
       // Refused as too late: the grey stays, its failure said there, and no Undo key offers that press again.
@@ -417,7 +439,7 @@ function quietControls(card: HTMLElement): () => void {
  */
 export function AckStayLabel({ m, threadId }: { m: AckStays; threadId: string }) {
   const undo = useContext(AckUndoContext);
-  const can = !!undo && !!undoOf(m, threadId);
+  const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 

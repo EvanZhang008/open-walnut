@@ -49,7 +49,7 @@
 import { changedForHimAt, summaryAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
-import { REPLIED_WORD, choseWord } from './stay-words';
+import { REPLIED_WORD, SNOOZED_WORD, choseWord } from './stay-words';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -72,7 +72,7 @@ export const ACK_STAY_MS = 300_000;
  * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
  * own), oldest first: what its Undo names (undoOf).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[] }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -154,6 +154,20 @@ export function stayChose(m: AckStays, row: OrgThread, now: number, word: string
   stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
 }
+
+/**
+ * His Snooze of `row` on a list that holds every press (useAckStay `every`: the new Threads screen's
+ * old cards): the card greys whole in its place saying "Snoozed", drawn as it stood at his press (so
+ * it is not drawn as put aside, and no list takes it away) until the timer, as his choice is
+ * (stayChose); its Undo is his Unsnooze (`snoozed`, snoozeHeld). Pure.
+ */
+export function staySnoozed(m: AckStays, row: OrgThread, now: number): AckStays {
+  const next = stayChose(m, row, now, SNOOZED_WORD, false);
+  return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, snoozed: true }) };
+}
+
+/** The card `id` stands greyed by his Snooze (staySnoozed): its Undo takes the snooze off. Pure. */
+export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
 
 /**
  * Something on the card `id`, besides its decision, still waits for him: a box drawn with its own

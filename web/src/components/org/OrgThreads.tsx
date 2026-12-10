@@ -105,7 +105,7 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
-import { RequestOldCards, useOldCardThreads, type OldCard } from './request-view-old-cards';
+import { RequestOldCards, useOldCards, type OldCard } from './request-view-old-cards';
 import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
@@ -577,10 +577,11 @@ function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => vo
   const { state, tasks, owner, name, onFollowUp } = props;
   const ownNow = useMinuteNow(props.now === undefined && !!state.threads?.length);
   const now = props.now ?? ownNow;
-  const old = useOldCardThreads(state.threads, tasks, now);
+  // Which threads the section holds is its stay keeper's: a card he pressed there stays there, greyed, for the stay.
+  const old = useOldCards(state, owner?.id ?? name, tasks, now);
   const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
   const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) }} />;
-  const oldCards = old.threads.length ? { ids, needs: old.threads.some((t) => t.state === 'needs' || old.waiting.has(t.id)), node: <RequestOldCards threads={old.threads} node={owner?.id ?? name} state={state} tasks={tasks} now={now} card={card} /> } : undefined;
+  const oldCards = old.threads.length ? { ids, needs: old.threads.some((t) => t.state === 'needs' || old.waiting.has(t.id)), node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
   // Its thread headers and pages keep the cards' Move under... and Take out (the shared ThreadLayerMenu reads these).
   const layers = useThreadLayersValue(state.threads, state);
   return (
