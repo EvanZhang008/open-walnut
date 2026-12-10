@@ -145,7 +145,7 @@ import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type Late
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
 import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type UploadYield } from './upload-yield.js'
-import { holdLinkPace, sendWritePartPaced, type LinkPace } from './link-upload-pace.js'
+import { LINK_PART_SHAPES, holdLinkPace, sendWholePaced, sendWritePartPaced, type LinkPace } from './link-upload-pace.js'
 import { ownTimeDeadline, writePaced } from './paced-stdin.js'
 import type { UploadPacer } from '../lib/upload-pacer.js'
 import { noteSingleStreamFailed, singleStreamFailure, sshDialFailed, UploadTransferError } from './ssh-upload-route.js'
@@ -810,6 +810,14 @@ function partWireFactor(daemon: DaemonConnection, params: Record<string, unknown
 function withoutData(payload: Record<string, unknown>): Record<string, unknown> {
   const { data: _data, ...head } = payload
   return head
+}
+
+/** A whole upload's bytes on the wire, about: a replica batch's names and bodies (no JSON of half a MB built twice). */
+function wholeUploadBytes(params: Record<string, unknown>): number {
+  if (!Array.isArray(params.files)) return jsonBytes(params)
+  let n = 64
+  for (const f of params.files as Array<Record<string, unknown> | null>) n += 32 + String(f?.k ?? '').length + String(f?.body ?? '').length
+  return n
 }
 
 /** A request's size as sent (its JSON), for the few commands routed by it. */
@@ -3854,13 +3862,18 @@ export class DaemonConnection {
       // A try that lands on a daemon without them (a swap to an older one) sends the start in full.
       return sendStartWithRefs(host, traced, (p, full) => this.sendResending(cmd, p, timeoutMs, current, full))
     }
-    // A file part onto a host network machine goes in slices on the uplink's one pace (link-upload-pace.ts).
-    const paced = cmd === 'fs.writePart' ? this.holdLinkPace() : null
+    // An upload onto a host network machine goes on the uplink's one pace (link-upload-pace.ts):
+    // a run of bytes at an offset in slices, a replica batch whole once its bytes are let through.
+    const paced = DaemonConnection.BULK_UPLOADS.has(cmd) ? this.holdLinkPace() : null
     if (paced) {
       try {
-        // Each slice counts what it costs on the wire to the instance it goes to (a swap may change it).
-        return await sendWritePartPaced(traced, (p) => this.sendResending(cmd, p, timeoutMs, current), paced.pace,
-          () => partWireFactor(current(), traced)) as DaemonCommandResult
+        const once = (p: Record<string, unknown>) => this.sendResending(cmd, p, timeoutMs, current)
+        const shape = LINK_PART_SHAPES[cmd]
+        if (!shape) return await sendWholePaced(traced, once, paced.pace, wholeUploadBytes(traced)) as DaemonCommandResult
+        // Each slice counts what it costs on the wire to the instance it goes to (a swap may change it);
+        // a command that reads only text costs its base64.
+        return await sendWritePartPaced(traced, once, paced.pace,
+          () => (shape.text ? 4 / 3 : partWireFactor(current(), traced)), shape) as DaemonCommandResult
       } finally { paced.release() }
     }
     return this.sendResending(cmd, traced, timeoutMs, current)

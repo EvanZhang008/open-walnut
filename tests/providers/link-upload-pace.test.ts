@@ -18,7 +18,7 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { createTransferCore, type TransferCoreDeps } from '../../src/providers/transfer-core.js'
-import { LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, linkSliceBytes, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
+import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
 import type { UploadPacer } from '../../src/lib/upload-pacer.js'
 import type { UploadYield } from '../../src/providers/upload-yield.js'
 
@@ -233,6 +233,70 @@ describe('a file part written over a host link goes as paced slices', () => {
   })
 })
 
+describe('the other bulk uploads go on the same pace', () => {
+  it('a session upload\'s chunk goes as base64 slices, and the host joins them into the uploaded file', async () => {
+    const data = crypto.randomBytes(70_000)
+    const uploads = path.join(root, 'uploads')
+    const t = core()
+    const g = heldPace(64 * 1024)
+    g.allow(1 << 30)
+    const frames: Array<Record<string, unknown>> = []
+    const call = async (p: Record<string, unknown>) => {
+      try { return { ok: true, ...(await t.uploadPart(p, uploads)) } as Record<string, unknown> } catch (e) { return { ok: false, code: (e as { code?: string }).code, ...((e as { data?: object }).data ?? {}) } }
+    }
+    const send = async (p: Record<string, unknown>) => { frames.push(p); return call(p) }
+    const part = { uploadId: 'up-abcdef123456', name: 'photo.jpg', size: data.length, offset: 0, data: data.toString('base64'), sha256: sha(data) }
+    const reply = await sendWritePartPaced(part, send, g.pace, () => 4 / 3, LINK_PART_SHAPES['upload.part'])
+    expect(reply).toMatchObject({ ok: true, done: true, sha256: sha(data) })
+    expect(fs.readFileSync(String(reply.path)).equals(data)).toBe(true)
+    expect(frames.length).toBe(Math.ceil(data.length / LINK_SLICE_MIN_BYTES))
+    // The command reads text: every slice is base64, counted as such against the pace.
+    expect(frames.every((f) => typeof f.data === 'string')).toBe(true)
+    expect(g.takes.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(Math.floor(data.length * 4 / 3))
+    // Its last chunk sent again after the answer was lost: the probe at its end answers the path.
+    frames.length = 0
+    expect(await sendWritePartPaced(part, send, g.pace, () => 4 / 3, LINK_PART_SHAPES['upload.part'])).toMatchObject({ ok: true, done: true, path: reply.path })
+  })
+
+  it('a note picture\'s chunk goes as base64 slices; one that overtakes the slice before it goes on from where the copy stands', async () => {
+    const data = crypto.randomBytes(60_000)
+    const g = heldPace(64 * 1024)
+    g.allow(1 << 30)
+    // The host's put as attachment-copy-core.ts does it: a chunk past what arrived answers errorKind 'offset'.
+    let file = Buffer.alloc(0)
+    let held: (() => void) | null = null
+    let overtaken = false
+    const put = (p: Record<string, unknown>) => {
+      const at = p.offset as number
+      const bytes = Buffer.from(String(p.data), 'base64')
+      if (at > file.length) return { ok: false, error: 'a chunk past the bytes that arrived', errorKind: 'offset', have: file.length }
+      file = Buffer.concat([file.subarray(0, at), bytes])
+      return { ok: true, have: file.length, stored: file.length === data.length }
+    }
+    const send = async (p: Record<string, unknown>) => {
+      if (p.offset === 0 && !overtaken) { overtaken = true; await new Promise<void>((go) => { held = go }) }
+      const r = put(p)
+      if (held && p.offset === LINK_SLICE_MIN_BYTES) { const go = held; held = null; go() }
+      return r
+    }
+    const reply = await sendWritePartPaced({ home: '/h', k: 'a.png', h: 'x', offset: 0, data: data.toString('base64') }, send, g.pace, () => 4 / 3, LINK_PART_SHAPES['attachments.put'])
+    expect(reply).toEqual({ ok: true, have: data.length, stored: true })
+    expect(file.equals(data)).toBe(true)
+  })
+
+  it('a replica batch goes whole once the pace let its bytes through', async () => {
+    const g = heldPace(64 * 1024)
+    const frames: Array<Record<string, unknown>> = []
+    const done = sendWholePaced({ files: [{ k: 'a.md', body: 'x'.repeat(1000) }] }, async (p) => { frames.push(p); return { ok: true } }, g.pace, 1100)
+    await flush()
+    expect(frames).toHaveLength(0)
+    g.allow(1100)
+    await done
+    expect(frames).toHaveLength(1)
+    expect(g.takes).toEqual([1100])
+  })
+})
+
 describe('DaemonConnection paces a host network machine\'s file parts, and only those', () => {
   /** A connection whose one try of a command is recorded here (no socket): what send() hands the link. */
   function connection(via: 'net' | undefined, pace: (() => UploadYield | null) | null) {
@@ -256,6 +320,28 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
     await done
     expect(frames.length).toBe(Math.ceil(data.length / LINK_SLICE_MIN_BYTES))
     expect(frames.every((f) => f.cmd === 'fs.writePart')).toBe(true)
+  })
+
+  it.each(['fs.writePart', 'upload.part', 'attachments.put', 'replica.put'])('every bulk upload to a net host waits for the pace: %s', async (cmd) => {
+    expect(DaemonConnection.BULK_UPLOADS.has(cmd)).toBe(true)
+    const g = heldPace(64 * 1024)
+    const { conn, frames } = connection('net', () => g.pace)
+    const data = crypto.randomBytes(40_000)
+    const params = cmd === 'replica.put' ? { home: '/h', kind: 'notes', files: [{ k: 'a.md', body: data.toString('base64') }] }
+      : cmd === 'upload.part' ? { uploadId: 'up-abcdef123456', name: 'a.bin', size: data.length, offset: 0, data: data.toString('base64') }
+        : cmd === 'attachments.put' ? { home: '/h', k: 'a.png', h: 'x', offset: 0, data: data.toString('base64') }
+          : { path: '/tmp/x', offset: 0, data, final: true, size: data.length }
+    const done = conn.send(cmd, params)
+    await flush()
+    expect(frames).toHaveLength(0)
+    g.allow(1 << 30)
+    await done
+    expect(frames.length).toBeGreaterThan(0)
+    expect(frames.every((f) => f.cmd === cmd)).toBe(true)
+  })
+
+  it('every bulk upload the connection names is sliced, or is a replica batch paced whole', () => {
+    for (const cmd of DaemonConnection.BULK_UPLOADS) expect(Object.hasOwn(LINK_PART_SHAPES, cmd) || cmd === 'replica.put', cmd).toBe(true)
   })
 
   it('an SSH host part and any other command go as they are', async () => {

@@ -545,7 +545,7 @@ the Mac keeps its bulk bytes off the stream its commands and pongs ride:
 | Connection to the port | Carries |
 |---|---|
 | the session socket | commands, their answers, events, pongs; the small copies bound to it (`triggers.configure`, `bridge.configure`) |
-| the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`); a file part (`fs.writePart`) in slices on the uplink's one pace (`link-upload-pace.ts`) |
+| the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`); every upload (`fs.writePart`, `upload.part`, `attachments.put`, `replica.put`) on the uplink's one pace (`link-upload-pace.ts`) |
 | the stream lane (`stream-lane-v1`, while a host server runs there) | every byte stream: the follower's copies, a session's channel and calls, a page from the host server (`DaemonConnection.netLaneForward`) |
 
 On one connection, `src/lib/link-window.ts` keeps each stream to its window and all streams of
@@ -574,7 +574,10 @@ goes as slices of about 250 ms of the pace every upload of this Mac shares (SSH 
 `upload-yield.ts`: it follows the host links' ping times, grows while they are quiet and halves
 when their frames queue), each slice written only once the pace lets it go
 (`src/providers/link-upload-pace.ts`). 2026-12-10: a Walnut server update went up as 256 KB frames,
-48 MB a try, and the machine's history reads took 8 to 9 s while it ran.
+48 MB a try, and the machine's history reads took 8 to 9 s while it ran. Every bulk upload takes that
+pace (`DaemonConnection.BULK_UPLOADS`): a session's uploaded file (`upload.part`) and a note's
+picture (`attachments.put`) in base64 slices the same way (`LINK_PART_SHAPES`), and a replica batch
+(`replica.put`, at most 512 KB of whole files) whole once the pace let its bytes through.
 
 The host copy goes as what changed since the one the daemon holds (`host-slice-delta-v1`,
 `src/providers/host-slice-delta-core.ts`): the daemon checks it makes the copy the Mac named and

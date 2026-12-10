@@ -88,6 +88,56 @@ function partBytes(params: Record<string, unknown>): Buffer | null {
   return null
 }
 
+/**
+ * What one kind of upload part looks like, for slicing it: every bulk upload to a host network
+ * machine whose part is a run of bytes at an offset (DaemonConnection.BULK_UPLOADS). The host of each
+ * appends a slice at its offset, refuses one past what it holds naming how far it holds, and keeps
+ * one it holds already (transfer-core.ts writePart and uploadPart, attachment-copy-core.ts put).
+ */
+export interface PartShape {
+  /** The command reads its bytes only as base64 text (a JSON frame), else as bytes (partEncoding). */
+  readonly text: boolean
+  /** A slice's params: `last`, the part's own end (its final and checksum), else a middle slice. */
+  slice(params: Record<string, unknown>, offset: number, data: Buffer | string, last: boolean): Record<string, unknown>
+  /** A refusal that names how far the host holds the file: that `have`, else null. */
+  have(reply: Reply): number | null
+  /** The part ends the file and names its checksum: an empty slice at its end can find the file done. */
+  ends(params: Record<string, unknown>, length: number): boolean
+}
+
+const gapHave = (r: Record<string, unknown>): number | null => (r.code === 'gap' && Number.isSafeInteger(Number(r.have)) ? Number(r.have) : null)
+
+/** fs.writePart: only the last slice is final and carries the size check and sha256 (transfer-core.ts writePart). */
+export const WRITE_PART_SHAPE: PartShape = {
+  text: false,
+  slice(params, offset, data, last) {
+    if (last) return { ...params, offset, data }
+    const { final: _final, sha256: _sha, ...middle } = params
+    return { ...middle, offset, data, final: false }
+  },
+  have: gapHave,
+  ends: (params) => params.final === true && typeof params.sha256 === 'string',
+}
+
+/** The bulk uploads sliced on a host network link, by command (DaemonConnection.BULK_UPLOADS names them all). */
+export const LINK_PART_SHAPES: Readonly<Record<string, PartShape>> = {
+  'fs.writePart': WRITE_PART_SHAPE,
+  // A session's uploaded file: its last chunk is the one that ends at `size` (transfer-core.ts uploadPart).
+  'upload.part': {
+    text: true,
+    slice: (params, offset, data) => ({ ...params, offset, data }),
+    have: gapHave,
+    ends: (params, length) => typeof params.sha256 === 'string' && typeof params.size === 'number' && (params.offset as number) + length === params.size,
+  },
+  // A note's picture copied to the host: a chunk past what arrived answers errorKind 'offset' (attachment-copy-core.ts put).
+  'attachments.put': {
+    text: true,
+    slice: (params, offset, data) => ({ ...params, offset, data }),
+    have: (r) => (r.errorKind === 'offset' && Number.isSafeInteger(Number(r.have)) ? Number(r.have) : null),
+    ends: () => false,
+  },
+}
+
 /** One slice on its way: its answer or its error, caught the moment it was sent (never an unhandled rejection). */
 type InFlight = { readonly out: Promise<{ reply: Reply } | { error: unknown }> }
 
@@ -95,7 +145,8 @@ type InFlight = { readonly out: Promise<{ reply: Reply } | { error: unknown }> }
 export const LINK_SLICE_RESUMES = 4
 
 /**
- * Write one fs.writePart part as paced slices through `send` (one try of the command each), two in
+ * Write one upload part (fs.writePart, or another bulk upload of `shape`: LINK_PART_SHAPES) as
+ * paced slices through `send` (one try of the command each), two in
  * flight at most, so a far link still carries about its pace (one slice waits for its answer while
  * the next goes). `wireFactor`: what one byte of the part costs on the wire for the slice going now
  * (4/3 as base64), so the pace counts what the link carries. A private write (one shape only,
@@ -117,7 +168,7 @@ export const LINK_SLICE_RESUMES = 4
  */
 export async function sendWritePartPaced(
   params: Record<string, unknown>, send: (params: Record<string, unknown>) => Promise<Reply>, pace: LinkPace,
-  wireFactor: () => number = () => 1,
+  wireFactor: () => number = () => 1, shape: PartShape = WRITE_PART_SHAPE,
 ): Promise<Reply> {
   const data = partBytes(params)
   const offset = params.offset
@@ -126,23 +177,23 @@ export async function sendWritePartPaced(
     await take(data?.length ?? (typeof params.data === 'string' ? params.data.length : 1))
     return send(params)
   }
-  const { final: _final, sha256: _sha, ...middle } = params
+  const bytes = (b: Buffer): Buffer | string => (shape.text ? b.toString('base64') : b)
   const go = (at: number, n: number): InFlight => {
     const last = at + n >= data.length
-    const slice = data.subarray(at, at + n)
     // Only the last slice ends the part: its `final`, size and sha256 are the part's own.
-    const p = send(last ? { ...params, offset: offset + at, data: slice } : { ...middle, offset: offset + at, data: slice, final: false })
+    const p = send(shape.slice(params, offset + at, bytes(data.subarray(at, at + n)), last))
     return { out: p.then((reply) => ({ reply }), (error: unknown) => ({ error })) }
   }
-  /** A gap that says the host holds part of this part: where to go on from, else null. */
+  /** A refusal that says the host holds part of this part: where to go on from, else null. */
   const inPart = (r: Reply): number | null => {
-    const have = Number(r.have)
-    return r.code === 'gap' && Number.isSafeInteger(have) && have >= offset && have < offset + data.length ? have - offset : null
+    const have = shape.have(r)
+    return have !== null && have >= offset && have < offset + data.length ? have - offset : null
   }
   const settle = async (failed: Reply): Promise<Reply> => {
-    const have = Number(failed.have ?? 0)
-    if (failed.code !== 'gap' || have !== 0 || params.final !== true || typeof params.sha256 !== 'string') return failed
-    const done = await send({ ...params, offset: offset + data.length, data: Buffer.alloc(0) }).catch(() => null)
+    // Nothing staged (the file renamed into place) or all of it (an upload finished): the file may be done.
+    const have = shape.have(failed)
+    if (have === null || (have !== 0 && have !== offset + data.length) || !shape.ends(params, data.length)) return failed
+    const done = await send(shape.slice(params, offset + data.length, bytes(Buffer.alloc(0)), true)).catch(() => null)
     return done?.ok === true && done.done === true ? done : failed
   }
   let at = 0
@@ -181,4 +232,16 @@ export async function sendWritePartPaced(
     return send(params)
   }
   return last ?? { ok: false, code: 'no_answer' }
+}
+
+/**
+ * A bulk upload whose request is no run of bytes at an offset (replica.put: a batch of whole files
+ * of at most 512 KB, host-replica.ts): it goes whole once the pace lets its bytes through, so a run
+ * of them keeps the pace, though each still goes at once.
+ */
+export async function sendWholePaced(
+  params: Record<string, unknown>, send: (params: Record<string, unknown>) => Promise<Reply>, pace: LinkPace, bytes: number,
+): Promise<Reply> {
+  await pace.pacer.take(Math.max(1, bytes))
+  return send(params)
 }
