@@ -37,7 +37,8 @@ export interface DaemonSessionCommandsDeps<W extends object> extends DaemonRepli
   persistRegistry: () => void
   /** The turn-error auto-retry and the JSONL tailer (defined further down, so asked on use). */
   cancelTurnRetry: (sid: string, reason: string) => void
-  addSubscriber: (ws: W, sid: string, fromOffset: number) => boolean
+  /** Subscribe and replay what the client missed; resolves with where the replay ended (daemon-session-tailer.ts). */
+  addSubscriber: (ws: W, sid: string, fromOffset: number) => Promise<number>
   logMsg: DaemonLog
 }
 
@@ -147,8 +148,10 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
 
     // Subscribe this ws to the session-bound watcher. Does NOT create a new
     // watcher if one exists. Catches up from fromOffset to the watcher's
-    // current offset so reconnecting clients see no gap.
-    if (alive) addSubscriber(ws, sid, offset)
+    // current offset so reconnecting clients see no gap, and answers once the
+    // last replayed line went: the client takes currentOffset as its cursor, so
+    // a line after it that came first would be dropped as already seen.
+    const replayedTo = alive ? await addSubscriber(ws, sid, offset) : undefined
 
     sendOk(ws, id, {
       pid: session.pid,
@@ -156,7 +159,7 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
       state: session.state,
       exitCode: session.exitCode,
       outputFile: session.jsonlPath,
-      currentOffset: session.watcher ? session.watcher.offset : 0,
+      currentOffset: typeof replayedTo === 'number' ? replayedTo : session.watcher ? session.watcher.offset : 0,
       pendingCtrl: session.pendingCtrl,
     })
   }

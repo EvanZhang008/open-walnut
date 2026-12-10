@@ -23,6 +23,8 @@
  * WebSocket and assert zero byte loss on the other side.
  */
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
 describe('L1 daemon watcher lifecycle: session-bound, not ws-bound', () => {
@@ -99,16 +101,22 @@ describe('L1 daemon watcher lifecycle: session-bound, not ws-bound', () => {
 
   describe('Catch-up push on attach — reconnecting client sees no gap', () => {
 
-    it('addSubscriber replays bytes [fromOffset, currentOffset)', () => {
+    it('addSubscriber replays bytes [fromOffset, currentOffset), a piece at a time off the event loop', () => {
       const fn = standaloneSrc.match(/function\s+addSubscriber\([\s\S]*?\n\}/)
       expect(fn).toBeTruthy()
       if (fn) {
         const body = fn[0]
         expect(body).toMatch(/start\s*<\s*currentOffset/)
-        expect(body).toMatch(/const readFrom = capped \? currentOffset - REPLAY_BACKFILL_MAX_BYTES - 1 : start/)
-        expect(body).toMatch(/fs\.readSync\(fd,\s*buf,\s*0,\s*buf\.length,\s*readFrom\)/)
-        expect(body).toMatch(/sendEvent\(ws,\s*'jsonl'/)
+        expect(body).toMatch(/replay\.run\(ws,/)
       }
+      // daemon-session-replay.ts: the window over the cap starts one byte early, the file is read
+      // asynchronously in pieces, and each piece waits for the socket to drain.
+      const replaySrc = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-session-replay.ts'), 'utf8')
+      expect(replaySrc).toMatch(/let pos = capped \? to - maxBytes - 1 : from/)
+      expect(replaySrc).toMatch(/await fh\.read\(piece, 0, len, pos\)/)
+      expect(replaySrc).toMatch(/await drained\(ws, job\)/)
+      expect(replaySrc).toMatch(/sendEvent\(ws,\s*'jsonl'/)
+      expect(replaySrc).not.toMatch(/readSync|openSync/)
     })
   })
 

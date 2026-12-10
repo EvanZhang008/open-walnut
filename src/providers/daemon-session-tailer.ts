@@ -17,6 +17,7 @@ import { shouldAutoRespond, buildControlResponse, durableCronDenyMessage, observ
 import { foldLine } from './daemon-fold.js'
 import { createSessionTailer } from './session-tailer.js'
 import { readCronMetadataStream, type createCronMetadataTracker } from './daemon-cron-metadata.js'
+import { createSessionReplay } from './daemon-session-replay.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { createLiveSettings } from './live-settings-core.js'
 import type { createUsageBudgetRuntime } from './usage-budget-runtime.js'
@@ -65,10 +66,14 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   clearInterval: typeof globalThis.clearInterval
   logMsg: DaemonLog
   sendEvent: (ws: W, ev: string, data: Record<string, unknown>, local?: Record<string, unknown>) => void
+  /** Bytes a client's socket took and has not written yet (daemon-session-replay.ts paces a replay by it). */
+  socketBuffered: (ws: W) => number
+  /** Close a client (it reconnects and attaches again). */
+  closeClient: (ws: W) => void
 }
 
 export function createDaemonSessionTailer<W extends { data: WsData; readyState: number }>(deps: DaemonSessionTailerDeps<W>) {
-  const { SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget, budgetControl, cronMetadata, cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId, streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry, turnSnapshots, parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent } = deps
+  const { SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget, budgetControl, cronMetadata, cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId, streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry, turnSnapshots, parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent, socketBuffered, closeClient } = deps
 
   // ── File watching for JSONL streaming ──
   //
@@ -78,6 +83,17 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   // interface comment for the full rationale.
 
   let cronMetadataReplay: Promise<void> = Promise.resolve()
+
+  // A subscriber's catch-up replay, and its live lines held while it runs (daemon-session-replay.ts).
+  const replay = createSessionReplay<W>({ sendEvent, buffered: socketBuffered, close: closeClient, logMsg, wsId })
+
+  /** One live line to one subscriber: now, or after the replay that subscriber is getting. */
+  function liveLine(ws: W, sid: string, line: string, v: number, parse: () => unknown): void {
+    let local: Record<string, unknown> | undefined
+    try { local = parsedFor(ws, parse) } catch {}
+    if (replay.hold(ws, sid, line, v, local)) return
+    try { sendEvent(ws, 'jsonl', { sid, line, v }, local) } catch {}
+  }
 
   // Idempotent: if the session already has a watcher, does nothing.
   /**
@@ -347,7 +363,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
                   logMsg('warn', 'auto-allow not delivered; the prompt goes to Walnut', { sid, tool: toolName, mode: s.mode, result })
                   if (s.pendingCtrl?.reqId !== reqId) return
                   for (const ws of s.subscribers) {
-                    if (ws.readyState === 1) { try { sendEvent(ws, 'jsonl', { sid, line, v }, parsedFor(ws, parse)) } catch {} }
+                    if (ws.readyState === 1) liveLine(ws, sid, line, v, parse)
                   }
                   pushSnapshot(sid, false)
                 })
@@ -393,7 +409,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
             // without it the client falls back to relative
             // byte accounting, which drifts on skipped control lines → replay
             // windows + duplicate blocks on reattach.
-            try { sendEvent(ws, 'jsonl', { sid, line, v }, parsedFor(ws, parse)) } catch {}
+            liveLine(ws, sid, line, v, parse)
           } else {
             logMsg('info', 'GC dead subscriber from watcher fan-out', {
               sid, wsId: wsId(ws), readyState: ws.readyState,
@@ -473,12 +489,15 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   const REPLAY_BACKFILL_MAX_BYTES = 8 * 1024 * 1024
 
   // Add ws to the session's subscribers and catch-up-push bytes
-  // [fromOffset, currentOffset) to this one ws so reconnecting clients see no gap.
+  // [fromOffset, currentOffset) to this one ws so reconnecting clients see no gap, a piece at a
+  // time (daemon-session-replay.ts). Resolves with currentOffset (where the replay ended, 0 with no
+  // such session) once the last replayed line went: the caller answers then, in the same tick, and
+  // the session's live lines follow that answer.
   // A gap over REPLAY_BACKFILL_MAX_BYTES replays only its newest lines, after a
   // replay_truncated system line saying how many bytes were skipped.
-  function addSubscriber(ws: W, sid: string, fromOffset: number): boolean {
+  async function addSubscriber(ws: W, sid: string, fromOffset: number): Promise<number> {
     const session = sessions.get(sid)
-    if (!session) return false
+    if (!session) return 0
     // DUP-DEBUG: capture the subscriber set BEFORE add so we can log who was
     // already attached. If `before` already contains this ws's wsId, we have a
     // double-add bug; if it contains other live wsIds for the same sid, every
@@ -496,84 +515,37 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       subscribersAfter: session.subscribers.size,
     })
 
-    const currentOffset = session.watcher ? session.watcher.offset : 0
     const start = typeof fromOffset === 'number' && fromOffset >= 0 ? fromOffset : 0
-    if (start < currentOffset) {
-      const bytesToRead = currentOffset - start
-      // Catch-up replay > 256KB is suspicious — it usually means the client
-      // passed an offset from a DIFFERENT file (canonical vs stream mismatch),
-      // and we're about to spam them with a huge replay that looks like "UI is
-      // replaying the whole conversation". Log before doing it so we can trace.
-      if (bytesToRead > 256 * 1024) {
-        logMsg('warn', 'addSubscriber: large catch-up replay', {
-          sid, fromOffset: start, currentOffset, bytesToRead,
-        })
-      } else {
-        logMsg('info', 'addSubscriber: replay', {
-          sid, fromOffset: start, currentOffset, bytesToRead,
-        })
-      }
-      try {
-        // Over the cap, read one byte before the window so the cut can land on a line start.
-        const capped = bytesToRead > REPLAY_BACKFILL_MAX_BYTES
-        const readFrom = capped ? currentOffset - REPLAY_BACKFILL_MAX_BYTES - 1 : start
-        const fd = fs.openSync(session.jsonlPath, 'r')
-        const buf = Buffer.alloc(currentOffset - readFrom)
-        let got = 0
-        try { got = fs.readSync(fd, buf, 0, buf.length, readFrom) } finally { fs.closeSync(fd) }
-        let bytes = buf.subarray(0, got)
-        // L1: stamp `v` (end-of-line byte offset) identically to the live watcher so the
-        // client dedupes a replayed line against the same `v` it may already have seen live.
-        let lineStartV = start
-        if (capped) {
-          const nl = bytes.indexOf(10)
-          lineStartV = nl === -1 ? readFrom + got : readFrom + nl + 1
-          bytes = bytes.subarray(nl === -1 ? got : nl + 1)
-          const skippedBytes = lineStartV - start
-          logMsg('warn', 'addSubscriber: catch-up capped', {
-            sid, fromOffset: start, currentOffset, skippedBytes, cap: REPLAY_BACKFILL_MAX_BYTES,
-          })
-          // Same shape as appendSystemMarker's lines, but sent to this ws only and
-          // never written to the file. Its v is where the replay resumes.
-          const marker = JSON.stringify({
-            type: 'system',
-            subtype: 'replay_truncated',
-            content: 'Catch-up replay skipped ' + skippedBytes + ' bytes of earlier output (limit '
-              + REPLAY_BACKFILL_MAX_BYTES + ' bytes).',
-            skipped_bytes: skippedBytes,
-            from_offset: start,
-            resume_offset: lineStartV,
-            uuid: crypto.randomUUID(),
-            session_id: sid,
-            timestamp: new Date().toISOString(),
-          })
-          if (ws.readyState === 1) {
-            try { sendEvent(ws, 'jsonl', { sid, line: marker, v: lineStartV }) } catch {}
-          }
-        }
-        const text = bytes.toString('utf-8')
-        for (const line of text.split('\n')) {
-          const v = lineStartV + Buffer.byteLength(line, 'utf-8') + 1
-          lineStartV = v
-          if (!line.trim() || ws.readyState !== 1) continue
-          // Skip transient permission-protocol lines on replay. control_request/
-          // control_response are RPC handshake lines, not session history; replaying
-          // them resurrects stale permission prompts in the UI. A genuinely-pending
-          // request is recovered out-of-band via `pendingCtrl` (returned on attach),
-          // NOT via replay — so dropping all control lines here loses nothing.
-          // Prefix match: '"control_request"' misses control_request_progress
-          // (heartbeats for in-flight side_question requests, inc-1786165723472)
-          // and any future control_* variant — the whole family is plumbing.
-          if (line.includes('"type":"control_')) continue
-          try { sendEvent(ws, 'jsonl', { sid, line, v }) } catch {}
-        }
-      } catch {}
-    } else {
+    const offsetNow = () => (session.watcher ? session.watcher.offset : 0)
+    const currentOffset = offsetNow()
+    if (!(start < currentOffset)) {
       logMsg('info', 'addSubscriber: no replay (future-only)', {
         sid, fromOffset: start, currentOffset,
       })
+      return currentOffset
     }
-    return true
+    return replay.run(ws, {
+      sid,
+      path: session.jsonlPath,
+      from: start,
+      to: offsetNow,
+      maxBytes: REPLAY_BACKFILL_MAX_BYTES,
+      marker: (skippedBytes, resumeAt) => JSON.stringify({
+        type: 'system',
+        subtype: 'replay_truncated',
+        content: 'Catch-up replay skipped ' + skippedBytes + ' bytes of earlier output (limit '
+          + REPLAY_BACKFILL_MAX_BYTES + ' bytes).',
+        skipped_bytes: skippedBytes,
+        from_offset: start,
+        resume_offset: resumeAt,
+        uuid: crypto.randomUUID(),
+        session_id: sid,
+        timestamp: new Date().toISOString(),
+      }),
+      // Until the client leaves; a session renamed or reaped meanwhile still gets the lines the
+      // answer's offset says were sent.
+      still: () => session.subscribers.has(ws),
+    })
   }
 
   return { ensureWatcher, stopSessionWatcher, addSubscriber }

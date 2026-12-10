@@ -79,6 +79,7 @@ SOURCES=(
   src/providers/daemon-agent-subs.ts
   src/providers/daemon-line-checks.ts
   src/providers/daemon-session-tailer.ts
+  src/providers/daemon-session-replay.ts
   src/providers/daemon-idle-scan.ts
   src/providers/daemon-cloud-bridge.ts
   src/providers/daemon-bridge-relays.ts

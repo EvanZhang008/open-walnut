@@ -6209,7 +6209,14 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
   streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry,
   // Made further down (the transcripts), so asked on use.
   turnSnapshots: { onTurnEnd: (sid, cwd, v) => turnSnapshots.onTurnEnd(sid, cwd, v) },
-  parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent })
+  parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent,
+  // What a replay waits on between its pieces: Bun's unwritten bytes and safeSend's drain queue.
+  socketBuffered: (ws) => {
+    let n = ws.data?.sendQueueBytes ?? 0
+    try { const b = (ws as { getBufferedAmount?: () => number }).getBufferedAmount?.(); if (typeof b === 'number' && b > 0) n += b } catch {}
+    return n
+  },
+  closeClient: (ws) => { try { ws.close() } catch {} } })
 const { ensureWatcher, stopSessionWatcher, addSubscriber } = sessionTailer
 
 // ── Attach, send, sendRaw, the turn-start marker, setMode, status (daemon-session-commands.ts) ──

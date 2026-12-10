@@ -113,7 +113,8 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   turnSnapshots: { onTurnStart: (sid: string, cwd: string) => unknown }
   /** The JSONL tailer and its subscribers (defined further down, so asked on use). */
   ensureWatcher: (sid: string) => void
-  addSubscriber: (ws: W, sid: string, fromOffset: number) => boolean
+  /** Subscribe and replay what the client missed; resolves once the replay went (daemon-session-tailer.ts). */
+  addSubscriber: (ws: W, sid: string, fromOffset: number) => Promise<number>
   stopSessionWatcher: (sid: string) => void
   logMsg: DaemonLog
 }
@@ -178,7 +179,8 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       return sendError(ws, id, result.message, { errorKind: result.errorKind, code, reason, home, state, ...(to ? { to } : {}) }, 'warn')
     }
     if (result instanceof Error) return sendError(ws, id, result.message, { errorKind: result.errorKind, ...(result.errorKind === 'budget_paused' ? { reason: 'budget_paused', code: 'BUDGET_PAUSED' } : result.errorKind === 'budget_checking' ? { reason: 'budget_checking', code: 'BUDGET_CHECKING' } : result.errorKind === 'session_live' ? { reason: 'session_live', code: 'SESSION_LIVE' } : result.errorKind === 'session_other_walnut' ? { reason: 'session_other_walnut', code: 'SESSION_NOT_OURS' } : {}) })
-    addSubscriber(ws, sid, result.offset)
+    // The answer goes after the lines between its offset and the watcher's, as before.
+    await addSubscriber(ws, sid, result.offset)
     return sendOk(ws, id, result)
   }
 
