@@ -243,6 +243,30 @@ describe('a quiet link, asked again', () => {
     } finally { await done() }
   }, 30_000)
 
+  // 2026-12-09 network drill: with a host network machine's streams on its lane, its session socket
+  // is quiet while the lane carries megabytes, and a check that read only that socket closed it.
+  it('a host network link whose lane still hears is not closed for a quiet session socket, also after a wake; with a quiet lane it is', async () => {
+    for (const wake of [false, true]) {
+      const { conn, proxy, done } = await linked(wake ? 'pcbox-lane-woke' : 'pcbox-lane', true)
+      const c = conn as unknown as { lane: unknown }
+      try {
+        await wireQuiet(conn)
+        // The lane (another stream of the same walnut-net connection) hears its daemon all along.
+        c.lane = { ready: true, get lastHeardAt() { return Date.now() }, stop() {} }
+        await blackhole(proxy)
+        if (wake) noteHostSignal(Date.now())
+        // Not an answer: the session socket said nothing, so the call is refused; the link stays.
+        expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('silent')
+        expect(conn.connected).toBe(true)
+        // A lane that heard nothing since: the link is closed as before.
+        const heardAt = Date.now() - 60_000
+        c.lane = { ready: true, lastHeardAt: heardAt, stop() {} }
+        expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
+        expect(conn.connected).toBe(false)
+      } finally { c.lane = null; resetHostSignalForTest(); await done() }
+    }
+  }, 30_000)
+
   it('a silent SSH host is only reported silent and left to its ping loop: a busy daemon can hold a pong there', async () => {
     const { conn, proxy, done } = await linked()
     try {

@@ -24,12 +24,13 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { netForwardModel, type NetForwardModel } from '../helpers/net-forward-model.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-async function waitFor(cond: () => boolean, ms = 5_000, label = 'condition'): Promise<void> {
-  const end = Date.now() + ms
-  while (!cond()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${label}`)
-    await sleep(20)
-  }
+/**
+ * Until `cond` holds, with no time limit of its own: how long a connect or a dial takes is not what
+ * these tests prove, and on a loaded machine it can take many seconds (a wait that never ends fails
+ * on the test's own timeout).
+ */
+async function waitFor(cond: () => boolean): Promise<void> {
+  while (!cond()) await sleep(20)
 }
 
 const NET_TARGET = { hostname: 'netbox.walnut-net.invalid', via: 'net' as const, endpoint: '60d53783dcf0c6e95fe6c2ff390fd3131d42a167eecee7eac15e57e69ed36f5b' }
@@ -60,9 +61,9 @@ async function netHost(o: { omit?: string[] } = {}): Promise<DaemonConnection> {
   // Dialled as a host network machine is (dialNetHost: its walnut-net port), not straight to a URL.
   ;(conn as unknown as Priv)._dialledDirect = false
   expect(conn.linkKind).toBe('net')
-  await waitFor(() => conn.bulkChannelActive, 5_000, 'the bulk channel')
+  await waitFor(() => conn.bulkChannelActive)
   // The connect's own copies (its host copy, its skills) go first: what is measured starts after them.
-  await waitFor(() => !(conn as unknown as { hostSlicePushInFlight: boolean }).hostSlicePushInFlight, 10_000, 'the connect\'s own copy')
+  await waitFor(() => !(conn as unknown as { hostSlicePushInFlight: boolean }).hostSlicePushInFlight)
   await sleep(300)
   daemon.clearCommandHistory()
   return conn
@@ -94,7 +95,7 @@ describe('a host network machine', () => {
     const c = await netHost()
     const before = model.connections()
     c.keepStreamLane(true)
-    await waitFor(() => c.streamLaneUp, 5_000, 'the lane')
+    await waitFor(() => c.streamLaneUp)
     expect(model.connections()).toBe(before + 1)
     const lane = daemon.getCommandHistoryFor('stream.lane')
     expect(lane).toHaveLength(1)
@@ -123,9 +124,9 @@ describe('a host network machine', () => {
   it('keeps the copy bound on the session socket while its bulk socket is down', async () => {
     const c = await netHost()
     expect(daemon.killClient(1)).toBe(true)
-    await waitFor(() => !c.bulkChannelActive, 5_000, 'the bulk channel down')
+    await waitFor(() => !c.bulkChannelActive)
     expect((c as unknown as Priv).sliceRidesOwnBulk()).toBe(false)
-  })
+  }, 30_000)
 
   it('with a daemon that has no stream-lane-v1, gets no lane: its streams ride the session socket', async () => {
     const c = await netHost({ omit: ['stream-lane-v1'] })
@@ -150,10 +151,10 @@ describe('a host dialled straight to a URL', () => {
     model = await netForwardModel(daemon.port, { bytesPerSec: UPLINK })
     conn = new DaemonConnection('direct-box', { hostname: '127.0.0.1', user: undefined, port: undefined })
     await conn.connectDirect(`ws://127.0.0.1:${model.port}`)
-    await waitFor(() => conn.bulkChannelActive, 5_000, 'the bulk channel')
+    await waitFor(() => conn.bulkChannelActive)
     conn.keepStreamLane(true)
     await sleep(300)
     expect(conn.streamLaneUp).toBe(false)
     expect((conn as unknown as Priv).sliceRidesOwnBulk()).toBe(false)
-  })
+  }, 30_000)
 })

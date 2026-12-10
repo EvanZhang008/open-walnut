@@ -70,11 +70,18 @@ function rowKey(row: unknown): string {
   return createHash('sha1').update(JSON.stringify(row) ?? 'null').digest('base64').slice(0, 16)
 }
 
-/** The keys of a copy, to make the next one's delta against. */
+/** Keys already made, by copy: a push reads them for its probe, its delta and its whole copy alike. */
+const keysOf = new WeakMap<object, SliceKeys>()
+
+/** The keys of a copy, to make the next one's delta against. A copy is never changed once built: made once per copy. */
 export function sliceKeys(slice: SliceShape): SliceKeys {
+  const known = keysOf.get(slice)
+  if (known && known.hash === slice.hash) return known
   const lists = {} as Record<SliceList, string[]>
   for (const name of SLICE_LISTS) lists[name] = (slice[name] ?? []).map(rowKey)
-  return { hash: slice.hash, lists }
+  const keys = { hash: slice.hash, lists }
+  keysOf.set(slice, keys)
+  return keys
 }
 
 /**

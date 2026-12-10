@@ -37,14 +37,14 @@ function copyWith(edited: string, asOf: number): SliceShape {
   return { v: 1, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf } as SliceShape
 }
 
-interface FakeDaemon { held: SliceShape | null; sent: Array<Record<string, unknown>>; loseNextAnswer: boolean }
+interface FakeDaemon { held: SliceShape | null; sent: Array<Record<string, unknown>>; loseNextAnswer: boolean; loseNextWholeAnswer: boolean }
 
 function connected(host: string, caps: string[]): { conn: DaemonConnection; d: FakeDaemon } {
   const conn = new DaemonConnection(host, { hostname: host })
   const c = conn as unknown as Record<string, unknown>
   c._capabilities = caps
   c._connected = true
-  const d: FakeDaemon = { held: null, sent: [], loseNextAnswer: false }
+  const d: FakeDaemon = { held: null, sent: [], loseNextAnswer: false, loseNextWholeAnswer: false }
   ;(conn as unknown as { send: unknown }).send = vi.fn(async (cmd: string, params: Record<string, unknown> = {}) => {
     if (cmd !== 'host.slice') return { ok: true }
     d.sent.push(params)
@@ -57,6 +57,7 @@ function connected(host: string, caps: string[]): { conn: DaemonConnection; d: F
     } else if (params.slice !== undefined || params.sliceGz !== undefined) {
       d.held = (params.sliceGz !== undefined ? gunzip(params.sliceGz) : params.slice) as SliceShape
       answer = { ok: true, changed: true }
+      if (d.loseNextWholeAnswer) { d.loseNextWholeAnswer = false; throw new Error('daemon command timeout: host.slice') }
     } else answer = { ok: true, have: d.held?.hash === params.hash }
     if (d.loseNextAnswer) { d.loseNextAnswer = false; throw new Error('daemon command timeout: host.slice') }
     return answer
@@ -119,6 +120,21 @@ describe('a host copy after the first', () => {
     const third = copyWith('third ', 3)
     await push(conn, third)
     expect(kinds(d)).toEqual(['whole', 'delta', 'delta', 'delta'])
+    expect(d.held).toEqual(third)
+  })
+
+  it('after a whole copy whose answer was lost, goes as a delta against that copy, not whole again', async () => {
+    const { conn, d } = connected('devbox', CAPS)
+    await push(conn, copyWith('first ', 1))
+    // The daemon holds another copy, so the next one goes whole; that whole copy's answer is lost.
+    d.held = copyWith('changed on the host ', 9)
+    d.loseNextWholeAnswer = true
+    await push(conn, copyWith('second ', 2))
+    expect(kinds(d)).toEqual(['whole', 'delta', 'whole'])
+    const third = copyWith('third ', 3)
+    await push(conn, third)
+    // Against the first copy (refused: not held), then against the lost one (taken).
+    expect(kinds(d)).toEqual(['whole', 'delta', 'whole', 'delta', 'delta'])
     expect(d.held).toEqual(third)
   })
 

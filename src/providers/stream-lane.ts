@@ -140,6 +140,8 @@ export class StreamLane {
   }
 
   get ready(): boolean { return this._ready }
+  /** When this lane last heard its daemon (a frame or a pong; ms epoch, 0 before any). */
+  get lastHeardAt(): number { return this.heardAt }
 
   /**
    * True once the lane is up, within `ms`. False at once when its last dial

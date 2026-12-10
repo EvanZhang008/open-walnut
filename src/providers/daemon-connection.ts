@@ -1079,8 +1079,6 @@ export class DaemonConnection {
    * copy says so, and that copy goes whole.
    */
   private sliceKeysHeld: SliceKeys | null = null
-  /** The walnut-net port a host network machine's session socket was dialled on (dialNetHost). */
-  private _netPort: number | null = null
   /** A delta's copy whose answer never came (a timeout, a drop): the daemon may hold it. */
   private sliceKeysMaybe: SliceKeys | null = null
   /** The sessions the copy last pushed here names (host-slice.ts pushes a session it lacks at once). */
@@ -3128,10 +3126,13 @@ export class DaemonConnection {
           let reply: DaemonCommandResult | null = null
           const wholeChars = hostSliceJson(slice).length
           let delta = this.sliceDeltaFor(slice, wholeChars, this.sliceKeysHeld)
+          let refusedForWalnut = false
           for (let tries = 0; delta && tries < 2; tries++) {
             const deltaGz = this.hasCapability('host-slice-gz-v1') ? (await gzipAsync(Buffer.from(delta.text))).toString('base64') : null
             const bytes = deltaGz ? deltaGz.length : delta.text.length
-            const unbound = this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
+            // A small delta goes bound on the session socket, as any small command: on a paced bulk
+            // channel it would wait behind the parts going up there. A big one rides the bulk channel.
+            const unbound = bytes >= DaemonConnection.COPY_BULK_BYTES && this.sliceRidesOwnBulk() && await this.configureLeaderOnce().catch((err) => {
               log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
               return false
             })
@@ -3139,8 +3140,8 @@ export class DaemonConnection {
             try {
               answer = await this.send('host.slice', { ...(deltaGz ? { deltaGz } : { delta: delta.delta as unknown as Record<string, unknown> }), ...(unbound ? { bind: false } : {}) }, DaemonConnection.copyTimeoutMs(bytes))
             } catch (err) {
-              // No answer: the daemon may have taken it. The next delta is tried against this copy too.
-              this.sliceKeysMaybe = delta.keys
+              // No answer: the daemon may have taken it, and the next delta is tried against it too.
+              this.noteCopyMaybeHeld(err, delta.keys)
               throw err
             }
             this.hostSliceSentAt = Date.now()
@@ -3151,6 +3152,12 @@ export class DaemonConnection {
               this.sliceKeysMaybe = null
               break
             }
+            // Refused for its Walnut (a home moved, another's): the whole copy would be refused the same way.
+            if (answer.ok !== true && typeof answer.errorKind === 'string') {
+              log.session.warn('DaemonConnection: host slice push rejected', { host: this.hostKey, error: typeof answer.error === 'string' ? answer.error : undefined, errorKind: answer.errorKind })
+              refusedForWalnut = true
+              break
+            }
             log.session.info('DaemonConnection: the host could not make the copy from what changed', {
               host: this.hostKey, why: typeof answer.why === 'string' ? answer.why : typeof answer.error === 'string' ? answer.error : undefined,
             })
@@ -3159,6 +3166,7 @@ export class DaemonConnection {
             this.sliceKeysMaybe = null
             delta = maybe ? this.sliceDeltaFor(slice, wholeChars, maybe) : null
           }
+          if (refusedForWalnut) continue
           if (!reply) {
             // Gzipped where the daemon reads it (host-slice-gz-v1): the bytes on the shared link
             // are what pacing and the relay count. Compressed off the event loop.
@@ -3186,7 +3194,13 @@ export class DaemonConnection {
               log.session.warn('DaemonConnection: leader.configure failed; the copy goes bound', { host: this.hostKey, ...linkFailureFields(err) })
               return false
             })
-            reply = await this.send('host.slice', sliceGz ? { sliceGz, ...(unbound ? { bind: false } : {}) } : { slice: slice as unknown as Record<string, unknown> }, DaemonConnection.copyTimeoutMs(bytes))
+            try {
+              reply = await this.send('host.slice', sliceGz ? { sliceGz, ...(unbound ? { bind: false } : {}) } : { slice: slice as unknown as Record<string, unknown> }, DaemonConnection.copyTimeoutMs(bytes))
+            } catch (err) {
+              // A whole copy whose answer was lost may be held too: the next delta tries it as its base.
+              if (this.takesSliceDeltas()) this.noteCopyMaybeHeld(err, delta?.keys ?? sliceKeys(slice))
+              throw err
+            }
             this.hostSliceSentAt = Date.now()
             this.hostSliceSentBytes = bytes
             if (reply.ok !== true) {
@@ -3256,6 +3270,15 @@ export class DaemonConnection {
     const text = JSON.stringify(delta)
     if (text.length * 2 > wholeChars) return null
     return { delta, text, keys }
+  }
+
+  /**
+   * A copy whose answer never came (its keys `keys`) may be held by the daemon: the next delta is
+   * tried against it when the daemon says it holds another. Not one refused before it left.
+   */
+  private noteCopyMaybeHeld(err: unknown, keys: SliceKeys): void {
+    if (linkFailureKind(err) === 'no-link') return
+    this.sliceKeysMaybe = keys
   }
 
   /** This daemon makes a copy from what changed (host-slice-delta-v1); this machine's own daemon shares the disk and takes none. */
@@ -3367,7 +3390,8 @@ export class DaemonConnection {
    * a new session pushes held every command and pong behind it, 20 to 35 s on a 256 kbit/s uplink.
    */
   private bulkOnOwnNetStream(): boolean {
-    return this.isNetHost && this.bulkChannelActive && !isInProcessDaemonSocket(this.bulkWs!)
+    const ws = this.bulkWs
+    return this.isNetHost && !!ws && ws.readyState === WebSocket.OPEN && !isInProcessDaemonSocket(ws)
   }
 
   /**
@@ -5124,6 +5148,16 @@ export class DaemonConnection {
     else this.closeLane()
   }
 
+  /**
+   * When this link's lane last heard its daemon, on a host network machine only (0 otherwise): there
+   * the lane is another stream of the one walnut-net connection, so what it hears is this link's own
+   * path still answering. With the follower's streams on the lane the session socket is quieter, and a
+   * quiet check that read only that socket closed a link whose lane was busy (2026-12-09 drill).
+   */
+  private laneHeardAt(): number {
+    return this.isNetHost ? this.lane?.lastHeardAt ?? 0 : 0
+  }
+
   /** True while streams ride the lane. */
   get streamLaneUp(): boolean {
     return this.lane?.ready === true
@@ -5167,8 +5201,6 @@ export class DaemonConnection {
    */
   private netSessionPort(): number | null {
     if (!this.isNetHost) return null
-    // The port dialNetHost dialled, while the session socket's URL is still that port's.
-    if (this._netPort !== null && this._lastWsUrl === `ws://127.0.0.1:${this._netPort}`) return this._netPort
     const m = /^ws:\/\/127\.0\.0\.1:(\d+)$/.exec(this._lastWsUrl ?? '')
     const port = m ? Number(m[1]) : 0
     return port > 0 && port < 65536 ? port : null
@@ -9341,7 +9373,6 @@ export class DaemonConnection {
     this.setPhase('tunnel')
     const { netForwardPort, explainNetDialFailure } = await import('../core/hosts/net-link.js')
     const port = await netForwardPort(endpoint, this.hostKey)
-    this._netPort = port
     try {
       await this.connectWebSocket(port, { timeoutMs: DaemonConnection.NET_UPGRADE_TIMEOUT_MS })
     } catch (err) {
@@ -11287,7 +11318,10 @@ export class DaemonConnection {
     const noAnswer = (extended: boolean, confirmed: boolean) => {
       const superseded = probe.superseded()
       const pongOnly = kind === 'check' && !this.provenSinceSignal()
-      const heardSome = kind === 'check' && (pongOnly ? this._lastByteAt >= settledAt : anyByte())
+      // The lane's bytes only keep the link from closing, never answer for it: a lane dialled later
+      // may ride a newer walnut-net connection than the session socket's.
+      const laneAt = this.laneHeardAt()
+      const heardSome = kind === 'check' && (pongOnly ? Math.max(this._lastByteAt, laneAt) >= settledAt : anyByte() || laneAt > startedAt)
       // The relay itself said nothing either: no proof the far side is gone (review 3).
       const relayQuiet = relay !== null && !relay()
       // A read's probe only: after a wake or a network change (a check), bytes sent before it went
