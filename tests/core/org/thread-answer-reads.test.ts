@@ -21,12 +21,15 @@ vi.mock('../../../src/constants.js', async () => {
   return g.__threadAnswerReadsHome
 })
 
-type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; sentBy?: 'person'; kind?: 'tool' }
-type Msg = { id: string; at: string; text: string; via: 'chat'; sid: string; answer?: { text: string; at: string }; answerOff?: { at: string; by: string; replyAt: string; sig: string } }
+type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; sentBy?: 'person'; kind?: 'tool'; cliError?: boolean }
+type Msg = { id: string; at: string; text: string; via: 'chat' | 'letter'; sid: string; letter?: string; answer?: { text: string; at: string; from?: string }; answerOff?: { at: string; by: string; replyAt: string; sig: string } }
+type Turn = { from: 'agent' | 'human'; text: string; at: number }
 
 const fake = vi.hoisted(() => ({
   rows: [] as Row[],
   msgs: [] as Msg[],
+  /** The inbox's letters by id: only their threads. */
+  letters: {} as Record<string, { id: string; thread: Turn[] }>,
   /** Every older page asked for: its `before`, its `since`, and the rows it gave. */
   olderPages: [] as Array<{ sid: string; before: string; since?: string; rows: Row[] }>,
   tailReads: 0,
@@ -61,6 +64,10 @@ vi.mock('../../../src/core/org/threads-store.js', () => ({
     for (const m of fake.msgs) { const a = found.get(m.id); if (a) m.answer = a }
     return found.size
   },
+}))
+vi.mock('../../../src/core/human-inbox/store.js', () => ({
+  getLetter: async (id: string) => fake.letters[id] ?? null,
+  listLetters: async () => ({ letters: [] }),
 }))
 vi.mock('../../../src/core/task-manager.js', () => ({ listTasksByIds: async (ids: string[]) => ids.map((id) => ({ id, session_id: 'sess-garden' })) }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
@@ -302,7 +309,8 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
   })
 
-  it('a turn\'s end while the next turn runs counts nothing', async () => {
+  it('a turn\'s end while the next turn runs does not count a message whose row may still reach the chat', async () => {
+    // Neither message has a row in the chat yet, and each was filed less than ROW_AFTER_MS ago.
     const mod = await restart()
     fake.status = 'running'
     for (let i = 0; i < 6; i++) await pass(mod)
@@ -322,6 +330,7 @@ describe('a turn\'s end in a chat that is always running counts a message whose 
     fake.rows = chat()
     fake.olderPages = []
     fake.status = 'running'
+    fake.letters = {}
     await new Promise((r) => setTimeout(r, 150))
     fs.rmSync(await REACH_FILE(), { force: true })
   })
@@ -390,6 +399,130 @@ describe('a turn\'s end in a chat that is always running counts a message whose 
     const { TRIES_MAX, gaveUp } = await reach()
     for (let i = 0; i < TRIES_MAX; i++) await pass(mod)
     expect([gaveUp('tm-hose', 'turn'), gaveUp('tm-compost', 'turn')]).toEqual([true, false])
+  })
+
+  /** His question opens the running turn, which is still at a tool call. */
+  const gateTurn = (): Row[] => [
+    { role: 'user', sentBy: 'person', text: 'Is the gate latched?', timestamp: t(0), msgId: 'x1' },
+    { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(1), msgId: 'x2' },
+  ]
+  const gate = (): Msg => ({ id: 'tm-gate', at: t(0), text: 'Is the gate latched?', via: 'chat', sid: SID })
+  /** One more turn of a busy lead: a subtask's report, a tool call, the node's words. */
+  const reportTurn = (k: number): Row[] => [
+    { role: 'user', text: `report ${k} from a subtask`, timestamp: t(k), msgId: `q${k}` },
+    { role: 'assistant', kind: 'tool', text: 'Bash', timestamp: t(k + 1), msgId: `qt${k}` },
+    { role: 'assistant', text: `Filed report ${k}.`, timestamp: t(k + 2), msgId: `qa${k}` },
+  ]
+
+  // 2026-12-10 review round 1, M1: a message given up still set how far back every read went while a
+  // fresh one waited (the usual case in a lead), so its turn ends read as deep as before the give-up.
+  it('a message given up no longer sets how far back the read goes while a fresh one waits in the running turn', async () => {
+    fake.rows.push(...gateTurn())
+    // Answered, and older than the chat: it holds no floor of its own.
+    const early: Msg = { ...done(), at: iso(NOW - 30 * 60 * MIN) }
+    fake.msgs = [early, gate()]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    // The chat without the old message: how deep the fresh one alone reads.
+    const alone = await pass(mod)
+    fake.msgs = [early, { id: 'tm-trays', at: iso(NOW - 19 * 60 * MIN), text: 'Where do the seed trays go?', via: 'chat', sid: SID }, gate()]
+    const looking: number[] = []
+    for (let i = 0; i < TRIES_MAX; i++) looking.push(await pass(mod))
+    expect([gaveUp('tm-trays', 'turn'), gaveUp('tm-gate', 'turn')]).toEqual([true, false])
+    // While the old message was looked for, each read went back for it ...
+    for (const n of looking) expect(n).toBeGreaterThan(alone)
+    // ... and once it gave up, each reads only as deep as the fresh message alone.
+    const after: number[] = []
+    for (let i = 0; i < TRIES_MAX; i++) after.push(await pass(mod))
+    expect(after).toEqual(Array(TRIES_MAX).fill(alone))
+  })
+
+  it('a message given up is still filed when a read for another message holds its answer', async () => {
+    // Giving up stops the looking, never the filing of what a read already holds.
+    const row = fake.rows[2200]
+    const reply = fake.rows[2201]
+    fake.rows.push(...gateTurn())
+    fake.msgs = [done(), { id: 'tm-bed', at: row.timestamp, text: row.text, via: 'chat', sid: SID }, gate()]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp, noteTries } = await reach()
+    for (let i = 0; i < TRIES_MAX; i++) noteTries(['tm-bed'], 'turn')
+    expect(gaveUp('tm-bed', 'turn')).toBe(true)
+    await pass(mod)
+    expect(fake.msgs.find((m) => m.id === 'tm-bed')?.answer?.text).toBe(reply.text)
+  })
+
+  // 2026-12-10 review round 1, B2: an engine error ends a turn, so the queued messages after it
+  // opened turns, and the errored message was over before Walnut resent it; its resent answer,
+  // a later turn's, was then not looked for.
+  it('a message whose turn ended on an engine error is not over before its resend: the resent answer is filed', async () => {
+    const refused = (k: number): Row => ({ role: 'assistant', text: 'Claude Code: API Error: Prompt is too long', timestamp: t(k), msgId: `e${k}`, cliError: true })
+    fake.rows.push(...gateTurn(), refused(2))
+    fake.msgs = [done(), gate()]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    // The context stays full: each queued report is refused in turn.
+    let k = 3
+    for (let i = 0; i < TRIES_MAX; i++, k += 2) {
+      fake.rows.push({ role: 'user', text: `report ${i} from a subtask`, timestamp: t(k), msgId: `q${k}` }, refused(k + 1))
+      await pass(mod)
+    }
+    expect([gaveUp('tm-gate', 'turn'), gaveUp('tm-gate', 'page')]).toEqual([false, false])
+    // He clicks Compact and resend: Walnut hands the message again and the node answers it.
+    fake.rows.push(
+      { role: 'user', text: '--- Message 1 of 1, from the user, at 10:00 ---\nIs the gate latched?', timestamp: t(k), msgId: 'rs' },
+      { role: 'assistant', text: 'Yes, the gate is latched.', timestamp: t(k + 1), msgId: 'ra' },
+    )
+    await pass(mod, iso(Date.now() + 1000))
+    expect(fake.msgs.find((m) => m.id === 'tm-gate')?.answer?.text).toBe('Yes, the gate is latched.')
+  })
+
+  it('a message whose turn ended on an engine error is not counted at turn ends of a chat at rest either, until its resend', async () => {
+    fake.rows.push(...gateTurn(), { role: 'assistant', text: 'Claude Code: API Error: Prompt is too long', timestamp: t(2), msgId: 'e2', cliError: true })
+    fake.msgs = [done(), gate()]
+    fake.status = 'idle'
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    // Other turns end at rest, one at a time: their answers do not hand his message again.
+    let k = 3
+    for (let i = 0; i < TRIES_MAX; i++, k += 3) {
+      fake.rows.push(...reportTurn(k))
+      await pass(mod)
+    }
+    expect(gaveUp('tm-gate', 'turn')).toBe(false)
+    fake.rows.push(
+      { role: 'user', text: '--- Message 1 of 1, from the user, at 10:00 ---\nIs the gate latched?', timestamp: t(k), msgId: 'rs' },
+      { role: 'assistant', text: 'Yes, the gate is latched.', timestamp: t(k + 1), msgId: 'ra' },
+    )
+    await pass(mod, iso(Date.now() + 1000))
+    expect(fake.msgs.find((m) => m.id === 'tm-gate')?.answer?.text).toBe('Yes, the gate is latched.')
+  })
+
+  // 2026-12-10 review round 1, B1: a letter note's answer is the node's turn in the letter's own
+  // thread, so a later chat turn says nothing about whether it can still come; counted over, it gave
+  // up for both kinds and its letter answer stayed off its thread for six hours.
+  it('a letter note is never over by a chat turn: after TRIES_MAX busy turn ends its letter answer is filed', async () => {
+    const body = '[Letter reply] Your user answered a letter you sent them.\n---letter-answer-abcdef12---\nsubject: Seeds\nletter: lt-seed1\nnote: Order the blue ones.\n---letter-answer-abcdef12--- (end of letter answer)'
+    fake.rows.push(
+      { role: 'user', sentBy: 'person', text: body, timestamp: t(0), msgId: 'l1' },
+      { role: 'assistant', text: 'Noted, I will order them after checking stock.', timestamp: t(1), msgId: 'l2' },
+    )
+    const thread: Turn[] = [{ from: 'human', text: 'Order the blue ones.', at: Date.parse(t(0)) }]
+    fake.letters = { 'lt-seed1': { id: 'lt-seed1', thread } }
+    // A chat message with no row yet keeps every turn end reading the chat.
+    fake.msgs = [done(), { id: 'tm-letter', at: t(0), text: 'Order the blue ones.', via: 'letter', sid: SID, letter: 'lt-seed1' }, messages()[2]]
+    const mod = await restart()
+    const { TRIES_MAX, gaveUp } = await reach()
+    let k = 2
+    for (let i = 0; i <= TRIES_MAX; i++, k += 3) {
+      fake.rows.push(...reportTurn(k))
+      expect(await pass(mod)).toBeGreaterThan(0)
+    }
+    expect([gaveUp('tm-letter', 'turn'), gaveUp('tm-letter', 'page')]).toEqual([false, false])
+    // The node answers in the letter a turn later.
+    thread.push({ from: 'agent', text: 'Ordered the blue ones, ten packets.', at: Date.parse(t(k)) })
+    fake.rows.push(...reportTurn(k))
+    await pass(mod)
+    expect(fake.msgs.find((m) => m.id === 'tm-letter')?.answer).toMatchObject({ text: 'Ordered the blue ones, ten packets.', from: 'letter' })
   })
 })
 

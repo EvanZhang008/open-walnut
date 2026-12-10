@@ -120,20 +120,44 @@ function rowsOfMessages<M extends ThreadMessage>(messages: readonly M[], rows: r
  * sit in (ROW_AFTER_MS past its filing). A message whose turn is the one still running never is: its
  * reply may yet be written (2026-12-10 review, B1). A lead takes its next queued message the moment a
  * turn ends, so its chat is never at rest at a turn's end, and only this tells that an older
- * message's turn is done. Pure.
+ * message's turn is done.
+ *
+ * Never over here (2026-12-10 review round 1): a letter note, whose answer is the node's turn in the
+ * letter's own thread (thread-answers.ts letterAnswerOf), which no chat turn tells about (B1); and a
+ * message whose turn an engine's error line ended, until Walnut resent it and a turn opened after
+ * that resend (resentAfter's rule; B2). `resend`: those last ones, whose answer only a resend can
+ * bring: a turn's end never counts them, the chat at rest or not. Pure.
  */
-export function turnsOver(messages: readonly ThreadMessage[], rows: readonly AnswerRow[]): Set<string> {
+export function turnsOver(messages: readonly ThreadMessage[], rows: readonly AnswerRow[]): { over: Set<string>; resend: Set<string> } {
   let last = -1;
   for (let k = rows.length - 1; k > 0 && last < 0; k--) if (startsTurn(rows, k)) last = k;
-  const out = new Set<string>();
-  if (last < 0) return out;
+  const over = new Set<string>();
+  const resend = new Set<string>();
+  // Letters are matched too: each holds its own row, as in answersFromRows.
   const own = new Map(rowsOfMessages(messages, rows).map(([m, i]) => [m.id, i]));
-  const lastAt = Date.parse(rows[last].timestamp);
   for (const m of messages) {
+    if (m.via === 'letter') continue;
     const i = own.get(m.id);
-    if (i !== undefined ? last > i : lastAt > Date.parse(m.at) + ROW_AFTER_MS) out.add(m.id);
+    const state = i !== undefined ? turnAt(rows, i, m) : last >= 0 && Date.parse(rows[last].timestamp) > Date.parse(m.at) + ROW_AFTER_MS ? 'over' : 'open';
+    if (state === 'over') over.add(m.id);
+    else if (state === 'resend') resend.add(m.id);
   }
-  return out;
+  return { over, resend };
+}
+
+/**
+ * Where the turn of `m`'s row `i` stands: `over` when a turn opened after it with no engine's error
+ * line first; after one, as the turn Walnut resent it to stands, `resend` while none was. Pure.
+ */
+function turnAt(rows: readonly AnswerRow[], i: number, m: AnswerFor): 'over' | 'open' | 'resend' {
+  for (let k = i + 1; k < rows.length; k++) {
+    if (!infoLine(rows[k]) && isEngineRow(rows[k])) {
+      const r = resendOf(rows, k, m);
+      return r < 0 ? 'resend' : turnAt(rows, r, m);
+    }
+    if (startsTurn(rows, k)) return 'over';
+  }
+  return 'open';
 }
 
 /**
@@ -236,8 +260,14 @@ export function resendsMessage(row: AnswerRow, m: AnswerFor): boolean {
   return items.some((item) => rowMatches({ role: 'user', text: item.replace(RESENT_CUT_RE, '').trim(), timestamp: row.timestamp }, m, { whole: true }));
 }
 
+/** The row of Walnut's note that resent `m` after the error at `from`; -1 while none was. Pure. */
+function resendOf(rows: readonly AnswerRow[], from: number, m: AnswerFor): number {
+  for (let r = from + 1; r < rows.length; r++) if (resendsMessage(rows[r], m)) return r;
+  return -1;
+}
+
 /** The answer of the turn Walnut resent `m` to, after the error at `from`; null while none was resent. */
 function resentAfter(rows: readonly AnswerRow[], from: number, wholeUntil: string | null, m: AnswerFor): ThreadAnswer | null {
-  for (let r = from + 1; r < rows.length; r++) if (resendsMessage(rows[r], m)) return answerAfter(rows, r, wholeUntil, m);
-  return null;
+  const r = resendOf(rows, from, m);
+  return r < 0 ? null : answerAfter(rows, r, wholeUntil, m);
 }

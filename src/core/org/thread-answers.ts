@@ -236,11 +236,12 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
     for (const [id, a] of await letterAnswers(taskId, messages, kind)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
     // A turn's end counts a message only when its own turn is over: the chat is at rest, or the read
-    // holds a later turn's start (turnsOver). A turn still running may yet write the reply (B1).
-    const over = reads.get(sid)?.over;
+    // holds a later turn's start (turnsOver). A turn still running may yet write the reply (B1), and
+    // one an engine's error ended answers only once Walnut resends it, however long the chat rests.
+    const { over, resend } = reads.get(sid) ?? {};
     const atRest = kind === 'page' || (reads.get(sid)?.settles ?? !(await sessionRuns(sid)));
     noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)
-      && (atRest || !!over?.has(m.id))).map((m) => m.id), kind);
+      && (kind === 'page' || !resend?.has(m.id)) && (atRest || !!over?.has(m.id))).map((m) => m.id), kind);
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
@@ -280,16 +281,19 @@ export async function transcriptSource(sid: string, record?: { host?: string } |
 /**
  * How far back a session's chat is read for these messages: from the oldest one still waiting,
  * back by the span any other message's row could share with it (an answered one there still holds
- * its row), and never before what a read of this chat could reach. null: nothing to read.
+ * its row), and never before what a read of this chat could reach. null: nothing to read. `kind`:
+ * a message this kind of pass gave up on waits for nothing here (2026-12-10 review round 1, M1: one
+ * given up kept a lead's every turn end reading back for it while a fresh one waited); a row of it
+ * the read still holds is still matched and its answer filed (messagesReadFrom keeps it).
  *
  * 2026-12-07, the Mac: every turn end of a lead read its chat back from its OLDEST message of
  * two weeks, answered ones included, eight pages of up to 16 MB of a 1.3 GB transcript, three
  * reads at a time; a lead with six messages waiting since 13 days did that on every turn. A
  * message older than what such a read reaches can never be answered by one.
  */
-export function rowsFromFor(sid: string, messages: readonly ThreadMessage[], nowMs = Date.now()): string | null {
+export function rowsFromFor(sid: string, messages: readonly ThreadMessage[], nowMs = Date.now(), kind?: PassKind): string | null {
   // A letter's note is answered in the letter (letterAnswers), never by a chat row: it holds its row only.
-  const waiting = messages.filter((m) => !m.answer && m.via !== 'letter' && !outOfReach(sid, m, nowMs));
+  const waiting = messages.filter((m) => !m.answer && m.via !== 'letter' && !outOfReach(sid, m, nowMs) && !(kind && gaveUp(m.id, kind, nowMs)));
   if (!waiting.length) return null;
   const oldest = (ms: readonly ThreadMessage[]) => ms.reduce((a, m) => (m.at < a ? m.at : a), ms[0].at);
   // A row of a message filed up to ROW_BEFORE + ROW_AFTER before the oldest waiting one may sit
@@ -314,9 +318,9 @@ type RowsRead = Awaited<ReturnType<typeof rowsSinceRead>>;
 /**
  * A pass's reads by session: from where, what it gave, when it started with the chat at rest or not,
  * whether the chat stayed at rest through its last use (`settles`), and the messages whose own turn
- * its rows show over (`over`, turnsOver).
+ * its rows show over or waiting for a resend (`over`, `resend`: turnsOver).
  */
-type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean; over?: Set<string> }>;
+type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean; settles?: boolean; over?: Set<string>; resend?: Set<string> }>;
 
 async function sessionRuns(sid: string): Promise<boolean> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -337,7 +341,7 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   // The answers are this transcript's words (transcriptSource).
   const source = await transcriptSource(sid, before);
   await loadRowsReach();
-  const since = rowsFromFor(sid, messages);
+  const since = rowsFromFor(sid, messages, Date.now(), endedAt ? 'turn' : 'page');
   if (since === null) return new Map();
   const kept = reads?.get(sid);
   const reuse = kept && kept.read.reached && !kept.read.cut && kept.since <= since ? kept : undefined;
@@ -353,7 +357,11 @@ async function answersIn(sid: string, messages: readonly ThreadMessage[], endedA
   if (deep) noteRowsReach(sid, since, rows, { reached, settles: idle });
   const wholeUntil = idle ? startedAt : endedAt;
   const readFrom = messagesReadFrom(messages, since, cut ? rows[0].timestamp : undefined);
-  if (entry) for (const id of turnsOver(readFrom, rows)) (entry.over ??= new Set()).add(id);
+  if (entry) {
+    const turns = turnsOver(readFrom, rows);
+    for (const id of turns.over) (entry.over ??= new Set()).add(id);
+    for (const id of turns.resend) (entry.resend ??= new Set()).add(id);
+  }
   return answersFromRows(readFrom, rows, { wholeUntil, source });
 }
 
