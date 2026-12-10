@@ -110,7 +110,8 @@ rm -f "$ROOT/tmp/dp-ran"
 # only a Mac shows, and here it shows before B starts. The refusal is logged as sandbox-exec's forbidden-exec-sugid at this time.
 if [ -n "$(/bin/ps -p $$ -o pid= 2>/dev/null)" ] && [ -z "$(SBX /bin/ps -p $$ -o pid= 2>/dev/null)" ]; then ok "/bin/ps is denied under the sandbox"; else no "/bin/ps is denied under the sandbox"; fi
 if SBX /usr/bin/env LC_ALL=C "$PS" -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= 2>/dev/null | /usr/bin/awk -v p=$$ -v u="$(/usr/bin/id -u)" '$1 == p && $8 == u { f = 1 } END { exit !f }'; then ok "the root's ps lists this account's processes under the sandbox"; else no "the root's ps lists this account's processes under the sandbox"; fi
-# The server module loads under the sandbox with the run's own environment (no port is opened by loading it).
+# The server module loads under the sandbox with the run's own environment (no port is opened by loading it), on Walnut's own
+# SQLite the stage packed (mac-load-check.ts, real/mac/stage-sqlite.ts): Apple's build fails it.
 cd "$ROOT/code" || exit 1
 if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_DAEMON_DIR="$ROOT/run/agent-daemon-dir" WALNUT_REHEARSAL_ROOT="$ROOT" \
      "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >/dev/null 2>"$ROOT/tmp/loadcheck.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; head -c 600 "$ROOT/tmp/loadcheck.err"; fi

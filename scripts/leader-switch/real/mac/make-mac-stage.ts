@@ -2,9 +2,11 @@
  * D1: make what the Mac pulls, on clouddev (in the dev container, from a worktree at the landed commit):
  *
  *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <preflight.txt> --cd <ssh alias> \
- *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--task <the rehearsal's task id>] [--ports 30000-65535] [--no-node-modules]
+ *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--task <the rehearsal's task id>] [--ports 30000-65535] [--no-node-modules] \
+ *     [--sqlite <a folder holding libsqlite3.dylib and stamp.json built on a Mac; default vendor/sqlite/darwin of this checkout>]
  *
- * Writes code.tgz (git archive of the commit), dist.tgz (the web build and the darwin daemon, no Linux daemons), nm.tgz,
+ * Writes code.tgz (git archive of the commit), dist.tgz (the web build, the darwin daemon, no Linux daemons, and Walnut's own SQLite
+ * for macOS at vendor/sqlite/darwin: stage-sqlite.ts; refused when missing or not the pinned build), nm.tgz,
  * bun (the pinned darwin runtime from clouddev's cross-compile cache), run.tgz (plan.json, rehearsal.sb, token 0600,
  * bun.version, decoy-port), manifest.txt, plan.json, token and sheet.md. Prints the sheet.
  */
@@ -17,18 +19,24 @@ import { gateClockRefusal, parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
 import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
+import { sqliteStageRefusal, STAGE_SQLITE_DIR, STAGE_SQLITE_FILES } from './stage-sqlite.js'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, taskIdFor, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const args = process.argv.slice(2)
 const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
-const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports') && a !== flag('--freeze-repo') && a !== flag('--task')) ?? '')
-if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--task <id>] [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
+const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports') && a !== flag('--freeze-repo') && a !== flag('--task') && a !== flag('--sqlite')) ?? '')
+if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--task <id>] [--ports lo-hi] [--no-node-modules] [--sqlite <dir>]'); process.exit(2) }
 if ((fs.statSync(sd).mode & 0o077) !== 0) { console.error(`${sd} is open to other users: the shared folder must be 0700 (it holds the run token)`); process.exit(2) }
 // The rehearsal's own task id: the gate takes a quiet window that task opened as the run's own (mac-judge.ts); never a default made up here.
 if (args.includes('--task') && (!flag('--task') || flag('--task')!.startsWith('--'))) { console.error('--task names no task id (it must be followed by one)'); process.exit(2) }
 const task = taskIdFor(flag('--task'), process.env.WALNUT_TASK_DIR)
 if (!task) { console.error('no task id: pass --task <the rehearsal\'s task id> (or run where $WALNUT_TASK_DIR is the task\'s folder named by its id)'); process.exit(2) }
+// B must run on Walnut's own SQLite, as production does (stage-sqlite.ts): never pack without it.
+if (args.includes('--sqlite') && (!flag('--sqlite') || flag('--sqlite')!.startsWith('--'))) { console.error('--sqlite names no folder (it must be followed by one)'); process.exit(2) }
+const sqliteDir = path.resolve(flag('--sqlite') ?? path.join(REPO, STAGE_SQLITE_DIR))
+const sqliteRefused = sqliteStageRefusal(sqliteDir)
+if (sqliteRefused) { console.error(`--sqlite: ${sqliteRefused}`); process.exit(2) }
 const inRepo = evidenceInRepo(path.resolve(flag('--evidence')!))
 if (inRepo) { console.error(`--evidence is ${inRepo}: never`); process.exit(2) }
 const git = (a: string[]) => execFileSync('git', ['-C', REPO, ...a], { encoding: 'utf8' }).trim()
@@ -81,7 +89,13 @@ const tgz = (name: string, cmd: string, a: string[], cwd = REPO) => new Promise<
   p.on('close', (c) => { if (c !== 0) reject(new Error(`${cmd} ${a[0]} exited ${c}`)); else { archived = true; done() } })
 })
 await tgz('code.tgz', 'git', ['archive', '--format=tar', commit])
-await tgz('dist.tgz', 'tar', ['-c', '-C', REPO, '--exclude=*.map', '--exclude=dist/daemon-binaries/daemon-linux-*', '--exclude=dist/daemon-binaries/dtach-linux-*', 'dist'])
+// The library goes in beside dist (unpacked into <root>/code, it is <root>/code/vendor/sqlite/darwin), copied from --sqlite as checked above.
+const sqliteStage = path.join(stg, 'sqlite')
+fs.rmSync(sqliteStage, { recursive: true, force: true })
+fs.mkdirSync(path.join(sqliteStage, STAGE_SQLITE_DIR), { recursive: true, mode: 0o700 })
+for (const f of STAGE_SQLITE_FILES) fs.copyFileSync(path.join(sqliteDir, f), path.join(sqliteStage, STAGE_SQLITE_DIR, f))
+await tgz('dist.tgz', 'tar', ['-c', '-C', REPO, '--exclude=*.map', '--exclude=dist/daemon-binaries/daemon-linux-*', '--exclude=dist/daemon-binaries/dtach-linux-*', 'dist', '-C', sqliteStage, STAGE_SQLITE_DIR.split(path.sep)[0]])
+fs.rmSync(sqliteStage, { recursive: true, force: true })
 if (args.includes('--no-node-modules')) await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--files-from=/dev/null'])
 else await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--exclude=node_modules/.cache', '--exclude=node_modules/onnxruntime-node', '--exclude=node_modules/onnxruntime-web', '--exclude=node_modules/@huggingface', '--exclude=node_modules/playwright-core/.local-browsers', 'node_modules'])
 const cache = path.join(os.homedir(), '.bun', 'install', 'cache', `bun-darwin-aarch64-v${bunVersion}`)
