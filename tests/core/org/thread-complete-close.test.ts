@@ -152,6 +152,17 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     for (const why of UNSEEN_STAYS) expect(SETTLE_STAYS).toContain(why);
   });
 
+  it('an unclear read never hides a real wait: watched, or a listed task still open, stays whatever its proof', () => {
+    // Passing the unseen stays is safe only while waitsOnHim asks them last: these pin that order.
+    const proof = { reply: 'Straw is down: /tmp/garden/straw.mp4' };
+    expect(verdict(thread('th-fern', { ...proof, watched: { at: iso(3 * DAY), by: 'human' } }))).toMatchObject({ closes: false, why: 'waits', waits: 'watched' });
+    const tasks = new Map<string, SettleTask>([['fence', { id: 'fence', phase: 'IN_PROGRESS' } as SettleTask]]);
+    expect(verdict(thread('th-fern', { ...proof, tasks: ['fence'] }), task(), { tasks })).toMatchObject({ closes: false, why: 'waits', waits: 'running' });
+    const twin = thread('th-moss', { watched: { at: iso(3 * DAY), by: 'human' } });
+    const shared = fileOf(twin, { ...thread('th-reed'), messages: [{ ...thread('th-reed').messages[0]!, text: 'And the path?', answer: twin.messages[0]!.answer }] });
+    expect(completeCloseVerdict(shared.threads[0]!, shared, task(), { now: NOW })).toMatchObject({ closes: false, why: 'waits', waits: 'watched' });
+  });
+
   it('at most COMPLETE_CLOSES_MAX in one pass, the rest on the next; `max` lowers it', () => {
     // Each its own answer: one answer filed under several threads is no plain answer of any (waitsOnHim shared_answer).
     const own = (id: string) => { const t = thread(id); return { ...t, messages: [{ ...t.messages[0]!, answer: { ...t.messages[0]!.answer!, text: `Straw for ${id}.` } }] }; };
