@@ -192,4 +192,19 @@ describe('the replay\'s edge cases', () => {
     clearInterval(drain)
     expect(order).toEqual(['first', 'second'])
   })
+
+  it('a chained attach with nothing to replay never drops the live lines the first replay did not carry', async () => {
+    const { file, ends } = streamFile(300)
+    const { ws, sent, replay } = quietSocket()
+    const to = ends[ends.length - 1]!
+    const job = (from: number, end: number) => ({ sid: 's', path: file, from, to: () => end, maxBytes: 8 * 1024 * KB, marker: () => '', still: () => true })
+    const first = replay.run(ws, job(0, to))
+    // A line the tailer read after the first replay's end, then a future-only attach, which begins
+    // once the tailer is past that line: it replays nothing, so the held line must still go.
+    expect(replay.hold(ws, 's', 'jsonl', { sid: 's', line: '{"live":1}', v: to + 11 })).toBe(true)
+    const second = replay.run(ws, job(Number.MAX_SAFE_INTEGER, to + 11))
+    await Promise.all([first, second])
+    await new Promise((r) => setImmediate(r))
+    expect(sent.filter((e) => e.line === '{"live":1}').length).toBe(1)
+  })
 })

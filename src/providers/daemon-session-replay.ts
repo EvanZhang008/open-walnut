@@ -55,7 +55,11 @@ const DRAIN_POLL_MS = 10
 
 /** An event held for one client during its replay: a live line (`jsonl`), an `exit`, a `stderr_tail`. */
 interface Held { ev: string; data: Record<string, unknown>; local?: Record<string, unknown> }
-interface Hold { depth: number; held: Held[]; bytes: number; overflow: boolean; chain: Promise<void> }
+interface Hold {
+  depth: number; held: Held[]; bytes: number; overflow: boolean; chain: Promise<void>
+  /** The ranges (from, to] the replays of this hold sent: a held line inside one went already. */
+  sent: Array<[number, number]>
+}
 
 /** A permission-protocol line: never replayed (send below), so a held one always goes. */
 const isControlLine = (line: unknown) => typeof line === 'string' && line.includes('"type":"control_')
@@ -188,7 +192,7 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     let perWs = holds.get(ws)
     if (!perWs) { perWs = new Map(); holds.set(ws, perWs) }
     let h = perWs.get(job.sid)
-    if (!h) { h = { depth: 0, lines: [], bytes: 0, overflow: false, chain: Promise.resolve() }; perWs.set(job.sid, h) }
+    if (!h) { h = { depth: 0, held: [], bytes: 0, overflow: false, chain: Promise.resolve(), sent: [] }; perWs.set(job.sid, h) }
     const mine = h
     const table = perWs
     mine.depth++
@@ -207,10 +211,11 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
           try { await send(ws, job, to) } catch (err) {
             logMsg('warn', 'addSubscriber: replay failed', { sid: job.sid, wsId: wsId(ws), error: String(err) })
           }
+          mine.sent.push([job.from, to])
         }
       } finally {
         mine.depth--
-        if (mine.depth === 0) setImmediate(() => release(ws, job.sid, table, mine, to))
+        if (mine.depth === 0) setImmediate(() => release(ws, job.sid, table, mine))
       }
       return to
     })
@@ -219,19 +224,22 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
   }
 
   /** The replays of `sid` to `ws` are done and answered: the live lines held meanwhile go now. */
-  function release(ws: W, sid: string, table: Map<string, Hold>, mine: Hold, to: number): void {
+  function release(ws: W, sid: string, table: Map<string, Hold>, mine: Hold): void {
     // Another attach began a replay meanwhile: its own end releases them.
     if (mine.depth > 0) return
     if (table.get(sid) === mine) table.delete(sid)
     const held = mine.held
+    const sent = mine.sent
     mine.held = []
+    mine.sent = []
     mine.bytes = 0
     if (mine.overflow) { try { close(ws) } catch {} return }
     if (ws.readyState !== 1) return
     for (const e of held) {
-      // A held line the replay also carried (v at or before its end) is not sent twice; the
+      // A held line a replay also carried (its v inside a range one sent) is not sent twice; a
       // replay skips control lines, so a held one always goes.
-      if (e.ev === 'jsonl' && typeof e.data.v === 'number' && e.data.v <= to && !isControlLine(e.data.line)) continue
+      const v = e.data.v
+      if (e.ev === 'jsonl' && typeof v === 'number' && !isControlLine(e.data.line) && sent.some(([a, b]) => v > a && v <= b)) continue
       try { sendEvent(ws, e.ev, e.data, e.local) } catch {}
     }
   }

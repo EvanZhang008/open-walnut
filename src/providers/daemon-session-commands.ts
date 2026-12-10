@@ -165,7 +165,9 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     // Not awaited: the attach is done once subscribed, and a daemon swap's drain (which waits for
     // the commands it took) never waits on a replay paced by a thin link. A swap that cuts the
     // socket meanwhile leaves the client to attach again from its cursor.
-    void Promise.resolve(addSubscriber(ws, sid, offset)).then(reply, () => reply(undefined))
+    void Promise.resolve(addSubscriber(ws, sid, offset))
+      .then(reply, (err) => sendError(ws, id, `attach: the catch-up replay failed: ${String((err as Error)?.message ?? err).slice(0, 200)}`))
+      .catch((err) => logMsg('warn', 'attach: its answer could not be sent', { sid, error: String(err) }))
   }
 
   // Read-only recovery query. Not reachable from bridge, follower or lane sockets.
