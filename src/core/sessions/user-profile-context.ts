@@ -134,6 +134,35 @@ async function companionUserDoc(): Promise<{ key: string; profile: () => UserPro
   }
 }
 
+/**
+ * A host replica's USER.md is its daemon's copy of the Mac's (replica/host-copy-reads.ts), not its
+ * own data dir, which holds none: the doc it reads (none when the copy holds none, as on the
+ * companion), 'keep' when there is no copy to read yet (the last one stays), or null when this is
+ * not a host replica.
+ */
+async function hostReplicaUserDoc(): Promise<{ key: string; profile: () => UserProfile } | 'keep' | null> {
+  const { isHostReplicaProgram } = await import('../server-role.js')
+  if (!isHostReplicaProgram()) return null
+  try {
+    const { hostCopyUserDoc } = await import('../../replica/host-copy-reads.js')
+    const doc = await hostCopyUserDoc()
+    if (doc === 'none') return { key: 'host-copy:none', profile: () => NONE }
+    if (doc === 'unread') { noteUnread(); return 'keep' }
+    return { key: `host-copy:${doc.contentHash}:${doc.updatedAt}`, profile: () => profileOf(doc.content, doc.updatedAt) }
+  } catch {
+    noteUnread()
+    return 'keep'
+  }
+}
+
+/** A copy that cannot be read (a daemon too old for the reads, none yet) is said once an hour, never silently. */
+let unreadLoggedAt = 0
+function noteUnread(): void {
+  if (Date.now() - unreadLoggedAt < 60 * 60_000) return
+  unreadLoggedAt = Date.now()
+  void import('../../logging/index.js').then(({ log }) => log.session.warn('User profile: this host\'s copy of USER.md could not be read; its sessions keep the profile they had'))
+}
+
 /** Read USER.md again when it changed since the last read; what a session reads now. Never throws. */
 export function refreshUserProfile(): Promise<UserProfile> {
   // A read already running may have looked at the file before this caller's save (a background
@@ -142,7 +171,7 @@ export function refreshUserProfile(): Promise<UserProfile> {
   if (inflight) return (again ??= inflight.then(() => { again = null; return refreshUserProfile() }))
   const read = (async () => {
     try {
-      const copy = await companionUserDoc()
+      const copy = (await companionUserDoc()) ?? (await hostReplicaUserDoc())
       if (copy === 'keep') {
         // The copy is the truth here: never the box's stale disk in its place.
       } else if (copy) {

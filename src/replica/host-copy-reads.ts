@@ -59,6 +59,45 @@ async function readMany(kind: Kind, keys: string[]): Promise<Map<string, { body:
   return out
 }
 
+/** A read before every delivered line must not hold one for long. */
+const USER_READ_TIMEOUT_MS = 3_000
+/** The copy's USER.md as last parsed, by its body hash: an unchanged one is not parsed again. */
+let userSeen: { h: string; doc: import('../core/companion-memory.js').CopyMemoryDoc } | null = null
+
+/**
+ * USER.md as this host's copy holds it (the Mac's, as of its last round), for the user's profile
+ * in this server's session prompts and instruction notices (core/sessions/user-profile-context.ts):
+ * the doc; 'none' when the copy is here and holds none (the Mac has no USER.md) or memory is not
+ * kept here; 'unread' when there is no copy yet or it could not be read (the caller keeps what it
+ * had). 2026-12-10: a host replica read only its own data dir, which holds no USER.md, so no
+ * session its host judges was ever told a change of the user's standing rules.
+ */
+export async function hostCopyUserDoc(): Promise<import('../core/companion-memory.js').CopyMemoryDoc | 'none' | 'unread'> {
+  if (!request) return 'unread'
+  try {
+    const r = await request('replica.read', { kind: 'memory', key: 'user' }, USER_READ_TIMEOUT_MS)
+    if (r.ok === true && typeof r.body === 'string') {
+      const h = typeof r.h === 'string' ? r.h : ''
+      if (h && userSeen?.h === h) return userSeen.doc
+      const { parseCopyMemoryDoc } = await import('../core/companion-memory.js')
+      const doc = parseCopyMemoryDoc('user', r.body)
+      if (!doc) return 'unread'
+      userSeen = h ? { h, doc } : null
+      return doc
+    }
+    if (r.errorKind !== 'not_found') return 'unread'
+    // No USER.md in the copy: the Mac has none only when the copy is here at all.
+    const list = await request('replica.list', { kind: 'memory' }, USER_READ_TIMEOUT_MS)
+    if (list.ok === true && (list.off === true || (typeof list.asOf === 'string' && list.asOf))) return 'none'
+    return 'unread'
+  } catch {
+    return 'unread'
+  }
+}
+
+/** Tests only. */
+export function _resetHostCopyUserDocForTesting(): void { userSeen = null }
+
 /** A needs-the-Mac answer, in the shape the companion's copy routes give it (companion-copy-routes.ts). */
 function needsMac(res: Response, _flavor: Flavor, a: PortAnswer): void {
   if (a.answered || res.headersSent) return
