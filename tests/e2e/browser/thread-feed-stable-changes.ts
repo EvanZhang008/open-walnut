@@ -15,7 +15,7 @@ import { NET_ASK, SEPARATE, STAMP, WHY, call, longReply, nodeThread, patchThread
 
 export interface Pick { id: string; group: string | null; top: number; height: number; above: string | null; aboveGroup: string | null; above2: string | null; open: string | null; openGroup: string | null; offMid: number }
 export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string }
-export type Kind = 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read'
+export type Kind = 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'marked'
 /** A change's context: the node read, and the other node of the probe's project (a move comes from it). */
 export type FeedCtx = Ctx & { other: Node }
 export interface Change {

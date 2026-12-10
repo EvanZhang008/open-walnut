@@ -41,6 +41,7 @@ const STAND_INS: Record<string, { as: string; why: string }> = {
   answered: { as: 'updated', why: 'an answer read from the chat is written on its card, as a reply is' },
   below: { as: 'opened', why: 'a thread of a task below arrives in the list as a new card does' },
   'cards-read': { as: 'updated', why: 'a turn end re-reads the list; the reconnect change re-reads it with a new card and a grown one' },
+  marked: { as: 'updated', why: 'a turn\'s marks only (src/lib/threads-change.ts): the Threads page skips it and no card moves, at most what an update moves' },
 }
 
 /** The probe's changes, each as its source block: its `drives` and the text of the object. */

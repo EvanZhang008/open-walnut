@@ -4,6 +4,8 @@
  * reader treated a queue move as a thread change: a full follow pass, the status caches dropped, the
  * reply index forgotten, a frame to every phone). The readers are found from the source; a new kind
  * fails here until each reader below says whether it acts on it, a new reader until it is listed.
+ * The quiet kind `marked` (src/lib/threads-change.ts: a turn's marks only, no card changed) reaches
+ * only the readers of marks, on the server and in the web; every other one skips it through marksOnly.
  *
  * And the live card's own notice, `org-threads:queued`, is heard by the web's threads store alone:
  * no server subscriber, not the phone's feed, not the board.
@@ -46,14 +48,14 @@ const KINDS = (() => {
 
 /** Each reader, the kinds it acts on and those it skips (space separated), and why. */
 const READERS: Record<string, { acts: string; skips: string; why: string }> = {
-  'src/core/org/thread-follow.ts': { acts: 'filed opened updated merged split swept cards-read', skips: 'moved answered below', why: 'a change that may move a thread to another team schedules a follow pass; its own moves and answers read from a chat move nothing' },
-  'src/core/org/thread-reply.ts': { acts: 'filed opened updated merged split answered swept moved cards-read', skips: 'below', why: 'the nodes above a task hear its change as their own (pop-up, one id); a change below is already theirs' },
-  'src/core/org/thread-audit.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the notes naming the node are reviewed; some kinds soon' },
-  'src/core/org/thread-layers-auto.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'only an event that opened threads (`opened`), whatever its kind' },
-  'src/core/org/reply-thread-index.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the node\'s kept rows are forgotten' },
-  'src/core/user-status-sync.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the node\'s status, its asks and the slow caches of letters and choices' },
-  'src/web/routes/events-v1.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'a threads-changed frame: the phone reads the list again' },
-  'src/core/org/turn-queued.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: '', why: 'the live card\'s list of a node a queue fact named is read again; told only when it changed' },
+  'src/core/org/thread-follow.ts': { acts: 'filed opened updated merged split swept cards-read', skips: 'moved answered below marked', why: 'a change that may move a thread to another team schedules a follow pass; its own moves and answers read from a chat move nothing' },
+  'src/core/org/thread-reply.ts': { acts: 'filed opened updated merged split answered swept moved cards-read', skips: 'below marked', why: 'the nodes above a task hear its change as their own (pop-up, one id); a change below is already theirs' },
+  'src/core/org/thread-audit.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'the notes naming the node are reviewed; some kinds soon' },
+  'src/core/org/thread-layers-auto.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'only an event that opened threads (`opened`), whatever its kind' },
+  'src/core/org/reply-thread-index.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read marked', skips: '', why: 'the node\'s kept rows are forgotten: a new mark must be read' },
+  'src/core/user-status-sync.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'the node\'s status, its asks and the slow caches of letters and choices' },
+  'src/web/routes/events-v1.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'a threads-changed frame: the phone reads the list again' },
+  'src/core/org/turn-queued.ts': { acts: 'filed opened updated merged split answered swept moved below cards-read', skips: 'marked', why: 'the live card\'s list of a node a queue fact named is read again; told only when it changed' },
 }
 
 const SERVER = files('src').filter((f) => !['src/core/event-bus.ts', 'src/core/event-types.ts'].includes(f))
@@ -70,9 +72,28 @@ describe('the readers of org-threads:changed', () => {
     for (const [f, r] of Object.entries(READERS)) {
       const said = [...r.acts.split(' '), ...r.skips.split(' ')].filter(Boolean).sort()
       expect(said, `${f}: a new kind of org-threads:changed: say whether this reader acts on it`).toEqual(KINDS)
-      // A kind it skips is named in its source (its test of the kind).
-      for (const k of r.skips.split(' ').filter(Boolean)) expect(code(f), `${f} skips ${k}`).toContain(`'${k}'`)
+      // A kind it skips is named in its source (its test of the kind); `marked` by its shared test.
+      for (const k of r.skips.split(' ').filter(Boolean)) {
+        if (k === 'marked') expect(code(f), `${f} skips marked`).toMatch(/\bmarksOnly\(/)
+        else expect(code(f), `${f} skips ${k}`).toContain(`'${k}'`)
+      }
+      if (!r.skips.includes('marked')) expect(code(f), `${f} hears marked`).not.toMatch(/\bmarksOnly\(/)
     }
+  })
+})
+
+/** Each web reader of org-threads:changed, and whether a mark-only change (kind `marked`) reaches it. */
+const WEB_READERS: Record<string, { marked: boolean; why: string }> = {
+  'web/src/components/sessions/useTurnWroteRefresh.ts': { marked: true, why: 'the session\'s open chat reads its rows again (wroteBy)' },
+  'web/src/components/org/useOrgThreads.ts': { marked: false, why: 'the Threads page shows cards, not marks' },
+  'web/src/components/board/kanban/useTeamThreadStates.ts': { marked: false, why: 'a mark moves no thread state' },
+}
+
+describe('the web readers of org-threads:changed', () => {
+  it('are found from the source, each is listed, and each hears the quiet kind or skips it through marksOnly', () => {
+    const web = files('web/src').filter((f) => /(?:useEvent|onEvent)\(\s*'org-threads:changed'/.test(code(f))).sort()
+    expect(web, 'a new web reader of org-threads:changed: list it in WEB_READERS').toEqual(Object.keys(WEB_READERS).sort())
+    for (const [f, r] of Object.entries(WEB_READERS)) expect(/\bmarksOnly\(/.test(code(f)), `${f}: ${r.why}`).toBe(!r.marked)
   })
 })
 
