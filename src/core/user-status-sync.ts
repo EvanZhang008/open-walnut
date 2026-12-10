@@ -1840,6 +1840,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
   // A node closes its own finished thread with its reason (org/thread-node-close.ts): read by every close and its rules.
   (await import('./org/thread-node-close.js')).setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'));
+  // A completed task's answered threads close into Done (org/thread-complete-close-run.ts): turned on, the standing cards close.
+  (await import('./org/thread-complete-close-run.js')).noteCompleteClosesSwitch(experimentalEnabled(flags, 'threads_complete_task_closes'));
   (await import('./org/thread-one-object-switch.js')).setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');

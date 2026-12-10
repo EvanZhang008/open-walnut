@@ -19,7 +19,7 @@ import { keepsThreads } from './keeps-threads.js';
 const SWEEP_NODES_MAX = 2_000;
 
 /** The task store's rows, read only, by id and as the list the node's view reads. */
-interface TasksNow { byId: ReadonlyMap<string, SettleTask>; all: readonly Task[] }
+export interface TasksNow { byId: ReadonlyMap<string, SettleTask>; all: readonly Task[] }
 async function tasksNow(): Promise<TasksNow> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
   const all = await taskStoreSnapshot();
@@ -29,9 +29,9 @@ async function tasksNow(): Promise<TasksNow> {
 /**
  * What the node's view adds to its stored threads (threads-store.ts nodeView): a decision asked in
  * a task, the node's own ask on a thread. Read before the lock, as every reader of his list reads it,
- * so a close by Walnut asks the same facts he sees (thread-settle.ts waitsOnHim).
+ * so a close by Walnut asks the same facts he sees (thread-settle.ts waitsOnHim; thread-complete-close-run.ts too).
  */
-async function extrasOf(taskId: string, threads: readonly OrgThread[], tasks: TasksNow): Promise<ReadonlyMap<string, ThreadExtras>> {
+export async function extrasOf(taskId: string, threads: readonly OrgThread[], tasks: TasksNow): Promise<ReadonlyMap<string, ThreadExtras>> {
   const { nodeView } = await import('./threads-store.js');
   const out = new Map<string, ThreadExtras>();
   for (const t of (await nodeView(taskId, threads, tasks.all, { carry: false })).threads) {

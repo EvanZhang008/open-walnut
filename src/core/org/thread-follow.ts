@@ -397,10 +397,12 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
   n += await (await import('./thread-one-id-view.js')).returnFinishedAsks(p).catch(() => 0);
   knownDueAt = undefined;
   // Judged against every task, as at his ack (orgTasks leaves test-run tasks out, which would read as done).
-  const { taskStoreSnapshot } = await import('../task-manager.js');
-  await ack.settleKnown(acked, ack.openTasksOf(await taskStoreSnapshot()), opts.now)
+  const all = await (await import('../task-manager.js')).taskStoreSnapshot();
+  await ack.settleKnown(acked, ack.openTasksOf(all), opts.now)
     .then((r) => { knownDueAt = r.nextAt; })
     .catch((err) => log.task.warn('org threads: known threads not settled', { error: err instanceof Error ? err.message : String(err) }));
+  // threads_complete_task_closes: a task completed a day ago, its answered threads close into Done (never throws).
+  await (await import('./thread-complete-close-run.js')).closeCompletedTaskThreads(all, opts.now);
   return n;
 }
 

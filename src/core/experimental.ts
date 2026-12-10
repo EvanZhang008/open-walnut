@@ -849,6 +849,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_complete_task_closes',
+    name: 'A completed task\'s answered threads go to Done',
+    description: 'A thread on the Threads of a task that has been complete for a day, answered, with nothing written on it for a day, closes by itself into your Done group, saying "Closed by Walnut: Its task was completed <date>." It stays readable there and is not marked as read for you. A thread that waits on your decision, holds a question of yours without its answer or a reply of yours on its way, that you watch or snoozed, or that lists a task still open stays. Main and the leads are never such a task. Reopen it, or write on it, and it does not close this way again for the same completion. Off: these cards wait for your Acknowledge, as before.',
+    summary: 'A completed task\'s answered threads close into Done a day after, with their reason; nothing marked read.',
+    default: false,
+  },
+  {
     id: 'threads_request_readable',
     name: 'A readable version of your long or other-language requests',
     description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet: the new Threads screen shows it. Off: none is made; what was made is kept and ignored.',

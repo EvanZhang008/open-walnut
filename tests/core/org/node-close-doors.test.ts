@@ -59,6 +59,7 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/thread-merged-record.ts': { n: 2, what: 'the record a merge leaves (the subject lives on in the kept thread)' },
   'src/core/org/thread-settle.ts': { n: 1, what: 'Walnut closes a thread with nothing left for him (threads_close_settled)' },
   'src/core/org/thread-supersede.ts': { n: 2, what: 'an ask a new ask replaces steps aside (its decision lives on in the new one)' },
+  'src/core/org/thread-complete-close.ts': { n: 1, what: 'Walnut closes a completed task\'s answered thread into Done with its reason (threads_complete_task_closes)' },
   'src/core/topics/topic-post.ts': { n: 1, what: 'a topic post, not a thread' },
   'src/utils/write-gate.ts': { n: 2, what: 'a write gate, not a thread' },
 };
@@ -70,11 +71,37 @@ const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = 
   'src/core/org/reply-card-decision.ts': { n: 1, what: 'his own decision on the card, quoted as user_words' },
 };
 
+/**
+ * Each close Walnut makes by itself (a close stored whole by `agent`, no op or route of a node or of
+ * his asking for it), and the passes that run it: `[file, call]`, each file making that call. A new
+ * automatic close fails here until it names the pass that runs it.
+ */
+const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string, string]> }> = {
+  'src/core/org/thread-settle.ts': { n: 1, via: [['src/core/org/thread-settle-run.ts', 'settleFile'], ['src/core/org/thread-settle-run.ts', 'doneDayFile']] },
+  'src/core/org/ask-threads.ts': { n: 1, via: [['src/core/org/thread-report-ask.ts', 'closeEndedAskThreads']] },
+  'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/choice-thread-model.ts', 'settleHeldThread']] },
+  'src/core/org/thread-ended.ts': { n: 1, via: [['src/core/org/thread-answers.ts', 'closeEndedThreads']] },
+  'src/core/org/thread-ack.ts': { n: 1, via: [['src/core/org/thread-ack.ts', 'ackPlace']] },
+  'src/core/org/thread-complete-close.ts': { n: 1, via: [['src/core/org/thread-complete-close-run.ts', 'completeCloseFile'], ['src/core/org/thread-follow.ts', 'closeCompletedTaskThreads'], ['src/core/user-status-sync.ts', 'noteCompleteClosesSwitch']] },
+};
+
 describe('every close door is named, and a node\'s own close takes the finished-close rule', () => {
   it('no new place stores a close whole', () => {
     const found = count(DIRECT);
     const want = Object.fromEntries(Object.entries(DIRECT_DOORS).map(([f, d]) => [f, d.n]));
     expect(found, 'a new close: list it in DIRECT_DOORS with what it rests on, or close through updateThread so the rule applies').toEqual(want);
+  });
+
+  it('every close Walnut makes by itself names the passes that run it', () => {
+    const found: Record<string, number> = {};
+    for (const f of sources('src')) {
+      // Read from the raw line: codeLines empties the literal that says who closed it.
+      const raw = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l));
+      const n = raw.filter((l) => l.match(DIRECT) && /\bclosed(?::\s*ThreadClosed)?\s*[:=]\s*\{[^}]*\bby:\s*'agent'/.test(l)).length;
+      if (n) found[f] = n;
+    }
+    expect(found, 'a new close by Walnut: list it in AUTOMATIC with the passes that run it').toEqual(Object.fromEntries(Object.entries(AUTOMATIC).map(([f, d]) => [f, d.n])));
+    for (const [f, d] of Object.entries(AUTOMATIC)) for (const [caller, call] of d.via) expect(fs.readFileSync(path.join(ROOT, caller), 'utf8'), `${f}: ${caller} runs ${call}`).toMatch(new RegExp(`\\b${call}\\(`));
   });
 
   it('no new write asks for a close without being named', () => {

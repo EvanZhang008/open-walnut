@@ -101,6 +101,7 @@ import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, wa
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
+import type { CompleteCloseFields } from './thread-complete-close.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
@@ -295,11 +296,12 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
 /**
  * A closed thread no prune, cap or sweep takes, whatever its age (prune, threads-db.ts closedAt): one
  * holding a reply of his on its way (holdsHisWords), and one its node closed as finished with its
- * reason (closed.why, thread-node-close.ts) holding an answer he has not read (hasUnseenAnswer):
+ * reason (closed.why, thread-node-close.ts, thread-complete-close.ts) holding an answer or a summary he
+ * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too):
  * nothing of his unread vanishes. Once he read it, it goes as any closed thread. Pure.
  */
 export function closedKept(t: OrgThread): boolean {
-  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && hasUnseenAnswer(t));
+  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t)));
 }
 
 /**
@@ -366,8 +368,8 @@ export interface ThreadClosed {
   why?: string;
 }
 
-/** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts). */
-export type ThreadSettled = 'chat' | 'day';
+/** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts); `complete`: answered on a task completed a day ago (thread-complete-close.ts). */
+export type ThreadSettled = 'chat' | 'day' | 'complete';
 
 /** He put the thread aside until `until` (the node may too); it comes back then, or on news. */
 export interface ThreadSnoozed {
@@ -447,7 +449,7 @@ export interface ThreadWatched {
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
 
-export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields {
+export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
   title: string;

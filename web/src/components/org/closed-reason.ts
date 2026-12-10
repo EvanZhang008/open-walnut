@@ -29,7 +29,8 @@ export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedIn
   if (t.movedTo) return `Moved to ${t.movedTo.title}`;
   // Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts).
   if (c.settled === 'chat' || c.settled === 'day') return SETTLED_REASON[c.settled];
-  // The node closed it as finished, saying why (src/core/org/thread-node-close.ts): its one line, as a placed card's.
+  // The node closed it as finished, saying why (src/core/org/thread-node-close.ts), or Walnut did as its task completed
+  // (thread-complete-close.ts, "Closed by Walnut: Its task was completed <date>."): its one line, as a placed card's.
   if (c.why && c.by !== 'human') return `${c.how === 'acked' ? 'Closed' : 'Dropped'} by ${whoDid(c.by, w)}: ${c.why}`;
   // A node's own close reads Closed: Acknowledged names only the group a card waits in (tests/web/thread-state-word-guard.test.ts).
   if (c.how === 'acked') return c.by === 'human' ? 'You acknowledged it' : `Closed by ${whoDid(c.by, w)}`;
