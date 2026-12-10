@@ -5,10 +5,10 @@
  * reset, the cache file kept).
  *
  * 2026-12-10, the Mac's memory sample: in a server's first 10 minutes after a deploy, 158 older
- * pages were read by this reader. Two causes, both counted here: every read that reached `since`
- * on a page whose first row was after it read one more page of only older rows to learn so, and
- * the give-up count of a message lived in the process only, so every restart gave each waiting
- * message six fresh deep reads of its chat.
+ * pages were read by this reader. The cause counted here: the give-up count of a message lived in
+ * the process only, so every restart gave each waiting message six fresh deep reads of its chat.
+ * Each read still reads the page before the one that reached `since` (the start of the turn its
+ * first rows belong to, turnOpensCards): that page is kept, on purpose.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fs from 'node:fs'
@@ -126,13 +126,12 @@ describe('the answer reader reads older pages only when they can hold something 
     fs.rmSync(await REACH_FILE(), { force: true })
   })
 
-  it('no page it reads is wholly older than what it asked for', async () => {
+  it('a read holds the page before the one that reached `since`: the start of the turn its first rows belong to', async () => {
     const mod = await restart()
     const since = mod.rowsFromFor(SID, fake.msgs as never, NOW)!
     const rows = await mod.rowsSince(SID, since)
-    expect(rows[0].timestamp >= since).toBe(true)
-    expect(fake.olderPages.length).toBeGreaterThan(0)
-    for (const p of fake.olderPages) expect(p.rows.some((r) => r.timestamp >= since), `page before ${p.before}`).toBe(true)
+    // 2026-12-10 review, M1: a read that stopped at `since` lost the turn's opening card line, and its reply was filed whole.
+    expect(rows[0].timestamp < since).toBe(true)
   })
 
   it('a message waiting with no answer in an unchanged chat: bounded reads in all, none after a restart', async () => {
@@ -140,12 +139,12 @@ describe('the answer reader reads older pages only when they can hold something 
     let mod = await restart()
     const perPass: number[] = []
     for (let i = 0; i < 8; i++) perPass.push(await pass(mod))
-    // Each read pages back once to `since` (the 15-hour floor of the answered message), never a page past it.
-    expect(perPass[0]).toBe(2)
+    // Each read pages back to `since` (the 15-hour floor of the answered message) and one page past it.
+    expect(perPass[0]).toBe(3)
     // Six reads held their rows: then the reader gives up on them.
     expect(perPass.slice(6)).toEqual([0, 0])
     const firstProcess = perPass.reduce((a, b) => a + b, 0)
-    expect(firstProcess).toBe(12)
+    expect(firstProcess).toBe(18)
     await settled(file)
     // Three restarts, eight turn ends each: the give-up held, nothing is read again.
     for (let r = 0; r < 3; r++) {
@@ -163,7 +162,7 @@ describe('the answer reader reads older pages only when they can hold something 
     mod = await restart()
     const after: number[] = []
     for (let i = 0; i < 6; i++) after.push(await pass(mod))
-    expect(after).toEqual([2, 2, 2, 0, 0, 0])
+    expect(after).toEqual([3, 3, 3, 0, 0, 0])
   })
 
   it('an answer written after a restart is still found (the reader had not given up)', async () => {
@@ -189,7 +188,7 @@ describe('the answer reader reads older pages only when they can hold something 
     for (const id of Object.keys(kept['#tries'])) kept['#tries'][id].atMs -= 6 * 3600_000 + 1
     fs.writeFileSync(file, JSON.stringify(kept))
     const later = await restart()
-    expect(await pass(later)).toBe(2)
+    expect(await pass(later)).toBe(3)
   })
 
   it('one read of the node\'s chat serves its own messages and those another session did not answer, in one pass', async () => {
@@ -198,9 +197,9 @@ describe('the answer reader reads older pages only when they can hold something 
     const mod = await restart()
     await pass(mod)
     const bySid = (sid: string) => fake.olderPages.filter((p) => p.sid === sid).length
-    // The node's chat once (a second read for the fallback made it 3).
-    expect(bySid(SID)).toBe(2)
-    expect(bySid('sess-before')).toBe(1)
+    // The node's chat once (a second read for the fallback read it again).
+    expect(bySid(SID)).toBe(3)
+    expect(bySid('sess-before')).toBe(2)
     // The fallback still finds an answer the node's chat holds for it.
     const t = (k: number) => iso(NOW - 60_000 + k * 1000)
     fake.rows.push({ role: 'user', sentBy: 'person', text: 'Did the shed door get a new hinge?', timestamp: t(0), msgId: 's1' }, { role: 'assistant', text: 'It did, brass, fitted this morning.', timestamp: t(1), msgId: 's2' })
@@ -213,7 +212,7 @@ describe('the answer reader reads older pages only when they can hold something 
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify({ 'sess-other': { floor: iso(NOW - 3600_000), atMs: NOW } }))
     const mod = await restart()
-    expect(await pass(mod)).toBe(2)
+    expect(await pass(mod)).toBe(3)
     await settled(file)
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown }>
     expect(raw['sess-other']).toBeTruthy()
@@ -223,8 +222,8 @@ describe('the answer reader reads older pages only when they can hold something 
   })
 })
 
-// The class: every reader that pages a chat back through rowsSince / rowsSinceRead stops at the
-// first page that reached `since`. They are read from the source, so a new caller is named here.
+// The class: every reader that pages a chat back through rowsSince / rowsSinceRead shares its one
+// paging rule (the page before `since` read too). They are read from the source, so a new caller is named here.
 describe('every caller of the paging read', () => {
   const ROOT = path.resolve(__dirname, '../../..')
   const CALLERS: Record<string, string> = {
@@ -232,7 +231,7 @@ describe('every caller of the paging read', () => {
     'src/core/topics/topic-replies.ts': 'a woken member\'s words since its wake, once per turn end of a session with a topic turn in flight',
     'src/core/org/thread-answered-check.ts': 'one read per reply checked, under its own deadline (ROWS_DEADLINE_MS)',
   }
-  it('is listed, and the paging stops in the one read they share', () => {
+  it('is listed, and none stops at the page that reached `since`', () => {
     const files: string[] = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -244,6 +243,6 @@ describe('every caller of the paging read', () => {
     walk(path.join(ROOT, 'src'))
     expect(files.sort()).toEqual(Object.keys(CALLERS).sort())
     const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-answers.ts'), 'utf8')
-    expect(src).toMatch(/page\.sinceReached === true/)
+    expect(src).not.toMatch(/sinceReached === true/)
   })
 })

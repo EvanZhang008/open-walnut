@@ -144,7 +144,6 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
   let before: string | undefined;
   let cut = false;
   let reached = false;
-  let confirmed = false;
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
@@ -154,17 +153,17 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     if (!rows.length) { reached = true; break; }
     pages.unshift(rows);
     const first = rows[0].timestamp;
-    // The page reached `since` when its first row is that old, it holds the chat's start, or its
-    // builder saw no row after `since` before it (sinceReached): the page before holds only older
-    // rows, and reading it anyway cost one older page on nearly every read (2026-12-10).
     if (first <= since || !page.truncated) { reached = true; break; }
-    // Noted as a read that paged back (answersIn noteRowsReach), as it was when the page before was read.
-    if (page.sinceReached === true) { reached = true; confirmed = true; break; }
+    // No stop at a page whose builder saw no row after `since` before it (sinceReached): the page
+    // before holds the start of the turn its first rows belong to, which turnOpensCards
+    // (thread-answer-rows.ts) walks back to; without it a reply of a turn that opened its cards
+    // before `since` is filed whole under his message (2026-12-10 review, M1). Judging that the first
+    // row starts a turn needs the row before it, which this page does not hold.
     if (first === before) break;
     before = first;
     if (p === PAGES_MAX - 1) cut = true;
   }
-  return { rows: pages.flat(), cut, deep: pages.length > 1 || confirmed, reached };
+  return { rows: pages.flat(), cut, deep: pages.length > 1, reached };
 }
 
 const running = new Map<string, Promise<number>>();
