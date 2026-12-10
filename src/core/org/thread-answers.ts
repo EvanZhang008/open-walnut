@@ -15,10 +15,6 @@
  *
  * The primary also sweeps the closed threads past their week (threads-model sweepClosed).
  */
-import fsp from 'node:fs/promises';
-import path from 'node:path';
-import { WALNUT_HOME } from '../../constants.js';
-import { writeJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
 import { readFailureLevel } from '../hosts/remote-read-error.js';
 import { letterAnswerMissing, verifiedSource, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadTextSource } from './threads-model.js';
@@ -28,10 +24,12 @@ import { keepsThreads } from './keeps-threads.js';
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { answersFromRows, norm, ROW_AFTER_MS, ROW_BEFORE_MS, type AnswerRow } from './thread-answer-rows.js';
+import { gaveUp, loadRowsReach, noteRowsReach, noteTries, outOfReach } from './thread-answer-reach.js';
 
 /** Messages older than this are not looked for again. */
 const LOOK_BACK_MS = 14 * 24 * 3600_000;
 
+export { loadRowsReach, noteRowsReach, _resetRowsReachForTesting } from './thread-answer-reach.js';
 export { ROW_AFTER_MS, ROW_BEFORE_MS, answerOfRow, answersFromRows, isReplyRow, resendsMessage, rowMatches, type AnswerRow } from './thread-answer-rows.js';
 
 /**
@@ -128,11 +126,6 @@ export function pendingBySession(threads: readonly OrgThread[], fallbackSid: str
   return out;
 }
 
-/** A message read for this many times without its row found is not looked for again (this process). */
-const TRIES_MAX = 6;
-const tries = new Map<string, number>();
-function gaveUp(id: string): boolean { return (tries.get(id) ?? 0) >= TRIES_MAX; }
-
 const PAGES_MAX = 8;
 
 /** The session's transcript rows from `since` on (full text), paging back as far as it needs (also topics/topic-replies.ts). */
@@ -151,6 +144,7 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
   let before: string | undefined;
   let cut = false;
   let reached = false;
+  let confirmed = false;
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
@@ -160,12 +154,17 @@ async function rowsSinceRead(sid: string, since: string): Promise<{ rows: Answer
     if (!rows.length) { reached = true; break; }
     pages.unshift(rows);
     const first = rows[0].timestamp;
+    // The page reached `since` when its first row is that old, it holds the chat's start, or its
+    // builder saw no row after `since` before it (sinceReached): the page before holds only older
+    // rows, and reading it anyway cost one older page on nearly every read (2026-12-10).
     if (first <= since || !page.truncated) { reached = true; break; }
+    // Noted as a read that paged back (answersIn noteRowsReach), as it was when the page before was read.
+    if (page.sinceReached === true) { reached = true; confirmed = true; break; }
     if (first === before) break;
     before = first;
     if (p === PAGES_MAX - 1) cut = true;
   }
-  return { rows: pages.flat(), cut, deep: pages.length > 1, reached };
+  return { rows: pages.flat(), cut, deep: pages.length > 1 || confirmed, reached };
 }
 
 const running = new Map<string, Promise<number>>();
@@ -214,19 +213,24 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   const file = await store.readThreads(taskId);
   if (!file.threads.length) return 0;
   const nodeSid = await nodeSessionId(taskId);
+  // The give-up counts and reaches the last process kept (thread-answer-reach.ts).
+  await loadRowsReach();
   const pending = pendingBySession(file.threads, nodeSid, Date.now());
   if (!pending.size) return 0;
   const found = new Map<string, ThreadAnswer>();
+  // One read of a chat serves the pass: the node's own chat is read for its messages and for the
+  // ones another session's chat did not answer.
+  const reads: PassReads = new Map();
   for (const [sid, messages] of pending) {
-    for (const [id, a] of await answersIn(sid, messages, endedAt)) found.set(id, a);
+    for (const [id, a] of await answersIn(sid, messages, endedAt, reads)) found.set(id, a);
     // A session renamed on a resume, or a message sent before a switch: look in the node's own chat too.
     const left = messages.filter((m) => !m.answer && !found.has(m.id));
     if (left.length && nodeSid && nodeSid !== sid) {
-      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt)) found.set(id, a);
+      for (const [id, a] of await answersIn(nodeSid, messages.filter((m) => m.answer || left.includes(m)), endedAt, reads)) found.set(id, a);
     }
     for (const [id, a] of await letterAnswers(taskId, messages)) found.set(id, a);
     // One a read could not reach was not looked for: it gives up only on reads that held its row.
-    for (const m of messages) if ((!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)) tries.set(m.id, (tries.get(m.id) ?? 0) + 1);
+    noteTries(messages.filter((m) => (!m.answer || letterAnswerMissing(m)) && !found.has(m.id) && !outOfReach(sid, m)).map((m) => m.id));
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
@@ -296,95 +300,33 @@ export function messagesReadFrom(messages: readonly ThreadMessage[], since: stri
   return messages.filter((m) => Date.parse(m.at) - ROW_BEFORE_MS >= (m.answer ? cut : from));
 }
 
-/**
- * Not read for (until the reach is read again): a message whose row cannot reach the floor (its row
- * may sit up to ROW_AFTER after its filing), and one whose whole row span had passed when the chat
- * was last read back for it: that read held every row it could ever have, from the floor on.
- *
- * 2026-12-07, the Mac: a lead's one message waiting since 12-01 sat just inside the floor, so each
- * of the lead's turn ends read its chat eight pages back again, about 120 pages a server process.
- */
-function outOfReach(sid: string, m: ThreadMessage, nowMs = Date.now()): boolean {
-  // A letter's note is answered in its letter, never by a chat row: it is never left out (it gives up by its tries).
-  if (m.via === 'letter') return false;
-  const reach = rowsReach.get(sid);
-  if (!reach || nowMs - reach.atMs >= REACH_KEEP_MS) return false;
-  const spanEnd = Date.parse(m.at) + ROW_AFTER_MS;
-  return spanEnd < Date.parse(reach.floor) || spanEnd + SPAN_SETTLED_MS < reach.readMs;
-}
-
-/** How long after a message's row span ends a read still waits for a row of it a host wrote late. */
-const SPAN_SETTLED_MS = 30 * 60_000;
+type RowsRead = Awaited<ReturnType<typeof rowsSinceRead>>;
+/** A pass's reads by session: from where, what it gave, and when it started with the chat at rest or not. */
+type PassReads = Map<string, { since: string; read: RowsRead; startedAt: string; idleBefore: boolean }>;
 
 /**
- * The oldest row a read of each session's chat that paged back reached (`since` when it got there,
- * the page limit's stop when it did not), and when it was last read so. Kept on disk (a cache, never synced): the server restarts with every deploy,
- * and each start read every lead's chat deep again (2026-12-07: all of the server's older pages,
- * 13 in its first 11 minutes, were these reads).
+ * The answers one session's chat holds for these messages. `reads`: the pass's reads so far; one
+ * that reached back to `since` or further serves again, as it was read (its rows, its start, whether
+ * the chat was at rest when it began), and pages nothing.
  */
-const rowsReach = new Map<string, { floor: string; atMs: number; readMs: number }>();
-/** A reach is read again this often: a rewritten transcript, a read cut short by its deadline. */
-const REACH_KEEP_MS = 6 * 60 * 60_000;
-const REACH_SESSIONS_MAX = 200;
-const REACH_FILE = path.join(WALNUT_HOME, 'cache', 'thread-answer-reach.json');
-let reachLoaded: Promise<void> | undefined;
-/** The reaches the last process kept (once per process; a missing or bad file is none). */
-export function loadRowsReach(): Promise<void> {
-  reachLoaded ??= (async () => {
-    try {
-      const raw = JSON.parse(await fsp.readFile(REACH_FILE, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown; readMs?: unknown }>;
-      for (const [sid, r] of Object.entries(raw)) {
-        if (typeof r?.floor !== 'string' || typeof r.atMs !== 'number' || rowsReach.has(sid)) continue;
-        // A file without readMs (written before it was kept): its read was at atMs.
-        rowsReach.set(sid, { floor: r.floor, atMs: r.atMs, readMs: typeof r.readMs === 'number' ? r.readMs : r.atMs });
-      }
-    } catch { /* none kept */ }
-  })();
-  return reachLoaded;
-}
-function saveRowsReach(): void {
-  void writeJsonFile(REACH_FILE, Object.fromEntries(rowsReach)).catch(() => { /* a cache: the next deep read notes it again */ });
-}
-/**
- * A read of `sid`'s chat from `since` paged back and got these rows (oldest first). `reached`: it
- * held every row from `since` on (else only from its oldest row). `settles`: the chat was at rest for
- * the whole read, so a span that had ended by then holds every row it ever will.
- */
-export function noteRowsReach(sid: string, since: string, rows: readonly AnswerRow[], opts: { reached?: boolean; settles?: boolean; nowMs?: number } = {}): void {
-  const first = rows[0]?.timestamp;
-  if (!first) return;
-  const nowMs = opts.nowMs ?? Date.now();
-  const kept = rowsReach.get(sid);
-  const live = kept && nowMs - kept.atMs < REACH_KEEP_MS ? kept : undefined;
-  const floor = opts.reached && first > since ? since : first;
-  // Nothing new learned: a read that held all it asked for, settling nothing.
-  if (!live && !opts.settles && floor === since) return;
-  rowsReach.delete(sid);
-  // Kept from the first such read: the whole span is read again once REACH_KEEP_MS is out.
-  rowsReach.set(sid, { floor, atMs: live ? live.atMs : nowMs, readMs: opts.settles ? nowMs : (live?.readMs ?? 0) });
-  if (rowsReach.size > REACH_SESSIONS_MAX) rowsReach.delete(rowsReach.keys().next().value!);
-  saveRowsReach();
-}
-/** Tests only: `keepFile` forgets only what this process holds, as a restart does. */
-export function _resetRowsReachForTesting(keepFile = false): void {
-  rowsReach.clear();
-  reachLoaded = keepFile ? undefined : Promise.resolve();
-}
-
-/** The answers one session's chat holds for these messages. */
-async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null): Promise<Map<string, ThreadAnswer>> {
+async function answersIn(sid: string, messages: readonly ThreadMessage[], endedAt: string | null, reads?: PassReads): Promise<Map<string, ThreadAnswer>> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const runs = async () => (await getSessionByClaudeId(sid).catch(() => null))?.process_status === 'running';
   // Finished up to its turn's end, or up to now when it runs no turn before and after the read.
-  const startedAt = new Date().toISOString();
+  let startedAt = new Date().toISOString();
   const before = await getSessionByClaudeId(sid).catch(() => null);
-  const idleBefore = before?.process_status !== 'running';
+  let idleBefore = before?.process_status !== 'running';
   // The answers are this transcript's words (transcriptSource).
   const source = await transcriptSource(sid, before);
   await loadRowsReach();
   const since = rowsFromFor(sid, messages);
   if (since === null) return new Map();
-  const { rows, cut, deep, reached } = await rowsSinceRead(sid, since);
+  const kept = reads?.get(sid);
+  const reuse = kept && kept.read.reached && !kept.read.cut && kept.since <= since ? kept : undefined;
+  if (reuse) ({ startedAt, idleBefore } = reuse);
+  const read = reuse ? { ...reuse.read, deep: false } : await rowsSinceRead(sid, since);
+  if (!reuse) reads?.set(sid, { since, read, startedAt, idleBefore });
+  const { rows, cut, deep, reached } = read;
   if (!rows.length) return new Map();
   const idle = idleBefore && !(await runs());
   // Only a read of a chat at rest settles a span: a turn still running may yet write its reply.

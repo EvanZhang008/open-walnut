@@ -308,7 +308,8 @@ describe('how far back a turn end reads the chat', () => {
     const msgs = [m('tm-x', 0, 'first?', { at: old })]
     const since = rowsFromFor('s-6', msgs, now)!
     noteRowsReach('s-6', since, [person(0, 'w'), says(1, 'x')].map((r, i) => ({ ...r, timestamp: new Date(now - (2 - i) * 24 * 3600_000).toISOString() })), { nowMs: now })
-    await vi.waitFor(() => { expect(fs.existsSync(file)).toBe(true) })
+    // This read's own write: an earlier test's cache write may still land and make the file exist first.
+    await vi.waitFor(() => { expect(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"s-6"')).toBe(true) })
     // A restart: nothing in memory, the file read once.
     _resetRowsReachForTesting(true)
     await loadRowsReach()

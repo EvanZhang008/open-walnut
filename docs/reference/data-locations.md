@@ -172,7 +172,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/host-fix-failures.json` | leader-data | no | Host fixes that failed recently, so a restart does not run them again |
 | `~/.open-walnut/cache/agent-actions.json` | leader-data | no | What agents did in the browser, to tell an agent's sign-in from a stranger's |
 | `~/.open-walnut/cache/agent-action-salt.json` | leader-data | yes | Salt of the account keys in the browser agent actions (moves with them) |
-| `~/.open-walnut/cache/thread-answer-reach.json` | machine | no | How far back a read of each lead's chat could reach, so a restart does not read every long chat deep again (org/thread-answers.ts) |
+| `~/.open-walnut/cache/thread-answer-reach.json` | machine | no | How far back a read of each lead's chat could reach and how often each message was looked for, so a restart does not read every long chat deep again (org/thread-answer-reach.ts) |
 | `~/.open-walnut/cache/host-exec-sent-ids.jsonl` | machine | no | The host_exec job ids this server sent to hosts in the last day, so a call resent after a restart is told from a first one |
 | `~/.open-walnut/cache/task-queue/` | machine | no | A follower's task ops waiting for the leader |
 | `~/.open-walnut/cache/control-queue/` | machine | no | A follower's session metadata patches waiting for the leader |

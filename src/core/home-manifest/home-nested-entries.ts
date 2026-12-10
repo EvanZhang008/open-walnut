@@ -32,7 +32,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   lead('cache.agent-action-salt', 'cache/agent-action-salt.json', 'file', 'Salt of the account keys in the browser agent actions (moves with them)', { sensitive: true }),
   // A follower's pending work: it belongs to the box that took it, and copying it would replay it.
   // The job ids this server sent to hosts, a day: it tells a resend from a first call (core/hosts/host-exec-sent-ids.ts).
-  mach('cache.thread-answer-reach', 'cache/thread-answer-reach.json', 'file', 'How far back a read of each lead\'s chat could reach, so a restart does not read every long chat deep again (org/thread-answers.ts)'),
+  mach('cache.thread-answer-reach', 'cache/thread-answer-reach.json', 'file', 'How far back a read of each lead\'s chat could reach and how often each message was looked for, so a restart does not read every long chat deep again (org/thread-answer-reach.ts)'),
   mach('cache.host-exec-sent-ids', 'cache/host-exec-sent-ids.jsonl', 'file', 'The host_exec job ids this server sent to hosts in the last day, so a call resent after a restart is told from a first one'),
   mach('cache.task-queue', 'cache/task-queue', 'dir', 'A follower\'s task ops waiting for the leader'),
   mach('cache.control-queue', 'cache/control-queue', 'dir', 'A follower\'s session metadata patches waiting for the leader'),

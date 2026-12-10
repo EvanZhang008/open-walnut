@@ -1,0 +1,249 @@
+/**
+ * How many older pages of a chat the answer reader reads (src/core/org/thread-answers.ts), counted
+ * on a fake transcript with the page rules of session-projection.ts (a page of 200 rows, stretched
+ * back to `since` within 600, `truncated`, `sinceReached`), across passes and restarts (module state
+ * reset, the cache file kept).
+ *
+ * 2026-12-10, the Mac's memory sample: in a server's first 10 minutes after a deploy, 158 older
+ * pages were read by this reader. Two causes, both counted here: every read that reached `since`
+ * on a page whose first row was after it read one more page of only older rows to learn so, and
+ * the give-up count of a message lived in the process only, so every restart gave each waiting
+ * message six fresh deep reads of its chat.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// One home for every process of the file: a restart re-runs this factory, and the cache file must stay.
+vi.mock('../../../src/constants.js', async () => {
+  const g = globalThis as { __threadAnswerReadsHome?: Record<string, unknown> }
+  g.__threadAnswerReadsHome ??= (await import('../../helpers/mock-constants.js')).createMockConstants('thread-answer-reads')
+  return g.__threadAnswerReadsHome
+})
+
+type Row = { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; sentBy?: 'person' }
+type Msg = { id: string; at: string; text: string; via: 'chat'; sid: string; answer?: { text: string; at: string } }
+
+const fake = vi.hoisted(() => ({
+  rows: [] as Row[],
+  msgs: [] as Msg[],
+  /** Every older page asked for: its `before`, its `since`, and the rows it gave. */
+  olderPages: [] as Array<{ sid: string; before: string; since?: string; rows: Row[] }>,
+  tailReads: 0,
+}))
+
+const PAGE = 200
+const PAGE_MAX = 600
+
+vi.mock('../../../src/core/session-projection.js', () => ({
+  // The page rules of buildSessionTranscriptNow / transcriptSliceBounds / sinceReachedBy, every row a text row.
+  buildSessionTranscript: async (_sid: string, opts: { before?: string; since?: string }) => {
+    const h = fake.rows
+    let end = h.length
+    if (opts.before) while (end > 0 && h[end - 1].timestamp >= opts.before) end--
+    let start = Math.max(0, end - PAGE)
+    if (opts.since) {
+      const floor = Math.max(0, end - PAGE_MAX)
+      while (start > floor && h[start - 1].timestamp >= opts.since) start--
+    }
+    const messages = h.slice(start, end)
+    if (opts.before) fake.olderPages.push({ sid: _sid, before: opts.before, since: opts.since, rows: messages })
+    else fake.tailReads++
+    const sinceReached = opts.since ? !(start > 0 && h[start - 1].timestamp > opts.since) : undefined
+    return { version: 1, sessionId: _sid, exportedAt: '', truncated: start > 0, ...(sinceReached !== undefined ? { sinceReached } : {}), messages }
+  },
+}))
+vi.mock('../../../src/core/org/threads-store.js', () => ({
+  readThreads: async () => ({ threads: [{ id: 'th-1', messages: fake.msgs }] }),
+  setThreadAnswers: async (_taskId: string, found: ReadonlyMap<string, { text: string; at: string }>) => {
+    for (const m of fake.msgs) { const a = found.get(m.id); if (a) m.answer = a }
+    return found.size
+  },
+}))
+vi.mock('../../../src/core/task-manager.js', () => ({ listTasksByIds: async (ids: string[]) => ids.map((id) => ({ id, session_id: 'sess-garden' })) }))
+vi.mock('../../../src/core/session-tracker.js', () => ({
+  getSessionByClaudeId: async (sid: string) => ({ claudeSessionId: sid, process_status: 'idle', taskId: 'task-garden' }),
+  getSessionsForTask: async () => [],
+}))
+
+const SID = 'sess-garden'
+const TASK = 'task-garden'
+const NOW = Date.now()
+const iso = (ms: number) => new Date(ms).toISOString()
+const MIN = 60_000
+
+/** A lead's chat of 20 hours, a row every 30 s: his words and the node's, none of them a waiting message's. */
+function chat(): Row[] {
+  const out: Row[] = []
+  const n = 2400
+  for (let i = 0; i < n; i++) {
+    const ts = iso(NOW - 2 * MIN - (n - 1 - i) * 30_000)
+    out.push(i % 2 ? { role: 'assistant', text: `The beds in row ${i} are weeded.`, timestamp: ts, msgId: `r${i}` } : { role: 'user', sentBy: 'person', text: `check bed ${i}`, timestamp: ts, msgId: `r${i}` })
+  }
+  return out
+}
+
+function messages(): Msg[] {
+  return [
+    // Answered long ago: it holds the read's floor back.
+    { id: 'tm-done', at: iso(NOW - 15 * 60 * MIN), text: 'check bed 600', via: 'chat', sid: SID, answer: { text: 'Done.', at: iso(NOW - 15 * 60 * MIN + MIN) } },
+    // Waiting, their rows never in the chat (sent elsewhere, or the words changed on the way).
+    { id: 'tm-tulip', at: iso(NOW - 3 * 60 * MIN), text: 'When do the tulip bulbs go in?', via: 'chat', sid: SID },
+    { id: 'tm-hose', at: iso(NOW - 2 * 60 * MIN), text: 'Is the hose reel fixed yet?', via: 'chat', sid: SID },
+  ]
+}
+
+const REACH_FILE = async () => path.join((await import('../../../src/constants.js')).WALNUT_HOME, 'cache', 'thread-answer-reach.json')
+
+/** A fresh process: every module's state gone, the cache file as the last one left it. */
+async function restart() {
+  vi.resetModules()
+  return await import('../../../src/core/org/thread-answers.js')
+}
+
+/** One turn end of the node: the reader runs to its end. */
+async function pass(mod: typeof import('../../../src/core/org/thread-answers.js'), endedAt = iso(Date.now())) {
+  const before = fake.olderPages.length
+  await mod.resolveThreadAnswers(TASK, { endedAt })
+  return fake.olderPages.length - before
+}
+
+/** The cache write rides behind the pass: a restart reads only what reached the file. */
+async function settled(file: string) {
+  await vi.waitFor(() => { expect(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('tm-hose')).toBe(true) })
+  // The last write of a pass is the last one queued: give it its turn.
+  await new Promise((r) => setTimeout(r, 50))
+}
+
+describe('the answer reader reads older pages only when they can hold something new', () => {
+  beforeEach(async () => {
+    fake.rows = chat()
+    fake.msgs = messages()
+    fake.olderPages = []
+    fake.tailReads = 0
+    // The last test's cache writes ride behind it: let them land before the file goes.
+    await new Promise((r) => setTimeout(r, 150))
+    fs.rmSync(await REACH_FILE(), { force: true })
+  })
+
+  it('no page it reads is wholly older than what it asked for', async () => {
+    const mod = await restart()
+    const since = mod.rowsFromFor(SID, fake.msgs as never, NOW)!
+    const rows = await mod.rowsSince(SID, since)
+    expect(rows[0].timestamp >= since).toBe(true)
+    expect(fake.olderPages.length).toBeGreaterThan(0)
+    for (const p of fake.olderPages) expect(p.rows.some((r) => r.timestamp >= since), `page before ${p.before}`).toBe(true)
+  })
+
+  it('a message waiting with no answer in an unchanged chat: bounded reads in all, none after a restart', async () => {
+    const file = await REACH_FILE()
+    let mod = await restart()
+    const perPass: number[] = []
+    for (let i = 0; i < 8; i++) perPass.push(await pass(mod))
+    // Each read pages back once to `since` (the 15-hour floor of the answered message), never a page past it.
+    expect(perPass[0]).toBe(2)
+    // Six reads held their rows: then the reader gives up on them.
+    expect(perPass.slice(6)).toEqual([0, 0])
+    const firstProcess = perPass.reduce((a, b) => a + b, 0)
+    expect(firstProcess).toBe(12)
+    await settled(file)
+    // Three restarts, eight turn ends each: the give-up held, nothing is read again.
+    for (let r = 0; r < 3; r++) {
+      mod = await restart()
+      for (let i = 0; i < 8; i++) expect(await pass(mod)).toBe(0)
+    }
+    expect(fake.olderPages.length).toBe(firstProcess)
+  })
+
+  it('a restart halfway keeps the count: the reads left are the ones the first process had not spent', async () => {
+    const file = await REACH_FILE()
+    let mod = await restart()
+    for (let i = 0; i < 3; i++) await pass(mod)
+    await settled(file)
+    mod = await restart()
+    const after: number[] = []
+    for (let i = 0; i < 6; i++) after.push(await pass(mod))
+    expect(after).toEqual([2, 2, 2, 0, 0, 0])
+  })
+
+  it('an answer written after a restart is still found (the reader had not given up)', async () => {
+    const file = await REACH_FILE()
+    let mod = await restart()
+    await pass(mod)
+    await settled(file)
+    mod = await restart()
+    // The node answers the hose question at the end of its chat.
+    const t = (k: number) => iso(NOW - 60_000 + k * 1000)
+    fake.rows.push({ role: 'user', sentBy: 'person', text: 'Is the hose reel fixed yet?', timestamp: t(0), msgId: 'h1' }, { role: 'assistant', text: 'Yes, the hose reel turns freely now.', timestamp: t(1), msgId: 'h2' })
+    await pass(mod, iso(Date.now() + 1000))
+    expect(fake.msgs.find((m) => m.id === 'tm-hose')?.answer?.text).toBe('Yes, the hose reel turns freely now.')
+  })
+
+  it('a give-up runs out with the reach: the message is looked for again six hours on', async () => {
+    const file = await REACH_FILE()
+    const mod = await restart()
+    for (let i = 0; i < 6; i++) await pass(mod)
+    await settled(file)
+    expect(await pass(mod)).toBe(0)
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'))
+    for (const id of Object.keys(kept['#tries'])) kept['#tries'][id].atMs -= 6 * 3600_000 + 1
+    fs.writeFileSync(file, JSON.stringify(kept))
+    const later = await restart()
+    expect(await pass(later)).toBe(2)
+  })
+
+  it('one read of the node\'s chat serves its own messages and those another session did not answer, in one pass', async () => {
+    // A message sent to the session the node ran before a switch: looked for there, then in the node's chat.
+    fake.msgs.push({ id: 'tm-shed', at: iso(NOW - 10 * 60 * MIN), text: 'Did the shed door get a new hinge?', via: 'chat', sid: 'sess-before' })
+    const mod = await restart()
+    await pass(mod)
+    const bySid = (sid: string) => fake.olderPages.filter((p) => p.sid === sid).length
+    // The node's chat once (a second read for the fallback made it 3).
+    expect(bySid(SID)).toBe(2)
+    expect(bySid('sess-before')).toBe(1)
+    // The fallback still finds an answer the node's chat holds for it.
+    const t = (k: number) => iso(NOW - 60_000 + k * 1000)
+    fake.rows.push({ role: 'user', sentBy: 'person', text: 'Did the shed door get a new hinge?', timestamp: t(0), msgId: 's1' }, { role: 'assistant', text: 'It did, brass, fitted this morning.', timestamp: t(1), msgId: 's2' })
+    await pass(mod, iso(Date.now() + 1000))
+    expect(fake.msgs.find((m) => m.id === 'tm-shed')?.answer?.text).toBe('It did, brass, fitted this morning.')
+  })
+
+  it('a reach file of the build before (no counts) reads as no counts; the counts key is no session to that build', async () => {
+    const file = await REACH_FILE()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ 'sess-other': { floor: iso(NOW - 3600_000), atMs: NOW } }))
+    const mod = await restart()
+    expect(await pass(mod)).toBe(2)
+    await settled(file)
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, { floor?: unknown; atMs?: unknown }>
+    expect(raw['sess-other']).toBeTruthy()
+    // The build before keeps an entry only when its floor is a string and atMs a number (thread-answers.ts loadRowsReach then).
+    const oldBuildKeeps = Object.entries(raw).filter(([, r]) => typeof r?.floor === 'string' && typeof r.atMs === 'number').map(([k]) => k)
+    expect(oldBuildKeeps).not.toContain('#tries')
+  })
+})
+
+// The class: every reader that pages a chat back through rowsSince / rowsSinceRead stops at the
+// first page that reached `since`. They are read from the source, so a new caller is named here.
+describe('every caller of the paging read', () => {
+  const ROOT = path.resolve(__dirname, '../../..')
+  const CALLERS: Record<string, string> = {
+    'src/core/org/thread-answers.ts': 'answersIn: from rowsFromFor, the give-up count and the reach kept on disk (thread-answer-reach.ts)',
+    'src/core/topics/topic-replies.ts': 'a woken member\'s words since its wake, once per turn end of a session with a topic turn in flight',
+    'src/core/org/thread-answered-check.ts': 'one read per reply checked, under its own deadline (ROWS_DEADLINE_MS)',
+  }
+  it('is listed, and the paging stops in the one read they share', () => {
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(e.name) && /\browsSince(Read)?\(/.test(fs.readFileSync(p, 'utf8'))) files.push(path.relative(ROOT, p))
+      }
+    }
+    walk(path.join(ROOT, 'src'))
+    expect(files.sort()).toEqual(Object.keys(CALLERS).sort())
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-answers.ts'), 'utf8')
+    expect(src).toMatch(/page\.sinceReached === true/)
+  })
+})
