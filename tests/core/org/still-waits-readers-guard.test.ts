@@ -82,6 +82,7 @@ const RECORD: Record<string, string> = {
   'src/core/sessions/user-asks-threads.ts': 'whether a task\'s ask is answered by the thread: a state of the ask',
   'src/web/routes/org-threads-v1.ts': '`hold_replaced`, which the phone reads as known: what is unread must not move with the fact',
   'web/src/components/org/ack-stay.ts': 'an answer he has not read is left: what is unread',
+  'web/src/components/org/card-live-thread.ts': 'where the words being written are filed, as the store files them: a writer\'s reading, never what he is told',
 }
 
 describe('what he is told asks the one fact', () => {
