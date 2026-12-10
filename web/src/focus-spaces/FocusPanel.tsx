@@ -32,7 +32,7 @@ export function FocusPanel() {
   // A focus entered since (here or elsewhere) makes the last one's summary old news.
   const inFocus = !!active
   useEffect(() => { if (inFocus) setEnded(null) }, [inFocus])
-  const tasks = useTaskListSelect(({ tasks: list }) => list) ?? NO_TASKS
+  const tasks = useTaskListSelect(({ tasks: list }) => list, []) ?? NO_TASKS
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
   const titleOf = (id: string) => byId.get(id)?.title
   const [mode, setMode] = useState<{ kind: 'main' } | { kind: 'form'; space?: FocusSpace }>({ kind: 'main' })

@@ -22,8 +22,8 @@ export function MentionCard({ member, anchor, onClose }: { member: Member; ancho
   useOverlayLayer({ open: true, onClose, refs: [cardRef, anchor] });
   const candidates = useMemberCandidates();
   const leads = member.ref.kind === 'org' ? candidates.find((c) => refKey(c.ref) === refKey(member.ref))?.hint : undefined;
-  const taskId = useTaskListSelect(({ tasks }) => memberTaskId(member.ref, tasks));
-  const phase = useTaskListSelect(({ tasks }) => (member.ref.kind === 'task' ? tasks.find((t) => t.id === taskId)?.phase : undefined));
+  const taskId = useTaskListSelect(({ tasks }) => memberTaskId(member.ref, tasks), [refKey(member.ref)]);
+  const phase = useTaskListSelect(({ tasks }) => (member.ref.kind === 'task' ? tasks.find((t) => t.id === taskId)?.phase : undefined), [member.ref.kind, taskId]);
   const facts = mentionCardFacts(member, { ...(leads ? { leads } : {}), ...(phase ? { phase } : {}) });
   const openTask = useOpenTask();
   return createPortal(

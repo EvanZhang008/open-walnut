@@ -12,16 +12,34 @@
  */
 import type { Task } from '@open-walnut/core';
 import { taskUserState } from '@/utils/session-status';
+import { subtasksOf } from '@/components/tasks/subtask-index';
 
 export interface WorkingWorker { id: string; title: string }
+
+/** One walk of a list for every chat that asks: each chat on the page asked on every task write,
+ *  two walks of the whole list each (2026-12-10, 8,856 tasks on the user's machine). A list is
+ *  replaced on every change, so its identity keys it; the workers come from the store's own
+ *  index of subtasks (subtask-index.ts). */
+const owners = new WeakMap<readonly Task[], Map<string, Task>>();
+
+function ownerOf(tasks: readonly Task[], sessionId: string): Task | undefined {
+  let bySession = owners.get(tasks);
+  if (!bySession) {
+    bySession = new Map();
+    // The first task naming the session owns it, as a find over the list would pick.
+    for (const t of tasks) if (t.session_id && !bySession.has(t.session_id)) bySession.set(t.session_id, t);
+    owners.set(tasks, bySession);
+  }
+  return bySession.get(sessionId);
+}
 
 /** The workers at work of the task this session is the current session of. */
 export function workersWorkingOf(tasks: readonly Task[], sessionId: string): WorkingWorker[] {
   // Its current session only: an earlier session's chat is history, its workers are not its news.
-  const own = tasks.find((t) => t.session_id === sessionId);
+  const own = ownerOf(tasks, sessionId);
   if (!own) return [];
-  return tasks
-    .filter((t) => t.parent_task_id === own.id && taskUserState(t) === 'working')
+  return subtasksOf(tasks, own.id)
+    .filter((t) => taskUserState(t) === 'working')
     .map((t) => ({ id: t.id, title: t.title }));
 }
 

@@ -75,7 +75,7 @@ export function useTaskMatches(text: string, on: boolean): {
   const { setQuery } = search;
   useEffect(() => { setQuery(deferred); }, [deferred, setQuery]);
   const [hidden, setHidden] = useState('');
-  const tasks = useTaskListSelect(({ tasks: list }) => list) ?? NO_TASKS;
+  const tasks = useTaskListSelect(({ tasks: list }) => list, []) ?? NO_TASKS;
   const shownIds = useMemo(() => (search.results ? search.results.filter((r) => r.showsQuery).map((r) => r.taskId) : null), [search.results]);
   const all = useMemo(() => pickMatches(tasks, deferred, shownIds), [tasks, deferred, shownIds]);
   const matches = !query || (hidden && hidden === query) ? [] : all;

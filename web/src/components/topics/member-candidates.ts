@@ -61,7 +61,7 @@ function useKeptList<T>(derive: (tasks: readonly Task[]) => T[], same: (a: T, b:
     if (prev.length === next.length && prev.every((x, i) => same(x, next[i]!))) return prev;
     kept.current = next;
     return next;
-  }) ?? kept.current;
+  }, [derive, same]) ?? kept.current;
 }
 
 const sameCandidate = (a: Candidate, b: Candidate) => a.name === b.name && a.hint === b.hint && refKey(a.ref) === refKey(b.ref) && (a.aliases ?? []).join() === (b.aliases ?? []).join();
@@ -88,10 +88,14 @@ export function orgNodeNames(tasks: readonly Task[]): OrgNodeName[] {
   return memberCandidates(tasks).flatMap((c) => (c.ref.kind === 'org' ? [{ node: c.ref.node, name: c.name, ...(c.aliases ? { aliases: c.aliases } : {}) }] : []));
 }
 
+// Module constants: useKeptList keeps its list by these (useTaskListSelect's deps).
+const sameNodeName = (a: OrgNodeName, b: OrgNodeName) => a.node === b.node && a.name === b.name && (a.aliases ?? []).join() === (b.aliases ?? []).join();
+const sameTaskName = (a: OpenTaskName, b: OpenTaskName) => a.id === b.id && a.name === b.name;
+
 export function useOrgNodeNames(): OrgNodeName[] {
-  return useKeptList(orgNodeNames, (a, b) => a.node === b.node && a.name === b.name && (a.aliases ?? []).join() === (b.aliases ?? []).join());
+  return useKeptList(orgNodeNames, sameNodeName);
 }
 
 export function useOpenTaskNames(): OpenTaskName[] {
-  return useKeptList(openTaskNames, (a, b) => a.id === b.id && a.name === b.name);
+  return useKeptList(openTaskNames, sameTaskName);
 }

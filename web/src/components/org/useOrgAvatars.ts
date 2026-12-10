@@ -40,5 +40,5 @@ const selectLookup = ({ tasks }: { tasks: readonly Task[] }) => lookupOf(tasks);
 
 export function useOrgAvatars(): OrgAvatarLookup {
   // Outside the task store (a test's static render) every node gets its default by name.
-  return useTaskListSelect(selectLookup) ?? lookupOf(NO_TASKS);
+  return useTaskListSelect(selectLookup, []) ?? lookupOf(NO_TASKS);
 }

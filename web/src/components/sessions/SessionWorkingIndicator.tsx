@@ -104,7 +104,7 @@ export function SessionWorkingIndicator({ sessionId, working }: {
 
 /** The task's workers at work, kept as one string in the list's select so it re-renders only on a change. */
 function useWorkersWorking(sessionId: string): WorkingWorker[] {
-  const key = useTaskListSelect(({ tasks }) => JSON.stringify(workersWorkingOf(tasks, sessionId))) ?? '[]';
+  const key = useTaskListSelect(({ tasks }) => JSON.stringify(workersWorkingOf(tasks, sessionId)), [sessionId]) ?? '[]';
   return useMemo(() => JSON.parse(key) as WorkingWorker[], [key]);
 }
 

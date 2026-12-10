@@ -148,6 +148,10 @@ function makeTaskRows(tasks: readonly Task[], loading: boolean, error: string | 
 
 const TaskRowsContext = createContext<TaskRows | null>(null);
 
+/** Tests only: the list's provider and rows with no fetch (tests/web/task-list-select-kept.test.ts). */
+export const TaskRowsProviderForTests = TaskRowsContext.Provider;
+export const makeTaskRowsForTests = makeTaskRows;
+
 function rowOf(rows: TaskRows, id: string): Task | null {
   if (rows.indexed !== rows.latest) {
     rows.byId = new Map(rows.latest.map((t) => [t.id, t] as const));
@@ -275,12 +279,46 @@ export function useStoreTask(taskId: string | null | undefined): Task | null {
 
 /**
  * One value worked out from the whole list (a count, a flag), re-rendering only when it
- * changes: the select must return a primitive or an object it keeps. Null outside a provider.
+ * changes: a select that builds a new object each time it runs draws its component on every
+ * list change, so return a primitive or an object it keeps. Null outside a provider.
+ *
+ * `deps`: everything the select reads besides the list (as useMemo's). The answer is kept while
+ * the list, its loading and error and the deps are the same: React asks for it on every draw of
+ * the component, and a select that walks the whole list (8,856 tasks on the user's machine) ran
+ * on every draw of every chat that holds one (2026-12-10: the working line under each chat,
+ * workers-working.ts, 35 ms of one Home to Org). tests/web/task-list-select-kept.test.ts.
  */
-export function useTaskListSelect<T>(select: (list: { tasks: readonly Task[]; loading: boolean; error: string | null }) => T): T | null {
+export function useTaskListSelect<T>(
+  select: (list: { tasks: readonly Task[]; loading: boolean; error: string | null }) => T,
+  deps: readonly unknown[],
+): T | null {
   const rows = useContext(TaskRowsContext);
-  const read = () => (rows ? select({ tasks: rows.latest, loading: rows.loading, error: rows.error }) : null);
+  const kept = useRef<KeptSelect<T> | null>(null);
+  const read = () => (rows ? readKept(kept, rows, select, deps) : null);
   return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
+}
+
+export interface KeptSelect<T> { tasks: readonly Task[]; loading: boolean; error: string | null; deps: readonly unknown[]; value: T }
+
+/** useTaskListSelect's answer: the one kept while the list, its loading and error and the deps are the same. */
+export function readKept<T>(
+  kept: { current: KeptSelect<T> | null },
+  rows: { latest: readonly Task[]; loading: boolean; error: string | null },
+  select: (list: { tasks: readonly Task[]; loading: boolean; error: string | null }) => T,
+  deps: readonly unknown[],
+): T {
+  const k = kept.current;
+  if (k && k.tasks === rows.latest && k.loading === rows.loading && k.error === rows.error && sameDeps(k.deps, deps)) return k.value;
+  const value = select({ tasks: rows.latest, loading: rows.loading, error: rows.error });
+  // A cache, not a mirror for handlers (committed-ref-guard.test.ts): only this function reads it,
+  // and only for the same list and deps, so a render React drops leaves a right answer behind.
+  const entry: KeptSelect<T> = { tasks: rows.latest, loading: rows.loading, error: rows.error, deps, value };
+  kept.current = entry;
+  return value;
+}
+
+function sameDeps(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 }
 
 /**

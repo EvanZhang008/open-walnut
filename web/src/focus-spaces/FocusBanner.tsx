@@ -31,7 +31,7 @@ export function focusStaySignature(loaded: boolean, active: ActiveFocus | null, 
 
 export function FocusBanner() {
   const view = useFocusView()
-  const tasks = useTaskListSelect(({ tasks: list }) => list) ?? NO_TASKS
+  const tasks = useTaskListSelect(({ tasks: list }) => list, []) ?? NO_TASKS
   const on = useFocusOn()
   const navigate = useNavigate()
   const snap = useFocusSnapshot()

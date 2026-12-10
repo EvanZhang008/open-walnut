@@ -19,7 +19,7 @@ export function useThreadHitStates(node: string, threads: readonly OrgThread[] |
   const working = useAtWork();
   // The page's minute clock, as the list's own (a snooze or an archive ends on the next minute).
   const now = useMinuteNow(on);
-  const owner = useTaskListSelect(({ tasks }) => tasks.find((t) => t.id === node) ?? null);
+  const owner = useTaskListSelect(({ tasks }) => tasks.find((t) => t.id === node) ?? null, [node]);
   return useMemo(() => {
     if (!on || !threads?.length) return undefined;
     const listed = new Set(listedForHim(threads, now).map((t) => t.id));

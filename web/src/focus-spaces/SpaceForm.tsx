@@ -46,7 +46,7 @@ export function SpaceForm({ space, length, onDone }: {
   onDone(entered: boolean): void
 }) {
   const registry = useProjectRegistry()
-  const tasks = useTaskListSelect(({ tasks: list }) => list) ?? NO_TASKS
+  const tasks = useTaskListSelect(({ tasks: list }) => list, []) ?? NO_TASKS
   const [name, setName] = useState(space?.name ?? '')
   const [projects, setProjects] = useState<string[]>(space?.projects ?? [])
   const [picked, setPicked] = useState<string[]>(space?.tasks ?? [])

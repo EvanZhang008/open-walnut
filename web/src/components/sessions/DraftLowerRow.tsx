@@ -166,9 +166,12 @@ function StartChip({ kind, label, current, onClick }: { kind: WhereKind; label: 
   );
 }
 
+/** What recentAsks reads of an agent: the caller makes a new agent object on every draw. */
+const agentKey = (a: AskAgent) => `${a.id}\u0000${a.name}\u0000${a.project}`;
+
 /** The agent's newest quick chats from the task store (a string key, so the store's other changes do not re-render). */
 function useRecentAsks(agent: AskAgent, on: boolean, limit: number): RecentAsk[] {
-  const key = useTaskListSelect(({ tasks }) => (on ? JSON.stringify(recentAsks(tasks, agent, limit)) : '')) ?? '';
+  const key = useTaskListSelect(({ tasks }) => (on ? JSON.stringify(recentAsks(tasks, agent, limit)) : ''), [on, agentKey(agent), limit]) ?? '';
   return useMemo(() => (key ? JSON.parse(key) as RecentAsk[] : []), [key]);
 }
 

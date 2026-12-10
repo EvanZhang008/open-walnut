@@ -13,7 +13,7 @@ import { avatarColor, initials } from '@/components/org/org-channels-model';
 import { NodeAvatar } from '@/components/org/OrgAvatar';
 import { useOrgAvatars } from '@/components/org/useOrgAvatars';
 import { useTaskListSelect } from '@/contexts/TasksContext';
-import { stackedAvatars } from './topic-model';
+import { refKey, stackedAvatars } from './topic-model';
 import '@/styles/topics.css';
 import { ICON_GEAR_BOLD } from '@/components/common/Icons';
 
@@ -36,7 +36,7 @@ export function memberTaskId(ref: MemberRef | undefined, tasks: readonly Task[])
 export function MemberAvatar({ who, size = 30 }: { who: Who; size?: number }) {
   const ref = typeof who === 'string' ? undefined : who.ref;
   // A string from the selector: one row's write elsewhere never draws this avatar again.
-  const taskId = useTaskListSelect(({ tasks }) => memberTaskId(ref, tasks)) ?? (ref?.kind === 'task' ? ref.taskId : undefined);
+  const taskId = useTaskListSelect(({ tasks }) => memberTaskId(ref, tasks), [ref ? refKey(ref) : '']) ?? (ref?.kind === 'task' ? ref.taskId : undefined);
   // Only an Org node wears its character; a plain task member keeps the letter tile below.
   const wears = useOrgAvatars().wears;
   if (typeof who !== 'string' && (ref?.kind === 'org' || (ref?.kind === 'task' && taskId && wears(taskId)))) {

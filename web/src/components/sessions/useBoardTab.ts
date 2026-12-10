@@ -94,7 +94,7 @@ export function useBoardTab(taskId: string | null | undefined): BoardTabState {
   const storeOpen = useTaskListSelect((list) => {
     const knows = !(list.tasks.length === 0 && (list.loading || !!list.error));
     return knows ? (taskId ? openSubtasksOf(list.tasks, taskId).length : 0) : -1;
-  });
+  }, [taskId]);
   const storeOpenOrNull = storeOpen === null || storeOpen < 0 ? null : storeOpen;
   useEffect(() => {
     subscribeOnce();

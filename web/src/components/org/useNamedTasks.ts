@@ -20,5 +20,5 @@ export function useNamedTasks(ids: readonly string[] | undefined): readonly Task
     if (prev.length === next.length && prev.every((x, j) => x === next[j])) return prev;
     kept.current = next;
     return next;
-  }) ?? NO_TASKS;
+  }, [want.join(',')]) ?? NO_TASKS;
 }

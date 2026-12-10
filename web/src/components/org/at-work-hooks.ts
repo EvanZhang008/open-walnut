@@ -28,7 +28,7 @@ export function useWorkingTasksOf(tasks: readonly Task[]): WorkingTasks | undefi
 /** The same from the task store, for a view that holds no list of tasks (the top of a chat). `skip`: a lookup is given above, so the tasks are not scanned. */
 export function useWorkingTasks(skip = false): WorkingTasks | undefined {
   const on = useExperimental('threads_working_by_task');
-  const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks) : null));
+  const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks) : null), [on, skip]);
   return useLookup(key, on && !skip);
 }
 

@@ -125,7 +125,7 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   const { dirs } = useWorkingDirs(true);
   const statuses = useAllHostStatus();
   const platform = useServerPlatform();
-  const rootsKey = useTaskListSelect(({ tasks }) => workspaceRootsKey(tasks)) ?? '';
+  const rootsKey = useTaskListSelect(({ tasks }) => workspaceRootsKey(tasks), []) ?? '';
   const roots = useMemo(() => parseWorkspaceRoots(rootsKey), [rootsKey]);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
