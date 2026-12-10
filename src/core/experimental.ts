@@ -48,7 +48,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'stable_chat_scrollers',
     name: 'Session chats keep their scroll box',
-    summary: 'Switching the session a panel shows keeps the chat\'s scroll box and only changes what is in it; Home keeps its scroll boxes behind other pages.',
+    summary: 'A session switch keeps the chat\'s scroll box, and Home keeps its scroll boxes behind other pages.',
     description: 'When a panel shows another session (a pick in the chat spot, the Org page, a Notes tab, a Home column that takes the place of the one it replaces), the chat\'s scroll box and the boxes around it stay the same page elements and only their contents change. Home, while another page shows, also keeps every scroll box it has, the same boxes, unseen, instead of hiding them away. The Mac app then keeps one scrolling layer per box instead of leaving one behind, with its picture memory, every time you switch or come back to Home. Off: every switch builds the chat\'s scroll box again and Home hides its boxes away behind another page, as before.',
     default: false,
   },
