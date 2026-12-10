@@ -9,7 +9,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 export const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 export const FLAGS = { threads_search: true, threads_modes: true }
 
-export interface Doc { node: string; threadId: string; title: string; reply: string }
+/** A thread the stub can find; `req`: the number of the request that holds the words (else its place in the answer). */
+export interface Doc { node: string; threadId: string; title: string; reply: string; req?: number }
 
 export async function call<T>(request: APIRequestContext, method: 'post' | 'patch', url: string, data: unknown): Promise<T> {
   const res = await request[method](url, { data })
@@ -52,7 +53,7 @@ export async function stubThreadLane(page: Page, docs: readonly Doc[], lane: { f
     const inScope = (d: Doc) => !scope || scope.includes(d.node) || scope.includes(`${d.node}/${d.threadId}`)
     const results = docs.filter((d) => q && `${d.title} ${d.reply}`.toLowerCase().includes(q) && inScope(d)).map((d, i) => ({
       type: 'thread', title: d.title, taskId: d.node, score: 0.9 - i / 100, matchField: 'thread', snippet: d.reply,
-      thread: { node: d.node, threadId: d.threadId, req: i + 1, closed: false, done: false, at: new Date().toISOString() },
+      thread: { node: d.node, threadId: d.threadId, req: d.req ?? i + 1, closed: false, done: false, at: new Date().toISOString() },
     }))
     await route.fulfill({ json: { results } })
   })

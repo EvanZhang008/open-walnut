@@ -16,6 +16,11 @@
  * Every mounted view of a node notes its own place (watchSearchPlace): two views of one node (a
  * task's pane and the Org page's Threads view) share its search, and the one that did not open it
  * keeps its own list as well.
+ *
+ * The new Threads screen (threads_request_view, OrgRequestView.tsx) opens a hit as its thread's page,
+ * which stands in place of the list (showHitPage): while it does the list he searched is not on
+ * screen, so an ending owes the place read as his words came, and the page gives the list back
+ * (leaveHitPages) in the same render that ends the search.
  */
 import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -31,9 +36,12 @@ export interface ListPlace {
   scrolled: number;
 }
 
+/** The rows a place is read by: the cards, and the new screen's threads in their groups (OrgRequestView.tsx). */
+const PLACE_ROWS = `${THREAD_CARD_ROWS}, [data-testid="org-request-thread"]`;
+
 /** Where `scroller`'s list stands now: the first card whose top is in view, as the list's keeper picks it (firstWhole). */
 export function placeOf(scroller: HTMLElement): ListPlace {
-  const list = Array.from(scroller.querySelectorAll(THREAD_CARD_ROWS));
+  const list = Array.from(scroller.querySelectorAll(PLACE_ROWS));
   const edge = scroller.getBoundingClientRect().top;
   const i = firstReaching(list, edge, 0);
   if (i < 0) return { key: null, y: 0, scrolled: scroller.scrollTop };
@@ -42,7 +50,7 @@ export function placeOf(scroller: HTMLElement): ListPlace {
 }
 
 function cardOf(scroller: HTMLElement, key: string): Element | null {
-  for (const card of Array.from(scroller.querySelectorAll(THREAD_CARD_ROWS))) {
+  for (const card of Array.from(scroller.querySelectorAll(PLACE_ROWS))) {
     if (threadRowKey(card) === key && card.getClientRects().length > 0) return card;
   }
   return null;
@@ -75,9 +83,35 @@ export const searchStepOf = (k: ThreadsViewSearchKept): SearchStep => ({ open: k
  * Pure.
  */
 export function placeOwed(was: SearchStep, will: SearchStep, covered: boolean): 'words' | 'now' | null {
-  const ends = (was.open && !will.open) || (was.words && !will.words);
-  if (!ends) return null;
+  if (!searchEnds(was, will)) return null;
   return was.words && covered ? 'words' : 'now';
+}
+
+/** The search ends: its words go or its field closes. Pure. */
+export const searchEnds = (was: SearchStep, will: SearchStep): boolean => (was.open && !will.open) || (was.words && !will.words);
+
+/** A thread page of the new screen a hit opened, on show in place of the list: `back` gives the list back. */
+export interface HitPage { thread: string; back: () => void }
+
+const hitPagesOf = new Map<string, Set<HitPage>>();
+
+/** A view of `node` shows `page` in place of its list from now on; the return ends it. */
+export function showHitPage(node: string, page: HitPage): () => void {
+  const pages = hitPagesOf.get(node) ?? new Set<HitPage>();
+  hitPagesOf.set(node, pages);
+  pages.add(page);
+  return () => {
+    pages.delete(page);
+    if (!pages.size && hitPagesOf.get(node) === pages) hitPagesOf.delete(node);
+  };
+}
+
+/** A hit's page stands in place of a list of `node` now. */
+export const hitPageShown = (node: string): boolean => !!hitPagesOf.get(node)?.size;
+
+/** The node's search ends: each page a hit opened gives its list back. */
+export function leaveHitPages(node: string): void {
+  for (const page of Array.from(hitPagesOf.get(node) ?? [])) page.back();
 }
 
 /** One mounted view's noter: reads its own list's place as the node's search changes. */

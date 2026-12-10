@@ -11,7 +11,11 @@
  *
  * Every press greys its card in place for the page's one stay (useRequestStay.ts); nothing animates
  * away. With threads_layers on a sub-thread says its parent, a parent lists its sub-threads, and the
- * list's bar switches to the Tree (request-view-tree.tsx); room is left beside it for the search box.
+ * list's bar switches to the Tree (request-view-tree.tsx).
+ *
+ * No search box of its own: the view around it mounts the Threads search (ThreadsViewSearch.tsx), and
+ * a hit opens its thread's page here at its request, through the page's own jump (`go`); that page
+ * stands in place of the list until the search ends, then gives the list back (threads-search-place.ts).
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -39,7 +43,8 @@ import { treeActs } from './request-view-tree-acts';
 import type { Reveal } from './request-view-parts';
 import { RequestBlock, ThreadHeader, ThreadWriteFailure, type RequestActs } from './request-view-cards';
 import { pageCounts } from './request-view-watching';
-import { useFocusedThread } from './thread-focus';
+import { useFocusedThread, type FocusAt } from './thread-focus';
+import { showHitPage } from './threads-search-place';
 import { useKeepCardPlace } from './useKeepCardPlace';
 import '@/styles/notice-card.css';
 // The one card frame its reply cards share with the old screen's (.org-request-frame).
@@ -209,8 +214,17 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
   // The sub-threads a page lists, held in their order while a press stays.
   const heldBranches = useRef<{ id: string; list: OrgThread[] } | null>(null);
   // A chat message's thread line asked for one of these (thread-focus.ts askThreadFocus): its page opens,
-  // its head brought into view (the head carries its id) and the page marked a moment.
-  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => go(t.id));
+  // its head brought into view (the head carries its id) and the page marked a moment. A search hit
+  // names its request: the page opens at it, and it is that request that is brought up.
+  const [hitPage, setHitPage] = useState<string | null>(null);
+  const focused = useFocusedThread(owner?.id, all, rootRef, (t, at) => { go(t.id, at.no); setHitPage(at.search ? t.id : null); }, requestOf);
+  // The page a hit opened stands in place of the list while it is on show; the search's end gives the
+  // list back, the focus left where the search put it (no Back focus on the thread's row).
+  useEffect(() => {
+    if (!hitPage) return;
+    if (pageId !== hitPage) { setHitPage(null); return; }
+    return showHitPage(node, { thread: hitPage, back: () => setThreadId('') });
+  }, [hitPage, pageId, node, setThreadId]);
   // A sub-thread joining the page's list while his press stays comes in above the card he uses, which keeps its place.
   useKeepCardPlace(rootRef, open?.id ?? '', open && tree ? tree.branches(open.id).length : 0, !!stay.until);
   // List / Tree above the list, the tree and a thread page alike (the design's bar): one click opens
@@ -314,7 +328,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           {snoozedUnfolded && (
             <ul className="org-request-threads">
               {snoozed.map((t) => (
-                <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-snoozed="true">
+                <li key={t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={t.id} data-group="snoozed" data-snoozed="true">
                   <ThreadHeader t={t} elsewhere={0} onOpen={() => go(t.id)} state={state} />
                   <SnoozedUntil until={t.snoozed!.until} now={now} />
                   <div className="ask-card-answer org-request-keys"><ThreadTools t={t} snoozed state={state} watched={watchedNow(t)} /></div>
@@ -388,7 +402,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     return (
       <ul className="org-request-threads">
         {groups[g].map((row) => (
-          <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id}>
+          <li key={row.t.id} className="org-request-thread" data-testid="org-request-thread" data-thread-id={row.t.id} data-group={g}>
             <ThreadHeader t={row.t} elsewhere={row.elsewhere} onOpen={() => onOpen(row.t.id)} state={acts.state} tree={acts.tree} />
             <ThreadWriteFailure t={row.t} state={acts.state} />
             {row.requests.map((e) => <RequestBlock key={e.key} e={e} name={name} now={now} stay={stay} acts={acts} owner={owner} />)}
@@ -397,6 +411,9 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
       </ul>
   );
 }
+
+/** What an ask that names a request brings up on its page: that request (else the thread's head, the default). */
+const requestOf = (_id: string, at: FocusAt): string | null => (at.no !== undefined ? `[data-testid=org-request][data-no="${at.no}"]` : null);
 
 /** Beside a group's count of 0 while the stay keeps what he answered drawn in it: why it is still there. */
 const STAY_NOTE = '\u00b7 kept here a few minutes';

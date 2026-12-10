@@ -12,7 +12,13 @@ import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
 const TAKEN_MS = 3_000;
-const asks = new Map<string, { thread: string; at: number; seq: number; until: number }>();
+/**
+ * Where in the thread an ask points, and who asked: `no`, a request's number on its node (a search
+ * hit's `#57`); `search`, a hit of the view's own search (useThreadsViewSearch.ts). A view that draws
+ * requests (the new screen, OrgRequestView.tsx) opens at that request; the cards' list reads neither.
+ */
+export interface FocusAt { no?: number; search?: boolean }
+const asks = new Map<string, { thread: string; at: number; seq: number; until: number; where: FocusAt }>();
 const listeners = new Set<() => void>();
 let tick = 0;
 
@@ -36,10 +42,10 @@ function useDestination(): number {
   );
 }
 
-export function askThreadFocus(node: string, thread: string, now = Date.now()): void {
+export function askThreadFocus(node: string, thread: string, where: FocusAt = {}, now = Date.now()): void {
   nextDestination();
   tick += 1;
-  asks.set(node, { thread, at: now, seq: tick, until: now + ASK_MS });
+  asks.set(node, { thread, at: now, seq: tick, until: now + ASK_MS, where });
   for (const l of listeners) l();
 }
 
@@ -52,7 +58,7 @@ export function useThreadFocusTick(): number {
 }
 
 /** The ask on this node, if any (still kept), without taking it. */
-function askOf(node: string | undefined, now = Date.now()): { thread: string; seq: number } | null {
+function askOf(node: string | undefined, now = Date.now()): { thread: string; seq: number; where: FocusAt } | null {
   const ask = node ? asks.get(node) : undefined;
   if (!ask) return null;
   if (now >= ask.until) { asks.delete(node!); return null; }
@@ -99,9 +105,11 @@ const HEAD_GAP = 8;
  * one (2026-12-09 review). Returns the stop.
  */
 export function scrollCardToTop(root: HTMLElement, id: string): () => void {
-  // Its own group's card, never its one-line copy in Watching (drawn first).
-  return scrollToTop(root, `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`);
+  return scrollToTop(root, cardOfThread(id));
 }
+
+/** A thread's own group's card, never its one-line copy in Watching (drawn first). */
+const cardOfThread = (id: string) => `[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`;
 
 /** The same for any element of the list: the first match of `selector` in `root`. */
 function scrollToTop(root: HTMLElement, selector: string): () => void {
@@ -129,15 +137,19 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
 }
 
 /**
- * A view's side of an ask (OrgThreads, TopThread): once its list holds the asked thread, `reveal`
- * makes it show (its section opens, the top steps to it), the card's top scrolls into view inside
- * `root` (scrollCardToTop), and the id it returns marks it a moment. Each view takes one ask once.
+ * A view's side of an ask (OrgThreads, TopThread, OrgRequestView): once its list holds the asked
+ * thread, `reveal` makes it show (its section opens, the top steps to it, a page opens at the request
+ * the ask names), the card's top scrolls into view inside `root` (scrollCardToTop; `target`, the
+ * selector of what to bring up instead, for a view that has a closer place for the ask), and the id
+ * it returns marks it a moment. Each view takes one ask once.
  */
-export function useFocusedThread<T extends { id: string }>(node: string | undefined, list: readonly T[] | null, root: RefObject<HTMLElement | null>, reveal: (t: T) => void): string | null {
+export function useFocusedThread<T extends { id: string }>(node: string | undefined, list: readonly T[] | null, root: RefObject<HTMLElement | null>, reveal: (t: T, where: FocusAt) => void, target?: (id: string, where: FocusAt) => string | null): string | null {
   const askTick = useThreadFocusTick();
   const dest = useDestination();
-  const [focused, setFocused] = useState<{ id: string; seq: number; dest: number } | null>(null);
+  const [focused, setFocused] = useState<{ id: string; seq: number; dest: number; where: FocusAt } | null>(null);
   const handled = useRef(0);
+  const targetOf = useRef(target);
+  targetOf.current = target;
   useEffect(() => {
     const ask = askOf(node);
     if (!node || !ask || !list || ask.seq <= handled.current) return;
@@ -146,8 +158,8 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     if (!t) return;
     handled.current = ask.seq;
     takeThreadFocus(node, ask.thread);
-    reveal(t);
-    setFocused({ id: ask.thread, seq: ask.seq, dest: destination });
+    reveal(t, ask.where);
+    setFocused({ id: ask.thread, seq: ask.seq, dest: destination, where: ask.where });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the list as it is then
   }, [askTick, node, list]);
   // A later jump (another thread, a parent card) takes the mark: this one goes at once. Read from
@@ -159,7 +171,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   useEffect(() => {
     if (!focused) return;
     const el = root.current;
-    const stop = el ? scrollCardToTop(el, focused.id) : undefined;
+    const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id)) : undefined;
     const done = window.setTimeout(() => setFocused(null), FOCUS_MARK_MS);
     return () => { stop?.(); window.clearTimeout(done); };
   }, [focused, root]);

@@ -10,18 +10,19 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { askThreadsView } from '@/components/sessions/session-threads-model';
-import { askThreadFocus } from './thread-focus';
+import { askThreadFocus, type FocusAt } from './thread-focus';
 
-export function useOpenThread(): (node: string, thread?: string, here?: string) => void {
+export function useOpenThread(): (node: string, thread?: string, here?: string, where?: FocusAt) => void {
   const store = useTaskStoreActions();
   const navigate = useNavigate();
   const openTask = useOpenTask();
   // No thread: the node's Threads list itself, none of its cards marked. `here`: the Threads view on
   // screen that lists this thread (its node's own, or one of a task below it, ThreadsViewSearch.tsx):
-  // the card is brought into view there, and nothing else opens.
-  return useLeanCallback((node: string, thread?: string, here?: string) => {
-    if (thread && here) { askThreadFocus(here, thread); return; }
-    if (thread) askThreadFocus(node, thread);
+  // the card is brought into view there, and nothing else opens. `where`: the request it names (a
+  // search hit's), where the new screen opens its page (OrgRequestView.tsx).
+  return useLeanCallback((node: string, thread?: string, here?: string, where?: FocusAt) => {
+    if (thread && here) { askThreadFocus(here, thread, where); return; }
+    if (thread) askThreadFocus(node, thread, where);
     const task = store?.get(node) ?? null;
     if (task?.org_role && keepsThreads(task)) { navigate(orgNodePath(task)); return; }
     askThreadsView(node);

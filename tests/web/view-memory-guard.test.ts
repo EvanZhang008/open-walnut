@@ -209,6 +209,7 @@ const PASSING: Record<string, string> = {
   'apps/mail/MailCorrectPopover.tsx#step': 'the step of one correction in a popover',
   'components/common/FileContentView.tsx#fullscreen': 'one preview blown up over its own pane, an overlay of the file open now; the panel around it keeps its full screen (fullscreen-owner.ts)',
   'components/notes/slash-commands/SlashCommandPortal.tsx#subPanel': 'a level of the slash menu',
+  'components/org/OrgRequestView.tsx#hitPage': 'the thread page a hit of the Threads search opened, for that one search: the search ending gives the list back (the page on show itself is kept, as `thread`)',
   'components/org/OrgThreads.tsx#openAt': 'the message a You asked click opens the conversation at, for that one open (the next open is at the newest again)',
   'components/org/thread-card-boxes.tsx#earlierOpen': 'the boxes he acknowledged on one thread card, opened for one look (threads_card_boxes): a card drawn again starts with them folded, as the conversation fold it replaces',
   'components/org/OrgThreads.tsx#copyOpen': 'a watched thread\'s row in Watching opened in place for a look: the card itself stays open in its own group',

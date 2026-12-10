@@ -12,7 +12,10 @@
  *   request runs). A failed one is said in place with a Retry. With All agents off only the rows the
  *   view lists are kept (keepListedHere: a server that ignores the scope answers every agent's).
  * - A hit listed in this view opens its card here (open-thread.ts `here`): the hits step aside, the
- *   words stay, and Back to results (or more typing) brings them back.
+ *   words stay, and Back to results (or more typing) brings them back. The ask names the hit's
+ *   request, so the new screen (threads_request_view) opens that thread's page at it through its own
+ *   jump (OrgRequestView.tsx); the page stands in place of the list until the search ends, and then
+ *   gives the list back where it stood as the words came (threads-search-place.ts showHitPage).
  * - His list never jumps: every way the search ends (Esc, the clear key, the magnifier with no
  *   words, the words emptied) goes through `change`, which has every mounted view of the node note
  *   its own place before the search changes (threads-search-place.ts): where the list stood as the
@@ -34,7 +37,7 @@ import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
 import { useThreadHitStates } from './thread-hit-states';
 import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf, type ThreadsViewSearchKept } from './threads-view-search';
-import { movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchStepOf, watchSearchPlace, type ListPlace } from './threads-search-place';
+import { hitPageShown, leaveHitPages, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchEnds, searchStepOf, watchSearchPlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -161,7 +164,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     if (scroller) {
       if (!a.open && b.open) { at.opening = placeOf(scroller); at.shift = 0; }
       if (!a.words && b.words) at.words = placeOf(scroller);
-      const owe = placeOwed(a, b, hitCardNow.current === null);
+      // A hit's page of the new screen in place of the list: the list is not on screen, as under the hits.
+      const owe = placeOwed(a, b, hitCardNow.current === null || hitPageShown(node));
       const place = owe === 'words' ? at.words ?? placeOf(scroller) : owe === 'now' ? placeOf(scroller) : null;
       if (place) owed.current = { node, open: b.open, words: b.words, place, shift: b.open ? 0 : -at.shift };
     }
@@ -176,6 +180,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const change = (next: ThreadsViewSearchKept | ((k: ThreadsViewSearchKept) => ThreadsViewSearchKept)) => {
     const now = typeof next === 'function' ? next(kept) : next;
     noteSearchPlaces(node, kept, now);
+    // The list comes back in the render that ends the search, so its place is put back on it.
+    if (searchEnds(searchStepOf(kept), searchStepOf(now))) leaveHitPages(node);
     setKept(now);
   };
 
@@ -227,13 +233,14 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const retry = useLeanCallback(() => setRetries((n) => n + 1), []);
 
   const openHit = useLeanCallback((row: ThreadHitRow) => {
+    const no = row.req !== undefined ? { no: row.req } : {};
     if (hitListedHere(row, node, threads)) {
       setHitCard(row.threadId);
-      openThread(row.node, row.threadId, node);
+      openThread(row.node, row.threadId, node, { ...no, search: true });
       return;
     }
     // Another agent's thread (All agents): it opens where it is kept, as Home's hit does.
-    openThread(row.node, row.threadId);
+    openThread(row.node, row.threadId, undefined, no);
   }, [node, threads, openThread]);
 
   const backToHits = useLeanCallback(() => {

@@ -205,10 +205,11 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
     layer.close();
   };
 
-  // Like a task: leave the search first, then open the thread where it is kept (its node's Threads).
-  const openThreadResult = (node: string, threadId: string) => {
+  // Like a task: leave the search first, then open the thread where it is kept (its node's Threads),
+  // at the request it found (the new screen opens its page there).
+  const openThreadResult = (node: string, threadId: string, req?: number) => {
     inputRef.current?.blur();
-    afterCloseRef.current = () => openThread(node, threadId);
+    afterCloseRef.current = () => openThread(node, threadId, undefined, req !== undefined ? { no: req } : {});
     layer.close();
   };
 
@@ -268,7 +269,7 @@ export function PhoneSearchLayer({ open, onClose }: PhoneSearchLayerProps) {
         {phase === 'done' && groups.threads.length > 0 && (
           <SearchGroup label="Threads">
             {groups.threads.map((r) => (
-              <ResultRow key={`${r.node}/${r.threadId}`} title={r.title} meta={threadMetaLine(r, agentNames.get(r.node))} snippet={r.snippet} onOpen={() => openThreadResult(r.node, r.threadId)} />
+              <ResultRow key={`${r.node}/${r.threadId}`} title={r.title} meta={threadMetaLine(r, agentNames.get(r.node))} snippet={r.snippet} onOpen={() => openThreadResult(r.node, r.threadId, r.req)} />
             ))}
             {threadsMore && <ThreadSearchMore shown={groups.threads.length} />}
           </SearchGroup>

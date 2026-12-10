@@ -7,8 +7,9 @@
  * mark). The row starts at its own padding: no empty column where a task row has its circle.
  * A click opens the thread
  * where threads open from every link (components/org/open-thread.ts): the agent's Threads, the
- * thread scrolled to and marked. That opener takes a thread, not a request, so the click lands on
- * the thread, not on the request inside it. An agent's own Threads view draws the same rows
+ * thread scrolled to and marked; the request it found is named too, so the new Threads screen
+ * (threads_request_view) opens the thread's page at that request (the cards' list opens the thread's
+ * card). An agent's own Threads view draws the same rows
  * (org/ThreadsViewSearch.tsx), opening a hit of its own in place.
  */
 import { useMemo } from 'react';
@@ -108,7 +109,7 @@ export function ThreadSearchRows({ rows, more = false, query, failed = false, on
         const { where } = threadMetaParts(r, agentName.get(r.node));
         const state = threadHitBadge(r, states);
         const snippet = plainSnippet(r.snippet);
-        const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId));
+        const open = () => (onOpen ? onOpen(r) : openThread(r.node, r.threadId, undefined, r.req !== undefined ? { no: r.req } : {}));
         return (
           <div
             key={threadHitKey(r)}
