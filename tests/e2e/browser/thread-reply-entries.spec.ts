@@ -66,6 +66,11 @@ const shot2 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/r
 const shotUi = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/ui-fixes`)
 const shotR1 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/unread-reply/r1`)
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
+/**
+ * Held off on the page by name: the stack of boxes (threads_card_boxes) draws these cards another way, and
+ * a spec that walks production's switches holds it on in the shared server's config meanwhile.
+ */
+const OFF = ['threads_card_boxes']
 /** The switches the server reads for the marks and the Acknowledge, held on for the spec. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
 let releaseServer: RestoreServerFlags | undefined
@@ -226,7 +231,7 @@ async function openLead(page: Page, flags: readonly string[] = ON): Promise<Loca
   await isolateUiPrefs(page)
   // The close motion plays under automation only when the page asks for it (motion.ts).
   if (flags.includes('threads_close_motion')) await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
-  await pinPageFlags(page, flags)
+  await pinPageFlags(page, flags, OFF)
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
@@ -353,7 +358,7 @@ test('a decision with an unread earlier answer: that answer is acknowledged alon
 
 test('the card above the chat draws the same entries', async ({ page }) => {
   await isolateUiPrefs(page)
-  await pinPageFlags(page, [...ON, 'top_thread'])
+  await pinPageFlags(page, [...ON, 'top_thread'], OFF)
   await seedColumns(page, [lead.sid])
   await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
