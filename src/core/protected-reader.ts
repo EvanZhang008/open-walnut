@@ -27,7 +27,7 @@
  * app route still obeys nativeHelpersAllowed(): a test server would otherwise run
  * the user's real Walnut.app against the user's real files.
  */
-import { spawn } from 'node:child_process';
+import { spawn } from '../lib/spawn-off-thread.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

@@ -71,7 +71,7 @@ export function takeBackWaitMs(now: number, wokeAt: number | undefined, awakeMs:
  */
 const kernelWake = async (): Promise<number | undefined> => {
   if (process.platform !== 'darwin') return undefined
-  const { execFile } = await import('node:child_process')
+  const { execFile } = await import('../../lib/spawn-off-thread.js')
   return new Promise((resolve) => {
     execFile('sysctl', ['-n', 'kern.waketime'], { timeout: 2_000 }, (err, stdout) => {
       const sec = err ? null : /sec = (\d+)/.exec(String(stdout))

@@ -23,7 +23,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { execFile, type ChildProcess } from 'node:child_process'
+import { type ChildProcess } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import {
   buildDaemonPath,
   createHostRuntime,
@@ -51,21 +52,29 @@ const FS_RUNTIME = createHostRuntime({ fs, env: {} })
 
 // ── children ──
 
-const liveChildren = new Set<ChildProcess>()
+/** Each probe child still running, with what answers its caller now (a kill must not wait). */
+const liveChildren = new Map<ChildProcess, () => void>()
 
 /** execFile that remembers the child until it exits, so a deadline can end it. */
 export const trackedExecFile: Exec = (file, args, opts, cb) => {
   let child: ChildProcess
+  let answered = false
+  const answer = (err: Parameters<typeof cb>[0], stdout: Parameters<typeof cb>[1], stderr: Parameters<typeof cb>[2]) => {
+    if (answered) return
+    answered = true
+    liveChildren.delete(child)
+    cb(err, stdout, stderr)
+  }
   try {
-    child = execFile(file, args, opts, (err, stdout, stderr) => {
-      liveChildren.delete(child)
-      cb(err as Parameters<typeof cb>[0], stdout, stderr)
-    })
+    child = execFile(file, args, opts, (err, stdout, stderr) => answer(err as Parameters<typeof cb>[0], stdout, stderr))
   } catch (err) {
     cb(err as Parameters<typeof cb>[0], '', '')
     return undefined
   }
-  liveChildren.add(child)
+  // A child its shell left behind can hold the output open, and the callback waits for that; one
+  // started off this thread has no streams here to let go of: the kill answers the caller itself.
+  const killed = Object.assign(new Error(`Command failed: ${file}`), { killed: true, signal: 'SIGKILL', code: null })
+  liveChildren.set(child, () => answer(killed as Parameters<typeof cb>[0], '', ''))
   child.once('exit', () => liveChildren.delete(child))
   return child
 }
@@ -73,12 +82,16 @@ export const trackedExecFile: Exec = (file, args, opts, cb) => {
 /** End every probe child still running (a deadline gave up on it). Returns how many. */
 export function killLeftoverProbes(): number {
   let n = 0
-  for (const child of liveChildren) {
+  for (const [child, answerNow] of [...liveChildren]) {
     try { child.kill('SIGKILL'); n++ } catch { /* already gone */ }
+    // A child started off this thread is killed there, by a message: the CLI exits right after this,
+    // and that thread with it, maybe before the message is read. Its pid gets the signal here too.
+    if ('killGroup' in child && (child.pid ?? 0) > 1) { try { process.kill(child.pid!, 'SIGKILL') } catch { /* gone */ } }
     child.unref()
     child.stdin?.destroy()
     child.stdout?.destroy()
     child.stderr?.destroy()
+    answerNow()
   }
   liveChildren.clear()
   return n

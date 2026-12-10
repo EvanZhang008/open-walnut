@@ -3,7 +3,7 @@
  * its output kept in memory only (it may be a password or a whole export) and never logged.
  * Never a sync call on the event loop. Tests swap the runner (setVaultRunnerForTest).
  */
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import path from 'node:path'
 import { rehearsalOffline } from '../../utils/rehearsal-offline.js'
 

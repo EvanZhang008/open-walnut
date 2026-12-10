@@ -8,7 +8,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { binaryLinkOf, runsCompiled, type InstallInfo } from './install-kind.js'
 
 /** Set on the restarted process: it starts without asking the registry again. */

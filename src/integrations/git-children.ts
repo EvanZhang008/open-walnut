@@ -8,7 +8,7 @@
  */
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
-import { safeKillProcessGroup } from '../core/process-group-kill.js';
+import { killChildGroup } from '../core/process-group-kill.js';
 import { withDeadline } from '../lib/with-deadline.js';
 import { serverGitWriteRefusal } from '../lib/leader-home-gate.js';
 
@@ -31,7 +31,7 @@ export function trackOwnGit(cwd: string, child: ChildProcess, holdsLock = true):
   let release!: () => void;
   const entry: LiveGit = {
     startedAt: Date.now(), holdsLock, done: false,
-    end: (signal) => { safeKillProcessGroup(child.pid, signal); },
+    end: (signal) => { killChildGroup(child, signal); },
     closed: new Promise<void>((resolve) => { release = resolve; }),
   };
   const live = liveGitChildren.get(key) ?? new Set();

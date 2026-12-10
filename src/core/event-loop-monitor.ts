@@ -24,7 +24,7 @@
  */
 
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 import { observe } from './observability/metrics.js'
 import { noteSleepSinceLastLook } from '../lib/sleep-ledger.js'

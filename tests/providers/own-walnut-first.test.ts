@@ -310,7 +310,7 @@ const SHELL_SITES: ShellSite[] = [
   // Wrappers around a line planned above: a detached host_exec run, a session's spawn barrier and umask.
   { file: 'src/providers/detached-run.ts', has: "args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/daemon-spawn-barrier.ts', has: "('/bin/sh', ['-c', SCRIPT, 'walnut-start', executable, ...args]", side: 'own', screen: 'wrapper' },
-  { file: 'src/providers/spawn-pool.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own', screen: 'wrapper' },
+  { file: 'src/providers/spawn-pool-worker.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own', screen: 'wrapper' },
   { file: 'src/providers/pty-stream-core.ts', has: "spawn([user.shell, '-c', command]", side: 'person' },
   { file: 'src/providers/acp-engine-install.ts', has: "deps.spawn(bash, ['-c', SCRIPT, 'walnut-install'", side: 'fixed' },
   { file: 'src/providers/daemon-service-launchd.ts', has: "run('/bin/sh', ['-c', script]", side: 'fixed' },

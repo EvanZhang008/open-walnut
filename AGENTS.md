@@ -76,7 +76,7 @@ bash scripts/deploy-committed.sh  # Deploy the committed HEAD (clean clone), res
 bun run dev:ephemeral             # Ephemeral server (random port, temp data, auto-cleans)
 ```
 
-- **No sync blocking on the event loop** (`execSync`, sync native calls, a multi-MB parse): one call freezes every route. Ratchet: `tests/core/event-loop-blocking-ratchet.test.ts`.
+- **No sync blocking on the event loop** (`execSync`, sync native calls, a multi-MB parse): one call freezes every route. Ratchet: `tests/core/event-loop-blocking-ratchet.test.ts`. A short child starts off the loop through `src/lib/spawn-off-thread.ts` (`tests/core/spawn-off-thread-ratchet.test.ts`).
 - **Every route touching a host's process manager, SSH, the network or a huge file has a deadline**: answer degraded, never hang.
 - **Live verification runs on an ephemeral server, never on :3456** (reading :3456 is fine). A check that must write there runs as a test run (`x-walnut-test-run: <label>`, `src/core/test-run.ts`): delete what you made, never touch the user's own objects.
 - **A proof video that types into Walnut's UI is recorded on a dev host's isolated Walnut**, never in the Mac's live UI.

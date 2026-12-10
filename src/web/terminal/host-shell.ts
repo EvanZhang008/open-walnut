@@ -21,7 +21,7 @@
  * stderr, as ssh does for a connection it could not make. Only the route throws
  * (an unknown host, a host a test server may not touch).
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { randomBytes } from 'node:crypto'
 import { shellQuote, sshAliasOptions, sshDestination } from '../../providers/session-io.js'
 import { resolveTerminalRoute, sshControlMasterArgs } from './terminal-route.js'

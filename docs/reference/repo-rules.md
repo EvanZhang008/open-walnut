@@ -108,6 +108,7 @@ sandbox): `docs/reference/production-server.md`.
 ### Never block the web server (each rule = a shipped outage)
 
 - **No sync blocking on the event loop** (`execSync`, sync native-addon calls, multi-MB parse): one call freezes EVERY route. Child process + timeout + cached value instead (`setImmediate` doesn't help). Ratchet: `tests/core/event-loop-blocking-ratchet.test.ts`.
+- **Starting a child holds the loop too**: `posix_spawn` holds the thread that calls it until the child has exec'd, 100 to 400 ms a start on a loaded Mac (2026-12-10: 23.7 s of the loop thread in `spawn` in 7 hours, git status, vm_stat, sysctl, ssh, lsof). A short child (it exits, its output is bounded) starts through `src/lib/spawn-off-thread.ts` (node's `execFile`, `exec` and `spawn` by name, on the spawn pool's thread); only a long-lived child with streamed stdio stays on node's own, listed with its reason. Ratchet: `tests/core/spawn-off-thread-ratchet.test.ts`.
 - **Every route touching daemon/SSH/network/whale files needs a deadline**: answer degraded (204/stale), never hang: one pinned response starves the browser's 6-connection pool, giving app-wide fake 15s timeouts.
 
 ```bash

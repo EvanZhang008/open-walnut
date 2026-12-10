@@ -18,7 +18,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
 import os from 'node:os'
 import fsp from 'node:fs/promises'
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { getConfig } from '../../core/config-manager.js'
 import { hostEntryOf } from '../../replica/self-host.js'
 import { getFrequentDirs } from '../../core/frequent-dirs.js'
@@ -128,7 +128,8 @@ async function resolveViaHost(
   // transcript windows and shells out for git/find, so it never blocks a route.
   if (!host) {
     const { resolvePathHostLocal } = await import('../../providers/path-resolve-core.js')
-    return await resolvePathHostLocal({ ref, cwd, sessionId, ...(budgetMs ? { budgetMs } : {}) })
+    // Its git and find start off the event loop (the module's default is node's own, for the process manager).
+    return await resolvePathHostLocal({ ref, cwd, sessionId, ...(budgetMs ? { budgetMs } : {}), childProcess: { execFile } })
   }
 
   const config = await getConfig()
@@ -567,7 +568,7 @@ filesRouter.get('/references', async (req: Request, res: Response, next: NextFun
     if (!host) {
       const { grepReferencesHostLocal } = await import('../../providers/search-grep-core.js')
       const result = await grepReferencesHostLocal({
-        file: filePath, symbol,
+        file: filePath, symbol, childProcess: { execFile },
         ...(maxMatches !== undefined ? { maxMatches } : {}),
         budgetMs: REFERENCE_SEARCH_BUDGET_MS,
       })

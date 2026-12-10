@@ -27,6 +27,7 @@
 import childProcess from 'node:child_process';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { setSqliteCallObserver } from '../lib/sqlite.js';
 import { log } from '../logging/index.js';
 import { noteSqliteRows } from './observability/wire-text.js';
@@ -236,7 +237,7 @@ export function lookForHolders(file: string, what: string, ms: number, wait?: Ca
   const now = Date.now();
   if (now - lastHoldersAt < HOLDERS_GAP_MS) return;
   lastHoldersAt = now;
-  childProcess.execFile('lsof', ['-F', 'pc', '--', file, `${file}-wal`], { timeout: 5_000 }, (_err, stdout) => {
+  execFile('lsof', ['-F', 'pc', '--', file, `${file}-wal`], { timeout: 5_000 }, (_err, stdout) => {
     const others: string[] = [];
     let pid = '';
     for (const line of String(stdout ?? '').split('\n')) {

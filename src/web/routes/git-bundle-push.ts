@@ -56,7 +56,7 @@
  *   - disk watermark refuses new uploads exactly like receive-pack does
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'

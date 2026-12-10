@@ -35,7 +35,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { promisify } from 'node:util'
 import { WALNUT_HOME, TASKS_DIR } from '../constants.js'
 import { linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark, linuxTaskCount } from '../lib/proc-mark.js'

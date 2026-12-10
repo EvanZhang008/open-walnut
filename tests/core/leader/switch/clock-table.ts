@@ -189,8 +189,10 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/providers/oneshot-client.ts': [['none', 'None: ends a run\'s route and calls its onExit listener (memory).']],
   'src/providers/service-launcher-beat.ts': [['none', 'Heartbeat file every 5 s (BEAT_MS) and reads of launcher facts every 30 s in the launcher dir (<service state dir>/launcher); prunes old staged daemon versions under that state dir. Not in WALNUT_HOME.'], 'same'],
   'src/providers/spawn-pool.ts': [
-    ['none', 'Reads only: the pool thread\'s own lag watchdog (every 250 ms, inside the Worker source), posts a lag note when it came late (memory).'],
     ['none', 'Reads only: checks every 1 s whether a lost child pid ended (/proc or `ps`), emits exit events (memory).'],
+  ],
+  'src/providers/spawn-pool-worker.ts': [
+    ['none', 'Reads only: the pool thread\'s own lag watchdog (every 250 ms, inside the Worker source), posts a lag note when it came late (memory).'],
   ],
   'src/providers/stream-lane.ts': [['none', 'Network only (ws ping every 15 s, SSH redial); the SSH control master log under the ssh runtime dir at dial (ssh-control-master.ts:249), not the home.']],
   'src/providers/subagent-poller.ts': [['none', 'Reads only: local subagent jsonl files every 2 s, events broadcast to the browser (memory/network).']],

@@ -21,7 +21,7 @@
  * async: one readdir with its stats, and one short child process per poll.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../../logging/index.js'

@@ -16,7 +16,7 @@
  * Off the Mac, and on an isolated server (tests, ephemeral copies), there is no
  * controller at all: such a server must never touch the music of the Mac it runs on.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { appLaunchEnv } from '../../providers/session-env.js'
 
 /** The app Walnut paused. bundle + pid name it exactly; name is for people. */

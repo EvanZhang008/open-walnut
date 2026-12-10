@@ -31,7 +31,7 @@
  * passphrase-protected key); their contents never enter this process.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import fs from 'node:fs/promises'
 import { sshAgentEnv, sshAgentSock, sshHome } from '../lib/ssh-home.js'
 import { pointInTime } from '../core/time-words.js'

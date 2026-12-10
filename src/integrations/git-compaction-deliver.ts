@@ -19,7 +19,7 @@
  * whose /bundle/start is not there) gets the force push with lease, as before.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { bundleEndpointFromRemote, pushViaBundle } from './git-bundle-client.js';
 import { gitSafe, gitSafeAsync } from './git-sync.js';

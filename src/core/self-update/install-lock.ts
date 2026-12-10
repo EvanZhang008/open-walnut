@@ -16,7 +16,7 @@
  * made in between is put back. It is released only by the update holding it.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

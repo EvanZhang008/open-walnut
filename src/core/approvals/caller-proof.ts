@@ -15,7 +15,7 @@
  * `ss` (Linux), each a child process with a deadline, never on the event loop. The owner is the
  * process whose socket is exactly this connection's client end (both addresses and both ports).
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { readFileSync } from 'node:fs'
 import { MAX_DEPTH, PS_TREE_ARGS, descendsFrom, parentName, parseProcessTree, shortProgram, startedBy, stillTheirs, type ProcRow } from '../../providers/caller-proof-core.js'
 

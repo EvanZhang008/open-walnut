@@ -9,7 +9,7 @@
  * exited, so the bar sat at 5% for the whole install.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../lib/spawn-off-thread.js';
 import { log } from '../../logging/index.js';
 
 export interface SetupEvent {

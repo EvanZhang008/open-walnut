@@ -80,7 +80,7 @@ export async function serviceLeadRefusalHere(o: { ask?: (exe: string) => Promise
   try { good = fs.readFileSync(`${root}/launcher/state`, 'utf8').split('\n').find((l) => l.startsWith('good='))?.slice('good='.length) ?? '' } catch { /* none */ }
   if (!good.startsWith('/')) return `this machine's Walnut service names no version its launcher goes back to (${root}/launcher/state): it cannot be told it can lead`
   const ask = o.ask ?? (async (exe: string) => {
-    const [{ daemonFileSays, SERVICE_ROLES_FLAG }, { execFile }] = await Promise.all([import('../../../providers/service-roles.js'), import('node:child_process')])
+    const [{ daemonFileSays, SERVICE_ROLES_FLAG }, { execFile }] = await Promise.all([import('../../../providers/service-roles.js'), import('../../../lib/spawn-off-thread.js')])
     return daemonFileSays(exe, SERVICE_ROLES_FLAG, execFile as never)
   })
   const said = await ask(good).catch(() => null)

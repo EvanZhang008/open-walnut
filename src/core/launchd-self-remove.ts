@@ -22,7 +22,7 @@
  * (jobIsOwnSessionHost).
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 import { flushLogBufferNow } from '../logging/logger.js'
 

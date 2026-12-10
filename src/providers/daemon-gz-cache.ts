@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 

@@ -4,7 +4,7 @@
  * (src/core/backup/restore-drill-boot.ts).
  */
 import fs from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

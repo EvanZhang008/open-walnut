@@ -15,7 +15,8 @@
  * here with an error: the daemon kills a run whose socket closed, so nothing
  * would ever answer it.
  */
-import { spawn, execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { createOneShotCore, type OneShotChild } from './oneshot-core.js'
 import { createCliArgvFiles } from './cli-argv-files-core.js'
 import { localProductionLogDir } from '../lib/daemon-dir.js'

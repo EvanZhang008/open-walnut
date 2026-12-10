@@ -39,7 +39,7 @@
  * WALNUT_MEMORY_PRESSURE_BACKOFF=0 keeps every hold at the base.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import fsp from 'node:fs/promises';
 import { log } from '../logging/index.js';
 import {

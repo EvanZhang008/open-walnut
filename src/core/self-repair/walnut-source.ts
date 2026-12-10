@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { gitChildEnv } from '../../lib/git-env.js';
 import { WALNUT_INSTALL_DIR, WALNUT_REPO_URL } from '../../constants.js';
 import { getConfig } from '../config-manager.js';

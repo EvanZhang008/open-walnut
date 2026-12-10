@@ -381,6 +381,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/daemon-runtime-types.ts',
   'src/providers/loop-budget.ts',
   'src/providers/spawn-pool.ts',
+  'src/providers/spawn-pool-worker.ts',
   'src/providers/session-spawn-files.ts',
   'src/providers/agent-file-chunk.ts',
   'src/providers/daemon-door.ts',

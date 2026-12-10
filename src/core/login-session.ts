@@ -26,7 +26,7 @@
  */
 import fs from 'node:fs'
 import os from 'node:os'
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 
 export type LoginSessionProblem = 'user_lookup' | 'dns_config' | 'cwd_gone'

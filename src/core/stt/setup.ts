@@ -3,7 +3,7 @@
  * The Qwen3-ASR (MLX) env and model live in setup-mlx.ts.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { mkdir, stat, rename, unlink, readdir } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';

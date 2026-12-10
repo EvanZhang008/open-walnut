@@ -9,7 +9,7 @@
  * runs on the loop for longer than parsing a few lines.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import fsp from 'node:fs/promises';
 
 interface VmCounters {

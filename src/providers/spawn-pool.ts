@@ -14,6 +14,11 @@
  *   - spawnDetached(command, args, options): a session's CLI, whose stdio are descriptors this
  *     process opened (a descriptor is the process's, so the pool's thread passes it on as it is).
  *     Resolves once started, with its pid; 'exit' follows when it ends.
+ *   - spawn(command, args, options): node's spawn for a child whose output is read (the server's
+ *     git, ssh, a reader; src/lib/spawn-off-thread.ts): stdout and stderr are Readables fed by the
+ *     thread, a full one pausing the child's pipe there; stdin a Writable; 'spawn', 'error', 'exit'
+ *     and 'close' (after the streams read from have ended) come in node's order. Unlike node, `pid`
+ *     is known only from 'spawn' on: killGroup() signals a detached child's group on the thread.
  * The umask a child gets is set by a shell in front of it (`umask 077; exec ...`), never by the
  * pool: a umask is the whole process's, and the server's own thread runs meanwhile.
  *
@@ -23,16 +28,32 @@
  * starts a new thread; a detached child that runs on is followed by its pid until it ends (see
  * followLost). A message of the thread that cannot be read is told to onError; the thread runs on.
  *
- * The Worker's code is the text below, loaded from a blob: no build entry of its own.
+ * The Worker's code is the text in spawn-pool-worker.ts, loaded from a blob: no build entry of its own.
  */
+import { AsyncResource } from 'node:async_hooks'
 import { EventEmitter } from 'node:events'
 import fsp from 'node:fs/promises'
+import { Readable, Writable } from 'node:stream'
+import { WORKER_SOURCE } from './spawn-pool-worker.js'
 
 type Signal = NodeJS.Signals | number
 type Callback = (error: Error | null, stdout: unknown, stderr: unknown) => void
 type Send = (msg: Record<string, unknown>) => void
 
-interface Pending { child: PooledChild; callback?: Callback; started?: () => void; failed?: (error: Error) => void; unwatch?: () => void }
+interface Pending {
+  child: PooledChild; callback?: Callback; started?: () => void; failed?: (error: Error) => void; unwatch?: () => void
+  /** A streamed spawn(): an answer the thread will not give still ends its streams and tells 'close'. */
+  streamed?: true
+  /** It leads its own group (detached): a kill on the thread's death ends the group, never only its leader. */
+  group?: boolean
+  /**
+   * The caller's async context (AsyncLocalStorage): what the thread answers arrives in a message
+   * handler, which would otherwise run every callback and listener in whatever context the handler
+   * was made in (node runs a child's in its caller's).
+   */
+  scope: AsyncResource
+}
+const inScope = (p: Pending, fn: () => void) => p.scope.runInAsyncScope(fn)
 
 /** Text crosses as it is; bytes as a compact copy (a Buffer's view would clone its whole slab). */
 const bytesOf = (chunk: unknown): unknown =>
@@ -43,6 +64,8 @@ export class PooledStdin extends EventEmitter {
   constructor(private readonly send: Send, private readonly id: number) { super() }
   write(chunk: unknown): boolean { this.send({ op: 'stdin', id: this.id, data: bytesOf(chunk) }); return true }
   end(chunk?: unknown): this { if (chunk != null) this.write(chunk); this.send({ op: 'stdin-end', id: this.id }); return this }
+  /** As a stream's: nothing more reaches the child (its stdin is closed). */
+  destroy(): this { return this.end() }
 }
 
 /** What a pooled child shows the caller (the parts of a ChildProcess the runtime uses). */
@@ -55,9 +78,11 @@ export class PooledChild extends EventEmitter {
   ended = false
   /** Its pool's thread is gone while it runs on: kill() signals its pid itself. */
   lost = false
-  readonly stdout = null
-  readonly stderr = null
-  readonly stdin: PooledStdin
+  /** A streamed spawn()'s piped output; null for execFile (its output comes to the callback). */
+  stdout: Readable | null = null
+  stderr: Readable | null = null
+  /** A streamed spawn() whose stdin is not piped has none (set to null, as node's). */
+  stdin: PooledStdin | Writable
   constructor(private readonly send: Send, readonly id: number) { super(); this.stdin = new PooledStdin(send, id) }
   /** As node's: false for a child that already ended. */
   kill(signal: Signal = 'SIGTERM'): boolean {
@@ -70,190 +95,29 @@ export class PooledChild extends EventEmitter {
     this.send({ op: 'signal', id: this.id, signal })
     return true
   }
-  ref(): this { return this }
-  unref(): this { return this }
+  /**
+   * Signals the group a detached child leads, on the pool's thread, which knows its pid the moment
+   * it starts (this side hears it a message later); one still waiting its turn never starts.
+   */
+  killGroup(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+    if (!this.detached) return this.kill(signal)
+    if (this.ended) return false
+    if (this.lost) {
+      if (!this.pid || this.pid <= 1) return false
+      try { process.kill(-this.pid, signal); this.killed = true; return true } catch { return false }
+    }
+    this.killed = true
+    this.send({ op: 'signal-group', id: this.id, signal })
+    return true
+  }
+  /** Started detached (a streamed spawn): it leads its own group. */
+  detached = false
+  /** Set by the pool: whether this child may hold the process alive (keepAliveWhileBusy). */
+  onRef: ((held: boolean) => void) | null = null
+  ref(): this { this.onRef?.(true); return this }
+  unref(): this { this.onRef?.(false); return this }
 }
 
-const WORKER_SOURCE = String.raw`
-const cp = require('node:child_process')
-const fs = require('node:fs')
-const path = require('node:path')
-const children = new Map()
-const errorOf = (err) => err && ({ message: err.message, code: err.code, killed: err.killed, signal: err.signal, cmd: err.cmd, errno: err.errno, syscall: err.syscall, path: err.path })
-// A throw nothing below caught would end this thread, and with it the following of every child:
-// told to the pool instead, and the thread runs on.
-process.on('uncaughtException', (err) => postMessage({ op: 'fault', error: errorOf(err) }))
-process.on('unhandledRejection', (err) => postMessage({ op: 'fault', error: errorOf(err instanceof Error ? err : new Error(String(err))) }))
-// The program as the shell will exec it: a missing one is ENOENT, as node's own spawn says, never
-// the shell's exit 127; one that is there but cannot run (no execute bit, a directory) is EACCES, as
-// node says too (a PATH search goes on past it, and says EACCES only when nothing later runs). A
-// relative path (and a relative PATH entry) is the child's cwd's, as for exec.
-const resolveExe = (file, env, cwd) => {
-  const check = (p) => {
-    let st
-    try { st = fs.statSync(p) } catch { return 'ENOENT' }
-    if (!st.isFile()) return 'EACCES'
-    try { fs.accessSync(p, fs.constants.X_OK); return 'ok' } catch { return 'EACCES' }
-  }
-  const base = cwd || process.cwd()
-  if (file.includes('/')) { const p = path.resolve(base, file); const r = check(p); return r === 'ok' ? { exe: p } : { code: r } }
-  let code = 'ENOENT'
-  for (const dir of String((env && env.PATH) || process.env.PATH || '').split(':')) {
-    const p = dir && path.resolve(base, dir, file)
-    if (!p) continue
-    const r = check(p)
-    if (r === 'ok') return { exe: p }
-    if (r === 'EACCES') code = 'EACCES'
-  }
-  return { code }
-}
-const ERRNO = { ENOENT: -2, EACCES: -13 }
-const spawnError = (file, code) => Object.assign(new Error('spawn ' + file + ' ' + code), { code, errno: ERRNO[code], syscall: 'spawn ' + file, path: file })
-const umasked = (umask, file, args, options) => {
-  if (umask == null) return [file, args]
-  const found = resolveExe(file, options && options.env, options && options.cwd)
-  if (!found.exe) throw spawnError(file, found.code)
-  return ['/bin/sh', ['-c', 'umask ' + umask.toString(8).padStart(3, '0') + ' && exec "$0" "$@"', found.exe, ...args]]
-}
-// A closed pool's thread stays only to reap the children it started (a process can wait only for
-// its own children: one this thread started and nobody waits for is a zombie until the process
-// exits), and closes itself once the last one ended.
-let retiring = false
-const retireIfIdle = () => { if (retiring && children.size === 0) self.close() }
-// Every stream of a child has a listener: an EPIPE is that child's matter, never this thread's end.
-const guard = (id, child) => {
-  if (child.stdin) child.stdin.on('error', (err) => postMessage({ op: 'stdin-error', id, error: errorOf(err) }))
-  if (child.stdout) child.stdout.on('error', () => {})
-  if (child.stderr) child.stderr.on('error', () => {})
-}
-// Starts wait in a line per program and go one per turn of this thread, taking the programs in
-// turn: a start holds the thread (tens of ms on a loaded Mac), so a burst of one program (a change
-// view's git calls) would otherwise hold every other start behind it, and leave the pipes of the
-// children already running undrained until their timeouts fired (2026-12-01: a 60 ms ps took 5 s
-// and timed out behind such a burst). Between two starts the thread reads its children's output.
-const lines = new Map()
-const queued = new Map()
-let turn = null
-// This thread's own lag: a turn that came this late held every child's output and timeout
-// (2026-12-02: a 60 ms ps still timed out at 5 s now and then). Told with what ran last.
-let lastWork = null
-const LAG_TICK_MS = 250
-let tickAt = performance.now()
-setInterval(() => {
-  const now = performance.now()
-  const late = now - tickAt - LAG_TICK_MS
-  tickAt = now
-  if (late >= 1000) postMessage({ op: 'lag', lateMs: Math.round(late), children: children.size, queued: queued.size, last: lastWork })
-}, LAG_TICK_MS)
-const keyOf = (file) => String(file || '').split('/').pop() || '?'
-const enqueue = (m) => {
-  const key = keyOf(m.op === 'execFile' ? m.file : m.command)
-  const entry = { m, stdin: [] }
-  queued.set(m.id, entry)
-  const line = lines.get(key)
-  if (line) line.push(entry)
-  else lines.set(key, [entry])
-  if (!turn) turn = setImmediate(next)
-}
-const next = () => {
-  turn = null
-  let key, line
-  // A line a cancel emptied leaves the map then, so none is empty here; skip one all the same.
-  for (const [k, l] of lines) { if (l.length) { key = k; line = l; break } lines.delete(k) }
-  if (!line) return
-  const entry = line.shift()
-  // The program goes to the back of the turn order; an emptied line leaves it.
-  lines.delete(key)
-  if (line.length) lines.set(key, line)
-  queued.delete(entry.m.id)
-  if (lines.size) turn = setImmediate(next)
-  const t0 = Date.now()
-  try { start(entry.m) } catch (err) { postMessage({ op: 'fault', id: entry.m.id, error: errorOf(err) }); return }
-  finally { lastWork = { what: 'start ' + key, ms: Date.now() - t0, at: t0 } }
-  // What was written to its stdin before it started reaches it now, in order.
-  for (const w of entry.stdin) handle(w)
-}
-const SIGNAL_NAMES = { 1: 'SIGHUP', 2: 'SIGINT', 3: 'SIGQUIT', 9: 'SIGKILL', 15: 'SIGTERM' }
-/** A queued start that is signalled never runs: answered as a child killed by that signal. */
-const cancelQueued = (m) => {
-  const entry = queued.get(m.id)
-  queued.delete(m.id)
-  const key = keyOf(entry.m.op === 'execFile' ? entry.m.file : entry.m.command)
-  const line = lines.get(key)
-  if (line) {
-    const i = line.indexOf(entry)
-    if (i >= 0) line.splice(i, 1)
-    if (!line.length) lines.delete(key)
-  }
-  const signal = typeof m.signal === 'string' ? m.signal : (SIGNAL_NAMES[m.signal] || 'SIGTERM')
-  if (entry.m.op === 'execFile') {
-    const cmd = [entry.m.file, ...(entry.m.args || [])].join(' ')
-    postMessage({ op: 'done', id: m.id, error: { message: 'Command failed: ' + cmd, killed: true, signal, code: null, cmd }, stdout: '', stderr: '', exitCode: null, signalCode: signal, spawnFailed: false })
-  } else {
-    // A detached start is reachable only by its abort signal before it starts.
-    postMessage({ op: 'failed', id: m.id, error: { name: 'AbortError', code: 'ABORT_ERR', message: 'The operation was aborted' } })
-  }
-}
-const handle = (m) => {
-  if (m.op === 'execFile' || m.op === 'spawnDetached') {
-    if (retiring) return
-    enqueue(m)
-  } else if (queued.has(m.id)) {
-    // Signal 0 only asks whether it is there: a queued start is, and stays queued.
-    if (m.op === 'signal') { if (m.signal !== 0) cancelQueued(m) }
-    else if (m.op === 'stdin' || m.op === 'stdin-end') queued.get(m.id).stdin.push(m)
-  } else if (m.op === 'signal') {
-    try { children.get(m.id)?.kill(m.signal) } catch {}
-  } else if (m.op === 'stdin') {
-    try { children.get(m.id)?.stdin?.write(m.data) } catch {}
-  } else if (m.op === 'stdin-end') {
-    try { children.get(m.id)?.stdin?.end() } catch {}
-  } else if (m.op === 'retire') {
-    // What still waits was answered POOL_CLOSED by the pool: it never starts.
-    retiring = true
-    lines.clear()
-    queued.clear()
-    retireIfIdle()
-  }
-}
-const start = (m) => {
-  if (m.op === 'execFile') {
-    let child
-    try {
-      const [file, args] = umasked(m.umask, m.file, m.args, m.options)
-      child = cp.execFile(file, args, m.options, (err, stdout, stderr) => {
-        children.delete(m.id)
-        postMessage({ op: 'done', id: m.id, error: errorOf(err), stdout, stderr, exitCode: child.exitCode, signalCode: child.signalCode, spawnFailed: !child.pid })
-        retireIfIdle()
-      })
-    } catch (err) { postMessage({ op: 'done', id: m.id, error: errorOf(err), stdout: '', stderr: '', spawnFailed: true }); return }
-    children.set(m.id, child)
-    guard(m.id, child)
-    if (child.pid) postMessage({ op: 'spawn', id: m.id, pid: child.pid })
-  } else if (m.op === 'spawnDetached') {
-    let child
-    try { const [file, args] = umasked(m.umask, m.command, m.args, m.options); child = cp.spawn(file, args, m.options) } catch (err) { postMessage({ op: 'failed', id: m.id, error: errorOf(err) }); return }
-    guard(m.id, child)
-    if (!child.pid) {
-      // Why comes as 'error' (ENOENT, EACCES): wait for it, briefly.
-      let told = false
-      const fail = (error) => { if (!told) { told = true; postMessage({ op: 'failed', id: m.id, error }) } }
-      child.on('error', (err) => fail(errorOf(err)))
-      setTimeout(() => fail({ message: 'spawn failed: no pid' }), 1000)
-      return
-    }
-    children.set(m.id, child)
-    postMessage({ op: 'spawn', id: m.id, pid: child.pid })
-    child.on('error', (err) => postMessage({ op: 'error', id: m.id, error: errorOf(err) }))
-    child.on('exit', (code, signal) => { children.delete(m.id); postMessage({ op: 'exit', id: m.id, code, signal }); retireIfIdle() })
-    child.unref()
-  }
-}
-self.onmessage = (event) => {
-  const m = event.data
-  try { handle(m) } catch (err) { postMessage({ op: 'fault', id: m && m.id, error: errorOf(err) }) }
-}
-`
 
 /** One blob for every Worker this process starts (a pool's next one after a death too). */
 let workerUrl: string | null = null
@@ -309,6 +173,8 @@ export interface SpawnPool {
   execFile(file: string, args: string[], options: Record<string, unknown> | undefined, callback?: Callback): PooledChild
   /** A child whose stdio are descriptors (or 'ignore'), detached: resolves started, with its pid. */
   spawnDetached(command: string, args: string[], options: Record<string, unknown>): Promise<PooledChild>
+  /** node's spawn for a short child whose output is read, started on the pool's thread (see the head). */
+  spawn(command: string, args: string[], options: Record<string, unknown> | undefined): PooledChild
   /** Children still followed. */
   readonly pending: number
   /**
@@ -329,6 +195,11 @@ export interface SpawnPoolOptions {
   onLag?: (info: { lateMs: number; children: number; queued: number; last: { what: string; ms: number; at: number } | null }) => void
   /** @internal How a lost child's end is checked (default: 'proc' on Linux, 'ps' elsewhere); tests pick one. */
   endCheck?: 'proc' | 'ps'
+  /**
+   * The thread keeps this process alive while a call waits (as node's own children do), and lets
+   * it end once none does. Off (the daemon runtime's pool): the thread never holds the process.
+   */
+  keepAliveWhileBusy?: boolean
 }
 
 export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): SpawnPool {
@@ -392,8 +263,37 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     ;(lostClock as { unref?: () => void }).unref?.()
   }
   /** The call is no longer followed (`ended`: its end is known, or it never started). */
+  /** Bytes a streamed child's stream took in that its reader has not yet made room for (acked on read()). */
+  const unacked = new WeakMap<Readable, number>()
+  /** keepAliveWhileBusy: the thread is ref'd exactly while a call waits. */
+  let held = false
+  const unrefd = new Set<number>()
+  const hold = () => {
+    const want = !!opts.keepAliveWhileBusy && pending.size > unrefd.size
+    if (!worker || want === held) return
+    held = want
+    const w = worker as unknown as { ref?: () => void; unref?: () => void }
+    if (want) w.ref?.()
+    else w.unref?.()
+  }
+  /** A streamed child's end: its output streams end, then 'close' (as node's, after its stdio). */
+  const closeStreamed = (child: PooledChild, code: number | null, signal: NodeJS.Signals | null) => {
+    // 'close' waits for each stream read from (data, pipe, an iterator, readline) to end, so its
+    // last chunk and 'end' come first; one nobody read from is not waited for (it would never end).
+    const ends: Promise<unknown>[] = []
+    for (const stream of [child.stdout, child.stderr]) {
+      if (!stream) continue
+      stream.push(null)
+      if (stream.readableEnded || stream.destroyed || stream.readableFlowing === null) continue
+      ends.push(new Promise((resolve) => { stream.once('end', resolve); stream.once('close', resolve) }))
+    }
+    // A listener's throw is reported, never an unhandled rejection (a runtime may exit on one).
+    void Promise.all(ends).then(() => { try { child.emit('close', code, signal) } catch (err) { report(err) } })
+  }
   const settle = (id: number, p: Pending, ended: boolean) => {
     pending.delete(id)
+    unrefd.delete(id)
+    hold()
     p.unwatch?.()
     if (ended) p.child.ended = true
   }
@@ -409,16 +309,20 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   const giveUp = (id: number, p: Pending, error: Error, quiet = false) => {
     const { child } = p
     const running = child.pid !== undefined
+    // A streamed child its caller let go of (unref'd: a gc left to finish) runs on, as from node.
+    const leftToRun = p.streamed && unrefd.has(id)
     settle(id, p, !(p.failed && running))
     if (p.failed && running) {
       child.lost = true
       if (!quiet) { followLost(child); emitError(child, error) }
       return
     }
-    if (running && (child.pid ?? 0) > 1) { try { process.kill(child.pid!, 'SIGTERM') } catch { /* gone */ } }
+    if (running && !leftToRun && (child.pid ?? 0) > 1) { try { process.kill(p.group ? -child.pid! : child.pid!, 'SIGTERM') } catch { /* gone */ } }
     if (p.failed) { p.failed(error); return }
     emitError(child, error)
     p.callback?.(error, '', '')
+    // For one left to run, 'close' means it is no longer followed (it runs on, unwatched).
+    if (p.streamed) closeStreamed(child, null, null)
   }
 
   const done = (id: number, p: Pending, m: Record<string, unknown>) => {
@@ -450,6 +354,10 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       return
     }
     const p = pending.get(m.id)
+    if (p) inScope(p, () => dispatch(m, p))
+    else dispatch(m, p)
+  }
+  const dispatch = (m: Record<string, unknown> & { id: number }, p: Pending | undefined) => {
     try {
       if (m.op === 'fault') {
         // A throw while starting this call answers it; any other is only told.
@@ -467,8 +375,25 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
         settle(m.id, p, true)
         p.failed?.(errorFrom(m.error as Record<string, unknown>))
       } else if (m.op === 'error') emitError(p.child, errorFrom(m.error as Record<string, unknown>))
-      else if (m.op === 'stdin-error') emitError(p.child.stdin, errorFrom(m.error as Record<string, unknown>))
-      else if (m.op === 'exit') {
+      else if (m.op === 'stdin-error') { if (p.child.stdin) emitError(p.child.stdin, errorFrom(m.error as Record<string, unknown>)) }
+      else if (m.op === 'out') {
+        const data = m.data as Uint8Array
+        const stream = m.fd === 2 ? p.child.stderr : p.child.stdout
+        // A full stream pauses the child's pipe on the thread until it is read again (read() below).
+        // Taken in with room to spare: acked now; past the stream's mark: acked once it is read (read()).
+        if (stream && !stream.destroyed) {
+          if (stream.push(Buffer.from(data.buffer, data.byteOffset, data.byteLength))) send({ op: 'stdio-ack', id: m.id, fd: m.fd, bytes: data.byteLength })
+          else unacked.set(stream, (unacked.get(stream) ?? 0) + data.byteLength)
+        }
+      } else if (m.op === 'child-exit') {
+        p.child.exitCode = (m.code as number | null) ?? null
+        p.child.signalCode = (m.signal as NodeJS.Signals | null) ?? null
+        p.child.emit('exit', p.child.exitCode, p.child.signalCode)
+      } else if (m.op === 'child-close') {
+        settle(m.id, p, true)
+        // A start that failed closes with the negative errno as its code, as node's does.
+        closeStreamed(p.child, (m.code as number | null) ?? p.child.exitCode, (m.signal as NodeJS.Signals | null) ?? p.child.signalCode)
+      } else if (m.op === 'exit') {
         settle(m.id, p, true)
         p.child.exitCode = (m.code as number | null) ?? null
         p.child.signalCode = (m.signal as NodeJS.Signals | null) ?? null
@@ -484,8 +409,9 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     worker = null
     try { w.terminate() } catch { /* already gone */ }
     const error = poolError(`the spawn pool's thread ended (${why}); the next call starts a new one`, 'POOL_WORKER_DIED')
-    for (const [id, p] of [...pending]) { try { giveUp(id, p, error) } catch (err) { report(err) } }
+    // Told first: a caller that starts again from its error callback meets a reporter that already knows.
     report(error)
+    for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error) } catch (err) { report(err) } })
   }
 
   const ensure = () => {
@@ -493,6 +419,7 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
     workerUrl ??= URL.createObjectURL(new Blob([WORKER_SOURCE], { type: 'application/javascript' }))
     const w = new Worker(workerUrl)
     ;(w as unknown as { unref?: () => void }).unref?.()
+    held = false
     w.onmessage = onMessage
     w.addEventListener('error', (e) => { e.preventDefault(); died(w, `error: ${(e as ErrorEvent).message}`) })
     // One unreadable message is told, never the end of a thread every child depends on.
@@ -505,15 +432,27 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
   const watchAbort = (id: number, child: PooledChild, options: Record<string, unknown> | undefined) => {
     const signal = options?.signal as AbortSignal | undefined
     if (!signal) return undefined
-    const onAbort = () => {
+    const onAbort = AsyncResource.bind(() => {
       child.kill((options?.killSignal as Signal | undefined) ?? 'SIGTERM')
       const error = abortError(signal)
       emitError(child, error)
       const p = pending.get(id)
       if (p?.callback) { const callback = p.callback; p.callback = undefined; callback(error, '', '') }
-    }
+    })
     signal.addEventListener('abort', onAbort, { once: true })
     return () => signal.removeEventListener('abort', onAbort)
+  }
+
+  /** A start the thread cannot be handed (a value that does not cross) throws here, followed by nothing. */
+  const sendStart = (id: number, msg: Record<string, unknown>) => {
+    const child = pending.get(id)?.child
+    // A child unref'd by its caller no longer holds the process, as node's.
+    if (child) child.onRef = (held) => { if (!pending.has(id)) return; if (held) unrefd.delete(id); else unrefd.add(id); hold() }
+    try { send(msg) } catch (err) {
+      const p = pending.get(id)
+      if (p) settle(id, p, true)
+      throw err
+    }
   }
 
   const pool: SpawnPool = {
@@ -528,8 +467,54 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
         return child
       }
       ensure()
-      pending.set(id, { child, callback, unwatch: watchAbort(id, child, options) })
-      send({ op: 'execFile', id, file, args, options: plainOptions(options), umask: opts.umask })
+      pending.set(id, { child, callback, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+      hold()
+      sendStart(id, { op: 'execFile', id, file, args, options: plainOptions(options), umask: opts.umask, at: Date.now() })
+      return child
+    },
+    spawn(command, args, options) {
+      const id = ++nextId
+      const child = new PooledChild(send, id)
+      // stdio as node reads it: one word for all three, or one entry each ('pipe' when left out).
+      const raw = options?.stdio
+      const stdio = [0, 1, 2].map((i) => (typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[i] : undefined) ?? 'pipe')
+      const piped = (i: number) => stdio[i] === 'pipe' || stdio[i] === 'overlapped'
+      // A stream the caller destroys while the child runs is let go of on the thread too.
+      const letGo = (fd: number) => (error: Error | null, callback: (error?: Error | null) => void) => {
+        if (pending.has(id)) send({ op: 'stdio-destroy', id, fd })
+        callback(error)
+      }
+      const stdin = piped(0) ? new Writable({
+        write(chunk: Buffer, _encoding, callback) { send({ op: 'stdin', id, data: bytesOf(chunk) }); callback() },
+        final(callback) { send({ op: 'stdin-end', id }); callback() },
+        destroy: letGo(0),
+      }) : null
+      ;(child as { stdin: unknown }).stdin = stdin
+      const readable = (fd: number) => {
+        const stream: Readable = new Readable({
+          read() {
+            const bytes = unacked.get(stream)
+            if (!bytes) return
+            unacked.delete(stream)
+            if (pending.has(id)) send({ op: 'stdio-ack', id, fd, bytes })
+          },
+          destroy: letGo(fd),
+        })
+        return stream
+      }
+      child.stdout = piped(1) ? readable(1) : null
+      child.stderr = piped(2) ? readable(2) : null
+      const signal = options?.signal as AbortSignal | undefined
+      if (signal?.aborted) {
+        child.ended = true
+        process.nextTick(() => { emitError(child, abortError(signal)); closeStreamed(child, null, null) })
+        return child
+      }
+      ensure()
+      child.detached = options?.detached === true
+      pending.set(id, { child, streamed: true, group: child.detached, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+      hold()
+      sendStart(id, { op: 'spawn', id, command, args, options: { ...plainOptions(options), stdio }, umask: opts.umask, at: Date.now() })
       return child
     },
     spawnDetached(command, args, options) {
@@ -539,7 +524,8 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       const id = ++nextId
       const child = new PooledChild(send, id)
       return new Promise((resolve, reject) => {
-        pending.set(id, { child, started: () => resolve(child), failed: reject, unwatch: watchAbort(id, child, options) })
+        pending.set(id, { child, started: () => resolve(child), failed: reject, scope: new AsyncResource('SpawnPoolCall'), unwatch: watchAbort(id, child, options) })
+        hold()
         send({ op: 'spawnDetached', id, command, args, options: plainOptions(options), umask: opts.umask })
       })
     },
@@ -548,9 +534,11 @@ export function createSpawnPool(opts: SpawnPoolOptions = { umask: null }): Spawn
       const w = worker
       worker = null
       const error = poolError('the spawn pool closed', 'POOL_CLOSED')
-      for (const [id, p] of [...pending]) { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } }
+      for (const [id, p] of [...pending]) inScope(p, () => { try { giveUp(id, p, error, true) } catch { /* the caller's own */ } })
       for (const child of [...lost.keys()]) unfollow(child)
       if (!w) return
+      ;(w as unknown as { unref?: () => void }).unref?.()
+      held = false
       // Nothing it says is heard any more (worker is null: died() ignores its close).
       w.onmessage = null
       try { w.postMessage({ op: 'retire' }) } catch { try { w.terminate() } catch { /* gone */ } }

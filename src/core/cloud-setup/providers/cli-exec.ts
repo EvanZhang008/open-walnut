@@ -24,10 +24,11 @@
  * in the operator-visible log; a provisioning call wants both.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../../lib/spawn-off-thread.js'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { killChildGroup } from '../../process-group-kill.js'
 
 export interface CliResult {
   /** Exit code, or -1 when the process died without one. */
@@ -79,6 +80,8 @@ export class CliMissingError extends Error {
  * already needed for the identical failure mode with git's push tree.
  */
 export function killProcessGroup(child: { pid?: number; kill: (signal: NodeJS.Signals) => unknown }): void {
+  // Started off the event loop (src/lib/spawn-off-thread.ts): the pool's thread signals its group.
+  if (typeof (child as { killGroup?: unknown }).killGroup === 'function') { killChildGroup(child as Parameters<typeof killChildGroup>[0], 'SIGKILL'); return }
   // ⚠️ pid must be a real spawned child. kill(-1, SIGKILL) does NOT throw on
   // macOS — POSIX defines it as a broadcast to EVERY process the user may
   // signal. On 2026-08-09 a pid-1 value reaching this line SIGKILLed the

@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile } from './spawn-off-thread.js'
 
 export interface FolderProcess {
   pid: number

@@ -36,7 +36,7 @@
  *      says "mismatch" and we start a clean lease.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -48,6 +48,7 @@ import { gitChildEnv } from '../lib/git-env.js'
 import { refuseGitInQuiet, trackOwnGit } from './git-children.js'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
+import { killChildGroup } from '../core/process-group-kill.js'
 
 /** Chunk size — small enough that filters ignore it, big enough to be quick.
  *  The daemon deployer's proven value is 1MB; 8MB keeps request count sane
@@ -216,7 +217,7 @@ function runGit(repoDir: string, args: string[], timeoutMs: number, stdin?: stri
     let out = ''
     let err = ''
     const timer = setTimeout(() => {
-      try { if (child.pid && child.pid > 1) process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      if (!killChildGroup(child, 'SIGKILL')) { try { child.kill('SIGKILL') } catch { /* gone */ } }
       reject(new Error(`git ${args[0]} timed out`))
     }, timeoutMs)
     child.stdout?.on('data', (c: Buffer) => { out += c.toString('utf-8') })

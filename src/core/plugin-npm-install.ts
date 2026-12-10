@@ -44,10 +44,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn } from '../lib/spawn-off-thread.js';
 import { createSubsystemLogger } from '../logging/index.js';
 import { bunCommand } from '../lib/runtime.js';
-import { safeKillProcessGroup } from './process-group-kill.js';
+import { killChildGroup } from './process-group-kill.js';
 import { npmrcNetworkEnv } from './plugin-npm-env.js';
 
 const log = createSubsystemLogger('plugin-sources');
@@ -212,7 +212,7 @@ const defaultRunner: NpmRunner = (args, opts) =>
     let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     const killGroup = (signal: NodeJS.Signals): void => {
-      if (!safeKillProcessGroup(child.pid, signal)) {
+      if (!killChildGroup(child, signal)) {
         try { child.kill(signal); } catch { /* already gone */ }
       }
     };

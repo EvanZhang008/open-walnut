@@ -14,7 +14,7 @@
  * (2026-11-19), and the host list asked every few seconds. An edit to an Include'd file alone
  * shows within KEEP_MS.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { knownAccount } from '../../lib/account.js'

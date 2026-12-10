@@ -8,7 +8,7 @@
  * reason and the card says how to fix it.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import { GITHUB_PR_URL_RE, PR_CHECK_ITEMS, oneLine, type PrCheck, type PrCheckStatus, type PrErrorCode, type PrRemark, type PrSnapshot } from './model.js'
 

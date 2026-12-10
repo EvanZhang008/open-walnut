@@ -61,7 +61,6 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/config-save-race.test.ts", sleep: "await sleep(15)", reason: "time under test: places the write inside the save's truncated window; the outcome is the same either side" },
   { file: "tests/core/cron/scheduled-run-entry-guard.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30))", reason: "negative: a stopped timer arms nothing and runs no job when the doors open" },
   { file: "tests/core/device-owner-kinds.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30))", reason: "time under test: the mtime must be able to move; negative: no write, no mtime change" },
-  { file: "tests/core/diagnostics/local-probes.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50))", reason: "not a wait for the asserted state: the probe child is tracked synchronously at spawn; the pause only lets it start" },
   { file: "tests/core/external-plugin-loader.test.ts", sleep: "await new Promise((resolve) => setTimeout(resolve, 10));", reason: "already a bounded poll loop until the reload answers 503" },
   { file: "tests/core/fork-session-title.test.ts", sleep: "await new Promise((r) => setTimeout(r, 60));", reason: "negative: the refine must never run or overwrite the explicit title" },
   { file: "tests/core/fork-sibling-task.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30));", reason: "negative: no group refine may run on an established folder" },

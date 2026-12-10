@@ -13,7 +13,7 @@
  * server's single event loop.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import { promisify } from 'node:util'
 import path from 'node:path'
 

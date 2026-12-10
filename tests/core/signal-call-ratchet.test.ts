@@ -64,6 +64,7 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/providers/in-process-daemon.ts': 1,         // a host's one Walnut service ends itself (SIGTERM to its own pid) when its runtime does
   'src/binary/service-entry.ts': 1,                // its own pid at a trial's lifetime
   'src/providers/stop-followers.ts': 1,            // the follower group a service started (an older daemon's at a start, its own at an uninstall), by its recorded pid + start time (stopRecordedServer); never a pid <= 1
+  'src/core/diagnostics/local-probes.ts': 1,       // a probe child it started off the loop, by the pid the pool told, at the CLI's exit (the pool's own kill message may die with the process); never a pid <= 1
   'src/core/leader/switch/side.ts': 1,             // a trial or leader server the switch spawned itself that did not answer in time (SIGKILL); its stops go through trial-start/process.ts stopPid
   'src/core/trial-start/process.ts': 2,            // stopPid (SIGTERM, then SIGKILL after the grace) for the servers the leader switch and the restore drill start: the switch's from the home's lock or standby file (a standby's confirmed by its port first), the drill's the child it spawned; never a pid <= 1
   'src/core/leader/switch/flow.ts': 1,             // tests only (WALNUT_LEADER_SWITCH_KILL_AT): the switch command kills itself, as a crash would
@@ -73,12 +74,12 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/core/companion-build/box-smoke.ts': 1,      // the local daemon of the smoke server it launched (its daemon.pid, checked against its command line)
   'src/core/companion-build/box.ts': 1,            // ends itself so its launcher starts the trial build
   'src/core/cloud-setup/providers/aws.ts': 1,      // its own CLI child's group, on timeout
-  'src/core/cloud-setup/providers/cli-exec.ts': 3, // same
+  'src/core/cloud-setup/providers/cli-exec.ts': 4, // same (one through killChildGroup, for a child started off the event loop)
   'src/core/expose/install-cli.ts': 1,             // its own install shell's group, on timeout or shutdown
   'src/core/health-monitor/custom-metrics.ts': 1,  // its own metric command's group, at the deadline, the output cap or a config change
   'src/core/host-server/host-file-build.ts': 1,    // its own clone build's group, at the deadline
   'src/core/plugin-npm-install.ts': 1,             // its own npm child's group
-  'src/core/process-group-kill.ts': 1,             // safeKillProcessGroup itself (refuses pid <= 1)
+  'src/core/process-group-kill.ts': 2,             // safeKillProcessGroup itself (refuses pid <= 1), and killChildGroup's use of it for a child started here
   'src/core/stt/engine-llama.ts': 1,               // the llama-server an earlier server spawned from this install (its pidfile, checked against /proc cmdline)
   'src/core/tailscale-install.ts': 1,              // its own brew child's group, on timeout
   'src/core/time-tracking/outside-collector.ts': 1,// its own collector child's group
@@ -103,7 +104,7 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/providers/host-exec-matcher.ts': 1,         // the wait_for matcher ends its own process once the daemon that started it is gone
   'src/providers/daemon-boot-proof.ts': 1,         // the trial daemon it spawned detached, its group only while that leader lives
   'src/providers/host-fix-core.ts': 3,             // its own fix-script child (a process.kill wrapper + its two calls)
-  'src/providers/spawn-pool.ts': 2,                // a child its own Worker spawned, once that Worker died: kill() of a lost child and giveUp's SIGTERM of one
+  'src/providers/spawn-pool.ts': 3,                // a child its own Worker spawned, once that Worker died: kill() and killGroup() of a lost child and giveUp's SIGTERM of one
                                                    // still running (pid > 1; nothing else reaps it, so it stays this process's zombie and its pid cannot be reused)
   'src/providers/local-daemon.ts': 1,              // an ISOLATED daemon it manages (refuses the production dir)
   'src/providers/trigger-check-core.ts': 1,        // its own check-script child's group
@@ -176,7 +177,7 @@ const INDIRECT_SIGNAL_BUDGET: Record<string, number> = {
   'src/providers/stop-unanswered-hook.ts': 2,
 };
 
-const RAW_HELPERS = new Set(['safeKillProcessGroup', 'killProcessGroup', 'signalProcessGroup']);
+const RAW_HELPERS = new Set(['safeKillProcessGroup', 'killProcessGroup', 'signalProcessGroup', 'killChildGroup']);
 
 /** Shell text that sends a signal. `kill -0` is an existence probe and does not count. */
 const SHELL_SIGNAL = /\b(?:pkill|killall)\b|\bkill\s+(?!-0\b)[-$"'`(%\d]/;
@@ -378,7 +379,7 @@ describe('signal-call ratchet', () => {
 
   it('the scan sees the session store at all (a broken walker would pass everything)', () => {
     expect(byFile.get('src/core/session-health-monitor.ts')?.killShaped.length).toBeGreaterThan(0);
-    expect(byFile.get('src/core/process-group-kill.ts')?.raw.length).toBe(1);
+    expect(byFile.get('src/core/process-group-kill.ts')?.raw.length).toBe(2);
     expect(isSessionStoreFile('src/core/session-tracker.ts')).toBe(true);
     expect(isSessionStoreFile('src/core/sessions/owner-stop.ts')).toBe(true);
     expect(indirect.get('src/providers/daemon-start-cmd.ts')).toHaveLength(1);

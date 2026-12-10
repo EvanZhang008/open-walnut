@@ -27,10 +27,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { taskDirRoot } from '../../lib/task-dir.js';
 import { accountInfo, knownAccount, primeAccount } from '../../lib/account.js';
+import { execFile } from '../../lib/spawn-off-thread.js';
 
 // The account's home is read ahead, off the thread, as this module loads with the server: the
 // first daemon connect asks semanticLaneDecision, and its lookup was a synchronous child there.
-void primeAccount().catch(() => null);
+// Its `id -P` / getent starts off the event loop (the module's default is node's own, for the process manager).
+void primeAccount({ execFile: execFile as never }).catch(() => null);
 
 export type SemanticLaneReason = 'opt-in' | 'opt-out' | 'test-runner' | 'ephemeral' | 'temp-home' | 'task-dir' | 'fake-home' | 'default';
 

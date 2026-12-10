@@ -91,7 +91,7 @@
  * identity carries no hash — see src/core/helper-build.ts.)
  */
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../lib/spawn-off-thread.js';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

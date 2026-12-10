@@ -1,4 +1,5 @@
-import { execSync, execFile as execFileCb } from 'node:child_process'
+import { execSync } from 'node:child_process'
+import { execFile as execFileCb } from '../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import { promisify } from 'node:util'
 

@@ -26,7 +26,7 @@
  * Pure decision plus an injectable io; the default io is async only (execFile, node:net), so the
  * check never blocks the event loop.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import net from 'node:net'
 
 export type LocalNetworkVerdict = 'reachable' | 'blocked' | 'unknown'

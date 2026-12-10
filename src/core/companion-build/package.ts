@@ -15,7 +15,7 @@
  * step on the box. Built once per build id and kept in the data dir's cache.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { thisMachine } from '../own-machine.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'

@@ -12,7 +12,7 @@
  * instead of filling memory or hanging.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import { getConfig } from '../config-manager.js'
 import { allHubPortRules, hubForwardsFileOf, hubPortStatus, ownWalnutPorts, type HubPortRule, type HubPortStatus } from '../hosts/hub-ports.js'
 import { checkScriptInput, runBoundedScript, SCRIPT_STDERR_TAIL, type ScriptInput, type ScriptResult } from '../../providers/host-script-core.js'

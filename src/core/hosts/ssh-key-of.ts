@@ -8,7 +8,7 @@
  * Async with a deadline (a route calls it); any failure answers null and the walkthrough keeps
  * its default commands.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { realSshReachAllowed } from '../../lib/real-ssh-guard.js'

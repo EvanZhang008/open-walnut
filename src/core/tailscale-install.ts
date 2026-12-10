@@ -17,7 +17,7 @@
 
 import path from 'node:path'
 import { access, constants as fsConstants } from 'node:fs/promises'
-import { execFile, spawn as realSpawn } from 'node:child_process'
+import { execFile, spawn as realSpawn } from '../lib/spawn-off-thread.js'
 import type { Readable } from 'node:stream'
 import { gitChildEnv } from '../lib/git-env.js'
 import { safeKillProcessGroup } from './process-group-kill.js'

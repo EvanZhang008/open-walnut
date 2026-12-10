@@ -7,7 +7,7 @@
  * inherits the operator's own environment.
  */
 
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn } from '../../../lib/spawn-off-thread.js'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'

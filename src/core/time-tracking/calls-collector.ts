@@ -15,7 +15,7 @@
  * (`time.outside.enabled`; `time.calls.enabled: false` turns calls off alone).
  */
 
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn } from '../../lib/spawn-off-thread.js'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'

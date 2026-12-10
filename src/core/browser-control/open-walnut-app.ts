@@ -7,7 +7,7 @@
  * (`open-walnut://open?to=…`), which brings it forward on that place.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { access } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'

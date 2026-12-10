@@ -16,7 +16,7 @@
  * timeouts) — a hung TCC probe must degrade, never pin a browser connection.
  */
 import { Router } from 'express';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { getPermissionsReport } from '../../core/permissions/darwin.js';
 import { requestCalendarAccess } from '../../core/calendar/sources/eventkit.js';
 import { bus } from '../../core/event-bus.js';

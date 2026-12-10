@@ -4,7 +4,7 @@
  * Runs the whisper-cli binary with ffmpeg for audio conversion.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { log } from '../../logging/index.js';

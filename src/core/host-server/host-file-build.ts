@@ -27,13 +27,13 @@
  * would send that same file on every later try.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { gitChildEnv } from '../../lib/git-env.js'
 import { withUtilityQosClamp } from '../../lib/background-qos.js'
-import { safeKillProcessGroup } from '../process-group-kill.js'
+import { killChildGroup } from '../process-group-kill.js'
 import { DAEMON_SOURCE_FILES } from '../../providers/daemon-version-check.js'
 import { daemonVersionAt, staleDependencies } from './clone-deps.js'
 import type { HostFileTarget } from './host-target.js'
@@ -82,7 +82,7 @@ function run(cmd: string, args: string[], opts: { cwd: string; env?: NodeJS.Proc
     child.stdout?.on('data', (c: Buffer) => out.push(c))
     child.stderr?.on('data', (c: Buffer) => { err = (err + c.toString()).slice(-4000) })
     let hard: ReturnType<typeof setTimeout> | undefined
-    const signal = (sig: NodeJS.Signals) => { safeKillProcessGroup(child.pid, sig) }
+    const signal = (sig: NodeJS.Signals) => { killChildGroup(child, sig) }
     const timer = setTimeout(() => {
       signal('SIGTERM')
       hard = setTimeout(() => signal('SIGKILL'), KILL_GRACE_MS)

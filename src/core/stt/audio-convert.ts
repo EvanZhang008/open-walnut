@@ -3,7 +3,7 @@
  * Converts browser-recorded WebM/Opus to 16kHz mono WAV for local STT engines.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { readFile, stat, writeFile, unlink, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

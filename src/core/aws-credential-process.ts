@@ -23,7 +23,7 @@
  * ~/.claude/settings.json (see credential-resolver.readClaudeCredentialExport),
  * never a project-level file, so a checked-out repo can't inject a command.
  */
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { log } from '../logging/index.js';
 
 /** Temporary AWS credentials resolved from a credential_process command. */

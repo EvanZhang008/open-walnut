@@ -10,7 +10,7 @@
  * means this source reports not-configured with an actionable message instead of
  * crashing.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { log } from '../../../logging/index.js';
 import {
@@ -18,7 +18,7 @@ import {
   type HelperSpec,
 } from '../../helper-build.js';
 import { findDesktopAppWith } from '../../../providers/desktop-app.js';
-import { safeKillProcessGroup } from '../../process-group-kill.js';
+import { killChildGroup } from '../../process-group-kill.js';
 import { CalendarHelperError } from '../helper-error.js';
 import type {
   CalendarEvent,
@@ -190,7 +190,7 @@ function execHelperGroup<T>(cmd: CalendarCommand, args: string[], timeoutMs: num
     let stdout = '';
     let timedOut = false;
     let settled = false;
-    const killGroup = () => { safeKillProcessGroup(child.pid, 'SIGKILL'); };
+    const killGroup = () => { killChildGroup(child, 'SIGKILL'); };
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup();

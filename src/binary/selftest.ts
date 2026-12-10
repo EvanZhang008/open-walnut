@@ -124,6 +124,22 @@ export async function runSelftest(): Promise<number> {
       },
     },
     {
+      // The server's short children start on the spawn pool's thread (src/lib/spawn-off-thread.ts),
+      // a Worker made from a blob: it must load in this file, and its child must answer.
+      name: 'spawn-off-thread', required: true, run: async () => {
+        const off = await import('../lib/spawn-off-thread.js')
+        const { stdout } = await promisify(off.execFile)('/bin/sh', ['-c', 'echo off-thread'], { encoding: 'utf8', timeout: 30_000 })
+        if (stdout.trim() !== 'off-thread') throw new Error(`execFile answered ${JSON.stringify(stdout)}`)
+        const child = off.spawn('/bin/sh', ['-c', 'cat'], { stdio: ['pipe', 'pipe', 'ignore'] })
+        let echoed = ''
+        child.stdout!.on('data', (d: Buffer) => { echoed += d.toString() })
+        const code = await new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); child.stdin!.end('streamed') })
+        if (code !== 0 || echoed !== 'streamed') throw new Error(`spawn answered ${code} ${JSON.stringify(echoed)}`)
+        if (off.__offThreadPoolForTest.pending() !== 0) throw new Error('a call still waits on the pool')
+        return 'execFile and a streamed spawn on the pool\'s thread'
+      },
+    },
+    {
       // Not required: a file whose bytecode was rejected still works, it only starts
       // about 10x slower. The release rehearsal requires it on every target.
       name: 'bytecode', required: false, run: async () => {

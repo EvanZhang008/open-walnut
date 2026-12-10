@@ -10,7 +10,8 @@
  * is not ephemeral, which would boot the smoke server on the box's real data.
  */
 
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fsp from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'

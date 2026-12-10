@@ -19,7 +19,7 @@
  * ~/.zshrc is read by zsh and never by sh.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import { trialDialRefusal } from './daemon-dial-gate.js'
 
 export const REMOTE_BEGIN_MARKER = '__WALNUT_BEGIN__'

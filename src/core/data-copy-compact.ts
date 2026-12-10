@@ -16,7 +16,7 @@
  * own WALNUT_HOME only (a test or ephemeral server's home is its own). All I/O is
  * streamed (zlib streams run on the thread pool): the event loop never holds a file.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import fsp from 'node:fs/promises'

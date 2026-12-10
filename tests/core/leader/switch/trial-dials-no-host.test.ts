@@ -476,7 +476,11 @@ interface Found {
 
 /** child_process calls that start a program. */
 const PROCESS_CALLS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork'])
-const CHILD_PROCESS = new Set(['child_process', 'node:child_process'])
+/**
+ * node:child_process, and src/lib/spawn-off-thread.ts, which has its execFile, exec and spawn by
+ * name (started off the event loop): a call through either starts a program.
+ */
+const CHILD_PROCESS = { has: (mod: string) => mod === 'child_process' || mod === 'node:child_process' || /(^|\/)spawn-off-thread\.js$/.test(mod) }
 const WS_MODULES = new Set(['ws', '#ws'])
 
 /**
@@ -632,7 +636,7 @@ describe('every dial primitive says what keeps a trial from dialling (ratchet)',
   const found = new Map<string, Found>()
   for (const abs of sourceFiles(path.join(ROOT, 'src'))) {
     const text = fs.readFileSync(abs, 'utf8')
-    if (!/WebSocket|\bWS\b|DaemonConnection|ssh|scp|InProcessDaemon|createDaemonRuntime|child_process|['"]#?ws['"]/.test(text)) continue
+    if (!/WebSocket|\bWS\b|DaemonConnection|ssh|scp|InProcessDaemon|createDaemonRuntime|child_process|spawn-off-thread|['"]#?ws['"]/.test(text)) continue
     const f = scan(text, abs)
     if (f.ws || f.ssh || f.conn || f.inproc || f.proc) found.set(path.relative(ROOT, abs), f)
   }

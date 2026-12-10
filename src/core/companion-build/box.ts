@@ -14,7 +14,8 @@
  * Every step runs on the request path of the live server, so all I/O is async.
  */
 
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'

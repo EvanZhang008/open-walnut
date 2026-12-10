@@ -94,14 +94,19 @@ describe('killLeftoverProbes', () => {
   // Review round 1, item 14: a probe child a deadline gave up on must not keep the CLI alive.
   it('ends a probe child that is still running', async () => {
     // The shell and the deadline both last ten minutes, longer than any test may run: only the kill
-    // can end the probe.
-    const shell = fakeShell('bash', 'sleep 600')
+    // can end the probe. The shell says its pid once it runs (its start may be on another thread).
+    const marker = path.join(dir, 'probe-pid')
+    const shell = fakeShell('bash', `echo $$ > ${marker}.tmp && mv ${marker}.tmp ${marker}; sleep 600`)
     const answer = captureLoginShellPath({ SHELL: shell, HOME: dir }, 600_000)
-    await new Promise((r) => setTimeout(r, 50))
+    await vi.waitFor(() => expect(fs.existsSync(marker)).toBe(true), { timeout: 10_000, interval: 20 })
+    const pid = Number(fs.readFileSync(marker, 'utf8').trim())
+    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
     expect(liveProbeChildren()).toBe(1)
     expect(killLeftoverProbes()).toBe(1)
     expect(liveProbeChildren()).toBe(0)
+    // The caller is answered at once, though the shell's own child still holds its output open.
     expect(await answer).toBeNull()
+    await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 5_000, interval: 20 })
   })
 })
 

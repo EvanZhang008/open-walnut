@@ -19,7 +19,7 @@
 
 import fs from 'node:fs'
 import os from 'node:os'
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { log } from '../../logging/index.js'
 import { createHostRuntime, type HostPreflightResult, type HostRuntimeDeps } from '../../providers/host-runtime-core.js'
 import { createHostFix, type HostFixAction } from '../../providers/host-fix-core.js'

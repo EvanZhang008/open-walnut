@@ -12,7 +12,8 @@
  * dispute, so callers can apply the result blindly.
  */
 
-import { spawn, execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { log } from '../../logging/index.js';
 import { sttSpawnEnv } from './spawn-env.js';

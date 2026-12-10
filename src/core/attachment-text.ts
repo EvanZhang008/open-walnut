@@ -12,7 +12,7 @@
  *   src/core/helper-build.ts (system frameworks only, no third-party deps). No
  *   swiftc on the box and the feature quietly degrades to 'unavailable'.
  */
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'

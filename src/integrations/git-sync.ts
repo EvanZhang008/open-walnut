@@ -1,4 +1,5 @@
-import { execSync, exec, spawn } from 'node:child_process';
+import { execSync } from 'node:child_process';
+import { exec, spawn } from '../lib/spawn-off-thread.js';
 import { gitChildEnv } from '../lib/git-env.js';
 import { withUtilityQosClamp } from '../lib/background-qos.js';
 import { promisify } from 'node:util';
@@ -9,7 +10,7 @@ import { CLOUD_MODE, WALNUT_HOME } from '../constants.js';
 import { NOTE_ATTACHMENT_DIR } from '../core/notes/attachment-dir.js';
 import { bus, EventNames } from '../core/event-bus.js';
 import { markCriticalSection } from '../core/event-loop-monitor.js';
-import { safeKillProcessGroup } from '../core/process-group-kill.js';
+import { killChildGroup } from '../core/process-group-kill.js';
 import { gitQuietAt, oldestOwnGitStart, refuseGitInQuiet, trackOwnGit } from './git-children.js';
 import { log } from '../logging/index.js';
 import { gitConfigMemo } from './git-config-memo.js';
@@ -356,7 +357,7 @@ export async function execGitGroup(
     // Escalate SIGTERM → SIGKILL on the GROUP (negative pid). `git` traps TERM
     // and can take a while to unwind a large pack, so don't trust it to exit.
     const killGroup = (signal: NodeJS.Signals): void => {
-      safeKillProcessGroup(child.pid, signal);
+      killChildGroup(child, signal);
     };
 
     const timer = setTimeout(() => {
@@ -443,7 +444,7 @@ export async function execGitArgsRaw(
     child.stderr?.on('data', (data: string) => { stderr += data; });
 
     const killGroup = (signal: NodeJS.Signals): void => {
-      safeKillProcessGroup(child.pid, signal);
+      killChildGroup(child, signal);
     };
     const timer = setTimeout(() => {
       timedOut = true;

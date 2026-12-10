@@ -41,7 +41,7 @@
  * every other remote operation (fs.read/ls/find/stat).
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

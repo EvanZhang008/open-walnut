@@ -23,7 +23,7 @@
  * machine that has none of these CLIs installed.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { withPrivateTmp } from '../../lib/cli-private-tmp.js';
 import fs from 'node:fs';
 import os from 'node:os';

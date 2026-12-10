@@ -8,7 +8,7 @@
  * The question is `<file> --json store-formats` (src/commands/session-prompts.ts), which opens
  * nothing. A build before the command fails it, and reads as knowing no format.
  */
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

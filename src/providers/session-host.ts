@@ -20,7 +20,7 @@
  *    the product; an identity improvement must never be able to take them down.
  *    It is logged and reported as "not isolated" rather than quietly pretended.
  */
-import { spawn } from 'node:child_process';
+import { spawn } from '../lib/spawn-off-thread.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';

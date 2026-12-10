@@ -39,7 +39,7 @@
 
 import os from 'node:os';
 import fsp from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { bus, EventNames } from './event-bus.js';
 import { log } from '../logging/index.js';
 import { createGitStatus, type GitRepoStatus } from '../providers/git-diff-core.js';

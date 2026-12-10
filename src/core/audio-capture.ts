@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import { randomBytes } from 'node:crypto'
 import { RECORDINGS_DIR, TMP_DIR } from '../constants.js'
 import { bus, EventNames } from './event-bus.js'

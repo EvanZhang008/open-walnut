@@ -20,7 +20,7 @@
  * session-side run has: the file unpacks and prunes as it would for the first
  * session, then exits. Isolated servers (tests, ephemeral, a smoke boot) skip it.
  */
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isComplete, runtimeRootsFor, RUNTIME_PLACE_ENV } from '../../binary/runtime-tree.js'

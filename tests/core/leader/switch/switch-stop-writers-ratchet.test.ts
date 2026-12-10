@@ -264,7 +264,8 @@ describe('the switch stop\'s writers, as child processes', () => {
     for (const file of sources(path.join(ROOT, 'src'))) {
       const rel = path.relative(ROOT, file)
       if (rel === path.join('src', 'integrations', 'git-sync.ts')) continue
-      const n = [...code(file).matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync|execSync|exec)\(\s*['"`]git[ '"`]/g)].length
+      // spawnOffThread: src/lib/spawn-off-thread.ts's spawn under the name a file gives it beside node's own.
+      const n = [...code(file).matchAll(/\b(?:spawn|spawnOffThread|spawnSync|execFile|execFileSync|execSync|exec)\(\s*['"`]git[ '"`]/g)].length
       if (n) found[rel] = n
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(GIT_CHILDREN).map(([k, [n]]) => [k, n])))

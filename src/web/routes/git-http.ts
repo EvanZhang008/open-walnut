@@ -27,6 +27,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { spawn as spawnOffThread } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { gitChildEnv } from '../../lib/git-env.js'
@@ -357,7 +358,7 @@ function runHttpBackend(req: Request, res: Response, pathInfo: string, skipMater
     // for a push-every-30s repo) and write bitmaps so fetch stays O(refs).
     // gc self-daemonizes (setsid) — spawn-and-forget, never blocks a request.
     if (pathInfo === '/git-receive-pack' && code === 0) {
-      const gc = spawn('git', [
+      const gc = spawnOffThread('git', [
         '-C', path.join(repoRoot, HUB_REPO_NAME),
         '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',
         'gc', '--auto', '--quiet',

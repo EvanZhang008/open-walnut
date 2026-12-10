@@ -13,7 +13,7 @@
  * checks each object's format. Its answers must match the hashes we computed.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../lib/spawn-off-thread.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

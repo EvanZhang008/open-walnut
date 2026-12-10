@@ -28,7 +28,7 @@
  * feature is disabled Walnut NEVER touches pmset — a user-set flag stays theirs.
  */
 
-import { execFile as execFileCb } from 'node:child_process';
+import { execFile as execFileCb } from '../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { accountInfo, knownAccount } from '../lib/account.js';
 import { log } from '../logging/index.js';

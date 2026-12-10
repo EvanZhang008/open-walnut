@@ -27,7 +27,7 @@
 import type { Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import yaml from 'js-yaml';
 import { log } from '../logging/index.js';
 import { isMemorySafetyEnforced, screenMemoryText } from './memory-safety.js';

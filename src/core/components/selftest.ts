@@ -5,7 +5,7 @@
  * downloaded and nothing asks for a permission.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../../lib/spawn-off-thread.js';
 import { componentStatus, holdComponentInstalls, loadComponent } from './index.js';
 import { embeddingThroughWorker, type EmbedWorkerChoice } from './selftest-embedding.js';
 import { smokeComponent } from './smoke.js';

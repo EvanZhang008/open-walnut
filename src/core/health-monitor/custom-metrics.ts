@@ -18,9 +18,9 @@
  * the event loop, and only on the server that takes actions (never an isolated one).
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import { log } from '../../logging/index.js'
-import { safeKillProcessGroup } from '../process-group-kill.js'
+import { killChildGroup } from '../process-group-kill.js'
 import type { AlarmDef, Comparison } from './types.js'
 
 export interface CustomMetricConfig {
@@ -116,7 +116,7 @@ const shRun: CommandRunner = (command, signal) => new Promise((resolve, reject) 
   const stop = (why: string): void => {
     if (failure) return
     failure = new Error(why)
-    safeKillProcessGroup(child.pid, 'SIGKILL')
+    killChildGroup(child, 'SIGKILL')
     giveUp = setTimeout(() => settle(failure), KILL_SETTLE_MS)
   }
   const deadline = setTimeout(() => stop(`timed out after ${COMMAND_TIMEOUT_MS / 1000}s`), COMMAND_TIMEOUT_MS)

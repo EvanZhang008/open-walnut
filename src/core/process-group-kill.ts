@@ -20,6 +20,25 @@
  */
 import { log } from '../logging/index.js'
 
+/**
+ * Signal the group of a child this process started (detached: it leads its own group). A child
+ * started off the event loop (src/lib/spawn-off-thread.ts) is signalled by the pool's thread,
+ * which knows its pid the moment it starts (this thread hears it a message later); one still
+ * waiting its turn never starts.
+ */
+export function killChildGroup(
+  child: { pid?: number; kill(signal?: NodeJS.Signals): boolean; killGroup?: (signal: NodeJS.Signals) => boolean },
+  signal: NodeJS.Signals,
+): boolean {
+  if (typeof child.killGroup === 'function') {
+    try { return child.killGroup(signal) } catch { return false }
+  }
+  if (child.pid === undefined) {
+    try { return child.kill(signal) } catch { return false }
+  }
+  return safeKillProcessGroup(child.pid, signal)
+}
+
 /** True when the pid is plausibly a real spawned child (group leader). */
 export function isSafeGroupPid(pid: unknown): pid is number {
   return typeof pid === 'number' && Number.isInteger(pid) && pid > 1

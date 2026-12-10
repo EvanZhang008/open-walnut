@@ -8,7 +8,8 @@
  * design: one dictation at a time, second start returns busy.
  */
 
-import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { readFile, unlink, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

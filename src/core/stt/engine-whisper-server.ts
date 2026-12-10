@@ -20,7 +20,8 @@
  *   5. Node process exits → cleanup handler kills daemon
  */
 
-import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

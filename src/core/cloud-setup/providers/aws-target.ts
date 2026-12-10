@@ -9,7 +9,7 @@
  * itself is pinned to both through `-c account` / `-c region`.
  */
 
-import { execFile } from 'node:child_process'
+import { execFile } from '../../../lib/spawn-off-thread.js'
 import fs from 'node:fs/promises'
 import { promisify } from 'node:util'
 import type { CloudSetupTarget } from '../job-types.js'

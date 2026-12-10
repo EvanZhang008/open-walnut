@@ -15,7 +15,7 @@
  * and memory allow (hostSlots), counting the starts admitted there and not yet running.
  */
 import os from 'node:os';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';

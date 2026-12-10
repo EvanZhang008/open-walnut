@@ -19,7 +19,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { access, constants as fsConstants } from 'node:fs/promises'
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 
 /** True for an IPv4 address in 100.64.0.0/10 (carrier-grade NAT, which tailnets reuse). */
 export function isCgnatV4(ip: string): boolean {

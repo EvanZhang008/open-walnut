@@ -18,7 +18,7 @@
  *            server refuses to start a daemon of its own. Never while an update's runner
  *            is at work: its own tail decides.
  */
-import { execFile } from 'node:child_process'
+import { execFile } from '../lib/spawn-off-thread.js'
 import fsp from 'node:fs/promises'
 import { NetUpdateHeldError, runDetachedUpdate, shq, type DetachedUpdateHost, type NetUpdateIoOptions } from './daemon-net-update-io.js'
 import { judgeServiceUpdate } from './daemon-service-update.js'

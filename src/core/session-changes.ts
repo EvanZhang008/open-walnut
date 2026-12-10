@@ -38,7 +38,7 @@
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import {
   readSessionJsonlContent,

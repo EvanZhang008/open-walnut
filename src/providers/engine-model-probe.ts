@@ -14,7 +14,7 @@
  * picker can never stack adapter spawns or hang a route.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../lib/spawn-off-thread.js'
 import readline from 'node:readline'
 import fs from 'node:fs'
 import os from 'node:os'

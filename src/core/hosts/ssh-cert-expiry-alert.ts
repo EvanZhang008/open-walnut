@@ -462,7 +462,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const { linkTarget } = await import('./link.js')
   const { CLOUD_BOX_HOST_ALIAS } = await import('./cloud-box-host.js')
   const { sshCertificateExpiry } = await import('../../providers/ssh-credential-evidence.js')
-  const { execFile } = await import('node:child_process')
+  const { execFile } = await import('../../lib/spawn-off-thread.js')
   const targetOf = async (host: string): Promise<SshTarget | null> => {
     const t = linkTarget(host, await getConfig())
     return t.via || !t.hostname ? null : t

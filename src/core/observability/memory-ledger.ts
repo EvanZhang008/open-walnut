@@ -13,7 +13,7 @@
  * few thousand rows): it runs on the event loop at every sample.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { LOG_DIR } from '../../constants.js';

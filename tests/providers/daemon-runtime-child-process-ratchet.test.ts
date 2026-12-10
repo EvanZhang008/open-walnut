@@ -99,8 +99,8 @@ const ALLOWED: Record<string, Entry> = {
       { file: `${P}daemon-session-shell.ts`, call: 'primeAccount', has: /^childUse$/ },
     ],
   },
-  [`${P}spawn-pool.ts`]: {
-    reason: 'the runtime\'s own start mechanism inside another program: its thread starts the children with the umask it is given, and their env and cwd come filled in by createDaemonChildSpawn',
+  [`${P}spawn-pool-worker.ts`]: {
+    reason: 'the runtime\'s own start mechanism inside another program (spawn-pool.ts runs this code on its thread): it starts the children with the umask it is given, and their env and cwd come filled in by createDaemonChildSpawn',
     injection: 'createSpawnPool({ umask: CHILD_UMASK }) handed to createDaemonChildSpawn as `pool`',
     checks: [{ file: S, re: /createSpawnPool\(\{ umask: CHILD_UMASK,/ }, { file: S, re: /\.\.\.\(spawnPool \? \{ pool: spawnPool \} : \{\}\)/ }],
   },

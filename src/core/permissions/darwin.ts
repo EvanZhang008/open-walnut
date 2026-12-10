@@ -16,7 +16,7 @@
  * 4. 'unknown' ≠ 'denied'. A probe that couldn't run must not send the user
  *    to System Settings to fix a grant that may already be fine.
  */
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { permissionsApplicable } from './applicable.js';
 import { calendarAccessReport, calendarGrantApp, calendarHelperFallback } from '../calendar/sources/eventkit.js';

@@ -8,10 +8,10 @@
  * shutdown (ExposeSupervisor.shutdown).
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import os from 'node:os'
-import { safeKillProcessGroup } from '../process-group-kill.js'
+import { killChildGroup } from '../process-group-kill.js'
 
 export interface InstallResult { ok: boolean; output: string }
 
@@ -41,10 +41,10 @@ function duration(ms: number): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
-/** The install shell's own group (it was spawned detached, so its pid is the group's id). */
-function signalGroup(pid: number | undefined, signal: NodeJS.Signals): void {
-  // Refuses a pid <= 1 (a broadcast); a group already gone is fine.
-  if (pid !== undefined) safeKillProcessGroup(pid, signal)
+/** The install shell's own group (it was spawned detached, so it leads its group). */
+function signalGroup(child: { pid?: number; kill(signal?: NodeJS.Signals): boolean }, signal: NodeJS.Signals): void {
+  // Refuses a pid <= 1 (a broadcast); a group already gone is fine; the pool's thread signals one started off the event loop.
+  killChildGroup(child, signal)
 }
 
 /**
@@ -71,9 +71,9 @@ export function shellInstall(command: string, env: Record<string, string>, timeo
     const stop = (why: string) => {
       if (stopReason || settled) return
       stopReason = why
-      signalGroup(child.pid, 'SIGTERM')
+      signalGroup(child, 'SIGTERM')
       const kill = setTimeout(() => {
-        signalGroup(child.pid, 'SIGKILL')
+        signalGroup(child, 'SIGKILL')
         const giveUp = setTimeout(() => done(false, `\n${why}`), CLOSE_GRACE_MS)
         giveUp.unref?.()
         timers.push(giveUp)
@@ -90,7 +90,7 @@ export function shellInstall(command: string, env: Record<string, string>, timeo
     const finish = (code: number | null) => {
       if (stopReason) {
         // Stopped: what the shell left behind in its group goes with it.
-        signalGroup(child.pid, 'SIGKILL')
+        signalGroup(child, 'SIGKILL')
         return done(false, `\n${stopReason}`)
       }
       // The exit code only when it printed nothing: its last line says more.

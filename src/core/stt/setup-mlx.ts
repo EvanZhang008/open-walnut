@@ -16,7 +16,7 @@
  * running. Downloading here shows real progress and finishes before first use.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { readdir, stat, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';

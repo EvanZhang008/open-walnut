@@ -30,7 +30,7 @@
  *   <data>/cache/host-server/files/<id>/walnut-<target>.json  its sha256s, written last
  */
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../../lib/spawn-off-thread.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'

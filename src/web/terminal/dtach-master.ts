@@ -36,7 +36,7 @@
  */
 
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { log } from '../../logging/index.js'
 
 export interface ShellResult { code: number; stdout: string; stderr: string }

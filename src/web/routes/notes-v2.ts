@@ -10,7 +10,7 @@
 
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { execFile } from '../../lib/spawn-off-thread.js'
 import { createHash } from 'node:crypto'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { PARTIAL_SEARCH, replicaNotesReads } from '../../replica/notes-routes.js'

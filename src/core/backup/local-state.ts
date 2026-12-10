@@ -19,7 +19,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { pidAlive, processStart } from '../self-update/install-lock.js';
 import { readMachineId } from '../machine-id.js';
 import { isMachineId } from '../../providers/machine-id-core.js';

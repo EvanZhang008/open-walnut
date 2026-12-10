@@ -2,7 +2,7 @@
  * STT system detection — scan for available engines, binaries, and models.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { stat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
