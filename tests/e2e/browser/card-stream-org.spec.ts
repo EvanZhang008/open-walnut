@@ -13,15 +13,16 @@
  *   2. the stream goes on: the live entry itself shows the second half before the stored card takes
  *      over (the words grow as they are written, never only on the stored card);
  *   3. the turn ends: the card holds the whole words once (the stored answer took the live words'
- *      place), never doubled and never gone in any frame; from the moment its words first showed to
- *      the stored card, the card's top and the words' own top did not move (0 px), and the card's
- *      height did not change at the hand-over. Before 2026-12-10 the live card drew his message as one
- *      "You asked" line and the stored card drew it as an entry above the answer: at the hand-over the
- *      words' top went 230 to 510.7 px and the height 296.5 to 619.2 px. The live words are now the
- *      stored entry, built and drawn by its own code (card-live-thread.ts, card-live-words.tsx). A new
- *      thread's subject is his first words until the stored card brings the one its end line gives
- *      (the store's own title rules; the live card does not guess them): the words' top and the height
- *      are read below the subject. The frames are saved to frames.json.
+ *      place), never doubled and never gone in any frame. The brief's rules (2026-12-10): while
+ *      written, the card's top and the words' top from the card's top do not move (rule 1) and
+ *      nothing above the words changes (rule 2: the head's title, latest line and state are one); the
+ *      words show once in every frame (rule 3); at the hand-over (rule 4) the card's top stays and the
+ *      words move by exactly what the head gained (the subject and latest line the end line gave, which
+ *      the stored card brings; the live card does not guess them), nothing else. Before 2026-12-10 the
+ *      live card drew his message as one "You asked" line and the stored card drew it as an entry
+ *      above the answer: at the hand-over the words' top went 230 to 510.7 px and the height 296.5 to
+ *      619.2 px. The live words are now the stored entry, built and drawn by its own code
+ *      (card-live-thread.ts, card-live-words.tsx). The frames are saved to frames.json.
  *
  * The switches the server acts on are held in one holdServerFlags call (card-stream.spec.ts says why).
  * Invented garden data.
@@ -141,7 +142,7 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   // gone), whether the live entry is there and holds the second half, the card's top and height, and
   // the top of the words themselves (the text that holds FIRST).
   await page.evaluate(({ first, second, id }) => {
-    type Frame = { seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; title: number }
+    type Frame = { seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; head: string; headH: number }
     const w = window as unknown as { __frames: Frame[] }
     w.__frames = []
     const root = document.querySelector('[data-testid="org-rail"]')!
@@ -165,7 +166,8 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
         seen: (root.textContent ?? '').split(first).length - 1,
         live: !!live, liveSecond: !!live?.textContent?.includes(second),
         top: box?.top ?? Number.NaN, height: box?.height ?? Number.NaN, words,
-        title: card?.querySelector('[data-testid="org-thread-title"]')?.getBoundingClientRect().height ?? Number.NaN,
+        head: card ? ['org-thread-title', 'org-thread-latest'].map((x) => card.querySelector(`[data-testid="${x}"]`)?.textContent ?? '-').join('|') + `|${card.getAttribute('data-state')}` : '',
+        headH: card?.querySelector('[data-testid="org-thread-head"]')?.getBoundingClientRect().height ?? Number.NaN,
       }
     }
     new MutationObserver(() => { w.__frames.push(read()) }).observe(root, { childList: true, subtree: true, characterData: true })
@@ -183,7 +185,7 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(text).not.toContain('Here is how the orchard stands.')
   expect(text).not.toContain('Ask me about the apple row next.')
   expect(text).not.toContain('walnut-c')
-  const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; title: number }> }).__frames)
+  const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number; head: string; headH: number }> }).__frames)
   fs.writeFileSync(`${SHOTS}/frames.json`, JSON.stringify(frames))
   expect(frames.length).toBeGreaterThan(10)
   expect(Math.max(...frames.map((f) => f.seen)), 'never doubled').toBe(1)
@@ -194,12 +196,22 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(grew, 'the live entry showed the second half').toBeGreaterThanOrEqual(0)
   expect(handOver, 'the stored card took over').toBeGreaterThan(grew)
   expect(frames.every((f) => Number.isFinite(f.top) && Number.isFinite(f.words)), 'the card and its words are drawn in every frame').toBe(true)
-  const moved = (pick: (f: (typeof frames)[number]) => number) => Math.max(...frames.map((f) => Math.abs(pick(f) - pick(frames[0]!))))
-  expect(moved((f) => f.top), 'the card\'s top did not move from its live words to the stored card').toBe(0)
-  // The subject is the thread's first words (his message here, two lines) until the stored card brings the one its
-  // end line gave (one line): new words, not a move. The words' place and the card's height are read below the subject.
-  expect(moved((f) => f.words - f.title), 'the words\' top did not move from its live words to the stored card').toBe(0)
-  expect((frames[handOver]!.height - frames[handOver]!.title) - (frames[handOver - 1]!.height - frames[handOver - 1]!.title), 'the card\'s height did not change at the hand-over').toBe(0)
+  // Rules 1 and 2 while written: every live frame against the first.
+  const written = frames.slice(0, handOver)
+  const px = (x: number) => Math.round(x)
+  const moved = (pick: (f: (typeof frames)[number]) => number) => Math.max(...written.map((f) => Math.abs(px(pick(f)) - px(pick(written[0]!)))))
+  const liveEnd = frames[handOver - 1]!
+  const stored = frames[handOver]!
+  const rules = {
+    cardMoved: moved((f) => f.top), wordsMoved: moved((f) => f.words - f.top), heads: [...new Set(written.map((f) => f.head))],
+    handover: { cardMoved: px(stored.top) - px(liveEnd.top), wordsMoved: px(stored.words - stored.top) - px(liveEnd.words - liveEnd.top), headGrew: px(stored.headH) - px(liveEnd.headH), height: px(stored.height) - px(liveEnd.height), heads: [liveEnd.head, stored.head] },
+  }
+  console.log(`[cardstream-org] frames=${frames.length} written=${written.length} rules=${JSON.stringify(rules)}`)
+  expect.soft(rules.cardMoved, 'rule 1: the card\'s top never moves while written').toBe(0)
+  expect.soft(rules.wordsMoved, 'rule 1: the words\' top from the card\'s top never moves while written').toBe(0)
+  expect.soft(rules.heads, 'rule 2: nothing above the words changes while written').toHaveLength(1)
+  expect.soft(rules.handover.cardMoved, 'rule 4: the card\'s top stays at the hand-over').toBe(0)
+  expect.soft(rules.handover.wordsMoved, 'rule 4: the words move at the hand-over only by what the head gained').toBe(rules.handover.headGrew)
   await own.screenshot({ path: `${SHOTS}/2-stored-card.png` })
   expect(pageErrors).toEqual([])
 })
