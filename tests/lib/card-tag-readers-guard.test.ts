@@ -36,8 +36,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
-import { cardStreamParts } from '../../src/lib/card-stream.js'
+import { CARD_SHOW_READ, cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
+import { CARD_STREAM_READ, cardStreamParts } from '../../src/lib/card-stream.js'
 import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
 import { hiddenLinesOf, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
@@ -534,7 +534,9 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
   it('cardPairs is called by the reader (card-tag.ts) only, and the live reader reads the turn as the server does', () => {
     expect([...new Set(callsOf('cardPairs'))]).toEqual(['src/lib/card-tag.ts'])
     expect([...new Set(callsOf('openingOf'))]).toEqual(['src/lib/card-tag.ts'])
-    expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, { reply: true })')
+    // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
+    expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
+    expect(CARD_STREAM_READ).toEqual({ ...CARD_SHOW_READ, reply: true })
   })
 
   it('the live card reads a stream through cardStreamParts only, in the one web module that draws it', () => {

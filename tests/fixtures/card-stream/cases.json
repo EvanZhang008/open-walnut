@@ -1124,15 +1124,81 @@
     ]
   },
   {
-    "label": "a line naming under is no card line for the live card",
+    "label": "a line naming under closes its words in the live card",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" under=\"th-1b2c3d4e5f60\"/>"
     ],
     "parts": [
       {
         "thread": "th-0a1b2c3d4e5f",
-        "words": "",
+        "words": "The raised bed takes 40 cm of soil.",
         "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an update line closes its words in the live card",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nBed 3 planted.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"Bed 3 planted\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Bed 3 planted.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line naming the request it continues closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\" continues=\"#1\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line naming the answer it replaces closes its words",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nPlant 15 cm deep, not 10.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"15 cm, not 10\" replaces=\"#1\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Plant 15 cm deep, not 10.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an update in one message, the result in the next: the result is the card",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nBed 3 planted.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\" latest=\"Bed 3 planted\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "an update line still being written",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nBed 3 planted.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"update\""
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Bed 3 planted.",
+        "closed": false
       }
     ]
   },

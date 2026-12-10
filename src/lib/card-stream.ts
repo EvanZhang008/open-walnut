@@ -5,12 +5,25 @@
  * shared with the web client (the thread cards beside a session's chat:
  * web/src/components/org/card-stream.ts).
  */
-import { cardSpans, stripCardTags } from './card-tag.js';
+import { cardSpans, stripCardTags, type CardReadOptions } from './card-tag.js';
 import { segText } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
 import { joinTurnWords, readCardTurn, turnPiecesOf } from './card-turn.js';
 
 const HEAD = '<walnut-card';
+
+/**
+ * How the live card reads a turn's lines: by pairs, with every attribute a switch may allow
+ * (card-tag.ts CARD_SHOW_READ: under, and the line's word on its reply, state="update", continues,
+ * replaces), as the web's hidden lines read them. Only a page reads it (the web's cards beside a
+ * session; the phone keeps its own port of the same cases): no write follows, so a line the turn's
+ * end reads closes its thread's words while they stream, and one a switch refuses there is still
+ * the end's to refuse (its card is the end's). Before stage 3d it read by pairs alone, and such a
+ * line was no line there: its words were dropped, or streamed as still open.
+ */
+// CARD_SHOW_READ's attributes written out, so no spread sets `reply` (tests/core/org/reply-writers-guard.test.ts);
+// tests/lib/card-tag-readers-guard.test.ts pins it equal to CARD_SHOW_READ by pairs.
+export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, reply: true };
 
 /** One thread's words of a turn that may still stream: `closed` once its end line came (threads_card_stream). */
 export interface CardStreamPart { thread: string; words: string; closed: boolean }
@@ -30,7 +43,7 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   const lines = (msgs[msgs.length - 1] ?? '').split('\n');
   const cutAt = cardSpans(lines).find((s) => s.open);
   if (cutAt) msgs[msgs.length - 1] = lines.slice(0, cutAt.start).join('\n');
-  const reads = readCardTurn(msgs, { reply: true });
+  const reads = readCardTurn(msgs, CARD_STREAM_READ);
   const carry = reads[reads.length - 1]?.carry;
   if (!carry) return [];
   return carry.segs.map((seg, i) => {

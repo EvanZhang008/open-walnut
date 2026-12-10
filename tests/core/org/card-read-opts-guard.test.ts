@@ -19,13 +19,18 @@ const CALL = /\b(readCardTags|readCardTurn)\(/g
  * How a reader's options come: the server's switches now (`cardReadNow(...)`, the whole argument), or,
  * only in a page under web/src, a read of every attribute (`CARD_SHOW_READ` alone: no spread, no
  * override). A server reader with CARD_SHOW_READ would read switched attributes with the switches off.
+ * The live card (src/lib/card-stream.ts, a page's module: only web/src imports it) reads the same by
+ * pairs, as its own `CARD_STREAM_READ`, in that file alone (stage 3d: it read by pairs only before).
  */
 export function sharedOpts(file: string, opts: string): boolean {
   const o = opts.trim().replace(/,$/, '').trim()
   // cardReadNow(...) as the whole argument: its own "(" closes at the very end.
   if (o.startsWith('cardReadNow(') && o.endsWith(')') && argsAt(o, 'cardReadNow'.length).length === o.length - 'cardReadNow()'.length) return true
+  if (o === 'CARD_STREAM_READ') return file === STREAM_FILE
   return o === 'CARD_SHOW_READ' && file.startsWith('web/src/')
 }
+/** The live card's module: shared with the web client, never read by the server. */
+const STREAM_FILE = 'src/lib/card-stream.ts'
 /** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',
@@ -33,10 +38,6 @@ const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-turn.ts readCardTags(m, opts)': 'readCardTurn itself: its caller\'s options, passed on',
   'src/lib/card-turn.ts readCardTags(m, { ...opts, carry': 'readCardTurn itself: its caller\'s options, passed on with the carry',
   'src/core/org/thread-answer-rows.ts readCardTags(row.hidden).opens': 'reads only whether a message opened a thread: an opening line has no switched attribute',
-  // Open (review of stage 3a, M2): the live card reads the turn by the pair rule its shared cases pin
-  // (tests/lib/card-stream-cases.test.ts, card-tag-readers-guard.test.ts), with no switched attribute;
-  // reading under or said there changes the words it streams, so it moves with the prompt slice (3d).
-  'src/lib/card-stream.ts readCardTurn(msgs, { reply: true })': 'the live card\'s own pair read, pinned by its shared cases: moves to the shared options with 3d',
 }
 
 /** The argument text of the call whose "(" is at `open`. */
@@ -90,7 +91,7 @@ describe('every card line reader reads with the shared options', () => {
 
   it('finds the readers it guards', () => {
     // The turn's end, the Stop check, one matter's placing, the turn's words and the web's hidden lines.
-    for (const f of ['src/core/org/reply-card.ts', 'src/core/org/reply-card-stop.ts', 'src/core/org/thread-for-now.ts', 'src/core/org/reply-card-earlier.ts', 'web/src/components/sessions/hidden-card-lines-model.ts']) {
+    for (const f of ['src/core/org/reply-card.ts', 'src/core/org/reply-card-stop.ts', 'src/core/org/thread-for-now.ts', 'src/core/org/reply-card-earlier.ts', 'web/src/components/sessions/hidden-card-lines-model.ts', STREAM_FILE]) {
       expect(calls.some((c) => c.file === f), f).toBe(true)
     }
   })
@@ -111,6 +112,17 @@ describe('every card line reader reads with the shared options', () => {
     expect(sharedOpts('web/src/x.ts', ' { ...CARD_SHOW_READ, said: false }')).toBe(false)
     expect(sharedOpts('src/core/org/reply-card.ts', ' { ...cardReadNow(), under: true }')).toBe(false)
     expect(sharedOpts('src/core/org/reply-card.ts', ' { said: true }')).toBe(false)
+    // The live card's read, in its own file only.
+    expect(sharedOpts(STREAM_FILE, ' CARD_STREAM_READ')).toBe(true)
+    expect(sharedOpts('src/core/org/reply-card.ts', ' CARD_STREAM_READ')).toBe(false)
+    expect(sharedOpts('web/src/x.ts', ' CARD_STREAM_READ')).toBe(false)
+  })
+
+  it('the live card\'s module is a page\'s: nothing outside web/src and src/lib imports it', () => {
+    const importers = DIRS.flatMap(sources).map((f) => f.split(path.sep).join('/'))
+      .filter((f) => /lib\/card-stream(?:\.js)?['"]/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+    expect(importers.length).toBeGreaterThan(0)
+    expect(importers.filter((f) => !f.startsWith('web/src/') && !f.startsWith('src/lib/'))).toEqual([])
   })
 
   it('every exception still has its call', () => {

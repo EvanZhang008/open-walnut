@@ -270,8 +270,9 @@ yet. "Every experiment on" turns it on.
   and told (`validateSaid`, code `needs`): a decision stays under his newest request. No reply names are given: `replaces` names the request, and Walnut takes the
   node's newest answer there. A task's Threads block reworded by a switch gets a version of its own
   words (`session-context.ts` `reversioned`), so a running session is told the new sentence.
-  The live card (`lib/card-stream.ts`) still reads lines by pairs only: it reads these attributes
-  together with the phone's port of its shared cases (`tests/fixtures/card-stream/cases.json`).
+  The live card reads these lines too (`lib/card-stream.ts` `CARD_STREAM_READ`, every switched
+  attribute, as the web's hidden lines read them), so such a line closes its words while they stream;
+  the phone's port of the shared cases (`tests/fixtures/card-stream/cases.json`) lands with it.
   Checked: `tests/core/org/thread-one-tag-size.test.ts` (off to the byte, on exactly the sentence),
   `tests/core/org/thread-capture-said.test.ts`, `tests/e2e/reply-said-prompt.test.ts`.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields

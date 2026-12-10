@@ -8,8 +8,8 @@
  * builds its own.
  *
  * A page that reads lines only to hide or show them (no write follows) reads every attribute a
- * switch may allow: CARD_SHOW_READ, in lib/card-tag.ts. The live card (lib/card-stream.ts) still reads by
- * its own pinned pair rule, listed in the guard until the prompt slice.
+ * switch may allow: CARD_SHOW_READ, in lib/card-tag.ts. The live card (lib/card-stream.ts, only the web
+ * reads it) reads the same by pairs: CARD_STREAM_READ.
  */
 import type { CardReadOptions } from '../../lib/card-tag.js';
 import { threadsLayersNow } from './thread-layers.js';

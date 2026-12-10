@@ -130,7 +130,16 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   // Which end lines are card lines is the server's reader's (card-tag.ts parseCardLine): a line it refuses adds no words and counts for no thread.
   { label: 'a needs line with no ask is no card line', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="needs"/>`)] },
   { label: 'a line with an attribute no card has is no card line', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" note="x"/>`)] },
-  { label: 'a line naming under is no card line for the live card', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" under="${B}"/>`)] },
+  // Stage 3d: the live card reads every attribute a switch may allow (card-stream.ts CARD_STREAM_READ), as the
+  // web's hidden lines do, so a line the turn's end reads with its switch on closes its words while they stream.
+  // Changed from "a line naming under is no card line for the live card": its words were dropped (closed, empty).
+  { label: 'a line naming under closes its words in the live card', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" under="${B}"/>`)] },
+  { label: 'an update line closes its words in the live card', texts: [lines(cardOpenLine(A), 'Bed 3 planted.', `<walnut-card thread="${A}" state="update" latest="Bed 3 planted"/>`)] },
+  { label: 'a line naming the request it continues closes its words', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" latest="Bed depth set" continues="#1"/>`)] },
+  { label: 'a line naming the answer it replaces closes its words', texts: [lines(cardOpenLine(A), 'Plant 15 cm deep, not 10.', `<walnut-card thread="${A}" state="answered" latest="15 cm, not 10" replaces="#1"/>`)] },
+  // update is held words, as working (card-tag.ts reads it as working with its flag): a later message's result takes its place.
+  { label: 'an update in one message, the result in the next: the result is the card', texts: [lines(cardOpenLine(A), 'Bed 3 planted.', `<walnut-card thread="${A}" state="update" latest="Bed 3 planted"/>`), lines(cardOpenLine(A), WORDS, end(A))] },
+  { label: 'an update line still being written', texts: [lines(cardOpenLine(A), 'Bed 3 planted.', `<walnut-card thread="${A}" state="update"`)] },
   { label: 'a later message\'s line quoting words with no done state adds nothing', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, `<walnut-card thread="${A}" state="answered" words="close"/>`)] },
   { label: 'a refused line beside a read one: the read one is the thread\'s only line', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, `<walnut-card thread="${A}" state="needs"/>`)] },
   { label: 'a state written with spaces around it is read', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state=" answered "/>`)] },
