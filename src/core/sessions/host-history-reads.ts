@@ -123,8 +123,11 @@ const leftAt = new Map<string, number>()
 /** Reads waiting for a host to answer again: each is called with true when it does. */
 const backWaiters = new Map<string, Set<(back: boolean) => void>>()
 
-/** `diskUsedAt`: a copy loaded back from disk that the host has not confirmed yet, last used then (host-history-kept-disk.ts). */
-interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number }
+/**
+ * `diskUsedAt`: a copy loaded back from disk that the host has not confirmed yet, last used then
+ * (host-history-kept-disk.ts). `chars`: its size by the shared budget (set by keep).
+ */
+interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number; chars?: number }
 
 /**
  * How long a kept answer may sit unread. A poll that finds the version unchanged is answered `same`
@@ -306,6 +309,11 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     answer = await askHostRead({
       host, sid, member, extra, id, held, asides, call,
       stillKept: () => kept.has(key), dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
+      keepHeld: () => {
+        if (!held || held.chars === undefined || kept.has(key)) return kept.has(key)
+        keep(key, held, held.chars)
+        return true
+      },
     }, steps)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -388,6 +396,7 @@ function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
 
 function keep(key: string, entry: KeptAnswer, chars: number): void {
   staleLoad(key)
+  entry.chars = chars
   kept.set(key, entry, chars)
   evict('budget', key)
 }

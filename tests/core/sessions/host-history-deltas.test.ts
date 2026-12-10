@@ -61,12 +61,15 @@ const sent: Array<{ member: string; read?: Read; chars: number; kind?: string; v
 let linkCharsPerMs = 0
 /** A fixed wait on every call (the link's round trip). */
 let roundTripMs = 0
+/** Runs once while the next answer is on its way back (what this leader does meanwhile). */
+let whileAnswering: (() => void) | null = null
 async function wireCaller(_host: string, body: { sid: string; target: 'history'; member: string; args: unknown[]; read?: Read }): Promise<unknown> {
   const entry: (typeof sent)[number] = { member: body.member, read: body.read, chars: 0 }
   sent.push(entry)
   const r = await routes.call('POST', '/host-api/sessions/call', JSON.parse(JSON.stringify(body)))
   const text = JSON.stringify(r.body)
   entry.chars = text.length
+  if (whileAnswering) { const run = whileAnswering; whileAnswering = null; run() }
   const wait = roundTripMs + (linkCharsPerMs > 0 ? text.length / linkCharsPerMs : 0)
   if (wait > 0) await new Promise((res) => setTimeout(res, wait))
   const a = JSON.parse(text) as { ok: boolean; value?: { k?: string; version?: string }; error?: string }
@@ -126,6 +129,7 @@ beforeEach(async () => {
   sent.length = 0
   linkCharsPerMs = 0
   roundTripMs = 0
+  whileAnswering = null
   owned.clear()
   hostRows.clear()
   hostRows.set(SID, { claudeSessionId: SID, cwd: CWD, taskId: 't-1', project: 'Acme', status: 'idle', judge: 'host' })
@@ -220,6 +224,21 @@ describe('a live session\'s poll moves only what changed', () => {
     _resetHistoryCacheForTesting()
     await whole()
     expect(reads()[2]!.kind).toBe('same')
+  })
+
+  it('a `same` for a copy the budget dropped while the ask was out keeps that copy again: never read whole', async () => {
+    await writeTurns(20, 500)
+    const first = await whole()
+    // Another kept answer, newer: the idle drop below spares only the newest.
+    await tail()
+    _resetHistoryCacheForTesting()
+    whileAnswering = () => { dropIdleKeptHostHistory(Date.now() + 24 * 3600_000) }
+    const again = await whole()
+    const [, , c, d] = reads()
+    expect(c!.kind).toBe('same')
+    expect(d).toBeUndefined()
+    expect(again).toEqual(first)
+    expect(keptHostHistoryOf(SID)).toEqual(first)
   })
 
   it('kept rows that are not the ones the host hashed (edited in place) are never the base: the read is asked again whole', async () => {

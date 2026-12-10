@@ -147,8 +147,13 @@ export interface HostAsk {
   held: { version: string; value: unknown } | undefined
   asides: { asides?: true }
   call: (m: string, args: unknown[], read?: HistoryReadTag) => Promise<HistoryAnswer>
-  /** Whether the kept answer is still kept (a `same` of an evicted one is asked again whole). */
+  /** Whether the kept answer is still kept. */
   stillKept: () => boolean
+  /**
+   * Keep `held` again after the host's `same` found it evicted (the budget dropped it while the ask
+   * was out): false when it cannot, and the read is asked again whole.
+   */
+  keepHeld?: () => boolean
   /** Drop the kept answer (a rebuild that is not the host's version). */
   dropKept: () => void
 }
@@ -180,7 +185,13 @@ export async function askHostRead(o: HostAsk, steps: ReadSteps): Promise<History
   const whole = () => ask({ id: o.id, ...o.asides })
   steps.known = o.held !== undefined
   let answer = await ask({ id: o.id, ...(o.held ? { known: o.held.version, deltas: true } : {}), ...o.asides })
-  if (answer.k === 'same' && !o.stillKept()) { steps.again = 'same-not-kept'; answer = await whole() }
+  // The host's `same` is about `held`, which this read still has in hand even when the budget dropped it
+  // meanwhile: kept again, never pulled whole over the link (2026-12-10: a 646 KB range read whole
+  // again on clouddev's busy link just after its server restarted, `again: same-not-kept`).
+  if (answer.k === 'same' && !o.stillKept()) {
+    if (o.keepHeld?.()) steps.again = 'same-kept-again'
+    else { steps.again = 'same-not-kept'; answer = await whole() }
+  }
   if (answer.k === 'delta') {
     steps.delta = answer.sent
     const rebuilt = applyDelta(answer, o.held)
