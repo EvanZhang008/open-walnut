@@ -193,3 +193,8 @@
   margin-left: auto;
   color: var(--fg-muted);
 }
+/* After a value (Threads On, Pure leader Off) the value takes the free space and the chevron follows
+   it at the row's gap: two auto margins split the space, so a short name put its value further left. */
+.chat-plus-menu-control-value + .chat-plus-menu-chevron {
+  margin-left: 0;
+}

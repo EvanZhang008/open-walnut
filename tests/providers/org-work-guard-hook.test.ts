@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
-import { ORG_WORK_RESET_COMMAND, orgWorkGuardCommand, orgWorkGuardHooks, orgWorkReminder } from '../../src/providers/org-work-guard-hook.js'
+import { ORG_WORK_RESET_COMMAND, orgWorkGuardCommand, orgWorkGuardHooks, orgWorkReminder, type WorkGuardRole } from '../../src/providers/org-work-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
 const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
@@ -39,7 +39,7 @@ function payload(tool: string, input: Record<string, unknown>, sid = 'sid-1') {
 }
 
 /** One PreToolUse run of `command` (default: the role's org work hook). Returns the reminder, or ''. */
-function call(shell: string, tool: string, input: Record<string, unknown>, sid = 'sid-1', role: 'main' | 'lead' = 'lead', command = orgWorkGuardCommand(role)): string {
+function call(shell: string, tool: string, input: Record<string, unknown>, sid = 'sid-1', role: WorkGuardRole = 'lead', command = orgWorkGuardCommand(role)): string {
   const r = spawnSync(shell, ['-c', command], { input: payload(tool, input, sid), encoding: 'utf8', env: env() })
   expect(r.status).toBe(0)
   if (!r.stdout) return ''
@@ -48,6 +48,25 @@ function call(shell: string, tool: string, input: Record<string, unknown>, sid =
   // A reminder never decides the call: Claude Code's own permission rules still apply.
   expect(out.hookSpecificOutput.permissionDecision).toBeUndefined()
   expect(r.stdout).not.toContain('permissionDecision')
+  return out.hookSpecificOutput.additionalContext ?? ''
+}
+
+/** call(), without blocking the test worker: a long run of spawnSync starves vitest's RPC under load
+ *  ("Timeout calling onTaskUpdate" with every test green). The same checks on what the hook prints. */
+async function callAsync(tool: string, input: Record<string, unknown>, sid: string, role: WorkGuardRole, command = orgWorkGuardCommand(role)): Promise<string> {
+  const { code, stdout } = await new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
+    const child = spawn('/bin/sh', ['-c', command], { env: env() })
+    let out = ''
+    child.stdout.on('data', (d) => { out += String(d) })
+    child.on('error', reject)
+    child.on('close', (c) => resolve({ code: c, stdout: out }))
+    child.stdin.end(payload(tool, input, sid))
+  })
+  expect(code).toBe(0)
+  if (!stdout) return ''
+  expect(stdout).not.toContain('permissionDecision')
+  const out = JSON.parse(stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext?: string } }
+  expect(out.hookSpecificOutput.hookEventName).toBe('PreToolUse')
   return out.hookSpecificOutput.additionalContext ?? ''
 }
 
@@ -260,15 +279,15 @@ const ORG_DENY_EXEMPT: Record<string, string> = {
 }
 
 describe('nothing refuses Main\'s or a VP\'s own command', () => {
-  it.each(['main', 'lead'] as const)('every PreToolUse hook only an org node gets (%s) prints no permission decision', (role) => {
+  it.each(['main', 'lead', 'leader'] as const)('every PreToolUse hook only an org node or a Pure leader gets (%s) prints no permission decision', async (role) => {
     const commandsOf = (h: Record<string, unknown> | null) => ((h?.PreToolUse ?? []) as Array<{ hooks: Array<{ command: string }> }>)
       .flatMap((g) => g.hooks.map((x) => x.command))
     const workerCmds = new Set(commandsOf(sessionSettingsHooks({})))
-    const orgOnly = commandsOf(sessionSettingsHooks({}, { orgRole: role })).filter((c) => !workerCmds.has(c))
+    const orgOnly = commandsOf(sessionSettingsHooks({}, role === 'leader' ? { pureLeader: true } : { orgRole: role })).filter((c) => !workerCmds.has(c))
     expect(orgOnly.length).toBeGreaterThan(0)
     for (const command of orgOnly) {
       expect(command).not.toContain('permissionDecision')
-      for (const [tool, input] of CALLS) for (let i = 0; i < 5; i++) call('/bin/sh', tool, input, `sid-class-${role}`, role, command)
+      for (const [tool, input] of CALLS) for (let i = 0; i < 5; i++) await callAsync(tool, input, `sid-class-${role}`, role, command)
     }
   // Every call spawns the hook: 13 to 14s alone on clouddev, so the quick tier's 15s
   // timed it out under a land's load (2026-11-06).
@@ -284,7 +303,8 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
       return out
     }
     const DENY = /permissionDecision|behavior:\s*'deny'|"deny"/
-    const ORG = /orgRole|org_role|walnut-org-work|ORG_SELF_COMMAND_LIMIT|block_own_commands|blockOwnCommands/
+    // A Pure leader is reminded the same way and never refused either (core/org/pure-leader.ts).
+    const ORG = /orgRole|org_role|walnut-org-work|ORG_SELF_COMMAND_LIMIT|block_own_commands|blockOwnCommands|pureLeader|pure_leader/
     const hits = walk(SRC).filter((f) => { const t = fs.readFileSync(f, 'utf8'); return DENY.test(t) && ORG.test(t) })
       .map((f) => path.relative(path.resolve(SRC, '..'), f))
     expect(hits.filter((f) => !ORG_DENY_EXEMPT[f]), 'A path that may refuse Main\'s or a VP\'s own command: the user asked for reminders only').toEqual([])
@@ -293,5 +313,58 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
     const readers = walk(SRC).filter((f) => /block_own_commands|blockOwnCommands/.test(fs.readFileSync(f, 'utf8')))
       .map((f) => path.relative(path.resolve(SRC, '..'), f))
     expect(readers).toEqual(['src/core/org/org-settings.ts'])
+  })
+})
+
+// A task the user turned Pure leader on for (core/org/pure-leader.ts; 2026-12-10, the user: "for detiala
+// or subtask, acreate the subagtne or usubtask"): the same reminder at its 3rd command, in its words.
+// Starting a subagent of any kind is handing on, never counted; its browser steps are its own work.
+describe('a Pure leader\'s work reminder', () => {
+  const LEADER_CALLS: Array<[string, Record<string, unknown>, boolean]> = [
+    ['Agent', { description: 'fix it', prompt: 'edit x', subagent_type: 'general-purpose' }, false],
+    ['Agent', { description: 'investigate', prompt: 'find it' }, false],
+    ['Task', { description: 'build', prompt: 'run it', subagent_type: 'claude' }, false],
+    ['mcp__walnut__browser', { action: 'open', url: 'https://example.com' }, true],
+    [...bash('walnut browser open https://example.com'), true],
+    [...bash(`walnut tools call browser '{"action":"open"}'`), true],
+    [...bash('ls -la /var/log'), true],
+    ['mcp__walnut__host_exec', { host: 'h', command: 'ls' }, true],
+    ['Read', { file_path: '/home/u/repo/src/x.ts' }, true],
+    ['mcp__walnut__task_create', { title: 'x' }, false],
+    [...bash(`walnut tools call task_send '{"to":"x","text":"go"}'`), false],
+    ['Write', { file_path: `${TASK_DIR}/handover.md`, content: 'x' }, false],
+  ]
+  it.each(LEADER_CALLS)('%s %j counts: %s', async (tool, input, counts) => {
+    const sid = `sid-leader-${Math.random().toString(36).slice(2)}`
+    const said: string[] = []
+    for (let i = 0; i < 3; i++) said.push(await callAsync(tool, input, sid, 'leader'))
+    expect(said[2] !== '', 'the 3rd of the same call is reminded only when it counts').toBe(counts)
+    if (counts) expect(said[2]).toBe(orgWorkReminder('leader'))
+  }, 30_000)
+
+  it('names subagents and subtasks, and only reminds', () => {
+    const text = orgWorkReminder('leader')
+    expect(text).toContain('3rd command')
+    expect(text).toContain('Agent tool')
+    expect(text).toContain('task_create')
+    expect(text).not.toMatch(/team/)
+    // Installed at the process's start, it does not follow a later Off: its words say they hold only while on.
+    expect(text).toContain('While Pure leader is still on for your task')
+  })
+
+  it('an org role and a Pure leader leave a VP\'s counting as it was', async () => {
+    const sid = `sid-vp-${Math.random().toString(36).slice(2)}`
+    const general = ['Agent', { description: 'fix it', prompt: 'edit x', subagent_type: 'general-purpose' }] as const
+    const vp: string[] = []
+    for (let i = 0; i < 3; i++) vp.push(await callAsync(general[0], general[1], sid, 'lead'))
+    expect(vp[2]).toBe(orgWorkReminder('lead'))
+    const browserSid = `sid-vp-b-${Math.random().toString(36).slice(2)}`
+    const browser: string[] = []
+    for (let i = 0; i < 3; i++) browser.push(await callAsync('mcp__walnut__browser', { action: 'open' }, browserSid, 'lead'))
+    expect(browser[2]).toBe('')
+    // An org role wins over the Pure leader switch: Main's hook, never a leader's.
+    const both = JSON.stringify(sessionSettingsHooks({}, { orgRole: 'main', pureLeader: true }))
+    expect(both).toContain(JSON.stringify(orgWorkGuardCommand('main')).slice(1, 60))
+    expect(both).not.toContain("ROLE='leader'")
   })
 })

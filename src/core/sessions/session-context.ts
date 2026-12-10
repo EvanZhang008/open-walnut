@@ -117,6 +117,7 @@ import { PRIVATE_TASK_RULE } from '../private-tasks/rule.js'
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js'
 import { taskDirForHost } from './task-dir-place.js'
 import { isAskPlacement, isAskTask, projectPlaceName } from './caller-placement.js'
+import { pureLeaderBlock } from '../org/pure-leader.js'
 import { createHash } from 'node:crypto'
 import { versionedBlock } from './instruction-diff.js'
 import { ORG_INSTRUCTIONS_MAX } from '../org/org-tree.js'
@@ -822,10 +823,10 @@ export async function composeSessionContext(
 export type InstructionTask = {
   id?: string; org_role?: string; project?: string; org_leads?: readonly string[]; walnut_agent?: boolean;
   org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
-  threads_on?: boolean; threads_only?: boolean;
+  threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean;
 }
 /** Every field of InstructionTask (a test keeps the list whole): what a memo of a prompt checks has not been edited in place (current-instructions.ts). */
-export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only'] as const satisfies readonly (keyof InstructionTask)[]
+export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only', 'pure_leader'] as const satisfies readonly (keyof InstructionTask)[]
 
 /**
  * The core instructions for Main or a lead, after its role line: Walnut's default for the role
@@ -1020,6 +1021,11 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   c.add('fleet', state.fleet)
   // The team charter (see 8 above).
   c.add('how-we-work', TEAM_CHARTER)
+  // Pure leader (org/pure-leader.ts): the user's switch for this task, a versioned block after every
+  // rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names
+  // them all; a running session hears it turned on, and gone when turned off.
+  // The charter ends with no blank line: the block opens on its own, as the user's profile does.
+  c.add('pure-leader', task ? userBlock(pureLeaderBlock(task)) : '')
   // The user's profile and standing rules (see 9 above), for a session of a task: last, under
   // its own heading, so the instruction notice shows its lines there.
   c.add('user-profile', task ? userBlock(userProfileLine(currentUserProfile())) : '')

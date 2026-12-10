@@ -1780,6 +1780,12 @@ async function experimentSwitched(): Promise<boolean> {
   // Threads for every task (keeps-threads.ts): a switch moves which tasks read their threads here.
   const { setThreadsForEveryTask, setThreadsModes } = await import('./org/keeps-threads.js');
   setThreadsModes(experimentalEnabled(flags, 'threads_modes'));
+  // A task's Pure leader switch (org/pure-leader.ts): which tasks read its block and its hint. Never
+  // from a fallback config: read as off, every Pure leader would be told its block is gone, then back.
+  if (!isFallbackConfig(config)) {
+    const { setPureLeaderSwitch } = await import('./org/pure-leader-switch.js');
+    setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'));
+  }
   const every = experimentalEnabled(flags, 'task_threads');
   // Its own record of the value (from off at boot): a prompt build may have read the switch first (prompt-inputs.ts).
   const threadsMoved = (threadsSeen ?? false) !== every;

@@ -17,6 +17,7 @@
  */
 
 import { REFERENCE_CARDS_OPEN } from '../sessions/reference-cards.js';
+import { isPureLeader } from '../org/pure-leader.js';
 import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
 import { generateId } from '../session-queue-store.js';
@@ -54,14 +55,15 @@ export interface HintPlan {
 }
 
 /** The role and agent the audience rules see, from the session's task. */
-export function hintTargetOf(sessionId: string, task: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project'> | null | undefined): HintTarget {
+export function hintTargetOf(sessionId: string, task: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null | undefined): HintTarget {
   if (!task) return { sessionId };
   let role: MessageHintRole = 'other';
   if (task.org_role === 'main') role = 'main';
   else if (task.org_role === 'lead') role = 'lead';
   else if (task.walnut_agent || /^Ask /.test(task.project ?? '')) role = 'ask';
   else if (task.parent_task_id) role = 'worker';
-  return { sessionId, role, ...(task.agent_id ? { agentId: task.agent_id } : {}) };
+  // The user's Pure leader switch (org/pure-leader.ts): never on an org node or an ask; its role stays.
+  return { sessionId, role, ...(task.agent_id ? { agentId: task.agent_id } : {}), ...(isPureLeader(task) ? { pureLeader: true } : {}) };
 }
 
 /**
@@ -151,6 +153,7 @@ export function planHints(input: {
       ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
+      ...(input.target.pureLeader ? { pureLeader: true } : {}),
     };
     const identity = hint.identity(content);
     if (identity === null) continue;
@@ -667,7 +670,7 @@ export async function prepareQueuedHintedSend(
  */
 export async function stateHintsAfterCompaction(
   record: SessionRecord,
-  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project'> | null,
+  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
   config?: HintConfig,
   now = Date.now(),
 ): Promise<string> {
@@ -717,7 +720,7 @@ const HOST_TRIGGERS: ReadonlySet<string> = new Set(['every_turn', 'session_start
 export function hostReplyTail(
   record: HintRecord & { claudeSessionId: string },
   config: HintConfig,
-  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project'> | null,
+  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
 ): string | null {
   const hints = effectiveHints(config).filter((h) => h.placement === 'after');
   const plan = planHints({ hints, target: hintTargetOf(record.claudeSessionId, task), record, config, only: HOST_TRIGGERS });

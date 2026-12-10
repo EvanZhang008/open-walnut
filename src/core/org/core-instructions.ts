@@ -36,11 +36,16 @@ export function ordinal(n: number): string {
 }
 
 /** The rule as one line, the first of both defaults (also said when the user's own words replace them). */
-/** How Main or a VP hands work on, in the words every reminder of the rule uses. */
-export function orgHandOn(role: CoreInstructionRole): string {
+/** Who hears the hand-on rule: Main, a VP, or `leader`, a task the user turned Pure leader on for (pure-leader.ts). */
+export type HandOnRole = CoreInstructionRole | 'leader';
+
+/** How Main, a VP or a Pure leader hands work on, in the words every reminder of the rule uses. */
+export function orgHandOn(role: HandOnRole): string {
   return role === 'main'
     ? 'task_send to the task that owns it, task_create for new work, or org_send to the VP of its project'
-    : 'task_send to the team that owns it, or task_create for new work';
+    : role === 'leader'
+      ? 'a subagent (your Agent tool) for a detail or a bounded piece, task_create for a new subtask or task_send to the one that owns it'
+      : 'task_send to the team that owns it, or task_create for new work';
 }
 
 /**
@@ -49,10 +54,12 @@ export function orgHandOn(role: CoreInstructionRole): string {
  * (2026-11-03, the user: "it shudo use prompt and in correct time to avoid forget, some instruction
  * eaach compation or at start some ever xround"). Short: it rides a message.
  */
-export function orgHandOnHint(role: CoreInstructionRole): string {
+export function orgHandOnHint(role: HandOnRole): string {
   // 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
   // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts), in front of the node when it hands on.
-  return `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; hand the rest to your team. `
+  // A Pure leader has no team: its subagents and subtasks (pure-leader.ts).
+  const rest = role === 'leader' ? `you lead this task: hand the rest on: ${orgHandOn(role)}` : 'hand the rest to your team'
+  return `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; ${rest}. `
     + 'Tell the user as fact only what you checked; else say whose word it is. '
     + DELEGATE_WORDS_HAND_ON;
 }

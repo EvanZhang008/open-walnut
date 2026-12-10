@@ -21,6 +21,7 @@ import { listingRoleForCaller, listingRoleOfTask, toolListingOfTask, type ToolLi
 import { composeInstructions, DEMO_CONTEXT_LINE } from '../../../src/core/sessions/session-context.js'
 import { consoleAgentPersona, GLOBAL_MEMORY_HEADING, personalAiPersona } from '../../../src/core/sessions/profiles.js'
 import { PROMPT_BLOCKS } from '../../../src/core/sessions/prompt-blocks.js'
+import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import { fleetPromptLine } from '../../../src/core/hosts/fleet-prompt.js'
 import { taskDirLine } from '../../../src/core/work-place.js'
 import { ownNotesIndexLine } from '../../../src/core/sessions/memory-folder.js'
@@ -121,12 +122,16 @@ describe('every op an always-loaded prompt block names is listed for the roles t
     ['Main', { id: 't1', org_role: 'main', walnut_agent: true }],
     ['a VP', { id: 't1', org_role: 'lead', project: 'Walnut', org_leads: ['Walnut'] }],
     ['an Ask', { id: 't1', walnut_agent: true }],
+    // Its block only while the experiment is on (the switch is set for this case alone, below).
+    ['a Pure leader', { id: 't1', project: 'P', pure_leader: true }],
   ]
   const covered = new Set<string>()
   const rolesOf = (task: Record<string, unknown>): ListingRole[] => [listingRoleOfTask(task)!]
 
   it.each(tasks)('the session context of %s', (_label, task) => {
+    setPureLeaderSwitch(task.pure_leader === true)
     const c = composeInstructions(task as never, state)
+    _resetPureLeaderForTesting()
     for (const b of c.blocks) if (b.text.trim()) covered.add(b.id)
     expect(missingFor(rolesOf(task), c.text())).toEqual([])
   })

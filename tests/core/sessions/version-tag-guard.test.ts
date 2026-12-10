@@ -25,6 +25,7 @@ import { _resetReplyLanguageForTesting } from '../../../src/core/sessions/reply-
 import { BLOCK_KIND_IDS, dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js'
 import { splitAtLines } from '../../../src/core/sessions/instruction-hook-parts.js'
 import { legacyForm } from '../../helpers/versioned-block.js'
+import { setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import { outwardSettingOf } from '../../../src/lib/outward-language.js'
 
 const USER = (rules: string[]) => `---\nname: User Profile\n---\n\n# USER.md\n\n## Identity\nA builder of small tools.\n## Standing rules\n\n${rules.map((r) => `- ${r}`).join('\n')}\n`
@@ -40,6 +41,8 @@ const ROLES: Array<[string, InstructionTask]> = [
   ['lead, instructions an agent added', { id: 'l', project: 'marina', org_role: 'lead', org_instructions: { text: 'Check CI first.', at, by: 'task:main' } }],
   ['lead, instructions cleared', { id: 'l', project: 'marina', org_role: 'lead', org_instructions: { text: '', at, by: 'human' } }],
   ['main', { id: 'm', project: 'Ask Walnut', walnut_agent: true, org_role: 'main' }],
+  // Its block only under the experiment pure_leader, set on in beforeEach (org/pure-leader.ts).
+  ['Pure leader', { id: 'p', project: 'marina', pure_leader: true }],
 ]
 
 /** The lines that start with one bracketed tag shared by another line: a prefix a model learns to copy. */
@@ -68,6 +71,8 @@ beforeEach(async () => {
   await refreshUserProfile()
   // With words for other people set too, so its block (outward-language) is checked.
   _resetReplyLanguageForTesting('Talk to the user in Chinese.\nKeep code and commits in English.', outwardSettingOf({ language: 'English' }))
+  // The Pure leader block (its own kind) needs its experiment on.
+  setPureLeaderSwitch(true)
 })
 
 describe('the prompt names a block version once, never on each line', () => {

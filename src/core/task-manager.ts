@@ -4677,6 +4677,8 @@ export interface UpdateTaskInput {
   threads_on?: boolean | null;
   /** Threads only for this task (Task.threads_only); false or null clears it. */
   threads_only?: boolean | null;
+  /** Pure leader for this task (Task.pure_leader); false or null clears it. */
+  pure_leader?: boolean | null;
   /** A Director under its VP (Task.director): 'yes' / 'no' stored, 'auto' or null deletes it.
    *  An org node refuses yes / no (OrgNodeDirectorError, task-director.ts). */
   director?: DirectorInput;
@@ -5213,6 +5215,8 @@ export async function updateTask(
   if (updates.threads_only !== undefined) { if (updates.threads_only) task.threads_only = true; else delete task.threads_only; }
   // Off from anywhere (the ⋮ menu, his words, another client) clears Threads only: turned on again, it is On.
   else if (updates.threads_on === false) delete task.threads_only;
+  // Stored as presence-only (true or absent): false and null clear it.
+  if (updates.pure_leader !== undefined) { if (updates.pure_leader) task.pure_leader = true; else delete task.pure_leader; }
   applyDirector(task, updates.director);
   // Track parent change for plugin notification (fired after writeStore)
   let parentChangeAction: (() => void) | undefined;

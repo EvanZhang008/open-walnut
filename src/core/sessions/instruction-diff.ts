@@ -83,6 +83,8 @@ const BLOCK_KINDS: Array<[string, RegExp]> = [
   ['outward-language', /^Language for other people, the user's setting \(v[0-9a-f]{8}\): /],
   // A task's Threads, turned on by the user (session-context.ts TASK_THREADS_LINE).
   ['task-threads', /^Threads, the user's setting for your task \(v[0-9a-f]{8}\): /],
+  // A task's Pure leader switch, turned on by the user (org/pure-leader.ts pureLeaderBlock).
+  ['pure-leader', /^Pure leader, the user's setting for your task \(v[0-9a-f]{8}\): /],
 ];
 
 /** Every kind of versioned block Walnut writes (tests/core/sessions/version-tag-guard.test.ts covers each). */

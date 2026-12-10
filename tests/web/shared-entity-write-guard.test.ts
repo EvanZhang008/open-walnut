@@ -63,6 +63,7 @@ const ALLOWED: Record<string, string> = {
   // ── tasks, with the generic client ──
   [`${RAW} components/tasks/PrPill.tsx`]: 'the two switches of a pull request card (pr_wake, pr_auto_complete): fields only this card shows, drawn on the press and written in order',
   [`${RAW} components/sessions/session-threads-model.ts`]: FALLBACK,
+  [`${RAW} components/sessions/pure-leader-choice.ts`]: FALLBACK,
   [`${RAW} popout/PopoutExtTasks.tsx`]: 'a pop-out window has no task store provider; the main window follows the task:updated event',
   [`${RAW} components/board/kanban/useKanbanWrites.ts`]: 'a card\'s phase and complete go through the task store\'s setPhase / complete when it holds the row (pinned below); the plain call is the fallback for a card whose task the list does not carry',
   // ── org threads ──

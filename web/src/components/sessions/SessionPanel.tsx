@@ -248,6 +248,7 @@ import { pathBarHeading, pathBarLevelItems, pathBarSegments } from './tree-path-
 import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
+import { pureLeaderChoice, pureLeaderOffered, setTaskPureLeader } from './pure-leader-choice';
 import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
@@ -1944,7 +1945,21 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     openThreadsOnOn.current = false;
     if (activeView !== 'threads') toggleView('threads');
   }, [threadsMode, threadsSaving, activeView, toggleView]);
-  const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => (threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode)] : undefined), [threadsChoice, threadsMode, pickThreadsMode]);
+  // The + menu's Pure leader row (pure-leader-choice.ts): beside Threads, whatever its Threads are.
+  const pureLeaderOn = useExperimental('pure_leader');
+  const pureLeaderRow = pureLeaderOn && !inset && taskSlot === 'live' && pureLeaderOffered(sessionTask);
+  const pureLeaderPicked = sessionTask?.pure_leader === true;
+  const pickPureLeader = useLeanCallback(async (on: boolean) => {
+    const taskId = sessionTask?.id;
+    if (taskId) await setTaskPureLeader(taskId, on, taskStore);
+  }, [sessionTask?.id, taskStore]);
+  const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => {
+    const rows = [
+      ...(threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode)] : []),
+      ...(pureLeaderRow ? [pureLeaderChoice(pureLeaderPicked, pickPureLeader)] : []),
+    ];
+    return rows.length ? rows : undefined;
+  }, [threadsChoice, threadsMode, pickThreadsMode, pureLeaderRow, pureLeaderPicked, pickPureLeader]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.

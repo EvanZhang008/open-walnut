@@ -26,7 +26,7 @@ function send(rec: Rec, owner: Task, opts: { afterCompaction?: boolean; config?:
 }
 
 describe('the hand-on hint', () => {
-  it('is a built-in for Main and the leads, at start, after a compaction and every 3 messages', () => {
+  it('is a built-in for Main and the leads (and a Pure leader by its own switch), at start, after a compaction and every 3 messages', () => {
     const h = findHint({ session: {} }, 'hand-on')!
     expect(h).toMatchObject({ enabled: true, everyTurns: 3, placement: 'after' })
     expect(h.triggers).toEqual(['session_start', 'after_compaction', 'every_n_turns'])

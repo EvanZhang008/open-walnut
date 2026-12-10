@@ -32,6 +32,7 @@ import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
+import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
 
@@ -70,6 +71,8 @@ async function readSwitches(): Promise<void> {
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
     // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
+    // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.
+    setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
@@ -102,7 +105,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

@@ -202,6 +202,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'pure_leader',
+    name: 'Pure leader',
+    description: 'A Pure leader row in the session box\'s + menu, for any task but Main, a VP or an ask. Turned on, the task plans, decides and hands the work you gave it to subagents and subtasks: it splits that work itself and tells you, answers your direct questions with a subagent, and Walnut reminds it at its 3rd command of its own in a turn, never stopping one. Off, the task works as it does today.',
+    summary: 'A Pure leader row in the + menu: the task plans, decides and hands its work to subagents and subtasks.',
+    default: false,
+  },
+  {
     id: 'threads_sqlite',
     name: 'Threads in a database',
     description: 'Threads are kept in a database (org/threads.sqlite) instead of one file per task, so reading and changing one stays quick however many threads a task keeps. The first time it is on, the files are copied to a backup and moved in only when every thread reads back the same. Each task\'s threads file is still written within a minute of a change, so turning this off or going back to an older Walnut keeps every thread.',

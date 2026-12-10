@@ -15,6 +15,7 @@
  */
 import { isFollower } from '../server-role.js'
 import { threadsForEveryTaskRead } from '../org/keeps-threads.js'
+import { pureLeaderRead } from '../org/pure-leader-switch.js'
 import { userProfileRead } from './user-profile-context.js'
 import { replyLanguageRead } from './reply-language-context.js'
 
@@ -29,6 +30,8 @@ export const BLOCK_SOURCE_READ: Record<string, () => boolean> = {
   'outward-language': () => !isFollower() && replyLanguageRead(),
   // The task_threads switch is read by the leader's status sync; a follower's copy of it may lag.
   'task-threads': () => !isFollower() && threadsForEveryTaskRead(),
+  // The pure_leader switch is read by prompt-inputs.ts and the status sync; a follower's copy of it may lag.
+  'pure-leader': () => !isFollower() && pureLeaderRead(),
   // A role's own instructions ride the task itself (Task.org_instructions), which every server holds.
   'core-instructions': () => true,
 }

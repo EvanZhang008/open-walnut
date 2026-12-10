@@ -44,7 +44,14 @@
  * the server turns the reminder off.
  */
 import { TMP_PATH_AWK, shQuoteAwk } from './tmp-path-awk.js'
-import { ORG_SELF_COMMAND_LIMIT, orgHandOn, ordinal, type CoreInstructionRole } from '../core/org/core-instructions.js'
+import { ORG_SELF_COMMAND_LIMIT, orgHandOn, ordinal, type HandOnRole } from '../core/org/core-instructions.js'
+
+/**
+ * Who the hook reminds: Main or a VP, or `leader`, a task the user turned Pure leader on for
+ * (core/org/pure-leader.ts). A Pure leader hands work to its subagents too, so starting one of any
+ * kind is free for it; its browser steps (the browser op, `walnut browser`) are its own work and count.
+ */
+export type WorkGuardRole = HandOnRole
 
 /** Reads the hook's JSON; prints "count <sid>" for a call that counts, "free <sid>" for one that does not. */
 const DECIDE_AWK = TMP_PATH_AWK + String.raw`
@@ -83,6 +90,7 @@ function segkind(w, nw, piped,   j, x, b) {
   # Words past this command are an earlier command's: read none of them.
   for (x = nw + 1; x <= j + 3; x++) w[x] = ""
   if (b ~ /^(for|case|done|fi|esac|in|[{}]|select)$/) return "N"
+  if (b == "walnut" && ROLE == "leader" && (w[j + 1] == "browser" || (w[j + 1] == "tools" && w[j + 2] == "call" && w[j + 3] == "browser"))) return "X"
   if (b == "walnut") return (w[j + 1] == "tools" && w[j + 2] == "call" && w[j + 3] ~ /^(host_exec|host_exec_pinned|host_mcp_call|host_http)$/) ? "X" : "W"
   if (b == "walnut-cloud") return w[j + 1] ~ /^(start|send)$/ ? "W" : "work"
   if (piped && b ~ /^(jq|head|tail|python3|python|sed|grep|egrep|sort|wc|cut|tr|cat|tee|awk|column|uniq|fold|fmt|nl)$/) return "F"
@@ -149,9 +157,9 @@ function verdict(   tool, p, op, st) {
   # A subagent's own calls (the hook input names its agent_id): the Agent call that started it counted.
   if (jstr(in_, "agent_id") != "") return "free"
   # A read-only subagent answers the user's direct question: looking, never counted.
-  if (tool == "Agent" || tool == "Task") { st = jstr(in_, "subagent_type"); if (st == "Explore" || st == "Plan") return "free" }
+  if (tool == "Agent" || tool == "Task") { st = jstr(in_, "subagent_type"); if (ROLE == "leader" || st == "Explore" || st == "Plan") return "free" }
   if (tool ~ /^(ToolSearch|Skill|TodoWrite|TodoRead|TaskStop|TaskOutput|TaskCreate|TaskUpdate|TaskList|TaskGet|BashOutput|KillShell|KillBash|CronCreate|CronDelete|CronList|ScheduleWakeup|SendMessage|AskUserQuestion|EnterPlanMode|ExitPlanMode|ListMcpResourcesTool|ReadMcpResourceTool)$/) return "free"
-  if (tool ~ /^mcp__walnut__/) { op = substr(tool, 14); return op ~ /^(host_exec|host_exec_pinned|host_mcp_call|host_http)$/ ? "count" : "free" }
+  if (tool ~ /^mcp__walnut__/) { op = substr(tool, 14); return (op ~ /^(host_exec|host_exec_pinned|host_mcp_call|host_http)$/ || (ROLE == "leader" && op == "browser")) ? "count" : "free" }
   if (tool == "Bash") return walnut_only(jstr(in_, "command")) ? "free" : "count"
   if (tool ~ /^(Read|Write|Edit|MultiEdit|NotebookEdit)$/) {
     p = jstr(in_, "file_path"); if (p == "") p = jstr(in_, "notebook_path")
@@ -173,9 +181,13 @@ END {
 
 /** The words at the limit-th command of a turn, per role (English: the model reads it). Short: it
  *  rides a tool result in the middle of the work. */
-export function orgWorkReminder(role: CoreInstructionRole): string {
+export function orgWorkReminder(role: WorkGuardRole): string {
+  // A Pure leader's hook was installed at its process's start and does not follow a later Off (the
+  // block's gone notice does): its words hold only while the switch is still on.
+  const head = role === 'leader' ? 'While Pure leader is still on for your task, hand the rest on now' : 'Hand the rest to your team now'
+  const free = role === 'leader' ? 'Walnut\'s own ops and starting a subagent do not count' : 'Walnut\'s own ops do not count'
   return `Walnut: this is your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command of your own in this turn. `
-    + `Hand the rest to your team now: ${orgHandOn(role)}, with what you saw so far (Walnut's own ops do not count).`
+    + `${head}: ${orgHandOn(role)}, with what you saw so far (${free}).`
 }
 
 // Per user: a shared /tmp dir another user made first would turn the guard off for this one.
@@ -184,12 +196,12 @@ const SLOTS = '"${TMPDIR:-/tmp}/walnut-org-work-$(id -u)/$sid"'
 const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 /** The PreToolUse command for one role: a reminder at the limit-th command. It never decides a call. */
-export function orgWorkGuardCommand(role: CoreInstructionRole): string {
+export function orgWorkGuardCommand(role: WorkGuardRole): string {
   const program = shQuoteAwk(DECIDE_AWK.replace(/^[ \t]*#.*\n/gm, ''))
   const remind = `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\\n' ${shQuote(orgWorkReminder(role))}`
   return [
     'in=$(cat 2>/dev/null)',
-    `v=$(printf '%s' "$in" | awk -v HOME="$HOME" -v TD="\${WALNUT_TASK_DIR%/}" -v ANSWER_TMP="\${TMPDIR:-/tmp}" ${program} 2>/dev/null)`,
+    `v=$(printf '%s' "$in" | awk -v HOME="$HOME" -v TD="\${WALNUT_TASK_DIR%/}" -v ANSWER_TMP="\${TMPDIR:-/tmp}" -v ROLE=${shQuote(role)} ${program} 2>/dev/null)`,
     'case $v in "count "*) sid=${v#count } ;; *) exit 0 ;; esac',
     `mkdir -p ${SLOTS} 2>/dev/null || exit 0`,
     // One slot per call: mkdir is atomic, so parallel calls of a turn each get their own number.
@@ -213,7 +225,7 @@ END { sid = jstr(in_, "session_id"); gsub(/[^A-Za-z0-9_-]/, "", sid); print sid 
 
 const HOOK_TIMEOUT_SECS = 10
 
-export function orgWorkGuardHooks(role: CoreInstructionRole | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
+export function orgWorkGuardHooks(role: WorkGuardRole | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
   if (!role || env.WALNUT_ORG_WORK_GUARD === '0') return null
   const reset = { type: 'command', command: ORG_WORK_RESET_COMMAND, timeout: HOOK_TIMEOUT_SECS }
   return {

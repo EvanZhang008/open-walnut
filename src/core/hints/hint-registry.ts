@@ -76,6 +76,8 @@ export interface HintContentInput {
   toldAt?: string;
   /** The role of the session's task, as the audience rules see it (hint-send.ts hintTargetOf). */
   role?: MessageHintRole;
+  /** The session's task is a Pure leader (org/pure-leader.ts isPureLeader): it hears the hand-on hint by its own switch. */
+  pureLeader?: boolean;
   /** The guidance of the node that manages the session's task (org/reflection/team-guidance-hint.ts). */
   teamGuidance?: TeamGuidanceState | null;
 }
@@ -249,14 +251,14 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'hand-on',
     label: 'Hand the work on',
-    description: 'Main and the leads: never do the work yourself, at most 3 commands of your own in a turn, then hand the rest to the team; tell the user as fact only what they checked. At session start, after a compaction and every 3 messages; inside a turn, the 3rd command of its own brings the same reminder with its result.',
+    description: 'Main, the leads and a task the user turned Pure leader on for: never do the work yourself, at most 3 commands of your own in a turn, then hand the rest on (the team; a Pure leader its subagents and subtasks, by its own switch whatever roles are ticked); tell the user as fact only what they checked. At session start, after a compaction and every 3 messages; inside a turn, the 3rd command of its own brings the same reminder with its result.',
     allowed: SCHEDULED,
     // 2026-11-03, the user: "walnut probally shoudo't stoop it, it shudo use prompt and in correct time
     // to avoid forget, some instruction eaach compation or at start some ever xround". The reminder at
     // the 3rd command inside a turn is the org work hook's (providers/org-work-guard-hook.ts).
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns'], every_turns: 3, placement: 'after', audience: { roles: ['main', 'lead'] } },
-    identity: (i) => (i.role === 'main' || i.role === 'lead' ? orgHandOnHint(i.role) : null),
-    render: (i) => (i.role === 'main' || i.role === 'lead' ? { text: orgHandOnHint(i.role) } : null),
+    identity: (i) => handOnText(i.role, i.pureLeader),
+    render: (i) => { const text = handOnText(i.role, i.pureLeader); return text ? { text } : null; },
   },
   {
     kind: 'team-guidance',
@@ -345,6 +347,11 @@ function customSpec(kind: string, o: MessageHintSettings): HintSpec | null {
 }
 
 /** Every hint, in the order they are composed: built-ins first, then custom ones by kind. */
+/** The hand-on hint's words: Main's or a lead's rule, a Pure leader's (org/pure-leader.ts), null for any other. */
+function handOnText(role: MessageHintRole | undefined, pureLeader?: boolean): string | null {
+  return role === 'main' || role === 'lead' ? orgHandOnHint(role) : pureLeader ? orgHandOnHint('leader') : null;
+}
+
 export function effectiveHints(config: Pick<Config, 'session'> | null | undefined): EffectiveHint[] {
   const raw = config?.session?.hints;
   // A hand-edited config never breaks a send or the host slice: a malformed entry is skipped.
@@ -393,12 +400,17 @@ export interface HintTarget {
   sessionId: string;
   role?: MessageHintRole;
   agentId?: string;
+  /** A task the user turned Pure leader on for (org/pure-leader.ts): its role stays what it was. */
+  pureLeader?: boolean;
 }
 
 export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
   const a = hint.audience;
   if (a.sessions.length && !a.sessions.includes(target.sessionId)) return false;
-  if (a.roles.length && !a.roles.includes(target.role ?? 'other')) return false;
+  // A Pure leader hears the hand-on hint by its own switch, whatever roles the hint names (a saved
+  // audience from before the switch holds only Main's and the leads'); every other hint by its role.
+  const byOwnSwitch = hint.kind === 'hand-on' && !!target.pureLeader;
+  if (a.roles.length && !a.roles.includes(target.role ?? 'other') && !byOwnSwitch) return false;
   if (a.agents.length && !(target.agentId && a.agents.includes(target.agentId))) return false;
   return true;
 }
