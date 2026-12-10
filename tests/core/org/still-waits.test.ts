@@ -5,14 +5,14 @@
  * node's last RESULT (thread-answer-facts.ts lastResultAt): his message, or the holding words under it,
  * still waits only while nothing the node said as a result is newer than it (stillWaits), a hand-off by
  * its own settle. Read the same by the box foot (boxFootOf), the card's top line (overdueLine through
- * toldOverdue) and the answer view's `interim` mark. The record's schedule (threadOverdue: what lists
- * a card, so its group, and the node's reminder, which still makes it answer a held question, review
- * round 3's M3) is unchanged. The shape of the
+ * toldOverdue). The record (threadOverdue: what lists a card, so its group; the node's reminder,
+ * which still makes it answer a held question, review round 3's M3, and its own read, thread_get's
+ * `interim`, review r1 M1) is unchanged. The shape of the
  * reported card, in invented garden words, and the opposite of each rule. Which readers ask which
  * reading is guarded from the source: still-waits-readers-guard.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cardView, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
+import { cardView, heldOpen, overdueLine, setHoldingAckRead, threadOverdue, toldOverdue, type ViewMessage, type ViewThread } from '../../../src/core/org/thread-view'
 import { heldStillWaits, lastResultAt, stillWaits, waitsForAnswer } from '../../../src/core/org/thread-answer-facts'
 import { setReadsNothingRead } from '../../../src/core/org/reads-nothing'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck'
@@ -228,19 +228,31 @@ describe('the card\'s top line reads the same fact', () => {
   })
 })
 
-describe('the answer view tells the same fact; the node\'s reminder keeps the record', () => {
+describe('the node reads the record: its reminder and thread_get name the same held question', () => {
   const asOrg = (t: T) => t as unknown as OrgThread
+  const interim = (t: T) => (threadRead(t as never).messages_shown as Array<{ id: string; answer?: { interim?: true } }>).filter((m) => m.answer?.interim).map((m) => m.id)
 
-  it('the node is still reminded of holding words the record owes, by their words, though his card says nothing of waiting', () => {
-    const due = threadsDueRecheck([asOrg(reported())], LATER)
+  it('a held question the node answered past: reminded by its words, and thread_get still marks it interim, though his card says nothing of waiting', () => {
+    const t = reported()
+    const due = threadsDueRecheck([asOrg(t)], LATER)
     expect(due.map((d) => d.thread.id)).toEqual(['th-bed1'])
-    expect(threadRecheckBody(due, LATER)).toContain('only your holding words')
-    expect(overdueLine(reported(), NAME, LATER)).toBeNull()
+    const body = threadRecheckBody(due, LATER)
+    expect(body).toContain('only your holding words')
+    // The very messages the reminder names are the ones thread_get marks: the node cannot read them as answered.
+    const held = t.messages.filter((m) => heldOpen(t, m))
+    expect(held.map((m) => m.id)).toEqual(['tm-bed0001', 'tm-bed0002'])
+    // One part held both: thread_get marks the first interim and names it for the second (same_as).
+    const shown = threadRead(t as never).messages_shown as Array<{ id: string; answer?: { interim?: true; same_as?: string } }>
+    expect(interim(t)).toEqual(['tm-bed0001'])
+    for (const m of held) expect(shown.find((x) => x.id === m.id)!.answer, m.id).toSatisfy((a: { interim?: true; same_as?: string }) => a.interim === true || interim(t).includes(a.same_as ?? ''))
+    for (const m of held) expect(body).toContain(m.text)
+    expect(overdueLine(t, NAME, LATER)).toBeNull()
   })
 
-  it('the answer view marks holding words interim only while they still wait', () => {
-    const shown = (t: T) => (threadRead(t as never).messages_shown as Array<{ id: string; answer?: { interim?: true } }>)
-    expect(shown(reported()).filter((m) => m.answer?.interim).map((m) => m.id)).toEqual([])
-    expect(shown(heldAlone()).find((m) => m.id === 'tm-a1')!.answer!.interim).toBe(true)
+  it('the opposite: holding words the record no longer owes are no interim, and no reminder names them', () => {
+    const t = reported()
+    expect(interim(t)).not.toContain('tm-pump001')
+    expect(threadRecheckBody(threadsDueRecheck([asOrg(t)], LATER), LATER)).not.toContain('is the pond pump worn?')
+    expect(interim(heldAlone())).toEqual(['tm-a1'])
   })
 })

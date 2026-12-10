@@ -14,7 +14,8 @@
  *     must not move with the fact).
  *  4. The words are written once (thread-card-words.ts): no other file of the card's source holds
  *     "Still working", "Still waiting" or "No answer yet" in a literal or a JSX text, but the listed ones
- *     that say another thing.
+ *     that say another thing; and every file that imports them is one that asks the fact (review r1,
+ *     m4: a new file choosing between them by another fact fails).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,7 +50,6 @@ const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'
 /** What he or the node is told: the one fact. */
 const TELLS: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the card\'s top line (overdueLine through toldOverdue)',
-  'src/ops/org-answer-shapes.ts': 'the answer view marks holding words `interim` only while they still wait',
   'web/src/components/org/thread-card-boxes-model.ts': 'a box\'s time line (boxFootOf through CardBox.waits)',
   'web/src/components/org/thread-reply-entries.tsx': 'the holding row of a card without boxes says "Still waiting for its answer" only while it does',
 }
@@ -71,6 +71,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
+  'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',
   'src/core/sessions/status-thread-line.ts': 'a writer: whether a status line may mark the card answered',
   'src/core/sessions/user-asks-threads.ts': 'whether a task\'s ask is answered by the thread: a state of the ask',
@@ -141,6 +142,14 @@ describe('the words are written once', () => {
       if (literal || jsx) hits.push(f)
     }
     expect(hits.sort()).toEqual(Object.keys(OTHER).sort())
+  })
+
+  it('every file that imports the words asks the fact (a new one choosing between them by another fact fails)', () => {
+    const NAMES = /\b(?:STILL_WORKING|STILL_WAITING|NO_ANSWER_YET)\b/
+    const IMPORT_OF = /(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'[^']*thread-card-words(?:\.js)?'/g
+    const importers = SOURCES.filter((f) => [...read(f).matchAll(IMPORT_OF)].some((x) => NAMES.test(x[1]!))).sort()
+    expect(importers.length).toBeGreaterThan(0)
+    for (const f of importers) expect(Object.keys(TELLS), `${f} imports the wait words and must ask the fact`).toContain(f)
   })
 
   it('the words file holds each word once', () => {
