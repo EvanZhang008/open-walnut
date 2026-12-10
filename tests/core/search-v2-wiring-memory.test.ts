@@ -20,6 +20,8 @@ import {
   _setPressureHoldMsForTest,
 } from '../../src/core/memory-pressure.js'
 import {
+  FIRST_PASS_DELAY_MS,
+  RESTART_VECTOR_PASS_DELAY_MS,
   currentSemanticLaneDecision,
   getSearchV2Index,
   resetSearchV2IndexForTests,
@@ -94,8 +96,9 @@ describe('search wiring under memory pressure', () => {
 })
 
 describe('search wiring vector backfill', () => {
-  /** Drive the wiring's timers in fake time, letting its real I/O (the startup sweep) finish between them. */
-  const pumpUntil = (cond: () => boolean, fakeMs = 120_000) => pumpFakeTimers(cond, fakeMs)
+  /** Drive the wiring's timers in fake time, letting its real I/O (the startup sweep) finish between them.
+   *  A restart's first vector pass waits RESTART_VECTOR_PASS_DELAY_MS after the first pass. */
+  const pumpUntil = (cond: () => boolean, fakeMs = FIRST_PASS_DELAY_MS + RESTART_VECTOR_PASS_DELAY_MS + 120_000) => pumpFakeTimers(cond, fakeMs)
 
   it.each([
     ['drains', 'drained'],

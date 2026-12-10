@@ -643,6 +643,23 @@ async function syncSessions(sessionIds: string[]): Promise<void> {
 /** How long after its start a wiring runs its first pass (a build of an index that started empty, else a sweep): off the startup path. */
 export const FIRST_PASS_DELAY_MS = 15_000;
 
+/**
+ * How long a restart's vector backfill waits after the first pass, when that pass built nothing.
+ *
+ * Why (2026-12-10): the Mac server restarted 25 times that day (one per deploy). Each start's
+ * first vector pass came 15 s in, while the server itself rose to 2.2-2.8 GB, and started the
+ * passage worker (1.7 GB, a full model copy) beside the query worker the first search loaded
+ * (1.2 GB): about 3 GB more for a pass that embedded 11 documents. Five minutes later the boot
+ * burst is over; the documents written since the last pass are still found by keyword meanwhile.
+ * An index this pass just built has no vectors at all, so its pass starts at once.
+ */
+export const RESTART_VECTOR_PASS_DELAY_MS = 5 * 60_000;
+
+/** The wait before the first vector pass of this start: see RESTART_VECTOR_PASS_DELAY_MS. */
+export function firstVectorPassDelayMs(builtNow: boolean, pauseMs: number): number {
+  return builtNow ? pauseMs : Math.max(pauseMs, RESTART_VECTOR_PASS_DELAY_MS);
+}
+
 /** The most documents, and the most text, a sweep writes in one transaction; and removals in one. */
 export const SWEEP_BATCH_DOCS = 32;
 const SWEEP_BATCH_BYTES = 256 * 1024;
@@ -1149,6 +1166,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
     void (async () => {
       // A manual rebuild under way, or finished since the start, is the full build already.
       const builtMeanwhile = backfillState.running || fullBuilds !== buildsAtStart;
+      let builtNow = builtMeanwhile;
       try {
         backfillState.running = true;
         backfillState.error = null;
@@ -1161,6 +1179,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
           const t0 = Date.now();
           const { inserted } = await index.rebuildAll(iterateAllDocs({}));
           fullBuilds++;
+          builtNow = true;
           await refixPersonWords(index, (doc) => upsertDoc(index, doc));
           // Same reason as rebuildSearchIndex: docs came back with their own
           // timestamps and zero vectors, so the first pass must walk everything.
@@ -1191,7 +1210,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
         });
       }, FILE_SWEEP_INTERVAL_MS);
       sweepTimer.unref?.();
-      scheduleVectorBackfill(vecBatchPauseMs());
+      scheduleVectorBackfill(firstVectorPassDelayMs(builtNow, vecBatchPauseMs()));
     })();
   }, FIRST_PASS_DELAY_MS);
   backfillTimer.unref?.();
