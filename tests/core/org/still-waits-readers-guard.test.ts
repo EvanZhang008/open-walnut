@@ -70,6 +70,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
+  'src/core/org/thread-node-close.ts': 'the finished close\'s refusal: whether a node may close a card moves it to Done, so a question the record still holds refuses it',
   'src/core/org/thread-one-reply.ts': 'a merge: it joins cards that say one reply',
   'src/core/org/thread-question.ts': 'a writer: whether a question may be merged or kept as its own',
   'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3)',
