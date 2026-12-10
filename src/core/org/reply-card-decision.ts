@@ -35,18 +35,21 @@ const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
  * where the subject lives. A merge whose two ends are one thread now, through such an id, is done
  * already: left out. One line per thread still: where two name one thread now, a decision stays
  * before a state line, then the one that wrote the thread's own id, then the last (`dropped` names
- * the others). One line per thread of each kind (lineSlot): a merge line never takes the place of a
- * state line, nor a state line of a merge. Both readers of a reply's card lines (the check before
- * the turn ends, the write after it) go through this. Pure.
+ * the others). `perKind`, for lines joined from several messages of a turn: one line per thread of
+ * each kind (lineSlot), so a merge line never takes the place of a state line, nor a state line of a
+ * merge. Without it (the lines of one message) a state and a merge line that name one thread now are
+ * still one line per thread, told at the Stop check as before (review 2026-12-10 r1, m5). Both
+ * readers of a reply's card lines (the check before the turn ends, the write after it) go through
+ * this. Pure.
  */
-export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[], perKind = false): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
   const open: Array<{ c: CardTag; i: number }> = [];
   cards.forEach((c, i) => {
     const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
     const done = !!merge && merge === threadIdNow(file, c.thread) && (merge !== c.merge || merge !== c.thread);
     if (!done) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
   });
-  const kinds = [open.filter((x) => !x.c.merge), open.filter((x) => x.c.merge)].map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
+  const kinds = (perKind ? [open.filter((x) => !x.c.merge), open.filter((x) => x.c.merge)] : [open]).map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
   const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
   return { cards: lines, dropped: kinds.flatMap((k) => k.dropped).map((d) => ({ thread: d.line.c.thread, under: d.under })) };
@@ -61,8 +64,8 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[]): { ca
  */
 export const lineSlot = (c: Pick<CardTag, 'thread' | 'merge'>): string => `${c.merge ? 'merge' : 'state'}:${c.thread}`;
 
-export function cardsNow(file: ThreadsFile, cards: readonly CardTag[]): CardTag[] {
-  return cardsNowRead(file, cards).cards;
+export function cardsNow(file: ThreadsFile, cards: readonly CardTag[], perKind = false): CardTag[] {
+  return cardsNowRead(file, cards, perKind).cards;
 }
 
 /**

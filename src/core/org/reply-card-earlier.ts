@@ -78,5 +78,5 @@ export function earlierLines(file: ThreadsFile, blocks: readonly (readonly CardT
   const seen = new Set<string>();
   const newest: CardTag[] = [];
   for (const b of [...blocks].reverse()) for (const c of [...b].reverse()) if (!seen.has(lineSlot(c))) { seen.add(lineSlot(c)); newest.unshift(c); }
-  return cardsNow(file, newest);
+  return cardsNow(file, newest, true);
 }

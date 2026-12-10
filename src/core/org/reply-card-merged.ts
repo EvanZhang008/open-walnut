@@ -1,0 +1,97 @@
+/**
+ * The lines that follow a thread merged now to its target, after a turn's merge lines are written
+ * (reply-card.ts writeCards). Moved out of reply-card.ts to keep it under 500 lines.
+ *
+ * Only the line that carries the answer moves: a plain state line (working, update, waiting,
+ * answered: its state, latest, words and said place). A close line (done) and a decision line
+ * (needs) keep their own id, so they are refused as gone and told, never written on the target (a
+ * close of the merged thread never closes the target). A line of a thread not merged now keeps its
+ * own id too (review 2026-12-10 r1, M1 and m4).
+ */
+import type { CardTag } from '../../lib/card-tag.js';
+import { replyPartText } from './reply-part.js';
+import { refusal, type LineRefusal } from './reply-card-told.js';
+import { threadIdNow, type ThreadsFile } from './threads-model.js';
+
+/** The states of a line that carries the answer (an update line reads as working: lib/card-tag.ts). */
+const PLAIN: ReadonlySet<string> = new Set(['working', 'waiting', 'answered']);
+
+/** A plain state line: no merge, no close, no decision. Pure. */
+export const plainStateLine = (c: Pick<CardTag, 'state' | 'merge'>): boolean => !c.merge && !!c.state && PLAIN.has(c.state);
+
+/** The line has words of its own: the reply's part, or its summary (the card a separate summary). Pure. */
+const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
+
+/**
+ * The line as written on `target`. What it says of its own thread stays behind (CardTag): its subject
+ * (`title`: the target keeps its own), where it hangs (`under`), why it stood apart (`apart`), his
+ * reaction to its own earlier answer (`seen`) and his quoted words (`words`: a close's or merge's ask).
+ * What it says of the work moves: state, update, summary, latest, part, turnTotal and the said place
+ * (continues, replaces: request numbers are the node's own, the same after a merge). Pure.
+ */
+export function onTarget(c: CardTag, target: string): CardTag {
+  const { title: _title, under: _under, apart: _apart, seen: _seen, words: _words, ...work } = c;
+  return { ...work, thread: target };
+}
+
+/** `into` (the line kept on the target) with the words of `from` (a moved line): the target's own state, update and latest stay. Pure. */
+function withWordsOf(into: CardTag, from: CardTag): CardTag {
+  const { part, turnTotal, summary, continues, replaces, latest } = from;
+  const { part: _p, turnTotal: _t, summary: _s, continues: _c, replaces: _r, ...own } = into;
+  return {
+    ...own,
+    ...(part !== undefined ? { part } : {}), ...(turnTotal !== undefined ? { turnTotal } : {}), ...(summary !== undefined ? { summary } : {}),
+    ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}),
+    ...(into.latest ?? latest ? { latest: into.latest ?? latest } : {}),
+  };
+}
+
+/**
+ * The lines after the turn's merges: the plain state line of a thread in `merged` (merged now) named
+ * as the target (`after`: the threads once merged), through onTarget. Where it meets a line for the
+ * target (the turn's own for it, else one moved there first): the one with words gives the words, so
+ * the moved request gets its answer, the kept line's state stays; where both have words, or the kept
+ * line is no plain state line and the moved one has words, the kept line stays alone and `dropped`
+ * names the moved one (told once by the caller). A wordless moved line meeting one is left out:
+ * nothing it said is lost. Every other line is kept as given, in the order given. Pure.
+ */
+export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], merged: ReadonlySet<string>): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+  const target = (c: CardTag): string | undefined => {
+    if (!plainStateLine(c) || !merged.has(c.thread)) return undefined;
+    const to = threadIdNow(after, c.thread);
+    return to !== c.thread ? to : undefined;
+  };
+  const out: Array<CardTag | null> = cards.map((c) => (target(c) ? null : c));
+  // The line kept for each thread, by its index in `out`: a merge line never counts (lineSlot).
+  const kept = new Map<string, number>();
+  out.forEach((c, i) => { if (c && !c.merge && !kept.has(c.thread)) kept.set(c.thread, i); });
+  const dropped: Array<{ thread: string; under: string }> = [];
+  cards.forEach((c, i) => {
+    const to = target(c);
+    if (!to) return;
+    const moved = onTarget(c, to);
+    const k = kept.get(to);
+    if (k === undefined) { out[i] = moved; kept.set(to, i); return; }
+    const into = out[k]!;
+    if (!worded(moved)) return;
+    if (plainStateLine(into) && !worded(into)) out[k] = withWordsOf(into, moved);
+    else dropped.push({ thread: c.thread, under: to });
+  });
+  return { cards: out.filter((c): c is CardTag => !!c), dropped };
+}
+
+/** What a moved line that lost its words to the target's own line is told (review 2026-12-10 r1, M3). */
+export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusal =>
+  refusal.unread(`${d.thread} was merged into ${d.under} this turn, and another line of the reply gives ${d.under} its own words: one line per thread, so the words on the ${d.thread} line were not filed`, d.thread);
+
+/**
+ * The turn's lines once its merges are written (reply-card.ts writeCards): `cards`, the lines to write,
+ * and `all`, every line of the turn (said places and part answers read them), each through
+ * linesAfterMerges for the threads `merged` now (`after`: the threads as they are then). A moved line
+ * that lost its words goes to `refuse`, once. Pure but for `refuse`.
+ */
+export function afterMerges(after: ThreadsFile, cards: readonly CardTag[], all: readonly CardTag[], merged: ReadonlySet<string>, refuse: (...rs: LineRefusal[]) => void): { cards: CardTag[]; all: CardTag[] } {
+  const now = linesAfterMerges(after, cards, merged);
+  refuse(...now.dropped.map(droppedOnMerge));
+  return { cards: now.cards, all: linesAfterMerges(after, all, merged).cards };
+}
