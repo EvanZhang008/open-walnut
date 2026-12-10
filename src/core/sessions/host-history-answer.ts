@@ -54,7 +54,7 @@ import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
-import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf } from './host-history-delta.js'
+import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -197,7 +197,7 @@ async function encode(value: unknown): Promise<Encoded> {
     head = { k: 'with', value: rest, meta: historyRowsMeta(messages) }
   } else {
     const json = JSON.stringify(value ?? null)
-    return { key: '', head: { k: 'v' }, json, chars: json.length, version: crypto.createHash('sha1').update(json).digest('base64url').slice(0, 22) }
+    return { key: '', head: { k: 'v' }, json, chars: json.length, version: versionOfValueJson(json) }
   }
   // The marks and the rest of a `with` answer can change while the rows array stays: they are the memo's key.
   const key = JSON.stringify(head)

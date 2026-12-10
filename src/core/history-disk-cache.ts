@@ -20,6 +20,7 @@ import { HISTORY_CACHE_DIR } from '../constants.js';
 import { log } from '../logging/index.js';
 import type { SessionHistoryMessage } from './session-history.js';
 import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
+import { pruneCacheDir } from './cache-dir-prune.js';
 
 /**
  * Shape version of the cached parse. A file stamped with anything else is DROPPED
@@ -349,7 +350,6 @@ export async function pruneHistoryCache(opts: {
   const now = opts.now ?? Date.now();
   // A write still coalescing is live whatever its file's age says.
   const live = new Set([...pendingWrites.keys()].map(cachePath));
-  const { pruneCacheDir } = await import('./cache-dir-prune.js');
   const out = await pruneCacheDir(HISTORY_CACHE_DIR, {
     maxAgeMs, maxBytes, now, entry: (name) => name.endsWith('.json'), live: (file) => live.has(file),
   });

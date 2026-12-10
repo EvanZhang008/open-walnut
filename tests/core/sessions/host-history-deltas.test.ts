@@ -330,6 +330,11 @@ describe('an answer this leader forgot is never pulled whole over the link again
     const anHourAgo = new Date(Date.now() - 60 * 60_000)
     await fsp.utimes(path.join(keptDir(), name!), anHourAgo, anHourAgo)
     await expect(tail()).rejects.toThrow()
+    // The same copy loaded for a read the host then fails: still not an answer an hour old.
+    await restartLeader()
+    await fsp.utimes(path.join(keptDir(), name!), anHourAgo, anHourAgo)
+    setHostHistoryCaller(async () => { throw new Error('no answer in 120000 ms') })
+    await expect(tail()).rejects.toThrow()
   })
 
   it('the server\'s stop writes the copies still due, and one-off reads are never kept on disk', async () => {

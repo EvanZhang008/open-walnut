@@ -33,7 +33,7 @@ import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
-import { ONE_OFF_READS, versionOfRows } from './host-history-delta.js'
+import { ONE_OFF_READS, versionOfRows, versionOfValueJson } from './host-history-delta.js'
 
 /** The file format; a file with any other is dropped. */
 export const KEPT_DISK_FORMAT = 1
@@ -43,8 +43,12 @@ export const KEPT_DISK_MAX_CHARS = 8 * 1024 * 1024
 export const KEPT_DISK_MAX_VALUE_CHARS = 256 * 1024
 /** The first write of a file waits this long (answers that come in a burst write once). */
 export const KEPT_DISK_FIRST_WRITE_MS = 2_000
-/** Later writes of the same file come at most this often. */
-export const KEPT_DISK_WRITE_EVERY_MS = 30_000
+/**
+ * Later writes of the same file come at most this often: a live session's answer changes at every
+ * poll, and the server's stop writes the newest anyway (a crash costs at most this much of it: the
+ * host answers a delta of an older version it still knows, or the whole answer).
+ */
+export const KEPT_DISK_WRITE_EVERY_MS = 5 * 60_000
 /** A file's last use is written at most this often (its mtime: what the prune goes by). */
 const TOUCH_EVERY_MS = 10 * 60_000
 /** The folder holds at most this much; the least recently used files go first. */
@@ -63,6 +67,8 @@ export function keptOnDisk(member: string): boolean {
 }
 
 export interface KeptOnDisk { version: string; chars: number; wire: HistoryWire }
+/** A copy loaded back, with when it was last used (written, or confirmed by the host's `same`). */
+export interface LoadedKept extends KeptOnDisk { usedAt: number }
 
 interface Header { f: number; host: string; key: string; version: string; chars: number; head: HistoryWireHead; value?: unknown; rows?: number }
 
@@ -94,25 +100,26 @@ export function saveKeptAnswer(host: string, key: string, copy: KeptOnDisk): voi
 }
 
 /**
- * The copy kept for (host, key), or null: none, another format, rows that are not its version, or
- * (`usedWithinMs`) a copy not used for that long.
+ * The copy kept for (host, key), or null: none, another format, or rows that are not its version.
+ * Loading it is not a use: only the host's word that it is still the answer is (touchKeptAnswer).
  */
-export async function loadKeptAnswer(host: string, key: string, o: { usedWithinMs?: number } = {}): Promise<KeptOnDisk | null> {
+export async function loadKeptAnswer(host: string, key: string): Promise<LoadedKept | null> {
   let file: string
   try { file = fileOf(host, key) } catch { return null }
   const queued = pending.get(file)
-  if (queued) return queued.copy
+  if (queued) return { ...queued.copy, usedAt: Date.now() }
   await writing.get(file)
   let text: string
+  let usedAt: number
   try {
-    if (o.usedWithinMs !== undefined && Date.now() - (await fsp.stat(file)).mtimeMs > o.usedWithinMs) return null
+    usedAt = (await fsp.stat(file)).mtimeMs
     text = await fsp.readFile(file, 'utf8')
   } catch {
     return null
   }
   try {
     const copy = await decode(text, host, key)
-    if (copy) { touch(file, true); return copy }
+    if (copy) return { ...copy, usedAt }
   } catch { /* torn or foreign: dropped below */ }
   log.session.info('kept host answer on disk dropped: not the version it is stamped with', { host, file: path.basename(file) })
   await fsp.unlink(file).catch(() => {})
@@ -124,10 +131,9 @@ export function touchKeptAnswer(host: string, key: string): void {
   try { touch(fileOf(host, key)) } catch { /* no folder */ }
 }
 
-function touch(file: string, loaded = false): void {
+function touch(file: string): void {
   const now = Date.now()
-  // A load marks the use at once (the copy just came back); a `same` at most every TOUCH_EVERY_MS.
-  if (!loaded && now - Math.max(lastTouchAt.get(file) ?? 0, lastWriteAt.get(file) ?? 0) < TOUCH_EVERY_MS) return
+  if (now - Math.max(lastTouchAt.get(file) ?? 0, lastWriteAt.get(file) ?? 0) < TOUCH_EVERY_MS) return
   lastTouchAt.set(file, now)
   if (lastTouchAt.size > CLOCKS_MAX) forgetOldClocks(lastTouchAt, now, TOUCH_EVERY_MS)
   const at = new Date(now)
@@ -151,7 +157,7 @@ async function decode(text: string, host: string, key: string): Promise<KeptOnDi
   if (header.head.k === 'v') {
     if (lines.length !== 1) return null
     const json = JSON.stringify(header.value ?? null)
-    if (crypto.createHash('sha1').update(json).digest('base64url').slice(0, 22) !== header.version) return null
+    if (versionOfValueJson(json) !== header.version) return null
     return { version: header.version, chars: header.chars, wire: { k: 'v', value: header.value ?? null } }
   }
   if (header.rows !== lines.length - 1) return null

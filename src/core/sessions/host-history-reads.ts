@@ -123,7 +123,8 @@ const leftAt = new Map<string, number>()
 /** Reads waiting for a host to answer again: each is called with true when it does. */
 const backWaiters = new Map<string, Set<(back: boolean) => void>>()
 
-interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown }
+/** `diskUsedAt`: a copy loaded back from disk that the host has not confirmed yet, last used then (host-history-kept-disk.ts). */
+interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number }
 
 /**
  * How long a kept answer may sit unread. A poll that finds the version unchanged is answered `same`
@@ -256,7 +257,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
     const ms = staleWaitFor(host, key)
     if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
-    return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
+    return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   const shared = inflight.get(key)
   if (shared) return await shared as T
@@ -286,7 +287,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const id = crypto.randomBytes(9).toString('hex')
   // Forgotten here (a restart, the budget, the idle drop) but kept on disk: its version is asked
   // about, so an unchanged answer is `same` again instead of the whole answer (host-history-kept-disk.ts).
-  const held = kept.peek(key) ?? await heldFromDisk(host, sid, member, key, DISK_LOAD_MS)
+  const held = kept.peek(key) ?? await heldFromDisk(host, sid, member, key)
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
@@ -312,16 +313,19 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     // opens timed out). A read never sent says so, so the log points at the link, not the host.
     const why = requestNotSent(err) ? `the read of ${sid} could not be sent to the host ${host}: ${msg}` : `the host ${host} did not answer the read of ${sid}: ${msg}`
     // The link failure's kind goes on with it, so the answer tells a link lost from a host slow to answer.
-    return unavailable(host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err) })
+    return unavailable(sid, host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err) })
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
+    const e = kept.get(key)!
+    // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
+    if (e.diskUsedAt !== undefined) delete e.diskUsedAt
     touchKeptAnswer(host, key)
-    return kept.get(key)!.value
+    return e.value
   }
-  if (answer.k !== 'full') return unavailable(host, key, member, `the host ${host} answered ${answer.k}`)
+  if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
@@ -332,24 +336,41 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   return value
 }
 
-/** How long a read waits for its copy on disk before it asks the host without one (a few ms to 0.1 s for MBs, measured). */
+/**
+ * How long a read waits for its copy on disk before it goes on without one (a few ms to 0.1 s for
+ * MBs, measured), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ */
 export const DISK_LOAD_MS = 1_000
+const diskWaitMs = (): number => Math.max(0, Math.min(DISK_LOAD_MS, (currentReadAsk()?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS))
 
 /**
- * The copy of this read kept on disk, held here again (undefined: none, not the version it says, not
- * loaded within `withinMs`, or unused for `usedWithinMs`).
+ * The copy of this read kept on disk, held here again, marked with when it was last used until the
+ * host confirms it (undefined: none, not the version it says, or not loaded in time; one that comes
+ * later is still held for the next read).
  */
-async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string, withinMs: number, usedWithinMs?: number): Promise<KeptAnswer | undefined> {
+async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
   if (!keptOnDisk(member)) return undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), withinMs) })
-  const loaded = loadKeptAnswer(host, key, usedWithinMs !== undefined ? { usedWithinMs } : {})
+  const withinMs = diskWaitMs()
+  if (withinMs <= 0) return undefined
+  const loaded = loadKeptAnswer(host, key)
     .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
-  const got = await Promise.race([loaded, late]).finally(() => clearTimeout(timer))
-  // A read that landed meanwhile holds a newer answer than the disk.
-  if (!got || kept.has(key)) return kept.peek(key)
-  keep(key, { sid, member, version: got.copy.version, value: got.value }, got.copy.chars)
+    .then((got) => {
+      // A read that landed meanwhile holds a newer answer than the disk.
+      if (got && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt }, got.copy.chars)
+    })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs) })
+  await Promise.race([loaded, late]).finally(() => clearTimeout(timer))
   return kept.peek(key)
+}
+
+/**
+ * Whether a kept answer may stand in for a host that does not answer: one held here, or one from
+ * disk used as lately as a copy in memory would still be held (KEPT_ANSWER_IDLE_MS), never one days old.
+ */
+function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
+  if (!e) return false
+  return e.diskUsedAt === undefined || Date.now() - e.diskUsedAt <= (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 }
 
 function keep(key: string, entry: KeptAnswer, chars: number): void {
@@ -487,14 +508,13 @@ async function recovered(host: string): Promise<void> {
  * The host cannot answer now: the last answer kept here, else the reader's failed read. The whole
  * history always throws, so its callers say "stale" over the copy they find (getCachedSessionHistory).
  */
-async function unavailable(host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
-  // A restart while the host is away still has the answer it kept on disk, if it was in use as lately
-  // as a copy held in memory would still be (KEPT_ANSWER_IDLE_MS): never an answer days old.
-  if (member !== 'readSessionHistory' && !kept.has(key)) {
-    await heldFromDisk(host, key.slice(0, key.indexOf('\u0000')), member, key, DISK_LOAD_MS, ONE_OFF_READS.has(member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
-  }
-  await noteDegraded(host, member, why, kept.has(key))
-  if (member !== 'readSessionHistory' && kept.has(key)) return kept.peek(key)!.value
+async function unavailable(sid: string, host: string, key: string, member: HostHistoryRead, why: string, unreachable = false, o: { gateShut?: boolean; link?: LinkFailureKind | null } = {}): Promise<unknown> {
+  // A restart while the host is away still has the answer it kept on disk (servesWhileAway says how old).
+  if (member !== 'readSessionHistory' && !kept.has(key)) await heldFromDisk(host, sid, member, key)
+  const held = kept.peek(key)
+  const serves = servesWhileAway(held)
+  await noteDegraded(host, member, why, serves)
+  if (member !== 'readSessionHistory' && serves) return held.value
   switch (member) {
     case 'readSessionHistoryTailWindow': case 'extractPlanContent': case 'reconstructWorkflowProgress': case 'readHistoryReachingAnchor':
       return null
@@ -526,7 +546,7 @@ export function keptHostHistoryOf(sid: string): SessionHistoryMessage[] | undefi
   let found: SessionHistoryMessage[] | undefined
   for (const k of kept.keys()) {
     const e = kept.peek(k)!
-    if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value)) found = e.value as SessionHistoryMessage[]
+    if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value) && servesWhileAway(e)) found = e.value as SessionHistoryMessage[]
   }
   return found
 }

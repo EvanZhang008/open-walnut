@@ -6,6 +6,7 @@
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { log } from '../logging/index.js'
 
 export interface PruneResult { removed: number; freedBytes: number; remainingBytes: number }
 
@@ -21,7 +22,12 @@ export async function pruneCacheDir(dir: string, opts: {
   const live = opts.live ?? (() => false)
   const out: PruneResult = { removed: 0, freedBytes: 0, remainingBytes: 0 }
   let names: string[]
-  try { names = await fsp.readdir(dir) } catch { return out }
+  try {
+    names = await fsp.readdir(dir)
+  } catch (err) {
+    log.session.debug('cache folder prune skipped', { dir: path.basename(dir), error: err instanceof Error ? err.message : String(err) })
+    return out
+  }
   const entries: Array<{ file: string; mtimeMs: number; size: number }> = []
   for (const name of names) {
     if (!opts.entry(name)) continue

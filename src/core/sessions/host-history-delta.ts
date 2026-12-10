@@ -39,6 +39,8 @@ export function putRowHash(into: Uint32Array, i: number, json: string): void {
 /** The running version of an answer: the sha1 of its head's JSON, then each row's JSON after a newline. */
 export function versionHash(key: string): crypto.Hash { return crypto.createHash('sha1').update(key) }
 export function versionOf(hash: crypto.Hash): string { return hash.digest('base64url').slice(0, 22) }
+/** The version of an answer that is not rows: the sha1 of its JSON (both ends, and the leader's disk copies). */
+export function versionOfValueJson(json: string): string { return versionOf(crypto.createHash('sha1').update(json)) }
 
 /** How much JSON the leader hashes between two turns of its event loop when it checks a rebuilt answer. */
 const CHECK_SLICE_CHARS = 1024 * 1024
