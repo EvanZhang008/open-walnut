@@ -54,6 +54,7 @@ const fs = require('node:fs'); const path = require('node:path'); const dir = ${
 const argv = process.argv.slice(2); const i = argv.indexOf('--model'); const model = i >= 0 ? argv[i + 1] : 'opus'
 fs.appendFileSync(path.join(dir, 'models.log'), model + '\\n')
 const refused = fs.readFileSync(path.join(dir, 'refuse.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
+const stopped = fs.existsSync(path.join(dir, 'stop.txt')) && fs.readFileSync(path.join(dir, 'stop.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
 const broken = fs.existsSync(path.join(dir, 'broken.txt')) && fs.readFileSync(path.join(dir, 'broken.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
 if (broken) { process.stderr.write('model not available'); process.exit(1) }
 const emit = (l) => process.stdout.write(JSON.stringify(l) + '\\n')
@@ -62,12 +63,16 @@ process.stdin.resume(); process.stdin.on('end', () => {
     const text = "API Error: " + model + "'s safeguards flagged this session. Details: [cyber]"
     emit({ type: 'assistant', is_api_error_message: true, error: 'invalid_request', message: { model: '<synthetic>', role: 'assistant', stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'cyber' }, content: [{ type: 'text', text }] } })
     emit({ type: 'result', subtype: 'success', is_error: true, stop_reason: 'refusal', result: text, usage: { input_tokens: 0, output_tokens: 0 } })
+  } else if (stopped) {
+    // 2026-12-10's shape: the classifier stops the model's own response part way, Claude Code has it go on.
+    emit({ type: 'assistant', message: { model: 'claude-' + model, role: 'assistant', stop_reason: 'refusal', content: [{ type: 'text', text: '<thinking>The task is a label' }] } })
+    emit({ type: 'result', subtype: 'success', result: "I can't provide that reasoning, but here's the label: stopped on " + model, usage: { input_tokens: 3, output_tokens: 2 } })
   } else emit({ type: 'result', subtype: 'success', result: '{"verdict":"no_issue","why":"answered on ' + model + '"}', usage: { input_tokens: 3, output_tokens: 2 } })
 })
 `, { mode: 0o755 })
 })
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }))
-beforeEach(() => { fs.rmSync(path.join(dir, 'models.log'), { force: true }); fs.rmSync(path.join(dir, 'broken.txt'), { force: true }) })
+beforeEach(() => { for (const f of ['models.log', 'broken.txt', 'stop.txt']) fs.rmSync(path.join(dir, f), { force: true }) })
 
 const ask = { system: 'Judge the turn.', messages: [{ role: 'user' as const, content: 'TASK: x' }], purpose: 'background' as const }
 const text = (r: { content: Array<{ type: string; text?: string }> }) => r.content.map((b) => b.text ?? '').join('')
@@ -94,6 +99,20 @@ describe('a refused one-shot call', () => {
     expect(models()).toEqual(['opus', 'global.anthropic.claude-fable-5-2[1m]', 'sonnet'])
   })
 
+  // 2026-12-10: a task label came back "I can't provide that reasoning, but here's the label: ...".
+  it('a response the safety classifier stopped part way is asked again on the next family', async () => {
+    refuse('')
+    fs.writeFileSync(path.join(dir, 'stop.txt'), 'opus')
+    expect(text(await sendMessage(ask))).toContain('answered on global.anthropic.claude-fable-5-2[1m]')
+    expect(models()).toEqual(['opus', 'global.anthropic.claude-fable-5-2[1m]'])
+  })
+
+  it('stopped on every family: what the model went on to write is the last resort, never an error', async () => {
+    refuse('')
+    fs.writeFileSync(path.join(dir, 'stop.txt'), 'opus,fable,sonnet,sol,astra')
+    expect(text(await sendMessage(ask))).toContain('stopped on gpt-6.2-astra')
+  })
+
   it('a call nobody refuses runs once, as before', async () => {
     refuse('')
     expect(text(await sendMessage(ask))).toContain('answered on opus')
@@ -113,8 +132,9 @@ describe('the claude-cli adapter reads a refusal from its own lines', () => {
     // Claude Code's refused result reads "success" with is_error set.
     expect(refusalOfLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, stop_reason: 'refusal' }))).toBe('result')
     expect(refusalOfLine(JSON.stringify({ type: 'result', is_error: false, result: 'a "refusal" is discussed here' }))).toBeNull()
-    // The model's own refused message the CLI retries by itself is not the end of the turn.
-    expect(refusalOfLine(JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', stop_reason: 'refusal' } }))).toBeNull()
+    // The model's own response the classifier stopped part way: the CLI goes on, the one-shot asks another model.
+    expect(refusalOfLine(JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', stop_reason: 'refusal' } }))).toBe('classifier')
+    expect(refusalOfLine(JSON.stringify({ type: 'user', message: { content: 'a "refusal" here' } }))).toBeNull()
   })
 
   it('a menu value goes to --model as it is; a Bedrock id from the config still does not', () => {

@@ -47,6 +47,7 @@ import {
 import { prewarmOneShot, startOneShot, _resetLocalOneShotForTest, type OneShotHandle } from './oneshot-client.js';
 import { streamJsonUserLine } from './stream-json-input.js';
 import { accountDoorsClosedWhy } from '../core/leader/switch/doors.js';
+import { refusalOfStreamLine } from '../core/sessions/safeguard-stop.js';
 
 export interface WarmSpec {
   /** REPLACES the CLI system prompt (slim child). */
@@ -78,6 +79,9 @@ export interface WarmRunResult {
   durationMs: number;
   /** True when the answer came from a pre-booted child (telemetry). */
   warm: boolean;
+  /** The model's safeguards refused the call (`reply`, `result`) or stopped its response part way
+   *  (`classifier`): micro-claude.ts asks the next model family. */
+  refused?: 'reply' | 'result' | 'classifier';
   /**
    * The child's OWN claude session id, and the cwd it ran in.
    *
@@ -211,6 +215,7 @@ export async function runWarmMicroClaude(opts: WarmRunOptions): Promise<WarmRunR
 
   const startTime = Date.now();
   let result: ClaudeStreamResult | undefined;
+  let refused: WarmRunResult['refused'];
   let toolCalls = 0;
   let stderr = '';
   let sessionId: string | undefined;
@@ -233,6 +238,8 @@ export async function runWarmMicroClaude(opts: WarmRunOptions): Promise<WarmRunR
         return;
       }
     }
+    const r = refusalOfStreamLine(line);
+    if (r && refused !== 'reply' && refused !== 'result') refused = r;
     const parsed = parseClaudeJsonlLine(line, {
       onResult: (r) => { result = r; settle('result'); },
       // A pooled child printed its init line while it booted; the pool keeps
@@ -294,6 +301,16 @@ export async function runWarmMicroClaude(opts: WarmRunOptions): Promise<WarmRunR
   if (outcome === 'timeout') {
     if (handle) stopTimedOut(handle);
     throw new Error(`micro-claude timed out after ${opts.timeoutMs}ms`);
+  }
+  // Refused by the safeguards: the caller asks another model (an error text is no answer).
+  // A refusal reply with no result line (the child ended after it) is a refusal too; a stopped response needs its result.
+  if (refused && (result || (refused === 'reply' && outcome === 'exit'))) {
+    log.agent.info('warm micro-claude refused by the safeguards', { toolUseId: opts.toolUseId, refused, model: opts.model });
+    return {
+      response: refused === 'classifier' && result && !result.isError ? result.result : '',
+      costUsd: result?.costUsd, durationMs, warm: handle?.warm ?? false, refused,
+      ...(sessionId ? { sessionId } : {}), cwd: cwd ?? resolvedTmpdir(),
+    };
   }
   if (outcome === 'exit' || !result || result.isError) {
     throw new Error(result?.result

@@ -30,8 +30,11 @@ export class ModelRefusedError extends Error {
 
 /** An adapter's call the safeguards refused (claude-cli: Claude Code's own error reply), thrown as its failure always was. */
 export class RefusedCallError extends Error {
-  /** `said`: the engine's own words for the refusal, when it gave some. */
-  constructor(message: string, readonly model?: string, readonly said?: string) {
+  /**
+   * `said`: the engine's own words for the refusal, when it gave some. `answer`: what the model wrote after
+   * the classifier stopped it part way and Claude Code had it go on: handed back only when no other model answers.
+   */
+  constructor(message: string, readonly model?: string, readonly said?: string, readonly answer?: string) {
     super(message);
     this.name = 'RefusedCallError';
   }
@@ -43,7 +46,10 @@ export const isRefusal = (r: ModelResult): boolean => r.stopReason === 'refusal'
 export async function refusalAsResult(call: () => Promise<ModelResult>): Promise<ModelResult> {
   try { return await call(); } catch (err) {
     // No usage: Claude Code reports none for a refused turn, and a row of zero tokens would read as a call.
-    if (err instanceof RefusedCallError) return { content: [], stopReason: 'refusal', ...(err.model ? { refusedOn: err.model } : {}) } as ModelResult;
+    if (err instanceof RefusedCallError) {
+      const content = err.answer?.trim() ? [{ type: 'text', text: err.answer }] : [];
+      return { content, stopReason: 'refusal', ...(err.model ? { refusedOn: err.model } : {}) } as ModelResult;
+    }
     throw err;
   }
 }

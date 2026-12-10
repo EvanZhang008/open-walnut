@@ -35,7 +35,7 @@
  * serialize Walnut's Anthropic-shaped messages into one text prompt, stream the
  * reply back via onTextDelta, and read the final `result` line for real usage.
  */
-import { safeguardStopOfCliLine, safeguardStopOfResult } from '../../core/sessions/safeguard-stop.js';
+import { refusalOfStreamLine } from '../../core/sessions/safeguard-stop.js';
 import { RefusedCallError } from '../refusal-fallback.js';
 import type {
   ApiProtocol, ProtocolAdapter, AdapterCallOptions, ModelResult, ContentBlock,
@@ -223,9 +223,10 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
     opts: AdapterCallOptions & { onTextDelta?: (delta: string) => void },
   ): Promise<ModelResult> {
     // The streaming path (the chat) has no model fallback: a refusal reads as it always did, Claude Code's
-    // own error text as the reply.
+    // own error text as the reply, and a response the classifier stopped as what the model went on to write.
     return this.runProtocolTurn(opts, opts.onTextDelta).catch((err: unknown) => {
-      if (err instanceof RefusedCallError && err.said) return { content: [{ type: 'text', text: err.said } as ContentBlock], stopReason: 'end_turn' };
+      const text = err instanceof RefusedCallError ? (err.said || err.answer) : undefined;
+      if (text) return { content: [{ type: 'text', text } as ContentBlock], stopReason: 'end_turn' };
       throw err;
     });
   }
@@ -417,6 +418,8 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
       // (safeguard-stop.ts). Its result line reads "success" with is_error set: the parser's isError misses it.
       let refusedReply = false;
       let refusedResult = false;
+      // The model's own response the classifier stopped part way: what it writes after is not the answer.
+      let classifierStopped = false;
       let stderrTail = '';
       let child: OneShotHandle | undefined;
 
@@ -464,6 +467,12 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
             reject(new RefusedCallError(`claude-cli reported an error: ${said || 'the model\'s safeguards refused this call'}`, ranModel, said));
             return;
           }
+          // Stopped part way and went on by itself: the next family is asked; its answer stays the last resort.
+          if (classifierStopped && finalResult && !finalResult.isError) {
+            const answer = finalResult?.result || accumulatedText;
+            reject(new RefusedCallError('claude-cli: the safety classifier stopped the model\'s response', ranModel, undefined, answer));
+            return;
+          }
           if (finalResult?.isError) {
             reject(new Error(`claude-cli reported an error: ${finalResult.result || stderrTail || 'unknown'}`));
             return;
@@ -503,6 +512,7 @@ export class ClaudeCliAdapter implements ProtocolAdapter {
           const r = refusalOfLine(line);
           if (r === 'result') refusedResult = true;
           else if (r === 'reply') refusedReply = true;
+          else if (r === 'classifier') classifierStopped = true;
         }
         const block = parseClaudeJsonlLine(line, {
           onInit: (init) => { if (init.model) ranModel = init.model; },
@@ -737,11 +747,5 @@ export function normalizeCliModel(model: string | undefined): string | undefined
   return undefined;
 }
 
-/** A stream-json line saying the safeguards refused the turn: Claude Code's error reply, or a refused result; null otherwise. */
-export function refusalOfLine(line: string): 'reply' | 'result' | null {
-  try {
-    const raw = JSON.parse(line) as Record<string, unknown>;
-    if (raw.type === 'result') return safeguardStopOfResult(raw) ? 'result' : null;
-    return safeguardStopOfCliLine(raw as Parameters<typeof safeguardStopOfCliLine>[0]) ? 'reply' : null;
-  } catch { return null; }
-}
+/** A stream-json line saying the safeguards refused or stopped the turn (safeguard-stop.ts refusalOfStreamLine). */
+export const refusalOfLine = refusalOfStreamLine;

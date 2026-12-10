@@ -34,6 +34,7 @@ import {
 } from './claude-stream-parser.js';
 import { startOneShot, type OneShotExit, type OneShotHandle } from './oneshot-client.js';
 import { accountDoorsClosedWhy } from '../core/leader/switch/doors.js';
+import { refusalOfStreamLine } from '../core/sessions/safeguard-stop.js';
 
 // ── Types ──
 
@@ -103,6 +104,9 @@ export interface InlineSubagentResult {
   sessionId?: string;
   error?: string;
   durationMs: number;
+  /** The model's safeguards refused the call (`reply`, `result`) or stopped its response part way
+   *  (`classifier`): micro-claude.ts asks the next model family. */
+  refused?: 'reply' | 'result' | 'classifier';
   /** Accumulated streaming blocks — available for introspection after completion.
    *  During execution, blocks are also streamed live via AGENT_SUBAGENT_STREAM events. */
   blocks: StreamingBlock[];
@@ -272,9 +276,12 @@ export async function runInlineSubagent(opts: InlineSubagentOptions): Promise<In
   // State tracking
   let initData: ClaudeStreamInit | undefined;
   let resultData: ClaudeStreamResult | undefined;
+  let refused: InlineSubagentResult['refused'];
   let blocks: StreamingBlock[] = [];
 
   const onLine = (line: string) => {
+    const r = refusalOfStreamLine(line);
+    if (r && refused !== 'reply' && refused !== 'result') refused = r;
     const parsed = parseClaudeJsonlLine(line, {
       onInit: (init) => { initData = init; },
       onResult: (result) => { resultData = result; },
@@ -389,6 +396,7 @@ export async function runInlineSubagent(opts: InlineSubagentOptions): Promise<In
   return {
     success,
     result,
+    ...(refused ? { refused } : {}),
     costUsd: resultData?.costUsd,
     sessionId: initData?.sessionId,
     durationMs,

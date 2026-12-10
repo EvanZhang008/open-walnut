@@ -40,6 +40,35 @@ export function safeguardStopOfCliLine(raw: CliLine | null | undefined): Safegua
   return typeof category === 'string' && category ? { category } : {}
 }
 
+/**
+ * The model's own response the safety classifier stopped part way (an assistant line of the model, not
+ * Claude Code's synthetic reply, whose `stop_reason` is `refusal`): Claude Code withholds the rest and
+ * asks the same model to go on. A session's turn goes on (the switch leaves it alone); a one-shot call
+ * does not trust what the model writes after it (2026-12-10: a task label came back "I can't provide
+ * that reasoning, but here's the label: ...").
+ */
+export function classifierStopOfCliLine(raw: CliLine | null | undefined): SafeguardStopFacts | null {
+  if (!raw || safeguardStopOfCliLine(raw) || raw.message?.stop_reason !== 'refusal') return null
+  const category = raw.message?.stop_details?.category
+  const model = raw.message?.model
+  return { ...(typeof category === 'string' && category ? { category } : {}), ...(typeof model === 'string' && model ? { model } : {}) }
+}
+
+/**
+ * One stream-json line of a one-shot `claude -p` call, read for a refusal: Claude Code's own error reply
+ * (`reply`), a refused result (`result`), the model's response the classifier stopped (`classifier`), or
+ * null. Every reader of a one-shot call's lines asks this (tests/model/refusal-paths-guard.test.ts).
+ */
+export function refusalOfStreamLine(line: string): 'reply' | 'result' | 'classifier' | null {
+  if (!line.includes('"refusal"')) return null
+  try {
+    const raw = JSON.parse(line) as Record<string, unknown>
+    if (raw.type === 'result') return safeguardStopOfResult(raw) ? 'result' : null
+    if (safeguardStopOfCliLine(raw as CliLine)) return 'reply'
+    return raw.type === 'assistant' && classifierStopOfCliLine(raw as CliLine) ? 'classifier' : null
+  } catch { return null }
+}
+
 /** A turn's `result` line that says the safeguards ended it, or null. */
 export function safeguardStopOfResult(result: { is_error?: unknown; stop_reason?: unknown } | null | undefined): SafeguardStopFacts | null {
   return result?.is_error === true && result.stop_reason === 'refusal' ? {} : null

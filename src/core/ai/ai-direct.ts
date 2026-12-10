@@ -103,6 +103,7 @@ export async function runDirect(call: DirectCall): Promise<DirectAnswer> {
       warm: true,
       // Always partial, so a call with and without a listener shares one warm child.
       onTextDelta: (delta) => call.onText?.(delta),
+      ...(call.signal ? { signal: call.signal } : {}),
     }), call.signal)
     try {
       const { usageTracker } = await import('../usage/index.js')
