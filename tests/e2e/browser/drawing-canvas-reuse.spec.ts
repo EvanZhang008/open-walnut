@@ -220,5 +220,43 @@ test.describe('at a Retina scale', () => {
       return { host: host.clientWidth, canvas: Math.round(c.getBoundingClientRect().width), resizing: host.dataset.resizing ?? null }
     })
     expect(fit).toEqual({ host: fit.host, canvas: fit.host, resizing: null })
+
+    // While the editor keeps a size its box no longer has (from a change to the frame that follows
+    // it, and through a burst of changes), nothing outside the box moves: the box clips it, so no
+    // scroll box around the drawing gets more to scroll or draws a scrollbar. 2026-12-09: the frame
+    // held at a wider window's size gave the Apps page 6 px scrollbars and moved the whole top bar
+    // 6 px left (drawing-narration-layout-scenario.ts, "in a narrow window while recording"). One
+    // read, no frame between: the frame is put back before the page draws.
+    const held = await page.evaluate(() => {
+      const ws = document.querySelector<HTMLElement>('.drawing-workspace')!
+      const host = ws.querySelector<HTMLElement>('.drawing-canvas-host')!
+      const frame = ws.querySelector<HTMLElement>('.drawing-canvas-frame')!
+      const read = () => {
+        const scrollbars: string[] = []
+        for (let el = host.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+          const cs = getComputedStyle(el)
+          const across = el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth)
+          const down = el.offsetHeight - el.clientHeight - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth)
+          // A scroll box that has more to scroll, or draws a scrollbar (headless Chromium draws none).
+          if (across > 0 || down > 0 || el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+            scrollbars.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} bars ${across}x${down} scrolls ${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight}`)
+          }
+        }
+        const bar = [...ws.querySelectorAll<HTMLElement>('.drawing-workspace-bar button')].map((b) => {
+          const r = b.getBoundingClientRect()
+          return `${b.getAttribute('aria-label') ?? b.textContent?.trim()} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`
+        })
+        return { scrollbars, bar, page: `${document.scrollingElement!.scrollWidth}x${document.scrollingElement!.scrollHeight}` }
+      }
+      const before = read()
+      const { width, height } = frame.style
+      frame.style.width = `${host.clientWidth + 400}px`
+      frame.style.height = `${host.clientHeight + 300}px`
+      const during = read()
+      frame.style.width = width
+      frame.style.height = height
+      return { before, during }
+    })
+    expect(held.during, 'a held editor frame moved what is outside its box').toEqual(held.before)
   })
 })
