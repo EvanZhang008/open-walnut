@@ -21,8 +21,8 @@ describe('jsonIoTop', () => {
     noteJsonIo('/d/big.json', true, 4 * 1048576, t);
     noteJsonIo('/d/big.json', false, 2 * 1048576, t + 1);
     expect(jsonIoTop(10, t + 2)).toEqual([
-      { file: '/d/big.json', reads: 1, readMB: 4, writes: 1, writeMB: 2 },
-      { file: '/d/small.json', reads: 1, readMB: 1, writes: 0, writeMB: 0 },
+      { file: '/d/big.json', reads: 1, readMB: 4, writes: 1, writeMB: 2, skipped: 0 },
+      { file: '/d/small.json', reads: 1, readMB: 1, writes: 0, writeMB: 0, skipped: 0 },
     ]);
   });
 

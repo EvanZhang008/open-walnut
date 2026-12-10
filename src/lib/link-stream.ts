@@ -112,6 +112,12 @@ export interface StreamEndpoint {
   openPty(command: string, opts: PtyOpenOptions): Promise<PtyStream>
   /** One frame from the link; true when it was a stream frame. */
   handle(msg: Record<string, unknown>): boolean
+  /**
+   * What an open stream is, for the wire meter: its purpose, else what it plugs into ('port:<n>',
+   * 'pty', 'hub:<n>') or the peer it was opened to or by ('primary', 'companion', 'follower');
+   * null when no stream has that id.
+   */
+  kindOf?(sid: string): string | null
   /** The link went down: every stream on it ends. */
   closeAll(reason: string): void
   size(): number
@@ -169,7 +175,7 @@ class LinkStream extends Duplex {
   remotePid = 0
   exit: PtyStreamExit | null = null
 
-  constructor(private readonly ep: Endpoint, readonly sid: string, readonly purpose = '') {
+  constructor(private readonly ep: Endpoint, readonly sid: string, readonly purpose = '', readonly kind = purpose) {
     super({ allowHalfOpen: true })
   }
 
@@ -346,6 +352,10 @@ class Endpoint implements StreamEndpoint {
     return this.streams.size
   }
 
+  kindOf(sid: string): string | null {
+    return this.streams.get(sid)?.kind ?? null
+  }
+
   open(to: StreamPeer, opts: { purpose?: string } = {}): Promise<Duplex> {
     return this.openFrame({ to, ...(opts.purpose ? { purpose: opts.purpose } : {}) }, `the ${to}`, opts.purpose ?? '')
   }
@@ -361,7 +371,8 @@ class Endpoint implements StreamEndpoint {
 
   private openFrame(fields: Record<string, unknown>, what: string, purpose: string): Promise<LinkStream> {
     const sid = `o${++this.counter}`
-    const stream = new LinkStream(this, sid, purpose)
+    const kind = purpose || (fields.to === 'port' ? `port:${String(fields.port)}` : String(fields.to ?? ''))
+    const stream = new LinkStream(this, sid, purpose, kind)
     this.streams.set(sid, stream)
     return new Promise<LinkStream>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -458,7 +469,8 @@ class Endpoint implements StreamEndpoint {
       this.refuse(sid)
       return
     }
-    const stream = new LinkStream(this, sid, info.purpose ?? '')
+    const kind = info.purpose || (info.port !== undefined ? `${info.from}:${info.port}` : info.from)
+    const stream = new LinkStream(this, sid, info.purpose ?? '', kind)
     // The owner may reject before a socket or HTTP consumer installs its listener.
     stream.on('error', () => {})
     this.streams.set(sid, stream)

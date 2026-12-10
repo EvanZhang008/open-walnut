@@ -7,12 +7,15 @@
  *   - two concurrent updates on the same file BOTH land (no lost update)
  *   - mutate-in-place (returning undefined) persists the mutated object
  *   - fallback is used when the file doesn't exist
+ *   - a mutation that leaves the bytes the same writes nothing (2026-12-10: a reflection pass
+ *     rewrote a 367 KB state file about every 7 s on the Mac, most writes the same bytes)
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { updateJsonFile, readJsonFile } from '../../src/utils/fs.js';
+import { updateJsonFile, readJsonFile, jsonFileText } from '../../src/utils/fs.js';
+import { jsonIoTop, _resetJsonIoForTesting } from '../../src/core/observability/json-io.js';
 
 let tmpDir: string;
 
@@ -106,5 +109,58 @@ describe('updateJsonFile', () => {
     // ...and must not leave the lock held.
     const result = await updateJsonFile<{ v: number }>(file, { v: 0 }, (s) => ({ v: s.v + 1 }));
     expect(result).toEqual({ v: 1 });
+  });
+
+  it('writes nothing when the mutation leaves the bytes the same, and writes every real change', async () => {
+    const file = path.join(tmpDir, 'same.json');
+    await fsp.writeFile(file, jsonFileText({ seen: { a: 1 }, list: [1, 2] }), 'utf-8');
+    const ino = (await fsp.stat(file)).ino;
+    _resetJsonIoForTesting();
+    // In place, by a returned copy, and by a change undone in the same call: all the same bytes.
+    await updateJsonFile<{ seen: Record<string, number>; list: number[] }>(file, { seen: {}, list: [] }, (s) => { s.seen.a = 1; });
+    await updateJsonFile<{ seen: Record<string, number>; list: number[] }>(file, { seen: {}, list: [] }, (s) => structuredClone(s));
+    await updateJsonFile<{ seen: Record<string, number>; list: number[] }>(file, { seen: {}, list: [] }, (s) => { s.list.push(3); s.list.pop(); });
+    // An atomic write renames a new file over the old one: the same inode means no write happened.
+    expect((await fsp.stat(file)).ino).toBe(ino);
+    // The memory ledger's JSON meter counts them, so a sample line shows what was saved.
+    expect(jsonIoTop(50).find((r) => r.file === file)).toMatchObject({ reads: 3, writes: 0, skipped: 3 });
+    await updateJsonFile<{ seen: Record<string, number>; list: number[] }>(file, { seen: {}, list: [] }, (s) => { s.seen.b = 2; });
+    expect((await fsp.stat(file)).ino).not.toBe(ino);
+    expect(await readJsonFile(file, null)).toEqual({ seen: { a: 1, b: 2 }, list: [1, 2] });
+  });
+
+  it('compares bytes, not values: a file in another layout is rewritten in its own', async () => {
+    const file = path.join(tmpDir, 'compact.json');
+    await fsp.writeFile(file, JSON.stringify({ v: 1 }), 'utf-8');
+    await updateJsonFile<{ v: number }>(file, { v: 0 }, () => undefined);
+    expect(await fsp.readFile(file, 'utf-8')).toBe(jsonFileText({ v: 1 }));
+  });
+
+  it('a missing or empty file is written even when the mutation changed nothing', async () => {
+    const missing = path.join(tmpDir, 'missing.json');
+    await updateJsonFile<{ v: number }>(missing, { v: 0 }, () => undefined);
+    expect(await fsp.readFile(missing, 'utf-8')).toBe(jsonFileText({ v: 0 }));
+    const empty = path.join(tmpDir, 'empty.json');
+    await fsp.writeFile(empty, '', 'utf-8');
+    await updateJsonFile<{ v: number }>(empty, { v: 0 }, () => undefined);
+    expect(await fsp.readFile(empty, 'utf-8')).toBe(jsonFileText({ v: 0 }));
+  });
+});
+
+describe('updateJsonFile: an unchanged write keeps what its options promise', () => {
+  it('sets the mode on a file whose bytes were already right', async () => {
+    const file = path.join(tmpDir, 'mode.json');
+    await fsp.writeFile(file, jsonFileText({ v: 1 }), { encoding: 'utf-8', mode: 0o644 });
+    await fsp.chmod(file, 0o644);
+    await updateJsonFile<{ v: number }>(file, { v: 0 }, () => undefined, { mode: 0o600 });
+    expect((await fsp.stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  it('a durable update of the same bytes still answers, without replacing the file', async () => {
+    const file = path.join(tmpDir, 'durable.json');
+    await fsp.writeFile(file, jsonFileText({ v: 1 }), 'utf-8');
+    const ino = (await fsp.stat(file)).ino;
+    await updateJsonFile<{ v: number }>(file, { v: 0 }, () => undefined, { durable: true });
+    expect((await fsp.stat(file)).ino).toBe(ino);
   });
 });

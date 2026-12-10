@@ -6,7 +6,7 @@ import { log } from '../logging/index.js';
 import { withFileLock } from './file-lock.js';
 import { enterWrite, gated } from './write-gate.js';
 import { selfHealDataDirJson } from './json-conflict-recovery.js';
-import { noteJsonIo } from '../core/observability/json-io.js';
+import { noteJsonIo, noteJsonWriteSkipped } from '../core/observability/json-io.js';
 
 /**
  * Atomically write JSON to a file (write to tmp, then rename).
@@ -158,29 +158,34 @@ function safeClone<T>(fallback: T, filePath: string): T {
  * store would remove the host's copy of it.
  */
 export async function readJsonFile<T>(filePath: string, fallback: T, options: { readErrors?: 'fallback' | 'throw' } = {}): Promise<T> {
+  return (await readJsonFileAndText(filePath, fallback, options)).value;
+}
+
+/** readJsonFile, with the text it parsed: null when the value is the fallback or a self-healed copy. */
+async function readJsonFileAndText<T>(filePath: string, fallback: T, options: { readErrors?: 'fallback' | 'throw' } = {}): Promise<{ value: T; text: string | null }> {
   let content: string;
   try {
     content = await fs.readFile(filePath, 'utf-8');
   } catch (err: unknown) {
     // File doesn't exist → use fallback (normal first-run case)
     if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
-      return safeClone(fallback, filePath);
+      return { value: safeClone(fallback, filePath), text: null };
     }
     if (options.readErrors === 'throw') throw err;
     // Permission error, etc. → log and use fallback (matches previous behavior)
     log.web.warn('non-ENOENT error reading JSON file', { filePath, error: err instanceof Error ? err.message : String(err) });
-    return safeClone(fallback, filePath);
+    return { value: safeClone(fallback, filePath), text: null };
   }
 
   noteJsonIo(filePath, true, content.length);
   // File exists and was read — parse it. If it's corrupt, throw rather than
   // silently returning the fallback (which could cause data loss on re-persist).
   try {
-    return JSON.parse(content) as T;
+    return { value: JSON.parse(content) as T, text: content };
   } catch (parseErr) {
     // Empty file is treated the same as missing (can happen after truncated write)
     if (content.trim().length === 0) {
-      return safeClone(fallback, filePath);
+      return { value: safeClone(fallback, filePath), text: null };
     }
 
     // Self-heal from git history (data dir only). Never swallows the failure:
@@ -195,7 +200,7 @@ export async function readJsonFile<T>(filePath: string, fallback: T, options: { 
         parseError: parseErr instanceof Error ? parseErr.message : String(parseErr),
       });
       try {
-        return JSON.parse(healed.content) as T;
+        return { value: JSON.parse(healed.content) as T, text: null };
       } catch { /* validated before the write — fall through to the original error */ }
     }
 
@@ -233,12 +238,31 @@ export async function updateJsonFile<T>(
   options: { mode?: number; durable?: boolean } = {},
 ): Promise<T> {
   return withFileLock(filePath, async () => {
-    const current = await readJsonFile<T>(filePath, fallback);
+    const { value: current, text: before } = await readJsonFileAndText<T>(filePath, fallback);
     const result = await mutate(current);
     const next = result === undefined ? current : result;
-    await writeJsonFile(filePath, next, options);
+    // A mutation that changed nothing writes nothing (2026-12-10 on the Mac: a reflection pass rewrote
+    // its node's 367 KB state about every 7 s, most of the writes the same bytes, each one a new file
+    // for the file watchers and the data repo to see). The bytes are compared, never the objects.
+    const text = jsonFileText(next);
+    if (text !== before) await writeJsonText(filePath, text, options);
+    else await keepUnchanged(filePath, options);
     return next;
   });
+}
+
+/**
+ * The write updateJsonFile skipped still keeps what its options promise: the mode, and for a
+ * durable record the bytes on disk (they may have come by a write that never synced: a pull, a
+ * writer that crashed before its fsync). Neither replaces the file, so no watcher sees a change.
+ */
+async function keepUnchanged(filePath: string, options: { mode?: number; durable?: boolean }): Promise<void> {
+  noteJsonWriteSkipped(filePath);
+  if (options.mode !== undefined) await fs.chmod(filePath, options.mode);
+  if (options.durable) {
+    const handle = await fs.open(filePath, 'r');
+    try { await handle.sync(); } finally { await handle.close(); }
+  }
 }
 
 /**

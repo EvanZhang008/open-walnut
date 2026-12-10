@@ -9437,9 +9437,15 @@ export class DaemonConnection {
     return this.handleFrame(msg)
   }
 
-  /** What a frame from the daemon is, for the wire meter: the command a reply answers, else its event. */
+  /**
+   * What a frame from the daemon is, for the wire meter: the command a reply answers, else its
+   * event; a stream's data names the stream's kind (2026-12-10: 375 MB of stream data came from
+   * one host in a server's first 11 minutes, and the meter could not say which stream).
+   */
   private inboundLabel(msg: Record<string, unknown>): string {
     if (typeof msg.id === 'number') return `reply:${this.pendingCommands.get(msg.id)?.cmd ?? '?'}`
+    // Not an event this leader takes (handleFrame hands every stream frame to the endpoint): a label only.
+    if (typeof msg.ev === 'string' && msg.ev.startsWith('stream-data') && typeof msg.sid === 'string') return `stream-data ${this.streams?.kindOf?.(msg.sid) || '?'}`
     return typeof msg.ev === 'string' ? msg.ev : 'frame'
   }
 
