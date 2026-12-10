@@ -266,7 +266,7 @@ function invalidateTaskStoreCache(): void {
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
-const storeStats = { fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -387,6 +387,26 @@ function shadowFromSnapshot(handle: SqliteHandle): RowShadow | null {
     storeStats.fingerprintedRows += 1;
   }
   return { fingerprints, order: taskStoreCache.tasks.map((t) => t.id) };
+}
+
+/**
+ * The shadow of the rows as stored (`SELECT * ... ORDER BY rowid`, read in the writing
+ * transaction): each row's column values in INSERT_COLS order, as a fingerprint built from
+ * the task would bind them. A value that reads back in another form than it was bound only
+ * makes its row look changed, so the worst a mismatch costs is a write, never a lost one.
+ */
+function shadowFromStoredRows(rows: ReadonlyMap<string, Record<string, any>>): RowShadow {
+  const fingerprints = new Map<string, RowFingerprint>();
+  for (const [id, row] of rows) {
+    const values = new Array<unknown>(INSERT_COLS.length);
+    for (let i = 0; i < INSERT_COLS.length; i++) {
+      const v = row[INSERT_COLS[i]];
+      values[i] = v === undefined ? null : v;
+    }
+    fingerprints.set(id, values);
+  }
+  storeStats.storedShadows += 1;
+  return { fingerprints, order: [...rows.keys()] };
 }
 
 /**
@@ -1151,30 +1171,39 @@ async function writeStore(store: TaskStore): Promise<void> {
     // The shadow is only trusted while `PRAGMA data_version` matches what we saw
     // at our last commit: that counter is bumped by OTHER connections' commits
     // (verified — our own writes leave it untouched), so any external writer
-    // (CLI process, migration, plugin) forces a full rewrite and self-heals.
-    // A host replica's copy writer is another connection than the shared one the
-    // shadow's data_version is read on (task-db.ts withCopyApply): no shadow, a full pass.
+    // (CLI process, migration, plugin) makes it untrusted. A host replica's copy
+    // writer is another connection than the shared one the shadow's data_version is
+    // read on (task-db.ts withCopyApply): never trusted there either.
+    //
+    // Untrusted, the rows as this transaction reads them ARE the shadow: every row is
+    // still compared, but only the ones that differ are written. Before 2026-12-10 an
+    // untrusted shadow rewrote all ~8.9k rows (a 50 MB table, about 100 MB through the
+    // WAL and its checkpoint), and a foreign commit landing between a helper's read and
+    // its write did that several times a day (tests/core/task-store-untrusted-shadow.test.ts).
     const committed = inCopyApply() ? null : rowShadowIfCurrent(handle);
-    const shadow = inCopyApply() ? null : (committed ?? shadowFromSnapshot(handle));
+    const trusted = inCopyApply() ? null : (committed ?? shadowFromSnapshot(handle));
     const validTasks = store.tasks.filter(
       (t) => t && typeof t === 'object' && typeof t.id === 'string',
     );
     const nextOrder = validTasks.map((t) => t.id);
+    const readStoredRows = (): Map<string, Record<string, any>> =>
+      new Map((handle.prepare('SELECT * FROM tasks ORDER BY rowid').all() as Record<string, any>[]).map((r) => [String(r.id), r]));
+    // The rows as stored, for the per-field change times (task-field-times.ts) and, with no
+    // trusted shadow, as the shadow itself. The area history rule judges a row against what
+    // the table holds now, never the shadow: a write on this connection outside writeStore
+    // leaves data_version alone, so the shadow can still describe the row before it
+    // (2026-11-07: a stale shadow read a marked row as unmarked and refused every later
+    // whole-store write).
+    const storedAll = trusted ? null : readStoredRows();
+    const shadow = trusted ?? shadowFromStoredRows(storedAll!);
     // Row order is persisted as rowid order (see RowShadow doc): a permutation must
     // rewrite every row positionally, so only skip rows when order is preserved.
-    const canSkipUnchanged = !!shadow && preservesShadowOrder(shadow, nextOrder);
+    const canSkipUnchanged = preservesShadowOrder(shadow, nextOrder);
     const nextFingerprints = new Map<string, RowFingerprint>();
 
     const insertStmt = handle.prepare(insertSql);
-    // The rows as stored, for the per-field change times (task-field-times.ts): the
-    // shadow when it is current, else read once (the rewrite is whole-store then anyway).
-    // The area history rule judges a row against what the table holds now, never the shadow: a
-    // write on this connection outside writeStore leaves data_version alone, so the shadow can
-    // still describe the row before it (2026-11-07: a stale shadow read a marked row as unmarked
-    // and refused every later whole-store write). A full rewrite reads the table once.
-    const storedRows: Map<string, Record<string, any>> | null = !shadow || (!canSkipUnchanged && !taskReplicaApply.getStore())
-      ? new Map((handle.prepare('SELECT * FROM tasks').all() as Record<string, any>[]).map((r) => [String(r.id), r]))
-      : null;
+    const storedRows: Map<string, Record<string, any>> | null = storedAll
+      ?? (!canSkipUnchanged && !taskReplicaApply.getStore() ? readStoredRows() : null);
     const oneRow = handle.prepare('SELECT * FROM tasks WHERE id = ?');
     const decodedRows = new Map<string, Task | undefined>();
     const storedTask = (id: string): Task | undefined => {
@@ -1190,7 +1219,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       // same column value is correctly treated as unchanged.
       let fingerprint = rowFingerprint(task);
       // Only a row whose bound values changed can have a field that changed.
-      if (!(shadow && sameFingerprint(shadow.fingerprints.get(task.id), fingerprint))) {
+      if (!sameFingerprint(shadow.fingerprints.get(task.id), fingerprint)) {
         const stamped = stampedFieldTimes(storedTask(task.id), task);
         if (stamped) {
           task.field_at = stamped;
@@ -1199,7 +1228,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       }
       nextFingerprints.set(task.id, fingerprint);
       storeStats.fingerprintedRows += 1;
-      if (canSkipUnchanged && sameFingerprint(shadow!.fingerprints.get(task.id), fingerprint)) {
+      if (canSkipUnchanged && sameFingerprint(shadow.fingerprints.get(task.id), fingerprint)) {
         if (shadow === committed) unchangedRows.add(task.id);
         continue; // row unchanged and keeps its position — skip the write
       }

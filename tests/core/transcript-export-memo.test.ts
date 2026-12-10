@@ -27,7 +27,7 @@ import { encodeProjectPath } from '../../src/core/session-history.js'
 import { exportSessionProjection, exportSessionTranscripts, readSessionTranscript, _resetTranscriptSweepForTesting } from '../../src/core/session-projection.js'
 import { transcriptCachePath, writeTranscriptCache } from '../../src/core/projection-cache.js'
 import {
-  archiveHeadOf, noteTailWritten, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS,
+  archiveHeadOf, confirmedAt, noteTailWritten, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS,
   _resetTranscriptExportMemoForTesting, _restartTranscriptExportMemoForTesting, _setTailSourceKeysForTesting,
 } from '../../src/core/transcript-export-memo.js'
 
@@ -70,14 +70,46 @@ describe('alive tails', () => {
     expect((await readSessionTranscript(sid))!.messages.at(-1)!.text).toBe('Rolled out to the Acme fleet.')
   })
 
-  it('an unchanged tail is still saved once its save is older than the rewrite interval', async () => {
+  it('an unchanged tail is never saved again: a build confirms it, and the copy is served at that age', async () => {
     const sid = 'sess-memo-age'
     await writeTranscriptCache(sid, { version: 1, sessionId: sid, exportedAt: '2026-11-24T08:00:00.000Z', truncated: false, messages: [] })
-    const d = tailDigest({ truncated: false, messages: [{ role: 'user', text: 'hi' }] })
-    await noteTailWritten(sid, d, 1_000)
-    expect(await tailUnchanged(sid, d, 1_000 + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe(true)
-    expect(await tailUnchanged(sid, d, 1_000 + UNCHANGED_TAIL_REWRITE_MS)).toBe(false)
-    expect(await tailUnchanged(sid, tailDigest({ truncated: true, messages: [{ role: 'user', text: 'hi' }] }), 1_000)).toBe(false)
+    const savedAt = Date.parse('2026-11-24T08:00:00.000Z')
+    const d = tailDigest({ truncated: false, messages: [] })
+    await noteTailWritten(sid, d, savedAt)
+    expect(await tailUnchanged(sid, d, savedAt + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe('same')
+    // An hour on, the same tail: no write, one confirmation the cloud's copy hears.
+    const hourOn = savedAt + 60 * 60_000
+    expect(await tailUnchanged(sid, d, hourOn)).toBe('confirmed')
+    expect(await tailUnchanged(sid, d, hourOn + 60_000)).toBe('same')
+    expect(await confirmedAt(sid)).toBe(hourOn + 60_000)
+    expect((await readSessionTranscript(sid))!.exportedAt).toBe(new Date(hourOn + 60_000).toISOString())
+    expect(await tailUnchanged(sid, tailDigest({ truncated: true, messages: [] }), hourOn)).toBe(false)
+
+    // A copy someone else rewrote is no longer this save: neither unchanged nor confirmed.
+    await writeTranscriptCache(sid, { version: 1, sessionId: sid, exportedAt: '2026-11-24T09:30:00.000Z', truncated: false, messages: [] })
+    expect(await tailUnchanged(sid, d, hourOn + 120_000)).toBe(false)
+    expect(await confirmedAt(sid)).toBeNull()
+    expect((await readSessionTranscript(sid))!.exportedAt).toBe('2026-11-24T09:30:00.000Z')
+  })
+
+  it('a sweep past the rewrite interval leaves an unchanged copy untouched on disk', async () => {
+    const sid = 'sess-memo-quiet'
+    await createSessionRecord(sid, '', '', CWD, { title: 'Acme quiet', initialProcessStatus: 'idle' })
+    await fs.mkdir(path.dirname(jsonlPath(sid)), { recursive: true })
+    await fs.writeFile(jsonlPath(sid), [line('user', 'hold the Acme window'), line('assistant', 'Holding.')].join('\n') + '\n')
+    await sweep()
+    const st = await fs.stat(transcriptCachePath(sid))
+    vi.useFakeTimers({ now: Date.now() + 3 * UNCHANGED_TAIL_REWRITE_MS, toFake: ['Date'] })
+    try {
+      await sweep()
+      const again = await fs.stat(transcriptCachePath(sid))
+      expect(again.ino).toBe(st.ino)
+      expect(again.mtimeMs).toBe(st.mtimeMs)
+      // Served at the sweep's confirmation, not at the file's older export time.
+      expect(Date.parse((await readSessionTranscript(sid))!.exportedAt)).toBe(Date.now())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -136,7 +168,7 @@ describe('alive tails read only when their source moved', () => {
     await noteTailWritten(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)
     // One build from a source is not trusted yet: it may have joined an older read.
     expect(await sourceUnchanged(sid, a1!, 1_000)).toBe(false)
-    expect(await tailUnchanged(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)).toBe(true)
+    expect(await tailUnchanged(sid, tailDigest({ truncated: false, messages: [] }), 1_000, a1)).toBe('same')
     expect(await sourceUnchanged(sid, a1!, 1_000 + UNCHANGED_TAIL_REWRITE_MS - 1)).toBe(true)
     expect(await sourceUnchanged(sid, a1!, 1_000 + UNCHANGED_TAIL_REWRITE_MS)).toBe(false)
     expect(await sourceUnchanged(sid, later.get('a')!, 1_000)).toBe(false)

@@ -92,7 +92,7 @@ import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } fr
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
-import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, type ArchiveHead } from './transcript-export-memo.js'
+import { archiveHeadOf, confirmedAt, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
@@ -1287,10 +1287,14 @@ export async function exportSessionTranscripts(): Promise<number> {
           log.session.debug('transcript export kept the saved copy over an empty read', { sessionId: s.id })
           continue
         }
-        // The same tail as this process last saved: no write and no push, but a
-        // save at least every UNCHANGED_TAIL_REWRITE_MS keeps the copy's age honest.
+        // The same tail as this process last saved: no write (the memo records the
+        // confirmation, readSessionTranscript serves it as the copy's age). The cloud's copy
+        // hears its new age once every UNCHANGED_TAIL_REWRITE_MS, as it did when the
+        // confirmation was a rewrite of the file.
         const digest = tailDigest(transcript)
-        if (await tailUnchanged(s.id, digest, Date.now(), source)) continue
+        const unchanged = await tailUnchanged(s.id, digest, Date.now(), source)
+        if (unchanged === 'confirmed') pushProjectionToCloud('transcript-upsert', { sid: s.id, data: transcript })
+        if (unchanged) continue
         await writeTranscriptCache(s.id, transcript)
         await noteTailWritten(s.id, digest, Date.now(), source)
         if (legacy) await writeJsonFile(path.join(SESSION_TRANSCRIPTS_DIR, `${s.id}.json`), transcript)
@@ -1345,9 +1349,17 @@ export async function readSessionTranscript(sessionId: string): Promise<SessionT
   // The id lands in a filename — refuse anything but the safe id alphabet.
   if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return null
   return pickFresherEnvelope(
-    parseTranscript(await readTranscriptCache(sessionId)),
+    await withConfirmedAge(sessionId, parseTranscript(await readTranscriptCache(sessionId))),
     await readLegacyTranscriptFile(sessionId),
   )
+}
+
+/** The saved copy with its age as the sweep last confirmed it (transcript-export-memo.ts confirmedAt). */
+async function withConfirmedAge(sessionId: string, transcript: SessionTranscript | null): Promise<SessionTranscript | null> {
+  if (!transcript) return null
+  const at = await confirmedAt(sessionId)
+  if (at === null || !(at > (Date.parse(transcript.exportedAt) || 0))) return transcript
+  return { ...transcript, exportedAt: new Date(at).toISOString() }
 }
 
 /** Envelope gate shared by the cache and legacy projection sources. */

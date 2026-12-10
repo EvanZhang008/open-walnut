@@ -582,9 +582,12 @@ export async function runProjectionSelfHealSweep(): Promise<Record<ProjectionPus
     const pushedThisSweep = new Set<string>();
     const rows = (sessions as { sessions?: Array<{ id?: string; process_status?: string }> } | null)?.sessions;
     if (Array.isArray(rows)) {
+      // Read as served: an alive tail the sweep confirmed unchanged carries that confirmation
+      // as its age (transcript-export-memo.ts confirmedAt), never the older one in its file.
+      const { readSessionTranscript } = await import('./session-projection.js');
       for (const s of rows) {
         if (!s?.id || (s.process_status !== 'running' && s.process_status !== 'idle')) continue;
-        const tail = await readTranscriptCache(s.id);
+        const tail = await readSessionTranscript(s.id);
         if (tail != null) {
           await push('transcript-upsert', { sid: s.id, data: tail });
           pushedThisSweep.add(s.id);

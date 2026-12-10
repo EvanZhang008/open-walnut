@@ -26,8 +26,15 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { transcriptCachePath } from './projection-cache.js'
 
-/** An alive session whose tail is unchanged is still rewritten this often, so its saved copy's
- *  `exportedAt` (shown as the copy's age when a fresh read misses its deadline) stays recent. */
+/**
+ * An alive session's tail is built again at least this often even when its source did not move
+ * (a tail holds more than the transcript: reply threads, who sent a row). A build that finds the
+ * saved tail unchanged writes nothing: it records the confirmation here (confirmedAt), and the
+ * copy's reader takes that as its age.
+ *
+ * 2026-12-10: the confirmation used to be a rewrite of the whole saved copy only to move its
+ * `exportedAt`: about 100 alive sessions of about 110 KB each, every 10 minutes, on the Mac's SSD.
+ */
 export const UNCHANGED_TAIL_REWRITE_MS = 10 * 60_000
 
 /** Sessions remembered at most (a few thousand on a busy machine). */
@@ -80,6 +87,7 @@ interface WrittenTail {
   digest: string
   /** The saved file's stamp right after this process saved it. */
   stamp: string
+  /** When this tail was saved, or last built and found unchanged (its confirmation). */
   at: number
   /** What the tail was built from (tailSourcesOf), once a second build confirmed it. */
   builtFrom?: string
@@ -114,16 +122,34 @@ export function tailDigest(t: { truncated: boolean; sinceReached?: boolean; mess
     .digest('hex')
 }
 
-/** True when the tail this pass built is the one this process last saved, the file is still
- *  that save, and the save is younger than UNCHANGED_TAIL_REWRITE_MS. */
-export async function tailUnchanged(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<boolean> {
+/**
+ * Whether the tail this pass built is the one this process last saved, and the file is still
+ * that save: false when it must be written. Unchanged, the build confirms it (its `at` moves to
+ * `now`): 'confirmed' when that confirmation is one UNCHANGED_TAIL_REWRITE_MS past the last one,
+ * so the caller tells who holds a copy of its age (the cloud's), else 'same'.
+ */
+export async function tailUnchanged(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<false | 'same' | 'confirmed'> {
   await loadWritten()
   const kept = written.get(sessionId)
-  if (!kept || kept.digest !== digest || now - kept.at >= UNCHANGED_TAIL_REWRITE_MS) return false
+  if (!kept || kept.digest !== digest) return false
   if ((await stampOf(sessionId)) !== kept.stamp) return false
+  const due = now - kept.at >= UNCHANGED_TAIL_REWRITE_MS
+  if (now > kept.at) { kept.at = now; dirty = true }
   // The same tail from this source: once confirmed, the next pass may skip the read (sourceUnchanged).
   noteBuiltFrom(sessionId, kept, source)
-  return true
+  return due ? 'confirmed' : 'same'
+}
+
+/**
+ * When the saved copy of an alive session's tail was last saved or confirmed unchanged by this
+ * process (epoch ms), or null when the file is no longer that save (or this process never saved
+ * it). A reader takes the later of this and the copy's own `exportedAt` as the copy's age.
+ */
+export async function confirmedAt(sessionId: string): Promise<number | null> {
+  await loadWritten()
+  const kept = written.get(sessionId)
+  if (!kept) return null
+  return (await stampOf(sessionId)) === kept.stamp ? kept.at : null
 }
 
 /** After a save of the tail with `digest`, built from `source` (tailSourcesOf) when known. */
