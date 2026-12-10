@@ -83,7 +83,9 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     expect(patch.indexOf('unseenClaims(')).toBeLessThan(patch.indexOf('mutateThreads('))
     // Every known mark and every close of a node, one that quotes his words too.
     // A node's ack_answer (one answer read, thread-answer-ack.ts) is the same claim.
-    expect(patch).toMatch(/by !== 'human' && !placing && \(rest\.known !== undefined \|\| rest\.close \|\| rest\.ack_answer !== undefined \|\| rest\.ack_answers !== undefined\) \? await import\('\.\/thread-seen-check\.js'\)/)
+    // A node's finished close with its reason (thread-node-close.ts) claims no reaction: it alone skips the judge.
+    expect(patch).toMatch(/const finishedClose = by !== 'human' && !!rest\.close && rest\.close_why !== undefined && rest\.known === undefined && rest\.ack_answer === undefined && rest\.ack_answers === undefined/)
+    expect(patch).toMatch(/by !== 'human' && !placing && !finishedClose && \(rest\.known !== undefined \|\| rest\.close \|\| rest\.ack_answer !== undefined \|\| rest\.ack_answers !== undefined\) \? await import\('\.\/thread-seen-check\.js'\)/)
     expect(patch).not.toMatch(/!rest\.user_words/)
     // On a refused claim his quoted words move under the thread, and close it, only when they ask for a close.
     expect(patch).toMatch(/unseen\?\.has\(id\) && \(rest\.close \|\| rest\.ack_answer !== undefined \|\| rest\.ack_answers !== undefined\) && rest\.user_words \? \(await seenCheck\.closeAsked\(taskId, rest\.user_words, id\)\) === true/)
@@ -91,7 +93,7 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     const lines = fs.readFileSync(path.join(SRC, 'core/sessions/status-threads.ts'), 'utf8')
     const apply = lines.slice(lines.indexOf('export async function applyThreadLines('))
     expect(apply.indexOf('unseenClaims(')).toBeLessThan(apply.indexOf('writeOwnThreads(taskId'))
-    // A seen mark and a done line are both claims.
-    expect(apply).toMatch(/marks\.seen \?\? \[\]\)\.map\(\(m\) => m\.id\), \.\.\.lines\.filter\(\(l\) => l\.state === 'done'\)/)
+    // A seen mark and a done line are both claims, but a done line that closes its thread as finished with its reason (thread-node-close.ts).
+    expect(apply).toMatch(/marks\.seen \?\? \[\]\)\.map\(\(m\) => m\.id\), \.\.\.lines\.filter\(\(l\) => l\.state === 'done' && !finishedLine\(l\)\)/)
   })
 })
