@@ -529,6 +529,11 @@ the Mac keeps its bulk bytes off the stream its commands and pongs ride:
 | the bulk socket | file reads and writes, the replicas, the notes' pictures, and the whole host copy sent `bind: false` (`host-slice-unbound-v1`; `DaemonConnection.bulkOnOwnNetStream`) |
 | the stream lane (`stream-lane-v1`, while a host server runs there) | every byte stream: the follower's copies, a session's channel and calls, a page from the host server (`DaemonConnection.netLaneForward`) |
 
+On one connection, `src/lib/link-window.ts` keeps each stream to its window and all streams of
+the link to 1 MiB in flight, so a command waits behind at most that much; the lane takes the
+streams' bytes off the session socket altogether, which counts on a thin uplink (1 MiB is 32 s at
+256 kbit/s).
+
 The host copy goes as what changed since the one the daemon holds (`host-slice-delta-v1`,
 `src/providers/host-slice-delta-core.ts`): the daemon checks it makes the copy the Mac named and
 otherwise asks for the whole one. A daemon without one of these capabilities gets what it had

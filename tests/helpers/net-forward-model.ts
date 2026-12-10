@@ -15,13 +15,15 @@ export interface NetForwardModel {
   port: number
   /** Connections made to the port so far. */
   connections(): number
+  /** Bytes the `n`th connection made (0 the first) has waiting for the uplink now; 0 once it closed. */
+  queued(n: number): number
   close(): Promise<void>
 }
 
 export async function netForwardModel(targetPort: number, o: { bytesPerSec: number; pieceBytes?: number; tickMs?: number }): Promise<NetForwardModel> {
   const piece = o.pieceBytes ?? 4 * 1024
   const tickMs = o.tickMs ?? 10
-  interface Lane { queue: Buffer[]; up: net.Socket; client: net.Socket }
+  interface Lane { id: number; queue: Buffer[]; up: net.Socket; client: net.Socket }
   const lanes: Lane[] = []
   const sockets = new Set<net.Socket>()
   let made = 0
@@ -29,9 +31,8 @@ export async function netForwardModel(targetPort: number, o: { bytesPerSec: numb
   let credit = 0
 
   const server = net.createServer((client) => {
-    made++
     const up = net.connect(targetPort, '127.0.0.1')
-    const lane: Lane = { queue: [], up, client }
+    const lane: Lane = { id: made++, queue: [], up, client }
     lanes.push(lane)
     sockets.add(client); sockets.add(up)
     const end = () => {
@@ -69,6 +70,7 @@ export async function netForwardModel(targetPort: number, o: { bytesPerSec: numb
   return {
     port,
     connections: () => made,
+    queued: (n: number) => lanes.find((l) => l.id === n)?.queue.reduce((sum, b) => sum + b.length, 0) ?? 0,
     close: () => new Promise<void>((resolve) => {
       clearInterval(timer)
       for (const s of sockets) s.destroy()

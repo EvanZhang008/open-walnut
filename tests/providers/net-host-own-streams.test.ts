@@ -9,11 +9,12 @@
  *
  *   - a host network machine whose host server wants a lane gets one on another connection to
  *     its walnut-net port, and a stream rides it; a ping on the session socket stays quick while a
- *     megabyte goes up that stream (the guard: on one connection the ping waits for the megabyte);
+ *     megabyte goes up that stream (the guard: on one connection the ping waits behind its bytes);
  *   - the whole host copy goes unbound on the bulk socket, a connection of its own there;
  *   - a daemon without 'stream-lane-v1' gets no lane, and its streams ride the session socket as before.
  *
- * The port is a model of walnut-net on a thin uplink (tests/helpers/net-forward-model.ts).
+ * The port is a model of walnut-net on a thin uplink (tests/helpers/net-forward-model.ts). What is
+ * checked is the path: the bytes waiting ahead of a ping on its own connection, never milliseconds.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Duplex } from 'node:stream'
@@ -64,22 +65,29 @@ async function netHost(o: { omit?: string[] } = {}): Promise<DaemonConnection> {
   await waitFor(() => conn.bulkChannelActive)
   // The connect's own copies (its host copy, its skills) go first: what is measured starts after them.
   await waitFor(() => !(conn as unknown as { hostSlicePushInFlight: boolean }).hostSlicePushInFlight)
-  await sleep(300)
   daemon.clearCommandHistory()
   return conn
 }
 
+/** The session socket: the first connection the model saw. */
+const SESSION = 0
+/** One piece of the model's uplink: less than this waiting is no bulk in line. */
+const PIECE = 4 * 1024
+
 /**
- * Whether a ping on the session socket comes back while `bulk` is still going up: the path a ping
- * took, not a number of milliseconds. Behind the megabyte on one connection it comes back only
- * after the megabyte went (five seconds of the model's uplink); on a connection of its own, in its turn.
+ * The path a ping on the session socket takes while `bulk` goes up connection `bulkConn` of the
+ * model, not a number of milliseconds: once the bulk waits for the uplink there (`bulkConn` holds
+ * more than a few pieces), the bytes waiting ahead of the ping on its own connection as it is sent,
+ * and whether it came back before the bulk was all taken.
  */
-async function pingBeats(c: DaemonConnection, bulk: Promise<unknown>): Promise<boolean> {
+async function pingPath(c: DaemonConnection, bulk: Promise<unknown>, bulkConn: number): Promise<{ ahead: number; beat: boolean }> {
   let bulkDone = false
   void bulk.then(() => { bulkDone = true }, () => { bulkDone = true })
-  await sleep(300)
+  await waitFor(() => model.queued(bulkConn) >= 8 * PIECE || bulkDone)
+  expect(bulkDone, 'the bulk was still going up when the ping was sent').toBe(false)
+  const ahead = model.queued(SESSION)
   await c.send('ping', {}, 20_000)
-  return !bulkDone
+  return { ahead, beat: !bulkDone }
 }
 
 /** Write `bytes` up a stream, resolving once all of it was written (taken by the far side's acks). */
@@ -97,14 +105,17 @@ describe('a host network machine', () => {
     c.keepStreamLane(true)
     await waitFor(() => c.streamLaneUp)
     expect(model.connections()).toBe(before + 1)
+    const laneConn = before
     const lane = daemon.getCommandHistoryFor('stream.lane')
     expect(lane).toHaveLength(1)
 
     const stream = await c.openStream('follower', 'web')
     expect(daemon.getCommandHistoryFor('stream.open').map((x) => x.connIndex)).toEqual([lane[0].connIndex])
     const sent = writeAll(stream, MB)
-    // The megabyte is five seconds of the uplink; the ping rides another connection and takes its turn.
-    expect(await pingBeats(c, sent)).toBe(true)
+    // The megabyte is five seconds of the uplink; the ping rides another connection, behind nothing.
+    const path = await pingPath(c, sent, laneConn)
+    expect(path.ahead).toBeLessThan(PIECE)
+    expect(path.beat).toBe(true)
     await sent
     stream.destroy()
   }, 30_000)
@@ -115,7 +126,9 @@ describe('a host network machine', () => {
     // About a megabyte that gzip cannot shrink, as a copy's text.
     const sliceGz = gzipSync(Buffer.from(JSON.stringify({ v: 1, home: '/h', hash: 'h1', asOf: 1, host: 'netbox', sessions: [], tasks: [], requests: [], pad: randomBytes(700 * 1024).toString('base64') }))).toString('base64')
     const copy = c.send('host.slice', { sliceGz, bind: false }, 60_000)
-    expect(await pingBeats(c, copy)).toBe(true)
+    const path = await pingPath(c, copy, 1)
+    expect(path.ahead).toBeLessThan(PIECE)
+    expect(path.beat).toBe(true)
     await copy
     const sent = daemon.getCommandHistoryFor('host.slice').filter((x) => x.payload.bind === false)
     expect(sent.map((x) => x.connIndex)).toEqual([1])
@@ -131,15 +144,18 @@ describe('a host network machine', () => {
   it('with a daemon that has no stream-lane-v1, gets no lane: its streams ride the session socket', async () => {
     const c = await netHost({ omit: ['stream-lane-v1'] })
     const before = model.connections()
+    // A lane is made at once when it is (ensureLane): none now means none.
     c.keepStreamLane(true)
-    await sleep(300)
+    expect((c as unknown as { lane: unknown }).lane).toBeNull()
     expect(c.streamLaneUp).toBe(false)
     expect(model.connections()).toBe(before)
     const stream = await c.openStream('follower', 'web')
     expect(daemon.getCommandHistoryFor('stream.open').map((x) => x.connIndex)).toEqual([0])
-    // What the lane is for: on the one connection a ping waits for the megabyte ahead of it.
+    // What the lane is for: on the one connection a ping waits behind the stream's bytes in flight
+    // (a stream's window, link-window.ts), many pieces of the uplink.
     const sent = writeAll(stream, MB)
-    expect(await pingBeats(c, sent)).toBe(false)
+    const path = await pingPath(c, sent, SESSION)
+    expect(path.ahead).toBeGreaterThanOrEqual(8 * PIECE)
     await sent
     stream.destroy()
   }, 30_000)
@@ -153,7 +169,7 @@ describe('a host dialled straight to a URL', () => {
     await conn.connectDirect(`ws://127.0.0.1:${model.port}`)
     await waitFor(() => conn.bulkChannelActive)
     conn.keepStreamLane(true)
-    await sleep(300)
+    expect((conn as unknown as { lane: unknown }).lane).toBeNull()
     expect(conn.streamLaneUp).toBe(false)
     expect((conn as unknown as Priv).sliceRidesOwnBulk()).toBe(false)
   }, 30_000)
