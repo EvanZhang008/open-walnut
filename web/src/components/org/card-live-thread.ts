@@ -31,6 +31,7 @@
  */
 import { useMemo } from 'react';
 import { partWords, REPLY_PART_MAX, turnMessages } from '../../../../src/core/org/reply-part';
+import { waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
 
@@ -53,9 +54,11 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
  */
 export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'>, sid: string | undefined): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
-  // What the last ended turn read, as near as a page knows it: his newest message with a result under it
-  // (holding words are no end of his question). None: the store's own rule for a turn with no start known.
-  const read = t.messages.filter((m) => m.via !== 'letter' && m.answer && !m.answer.interim).reduce((a, m) => (m.at > a ? m.at : a), '');
+  // What the last ended turn read, as near as a page knows it: his newest message that no longer waits (the
+  // store's one rule, waitsForAnswer: holding words are no end of his question). None: the store's own rule
+  // for a turn with no start known.
+  const answered = (m: OrgThreadMessage) => !waitsForAnswer(t as unknown as Parameters<typeof waitsForAnswer>[0], m as unknown as Parameters<typeof waitsForAnswer>[1]);
+  const read = t.messages.filter((m) => m.via !== 'letter' && answered(m)).reduce((a, m) => (m.at > a ? m.at : a), '');
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
   return turnMessages(t as unknown as Parameters<typeof turnMessages>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)) as unknown as OrgThreadMessage[];
 }
