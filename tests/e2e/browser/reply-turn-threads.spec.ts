@@ -17,6 +17,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
+import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -65,6 +66,29 @@ async function openLead(page: Page): Promise<void> {
   await expect(page.getByTestId('org-page')).toBeVisible()
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
+}
+
+/** The lead's transcript, where the mock CLI persists its turns (MOCK_CLAUDE_PERSIST_DIR). */
+function transcriptOf(walnutHome: string, sid: string): string {
+  const root = path.join(walnutHome, '.claude', 'projects')
+  for (const dir of fs.readdirSync(root)) {
+    const file = path.join(root, dir, `${sid}.jsonl`)
+    if (fs.existsSync(file)) return file
+  }
+  throw new Error(`no transcript of ${sid} under ${root}`)
+}
+
+/** Lines appended as Claude Code writes them, each chained after the last and at its own time. */
+function appendLines(file: string, lines: Array<Record<string, unknown>>): void {
+  const prior = fs.readFileSync(file, 'utf8').trim().split('\n')
+  let parent = (JSON.parse(prior[prior.length - 1]!) as { uuid?: string }).uuid ?? null
+  const out = lines.map((line) => {
+    const uuid = `${STAMP}-${Math.random().toString(36).slice(2, 10)}`
+    const row = { sessionId: ids.leadSid, cwd: '', timestamp: new Date().toISOString(), isSidechain: false, ...line, uuid, parentUuid: parent }
+    parent = uuid
+    return JSON.stringify(row)
+  })
+  fs.appendFileSync(file, out.join('\n') + '\n')
 }
 
 const chat = (page: Page) => page.locator(`[data-testid="org-chat"] .session-panel[data-session-id="${ids.leadSid}"]`)
@@ -231,5 +255,49 @@ test('a line on the words of a turn still running moves to its last words when i
   await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${peas}"]`)).toHaveCount(1, { timeout: 15_000 })
   await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${beans}"]`)).toHaveCount(1)
   await expect(early.locator('[data-testid="msg-reply-thread"]')).toHaveCount(0)
+  expect(pageErrors).toEqual([])
+})
+
+test('a turn Walnut sent back, then a peer\'s turn: the first reply stays in view with its line, the peer\'s reply is a turn of its own', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const file = transcriptOf(walnutHome, ids.leadSid)
+  const call = `oc-sentback${STAMP}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 51)
+  const first = `Fit a diverter on the rain barrel. ${STAMP}`
+  const next = `The seed trays are watered. ${STAMP}`
+  const said = (id: string, content: unknown[]) => ({ type: 'assistant', message: { id, type: 'message', role: 'assistant', model: 'mock-model', content } })
+  // His turn: a thread_create call in the shell, its answer, then the Stop check's sent-back note
+  // (the session's answer to it was card lines alone, which the history folds into that answer).
+  appendLines(file, [
+    { type: 'user', message: { role: 'user', content: `Does the rain barrel overflow? ${STAMP}` } },
+    said(`msg_sb_call_${STAMP}`, [{ type: 'tool_use', id: `toolu_sb_${STAMP}`, name: 'Bash', input: { command: `walnut tools call thread_create '${JSON.stringify({ _call_id: call })}'` } }]),
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_sb_${STAMP}`, content: 'ok' }] } },
+    said(`msg_sb_reply_${STAMP}`, [{ type: 'text', text: first }]),
+    { type: 'user', isMeta: true, message: { role: 'user', content: 'Stop hook feedback:\nWalnut: your reply holds no card line for a thread.' } },
+  ])
+  const barrel = (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title: `Rain barrel ${STAMP}`, text: 'A diverter sends the overflow to the beds.', from: 'task', state: 'answered', reply: 'A diverter sends the overflow to the beds.' }, ids.leadSid, `${call}-0a1b2c3d-0`)).thread.id
+  // A peer's note opens the next turn: no person wrote it.
+  appendLines(file, [
+    { type: 'user', message: { role: 'user', content: buildWalnutMessage({ kind: 'peer-note', attrs: { from: `Seed trays [0000beef]` }, body: 'Water the seed trays.' }) } },
+    said(`msg_sb_next_${STAMP}`, [{ type: 'text', text: next }]),
+  ])
+  await expect.poll(async () => (await rows(request)).find((r) => r.text.includes(first))?.wrote?.map((t) => t.id).join(',') ?? '', { timeout: 30_000 }).toBe(barrel)
+
+  await pinPageFlags(page, ['reply_thread_line'], ['top_thread'])
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  // The first reply shows, unfolded, with its line under it.
+  const reply = chat(page).locator('.session-msg-assistant').filter({ hasText: first })
+  await expect(reply).toBeVisible({ timeout: 30_000 })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${barrel}"]`)).toBeVisible()
+  // The peer's reply answers its own turn and carries no line of the turn before.
+  const peers = chat(page).locator('.session-msg-assistant').filter({ hasText: next })
+  await expect(peers).toBeVisible()
+  await expect(peers.locator('[data-testid="msg-reply-thread"]')).toHaveCount(0)
+  await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${barrel}"]`)).toHaveCount(1)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await chat(page).screenshot({ path: `${SHOTS}/reply-turn-threads-sent-back-${test.info().project.name}.png` })
   expect(pageErrors).toEqual([])
 })
