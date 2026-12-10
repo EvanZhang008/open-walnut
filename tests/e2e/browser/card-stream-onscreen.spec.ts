@@ -227,8 +227,10 @@ test.describe('the end line\'s own state and latest line', () => {
       page.on('pageerror', (e) => pageErrors.push(e.message))
       await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? [] : ['threads_card_boxes'])
       const { panel, pane } = await helperWithThreads(page, made, `Lettuce end ${STAMP} ${layout} ${end}`)
+      // The mock reads the file named after the word: no space in it.
+      const slug = `${layout}-${end.replace(/\W+/g, '-')}`
       const OLD = `The lettuce bed ${STAMP} ${layout} ${end} was dug last week.`
-      await mainComposer(panel).fill(await say(`end-old-${layout}-${end}`, [OLD], 'Bed dug', 5))
+      await mainComposer(panel).fill(await say(`end-old-${slug}`, [OLD], 'Bed dug', 5))
       await mainComposer(panel).press('Enter')
       const card = pane.locator('[data-testid="org-thread"]:not([data-copy])').filter({ hasText: OLD })
       await expect(card).toHaveCount(1, { timeout: 60_000 })
@@ -236,7 +238,7 @@ test.describe('the end line\'s own state and latest line', () => {
       const id = (await card.getAttribute('data-thread-id'))!
       const MARK = `Lettuce end ${STAMP}`
       await watch(page, ROOT.pane, id, MARK)
-      await followUp(pane, id, await sayLine(`end-new-${layout}-${end}`, replyLines(MARK, 14), attrs, 15))
+      await followUp(pane, id, await sayLine(`end-new-${slug}`, replyLines(MARK, 14), attrs, 15))
       await expect(pane.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
       await expect(pane.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
       const ended = (await framesOf(page)).length

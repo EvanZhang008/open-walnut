@@ -37,7 +37,7 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
     if (!had) return null;
     // Only the answer being written brings the button: its room, which is not the sticky row's key
     // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
-    if (!boxesAckAll(t, boxes, { ...opts, greyed: liveAck })) return <LiveRoom primary>{ackRepliesLabel(had.n)}</LiveRoom>;
+    if (!boxesAckAll(t, boxes, { ...opts, greyed: liveAck })) return <LiveRoom primary all>{ackRepliesLabel(had.n)}</LiveRoom>;
     // Boxes of a card that had the button are greyed (his presses one by one) and fewer than two are left:
     // the button goes, its room stays.
     return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>{ackRepliesLabel(had.n)}</button>;

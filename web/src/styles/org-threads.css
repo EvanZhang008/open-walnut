@@ -188,8 +188,10 @@
    (thread-ack-stay.css), a sticky row being the "Acknowledged" label's containing block already, so
    the key he pressed greys where it was (2026-12-08 review, B1: the row jumped to the card's end). */
 .org-thread :is(.org-thread-actions, .ask-card-answer):has(.org-thread-ack-all) { position: sticky; bottom: 0; z-index: 1; background-color: var(--thread-ground, var(--bg)); }
-/* The node's own card: its row is the card's last, so it takes the card's padding to its edges and the card's own bottom corners. */
-.org-thread:not(.is-popped) > .org-thread-actions:last-child:has(.org-thread-ack-all) {
+/* The node's own card: its row is the card's last, so it takes the card's padding to its edges and the card's own bottom corners.
+   A reply written onto the card keeps that room for the key its stored answer brings (CardAckAll.tsx
+   LiveRoom `all`): the same size, never sticky, so it covers no words being written (2026-12-10 review, M5). */
+.org-thread:not(.is-popped) > .org-thread-actions:last-child:is(:has(.org-thread-ack-all), :has(.org-thread-ack-all-room)) {
   margin-inline: -10px; padding-inline: 10px; margin-bottom: -8px; padding-bottom: 8px;
   border-bottom-left-radius: inherit; border-bottom-right-radius: inherit;
 }
