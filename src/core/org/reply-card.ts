@@ -226,8 +226,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.
-    const unread = read;
-    refuse(...unread.errors.map((e) => refusal.unread(e, unread.unread.find((u) => u.error === e)?.thread ?? threadIn(e))), ...[...new Set(unread.unnamed)].map(refusal.unnamed));
+    const lastRead = read;
+    refuse(...lastRead.errors.map((e) => refusal.unread(e, lastRead.unread.find((u) => u.error === e)?.thread ?? threadIn(e))), ...[...new Set(lastRead.unnamed)].map(refusal.unnamed));
     if (input.earlierUnread) refuse(refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
@@ -270,7 +270,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const newer = input.outrun && input.endedAt ? writtenSince(nowFile, input.endedAt) : undefined;
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.
     // The mark names the turn's reply row when the end knows it (its last streamed message), so no clock places it.
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), row: input.replyIds?.at(-1) }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, unwritten, blocks: [...blocks, lastCards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), row: input.replyIds?.at(-1) }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, unwritten, blocks: [...blocks, lastRead.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
     // threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
