@@ -360,6 +360,28 @@ describe('offline handover: a held close is never dropped without a word', () =>
     } finally { clock.restore(); logs.restore() }
   })
 
+  // Round 2 review, N1: a link that comes and goes for ever started a new stretch each time.
+  it('the free waits of all stretches together are bounded: past them each wait takes a try', async () => {
+    catchUpShips.mockImplementation(async () => { throw notYet() })
+    _setHandoverBackoffForTesting([60_000], { notYetTries: 2, notYetTotal: 3 })
+    const logs = spyLogs()
+    const clock = skipWaits()
+    try {
+      let left = [heldClose(79, 'task_complete', { id: OWN, result: 'Shipped' })]
+      // Each try comes eleven minutes after the last: a new stretch every time.
+      for (let i = 1; i <= 4; i++) {
+        const round = await replayV2(left)
+        expect(round.acked, `drain ${i}`).toEqual([])
+        left = round.left
+        clock.next(11 * 60_000)
+      }
+      expect(logs.info().filter((m) => /not here yet/.test(m)).length).toBe(3)
+      expect(logs.info().filter((m) => /waits apart/.test(m)).length).toBe(1)
+      // The one try is taken: the next gives the close up to its session.
+      expect((await replayV2(left)).acked).toEqual([79])
+    } finally { clock.restore(); logs.restore() }
+  })
+
   it('a plain failure between two waits for what is not here yet does not start their count anew', async () => {
     _setHandoverBackoffForTesting([60_000, 60_000, 60_000], { notYetTries: 2 })
     const logs = spyLogs()

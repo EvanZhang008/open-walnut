@@ -480,7 +480,7 @@ let retryBackoffMs = [5_000, 30_000, 120_000];
  * by the link's name each counted its own tries and its own wait (2026-12-09: a close that waited
  * under one name was tried again at once under the other).
  */
-const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; freeFor?: string }>();
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true; notYet?: number; notYetAll?: number; freeFor?: string }>();
 /**
  * A record's waits for an input that is not here yet (WaitsApart notYet) take none of its tries, up to
  * NOT_YET_TRIES in one stretch: 5 s, 30 s, then a minute each, about 20 minutes of this server trying
@@ -488,11 +488,15 @@ const failing = new Map<string, { count: number; nextAt: number; reason: string;
  * is up is given up in the end and its session told. A try that comes NOT_YET_GAP_MS or more after the
  * last wait was due starts the stretch anew: this server was asleep or the link was down meanwhile (a
  * laptop wakes for a moment many times in a night's sleep, and each wake is a try that cannot be made).
+ * NOT_YET_TOTAL bounds all of a record's free waits, stretches together: a link that comes and goes
+ * for ever, with reads that never answer, does not hold a close for ever.
  */
 const NOT_YET_TRIES = 20;
+const NOT_YET_TOTAL = 200;
 const NOT_YET_WAITS_MS = [5_000, 30_000, 60_000];
 const NOT_YET_GAP_MS = 10 * 60_000;
 let notYetTries = NOT_YET_TRIES;
+let notYetTotal = NOT_YET_TOTAL;
 /**
  * Records whose letter entry could not be written (a full disk), by the same key: they back
  * off like a failed apply, and once the steps are spent the record is acked with its entry
@@ -533,9 +537,10 @@ export function _setReservationWaitForTesting(ms: number | null): void {
 }
 
 /** Tests only: shorter backoff steps, and fewer waits for an input not here yet that take no try. */
-export function _setHandoverBackoffForTesting(steps: number[] | null, opts: { notYetTries?: number } = {}): void {
+export function _setHandoverBackoffForTesting(steps: number[] | null, opts: { notYetTries?: number; notYetTotal?: number } = {}): void {
   retryBackoffMs = steps ?? [5_000, 30_000, 120_000];
   notYetTries = opts.notYetTries ?? NOT_YET_TRIES;
+  notYetTotal = opts.notYetTotal ?? NOT_YET_TOTAL;
   failing.clear();
   for (const t of retryTimers.values()) clearTimeout(t);
   retryTimers.clear();
@@ -959,7 +964,7 @@ async function applyTaken(
   st: TakeState & {
     key: import('./offline-merge/ledger.js').LedgerKey | null;
     held: import('./offline-merge/ledger.js').Reserved | null;
-    fail: { count: number; nextAt: number; reason: string; notYet?: number } | undefined;
+    fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number } | undefined;
   },
 ): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
@@ -1017,13 +1022,14 @@ async function applyTaken(
       // A try long after the last wait was due is a new stretch (this server slept, or the link was down).
       const stretch = fail?.notYet && Date.now() - fail.nextAt < NOT_YET_GAP_MS ? fail.notYet : 0;
       const notYet = err.notYet ? stretch + 1 : fail?.notYet ?? 0;
-      const free = err.notYet === true && notYet <= notYetTries;
-      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
+      const notYetAll = (fail?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
+      const free = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
+      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}) });
     }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
       // Its waits for what is not here yet stay counted (a plain failure between two of them reset them).
-      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason, ...(fail?.notYet ? { notYet: fail.notYet } : {}) });
+      failing.set(retryKey, { count, nextAt: Date.now() + wait, reason, ...(fail?.notYet ? { notYet: fail.notYet, notYetAll: fail.notYetAll ?? fail.notYet } : {}) });
       batch.retryIn = wait;
       batch.result.failed++;
       // Walnut could not apply its own record: an error that names the session it concerns,
@@ -1064,11 +1070,11 @@ async function applyTaken(
  */
 async function waitApart(
   batch: Batch, record: OfflineRecord,
-  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; free: boolean; reason: string; callerOnly?: string },
+  st: TakeState & { key: import('./offline-merge/ledger.js').LedgerKey | null; count: number; notYet: number; notYetAll: number; free: boolean; reason: string; callerOnly?: string },
 ): Promise<'ack' | 'leave' | 'stop'> {
   const host = batch.conn.hostKey;
   const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
-  const waited = st.notYet ? { notYet: st.notYet } : {};
+  const waited = st.notYet ? { notYet: st.notYet, notYetAll: st.notYetAll } : {};
   if (st.free) {
     // `count` is the tries taken before: this wait adds none.
     const wait = NOT_YET_WAITS_MS[Math.min(st.notYet, NOT_YET_WAITS_MS.length) - 1]!;

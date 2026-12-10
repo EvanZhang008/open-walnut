@@ -502,7 +502,8 @@ deadline stops at its next step (the daemon's reader cannot be cancelled) before
 wait is a line at info. A read that could not be made yet (`notYet`: its host answers no read now, or
 the read has not ended) takes none of the close's three tries, up to 20 such waits in one stretch (5 s,
 30 s, then a minute each, about 20 minutes); a try that comes 10 minutes or more after the last wait
-was due starts the stretch anew (the leader slept or the link was down). A read that was made and
+was due starts the stretch anew (the leader slept or the link was down), up to 200 free waits in all.
+A read that was made and
 failed takes a try (2026-12-09: a leader back after 135 minutes spent all three in 31 s while its host
 answered no read yet, and gave the close up). While only such closes are left on a host, the starts
 asked while away of its other tasks do not wait for them; a move of its service set still does. Past

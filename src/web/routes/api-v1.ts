@@ -4303,7 +4303,7 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       if (rawBefore !== undefined) {
         // The Mac may be heard already and not lead this session's host yet: "cannot be reached" was not true then.
         sendError(res, 503, 'page_unavailable', hostRunAway
-          ? 'Older messages are read from the Mac, which is away or has not taken this session\'s machine back yet'
+          ? 'Older messages are read from the Mac, which is away or not connected to this session\'s machine yet'
           : 'Older messages are read from the Mac, which cannot be reached right now')
         return
       }
