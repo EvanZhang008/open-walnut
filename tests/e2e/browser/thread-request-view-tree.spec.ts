@@ -11,8 +11,8 @@
  *   Mulch         put under Compost by Walnut (via walnut): with threads_layers_auto off drawn at the
  *                 top, yet a sub-thread by its stored parent, so no Branch out key on it
  *   Old trellis   a closed thread on its own: the Tree folds it under "Closed"
- *   Herb spiral   #104 with its answer A1: a card's Branch out under a slow, dropped or refusing
- *                 config read, with his Reply opened meanwhile, and the stay ending
+ *   Herb spiral   #104 A1, #105 B1, #106 C1, one per case: a card's Branch out under a slow or
+ *                 dropped config read, with his Reply opened meanwhile, and the stay ending
  *
  * Off (threads_request_view off): the side panel is the cards as before, the old "Parent:" line on
  * the sub-thread's card, no List / Tree bar. On: the sub-thread's header says "Parent: Garden plan",
@@ -118,7 +118,12 @@ function threadsFile(node: string) {
       },
       {
         id: HERBS, title: `Herb spiral ${STAMP}`, titled: true, state: 'answered', tno: 18, createdAt: at(40), updatedAt: at(35),
-        messages: [{ id: 'tm-e2d01201', at: at(40), text: 'Which herbs for the spiral?', via: 'chat', readsNothing: true, req: 104, round: 'A', replies: [reply('A1', 35, 'answer', 'Thyme and sage at the top, mint at the foot.')] }],
+        // One request per case: a Branch out reads its card, and a read card is folded.
+        messages: [
+          { id: 'tm-e2d01201', at: at(40), text: 'Which herbs for the spiral?', via: 'chat', readsNothing: true, req: 104, round: 'A', replies: [reply('A1', 35, 'answer', 'Thyme and sage at the top, mint at the foot.')] },
+          { id: 'tm-e2d01202', at: at(34), text: 'Which side faces south?', via: 'chat', readsNothing: true, req: 105, round: 'B', replies: [reply('B1', 33, 'answer', 'The side with the thyme.')] },
+          { id: 'tm-e2d01203', at: at(32), text: 'How tall should it be?', via: 'chat', readsNothing: true, req: 106, round: 'C', replies: [reply('C1', 31, 'answer', 'About 80 cm at the top.')] },
+        ],
       },
     ],
   }
@@ -577,23 +582,20 @@ test('on: the thread page keeps List / Tree: one click there opens the Tree, Lis
   await expect(list).toBeVisible()
 })
 
-/** The Herb spiral page and its #104 A1 card. */
-async function herbsA1(rail: Locator): Promise<{ herbs: Locator; a1: Locator }> {
+/** The Herb spiral page and the card of request `no` (each case its own: a Branch out reads its card). */
+async function herbsCard(rail: Locator, no: number, name: string): Promise<{ herbs: Locator; a1: Locator }> {
   await expect(listOf(rail)).toBeVisible({ timeout: 30_000 })
   await listOf(rail).locator(`[data-testid="org-request-thread"][data-thread-id="${HERBS}"] [data-testid="org-request-thread-open"]`).first().click()
   const herbs = pageOf(rail, HERBS)
   await expect(herbs).toBeVisible()
-  // A Branch out from A1 reads it: after the first one it is behind the "1 read reply" fold, opened here.
-  const fold = herbs.locator('[data-testid="org-request"][data-no="104"] [data-testid="org-request-read-toggle"]')
-  if (await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
-  return { herbs, a1: herbs.locator('[data-testid="org-request"][data-no="104"] [data-testid="org-request-card"][data-name="A1"]') }
+  return { herbs, a1: herbs.locator(`[data-testid="org-request"][data-no="${no}"] [data-testid="org-request-card"][data-name="${name}"]`) }
 }
 
 test('on: a card\'s Branch out is locked from his press: a slow check shows it on its way with no box to type in, a second press sends nothing, the new Sub-threads row keeps the card in place', async ({ page, request }) => {
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
   const setConfig = await heldConfig(page, PINNED_ON)
   const rail = await openLeadRail(page)
-  const { herbs, a1 } = await herbsA1(rail)
+  const { herbs, a1 } = await herbsCard(rail, 104, 'A1')
   await a1.getByTestId('org-request-branch-reply').click()
   const words = `Rosemary too? ${STAMP}`
   await a1.getByTestId('org-thread-box-follow-input').click()
@@ -628,7 +630,7 @@ test('on: a Reply opened while a card\'s Branch out is on its way stays open whe
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
   const setConfig = await heldConfig(page, PINNED_ON)
   const rail = await openLeadRail(page)
-  const { a1 } = await herbsA1(rail)
+  const { a1 } = await herbsCard(rail, 105, 'B1')
   await a1.getByTestId('org-request-branch-reply').click()
   // A box keeps what an earlier test left (a refused second press's words): start from empty.
   await emptyBox(page, a1.getByTestId('org-thread-box-follow-input'))
@@ -649,10 +651,13 @@ test('on: a Reply opened while a card\'s Branch out is on its way stays open whe
   await expect(box).toBeVisible()
   await expect(box).toHaveValue(mine)
   await still(page, 't17-reply-open-branch-made', rail)
-  // The stay ends: the Branch out's line goes, his unsent Reply box stays with his words.
+  // The stay ends: the card, read by his Branch out, folds behind its request's read replies (as every
+  // card he read does; stage2b/left4.md 1); his unsent Reply words are kept: Reply there shows them.
   await page.clock.fastForward('05:30')
   await expect(sent).toHaveCount(0, { timeout: 15_000 })
-  await expect(box).toBeVisible()
+  const fold = a1.page().locator(`[data-testid="org-request"][data-no="105"] [data-testid="org-request-read-toggle"]`)
+  await fold.click()
+  await a1.getByTestId('org-request-reply-key').click()
   await expect(box).toHaveValue(mine)
   await still(page, 't18-stay-ended-reply-kept', rail)
   await emptyBox(page, box)
@@ -662,7 +667,7 @@ test('on: a card\'s Branch out that fails while his Reply is open says so on the
   await preparePage(page, V, [...PAGE_FLAGS, 'threads_request_view'], OFF)
   const setConfig = await heldConfig(page, PINNED_ON)
   const rail = await openLeadRail(page)
-  const { a1 } = await herbsA1(rail)
+  const { a1 } = await herbsCard(rail, 106, 'C1')
   await a1.getByTestId('org-request-branch-reply').click()
   const words = `Chives by the path? ${STAMP}`
   await emptyBox(page, a1.getByTestId('org-thread-box-follow-input'))
