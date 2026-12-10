@@ -95,6 +95,7 @@ async function loadMac() {
     notesIndex: await import('../../../src/core/notes-index.js'),
     indexer: await import('../../../src/core/notes-indexer.js'),
     notesRoute: await import('../../../src/web/routes/notes-v2.js'),
+    recentTouch: await import('../../../src/core/recent-task-touch.js'),
   }
 }
 
@@ -291,6 +292,8 @@ describe('the Mac drains the companion\'s journal', () => {
     expect(Date.parse(t.created_at)).toBeLessThan(drainedAt - 200)
     expect(t).toMatchObject({ id, title: 'Acme launch checklist, v2', project: 'Acme', priority: 'important', description: 'From the phone', phase: 'IN_PROGRESS', created_by_op: op })
     expect(t.note).toContain('Ask the vendor')
+    // The drain waits at most recentTouchWait for the Recent save; a loaded host is slower.
+    await mac.recentTouch._settleRecentTouchesForTesting()
     const prefs = JSON.parse(await fsp.readFile(constantsBase.UI_PREFS_FILE as string, 'utf8'))
     expect(JSON.parse(prefs['walnut-todo-recent-opened'].v)).toContainEqual({ id, at: humanTouchAt, human: true })
     expect(companion.journal.companionJournalRecords()).toEqual([])

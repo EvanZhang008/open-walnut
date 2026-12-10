@@ -25,6 +25,7 @@ type Modules = {
   tm: typeof import('../../src/core/task-manager.js');
   taskDb: typeof import('../../src/core/task-db.js');
   projection: typeof import('../../src/core/task-projection.js');
+  recentTouch: typeof import('../../src/core/recent-task-touch.js');
 };
 
 async function loadWithCloudMode(cloud: boolean): Promise<Modules> {
@@ -34,7 +35,8 @@ async function loadWithCloudMode(cloud: boolean): Promise<Modules> {
   const tm = await import('../../src/core/task-manager.js');
   const taskDb = await import('../../src/core/task-db.js');
   const projection = await import('../../src/core/task-projection.js');
-  return { outbox, tm, taskDb, projection };
+  const recentTouch = await import('../../src/core/recent-task-touch.js');
+  return { outbox, tm, taskDb, projection, recentTouch };
 }
 
 async function wipeHome(mods?: Modules): Promise<void> {
@@ -358,18 +360,22 @@ describe('task-outbox: primary side', () => {
 
   it('an offline human create keeps its original Recent time; an agent create never joins', async () => {
     current = await loadWithCloudMode(false);
-    const { outbox, tm } = current;
+    const { outbox, tm, recentTouch } = current;
+    // A create waits at most recentTouchWait for its Recent save; each read waits for every save.
     const at = '2026-11-09T20:00:00Z';
     const snapshot = { id: 'offline-person', title: 'Phone task', status: 'todo', phase: 'TODO', priority: 'none',
       project: '', source: 'local', created_at: at, updated_at: at, description: '', note: '', summary: '' };
     await outbox.applyTaskOp({ opId: 'human-create', type: 'create', at, task: snapshot as never, humanTouchAt: at });
     const prefFile = constantsBase.UI_PREFS_FILE as string;
+    await recentTouch._settleRecentTouchesForTesting();
     const before = await fsp.readFile(prefFile, 'utf8');
     expect(JSON.parse(JSON.parse(before)['walnut-todo-recent-opened'].v)).toEqual([{ id: snapshot.id, at, human: true }]);
     await outbox.applyTaskOp({ opId: 'automatic-create', type: 'create', at, task: { ...snapshot, id: 'offline-agent' } as never });
     expect(await tm.getTask('offline-agent')).toBeDefined();
+    await recentTouch._settleRecentTouchesForTesting();
     expect(await fsp.readFile(prefFile, 'utf8')).toBe(before);
     await outbox.applyTaskOp({ opId: 'human-create', type: 'create', at, task: snapshot as never, humanTouchAt: at });
+    await recentTouch._settleRecentTouchesForTesting();
     expect(await fsp.readFile(prefFile, 'utf8')).toBe(before);
   });
 
