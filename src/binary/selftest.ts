@@ -131,6 +131,8 @@ export async function runSelftest(): Promise<number> {
         const { stdout } = await promisify(off.execFile)('/bin/sh', ['-c', 'echo off-thread'], { encoding: 'utf8', timeout: 30_000 })
         if (stdout.trim() !== 'off-thread') throw new Error(`execFile answered ${JSON.stringify(stdout)}`)
         const child = off.spawn('/bin/sh', ['-c', 'cat'], { stdio: ['pipe', 'pipe', 'ignore'] })
+        // An EPIPE (the child stopped reading) must never become an uncaught exception; its exit says what happened.
+        child.stdin!.on('error', () => {})
         let echoed = ''
         child.stdout!.on('data', (d: Buffer) => { echoed += d.toString() })
         const code = await new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); child.stdin!.end('streamed') })
