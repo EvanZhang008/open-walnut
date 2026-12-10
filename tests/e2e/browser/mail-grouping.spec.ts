@@ -181,9 +181,16 @@ test.describe('the model answering', () => {
   // Mac". ONE row for every list: who and when, the subject, its first words, on the list's one edge.
   test('one row in every list: sender, subject and preview stacked on the one text edge, no state line', async ({ page }) => {
     await openGrouped(page, fixture)
+    // Every open group reads its pages one after another (MailGroupLine.tsx): read the list once
+    // none is still reading, or the rows measured depend on how far the chain got.
+    await expect(page.locator('[data-testid="mail-group-kids"][aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 })
     const measure = () => page.evaluate(() => {
       const x = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().left) : null)
-      const rows = [...document.querySelectorAll('[data-testid="mail-row"]')].slice(0, 60).map((row) => {
+      // Up to 30 rows of the open groups and 30 of the rest: with every group open the first 60 rows
+      // of the page are all group rows (88 of them on this fixture), so a plain row is never read.
+      const all = [...document.querySelectorAll('[data-testid="mail-row"]')]
+      const isKid = (row: Element) => row.getAttribute('data-kid') === 'true'
+      const rows = [...all.filter(isKid).slice(0, 30), ...all.filter((row) => !isKid(row)).slice(0, 30)].map((row) => {
         const from = row.querySelector('.mail-row-from')!
         const subject = row.querySelector('.mail-row-subject-text')!
         const snippet = row.querySelector('.mail-row-snippet') as HTMLElement | null

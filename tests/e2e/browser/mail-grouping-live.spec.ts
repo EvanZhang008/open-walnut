@@ -79,6 +79,7 @@ test.describe('the ordinary fixture', () => {
     await openGrouped(page, fixture, MARINA)
     const builds = (await getGroups(fixture, { accountId: MARINA, mailboxId: 'INBOX' })).groups.find((one: { label: string }) => one.label === 'Build results')
     const group = await openGroupLine(page, builds.id)
+    await expect(page.locator('[data-testid="mail-group-kids"][aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 })
     const shown = await group.locator('[data-testid="mail-row"]').evaluateAll((rows) => rows.map((one) => one.getAttribute('data-message-id')))
     // After the pointer is in place: bringing Important into view scrolls the list.
     await pointerOnList(page)
