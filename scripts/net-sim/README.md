@@ -28,6 +28,9 @@ Runs on a Linux box with docker. Never on the Mac, never against a running Walnu
   stand-in install that runs `/repo/src/cli.ts`); it sends `server.configure` and the host's
   daemon runs the follower, as on a real host.
 
+`cc-ab/` beside this runs only walnut-net, two builds or two congestion controllers on one
+shaped relay path, in about two minutes a run (`cc-ab/README.md`).
+
 ## Run
 
 ```bash
