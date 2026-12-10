@@ -119,7 +119,8 @@ describe('ratchet: every socket of a DaemonConnection opens behind the guard', (
       if (/new WebSocket\(|inProcessSocket\(\)/.test(line) && !/^\s*(\/\/|\*)/.test(line) && !/^function inProcessSocket/.test(line)) sites.push(member)
     }
     expect(sites.sort()).toEqual(['connectWebSocket', 'connectWebSocket', 'openBulkSocket'])
-    // The bulk channel is never a local connection's.
-    expect(src).toMatch(/return this\.hostKey !== '__local__' && this\.bulkOwnLink/)
+    // The bulk channel is never a local connection's (its own SSH connection or, on a host network
+    // machine, its own walnut-net stream).
+    expect(src).toMatch(/return this\.hostKey !== '__local__' && \(this\.bulkOwnLink \|\| this\.bulkOnOwnNetStream\(\)\)/)
   })
 })

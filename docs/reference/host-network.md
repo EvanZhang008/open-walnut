@@ -534,9 +534,9 @@ The host copy goes as what changed since the one the daemon holds (`host-slice-d
 otherwise asks for the whole one. A daemon without one of these capabilities gets what it had
 before: the copy bound on the session socket, the streams there too. A stream open waits for its
 answer as long as the link's round trip asks, and longer while the link is busy bringing other
-bytes (`openWhileHearingMs`, up to 45 s). A quiet check that hears nothing on the session socket
-leaves the link up while its lane still hears (`laneHeardAt`), but never counts the lane as the
-session socket's answer: a lane dialled later may ride a newer walnut-net connection. Guards:
+bytes (`openWhileHearingMs`, up to 45 s). The lane's bytes count for the link's liveness as the
+bulk socket's do (`laneHeardAt`): a read's probe takes them as an answer, and a quiet check, which
+takes only the session socket's answer, still leaves a link whose lane hears up. Guards:
 `tests/providers/net-host-own-streams.test.ts`, `tests/providers/daemon-connection-quiet-link.test.ts`.
 
 ## Trying it on a bad network (net-sim)

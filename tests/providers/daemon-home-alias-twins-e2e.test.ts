@@ -37,6 +37,7 @@ import { WebSocket } from 'ws'
 import { testBun } from '../helpers/bun-runtime.js'
 import { noteHome } from '../../src/core/home-move.js'
 import { switchedHereAfterCommit } from '../../src/core/leader/switch/moved-home.js'
+import { diffHostSlice, sliceBodyHash, sliceKeys } from '../../src/providers/host-slice-delta-core.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const BUN = process.env.BUN_PATH && fs.existsSync(process.env.BUN_PATH) ? process.env.BUN_PATH : testBun() ?? null
@@ -242,6 +243,19 @@ describe.skipIf(!BUN)('a Walnut from another data dir keeps its state on this ho
     // The copy is the Walnut's: a probe of it is held, in the first home's file.
     expect(await b.rpc({ cmd: 'host.slice', home: HOME_B, hash: 'copy-2', asOf: Date.now() })).toMatchObject({ ok: true, have: true })
     expect(readJson(path.join(RUN_DIR, 'offline-host', `slice-${sha(HOME_A)}.json`))).toMatchObject({ home: HOME_A, hash: 'copy-2' })
+
+    // A copy sent as what changed (host-slice-delta-v1) names the new home too, on a socket bound to
+    // the first one: the same Walnut's, made and kept under the first home (2026-12-09 review: it was
+    // refused as another Walnut's, and every push after it went nowhere).
+    const held = slice(HOME_B, 'copy-2', Date.now())
+    const body = { home: HOME_B, host: held.host, sessions: held.sessions, tasks: [{ id: 'mtaskdel-0001', title: 'Made from a delta' }], requests: held.requests, boards: [], boardOf: {} }
+    const next = { v: 1 as const, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf: Date.now() }
+    const { delta } = diffHostSlice(sliceKeys(held), next)
+    expect(await b.rpc({ cmd: 'host.slice', delta })).toMatchObject({ ok: true, applied: true })
+    const kept = await waitFor(() => { try { const j = readJson(path.join(RUN_DIR, 'offline-host', `slice-${sha(HOME_A)}.json`)); return j.hash === next.hash ? j : undefined } catch { return undefined } }, 15_000, 'the copy made from the delta')
+    expect(kept).toMatchObject({ home: HOME_A, hash: next.hash })
+    // Back to the copy the tests after this one name.
+    expect(await b.rpc({ cmd: 'host.slice', slice: slice(HOME_B, 'copy-2', Date.now()) })).toMatchObject({ ok: true })
 
     // Its plugin jobs are the one set the first home had, not a second one.
     const jobs = await b.rpc({ cmd: 'jobs.configure', home: HOME_B, spec: { home: HOME_B, walnutId: W, jobs: JOBS() } })

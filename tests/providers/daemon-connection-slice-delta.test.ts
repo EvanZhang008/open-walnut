@@ -7,6 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import zlib from 'node:zlib'
+import { randomBytes } from 'node:crypto'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
@@ -37,20 +38,22 @@ function copyWith(edited: string, asOf: number): SliceShape {
   return { v: 1, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf } as SliceShape
 }
 
-interface FakeDaemon { held: SliceShape | null; sent: Array<Record<string, unknown>>; loseNextAnswer: boolean; loseNextWholeAnswer: boolean }
+interface FakeDaemon { held: SliceShape | null; sent: Array<Record<string, unknown>>; loseNextAnswer: boolean; loseNextWholeAnswer: boolean; refuseDeltas: string | null }
 
 function connected(host: string, caps: string[]): { conn: DaemonConnection; d: FakeDaemon } {
   const conn = new DaemonConnection(host, { hostname: host })
   const c = conn as unknown as Record<string, unknown>
   c._capabilities = caps
   c._connected = true
-  const d: FakeDaemon = { held: null, sent: [], loseNextAnswer: false, loseNextWholeAnswer: false }
+  const d: FakeDaemon = { held: null, sent: [], loseNextAnswer: false, loseNextWholeAnswer: false, refuseDeltas: null }
   ;(conn as unknown as { send: unknown }).send = vi.fn(async (cmd: string, params: Record<string, unknown> = {}) => {
     if (cmd !== 'host.slice') return { ok: true }
     d.sent.push(params)
     const gunzip = (b64: unknown) => JSON.parse(zlib.gunzipSync(Buffer.from(String(b64), 'base64')).toString('utf8'))
     let answer: Record<string, unknown>
-    if (params.delta !== undefined || params.deltaGz !== undefined) {
+    if ((params.delta !== undefined || params.deltaGz !== undefined) && d.refuseDeltas) {
+      answer = { ok: false, error: 'host.slice: refused', errorKind: d.refuseDeltas }
+    } else if (params.delta !== undefined || params.deltaGz !== undefined) {
       const made = applyHostSliceDelta(d.held ?? undefined, params.deltaGz !== undefined ? gunzip(params.deltaGz) : params.delta)
       if ('refused' in made) answer = { ok: true, applied: false, why: made.refused }
       else { d.held = made.slice; answer = { ok: true, applied: true, changed: true } }
@@ -136,6 +139,39 @@ describe('a host copy after the first', () => {
     // Against the first copy (refused: not held), then against the lost one (taken).
     expect(kinds(d)).toEqual(['whole', 'delta', 'whole', 'delta', 'delta'])
     expect(d.held).toEqual(third)
+  })
+
+  it('goes bound when small, and unbound on its own bulk socket when big, as the whole copy does', async () => {
+    const { conn, d } = connected('devbox', CAPS)
+    const c = conn as unknown as Record<string, unknown>
+    c.sliceRidesOwnBulk = () => true
+    c.configureLeaderOnce = async () => true
+    // 3000 rows of text gzip cannot shrink much: a third of them changed is a delta of COPY_BULK_BYTES or more.
+    const copyOf = (texts: string[], asOf: number): SliceShape => {
+      const body = { home: '/home', host: 'devbox', sessions: [], tasks: texts.map((t, i) => ({ id: `t-${i}`, description: t })), requests: [], boards: [], boardOf: {} }
+      return { v: 1, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf } as SliceShape
+    }
+    const rows = Array.from({ length: 3000 }, () => randomBytes(225).toString('base64'))
+    await push(conn, copyOf(rows, 1))
+    const small = rows.slice()
+    small[5] = 'one edit'
+    await push(conn, copyOf(small, 2))
+    const big = small.map((t, i) => (i % 3 === 0 ? randomBytes(225).toString('base64') : t))
+    await push(conn, copyOf(big, 3))
+    expect(kinds(d)).toEqual(['whole', 'delta', 'delta'])
+    expect(String(d.sent[2].deltaGz).length).toBeGreaterThanOrEqual(DaemonConnection.COPY_BULK_BYTES)
+    expect(d.sent.map((p) => p.bind)).toEqual([false, undefined, false])
+    expect(d.held).toEqual(copyOf(big, 3))
+  })
+
+  it('sends no whole copy after a delta refused because its Walnut moved; after any other refusal it does', async () => {
+    for (const [errorKind, after] of [['walnut_home_busy', []], ['walnut_home_taken', []], ['not_owner', ['whole']]] as const) {
+      const { conn, d } = connected('devbox', CAPS)
+      await push(conn, copyWith('first ', 1))
+      d.refuseDeltas = errorKind
+      await push(conn, copyWith('second ', 2))
+      expect(kinds(d), errorKind).toEqual(['whole', 'delta', ...after])
+    }
   })
 
   it('goes whole on a daemon without host-slice-delta-v1, and on this machine\'s own daemon', async () => {

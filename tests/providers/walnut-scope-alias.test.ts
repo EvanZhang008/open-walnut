@@ -344,8 +344,9 @@ describe('one key for a home in the daemon', () => {
     expect(src).toMatch(/cmd\.cmd === 'leader\.configure' && cmd\.movedFrom !== undefined && isServerClient\(ws\)/)
     expect(src).toMatch(/walnutScope\.declareMove\(/)
     expect(src).not.toMatch(/walnutScope\.adopt\(|walnutHomeMoves|movesOffered|homeAliasMayCome|heldForLeader|waitsForLeader|HOME_ALIAS_WAIT_MS|serverPlaces|homeInUse/)
-    // The home a Walnut left is refused for good, a command and a copy alike.
-    expect(src.match(/(?<!function )refuseMovedHome\(ws, cmd, /g)?.length ?? 0).toBe(2)
+    // The home a Walnut left is refused for good, a command and a copy alike (the copy whole or as
+    // what changed, host-slice-delta-v1).
+    expect(src.match(/(?<!function )refuseMovedHome\(ws, cmd, /g)?.length ?? 0).toBe(3)
     // Why, from the scope (busy: this Walnut is elsewhere; taken: another Walnut left this path).
     expect(src).toMatch(/walnutScope\.refusalOf\(home, cmd\.walnutId, /)
     expect(src).toMatch(/errorKind: refusal\.errorKind, movedTo: refusal\.movedTo/)

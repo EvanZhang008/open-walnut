@@ -4154,8 +4154,11 @@ function cmdHostSlice(ws: ServerWebSocket<WsData>, id: number, cmd: Record<strin
         : cmd.delta
       const home = delta && typeof delta === 'object' && typeof (delta as { home?: unknown }).home === 'string' ? (delta as { home: string }).home : ''
       if (home && refuseMovedHome(ws, cmd, home)) return
-      if (refuseForeignHome(ws, id, { home }, 'host.slice')) return
-      const made = applyHostSliceDelta(offlineHost.heldSlice(walnutScope.canonical(home)), delta)
+      // Kept and bound under the first home here, as the whole copy below is: a Walnut whose home
+      // moved names the one its server has now.
+      const first = home ? walnutScope.canonical(home) : ''
+      if (refuseForeignHome(ws, id, { home: first }, 'host.slice')) return
+      const made = applyHostSliceDelta(offlineHost.heldSlice(first), delta)
       if ('refused' in made) {
         logMsg('info', 'host slice: a delta made no copy here; the whole copy is asked for', { home, why: made.refused })
         return sendOk(ws, id, { applied: false, why: made.refused })

@@ -3152,8 +3152,9 @@ export class DaemonConnection {
               this.sliceKeysMaybe = null
               break
             }
-            // Refused for its Walnut (a home moved, another's): the whole copy would be refused the same way.
-            if (answer.ok !== true && typeof answer.errorKind === 'string') {
+            // Refused because its Walnut moved: the whole copy would be refused the same way. Any other
+            // refusal (another Walnut's socket, say) still sends the whole copy, which settles it.
+            if (answer.ok !== true && (answer.errorKind === 'walnut_home_busy' || answer.errorKind === 'walnut_home_taken')) {
               log.session.warn('DaemonConnection: host slice push rejected', { host: this.hostKey, error: typeof answer.error === 'string' ? answer.error : undefined, errorKind: answer.errorKind })
               refusedForWalnut = true
               break
@@ -5151,8 +5152,9 @@ export class DaemonConnection {
   /**
    * When this link's lane last heard its daemon, on a host network machine only (0 otherwise): there
    * the lane is another stream of the one walnut-net connection, so what it hears is this link's own
-   * path still answering. With the follower's streams on the lane the session socket is quieter, and a
-   * quiet check that read only that socket closed a link whose lane was busy (2026-12-09 drill).
+   * path still answering (walnut-net closes every stream of a connection it loses). With the
+   * follower's streams on the lane the session socket is quieter, and a probe that read only the
+   * link's own sockets closed a link whose lane was busy (2026-12-09 drill).
    */
   private laneHeardAt(): number {
     return this.isNetHost ? this.lane?.lastHeardAt ?? 0 : 0
@@ -11275,7 +11277,9 @@ export class DaemonConnection {
     let alive: boolean | null = null
     let ponged = false
     let confirming = false
-    const anyByte = () => this._heardBytes > heardAtStart || socketBytesRead(ws) > mainAtStart || socketBytesRead(this.sharedBulkWs) > bulkAtStart
+    // On a host network machine the lane's bytes count too: it is another stream of the one walnut-net
+    // connection, and walnut-net closes every stream of a connection it loses, the session socket's too.
+    const anyByte = () => this._heardBytes > heardAtStart || socketBytesRead(ws) > mainAtStart || socketBytesRead(this.sharedBulkWs) > bulkAtStart || this.laneHeardAt() > startedAt
     let tell: (v: boolean) => void = () => {}
     let settle: (v: boolean) => void = () => {}
     const probe: LivenessProbe = {
@@ -11318,10 +11322,9 @@ export class DaemonConnection {
     const noAnswer = (extended: boolean, confirmed: boolean) => {
       const superseded = probe.superseded()
       const pongOnly = kind === 'check' && !this.provenSinceSignal()
-      // The lane's bytes only keep the link from closing, never answer for it: a lane dialled later
-      // may ride a newer walnut-net connection than the session socket's.
-      const laneAt = this.laneHeardAt()
-      const heardSome = kind === 'check' && (pongOnly ? Math.max(this._lastByteAt, laneAt) >= settledAt : anyByte() || laneAt > startedAt)
+      // For a check the lane's bytes only keep the link from closing, never answer for it: a lane
+      // dialled after the session socket may ride a newer walnut-net connection than its own.
+      const heardSome = kind === 'check' && (pongOnly ? Math.max(this._lastByteAt, this.laneHeardAt()) >= settledAt : anyByte())
       // The relay itself said nothing either: no proof the far side is gone (review 3).
       const relayQuiet = relay !== null && !relay()
       // A read's probe only: after a wake or a network change (a check), bytes sent before it went

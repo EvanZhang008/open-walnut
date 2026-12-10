@@ -410,6 +410,12 @@ class Endpoint implements StreamEndpoint {
     const startedAt = Date.now()
     let bytesMark = this.heardBytesNow()
     return new Promise<LinkStream>((resolve, reject) => {
+      // The one timer of this open: its first window, and each window more while the link is busy (below).
+      const arm = (ms: number) => {
+        const t = setTimeout(giveUp, ms)
+        t.unref?.()
+        return t
+      }
       const giveUp = () => {
         const pending = this.opening.get(sid)
         if (!pending) return
@@ -423,16 +429,14 @@ class Endpoint implements StreamEndpoint {
         const busy = bytesMark !== null && bytesNow !== null && bytesNow - bytesMark >= OPEN_BUSY_BYTES
         if (busy && heard !== null && heard < HEARING_MS && waited < ceiling) {
           bytesMark = bytesNow
-          pending.timer = setTimeout(giveUp, Math.min(windowMs, ceiling - waited))
-          pending.timer.unref?.()
+          pending.timer = arm(Math.min(windowMs, ceiling - waited))
           return
         }
         this.opening.delete(sid)
         stream.destroy()
         reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(Math.max(waited, windowMs) / 1000)}s${heardNote(heard)}`, heard))
       }
-      const timer = setTimeout(giveUp, windowMs)
-      timer.unref?.()
+      const timer = arm(windowMs)
       this.opening.set(sid, { resolve, reject, timer, stream })
       try {
         this.send({ cmd: 'stream.open', sid, ...fields })

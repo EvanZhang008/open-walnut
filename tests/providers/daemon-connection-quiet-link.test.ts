@@ -267,6 +267,21 @@ describe('a quiet link, asked again', () => {
     }
   }, 30_000)
 
+  it('a read probe of a host network link takes its lane\'s bytes as an answer while its session socket is quiet; with a quiet lane it closes it', async () => {
+    const { conn, proxy, done } = await linked('pcbox-lane-read', true)
+    const c = conn as unknown as { lane: unknown }
+    try {
+      await wireQuiet(conn)
+      c.lane = { ready: true, get lastHeardAt() { return Date.now() }, stop() {} }
+      await blackhole(proxy)
+      expect(await conn.probeLiveness(600)).toBe(true)
+      expect(conn.connected).toBe(true)
+      c.lane = { ready: true, lastHeardAt: Date.now() - 60_000, stop() {} }
+      expect(await conn.probeLiveness(600)).toBe(false)
+      await vi.waitFor(() => expect(conn.connected).toBe(false), { timeout: 5000 })
+    } finally { c.lane = null; await done() }
+  }, 30_000)
+
   it('a silent SSH host is only reported silent and left to its ping loop: a busy daemon can hold a pong there', async () => {
     const { conn, proxy, done } = await linked()
     try {
