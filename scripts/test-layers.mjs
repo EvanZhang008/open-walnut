@@ -257,8 +257,8 @@ export function scopedLayer(layer, changed, { universe = quickUniverse(), slow =
   const affordable = (list) => list.filter((f) => inTier.has(f) && !why.has(f) && (cost(durations, f) <= fileMaxMs ? true : (leftToGate.push(f), false)))
   // A test naming a changed file by path (it reads it, spawns it) checks that very file: every fast
   // one runs, with no count cap. 2026-12-10: namers shared the importers' cap of 60, cheapest first,
-  // so a change with many importers left a source-reading test of a changed component to the end of
-  // the land, which refused it after 16 minutes.
+  // so on one real branch (17 changed files) the cap left 29 fast tests naming a changed file to
+  // the end of the land.
   for (const f of affordable([...namedBy(changed)])) add(f, 'names a changed file')
   const importers = affordable([...direct])
   importers.sort((a, b) => cost(durations, a) - cost(durations, b) || a.localeCompare(b))
