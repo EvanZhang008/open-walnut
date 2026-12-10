@@ -34,6 +34,7 @@ import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-o
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import { boxInputOn } from './box-input-switch.js';
+import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -72,6 +73,8 @@ export interface ThreadHintState {
   card?: boolean;
   /** With `card`: the thread has no title of its own yet, so the line it asks for carries one. */
   untitled?: boolean;
+  /** With `card`, threads_reply_said in force: the line may say update, and his message's number (thread-capture-said.ts). */
+  said?: SaidNote;
   /** A new thread his question opened (threads_each_question, thread-question.ts): no merge is offered. */
   question?: boolean;
   /** Typed in one box of its card (threads_box_input): the question it follows, in a few words (thread-box-follow-up.ts). */
@@ -288,6 +291,8 @@ export async function prepareThreadCapture(input: {
   // thread as the plan resolved it (an id merged away names its target, whose record holds the box).
   const boxThread = cur.threads.find((t) => t.id === (branched ? branched.id : planned.thread.id)) ?? planned.thread;
   const about = planned.message.re && !planned.duplicate ? boxQuestionOf(boxThread, planned.message.re) : null;
+  const card = await cardLineAsked(task);
+  const said = card ? await saidNoteOf(task.id, cur, planned.file, planned.message.id, at) : undefined;
   const hint: ThreadHintState = {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
@@ -296,7 +301,7 @@ export async function prepareThreadCapture(input: {
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
     ...(related.length ? { related } : {}),
-    ...(await cardLineAsked(task) ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }) } : {}),
+    ...(card ? { card: true, ...(planned.thread.titled ? {} : { untitled: true }), ...(said ? { said } : {}) } : {}),
     ...(planned.created && isQuestionThread(planned.thread) ? { question: true } : {}),
     ...(about ? { box: about } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),
@@ -393,23 +398,25 @@ export function threadHintText(s: ThreadHintState): string {
   if (s.switched) return threadsSwitchedText(s.switched);
   if (s.movedTo && s.popped) return `his reply in thread ${s.threadId} ${q(s.title)} of ${s.movedTo.title} (${s.movedTo.task}), a task below you: filed there, and it goes to that task. Not yours to act on.`;
   if (s.movedTo) return `a follow-up in thread ${s.threadId} ${q(s.title)}, which moved to ${s.movedTo.title} (${s.movedTo.task}) with its work: filed there, and ${s.movedTo.title} reads it. Not yours to act on; at most tell him it is with ${s.movedTo.title} now.`;
-  if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}.`;
+  // threads_reply_said: the number his message takes, right after where it went ('' with it off: today's words).
+  const n = s.said?.req !== undefined ? ` as #${s.said.req}` : '';
+  if (s.duplicate) text = `already filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   else if (s.followUp) {
     text = s.joined === 'reopened'
-      ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there, and the thread is open again.`
-      : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there.${s.box ? boxWords(s.box) : ''}`;
+      ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there${n}, and the thread is open again.`
+      : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there${n}.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.joined === 'recent') {
-    text = `filed under thread ${s.threadId} ${q(s.title)}: it came right after his last message there. Another subject: thread_split it out (the status question asks too).`;
+    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: it came right after his last message there. Another subject: thread_split it out (the status question asks too).`;
   } else if (s.joined === 'reaction') {
-    text = `filed under thread ${s.threadId} ${q(s.title)}: a bare reaction to your newest answer there.`;
+    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: a bare reaction to your newest answer there.`;
   }
   else if (s.created && s.branchedOut) {
     // His Branch out made it a sub-thread: no merge offered, which would undo it.
-    text = `filed as new thread ${s.threadId}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
+    text = `filed as new thread ${s.threadId}${n}, a sub-thread he branched out of ${s.branchedOut.id} ${q(s.branchedOut.title)}: keep it apart.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.created) {
     // threads_one_matter: the new thread is his message's for now; the reply that answers it judges its subject (thread-one-matter.ts).
     const one = !!s.card && oneMatterNow();
-    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}.`;
+    text = `filed as new thread ${s.threadId}${s.follows ? ` (asks again about closed ${s.follows.id} ${q(s.follows.title)})` : ''}${one ? ' for now' : ''}${n}.`;
     // Walnut keeps the threads (threads-kept.ts): its title comes with the status answer, so only a merge is the node's.
     const kept = threadsKeptNow();
     const open = s.open.map((t) => `${t.id} ${q(t.title)}`).join('; ');
@@ -426,7 +433,7 @@ export function threadHintText(s: ThreadHintState): string {
     const waits = s.question ? s.open.find((t) => t.state === 'needs') : undefined;
     if (waits) text += ` ${waits.id} waits on him: if this answers it, say so there.`;
     if (s.related?.length) text += relatedThreadsText(s.related, s.threadId, new Set(s.open.map((t) => t.id)), s.question && !oneMatterNow() ? 'own' : s.card ? 'line' : 'op');
-  } else text = `filed under thread ${s.threadId} ${q(s.title)}.`;
+  } else text = `filed under thread ${s.threadId} ${q(s.title)}${n}.`;
   if (s.closed.length) text += ` Closed since: ${s.closed.map((t) => `${t.id}${t.by === 'human' ? ' (by him)' : ''}`).join(', ')}.`;
   // threads_reply_tag: the line his reply ends with, its thread filled in (the rule is in the prompt).
   if (s.card) text += cardLineWords(s);
@@ -442,9 +449,10 @@ function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  * The words that ask for the reply's card line. A thread with no title of its own yet gets its
  * title in that line; a new thread beside open ones may be one of them, which is the line's merge.
  */
-function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'question'>): string {
+function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'question' | 'said'>): string {
   const line = cardTagLine(s.threadId);
-  const states = 'state: working, waiting, answered, done';
+  // threads_reply_said: news while the work goes on is its own state (thread-rules.ts SAID_RULE).
+  const states = s.said ? 'state: working, update, waiting, answered, done' : 'state: working, waiting, answered, done';
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
   // threads_one_matter: a new thread of his words may be an open one's subject, his question too; the

@@ -189,6 +189,20 @@ const cardReply = (stream: boolean): string => {
 };
 const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
+/**
+ * The line's own word on its reply (experiment threads_reply_said, reply-said.ts; stage 3 plan,
+ * "Prompt bytes"): what the reply is (update: news while the work goes on; a working line shows him
+ * nothing) and, for an earlier request than his newest, which one it continues or whose answer it
+ * corrects, by the number the note on his message gives (thread-capture.ts). No reply names: a
+ * replaces names the request, and Walnut takes the node's newest answer there. Said in the card rules
+ * just before SAID_AT, only while the contract is in force (session-context.ts withSaid); the server
+ * checks every place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts).
+ * tests/core/org/thread-one-tag-size.test.ts caps its bytes.
+ */
+export const SAID_RULE = 'update: news for him, work goes on (working shows nothing). A reply to an earlier request than his newest adds continues="#57"; '
+  + 'one correcting your answer there, replaces="#57" (numbers: the note on his message). ';
+/** The sentence of the card rules SAID_RULE goes before: right after the states, in both forms of the reply as the card. */
+export const SAID_AT = 'Use only a thread id Walnut gave you, never a made-up one. ';
 /** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */
 export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thread (task_create, task_send or task_start with thread). '
   + 'One place per update: news on a thread goes to that thread only, never also a letter; a decision on it is its needs line. '

@@ -255,6 +255,21 @@ yet. "Every experiment on" turns it on.
   card a separate summary, the chat's answer read files the whole reply under the message the turn
   answered, where no line's place reaches (review of stage 3b, 2026-12-10). Without it the reader
   refuses the attributes and the store hears no word, as with the switch off.
+- **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
+  requests on: one sentence of the card rules, right after the states (`thread-rules.ts`
+  `SAID_RULE`, `session-context.ts` `withSaid`; 213 bytes, on top of the close rule: a task's block
+  3,233 to 3,446 bytes, Main's and a lead's 2,867 to 3,080): `update` is news for him while the work
+  goes on (a working line shows him nothing), a reply to an earlier request than his newest adds
+  `continues="#57"`, one correcting the node's answer there `replaces="#57"`. The note on each
+  message of his says its number right after where it went (" as #58", found by the store's own
+  step on the planned filing: `thread-capture-said.ts`) and lists `update` among the states: about
+  15 bytes a message. No reply names are given: `replaces` names the request, and Walnut takes the
+  node's newest answer there. A task's Threads block reworded by a switch gets a version of its own
+  words (`session-context.ts` `reversioned`), so a running session is told the new sentence.
+  The live card (`lib/card-stream.ts`) still reads lines by pairs only: it reads these attributes
+  together with the phone's port of its shared cases (`tests/fixtures/card-stream/cases.json`).
+  Checked: `tests/core/org/thread-one-tag-size.test.ts` (off to the byte, on exactly the sentence),
+  `tests/core/org/thread-capture-said.test.ts`, `tests/e2e/reply-said-prompt.test.ts`.
 - **Off**: nothing new is written; what was written is kept (an older build spreads the fields
   through its rewrite) and read by nobody.
 

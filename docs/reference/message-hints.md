@@ -179,6 +179,13 @@ prompt either (`thread-rules.ts` `threadsOneTagRules`, `docs/reference/threads.m
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
+With `threads_reply_said` in force and numbered requests on, the line also says the number the
+message takes, right after where it went ("filed there as #58"), and names `update` among the
+states, so a reply for an earlier request can say `continues="#57"` or `replaces="#57"`: 15 bytes a
+message for a two-digit number (`thread-capture-said.ts`; the rule itself is one sentence of the
+prompt, `thread-rules.ts` `SAID_RULE`). The server checks every number a line names
+(`thread-requests-said.ts`). Off, the hint is today's to the byte
+(`tests/core/org/thread-capture-said.test.ts`).
 `threads-tidy` (Main and the leads only; every 3 messages, at session start and after a compaction,
 only when there is one): one line naming the open threads that need the node's decision and why
 (did he react to your answer? needs a title; answered, still new). Not sent while Walnut keeps the

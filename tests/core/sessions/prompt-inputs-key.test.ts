@@ -120,6 +120,9 @@ describe('one key never stands for two different default instructions', () => {
     ...EXPERIMENTS.map((id) => ({ name: id, set: async () => { await updateConfig({ experimental: { [id]: true } } as Partial<Config>); } })),
     // Together: a switch read through another (threads_reply_is_card reads the reply tag and one matter).
     { name: 'threads and the reply card', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true } } as Partial<Config>); } },
+    // The line's word on its reply: its sentence needs the card rules of one matter, the reply as the card and numbered requests.
+    { name: 'the reply card, one matter, requests', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true, threads_one_matter: true, threads_requests: true } } as Partial<Config>); } },
+    { name: 'the same with the line\'s word on its reply', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true, threads_one_matter: true, threads_requests: true, threads_reply_said: true } } as Partial<Config>); } },
     { name: 'a reply language', set: async () => { await updateConfig({ session: { reply_language: 'Dutch' } } as Partial<Config>); } },
     { name: 'another reply language', set: async () => { await updateConfig({ session: { reply_language: 'Polish' } } as Partial<Config>); } },
     { name: 'an outward language', set: async () => { await updateConfig({ session: { outward_language: { language: 'Japanese' } } } as Partial<Config>); } },

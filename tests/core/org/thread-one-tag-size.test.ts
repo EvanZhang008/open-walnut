@@ -8,8 +8,11 @@
  * relies on stops teaching the fix. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY } from '../../../src/core/sessions/session-context.js'
-import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM, withSaid } from '../../../src/core/sessions/session-context.js'
+import { ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE } from '../../../src/core/org/thread-rules.js'
+import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
+import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
+import { withNodeCloses } from '../../../src/core/org/thread-node-close.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { NEEDS_OPTIONS_MESSAGE } from '../../../src/core/org/thread-options.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
@@ -30,7 +33,7 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8')
  */
 const CAPS = { task: { tag: 3_063 + 100 + 72 }, org: { tagOn: 2_697 + 100 + 72, tagOff: 2_680 + 100 + 72 } } as const
 
-afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false) })
+afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setReplySaid(false); setThreadsRequests(false) })
 
 describe('the one-matter card-line block stays short', () => {
   it('each variant is within its cap', () => {
@@ -131,6 +134,80 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
     for (const k of keeperPrompts().filter((x) => x.keeps)) {
       expect(k.text, k.name).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
       expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(off.find((x) => x.name === k.name)!.text))
+    }
+  })
+})
+
+/**
+ * threads_reply_said (stage 3d; thread-rules.ts SAID_RULE through session-context.ts withSaid): one
+ * sentence, after the states, only while the contract is in force (the reply as the card, numbered
+ * requests on). Measured 2026-12-10 on top of the lead's close rule (thread-node-close.ts
+ * NODE_CLOSE_SWAPS, which costs these blocks no byte): 213 bytes, so a task's block is 3,446 bytes on
+ * (3,233 off), Main's and a lead's 3,080 and 3,063 (2,867 and 2,850), a Threads-only task's 3,774 (3,561).
+ */
+describe('with the agent\'s word on its reply, the block grows by its one sentence only', () => {
+  const SAID_MAX = 215
+  const TODAY = { task: { tag: 3_233 }, org: { tagOn: 2_867, tagOff: 2_850 } } as const
+  const variants = (): Array<[string, string]> => [
+    ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
+      [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],
+      [`stream ${who}.${kind}`, (THREADS_RULE_VARIANTS_STREAM[who].one as Record<string, string>)[kind]],
+    ] as Array<[string, string]>)),
+    ['taskOnly.tag', THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag],
+  ]
+  const inForce = () => { setOneMatter(true); setReplyTag(true); setReplyIsCard(true); setThreadsRequests(true); setReplySaid(true) }
+
+  it('off, or not in force: today\'s bytes exactly', () => {
+    for (const [name, text] of variants()) expect(withSaid(text), name).toBe(text)
+    // Its own switch on, the reply not the card: not in force.
+    setThreadsRequests(true); setReplySaid(true)
+    for (const [name, text] of variants()) expect(withSaid(text), name).toBe(text)
+    // In force for the reader, numbered requests off: nothing to number, nothing taught.
+    inForce(); setThreadsRequests(false)
+    for (const [name, text] of variants()) expect(withSaid(text), name).toBe(text)
+    expect(bytes(THREADS_RULE_VARIANTS_REPLY.task.one.tag)).toBe(TODAY.task.tag)
+  })
+
+  it('on: the sentence once, right after the states, and no other byte, on top of the lead\'s close rule', () => {
+    expect(bytes(SAID_RULE)).toBeLessThanOrEqual(SAID_MAX)
+    inForce()
+    for (const [name, text] of variants()) {
+      for (const closes of [false, true]) {
+        const base = withNodeCloses(text, closes)
+        const on = withSaid(base)
+        expect(bytes(on) - bytes(base), name).toBe(bytes(SAID_RULE))
+        expect(on.split(SAID_RULE).length, name).toBe(2)
+        expect(on, name).toMatch(/or done \([^)]*\)\. update: news for him, work goes on/)
+        expect(on.replace(SAID_RULE, ''), name).toBe(base)
+      }
+    }
+    for (const who of ['task', 'org'] as const) {
+      for (const [kind, today] of Object.entries(TODAY[who])) {
+        const text = withSaid(withNodeCloses((THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind], true))
+        expect(bytes(text), `${who}.${kind}`).toBeLessThanOrEqual(today + SAID_MAX)
+      }
+    }
+  })
+
+  it('says each new word the way the reader takes it: update, continues and replaces by number, from the note', () => {
+    expect(SAID_RULE).toContain('update:')
+    expect(SAID_RULE).toContain('continues="#57"')
+    expect(SAID_RULE).toContain('replaces="#57"')
+    expect(SAID_RULE).toContain('the note on his message')
+    expect(SAID_AT.endsWith(' ')).toBe(true)
+    const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="update" latest="Bed 3 planted" continues="#57"/>'
+    expect(readCardTags(`Bed 3 planted.\n${line}`, { reply: true, said: true })).toMatchObject({ errors: [], cards: [{ state: 'working', update: true, continues: [57] }] })
+    expect(readCardTags(`Plant 15 cm, not 10.\n<walnut-card thread="th-aaaaaaaaaaaa" state="answered" latest="15 cm" replaces="#57"/>`, { reply: true, said: true }).errors).toEqual([])
+  })
+
+  it('every keeper\'s prompt carries it once with the contract in force, and none with it off', () => {
+    setOneMatter(true); setReplyTag(true); setThreadsKept(true); setReplyIsCard(true); setThreadsRequests(true)
+    const off = keeperPrompts().filter((k) => k.keeps)
+    for (const k of off) expect(k.text, k.name).not.toContain(SAID_RULE)
+    setReplySaid(true)
+    for (const k of keeperPrompts().filter((x) => x.keeps)) {
+      expect(k.text.split(SAID_RULE).length, k.name).toBe(2)
+      expect(bytes(k.text) - bytes(off.find((x) => x.name === k.name)!.text), k.name).toBe(bytes(SAID_RULE))
     }
   })
 })
