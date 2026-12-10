@@ -102,6 +102,11 @@ describe('a host copy after the first', () => {
     expect(kinds(d)).toEqual(['whole', 'delta'])
     expect(String(d.sent[1].deltaGz).length).toBeLessThan(String(d.sent[0].sliceGz).length / 5)
     expect(d.held).toEqual(second)
+    // Paced as the whole copy it stands for, not by its own few bytes: the next change is built no
+    // sooner than after a whole copy (2026-12-10: paced by the delta, copies were built 2.7 times as often).
+    const paced = (conn as unknown as { hostSliceSentBytes: number }).hostSliceSentBytes
+    expect(paced).toBeGreaterThan(String(d.sent[1].deltaGz).length * 5)
+    expect(paced).toBeGreaterThanOrEqual(Math.floor(String(d.sent[0].sliceGz).length * 0.9))
     await push(conn, copyWith('third ', 3))
     expect(kinds(d)).toEqual(['whole', 'delta', 'delta'])
   })

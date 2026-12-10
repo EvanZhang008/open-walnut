@@ -1090,6 +1090,14 @@ export class DaemonConnection {
   /** When and how big the last copy on this connection was: the next waits in proportion (host-slice-pace.ts). */
   private hostSliceSentAt = 0
   private hostSliceSentBytes = 0
+  /**
+   * The bytes the last whole copy took per character of its JSON (gzip and base64): what a copy sent
+   * as what changed counts toward the pace, its whole size. The pace keeps how often this server
+   * builds and diffs a copy of that size, not only how many bytes went: paced by the delta's few
+   * hundred bytes, a busy host's copy was built 2.7 times as often (19 pushes a run became 51 to
+   * 54), and on a clean link host_exec's p95 grew by 70 to 160 ms (2026-12-10 network drill).
+   */
+  private hostSlicePaceRatio = 1
   /** When this link's copy was last built: task churn builds a remote host's no sooner than its size pace from it. */
   private hostSliceBuiltAt = 0
   /** The push a changed copy waits for behind the last one. */
@@ -3145,7 +3153,7 @@ export class DaemonConnection {
               throw err
             }
             this.hostSliceSentAt = Date.now()
-            this.hostSliceSentBytes = bytes
+            this.hostSliceSentBytes = Math.max(bytes, Math.round(wholeChars * this.hostSlicePaceRatio))
             if (answer.ok === true && answer.applied === true) {
               reply = answer
               this.sliceKeysHeld = delta.keys
@@ -3204,6 +3212,7 @@ export class DaemonConnection {
             }
             this.hostSliceSentAt = Date.now()
             this.hostSliceSentBytes = bytes
+            if (json.length > 0) this.hostSlicePaceRatio = bytes / json.length
             if (reply.ok !== true) {
               log.session.warn('DaemonConnection: host slice push rejected', {
                 host: this.hostKey, error: typeof reply.error === 'string' ? reply.error : undefined,
