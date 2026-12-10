@@ -14,8 +14,11 @@
  *         v
  *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule)
  *         v
- *   LiveStore, one per session, in CardStreamContext (the surfaces that hold the session:
- *   SessionThreadsPane, ThreadsOnlyView, TopThread). Each reader subscribes to its own slice
+ *   LiveStore, one per session, in CardStreamContext, provided only through SessionCardStream
+ *   (card-stream-provider.tsx) by the surfaces that hold the session: SessionThreadsPane,
+ *   ThreadsOnlyView, TopThread, and OrgTaskRail, the Org page's side bar, while the node's chat
+ *   is shown beside its Threads (tests/web/card-stream-surfaces-ratchet.test.ts lists them).
+ *   Each reader subscribes to its own slice
  *   (useSyncExternalStore; 2026-12-05 review, S4): a card to whether its thread is live
  *   (useLiveFor), the live entry to its words (useLiveWords), the list to which threads are
  *   (useLiftedLive). A delta redraws the live entry only, never a sibling card or the list.

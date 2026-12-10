@@ -10,9 +10,12 @@
  * way (the mock CLI's gate):
  *   1. the card in the side bar already shows the first half, marked as being written, and no part
  *      of a tag shows in the side bar;
- *   2. the stream goes on to its end line and the turn ends: the card holds the whole words once (the
- *      stored answer took the live words' place), never doubled and never gone in any frame, and its
- *      top did not move (0 px) from the moment its words first showed to the stored card.
+ *   2. the stream goes on: the live entry itself shows the second half before the stored card takes
+ *      over (the words grow as they are written, never only on the stored card);
+ *   3. the turn ends: the card holds the whole words once (the stored answer took the live words'
+ *      place), never doubled and never gone in any frame; from the moment its words first showed to
+ *      the stored card, the card's top and the words' own top did not move (0 px), and across the
+ *      hand-over frame the card kept its height (no row drawn above or around the words).
  *
  * The switches the server acts on are held in one holdServerFlags call (card-stream.spec.ts says why).
  * Invented garden data.
@@ -127,18 +130,40 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   fs.mkdirSync(SHOTS, { recursive: true })
   await rail.screenshot({ path: `${SHOTS}/1-half-written.png` })
 
-  // From here every frame counts the words in the side bar (never twice, never gone) and reads the card's top.
-  await page.evaluate(({ first, id }) => {
-    const w = window as unknown as { __seen: number[]; __tops: number[] }
-    w.__seen = []
-    w.__tops = []
+  // From here every frame reads the side bar: how many times the words show (never twice, never
+  // gone), whether the live entry is there and holds the second half, the card's top and height, and
+  // the top of the words themselves (the text that holds FIRST).
+  await page.evaluate(({ first, second, id }) => {
+    type Frame = { seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number }
+    const w = window as unknown as { __frames: Frame[] }
+    w.__frames = []
     const root = document.querySelector('[data-testid="org-rail"]')!
-    const count = () => (root.textContent ?? '').split(first).length - 1
-    const top = () => root.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)?.getBoundingClientRect().top ?? Number.NaN
-    new MutationObserver(() => { w.__seen.push(count()); w.__tops.push(top()) }).observe(root, { childList: true, subtree: true, characterData: true })
-    const frame = () => { w.__seen.push(count()); w.__tops.push(top()); requestAnimationFrame(frame) }
+    const read = (): Frame => {
+      const card = root.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+      const live = card?.querySelector('[data-testid="org-thread-live"]') ?? null
+      const box = card?.getBoundingClientRect()
+      let words = Number.NaN
+      if (card) {
+        const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const at = n.textContent?.indexOf(first) ?? -1
+          if (at < 0) continue
+          const r = document.createRange()
+          r.setStart(n, at); r.setEnd(n, at + first.length)
+          words = r.getBoundingClientRect().top
+          break
+        }
+      }
+      return {
+        seen: (root.textContent ?? '').split(first).length - 1,
+        live: !!live, liveSecond: !!live?.textContent?.includes(second),
+        top: box?.top ?? Number.NaN, height: box?.height ?? Number.NaN, words,
+      }
+    }
+    new MutationObserver(() => { w.__frames.push(read()) }).observe(root, { childList: true, subtree: true, characterData: true })
+    const frame = () => { w.__frames.push(read()); requestAnimationFrame(frame) }
     requestAnimationFrame(frame)
-  }, { first: FIRST, id })
+  }, { first: FIRST, second: SECOND, id })
 
   // The stream goes on to its end line and the turn ends: the stored card takes the live words' place.
   gates.open(gate)
@@ -150,17 +175,21 @@ test('a lead\'s card in the Org side bar shows its reply as it is written, and t
   expect(text).not.toContain('Here is how the orchard stands.')
   expect(text).not.toContain('Ask me about the apple row next.')
   expect(text).not.toContain('walnut-c')
-  const { seen, tops } = await page.evaluate(() => {
-    const w = window as unknown as { __seen: number[]; __tops: number[] }
-    return { seen: w.__seen, tops: w.__tops }
-  })
-  expect(seen.length).toBeGreaterThan(10)
-  expect(Math.max(...seen), 'never doubled').toBe(1)
-  expect(Math.min(...seen), 'never gone').toBe(1)
-  const drawn = tops.filter((t) => Number.isFinite(t))
-  expect(drawn.length, 'the card is drawn in every frame').toBe(tops.length)
-  const moved = Math.max(...drawn.map((t) => Math.abs(t - drawn[0]!)))
-  expect(moved, 'the card\'s top did not move from its live words to the stored card').toBe(0)
+  const frames = await page.evaluate(() => (window as unknown as { __frames: Array<{ seen: number; live: boolean; liveSecond: boolean; top: number; height: number; words: number }> }).__frames)
+  fs.writeFileSync(`${SHOTS}/frames.json`, JSON.stringify(frames))
+  expect(frames.length).toBeGreaterThan(10)
+  expect(Math.max(...frames.map((f) => f.seen)), 'never doubled').toBe(1)
+  expect(Math.min(...frames.map((f) => f.seen)), 'never gone').toBe(1)
+  // The words grew in the live entry: it held the second half in some frame before it went.
+  const grew = frames.findIndex((f) => f.liveSecond)
+  const handOver = frames.findIndex((f) => !f.live)
+  expect(grew, 'the live entry showed the second half').toBeGreaterThanOrEqual(0)
+  expect(handOver, 'the stored card took over').toBeGreaterThan(grew)
+  expect(frames.every((f) => Number.isFinite(f.top) && Number.isFinite(f.words)), 'the card and its words are drawn in every frame').toBe(true)
+  const moved = (pick: (f: (typeof frames)[number]) => number) => Math.max(...frames.map((f) => Math.abs(pick(f) - pick(frames[0]!))))
+  expect(moved((f) => f.top), 'the card\'s top did not move from its live words to the stored card').toBe(0)
+  expect(moved((f) => f.words), 'the words\' own top did not move from the live entry to the stored card').toBe(0)
+  expect(frames[handOver]!.height, 'the card kept its height across the hand-over').toBe(frames[handOver - 1]!.height)
   await own.screenshot({ path: `${SHOTS}/2-stored-card.png` })
   expect(pageErrors).toEqual([])
 })

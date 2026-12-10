@@ -74,7 +74,7 @@ function PendingCard({ id, text }: { id: number; text: string }) {
   );
 }
 
-export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: {
+interface ThreadsOnlyProps {
   task: Task;
   sessionId: string;
   /** The ⋮ menu's Show chat is on: in a narrow column the chat takes the place and this is only its way back. */
@@ -84,7 +84,19 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   onNarrow: (narrow: boolean) => void;
   /** The place for this view's search key: the header's tool row, or the phone's top bar (none: no key). */
   searchKeySlot?: HTMLElement | null;
-}) {
+}
+
+/**
+ * The words its session writes for a thread come onto that card as they are written
+ * (threads_card_stream). The stream lives as long as the view, the bar-only form included: going
+ * narrow, Show chat, then back to Threads after the turn ended keeps the live words until the stored
+ * card takes their place (2026-12-10 review).
+ */
+export function ThreadsOnlyView(props: ThreadsOnlyProps) {
+  return <SessionCardStream sessionId={props.sessionId}><ThreadsOnlyList {...props} /></SessionCardStream>;
+}
+
+function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
   const { tasks } = useTasksContext();
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
@@ -213,11 +225,8 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
     <ThreadsSearchRow search={search} />
     <ThreadsSearchHost search={search}>
       <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-        {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
-        <SessionCardStream sessionId={sessionId}>
-          {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-          <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
-        </SessionCardStream>
+        {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
+        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </div>
     </ThreadsSearchHost>
   </>);

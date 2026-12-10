@@ -128,7 +128,7 @@ export function useTopCursor(list: readonly OrgThread[]): TopCursor {
   };
 }
 
-export function TopThread({ task, sessionId, threads, list, at, cursor, decisions = [], working = [] }: {
+interface TopThreadProps {
   task: Task; sessionId: string; threads: OrgThreadsState;
   /** useTopThreads: what the top steps through, read at `at`. */
   list: readonly OrgThread[]; at: number;
@@ -138,7 +138,18 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   cursor: TopCursor;
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
   decisions?: readonly ActionItem[];
-}) {
+}
+
+/**
+ * The words its session writes for the thread on show come onto its card as they are written
+ * (threads_card_stream). The stream lives as long as the top, folded or not: a fold and unfold after
+ * the turn ended keeps the live words until the stored card takes their place (2026-12-10 review).
+ */
+export function TopThread(props: TopThreadProps) {
+  return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
+}
+
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions = [], working = [] }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [hidden, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   const all = threads.threads;
@@ -221,12 +232,9 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
       <CardTextFolds.Provider value>
       <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">
-        {/* The words its session writes for this thread show on it as they come (threads_card_stream). */}
-        <SessionCardStream sessionId={sessionId}>
         <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
           compact={{ onShowAll: readWhole ?? (() => openThread(task.id, t.id)) }} />
-        </SessionCardStream>
       </ul>
       </CardTextFolds.Provider>
     </div>

@@ -26,7 +26,10 @@ const exportsOf = (src: string) => [...src.matchAll(/export function (\w+)/g)].m
 
 /** Surfaces that draw thread cards with no chat of their session on screen: why. */
 const NO_CHAT: Record<string, string> = {
-  [`${ORG}/OrgTaskRail.tsx`]: 'a node\'s task rail on the Org page: no chat on that page',
+  // The Org page's side bar draws a node's Threads, streamed (card-stream-provider.tsx), beside its
+  // chat while the page shows that chat (OrgNodeDetail `shown === 'chat'`). The rail does not say
+  // so yet: its cards offer no Show in chat.
+  [`${ORG}/OrgTaskRail.tsx`]: 'a node\'s Threads in the Org page\'s side bar: its chat is beside them only while the page shows it, and the rail does not say so yet',
   'web/src/components/actions/RowAsks.tsx': 'a task row\'s asks in a list: no chat beside a row',
 }
 
