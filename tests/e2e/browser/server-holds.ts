@@ -65,14 +65,8 @@ function alive(pid: number): boolean {
 /** A setting a call cannot take yet: the value it is held at (or wanted at, ahead in line), by whom. */
 export interface Blocker<V> { key: string; value: V; want: V; by: string[] }
 
-/**
- * Takes every setting of `want` for `me`, or none of them. A setting is free for `me` when no live
- * holder holds it another way and no call ahead of `me` in its line wants it another way. When one is
- * not free, `me` joins the line of EVERY setting of the call in the same write, so all lines keep one
- * order of arrival and two calls never each stand ahead of the other (the deadlock of two files that
- * each took one switch and wait for the other's). `was(key)` is the server's value now, null for unset.
- */
-export function claimHolds<V>(holds: Record<string, Hold<V>>, want: Record<string, V>, me: string, was: (key: string) => V | null): Blocker<V>[] {
+/** The settings of `want` that `me` cannot take now, each with who stands in its way. Changes nothing. */
+export function blockersOf<V>(holds: Record<string, Hold<V>>, want: Record<string, V>, me: string): Blocker<V>[] {
   const blockers: Blocker<V>[] = []
   for (const [key, value] of Object.entries(want)) {
     const held = holds[key]
@@ -83,6 +77,22 @@ export function claimHolds<V>(holds: Record<string, Hold<V>>, want: Record<strin
     const ahead = (at < 0 ? line : line.slice(0, at)).filter((w) => w.value !== value)
     if (ahead.length) blockers.push({ key, value: ahead[0].value, want: value, by: ahead.map((w) => w.id) })
   }
+  return blockers
+}
+
+/** The settings a process holds now. */
+export const heldByProcess = <V>(holds: Record<string, Hold<V>>, pid: number): string[] =>
+  Object.entries(holds).filter(([, held]) => held.holders.some((h) => pidOf(h) === pid)).map(([key]) => key)
+
+/**
+ * Takes every setting of `want` for `me`, or none of them. A setting is free for `me` when no live
+ * holder holds it another way and no call ahead of `me` in its line wants it another way. When one is
+ * not free, `me` joins the line of EVERY setting of the call in the same write, so all lines keep one
+ * order of arrival and two calls never each stand ahead of the other (the deadlock of two files that
+ * each took one switch and wait for the other's). `was(key)` is the server's value now, null for unset.
+ */
+export function claimHolds<V>(holds: Record<string, Hold<V>>, want: Record<string, V>, me: string, was: (key: string) => V | null): Blocker<V>[] {
+  const blockers = blockersOf(holds, want, me)
   if (blockers.length) {
     for (const [key, value] of Object.entries(want)) {
       const held = holds[key] ?? (holds[key] = { value, was: was(key), holders: [] })
@@ -115,7 +125,10 @@ export function releaseHolds<V>(holds: Record<string, Hold<V>>, keys: string[], 
   return back
 }
 
-/** `me` gives up waiting: it leaves every line. */
+/**
+ * `me` gives up waiting: it leaves every line. An entry it made only to stand in line (no holder, no
+ * line now) stays with the value the server had then: only holders write the server, so it still has it.
+ */
 export function leaveLines<V>(holds: Record<string, Hold<V>>, me: string): void {
   for (const held of Object.values(holds)) {
     if (held.waiting) held.waiting = held.waiting.filter((w) => w.id !== me)
@@ -141,39 +154,69 @@ export interface HoldWait<V> {
  * Takes the holds of `want` for `me` as soon as no other live spec holds one of them another way:
  * polls under the lock, says once what it waits for and since when, and gives up with the error a
  * conflict always gave ("<key> is held at <value> by another spec") after `bound`. A holder whose
- * process is gone never blocks (withServerHolds drops it). A conflicting hold of this same worker
- * process fails at once: a worker runs one hook at a time, so that hold was never let go.
+ * process is gone never blocks (withServerHolds drops it).
+ *
+ * A worker that already holds settings never waits, it fails at once as every conflict did before:
+ * its holds stand in no line, so two such workers could each wait for the other's until the bound
+ * (a file that takes its switches in two calls: take them in one). A blocked call reads the server
+ * once, when it joins the lines; its later polls read nothing until the one that takes the holds.
  */
 export async function holdWhenFree<V>(kind: string, fixtureKey: string, me: string, want: Record<string, V>, wait: HoldWait<V>): Promise<void> {
   const pollMs = wait.pollMs ?? 1000
   let waitingSince: number | null = null
   let limit = { ms: 0, why: '' }
+  let gaveUp = false
+  let inLine = false
+  const wasIn = (now: Record<string, V>) => (key: string) => (key in now ? now[key] : null)
   for (;;) {
-    const blockers = await withServerHolds<V, Blocker<V>[]>(kind, fixtureKey, async (holds) => {
-      const now = await wait.read()
-      const found = claimHolds(holds, want, me, (key) => (key in now ? now[key] : null))
-      if (!found.length) await wait.write()
-      return found
+    const { blockers, own } = await withServerHolds<V, { blockers: Blocker<V>[]; own: string[] }>(kind, fixtureKey, async (holds) => {
+      const own = heldByProcess(holds, process.pid)
+      const blocked = blockersOf(holds, want, me)
+      if (blocked.length) {
+        // Giving up, or holding already: stand in no line. Else join every line of the call, once
+        // (the one read of a blocked call: an entry made for a line keeps what the server had).
+        if (gaveUp || own.length) leaveLines(holds, me)
+        else if (!inLine) { claimHolds(holds, want, me, wasIn(await wait.read())); inLine = true }
+        return { blockers: blocked, own }
+      }
+      claimHolds(holds, want, me, wasIn(await wait.read()))
+      await wait.write()
+      return { blockers: [], own }
     })
     if (!blockers.length) return
     const [first] = blockers
     const conflict = `${first.key} is held at ${first.value} by another spec; this one wants ${first.want}`
-    const leaked = blockers.find((b) => b.by.every((h) => pidOf(h) === process.pid))
-    if (leaked) {
-      await withServerHolds<V, void>(kind, fixtureKey, async (holds) => leaveLines(holds, me))
-      throw new Error(`${leaked.key} is held at ${leaked.value} by an earlier hold of this same worker that was never let go; this one wants ${leaked.want}`)
-    }
+    const leaked = blockers.find((b) => b.by.some((h) => pidOf(h) === process.pid))
+    if (leaked) throw new Error(`${leaked.key} is held at ${leaked.value} by an earlier hold of this same worker that was never let go; this one wants ${leaked.want}`)
+    if (own.length) throw new Error(`${conflict}, and this worker already holds ${own.join(', ')}: a worker that holds switches never waits for more (two such workers would wait for each other); take all of a file's switches in one call`)
+    if (gaveUp) throw new Error(`${conflict} (waited ${Math.round((Date.now() - waitingSince!) / 1000)} s, the bound: ${limit.why})`)
     if (waitingSince === null) {
       waitingSince = Date.now()
       limit = wait.bound()
       wait.willWait?.(limit.ms + 2 * pollMs)
       wait.say?.(`[server-holds] waiting since ${new Date(waitingSince).toISOString()}: ${conflict} (gives up after ${Math.round(limit.ms / 1000)} s: ${limit.why})`)
-    } else if (Date.now() - waitingSince >= limit.ms) {
-      await withServerHolds<V, void>(kind, fixtureKey, async (holds) => leaveLines(holds, me))
-      throw new Error(`${conflict} (waited ${Math.round((Date.now() - waitingSince) / 1000)} s, the bound: ${limit.why})`)
     }
     await new Promise((r) => setTimeout(r, pollMs))
+    // The bound ran out: one last poll takes the holds if they came free, else leaves the lines under the same lock.
+    if (Date.now() - waitingSince >= limit.ms) gaveUp = true
   }
+}
+
+/** No wait is longer than this, whatever CI times say: one worker idle for longer costs a CI leg more than the failure the wait avoids. */
+export const HOLD_WAIT_CAP_MS = 10 * 60_000
+
+/**
+ * How long a call may wait for another spec's hold: the longest CI time of a spec file that holds
+ * (`found`, longestHolder), never more than HOLD_WAIT_CAP_MS nor a quarter of the run's global timeout
+ * (`globalTimeoutMs`, 0 for none: a CI leg ends itself at its budget, and every spec not yet run is cut then).
+ */
+export function waitBound(found: { file: string; seconds: number } | null, globalTimeoutMs: number): { ms: number; why: string } {
+  let ms = found ? found.seconds * 1000 : HOLD_WAIT_CAP_MS
+  let why = found ? `the longest CI time of a spec file that holds, ${found.file} (${found.seconds} s in ci-spec-times.json)` : 'ci-spec-times.json names no spec file that holds'
+  if (ms > HOLD_WAIT_CAP_MS) { ms = HOLD_WAIT_CAP_MS; why += `, cut to the ${HOLD_WAIT_CAP_MS / 1000} s cap of any wait` }
+  const quarter = Math.floor(globalTimeoutMs / 4)
+  if (globalTimeoutMs > 0 && ms > quarter) { ms = quarter; why += `, cut to a quarter of the run's global timeout (${Math.round(quarter / 1000)} s)` }
+  return { ms, why }
 }
 
 /**

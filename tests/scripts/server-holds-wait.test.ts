@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { claimHolds, holdWhenFree, longestHolder, releaseHolds, withServerHolds, type Hold } from '../e2e/browser/server-holds'
+import { HOLD_WAIT_CAP_MS, claimHolds, holdWhenFree, longestHolder, releaseHolds, waitBound, withServerHolds, type Hold } from '../e2e/browser/server-holds'
 
 // Other worker processes: alive ones hold, a dead one's holds are dropped.
 let otherWorker: ChildProcess
@@ -37,12 +37,14 @@ const holdsOf = (key: string) => withServerHolds<boolean, Record<string, Hold<bo
 function fakeServer(start: Record<string, boolean> = {}) {
   const flags = { ...start }
   const writes: Record<string, boolean>[] = []
+  let reads = 0
   return {
     flags,
     writes,
+    get reads() { return reads },
     wait(want: Record<string, boolean>, more: { boundMs?: number; said?: string[]; waited?: number[] } = {}) {
       return {
-        read: async () => ({ ...flags }),
+        read: async () => { reads += 1; return { ...flags } },
         write: async () => { writes.push({ ...want }); Object.assign(flags, want) },
         bound: () => ({ ms: more.boundMs ?? 60_000, why: 'a test bound' }),
         pollMs: 20,
@@ -74,16 +76,24 @@ describe('holdWhenFree', () => {
     expect(server.writes).toEqual([{ garden_gate: false }])
     expect((await holdsOf(key)).garden_gate).toEqual({ value: false, was: null, holders: [self('w')] })
     expect(said).toHaveLength(1)
+    // Two reads of the server in all: when it joined the line and when it took the hold.
+    expect(server.reads).toBe(2)
   })
 
   it('gives up after its bound with the error a conflict always gave, and leaves the line', async () => {
     const key = fixture()
     await seed(key, { garden_gate: { value: true, was: null, holders: [other()] } })
     const server = fakeServer({ garden_gate: true })
-    await expect(holdWhenFree('flag', key, self('w'), { garden_gate: false }, server.wait({ garden_gate: false }, { boundMs: 100 })))
+    const want = { garden_gate: false, shed_door: true }
+    await expect(holdWhenFree('flag', key, self('w'), want, server.wait(want, { boundMs: 100 })))
       .rejects.toThrow(/^garden_gate is held at true by another spec; this one wants false \(waited \d+ s, the bound: a test bound\)$/)
     expect(server.writes).toEqual([])
-    expect((await holdsOf(key)).garden_gate).toEqual({ value: true, was: null, holders: [other()] })
+    // Polls every 20 ms for 100 ms, and one read of the server: a blocked poll reads nothing.
+    expect(server.reads).toBe(1)
+    const holds = await holdsOf(key)
+    expect(holds.garden_gate).toEqual({ value: true, was: null, holders: [other()] })
+    // shed_door was free and only queued for: its entry stays, with no line and what the server had.
+    expect(holds.shed_door).toEqual({ value: true, was: null, holders: [] })
   })
 
   it('never waits for a holder whose process is gone', async () => {
@@ -106,6 +116,41 @@ describe('holdWhenFree', () => {
       .rejects.toThrow('garden_gate is held at true by an earlier hold of this same worker that was never let go; this one wants false')
     expect(said).toEqual([])
     expect((await holdsOf(key)).garden_gate.waiting).toBeUndefined()
+  })
+
+  it('fails at once when this worker and another both hold the switch the other way', async () => {
+    const key = fixture()
+    await seed(key, { garden_gate: { value: true, was: null, holders: [other(), self('earlier')] } })
+    const server = fakeServer({ garden_gate: true })
+    const said: string[] = []
+    await expect(holdWhenFree('flag', key, self('w'), { garden_gate: false }, server.wait({ garden_gate: false }, { said })))
+      .rejects.toThrow('garden_gate is held at true by an earlier hold of this same worker that was never let go; this one wants false')
+    expect(said).toEqual([])
+    expect((await holdsOf(key)).garden_gate.waiting).toBeUndefined()
+  })
+
+  it('a worker that already holds a switch never waits for another: it fails at once and stands in no line', async () => {
+    // Two such workers, each holding what the other wants, would wait for each other until the bound.
+    const key = fixture()
+    await seed(key, { plot_gate: { value: true, was: null, holders: [self('earlier')] }, garden_gate: { value: true, was: null, holders: [other()] } })
+    const server = fakeServer({ plot_gate: true, garden_gate: true })
+    const said: string[] = []
+    const want = { garden_gate: false, shed_door: true }
+    await expect(holdWhenFree('flag', key, self('w'), want, server.wait(want, { said })))
+      .rejects.toThrow('garden_gate is held at true by another spec; this one wants false, and this worker already holds plot_gate: a worker that holds switches never waits for more')
+    expect(said).toEqual([])
+    expect(server.reads).toBe(0)
+    const holds = await holdsOf(key)
+    expect(holds.garden_gate).toEqual({ value: true, was: null, holders: [other()] })
+    expect(holds.shed_door).toBeUndefined()
+  })
+
+  it('a worker that already holds a switch still takes free ones at once', async () => {
+    const key = fixture()
+    await seed(key, { plot_gate: { value: true, was: null, holders: [self('earlier')] } })
+    const server = fakeServer({ plot_gate: true })
+    await holdWhenFree('flag', key, self('w'), { shed_door: true }, server.wait({ shed_door: true }))
+    expect((await holdsOf(key)).shed_door).toEqual({ value: true, was: null, holders: [self('w')] })
   })
 
   it('joins a hold the same way at once', async () => {
@@ -165,6 +210,21 @@ describe('claimHolds: all of a call or none, in one order of arrival', () => {
     expect(holds.bakery_open).toEqual({ value: false, was: false, holders: ['w'] })
     expect(releaseHolds(holds, ['bakery_open'], 'w')).toEqual({ bakery_open: false })
     expect(holds).toEqual({})
+  })
+})
+
+describe('waitBound: no wait outlasts its cap', () => {
+  const garden = (seconds: number) => ({ file: 'garden.spec.ts', seconds })
+  it('is the longest CI time of a holding spec file when that is under the cap', () => {
+    expect(waitBound(garden(300), 0)).toEqual({ ms: 300_000, why: 'the longest CI time of a spec file that holds, garden.spec.ts (300 s in ci-spec-times.json)' })
+  })
+
+  it('is cut to the cap, and to a quarter of the run\'s global timeout when it has one', () => {
+    // One worker idle for 24 minutes could end a CI leg at its global timeout, cutting every spec not yet run.
+    expect(waitBound(garden(1437), 0).ms).toBe(HOLD_WAIT_CAP_MS)
+    expect(waitBound(garden(1437), 45 * 60_000).ms).toBe(HOLD_WAIT_CAP_MS)
+    expect(waitBound(null, 0).ms).toBe(HOLD_WAIT_CAP_MS)
+    expect(waitBound(garden(300), 600_000)).toEqual({ ms: 150_000, why: 'the longest CI time of a spec file that holds, garden.spec.ts (300 s in ci-spec-times.json), cut to a quarter of the run\'s global timeout (150 s)' })
   })
 })
 

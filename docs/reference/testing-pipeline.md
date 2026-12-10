@@ -301,8 +301,10 @@ scripts/pw-cleanup.sh clean    # reap orphans + stale leases (skips live runs, n
 `holdServerFlags`): a spec that wants a switch another running spec holds the other way waits for that hold to end
 (it says `[server-holds] waiting since ...` once), then takes all of its switches at once or none, in order of
 arrival. It gives up with "held at ... by another spec" only after the longest CI time of a spec file that holds
-switches (`ci-spec-times.json`), and lengthens the calling hook's own time by as much. A holder whose process is
-gone never blocks; a hold the other way of the same worker fails at once (it was never let go).
+switches (`ci-spec-times.json`), ten minutes at most and never over a quarter of the run's global timeout, and
+lengthens the calling hook's own time by as much. A holder whose process is gone never blocks. Only a file's first
+hold waits: a worker that already holds switches fails at once on a conflict, as every conflict did before (two such
+workers could wait for each other), so a file takes all of its switches in one call.
 
 **When a Playwright run fails on timeouts, check the load first** (`scripts/pw-cleanup.sh
 status`). At load 486 every spec failed on `page.waitForLoadState`: those are starvation
