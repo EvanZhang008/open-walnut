@@ -7,7 +7,9 @@
 # someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
 # the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
 # WALNUT_DEPLOY_IN_USE_GAP_SECS (1800; 3600 on 12-10 until the VP shortened it the same day, as lands
-# then waited too long to go live) after the last restart, and the commits that land meanwhile go
+# then waited too long to go live) after the last restart or the oldest commit waiting, whichever is
+# later (counted from the restart alone, a commit long after it restarted at once mid-work, 12-10
+# 20:01Z), and the commits that land meanwhile go
 # out together; once nobody has used it for that long, the base gap holds as before. A commit with a
 # `Deploy-Urgent: <why>` trailer (a security or data fix) skips this wait; the base gap and the other
 # holds still apply. A web-only change swaps with no restart and never waits for it.

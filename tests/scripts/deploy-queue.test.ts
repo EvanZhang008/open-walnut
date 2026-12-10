@@ -290,6 +290,47 @@ describe('the deploy queue', () => {
     await runnerGone(g)
   }, 90_000)
 
+  it('a busy Mac holds a commit that comes long after the last restart, counted from that commit (2026-12-10: load 86 at 19:58Z)', async () => {
+    const f = fixture()
+    // production restarted an hour ago: the busy gap counted from it alone is long over
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '8', WALNUT_DEPLOY_LOAD_TEST: '9999' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 7)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
+    await runnerGone(f)
+  }, 90_000)
+
+  it('a Deploy-Urgent commit waits for no busy Mac (2026-12-10 review)', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.repo, 'fix.txt'), 'fix\n')
+    git(f.repo, 'add', 'fix.txt')
+    git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'fix: keep the data', '-m', 'Deploy-Urgent: a data fix')
+    const base = git(f.repo, 'rev-parse', 'HEAD~1')
+    fs.writeFileSync(f.config, `{"build":{"commit":"${base.slice(0, 9)}","dirty":false,"builtAt":"${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}"}}`)
+    stampNow(f)
+    const t0 = Math.floor(Date.now() / 1000)
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '120', WALNUT_DEPLOY_LOAD_TEST: '9999' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t0 + 40)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).not.toMatch(/the Mac is busy/)
+    await runnerGone(f)
+  }, 90_000)
+
+  it('while someone uses Walnut a commit that comes long after the last restart waits the in-use gap from that commit (2026-12-10 20:01Z)', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    const use = path.join(f.root, 'in-use')
+    fs.writeFileSync(use, 'input in the web console or the Mac app, 0 min ago')
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '10', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '2', WALNUT_DEPLOY_IN_USE_TEST: use }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 9)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/Walnut is in use \(input in the web console or the Mac app, 0 min ago\): the deploy waits/)
+    await runnerGone(f)
+  }, 90_000)
+
   it('while someone uses Walnut a restart waits for the in-use gap; nobody for the idle time, or an urgent commit, goes on the base gap (2026-12-10)', async () => {
     const f = fixture()
     stampNow(f) // production just restarted

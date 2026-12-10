@@ -67,7 +67,8 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
 # messages to sessions waited on the server's queue lock): once the gap is over, a deploy waits
 # while the Mac's 1-minute load stays over WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until
-# WALNUT_DEPLOY_BUSY_GAP_SECS (2400) after the last restart; then it goes whatever the load, so
+# WALNUT_DEPLOY_BUSY_GAP_SECS (2400) after the last restart or the oldest commit waiting, whichever
+# is later; then it goes whatever the load, so
 # the commits waiting go out together in one build. Both stretches reach past DQ_GAP: when the gap
 # went to 1200 (2026-11-26) they stayed at 1200 and 600, so a busy Mac or tight memory stretched
 # nothing, and 11-30 counted 24 restarts by 17:40 UTC, each refilling the server's caches (0.96 to
@@ -75,7 +76,7 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-2400}"
 [[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=2400
 # Tight memory alone (critical pressure, dq_busy_mem) waits less, up to WALNUT_DEPLOY_MEM_GAP_SECS
-# (1800) after the last restart: with the web/ type check off the Mac a deploy adds far less. Why
+# (1800) after the same start: with the web/ type check off the Mac a deploy adds far less. Why
 # warn and a full swap hold nothing: dq_busy_mem.
 DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-1800}"
 [[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=1800
@@ -684,6 +685,10 @@ dq_runner() {
     # filed while the last deploy built is older than that restart, and would bring the next one early.
     req_at="${pending# }"; req_at="${req_at%% *}"; req_at="${req_at%%-*}"
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + 2 * DQ_USE_GAP < use_end )) && use_end=$(( req_at + 2 * DQ_USE_GAP ))
+    # Counted from the oldest commit waiting too, when it came after the last restart: counted from
+    # the restart alone, a commit that came long after it restarted production at once while the user
+    # was at it (2026-12-10 20:01Z: two hours after the last restart, in the middle of his work).
+    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_GAP > use_end )) && use_end=$(( req_at + DQ_USE_GAP ))
     if [[ "$nogap" != "1" ]] && (( use_end > now )); then
       urgent="$(dq_urgent "$served_sha" "$head")"
       use=""; [[ -n "$urgent" ]] || use="$(dq_in_use)"
@@ -707,16 +712,25 @@ dq_runner() {
       elif [[ -z "$urgent" ]]; then dq_log "nobody has used Walnut for $(( DQ_USE_IDLE / 60 )) min: the deploy goes"; fi
     fi
     use_said=; rm -f "$q/in-use"
-    if [[ "$nogap" != "1" ]] && (( last + DQ_BUSY_GAP > now )); then
+    # The busy stretches count from the last restart or from the oldest commit waiting, whichever
+    # is later: counted from the restart alone, a commit that came long after it built at once
+    # whatever the load (2026-12-10 19:58Z: two hours after the last restart, a deploy built its
+    # files at a load of 86 with 379 MB of memory free, during the user's call).
+    bfrom=$last
+    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at > bfrom )) && bfrom=$req_at
+    # A Deploy-Urgent commit (a security or data fix) waits for no busy Mac either: counted from the
+    # commit, a busy Mac could otherwise hold it 40 minutes (the review of 2026-12-10).
+    [[ -n "$urgent" || "$nogap" == "1" ]] || urgent="$(dq_urgent "$served_sha" "$head")"
+    if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bfrom + DQ_BUSY_GAP > now )); then
       busy="$(dq_busy_load)"; bwhy="load $busy, over $DQ_BUSY_LOAD per CPU"; [[ -z "$busy" ]] || busy="load $busy"
       lim=$DQ_BUSY_GAP
-      if [[ -z "$busy" ]] && (( last + DQ_MEM_GAP > now )); then busy="$(dq_busy_mem)"; bwhy="$busy"; lim=$DQ_MEM_GAP; fi
+      if [[ -z "$busy" ]] && (( bfrom + DQ_MEM_GAP > now )); then busy="$(dq_busy_mem)"; bwhy="$busy"; lim=$DQ_MEM_GAP; fi
       if [[ -n "$busy" ]]; then
         # Said again when the bound moves (memory tight, then a busy load, or the other way).
-        [[ "${busy_said:-}" == "$lim" ]] || dq_log "the Mac is busy ($bwhy): the deploy waits for it to ease, until $(dq_clock "$(( last + lim ))") at the latest"
+        [[ "${busy_said:-}" == "$lim" ]] || dq_log "the Mac is busy ($bwhy): the deploy waits for it to ease, until $(dq_clock "$(( bfrom + lim ))") at the latest"
         busy_said=$lim
-        dq_put "$q/next-at" "$(( last + lim ))"; dq_put "$q/busy" "$busy"
-        wait=$(( last + lim - now ))
+        dq_put "$q/next-at" "$(( bfrom + lim ))"; dq_put "$q/busy" "$busy"
+        wait=$(( bfrom + lim - now ))
         sleep $(( wait < 10 ? wait : 10 ))
         continue
       fi
