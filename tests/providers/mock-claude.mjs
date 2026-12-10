@@ -3013,10 +3013,20 @@ if (outputFormat === 'stream-json') {
     //        Fields and clocks are the CLI's (epoch ms queuedAt/startedAt,
     //        durationMs, state start/done/error). One unit defaults to 400 ms
     //        (~9s run); `workflow-test-live:1000` slows it down for a recording.
-    if (/^workflow-test-live(:\d+)?$/.test(effectiveMessage)) {
+    //        ` gate:<prefix>` holds the run at each step a spec watches (STEPS
+    //        below): after the snapshot that starts step i, it writes
+    //        `<prefix>-<i>.held` and the next snapshot waits until the file
+    //        `<prefix>-<i>` exists (at most 2 minutes). Under load
+    //        the page may paint a short state late or never (a newer snapshot
+    //        lands in the same frame), so a spec that must see every step drives
+    //        it this way instead of racing the clock. The agents' clocks keep the
+    //        plan's times either way: the graph reads them, never arrival time.
+    const liveRun = /^workflow-test-live(?::(\d+))?(?: gate:(\S+))?$/.exec(effectiveMessage);
+    if (liveRun) {
       function emitWf(line) { process.stdout.write(JSON.stringify(line) + '\n'); }
       const sid = outputSessionId;
-      const UNIT = Number(effectiveMessage.split(':')[1]) || 400;
+      const UNIT = Number(liveRun[1]) || 400;
+      const gate = liveRun[2];
       const PHASES = ['Scope', 'Search', 'Fetch', 'Verify', 'Synthesize'];
       const MODEL = 'global.anthropic.claude-sonnet-4-6';
       // Each agent: phase, label, queued / started / duration in units.
@@ -3033,6 +3043,17 @@ if (outputFormat === 'stream-json') {
       for (let k = 0; k < 20; k++) plan.push({ phase: 4, label: `verify claim ${k + 1}`, q: vq, s: vq + Math.floor(k / 8) * 1.5, d: 1.5 });
       const sq = endOf(4) + 0.5;
       plan.push({ phase: 5, label: 'write the report', q: sq, s: sq, d: 3 });
+      // The instants each step a spec watches starts at (workflow-live-run.spec.ts), in order.
+      const handedBeforeLast = plan.filter(a => a.phase === 3 && a.q < endOf(2));
+      const STEPS = [
+        0, // Scope runs, nothing after it claims a relationship
+        3, // Search splits from Scope, Fetch not started
+        3 + searchD[0], // the first fetches start while Search still runs
+        Math.max(...handedBeforeLast.map(a => a.s + a.d)), // every fetch so far is done: Fetch waits on Search
+        endOf(2), // the last search hands Fetch three more
+        vq, // Verify fans out after all of Fetch
+        sq, // Synthesize merges
+      ];
       const t0 = Date.now();
       const at = (u) => t0 + Math.round(u * UNIT);
       plan.forEach((a, i) => { a.index = i + 1; a.agentId = `wfl-${String(i + 1).padStart(2, '0')}`; });
@@ -3069,19 +3090,29 @@ if (outputFormat === 'stream-json') {
       emitWf({ type: 'result', subtype: 'success', is_error: false, duration_ms: 200, num_turns: 1, result: 'Research workflow launched in background', session_id: sid, total_cost_usd: 0.002, usage: { input_tokens: 100, output_tokens: 30 } });
 
       const times = [...events.keys()].sort((x, y) => x - y);
-      for (const u of times) {
-        setTimeout(() => {
+      const missing = STEPS.filter(u => !events.has(u));
+      if (missing.length) throw new Error(`workflow-test-live: no snapshot at step instants ${missing.join(', ')}`);
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const held = async (step) => {
+        fs.writeFileSync(`${gate}-${step}.held`, ''); // says where it waits (tests/providers/mock-claude-workflow-live-gate.test.ts)
+        const capAt = Date.now() + 120_000;
+        while (!fs.existsSync(`${gate}-${step}`) && Date.now() < capAt) await pause(50);
+      };
+      void (async () => {
+        let step = 0;
+        for (const u of times) {
+          // Never ahead of the plan; after a hold, the snapshots it held back go at once.
+          const due = t0 + 150 + Math.round(u * UNIT) - Date.now();
+          if (due > 0) await pause(due);
           const entries = events.get(u).map(make => make());
           emitWf({ type: 'system', subtype: 'task_progress', session_id: sid, task_id: 'wf-live', summary: 'Running', usage: { total_tokens: tokens }, workflow_progress: [...phaseRows, ...entries] });
-        }, 150 + Math.round(u * UNIT));
-      }
-      const last = 150 + Math.round(times[times.length - 1] * UNIT);
-      setTimeout(() => {
+          if (gate && STEPS.includes(u)) await held(++step);
+        }
+        await pause(100);
         emitWf({ type: 'system', subtype: 'task_notification', session_id: sid, task_id: 'wf-live', status: 'completed' });
-      }, last + 100);
-      setTimeout(() => {
+        await pause(150);
         emitWf({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
-      }, last + 250);
+      })();
       return;
     }
 
