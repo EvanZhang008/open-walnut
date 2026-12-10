@@ -6,23 +6,35 @@
  * scroller) and build the controller (useThreadsViewSearch), or be listed below with why it has no
  * search of its own. A new renderer, or a second list in a file, fails here until someone decides.
  * Threads only mode (ThreadsOnlyView) has its key on the session header's tool row (2026-12-09).
+ *
+ * And every way the search ends goes through its one place keeper (2026-12-10, QA: Esc left a
+ * scrolled list 56 to 81 px from where it stood): the search's state is written in one place
+ * (`change` in useThreadsViewSearch.ts, which reads where the list stands and owes it back), nothing
+ * else in web/src writes it, and the list's scroll is put back by restorePlace alone.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const WEB_SRC = join(__dirname, '../../web/src');
+const HOOK = 'components/org/useThreadsViewSearch.ts';
 
 /** Renderers of the Threads list without a search, by path under web/src, and why. */
 const NO_SEARCH: Record<string, string> = {};
 
-function files(dir: string): string[] {
+function files(dir: string, re = /\.tsx$/): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) return files(p);
-    return /\.tsx$/.test(name) ? [p] : [];
+    if (statSync(p).isDirectory()) return files(p, re);
+    return re.test(name) ? [p] : [];
   });
 }
+
+/** The code of a file, its comments left out. */
+const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+/** The lines of `src` that write the search's kept state: a call of the page view's setter. */
+const stateWrites = (src: string) => code(src).split('\n').filter((l) => /\bsetKept\(/.test(l));
 
 /** JSX that renders the list (not its definition, its type or a comment naming it). */
 const RENDERS_LIST = /<OrgThreads[\s/>]/;
@@ -74,5 +86,34 @@ describe('threads view search guard', () => {
       expect(renderers, `${rel} no longer renders the list: drop it from NO_SEARCH`).toContain(rel);
       expect(readFileSync(join(WEB_SRC, rel), 'utf8'), `${rel} mounts the search now: drop it from NO_SEARCH`).not.toMatch(/<ThreadsSearchKey[\s/>]/);
     }
+  });
+
+  it('writes the search\'s state in one place, the one that keeps the list\'s place', () => {
+    const src = readFileSync(join(WEB_SRC, HOOK), 'utf8');
+    const writes = stateWrites(src);
+    expect(writes, 'a new way to change the search writes its state through change(), never setKept itself').toHaveLength(1);
+    const body = code(src).slice(code(src).indexOf('const change = '));
+    expect(body.indexOf('setKept('), 'the one write is inside change()').toBeGreaterThan(0);
+    expect(body.slice(0, body.indexOf('setKept(')), 'change() reads the place before it writes').toMatch(/placeOf\(/);
+    // Every way the search opens, gets words, loses them or closes calls change().
+    for (const op of ['openField', 'close', 'setQuery', 'setAllAgents']) {
+      const at = code(src).indexOf(`const ${op} = `);
+      expect(at, op).toBeGreaterThan(0);
+      expect(code(src).slice(at, code(src).indexOf('}, [', at)), `${op} goes through change()`).toMatch(/\bchange\(/);
+    }
+  });
+
+  it('keeps the search\'s state in the hook alone, and puts the list back by restorePlace alone', () => {
+    const all = files(WEB_SRC, /\.(ts|tsx)$/).map((p) => ({ rel: relative(WEB_SRC, p), src: code(readFileSync(p, 'utf8')) }));
+    expect(all.filter((f) => f.src.includes("'threads.search'")).map((f) => f.rel), 'the page view of the search is read in its hook alone').toEqual([HOOK]);
+    expect(all.filter((f) => /\brestorePlace\(/.test(f.src)).map((f) => f.rel).sort()).toEqual(['components/org/threads-search-place.ts', HOOK]);
+    const hook = all.find((f) => f.rel === HOOK)!.src;
+    expect(hook, 'the hook writes no scroll of its own: restorePlace does').not.toMatch(/scrollTop\s*=[^=]/);
+    expect(hook.match(/\brestorePlace\(/g), 'one restore, in the layout effect').toHaveLength(1);
+  });
+
+  it('the checks above catch a second writer and a way that skips change()', () => {
+    expect(stateWrites('const change = () => { placeOf(s); setKept(n); };\nconst x = () => setKept(y);')).toHaveLength(2);
+    expect(stateWrites('// setKept(n) in a comment\nconst change = () => setKept(n);')).toHaveLength(1);
   });
 });

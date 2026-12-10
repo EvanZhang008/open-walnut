@@ -12,10 +12,15 @@
  *   request runs). A failed one is said in place with a Retry. With All agents off only the rows the
  *   view lists are kept (keepListedHere: a server that ignores the scope answers every agent's).
  * - A hit listed in this view opens its card here (open-thread.ts `here`): the hits step aside, the
- *   words stay, and Back to results (or more typing) brings them back. Emptying the field gives back
- *   the list where he left it (its scroll place, saved when the words came).
+ *   words stay, and Back to results (or more typing) brings them back.
+ * - His list never jumps: every way the search ends (Esc, the clear key, the magnifier again, the
+ *   words emptied) goes through `change`, which reads where the list stands as the search starts
+ *   covering it (the field opening, the words coming) and puts it back as it ends: each card on
+ *   screen at the same y again (threads-search-place.ts), once the list is drawn back (after a hit
+ *   he opened and Results too, as clearing always did). Places are the node's own: another node's
+ *   view never gets them.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
@@ -27,7 +32,8 @@ import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
 import { useThreadHitStates } from './thread-hit-states';
-import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf } from './threads-view-search';
+import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf, type ThreadsViewSearchKept } from './threads-view-search';
+import { placeOf, restorePlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -79,7 +85,10 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   const keyRef = useRef<HTMLButtonElement | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const savedScroll = useRef<number | null>(null);
+  /** Where this node's list stood as the field opened and as the words came (see `change`). */
+  const placeAt = useRef<{ node: string; open: ListPlace | null; words: ListPlace | null }>({ node: '', open: null, words: null });
+  /** The place the list is owed once it is drawn back (the layout effect below). */
+  const owed = useRef<{ node: string; open: boolean; words: boolean; place: ListPlace } | null>(null);
   const openThread = useOpenThread();
   /** The list as it is now, for the answer that lands after it changed. */
   const threadsNow = useRef(threads);
@@ -131,46 +140,69 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     return () => { scroller.inert = false; };
   }, [on, showHits]);
 
-  /** The words came (save where the list was) or went (give it back there). */
-  const noteWords = (had: boolean, has: boolean) => {
+  /**
+   * The one way the field opens, gets words, loses them or closes: where the list stood is read as
+   * the search starts covering it (the field opening, the words coming) and owed back as it ends
+   * (the words going: where they came; the field closing: where it opened), the list put back once
+   * the render that ends it is drawn (the layout effect below).
+   */
+  const change = (next: ThreadsViewSearchKept | ((k: ThreadsViewSearchKept) => ThreadsViewSearchKept)) => {
+    const now = typeof next === 'function' ? next(kept) : next;
     const scroller = scrollerOf(hostRef.current);
-    if (!scroller) return;
-    if (!had && has) savedScroll.current = scroller.scrollTop;
-    if (had && !has && savedScroll.current !== null) {
-      const top = savedScroll.current;
-      savedScroll.current = null;
-      requestAnimationFrame(() => { scroller.scrollTop = top; });
+    if (placeAt.current.node !== node) placeAt.current = { node, open: null, words: null };
+    const at = placeAt.current;
+    const was = { open: kept.open, words: kept.open && !!kept.q.trim() };
+    const will = { open: now.open, words: now.open && !!now.q.trim() };
+    if (scroller) {
+      if (!was.open && will.open) at.open = placeOf(scroller);
+      if (!was.words && will.words) at.words = placeOf(scroller);
+      const place = was.open && !will.open ? at.open : was.words && !will.words ? at.words : null;
+      if (place) owed.current = { node, open: will.open, words: will.words, place };
     }
+    if (!will.words) at.words = null;
+    if (!will.open) at.open = null;
+    setKept(now);
   };
+
+  // The list owed its place is put back by the render that ended the search (the field gone, or the
+  // hits), after its own layout and the list's hold (a child's layout effect runs first), before it
+  // is painted. A render of anything else in between waits.
+  useLayoutEffect(() => {
+    const due = owed.current;
+    if (!due) return;
+    if (due.node !== node) { owed.current = null; return; }
+    if (due.open !== open || due.words !== (open && !!q)) return;
+    owed.current = null;
+    const scroller = scrollerOf(hostRef.current);
+    if (scroller) restorePlace(scroller, due.place);
+  });
 
   // Focus in the field as it opens: pressing the key is asking to type (a reload that finds it open
   // leaves focus where the page puts it).
   const openField = useLeanCallback(() => {
     setHitCard(null);
-    setKept({ open: true, q: '', all: false });
+    change({ open: true, q: '', all: false });
     requestAnimationFrame(() => fieldRef.current?.focus({ preventScroll: true }));
-  }, [setKept]);
+  }, [kept, node, setKept]);
 
   const close = useLeanCallback(() => {
-    noteWords(!!kept.q.trim(), false);
+    change(THREADS_SEARCH_CLOSED);
     setHitCard(null);
     // Opened again, the field starts from nothing: no answer of the last visit shows under new words.
     setGot(null);
     setFailed(false);
-    setKept(THREADS_SEARCH_CLOSED);
     requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
-  }, [kept.q, setKept]);
+  }, [kept, node, setKept]);
 
   const setQuery = useLeanCallback((next: string) => {
-    noteWords(!!kept.q.trim(), !!next.trim());
+    change((k) => ({ ...k, q: next }));
     setHitCard(null);
-    setKept((k) => ({ ...k, q: next }));
-  }, [kept.q, setKept]);
+  }, [kept, node, setKept]);
 
   const setAllAgents = useLeanCallback((all: boolean) => {
     setHitCard(null);
-    setKept((k) => ({ ...k, all }));
-  }, [setKept]);
+    change((k) => ({ ...k, all }));
+  }, [kept, node, setKept]);
 
   const retry = useLeanCallback(() => setRetries((n) => n + 1), []);
 
