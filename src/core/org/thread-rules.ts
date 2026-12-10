@@ -191,17 +191,31 @@ const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
 /**
  * The line's own word on its reply (experiment threads_reply_said, reply-said.ts; stage 3 plan,
- * "Prompt bytes"): what the reply is (state="update": news while the work goes on, written as the
- * state so no agent reads it as an attribute of its own; a working line shows him
- * nothing) and, for an earlier request than his newest, which one it continues or whose answer it
- * corrects, by the number the note on his message gives (thread-capture.ts). No reply names: a
- * replaces names the request, and Walnut takes the node's newest answer there. Said in the card rules
- * just before SAID_AT, only while the contract is in force (session-context.ts withSaid); the server
- * checks every place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts).
- * tests/core/org/thread-one-tag-size.test.ts caps its bytes.
+ * "Prompt bytes"): what the reply is, as one of the states (SAID_STATES: update is news while the
+ * work goes on, a working line has none for him and shows him nothing) and, for an earlier request
+ * than his newest (a late result of work too), which one it continues or whose wrong answer it fixes,
+ * by the number the note on his message gives (thread-capture.ts). No reply names: a replaces names
+ * the request, and Walnut takes the node's newest answer there. Said in the card rules just before
+ * SAID_AT, only while the contract is in force (session-context.ts withSaid); the server checks every
+ * place it names (thread-requests-said.ts validateSaid, reply-card-stop.ts), and files a late result
+ * that names none under the request whose work it carries on (thread-requests-replies.ts).
+ *
+ * Measured, not guessed (QA 2026-12-10: real sessions never wrote update, nor continues on a
+ * background result). A trial on the model sessions run on, invented garden transcripts of QA's
+ * shapes, 10 samples each, the earlier form (update only in a sentence after the states, 221 bytes)
+ * against this one: a number given now while a background check runs, update 1 then 10; a background
+ * result for #1 after he asked #2 on its thread, continues="#1" 2 then 9; the same after a #3 merged
+ * in, 7 then 10; a job just started with nothing new, working 10 and 10; a plain answer to his newest
+ * request, no place named 10 and 10. tests/core/org/thread-one-tag-size.test.ts caps the bytes both
+ * add (204 together).
  */
-export const SAID_RULE = 'state="update": news for him, work goes on (working shows nothing). A reply to an earlier request than his newest adds continues="#57"; '
-  + 'one correcting your answer there, replaces="#57" (numbers: the note on his message). ';
+export const SAID_RULE = 'A reply or late result for an earlier request than his newest: continues="#57"; '
+  + 'fixing a wrong answer there: replaces="#57" (numbers: notes on his messages). ';
+/** The card rules' states, and the same with update one of them (session-context.ts withSaid). */
+export const SAID_STATES = {
+  from: 'state: working (you are on it), waiting',
+  to: 'state: working (on it, no news for him), update (news for him, work goes on), waiting',
+} as const;
 /** The sentence of the card rules SAID_RULE goes before: right after the states, in both forms of the reply as the card. */
 export const SAID_AT = 'Use only a thread id Walnut gave you, never a made-up one. ';
 /** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */

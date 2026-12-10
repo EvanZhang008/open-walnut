@@ -256,12 +256,17 @@ yet. "Every experiment on" turns it on.
   answered, where no line's place reaches (review of stage 3b, 2026-12-10). Without it the reader
   refuses the attributes and the store hears no word, as with the switch off.
 - **What agents are taught** (stage 3d, 2026-12-10), only while it is in force with numbered
-  requests on: one sentence of the card rules, right after the states (`thread-rules.ts`
-  `SAID_RULE`, `session-context.ts` `withSaid`; 221 bytes, on top of the close rule: a task's block
-  3,233 to 3,454 bytes, Main's and a lead's 2,867 to 3,088): `state="update"` is news for him while
-  the work goes on (a working line shows him nothing; written as the state, so no agent writes an
-  `update` attribute), a reply to an earlier request than his newest adds `continues="#57"`, one
-  correcting the node's answer there `replaces="#57"`. The note on each message of his says its
+  requests on: `update` among the card rules' states and one sentence right after them
+  (`thread-rules.ts` `SAID_STATES`, `SAID_RULE`, `session-context.ts` `withSaid`; 204 bytes, on top
+  of the close rule: a task's block 3,233 to 3,437 bytes, Main's and a lead's 2,867 to 3,071):
+  `update` is news for him while the work goes on (a working line has none and shows him nothing),
+  a reply or late result for an earlier request than his newest adds `continues="#57"`, a fix of a
+  wrong answer there `replaces="#57"`. The first form (stage 3d, 221 bytes) said `state="update"` in
+  the sentence only: QA's real sessions never wrote it, and a model trial on QA's shapes wrote working
+  9 of 10 times for a number given while a background check ran; with update among the states, update
+  10 of 10, and continues on a background result 9 of 10 where it was 2 (the counts are in
+  `SAID_RULE`'s comment). A late result whose line names no request is filed under
+  the request whose work it carries on (`thread-requests-replies.ts` `workCarriedOn`), not his newest. The note on each message of his says its
   number right after where it went (" as #58"; a new thread "filed as new thread th-x for now (#58)"), found
   by the store's own step on the planned filing (`thread-capture-said.ts`), run on a slice of the
   node: the threads with words still to number and the marks the whole file leaves (on an invented

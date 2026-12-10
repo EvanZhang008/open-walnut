@@ -98,7 +98,7 @@
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, SAID_AT, SAID_RULE, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, SAID_AT, SAID_RULE, SAID_STATES, type ReplyRule } from '../org/thread-rules.js'
 import { threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -659,13 +659,16 @@ export const withLayers = (text: string, tag: boolean): string => {
 
 /**
  * The line's own word on its reply (experiment threads_reply_said, in force only with the reply as the
- * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): its
- * one sentence (thread-rules.ts SAID_RULE) said in the card rules right after the states, only while
- * both are on; byte for byte the text when off. A form of the rules with no card states takes none.
+ * card, and with numbered requests on, which the store needs: threads-store.ts mutateThreads): update
+ * one of the card rules' states (thread-rules.ts SAID_STATES) and one sentence (SAID_RULE) right after
+ * them, only while both are on; byte for byte the text when off. A form of the rules with no card
+ * states takes none.
  */
 export const withSaid = (text: string): string =>
   // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  replySaidNow() && threadsRequestsNow() ? text.split(SAID_AT).join(SAID_RULE + SAID_AT) : text
+  replySaidNow() && threadsRequestsNow() && text.includes(SAID_AT)
+    ? text.split(SAID_AT).join(SAID_RULE + SAID_AT).split(SAID_STATES.from).join(SAID_STATES.to)
+    : text
 
 /**
  * A versioned block (a task's Threads: instruction-diff.ts versionedBlock) a switch reworded after it

@@ -1,7 +1,8 @@
 /**
  * What an agent is taught to say about its reply (experiment threads_reply_said, slice 3d), on a real
- * server with only the CLI faked: with the contract in force, the task's prompt carries the one
- * sentence (thread-rules.ts SAID_RULE, session-context.ts withSaid) and the note on each message of
+ * server with only the CLI faked: with the contract in force, the task's prompt carries update among
+ * the states and the one sentence (thread-rules.ts SAID_STATES, SAID_RULE, session-context.ts
+ * withSaid) and the note on each message of
  * his gives its number (thread-capture.ts, " as #n") and the update state; the number the note gave
  * is the one the store filed his message under, so a line that names it (continues) puts its reply
  * there at a real turn end. With the switch off, neither the sentence nor the number nor update.
@@ -21,7 +22,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { SAID_RULE } from '../../src/core/org/thread-rules.js'
+import { SAID_RULE, SAID_STATES } from '../../src/core/org/thread-rules.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
 import { cliTakes, filedUnder, flow, hintOf, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -48,6 +49,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     await setTag(true, { ...SWITCHES, threads_reply_said: true })
     await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
     expect((await prompt()).split(SAID_RULE.trim()).length).toBe(2)
+    expect((await prompt()).split(SAID_STATES.to).length).toBe(2)
 
     await say('How deep do the tulip bulbs go?')
     const first = await cliTakes()
@@ -76,6 +78,7 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
     await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
     const text = await prompt()
     expect(text).not.toContain(SAID_RULE.trim())
+    expect(text).not.toContain(SAID_STATES.to)
     expect(text).not.toContain('continues=')
 
     await say('When do they flower?', id)

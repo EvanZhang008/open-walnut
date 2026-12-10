@@ -454,7 +454,7 @@ function boxWords(b: NonNullable<ThreadHintState['box']>): string {
  */
 function cardLineWords(s: Pick<ThreadHintState, 'threadId' | 'created' | 'untitled' | 'open' | 'question' | 'said'>): string {
   const line = cardTagLine(s.threadId);
-  // threads_reply_said: news while the work goes on is its own state (thread-rules.ts SAID_RULE).
+  // threads_reply_said: news while the work goes on is its own state (thread-rules.ts SAID_STATES).
   const states = s.said ? 'state: working, update, waiting, answered, done' : 'state: working, waiting, answered, done';
   // A thread just opened has none, whatever the mark says.
   if (!s.untitled && !s.created) return ` End your reply with: ${line} (${states}).`;
