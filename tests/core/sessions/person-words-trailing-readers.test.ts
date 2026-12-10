@@ -96,7 +96,7 @@ describe('readers of his words', () => {
     const FRONT_ONLY: Record<string, string> = {
       'src/core/sessions/queue-edit-frame.ts': 'reads the frame in front with it; the notices after the words through splitTrailingRiders',
       'src/lib/walnut-added.ts': 'the context blocks Walnut put first; notes after the words are no context and stay in the text',
-      'web/src/components/sessions/SessionChatHistory.tsx': 'folds the notes in front into the fold above; the ones after the words fold through splitRiders(...).trailing',
+      'web/src/components/sessions/row-riders.ts': 'the history walk\'s remembered reads: the notes in front (folded into the fold above), and the ones after the words through splitRiders(...).trailing',
     }
     const root = path.resolve(import.meta.dirname, '../../..')
     const found: string[] = []

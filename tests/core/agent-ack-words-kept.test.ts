@@ -38,6 +38,7 @@ const READERS: Record<string, string> = {
   'web/src/utils/thread-stack-state.ts': 'the last answer is the words (stripTurnMarker)',
   'web/src/components/org/thread-card-text.tsx': 'draws the words (stripTurnMarker)',
   'web/src/components/sessions/SessionChatHistory.tsx': 'folds only noActionRows rows',
+  'web/src/components/sessions/turn-words.ts': 'a row is ack only when no words remain after the line is read off (readTurnMarker)',
   'web/src/components/sessions/SessionMessage.tsx': 'draws the words (stripTurnMarker)',
   'web/src/components/sessions/StreamingBlockView.tsx': 'draws the live words (stripTurnMarker)',
   'web/src/components/quickbar/QuickBarReceipts.tsx': 'draws a receipt\'s reply as its words, live or ended (stripTurnMarker)',

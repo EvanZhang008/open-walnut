@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { noticeText } from '@open-walnut/history-session-envelope';
+import { memoByText } from '../../../../src/lib/bounded-cache';
 
 /** How long a derived title may run before it is cut. */
 export const FOLD_TITLE_MAX = 140;
@@ -89,9 +90,12 @@ export function foldSummary(title: string | undefined, ...sources: (string | und
  *  whole-session find, which searches the card's words as shown). */
 export { noticeText };
 
+// Remembered by text ('' for none): a fold's line names every notice it holds on every pass.
+const noticeTitleOf = memoByText((statusLine) => fallbackTitle(noticeText(statusLine)) ?? '');
+
 /** A Walnut notice's folded title: the first sentence of its outcome. */
 export function noticeTitle(statusLine: string | undefined): string | undefined {
-  return statusLine ? fallbackTitle(noticeText(statusLine)) : undefined;
+  return statusLine ? noticeTitleOf(statusLine) || undefined : undefined;
 }
 
 /** A stable key for one card: the text it was built from. */

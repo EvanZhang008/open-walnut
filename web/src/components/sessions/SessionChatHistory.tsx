@@ -114,19 +114,20 @@ import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
 import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
-import { noActionRows, readTurnMarker, stripTurnMarker } from '@/utils/turn-end-marker';
+import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
 import { isFailedCall, isRoutedQuestion } from './tool-run-phrase';
 import { DeniedNowContext, ToolDecisionsContext, useSessionToolDecisions, WaitingToolsContext } from './waiting-tools';
 import { permissionRequestStore } from '@/stores/permission-request-store';
 import { isMergeableHistoryTool } from './SessionMessage';
 import { SessionEnvelopeSegments } from './SessionProvenanceCard';
-import { splitLeadingRiders, splitRiders } from '@open-walnut/history-walnut-riders';
+import { leadingRidersOf, trailingRidersOf } from './row-riders';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { ReplyThreadContext, useReplyThreadLineOn } from './reply-thread-line';
 import { answerThreads } from '@open-walnut/reply-thread';
 import { injectedContextKind } from './injected-context';
 import { stripQuestionTag } from '@/utils/question-tag';
+import { turnWordsOf } from './turn-words';
 import { ThreadCommentCard } from './ThreadCommentCard';
 import { ThreadCardConversation } from './ThreadCardConversation';
 import { useThreadReviewPane } from './useThreadReviewPane';
@@ -4434,8 +4435,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const isAckPart = (part: HistoryPart): boolean => {
     if (part.kind !== 'msg' || part.m.role !== 'assistant' || part.globalIndex === forkBoundaryIndex || gapAt.has(part.globalIndex)) return false;
     if ((part.m.tools?.length ?? 0) > 0) return false;
-    const read = readTurnMarker(stripQuestionTag(part.m.text ?? ''));
-    return read.noAction && !read.text.trim();
+    return turnWordsOf(part.m) === 'ack';
   };
   // The fold takes the stream's whole leading group (steps and the cards between
   // them); a group holding a card opens it over history's trailing runs too.
@@ -4475,7 +4475,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const personStart = stopAt?.kind === 'msg' && isHistoryUserTurn(stopAt.m) && (!convMode || partThreadKey(stopAt) === liveTailKey);
     if (inbound || (leadingGroup.cards > 0 && s < historyParts.length && personStart)) return s;
     // Notes that came after the person's words open the live turn's row (pushVisible carries them).
-    if (personStart && alwaysShowAdded && stopAt.kind === 'msg' && (splitRiders(stopAt.m.text ?? '')?.trailing.length ?? 0) > 0) return s;
+    if (personStart && alwaysShowAdded && stopAt.kind === 'msg' && trailingRidersOf(stopAt.m.text ?? '').length > 0) return s;
     // Context alone opens it only right after the person's message: that is
     // where the answered turn's fold starts too (pushTurnFold), so the row keeps
     // its key and open state when the turn ends. After words mid-turn it would not.
@@ -4569,8 +4569,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** An answer that is the no-action line and nothing else: no text, tools or reasoning. */
   const isMarkerOnly = (m: SessionHistoryMessage): boolean => {
     if (m.role !== 'assistant' || (m.tools?.length ?? 0) > 0 || (m.thinking ?? '').trim()) return false;
-    const read = readTurnMarker(stripQuestionTag(m.text ?? ''));
-    return read.noAction && !read.text.trim();
+    return turnWordsOf(m) === 'ack';
   };
   let lastAssistantTextIndex = -1;
   for (const part of historyParts) {
@@ -5603,9 +5602,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       }
       if (m.role === 'user' && isHistorySentRow(m) && !isHistoryUserTurn(m)) { out.push(...receivedSteps(m.text ?? '')); continue; }
       if (m.role !== 'assistant') continue;
-      const read = readTurnMarker(stripQuestionTag(m.text ?? ''));
-      if (read.text.trim()) out.push({ kind: 'update' });
-      else if (read.noAction) out.push({ kind: 'ack' });
+      const words = turnWordsOf(m);
+      if (words === 'words') out.push({ kind: 'update' });
+      else if (words === 'ack') out.push({ kind: 'ack' });
       if (!(part.kind === 'msg' && part.suppressTools)) out.push(...toolSteps(m.tools ?? []));
     }
     return out;
@@ -5998,7 +5997,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     let riders: EnvelopeSegment[] | undefined;
     if (alwaysShowAdded && part.kind === 'msg' && part.m.role === 'user' && quiet.length > 0
       && quietKey === groupKeyOf(part) && !askedAfter.has(item.i)) {
-      const split = splitLeadingRiders(part.m.text ?? '');
+      const split = leadingRidersOf(part.m.text ?? '');
       if (split && split.riders.length > 0 && split.body.trim()) {
         riders = split.riders.map((envelope) => ({ kind: 'envelope' as const, envelope }));
         ridersFolded.add(part.globalIndex);
@@ -6007,7 +6006,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     emitQuiet(thinking, riders, item);
     let after: EnvelopeSegment[] | undefined;
     if (alwaysShowAdded && part.kind === 'msg' && part.m.role === 'user') {
-      const trailing = splitRiders(part.m.text ?? '')?.trailing ?? [];
+      const trailing = trailingRidersOf(part.m.text ?? '');
       if (trailing.length > 0) {
         after = trailing.map((envelope) => ({ kind: 'envelope' as const, envelope }));
         trailingFolded.add(part.globalIndex);
