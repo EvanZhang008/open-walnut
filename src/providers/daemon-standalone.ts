@@ -2650,6 +2650,15 @@ const hostJournal = createHostJournal({
       // A trigger created here is checked as a pushed one is, before it is journaled.
       validate: (def) => { const r = validateTriggerDef(def); return r.ok ? { ok: true } : { ok: false, error: r.error } },
     },
+    // Inside a server the copy's file is written at most once per gap (offline-host-core.ts
+    // persistSlice): the wait runs on the runtime's clock. On a host of its own every change is
+    // written at once (no clock given): after a crash there the file is all it has while the
+    // server is away. A process that lost the dir (a zombie) writes nothing: the file is its successor's.
+    later: LISTEN ? undefined : (run, ms) => {
+      const timer = setTimeout(() => { if (ownsDaemonDir()) run() }, ms)
+      timer.unref?.()
+      return timer
+    },
     isLive: (sid) => sessions.get(sid)?.state === 'running',
     turnActive: (sid) => sessions.get(sid)?.foldState.turnActive === true,
     pendingPrompt: (sid) => sessions.get(sid)?.pendingCtrl?.toolName ?? null,
@@ -6158,6 +6167,8 @@ const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, h
 // unless its stop found the dir a successor's (cleanup: a zombie's memory never replaces its successor's).
 let triggerWritesOurs = true
 options.onExitFlush?.(() => { try { if (triggerWritesOurs) flushTriggerWrites() } catch { /* exiting */ } })
+// So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice), under the same rule.
+options.onExitFlush?.(() => { try { if (triggerWritesOurs && ownsDaemonDir()) offlineHost.flushSlices() } catch { /* exiting */ } })
 const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg })
 const { demoTriggerChecks, demoTriggerCheckPids } = triggerRuns
 const triggerSet = createDaemonTriggerSet({ judge: hostTriggerJudge, triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError })
@@ -6708,6 +6719,8 @@ function cleanup(opts: { registrySaved?: boolean } = {}) {
       const flushed = flushTriggerWrites()
       if (flushed > 0) logMsg('info', 'trigger files written at stop', { files: flushed })
     } catch {}
+    // A Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
+    try { offlineHost.flushSlices() } catch {}
   } else {
     // A zombie: what it queued is dropped and its writes in flight given up (the successor's files).
     triggerWritesOurs = false
@@ -7675,6 +7688,8 @@ return {
     try { persistRegistryNow() } catch (error) { logMsg('error', 'saveNow: registry write failed', { error: String(error) }) }
     for (const session of sessions.values()) { try { checkpointSessionFold(session, true) } catch { /* the next boot folds from the last one */ } }
     if (triggerWritesOurs) { try { flushTriggerWrites() } catch { /* the next write takes it */ } }
+    // Only while the dir is ours, as the trigger files: a zombie's copy never replaces its successor's.
+    if (triggerWritesOurs && ownsDaemonDir()) { try { offlineHost.flushSlices() } catch { /* the gap's own write takes it */ } }
     logAppender?.flushSync()
   },
   requestStop: () => {

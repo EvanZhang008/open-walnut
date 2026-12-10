@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendFile, mkdir, mkdtemp, readdir, rename, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { scanCanonicalUsage, type CanonicalUsageRecord } from '../../src/providers/usage-scan-core.js';
-import { INDEX_HORIZON_MS, scanCanonicalUsageIndexed } from '../../src/providers/usage-scan-index.js';
+import { INDEX_HORIZON_MS, _setIndexGrowSlackForTesting, scanCanonicalUsageIndexed } from '../../src/providers/usage-scan-index.js';
 
 // The index must give exactly the full scan's answer for the same files and window.
 const NOW = Date.parse('2026-10-14T12:00:00.000Z');
@@ -45,7 +45,7 @@ beforeEach(async () => {
   indexPath = path.join(root, 'index', 'projects.jsonl');
   await mkdir(path.join(root, 'projects'), { recursive: true });
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { _setIndexGrowSlackForTesting(); await rm(root, { recursive: true, force: true }); });
 
 describe('scanCanonicalUsageIndexed', () => {
   it('builds the index on the first scan and then reads only what the files gained', async () => {
@@ -159,5 +159,109 @@ describe('scanCanonicalUsageIndexed', () => {
     await writeFile(indexPath, JSON.stringify({ v: 1, root: '/elsewhere', horizon: 0 }) + '\n');
     expect((await both()).scan.mode).toBe('rebuilt');
     expect((await both()).scan.mode).toBe('incremental');
+  });
+});
+
+// 2026-12-10: a host with 52 MB of index wrote all of it at every scan (every 30 minutes and at
+// every server start). A scan now adds only the lines of the transcripts that changed.
+describe('what a scan writes to the index file', () => {
+  const indexFile = async () => ({ text: await readFile(indexPath, 'utf8'), ino: (await stat(indexPath)).ino });
+  async function seed(files = 40) {
+    for (let i = 0; i < files; i++) await write(`p/s${i}.jsonl`, [reply(`r${i}-1`, at(9, 30)), reply(`r${i}-2`, at(10))]);
+    expect((await both()).scan.mode).toBe('rebuilt');
+    return indexFile();
+  }
+
+  it('writes nothing when no transcript changed', async () => {
+    const first = await seed();
+    for (let i = 0; i < 5; i++) {
+      const scan = (await both()).scan;
+      expect(scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
+    }
+    expect(await indexFile()).toEqual(first);
+  });
+
+  it('adds one transcript\'s line when one transcript grew, and the next scan reads it', async () => {
+    const first = await seed();
+    let written = 0;
+    for (let round = 0; round < 10; round++) {
+      await appendFile(file('p/s3.jsonl'), line(reply(`grow-${round}`, at(11, round))));
+      const scan = (await both()).scan;
+      expect(scan.mode).toBe('incremental');
+      written += scan.indexBytesWritten!;
+    }
+    const after = await indexFile();
+    // The same file, longer: its first bytes are the first write, untouched.
+    expect(after.ino).toBe(first.ino);
+    expect(after.text.startsWith(first.text)).toBe(true);
+    expect(after.text.length - first.text.length).toBe(written);
+    // Ten scans wrote less than the whole index once, where they used to write it ten times.
+    expect(written).toBeLessThan(first.text.length);
+    expect((await both()).records.map(r => r.responseId)).toContain('grow-9');
+  });
+
+  it('forgets a transcript that is gone', async () => {
+    await seed(3);
+    await rm(file('p/s1.jsonl'));
+    const scan = (await both()).scan;
+    expect(scan.mode).toBe('incremental');
+    expect(scan.indexBytesWritten).toBeLessThan(400);
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', files: 2, indexBytesWritten: 0 });
+  });
+
+  it('is written whole once it would pass one and a half times its live lines, and stays bounded', async () => {
+    _setIndexGrowSlackForTesting(0);
+    const first = await seed(4);
+    let wholeWrites = 0;
+    for (let round = 0; round < 12; round++) {
+      await appendFile(file('p/s0.jsonl'), line(reply(`grow-${round}`, at(11, round))));
+      const before = await indexFile();
+      await both();
+      const after = await indexFile();
+      if (after.ino !== before.ino) wholeWrites++;
+      const live = after.text.split('\n').filter(Boolean).reduce((m, l) => { const r = JSON.parse(l); return r.p ? m.set(r.p, l.length + 1) : m; }, new Map<string, number>());
+      const liveBytes = [...live.values()].reduce((a, b) => a + b, 0);
+      expect(after.text.length).toBeLessThanOrEqual(1.5 * liveBytes + 200);
+    }
+    expect(wholeWrites).toBeGreaterThan(0);
+    expect(wholeWrites).toBeLessThan(12);
+    expect(first.text.length).toBeGreaterThan(0);
+  });
+
+  it('a whole write that never closed is not this module\'s file: the index is built again', async () => {
+    const first = await seed(4);
+    const lines = first.text.split('\n').filter(Boolean);
+    expect(JSON.parse(lines.at(-1)!).end).toBeTypeOf('number');
+    await writeFile(indexPath, lines.slice(0, -1).map(l => l + '\n').join(''));
+    expect((await both()).scan.mode).toBe('rebuilt');
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
+  });
+
+  it('opens an index an older version wrote, and writes it whole in the new layout', async () => {
+    const first = await seed(5);
+    const rows = first.text.split('\n').filter(Boolean).map(l => JSON.parse(l));
+    const old = [{ ...rows[0], v: 1 }, ...rows.filter(r => r.p)].map(r => JSON.stringify(r) + '\n').join('');
+    await writeFile(indexPath, old);
+    const scan = (await both()).scan;
+    expect(scan).toMatchObject({ mode: 'incremental', filesUnchanged: 5 });
+    expect(JSON.parse((await indexFile()).text.split('\n')[0]!).v).toBe(2);
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
+  });
+
+  it('does not read a batch that never closed, and writes the file whole after it', async () => {
+    const first = await seed(5);
+    await appendFile(file('p/s2.jsonl'), line(reply('grown', at(11))));
+    await both();
+    const good = await indexFile();
+    // A save that died part way: an entry line and half of another, no closing line.
+    const lastEntry = good.text.split('\n').filter(l => l.includes('"p":')).pop()!;
+    await appendFile(indexPath, lastEntry.replace('"z":', '"z":1') + '\n' + lastEntry.slice(0, 40));
+    const scan = (await both()).scan;
+    expect(scan.mode).toBe('incremental');
+    const after = await indexFile();
+    expect(after.ino).not.toBe(good.ino);
+    for (const l of after.text.split('\n').filter(Boolean)) expect(() => JSON.parse(l)).not.toThrow();
+    expect(first.text.length).toBeGreaterThan(0);
+    expect((await both()).scan).toMatchObject({ mode: 'incremental', indexBytesWritten: 0 });
   });
 });

@@ -33,6 +33,12 @@
  *     reaped CLIs' exits must not drop them from it (the next daemon reads the sessions it may
  *     resume there). Every later request is ignored; a `writeSync()` before the hold's write
  *     finished writes the held inventory.
+ *   - An inventory that is, byte for byte, the last one this process put in the file is not
+ *     written again while the file still is that write's (same inode, size and mtime): the ask is
+ *     answered as on disk. The registry holds every live CLI's whole command line (1.4 MB for 7
+ *     sessions on the maintainer's Mac, 2026-12-10), and a change that changed nothing, or one
+ *     taken back before its write began, rewrote all of it. `spawnedAt` is each session's first
+ *     write here, not the time of every write, so an unchanged inventory is the same text.
  *
  * daemon-core.ts (daemon-standalone.ts) imports createRegistryWriter. The factory body
  * references NOTHING at module scope; every helper arrives through deps.
@@ -83,7 +89,8 @@ export interface RegistryWriter {
   writeSync(opts?: { strict?: boolean; unlessClean?: boolean }): void
   hold(): Promise<void>
   readonly held: boolean
-  stats(): { async: number; sync: number; requests: number }
+  /** `async` and `sync`: writes made. `same`: async writes not made because the file already was that inventory. */
+  stats(): { async: number; sync: number; requests: number; same: number }
 }
 
 export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
@@ -117,13 +124,22 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
   let heldBody: string | null = null
   let holdDone = false
   let holding: Promise<void> | null = null
-  const counts = { async: 0, sync: 0, requests: 0 }
+  const counts = { async: 0, sync: 0, requests: 0, same: 0 }
+  /** When each live session was first written here: its `spawnedAt` in every later write. */
+  const firstWritten = new Map<string, string>()
+  /** The last inventory this process put in the file, the file as that write left it (null: unknown), and whether its directory was synced. */
+  let landed: { text: string; stamp: string | null; strict: boolean } | null = null
+  const stampOf = (st: { ino: number | bigint; size: number | bigint; mtimeMs: number }): string => st.ino + ':' + st.size + ':' + st.mtimeMs
 
   function body(): string {
     const out: Record<string, unknown> = {}
-    const spawnedAt = new Date(deps.now()).toISOString()
+    const now = new Date(deps.now()).toISOString()
+    const live = new Set<string>()
     for (const [sid, s] of deps.sessions.entries()) {
       if (s.state !== 'running' || !s.pid) continue
+      live.add(sid)
+      let spawnedAt = firstWritten.get(sid)
+      if (!spawnedAt) { spawnedAt = now; firstWritten.set(sid, spawnedAt) }
       out[sid] = {
         pid: s.pid,
         startTime: s.startTime,
@@ -146,6 +162,7 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
         cronMetadataOrigin: s.cronMetadataOrigin,
       }
     }
+    for (const sid of [...firstWritten.keys()]) if (!live.has(sid)) firstWritten.delete(sid)
     return JSON.stringify({ version: 1, sessions: out })
   }
 
@@ -153,10 +170,21 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
 
   /** writeFile(tmp) -> fsync -> rename(tmp) (-> dir fsync when strict), on fs.promises. False: a sync write went first. */
   async function writeAsync(text: string, strict: boolean, myGen: number): Promise<boolean> {
+    // The file already is this inventory, by this process's own last write: nothing to write.
+    if (landed && landed.text === text && landed.stamp !== null && (landed.strict || !strict)) {
+      const was = landed
+      let now: string | null = null
+      try { now = stampOf(await fsp.stat(file)) } catch { /* gone or unreadable: written */ }
+      // Counted as `same`, not as a write: `async` stays the writes that reached the disk.
+      if (now === was.stamp && landed === was && myGen === gen) { counts.same++; counts.async--; return true }
+    }
+    let stamp: string | null = null
     const fh = await fsp.open(tmp, 'w', 0o600)
     try {
       await fh.writeFile(text)
       try { await fh.sync() } catch (err) { if (strict) throw err }
+      // The temp's own inode, size and mtime: the rename keeps all three, so they name this write's file.
+      try { stamp = stampOf(await fh.stat()) } catch { /* no stamp: the next write is made */ }
     } finally {
       await fh.close().catch(() => {})
     }
@@ -167,9 +195,13 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
       if ((err as { code?: string }).code === 'ENOENT' && myGen !== gen) return false
       throw err
     }
+    // No synchronous write landed since (gen): the file is this text.
+    const mine: NonNullable<typeof landed> | null = myGen === gen ? { text, stamp, strict: false } : null
+    if (mine) landed = mine
     if (strict) {
       const dir = await fsp.open(deps.dirname(file), 'r')
       try { await dir.sync() } finally { await dir.close().catch(() => {}) }
+      if (mine && landed === mine) mine.strict = true
     }
     return true
   }
@@ -183,11 +215,15 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     counts.sync++
     if (deps.onWrite) deps.onWrite('sync')
     const asError = (err: unknown) => err instanceof Error ? err : new Error(String(err))
+    let stamp: string | null = null
     try {
       fs.writeFileSync(syncTmp, text, { mode: 0o600 })
       try {
         const fd = fs.openSync(syncTmp, 'r+')
-        try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+        try {
+          fs.fsyncSync(fd)
+          try { stamp = stampOf(fs.fstatSync(fd)) } catch { /* no stamp: the next write is made */ }
+        } finally { fs.closeSync(fd) }
       } catch (error) { if (strict) throw error }
     } catch (err) {
       try { fs.unlinkSync(syncTmp) } catch { /* none */ }
@@ -196,11 +232,15 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     const myGen = ++gen
     // An async rename already asked for: without its temp file it moves nothing over this write.
     try { fs.unlinkSync(tmp) } catch { /* none */ }
+    // Whatever happens next, the file is no longer the last write remembered.
+    landed = null
     try {
       fs.renameSync(syncTmp, file)
+      landed = { text, stamp, strict: false }
       if (strict) {
         const directory = fs.openSync(deps.dirname(file), 'r')
         try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+        landed.strict = true
       }
     } catch (err) {
       try { fs.unlinkSync(syncTmp) } catch { /* renamed or none */ }
@@ -393,6 +433,6 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
     writeSync,
     hold,
     get held() { return held },
-    stats: () => ({ async: counts.async, sync: counts.sync, requests: counts.requests }),
+    stats: () => ({ async: counts.async, sync: counts.sync, requests: counts.requests, same: counts.same }),
   }
 }

@@ -795,8 +795,10 @@ describe('daemon command drain', () => {
     // The trigger files still queued are written at the stop (the dir is this daemon's: its pid file names it).
     const flushTriggerWrites = vi.fn(() => 0)
     const abandonTriggerWrites = vi.fn()
+    // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice).
+    const flushSlices = vi.fn(() => 0)
     const cleanup = compile<() => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, {
-      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true,
+      flushTriggerWrites, abandonTriggerWrites, triggerWritesOurs: true, offlineHost: { flushSlices },
       sessions, cronRuntime: null, usageBudget, budgetControl, stopBridges: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
       runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
       codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
@@ -816,6 +818,7 @@ describe('daemon command drain', () => {
     expect(reapAllSessionGroupsSync).not.toHaveBeenCalled()
     expect(kill).not.toHaveBeenCalled()
     expect(flushTriggerWrites).toHaveBeenCalledOnce()
+    expect(flushSlices).toHaveBeenCalledOnce()
     expect(abandonTriggerWrites).not.toHaveBeenCalled()
     expect(usageBudget.close).toHaveBeenCalledOnce()
     expect(budgetControl.close).toHaveBeenCalledOnce()

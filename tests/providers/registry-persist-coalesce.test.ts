@@ -359,4 +359,91 @@ describe('registry writer', () => {
     await ahead
     expect(onDisk()).toEqual(['a', 'b'])
   })
+
+  // 2026-12-10: the registry holds every live CLI's whole command line (1.4 MB for 7 sessions on a
+  // busy machine) and was written whole about once a minute, each write stamped with its own time
+  // even when no session had changed.
+  describe('an inventory the file already holds is not written again', () => {
+    const inode = () => fs.statSync(file).ino
+
+    it('20 asks with nothing changed write the file once', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)], ['b', live(2)]])
+      let now = 1_000
+      const w = createRegistryWriter({ fs, dirname: path.dirname, file, sessions, now: () => (now += 60_000), strict: () => false, log: () => {}, armDeadline: armFilePoolDeadline })
+      w.request()
+      await w.durable()
+      const first = { ino: inode(), text: fs.readFileSync(file, 'utf8') }
+      for (let i = 0; i < 20; i++) { w.request(); await w.durable() }
+      expect(inode()).toBe(first.ino)
+      expect(fs.readFileSync(file, 'utf8')).toBe(first.text)
+      expect(w.stats().same).toBe(20)
+    })
+
+    it('a change, and the same change taken back, are each written', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
+      const { w } = writer(sessions)
+      await w.durable()
+      const empty = inode()
+      sessions.get('a')!.pendingCtrl = { reqId: 'r1' }
+      await w.durable()
+      const asked = inode()
+      expect(asked).not.toBe(empty)
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).sessions.a.pendingCtrl).toEqual({ reqId: 'r1' })
+      sessions.get('a')!.pendingCtrl = null
+      await w.durable()
+      expect(inode()).not.toBe(asked)
+      expect(JSON.parse(fs.readFileSync(file, 'utf8')).sessions.a.pendingCtrl).toBeUndefined()
+    })
+
+    it('a session keeps the spawnedAt of its first write; a new one gets its own', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
+      let now = Date.parse('2026-12-10T10:00:00Z')
+      const w = createRegistryWriter({ fs, dirname: path.dirname, file, sessions, now: () => now, strict: () => false, log: () => {}, armDeadline: armFilePoolDeadline })
+      await w.durable()
+      now += 3_600_000
+      sessions.set('b', live(2))
+      await w.durable()
+      const on = JSON.parse(fs.readFileSync(file, 'utf8')).sessions
+      expect(on.a.spawnedAt).toBe('2026-12-10T10:00:00.000Z')
+      expect(on.b.spawnedAt).toBe('2026-12-10T11:00:00.000Z')
+    })
+
+    it('a file another process replaced is written again, same inventory or not', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
+      const { w } = writer(sessions)
+      await w.durable()
+      // A zombie's exit write: another inventory under the same name.
+      fs.writeFileSync(`${file}.other`, JSON.stringify({ version: 1, sessions: {} }))
+      fs.renameSync(`${file}.other`, file)
+      expect(onDisk()).toEqual([])
+      await w.durable()
+      expect(onDisk()).toEqual(['a'])
+    })
+
+    it('a strict ask after a write that synced no directory is written; then it too is left alone', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
+      const { w } = writer(sessions)
+      await w.durable()
+      const loose = inode()
+      await w.durable(true)
+      const strict = inode()
+      expect(strict).not.toBe(loose)
+      await w.durable(true)
+      await w.durable()
+      expect(inode()).toBe(strict)
+    })
+
+    it('a synchronous write is always made, and the async write after it is left out', async () => {
+      const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
+      const { w } = writer(sessions)
+      await w.durable()
+      const before = inode()
+      w.writeSync()
+      const sync = inode()
+      expect(sync).not.toBe(before)
+      w.request()
+      await w.durable()
+      expect(inode()).toBe(sync)
+    })
+  })
 })

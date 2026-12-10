@@ -63,6 +63,8 @@ export const OFFLINE_MAX_RECORDS = 10_000
 export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: string }> = {
   slices: { fold: 'the copy: to\'s when it is newer, under to\'s name' },
   writtenAsOf: { fold: 'dropped with from\'s copy (configure writes to\'s)' },
+  sliceWrittenAt: { fold: 'dropped with from\'s copy: to\'s own write time stands' },
+  sliceDue: { fold: 'dropped with from\'s copy: its file stays as it is, and configure writes to\'s' },
   heldClosesTaken: { fold: 'dropped: from\'s records move under new seqs, and to\'s next drain takes its held closes again' },
   journal: { fold: 'the journal store moves from\'s pending records, rows and settled copies into to\'s file (offline-journal-core.ts foldHome)' },
   hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
@@ -392,6 +394,12 @@ export interface OfflineHostDeps {
   /** Directory for slice-<key>.json / journal-<key>.json. */
   dir: string
   now: () => number
+  /**
+   * Runs `run` once, `ms` from now, on the runtime's own clock (cleared when it stops). With it a
+   * home's changed copy is written to its file at most once per SLICE_WRITE_GAP_MS (persistSlice);
+   * absent, every changed copy is written at once.
+   */
+  later?: (run: () => void, ms: number) => unknown
   randomHex: (bytes: number) => string
   /** Short stable file key for a home (a hash; homes are paths). */
   keyOf: (home: string) => string
@@ -830,10 +838,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** How long a drained-but-unacked row is left to the server before this host acts on it again. */
   const HANDOVER_GRACE_MS = 60_000
+  /** A home's changed copy is written to its file at most this often (persistSlice). */
+  const SLICE_WRITE_GAP_MS = 5 * 60_000
 
   const slices = new Map<string, HostSlice>()
   /** The asOf last written per home: an unchanged copy's newer asOf is written at most once a day. */
   const writtenAsOf = new Map<string, number>()
+  /** When each home's copy was last written to its file, and the homes whose newer copy waits for its gap to end. */
+  const sliceWrittenAt = new Map<string, number>()
+  const sliceDue = new Set<string>()
   const journal = deps.journal!
   const writes = new Map<string, number[]>()
   /** Rows the server is taking right now (drained, not yet acked): no notice from here. */
@@ -1009,7 +1022,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const prev = slices.get(slice.home)
     const changed = !prev || prev.hash !== slice.hash
     slices.set(slice.home, slice)
-    if (changed) { writeAtomic(file('slice', slice.home), slice); writtenAsOf.set(slice.home, Number(slice.asOf ?? 0)) } else persistAsOf(slice)
+    if (changed) persistSlice(slice.home)
+    else persistAsOf(slice)
     // A settle made offline for a server-owned copy is spoken for once the server
     // stops listing that request as pending: drop the local marker with it.
     // A journal on disk for this Walnut (one migrated, or written by another process) is its own.
@@ -1063,8 +1077,49 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const at = Number(slice.asOf ?? 0)
     const last = writtenAsOf.get(slice.home)
     if (last !== undefined && at - last < 24 * 60 * 60 * 1000) return
-    writtenAsOf.set(slice.home, at)
-    writeAtomic(file('slice', slice.home), slice)
+    // A changed copy already waiting for its gap carries this asOf when it is written.
+    if (!sliceDue.has(slice.home)) writeSliceNow(slice.home)
+  }
+
+  /** The copy held for `home`, to its file now. */
+  function writeSliceNow(home: string): void {
+    sliceDue.delete(home)
+    const slice = slices.get(home)
+    if (!slice) return
+    writeAtomic(file('slice', home), slice)
+    sliceWrittenAt.set(home, deps.now())
+    writtenAsOf.set(home, Number(slice.asOf ?? 0))
+  }
+
+  /**
+   * A home's changed copy goes to its file: at once when the last write is SLICE_WRITE_GAP_MS old
+   * (or the runtime gave no clock), else once, when that gap ends, as the copy held then.
+   *
+   * Why (2026-12-10): the copy is one JSON file of every task, session and request of a Walnut
+   * (1.2 MB on the maintainer's Mac) and a change of any row rewrote all of it: 36 times in ten
+   * minutes there, 6 GB a day. Nothing reads the file but this module's own load at start (every
+   * answer comes from the copy in memory), so a write that waits loses nothing while the process
+   * lives; a stop writes what waits (flushSlices). After a crash the file is at most one gap
+   * older than the copy was, and the server's next copy or probe replaces it as before. Only a
+   * process manager inside its server is given the clock: there a crash ends both, and the server
+   * that starts sends its whole copy at once. One of its own on a host writes every change at
+   * once, as before: it may answer for hours with its server away, from the file a crash left.
+   */
+  function persistSlice(home: string): void {
+    const last = sliceWrittenAt.get(home)
+    // Never longer than one gap: a clock set back must not hold the write for the time it lost.
+    const wait = last === undefined || !deps.later ? 0 : Math.min(last + SLICE_WRITE_GAP_MS - deps.now(), SLICE_WRITE_GAP_MS)
+    if (wait <= 0) return writeSliceNow(home)
+    if (sliceDue.has(home)) return
+    sliceDue.add(home)
+    deps.later!(() => { if (sliceDue.has(home)) writeSliceNow(home) }, wait)
+  }
+
+  /** The copies still waiting for their gap, written now (a stop, an exit). Returns how many. */
+  function flushSlices(): number {
+    const homes = [...sliceDue]
+    for (const home of homes) writeSliceNow(home)
+    return homes.length
   }
 
   /**
@@ -1090,6 +1145,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!mine || Number(slice.asOf ?? 0) >= Number(mine.asOf ?? 0)) configure({ ...slice, home: to })
     }
     writtenAsOf.delete(from)
+    sliceWrittenAt.delete(from)
+    sliceDue.delete(from)
     // The held closes a drain of `from` took move with its records under new seqs: `to`'s next drain takes them again.
     heldClosesTaken.delete(from)
     const folded = journal.foldHome(from, to)
@@ -4559,6 +4616,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   return {
     /** The slices on disk again (the boot migration copied some here). */
     reloadSlices: load,
+    /** The copies whose file write waits for its gap (persistSlice), written now. */
+    flushSlices,
     configure, foldHome, holdsSlice, heldSlice, hasHome, ownerOf, runtimeOwnerOf, pendingHandover, hasRecords, drain, ack, noteSettings, noteStop, handle, handleLocal, handleFollower, holdWrite, holdOwnClose, withHeldClose, holdsOwnCloses,
     /** A same-host send handleLocal may take (its message id set on the payload): the gateway hands it to a follower that answers it. */
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,

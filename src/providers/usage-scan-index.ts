@@ -25,7 +25,7 @@
  */
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setImmediate } from 'node:timers/promises';
@@ -41,7 +41,16 @@ export const INDEX_HORIZON_MS = 2 * 86_400_000;
 export const INDEX_MARGIN_MS = 60 * 60_000;
 /** A window older than this is answered by the full scan instead of a deeper index. */
 export const INDEX_DEEPEST_MS = 7 * 86_400_000;
-const INDEX_VERSION = 1;
+/** 2: the file may end in batches added by later scans (below); 1 was always one whole write. */
+const INDEX_VERSION = 2;
+/**
+ * A save adds to the file while it stays under this many times its live lines (plus growSlackBytes);
+ * past it, one whole write. Every scan reads the file whole, so its dead lines cost each of them.
+ */
+const INDEX_GROW_FACTOR = 1.5;
+let growSlackBytes = 1 << 20;
+/** Tests only: the slack a small index may grow by before it is written whole (undefined: the default). */
+export function _setIndexGrowSlackForTesting(bytes?: number): void { growSlackBytes = bytes ?? 1 << 20; }
 const HEAD_BYTES = 256;
 const MARK_BYTES = 1024;
 
@@ -60,13 +69,30 @@ interface IndexEntry {
   old: Buffer;
 }
 
-export interface UsageScanIndex { horizon: number; entries: Map<string, IndexEntry> }
+/**
+ * What a loaded index's file held, so the next save writes only the lines that differ.
+ *
+ * Why (2026-12-10): a host with 52 MB of index wrote all of it at every scan (every 30 minutes and
+ * at every server start), where a scan changes the lines of the few transcripts that grew.
+ */
+interface IndexFileState {
+  /** The file's length up to its last finished batch. */
+  bytes: number;
+  /** Per path: the digest and length of the line that is current. */
+  live: Map<string, { digest: string; bytes: number }>;
+  /** False for a version 1 file, and when bytes follow the last finished batch (a save that died): the next save writes the file whole. */
+  whole: boolean;
+}
+
+export interface UsageScanIndex { horizon: number; entries: Map<string, IndexEntry>; stored?: IndexFileState }
 
 export interface IndexedScanStats {
   /** incremental: from the index; rebuilt: index made fresh; full: window past the horizon. */
   mode: 'incremental' | 'rebuilt' | 'full';
   files: number; filesRead: number; filesUnchanged: number; filesReread: number;
   bytesRead: number; ms: number;
+  /** Bytes this scan's save put in the index file: 0 when no transcript's entry changed. */
+  indexBytesWritten?: number;
 }
 
 type Pause = () => Promise<void> | undefined;
@@ -92,47 +118,167 @@ function loadSnapshot(file: ScanLogFile, r: StoredSnapshot): ScanSnapshot {
     final: r[10] === 1, finalUsage: r[11] === 1, lines: r[12] };
 }
 
+const lineDigest = (line: string): string => createHash('sha1').update(line).digest('base64');
+
+function entryLine(e: IndexEntry): string {
+  return JSON.stringify({ p: e.file.path, s: e.file.sessionId, ...(e.file.agentId ? { a: e.file.agentId } : {}),
+    d: e.dev, i: e.ino, z: e.size, c: e.ctimeMs, o: e.offset, l: e.line, h: e.head, m: e.mark,
+    ...(e.old.length ? { x: e.old.toString('base64') } : {}),
+    r: [...e.snapshots].map(([key, s]) => storeSnapshot(key, s)) });
+}
+
+/**
+ * The file: a header line, then batches. A batch is entry lines (`p`: one transcript's entry, the
+ * later line of a path wins), lines `{gone: path}` (a transcript no longer there) and one closing
+ * line `{end: horizon}`; it counts only once its closing line is there, so a save that died part
+ * way is not read. The horizon is the highest any batch closed with. A version 1 file is the
+ * header and its entry lines, written whole.
+ */
 export async function loadUsageIndex(indexPath: string, projectsDir: string): Promise<UsageScanIndex | undefined> {
   let header: { v?: number; root?: string; horizon?: number } | undefined;
   const entries = new Map<string, IndexEntry>();
+  const live: IndexFileState['live'] = new Map();
+  let horizon = NaN;
+  let read = 0, bytes = 0;
+  type Made = { entry: IndexEntry; mark: { digest: string; bytes: number } };
+  // Each line becomes its entry as it is read, between the loop's yields: a file of 29,000 lines
+  // taken in one go at its closing line held the event loop for half a second.
+  const make = (line: string, row: Record<string, unknown>): Made => {
+    const file: ScanLogFile = { path: row.p as string, sessionId: row.s as string, ...(row.a ? { agentId: row.a as string } : {}) };
+    return {
+      entry: { file, dev: row.d as number, ino: row.i as number, size: row.z as number, ctimeMs: row.c as number,
+        offset: row.o as number, line: row.l as number, head: row.h as string, mark: row.m as string,
+        old: Buffer.from((row.x as string | undefined) ?? '', 'base64'),
+        snapshots: new Map((row.r as StoredSnapshot[]).map(r => [r[0], loadSnapshot(file, r)])) },
+      mark: { digest: lineDigest(line), bytes: Buffer.byteLength(line) + 1 },
+    };
+  };
+  const put = (path_: string, made: Made | undefined): void => {
+    if (!made) { entries.delete(path_); live.delete(path_); return; }
+    entries.set(path_, made.entry);
+    live.set(path_, made.mark);
+  };
+  // The first batch is the whole write the file began as: it landed by rename, so its lines go
+  // straight in (and a file that never closes it is not read at all). A later batch is one scan's
+  // changed transcripts: held until its closing line, so a save that died part way is not read.
+  let first = true;
+  let held: { path: string; made: Made | undefined }[] = [];
   const input = createReadStream(indexPath, { encoding: 'utf8' });
   try {
     const lines = createInterface({ input, crlfDelay: Infinity });
     let n = 0;
     for await (const line of lines) {
       if (++n % 200 === 0) await setImmediate();
+      read += Buffer.byteLength(line) + 1;
       if (!line) continue;
-      const row = JSON.parse(line);
-      if (!header) { header = row; if (header?.v !== INDEX_VERSION || header.root !== path.resolve(projectsDir)) return undefined; continue; }
-      const file: ScanLogFile = { path: row.p, sessionId: row.s, ...(row.a ? { agentId: row.a } : {}) };
-      entries.set(row.p, { file, dev: row.d, ino: row.i, size: row.z, ctimeMs: row.c, offset: row.o, line: row.l,
-        head: row.h, mark: row.m, old: Buffer.from(row.x ?? '', 'base64'), snapshots: new Map((row.r as StoredSnapshot[]).map(r => [r[0], loadSnapshot(file, r)])) });
+      let row: Record<string, unknown>;
+      try { row = JSON.parse(line); } catch (err) {
+        // A version 1 file is whole or unusable; in a later one only a batch that never closed can be torn.
+        if (!header || header.v === 1) throw err;
+        break;
+      }
+      if (!header) {
+        header = row;
+        if ((header?.v !== 1 && header?.v !== INDEX_VERSION) || header.root !== path.resolve(projectsDir)) return undefined;
+        if (typeof header.horizon !== 'number') return undefined;
+        horizon = header.horizon;
+        bytes = read;
+        continue;
+      }
+      if (header.v === 1) { put(row.p as string, make(line, row)); bytes = read; continue; }
+      if (typeof row.end === 'number') {
+        for (const h of held) put(h.path, h.made);
+        held = [];
+        first = false;
+        horizon = Math.max(horizon, row.end);
+        bytes = read;
+        continue;
+      }
+      const gone = typeof row.gone === 'string';
+      const path_ = gone ? row.gone as string : row.p as string;
+      const made = gone ? undefined : make(line, row);
+      if (first) put(path_, made);
+      else held.push({ path: path_, made });
     }
   } catch { return undefined; } finally { input.destroy(); }
-  return header && typeof header.horizon === 'number' ? { horizon: header.horizon, entries } : undefined;
+  if (!header) return undefined;
+  // A whole write that never closed is not a file this module wrote to the end.
+  if (header.v !== 1 && first) return undefined;
+  // A last line without its newline was counted with one: the file's own length says what follows the last batch.
+  const size = (await stat(indexPath).catch(() => null))?.size ?? -1;
+  return { horizon, entries, stored: { bytes, live, whole: header.v === INDEX_VERSION && size === bytes } };
 }
 
-export async function saveUsageIndex(indexPath: string, projectsDir: string, index: UsageScanIndex): Promise<void> {
-  await mkdir(path.dirname(indexPath), { recursive: true });
+async function writeIndexWhole(indexPath: string, projectsDir: string, index: UsageScanIndex): Promise<void> {
   const temp = `${indexPath}.${process.pid}.tmp`;
   const handle = await open(temp, 'w', 0o600);
   let written = false;
   try {
     let buffer = JSON.stringify({ v: INDEX_VERSION, root: path.resolve(projectsDir), horizon: index.horizon }) + '\n';
     for (const e of index.entries.values()) {
-      buffer += JSON.stringify({ p: e.file.path, s: e.file.sessionId, ...(e.file.agentId ? { a: e.file.agentId } : {}),
-        d: e.dev, i: e.ino, z: e.size, c: e.ctimeMs, o: e.offset, l: e.line, h: e.head, m: e.mark,
-        ...(e.old.length ? { x: e.old.toString('base64') } : {}),
-        r: [...e.snapshots].map(([key, s]) => storeSnapshot(key, s)) }) + '\n';
+      buffer += entryLine(e) + '\n';
       if (buffer.length > 1 << 20) { await handle.write(buffer); buffer = ''; await setImmediate(); }
     }
-    if (buffer) await handle.write(buffer);
+    buffer += JSON.stringify({ end: index.horizon }) + '\n';
+    await handle.write(buffer);
     await handle.close();
     await rename(temp, indexPath);
     written = true;
   } finally {
     if (!written) { await handle.close().catch(() => {}); await rm(temp, { force: true }); }
   }
+}
+
+/**
+ * Saves `index`. With `stored` (what the file held when the index was loaded from it, the file
+ * not written by anyone since), only the lines that differ are added to its end, as one batch; a
+ * scan that changed nothing writes nothing. The file is written whole when there is no `stored`,
+ * when it was written meanwhile or ends in a torn batch, and once it would pass INDEX_GROW_FACTOR
+ * times its live lines. Returns the bytes written.
+ */
+export async function saveUsageIndex(indexPath: string, projectsDir: string, index: UsageScanIndex, stored?: IndexFileState): Promise<number> {
+  await mkdir(path.dirname(indexPath), { recursive: true });
+  const whole = async (): Promise<number> => {
+    await writeIndexWhole(indexPath, projectsDir, index);
+    return (await stat(indexPath).catch(() => null))?.size ?? 0;
+  };
+  if (!stored || !stored.whole) return whole();
+  if (((await stat(indexPath).catch(() => null))?.size ?? -1) !== stored.bytes) return whole();
+  let liveBytes = 0, addBytes = 0, n = 0;
+  const add: string[] = [];
+  for (const e of index.entries.values()) {
+    if (++n % 200 === 0) await setImmediate();
+    const line = entryLine(e);
+    const bytes = Buffer.byteLength(line) + 1;
+    liveBytes += bytes;
+    const was = stored.live.get(e.file.path);
+    if (was && was.bytes === bytes && was.digest === lineDigest(line)) continue;
+    add.push(line);
+    addBytes += bytes;
+    // Most of the index changed (a rebuild): no batch is worth holding in memory.
+    if (addBytes > growSlackBytes && addBytes > liveBytes / 2 && n > 200) return whole();
+  }
+  for (const gone of stored.live.keys()) {
+    if (index.entries.has(gone)) continue;
+    const line = JSON.stringify({ gone });
+    add.push(line);
+    addBytes += Buffer.byteLength(line) + 1;
+  }
+  // Nothing differs: the file's lines are still the index (none of them held a response the newer horizon drops).
+  if (add.length === 0) return 0;
+  const end = JSON.stringify({ end: index.horizon });
+  addBytes += Buffer.byteLength(end) + 1;
+  if (stored.bytes + addBytes > INDEX_GROW_FACTOR * liveBytes + growSlackBytes) return whole();
+  const handle = await open(indexPath, 'a', 0o600);
+  try {
+    let buffer = '';
+    for (const line of add) {
+      buffer += line + '\n';
+      if (buffer.length > 1 << 20) { await handle.write(buffer); buffer = ''; await setImmediate(); }
+    }
+    await handle.write(buffer + end + '\n');
+  } finally { await handle.close().catch(() => {}); }
+  return addBytes;
 }
 
 // ── reading one file from where the index left it ──
@@ -398,9 +544,11 @@ export async function scanCanonicalUsageIndexed(options: CanonicalUsageScanOptio
   const base = await loadUsageIndex(options.indexPath, options.projectsDir);
   let result: CanonicalScanResult;
   let index: UsageScanIndex;
+  let stored: IndexFileState | undefined;
   if (base && since >= base.horizon + INDEX_MARGIN_MS) {
     const fresh = await refreshIndex(base, options.projectsDir, base.horizon, diag, pause, stats);
     index = fresh.index;
+    stored = base.stored;
     result = { records: await answer(fresh, since, until, selected, diag, pause), diagnostics: diag, costStates: [] };
   } else if (since >= now - INDEX_DEEPEST_MS) {
     // One read of every file, its fold kept from the window's start; the save prunes it to the horizon.
@@ -417,7 +565,7 @@ export async function scanCanonicalUsageIndexed(options: CanonicalUsageScanOptio
     const total = [...index.entries.values()].reduce((n, e) => n + e.size, 0);
     stats.bytesRead += 2 * total;
   }
-  await saveUsageIndex(options.indexPath, options.projectsDir, prune(index, horizon)).catch(() => { /* next scan rebuilds */ });
+  stats.indexBytesWritten = await saveUsageIndex(options.indexPath, options.projectsDir, prune(index, horizon), stored).catch(() => 0 /* next scan rebuilds */);
   stats.ms = Date.now() - started;
   return { ...result, scan: stats };
 }
