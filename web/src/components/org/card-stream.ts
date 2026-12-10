@@ -113,8 +113,8 @@ export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undef
 /** The session whose stream the live words come from (their paths open on its machine). */
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
-/** A thread's live state as the card reads it: still being written, since when, and what its end line said once it came. */
-export interface LiveFor { writing: boolean; at: string; line?: LiveCard['line'] }
+/** A thread's live state as the card reads it: still being written, since when, whether its words are bare holding words' length, and what its end line said once it came. */
+export interface LiveFor { writing: boolean; at: string; bare: boolean; line?: LiveCard['line'] }
 
 /**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
@@ -123,29 +123,45 @@ export interface LiveFor { writing: boolean; at: string; line?: LiveCard['line']
  */
 export function useLiveFor(t: OrgThread): LiveFor | null {
   const { store, sid } = useContext(CardStreamContext);
-  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? JSON.stringify([store!.turn, c.writing, c.at ?? '', c.line ?? null]) : ''; });
+  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? JSON.stringify([store!.turn, c.writing, c.at ?? '', c.bare, c.line ?? null]) : ''; });
   const live = useMemo((): LiveFor | null => {
     if (!slice) return null;
-    const [, writing, at, line] = JSON.parse(slice) as [number, boolean, string, LiveCard['line'] | null];
-    return { writing, at, ...(line ? { line } : {}) };
+    const [, writing, at, bare, line] = JSON.parse(slice) as [number, boolean, string, boolean, LiveCard['line'] | null];
+    return { writing, at, bare, ...(line ? { line } : {}) };
   }, [slice]);
   if (!live || !store) return null;
+  const { sig, read } = noteStart(store, t, sid);
+  return storedTookOver(live, store.startSig(t.id, sig), sig, store.startRead(t.id, read), read) ? null : live;
+}
+
+/**
+ * What thread `t`'s stored card answers with now, kept as its start if its words of this turn have
+ * none yet (LiveStore.startSig: the first one wins). The list notes the start of every thread whose
+ * words begin (useLiftedLive), so a card drawn only after the write (it was in a fold not opened
+ * while written) never takes the stored answer for its start and keeps the words beside it: drawn
+ * twice for END_WAIT_MS (2026-12-10, card-stream-onscreen.spec.ts).
+ */
+function noteStart(store: LiveStore, t: OrgThread, sid: string | undefined): { sig: string; read: number } {
   const sig = answerSig(t);
   const read = cardsReadOf(t, sid);
-  return storedTookOver(live, store.startSig(t.id, sig), sig, store.startRead(t.id, read), read) ? null : live;
+  store.startSig(t.id, sig);
+  store.startRead(t.id, read);
+  return { sig, read };
 }
 
 /**
  * The threads a list draws lifted at its top (nextLift): the ones being written that it keeps out
  * of sight, through the list's own hold (`reading`: useThreadsHold), each staying LIFT_READ_MS
- * once its words are done. `inSight`: the list draws it where it is now (or it is closed).
+ * once its words are done. `inSight`: the list draws it where it is now (or it is closed). `all`:
+ * the list's threads, whose start each one being written keeps (noteStart), drawn or not.
  */
-export function useLiftedLive(inSight: (id: string) => boolean, reading: boolean): readonly string[] {
-  const { store } = useContext(CardStreamContext);
+export function useLiftedLive(inSight: (id: string) => boolean, reading: boolean, all: readonly OrgThread[] | null): readonly string[] {
+  const { store, sid } = useContext(CardStreamContext);
   const key = useSyncExternalStore(store?.subscribe ?? noSub, () => store?.idsKey() ?? '');
   const [lift, setLift] = useState<LiftState>(NO_LIFT);
   const [, setTick] = useState(0);
   const live = useMemo(() => (key ? key.split(' ') : []), [key]);
+  if (store) for (const t of all ?? []) if (live.includes(t.id) || t.was?.some((id) => live.includes(id))) noteStart(store, t, sid);
   const step = nextLift(lift, live, reading, inSight, Date.now());
   useEffect(() => { if (step !== lift) setLift(step); }, [step, lift]);
   // The first reading time to run out steps the lift again by itself.

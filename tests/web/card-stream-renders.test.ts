@@ -16,7 +16,7 @@ vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => unde
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 
-const { CardStreamContext, LiveStore, useLiveFor, useLiveWords } = await import('../../web/src/components/org/card-stream')
+const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveWords } = await import('../../web/src/components/org/card-stream')
 const { ThreadFoldedItem } = await import('../../web/src/components/org/thread-fold')
 
 const A = 'th-aaaaaaaaaaaa'
@@ -98,6 +98,25 @@ describe('a stream redraws only the words being written', () => {
     next.put(new Map([[A, { thread: A, words: 'Fifty cm', writing: false }]]))
     await act(async () => { root!.render(createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store: next } }, createElement(Card, { key: 'fresh', id: A, t: answered }))) })
     expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
+  })
+
+  it('a card first drawn after the write, as it was in a fold not opened while written: the list kept its start, so the stored card takes the words\' place (2026-12-10)', async () => {
+    const store = new LiveStore()
+    store.turn = 1
+    const asked = { ...thread(A), messages: [{ id: 'tm-1', at: '2026-12-04T09:01:00.000Z', text: 'How deep?', via: 'chat' }] } as unknown as Parameters<typeof useLiveFor>[0]
+    const answered = { ...asked, messages: [{ ...asked.messages[0], answer: { text: 'Forty cm', at: '2026-12-04T09:02:00.000Z', part: true } }] } as unknown as Parameters<typeof useLiveFor>[0]
+    // The list draws no card of it (its fold is closed, he reads the list so nothing is lifted).
+    function List({ all, card }: { all: Parameters<typeof useLiveFor>[0][]; card: boolean }) {
+      useLiftedLive(() => true, true, all)
+      return card ? createElement(Card, { id: A, t: all[0] }) : null
+    }
+    const draw = (t: Parameters<typeof useLiveFor>[0], card: boolean) => createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(List, { all: [t], card }))
+    await act(async () => { root!.render(draw(asked, false)) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty', writing: true, bare: true }]])) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false, bare: true }]])) })
+    // The write lands and the thread comes back for him: its card, first drawn now, is the stored one.
+    await act(async () => { root!.render(draw(answered, true)) })
+    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('none')
   })
 
   it('the server says the turn\'s lines are written and gave this thread nothing: the stored card, in the same render (review round 2, L2)', async () => {

@@ -7,14 +7,16 @@ import { cardStreamParts, type CardStreamLine } from '../../../../src/lib/card-s
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
-import { isInterim, waitsForAnswer } from '@open-walnut/thread-view';
+import { bareHold, isInterim, waitsForAnswer } from '@open-walnut/thread-view';
 
 /**
  * One thread's words of the session's reply: `writing` while its end line has not come, then `line`,
  * what that line says (its state and latest: lib/card-stream.ts); `at`, when this page first drew
- * them (LiveStore.put), the time the card reads them as written until the stored answer has its own.
+ * them (LiveStore.put), the time the card reads them as written until the stored answer has its own;
+ * `bare`, whether they are as short as bare holding words (bareHold), which the stored row's
+ * Acknowledge reads, so the live row keeps the room the stored one will have.
  */
-export interface LiveCard { thread: string; words: string; writing: boolean; at?: string; line?: CardStreamLine }
+export interface LiveCard { thread: string; words: string; writing: boolean; bare: boolean; at?: string; line?: CardStreamLine }
 export type LiveCards = ReadonlyMap<string, LiveCard>;
 
 export const NONE: LiveCards = new Map();
@@ -89,18 +91,21 @@ export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'comple
  */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const p of cardStreamParts(texts, { lines: true })) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, ...(p.line ? { line: p.line } : {}) });
+  for (const p of cardStreamParts(texts, { lines: true })) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, bare: bareHold(p.words), ...(p.line ? { line: p.line } : {}) });
   return out;
 }
 
 /**
  * What the stored card answers with now: each answer under his messages (by message, with its
- * time), and its description as the line's write leaves it (its digest, its time, its latest line,
- * the length of its head). A new one (the turn's own write of the card) changes it; his new message
- * with no answer yet does not. Pure.
+ * time), and its description as the line's write leaves it (its digest, its time, the length of its
+ * head). A new one (the turn's own write of the card) changes it; his new message with no answer yet
+ * does not, nor the latest line it takes off as the thread goes to work (latestFollowsState): read
+ * while the words were written, that took the words away before the write came, and the card shrank
+ * and came back (2026-12-10, card-stream-onscreen.spec.ts). A turn that writes this thread only a line
+ * says so through `cards_read`. Pure.
  */
-export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'replyKey' | 'latest_at'>): string {
-  const desc = [t.replyAt ?? '', t.replyKey ?? '', t.latest_at ?? '', t.reply?.length ?? -1].join(',');
+export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'replyKey'>): string {
+  const desc = [t.replyAt ?? '', t.replyKey ?? '', t.reply?.length ?? -1].join(',');
   return [desc, ...t.messages.flatMap((m) => (m.answer ? [`${m.id}@${m.answer.at}${isInterim(m) ? '~' : ''}`] : []))].join('|');
 }
 

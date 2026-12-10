@@ -30,16 +30,18 @@ describe('the words of each thread so far', () => {
     const second = ['Also:', cardOpenLine(B), 'A 15 m hose'].join('\n')
     expect([...liveCardsOf([first, second], false).values()]).toEqual([
       // Its end line came: what it says of the card goes with the words (the state the stored card will have).
-      { thread: A, words: 'Forty centimetres.', writing: false, line: { state: 'answered' } },
-      { thread: B, words: 'A 15 m hose', writing: true },
+      { thread: A, words: 'Forty centimetres.', writing: false, bare: true, line: { state: 'answered' } },
+      { thread: B, words: 'A 15 m hose', writing: true, bare: true },
     ])
     // The turn ended: nothing is still being written.
     expect([...liveCardsOf([first, second], true).values()].map((c) => c.writing)).toEqual([false, false])
+    // Words as long as more than holding words: no longer bare (thread-answer-facts.ts bareHold), which the live row's key reads.
+    expect(liveCardsOf([[cardOpenLine(A), 'Forty centimetres. '.repeat(8)].join('\n')], false).get(A)?.bare).toBe(false)
   })
 
   it('a pair split by a tool call is one thread\'s words, still being written until its line', () => {
     const before = [cardOpenLine(A), 'Let me measure.'].join('\n')
-    expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true })
+    expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true, bare: true })
   })
 
   it('a reply with no opening line streams no card, and an opening with no words yet shows none', () => {
@@ -74,6 +76,14 @@ describe('the stored card takes their place, keyed by what it answers', () => {
     const more = thread(A, { messages: [...thread(A).messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] })
     expect(answerSig(more)).toBe(sig)
     expect(answerSig(thread(A, { replyAt: at(4) }))).not.toBe(sig)
+  })
+
+  it('the latest line his message takes off as the thread goes to work changes nothing (2026-12-10: the words went before the write)', () => {
+    const lined = thread(A, { latest: 'Bed dug', latest_at: at(2) } as never)
+    const sig = answerSig(lined)
+    const atWork = { ...thread(A, { state: 'working' } as never), messages: [...lined.messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] }
+    expect(answerSig(atWork)).toBe(sig)
+    expect(storedTookOver({ writing: false }, sig, answerSig(atWork))).toBe(false)
   })
 })
 
@@ -266,7 +276,7 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
     const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
     const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
-    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, line: { state: 'answered' } }])
+    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, bare: true, line: { state: 'answered' } }])
     // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
     // while the retry has only its opening the card would show the failed half's words.
     const early = block(cardOpenLine(A), 'm2')

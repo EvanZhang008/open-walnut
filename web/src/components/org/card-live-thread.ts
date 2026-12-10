@@ -22,6 +22,7 @@
  */
 import { useMemo } from 'react';
 import { HOLDING_STATES } from '../../../../src/lib/card-turn';
+import { BARE_HOLD_MAX } from '@open-walnut/thread-view';
 import { summaryAt } from '../../../../src/core/org/thread-reply-standing';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { LiveFor } from './card-stream';
@@ -30,6 +31,14 @@ import { cutToWidth, LATEST_MAX, latestLine } from './thread-reply-card-model';
 
 /** The words of an answer being written: a mark no stored text holds, read as "draw the live words here". */
 export const LIVE_WORDS = '\u2063live\u2063';
+
+/**
+ * The mark as the card's rules read the words' length: holding words shorter than BARE_HOLD_MAX are
+ * bare and have no Acknowledge (thread-answer-facts.ts answerForHim), so words longer than that get a
+ * mark as long, and the live row keeps the room of the stored row's key (2026-12-10: a reply ending
+ * at work grew 40 px at the hand-over). Pure.
+ */
+export const liveMark = (bare: boolean): string => (bare ? LIVE_WORDS : LIVE_WORDS.padEnd(BARE_HOLD_MAX, '\u2063'));
 
 /** Whether a text the card draws is the live answer (its words are read from the stream). Pure. */
 export const isLiveText = (text: string | undefined | null): boolean => !!text && text.includes(LIVE_WORDS);
@@ -41,7 +50,7 @@ export interface LiveThread { t: OrgThread; latestRoom: boolean }
  * Thread `t` with the reply being written filed as the store files it (see the header). `live`: the
  * card's slice; `sid`: the session writing it. Pure.
  */
-export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' | 'line'>, sid?: string): LiveThread {
+export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' | 'line'> & { bare?: boolean }, sid?: string): LiveThread {
   const line = live.writing ? undefined : live.line;
   // Its time: when this page first drew the words, never before what the thread holds already (the
   // store writes the answer after all of it; a page's clock behind the server's would put it first).
@@ -53,7 +62,8 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
   // the state (working, waiting) files holding words.
   const state = (line?.state ?? (queuedAfter ? t.state : 'answered')) as OrgThread['state'];
   const held = HOLDING_STATES.has(state) && !(queuedAfter && !line);
-  const answer: NonNullable<OrgThreadMessage['answer']> = { text: LIVE_WORDS, at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
+  const words = liveMark(live.bare ?? true);
+  const answer: NonNullable<OrgThreadMessage['answer']> = { text: words, at, part: true, ...(held ? { interim: true } : {}), ...(sid ? { sid } : {}) };
   const on = new Set<string>();
   if (his) {
     on.add(his.m.id);
@@ -70,7 +80,7 @@ export function liveThreadOf(t: OrgThread, live: Pick<LiveFor, 'writing' | 'at' 
   // under his message, his next one still owed: thread-card-boxes.test.ts).
   const described = !held && !queuedAfter;
   if (described) {
-    next.reply = LIVE_WORDS;
+    next.reply = words;
     next.replyIs = 'reply';
     next.replyAt = at;
     delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;

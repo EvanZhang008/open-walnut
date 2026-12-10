@@ -349,7 +349,7 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
     const t = { id: TH, state: 'working', messages: [q1, q2], queued: { [SID]: [q2.id] } } as T & { id: string; queued: Record<string, string[]> }
     const first = [cardOpenLine(TH), 'Forty trays fit.', cardTagLine(TH)].join('\n')
     const second = [cardOpenLine(TH), 'One more thing: line each tray'].join('\n')
-    expect(liveCardsOf([first, second], false).get(TH)).toEqual({ thread: TH, words: 'Forty trays fit.\n\nOne more thing: line each tray', writing: true })
+    expect(liveCardsOf([first, second], false).get(TH)).toEqual({ thread: TH, words: 'Forty trays fit.\n\nOne more thing: line each tray', writing: true, bare: true })
     expect(shape(liveBoxes(t, SID)).map((x) => [x[0], x[2]])).toEqual([[q1.id, [q1.id]], [q2.id, [q2.id]]])
     expect(liveBoxes(t, SID).open.find((b) => isLiveText(b.text))?.messages.map((m) => m.id)).toEqual([q1.id])
   })

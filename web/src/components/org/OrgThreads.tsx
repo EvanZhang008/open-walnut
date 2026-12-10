@@ -736,7 +736,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     if (allGroups) { const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id)); return !!g && shown.has(g); }
     if (forHimIds.has(t.id)) return true;
     return snoozedIds.has(t.id) ? folds.snoozed.open : folds.hidden.open;
-  }, hold.reading);
+  }, hold.reading, all);
   const lifted = useMemo(() => liftedIds.flatMap((id) => (all ?? []).filter((t) => t.id === id)), [liftedIds, all]);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts),
   // nor one his press holds in its stay (his answered approval no longer waits: the card would fold under his click).

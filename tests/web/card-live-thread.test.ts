@@ -6,8 +6,8 @@
  * the rows of the live card are compared with the rows of the stored one.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { cardDrawn, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
+import { BARE_HOLD_MAX, cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
+import { cardDrawn, boxesAckAll, holdAckDrawn } from '../../web/src/components/org/thread-card-ack'
 import { entryAcks } from '../../web/src/components/org/thread-card-actions'
 import { isLiveText, liveThreadOf } from '../../web/src/components/org/card-live-thread'
 import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
@@ -34,14 +34,18 @@ function rows(t: T) {
   return {
     entries: entries.map((e) => [e.kind, e.exchange?.messages.map((m) => m.id) ?? [], !!e.previous, !!e.earlier]),
     holding: holding.map((h) => h.messages.map((m) => m.id)),
+    // Each holding row's own Acknowledge (thread-reply-entries.tsx), whose row the hand-over must not add.
+    holdAcks: holding.map((h) => holdAckDrawn(t, h, ackEach)),
     ackEach,
     latest: openCardLatest(t, desc)?.text ?? null,
   }
 }
-const live = (t: T, end?: { state?: string; latest?: string }, sid?: string) => liveThreadOf(t as never, { writing: !end, at: LIVE_AT, ...(end ? { line: end } : {}) }, sid)
+const live = (t: T, end?: { state?: string; latest?: string }, sid?: string, bare = true) => liveThreadOf(t as never, { writing: !end, at: LIVE_AT, bare, ...(end ? { line: end } : {}) }, sid)
+const SHORT = 'All twelve posts are in, set in gravel.'
+const LONG = `${SHORT} The north row leans a little and wants a second tamp; the gate posts are plumb and the concrete has set hard.`
 /** The thread as the store holds it after the turn (threads-model.ts updateThread with the card line's part). */
-const filed = (t: T, ids: string[], o: { state?: string; latest?: string; held?: boolean } = {}): T => {
-  const text = 'All twelve posts are in, set in gravel.'
+const filed = (t: T, ids: string[], o: { state?: string; latest?: string; held?: boolean; text?: string } = {}): T => {
+  const text = o.text ?? SHORT
   const answer = { text, at: LIVE_AT, part: true, ...(o.held ? { interim: true } : {}) }
   const next = { ...t, state: o.state ?? 'answered', messages: t.messages.map((m) => (ids.includes(m.id) ? { ...m, answer } : m)) } as T
   if (!o.held) Object.assign(next, { reply: text, replyIs: 'reply', replyAt: LIVE_AT })
@@ -84,6 +88,17 @@ describe('the live card draws the stored card\'s rows', () => {
     // A card at work gives each row its own key; answered with one entry, the card's key reads it.
     expect(rows(live(t, { state: 'working' }).t as T).ackEach).toBe(true)
     expect(rows(live(t, { state: 'answered' }).t as T).ackEach).toBe(false)
+  })
+
+  it('an end line that leaves the work going over words longer than bare holding words: the holding row\'s own Acknowledge is there before the write (2026-12-10: +40 px at the hand-over)', () => {
+    const t: T = { id: 'th-0a1b2c3d4e08', title: 'Posts', state: 'working', messages: [msg('tm-0000000000n1', 6, 'Are the posts in?')] } as never
+    expect(LONG.length).toBeGreaterThan(BARE_HOLD_MAX)
+    const long = rows(filed(t, ['tm-0000000000n1'], { state: 'working', held: true, text: LONG }))
+    expect(long.holdAcks).toEqual([true])
+    expect(rows(live(t, { state: 'working' }, undefined, false).t as T)).toEqual(long)
+    // Short holding words have none, stored or live.
+    expect(rows(live(t, { state: 'working' }).t as T)).toEqual(rows(filed(t, ['tm-0000000000n1'], { state: 'working', held: true })))
+    expect(rows(live(t, { state: 'working' }).t as T).holdAcks).toEqual([false])
   })
 
   it('M3: the head\'s latest line: kept while written when shown, never a stale one, and the end line\'s own once it comes', () => {
