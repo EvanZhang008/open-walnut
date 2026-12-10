@@ -24,7 +24,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { HeardBox, LeaveSettle, OrgThreadsState, WriteOpts } from './useOrgThreads';
 import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
-import { ACK_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
+import { ACK_WORD, APPROVED_WORD, DENIED_WORD, FOLLOWED_WORD, UNDO_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, dropStay, othersWait, choiceWord, boxFollowed, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, choseWordOf, drawStays, refuseChoice, pressFiled, pressGone, refusePress, localPress, releaseBoxes, releaseIds, settleStays, snoozeHeld, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
 import { noteReleased } from './ack-stay-release';
@@ -205,6 +205,17 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     return () => setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) }));
   }, [given.threads, every]);
 
+  // His answer to an approval on a card of a list that holds every press: the card greys whole in place
+  // saying what he answered, drawn as at his press (stayChose); nothing goes to the thread's store.
+  const approved = useLeanCallback((threadId: string, how: 'approve' | 'deny' | 'stop-asking'): (() => void) | undefined => {
+    const row = (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId);
+    if (!row) return undefined;
+    focusOnward(threadId, CARD_ROWS);
+    const was = latest.current.stays.get(threadId);
+    setHeld((h) => ({ key: h.key, m: stayChose(h.m, row, Date.now(), how === 'deny' ? DENIED_WORD : APPROVED_WORD, false) }));
+    return () => setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, false) }));
+  }, [given.threads]);
+
   // threads_leave_at_once: the store's mark draws the thread as the server files it on every other
   // surface at once; this list holds the card of his choice, never takes it away (no `card` passed on).
   const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string): LeaveSettle => {
@@ -237,7 +248,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update]);
   const undoKey = useLeanCallback((threadId: string, ackId?: string) => { void undo(threadId, ackId); }, [undo]);
 
-  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave]);
+  const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved]);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}>{tree}</AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }

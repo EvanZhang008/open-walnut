@@ -5,28 +5,41 @@
  * ApprovalBody): its title opens the whole request in the dialog, and Approve / Deny answer it here
  * through the same store, so an answer in either place takes it off both.
  *
- * Which card shows one: thread-approvals.ts.
+ * Which card shows one: thread-approvals.ts. His answer here is a press on the card (useLeaveCard.ts
+ * `approval`): a list that holds every press (the new Threads screen's old cards) greys the card in
+ * place for its stay; anywhere else the answer is only written, as before.
  */
-import { useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { AckStayContext } from '@/components/org/useAckStay';
+import { choseWordOf } from '@/components/org/ack-stay';
+import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
+import type { OrgThreadsState } from '@/components/org/useOrgThreads';
+import { useLeaveCard } from '@/components/org/useLeaveCard';
 import type { Task } from '@open-walnut/core';
 import type { Approval } from '@/api/approvals';
 import type { OrgThread } from '@/api/org-threads';
 import { openApproval, useApprovals } from './approvals-store';
-import { ApprovalBody, settledWord, useNow } from './ApprovalPrompts';
+import { ApprovalBody, ApprovalPressContext, settledWord, useNow } from './ApprovalPrompts';
 import './approvals.css';
 import { threadApprovals, threadsToReveal } from './thread-approvals';
 
 /** The approvals this thread's card shows: none on a closed thread. */
-export function ThreadApprovals({ t, all, tasks }: { t: OrgThread; all: readonly OrgThread[]; tasks: readonly Task[] }) {
+export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: readonly OrgThread[]; tasks: readonly Task[]; state: OrgThreadsState }) {
   const { items, done } = useApprovals();
+  const leave = useLeaveCard(state, t.id);
   // One just answered stays a moment as its answer (the store keeps it in `done`), here as on the
   // corner card. Every one the store holds: the list below drops one past its end by its own clock.
   const mine = useMemo(
     () => (t.closed ? [] : threadApprovals(all.length ? all : [t], [...items.values(), ...Object.values(done)], tasks).get(t.id) ?? []),
     [items, done, all, tasks, t],
   );
-  if (!mine.length) return null;
-  return <ThreadApprovalList list={mine} />;
+  // His answer here greys the card for its stay (useAckStay.tsx `approved`): the approvals keep the room
+  // they had at his press, so nothing on the card or below it moves when the answer settles or is dropped.
+  const word = choseWordOf(useContext(AckStayContext), t.id);
+  const held = word === APPROVED_WORD || word === DENIED_WORD;
+  const room = useRef(0);
+  if (!mine.length && !(held && room.current)) return null;
+  return <ApprovalPressContext.Provider value={(_a, how, send) => leave.approval(how, send)}><ThreadApprovalList list={mine} held={held} room={room} /></ApprovalPressContext.Provider>;
 }
 
 /**
@@ -56,13 +69,16 @@ export function useWaitingApprovals(all: readonly OrgThread[] | null, tasks: rea
 }
 
 /** Mounted only while the card shows one: its clock ticks here, never on every card. */
-function ThreadApprovalList({ list }: { list: readonly Approval[] }) {
+function ThreadApprovalList({ list, held, room }: { list: readonly Approval[]; held: boolean; room: MutableRefObject<number> }) {
   const s = useApprovals();
   const now = useNow(1000);
   const shown = list.filter((a) => !!s.done[a.id] || (s.items.has(a.id) && Date.parse(a.expiresAt) > now));
-  if (!shown.length) return null;
+  const box = useRef<HTMLDivElement>(null);
+  // Its height as last drawn before his answer greyed the card: the room it keeps while held.
+  useLayoutEffect(() => { if (!held && box.current) room.current = box.current.getBoundingClientRect().height; });
+  if (!shown.length && !(held && room.current)) return null;
   return (
-    <div className="thread-approvals" data-testid="thread-approvals">
+    <div ref={box} className="thread-approvals" data-testid="thread-approvals" {...(held && room.current ? { style: { minHeight: room.current } } : {})}>
       {shown.map((a) => {
         const done = s.done[a.id];
         return done ? (

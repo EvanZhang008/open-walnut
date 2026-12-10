@@ -37,6 +37,12 @@ export interface OrgThreadsState {
    * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
    */
   hold?: (threadId: string, how: LeaveHow, words?: string) => (() => void) | undefined;
+  /**
+   * Only a list that holds every press (useAckStay.tsx `every`: the new Threads screen's old cards):
+   * his answer to an approval drawn on this thread's card greys the card in place for the stay, saying
+   * what he answered. Returns the undo for an answer that did not go. useLeaveCard.ts `approval` calls it.
+   */
+  approved?: (threadId: string, how: 'approve' | 'deny' | 'stop-asking') => (() => void) | undefined;
   /** His last action on this thread that failed, and why, while its card is back; null once he acts again. */
   failureOf?: (threadId: string) => LeftFailure | null;
   /** He just took this card (a ThreadItem's own id) away himself: it draws nothing until the lists redraw without it. */

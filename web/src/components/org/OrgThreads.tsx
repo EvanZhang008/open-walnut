@@ -441,7 +441,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).
           Once, on the card in its own group: never again on its copy in Watching. */}
-      {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} />}
+      {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} state={state} />}
       {/* The card is its title and summary: the new answers fold behind one line until a click
           (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
       {!boxed && !drawn && !open && unread.length > 0 && (
@@ -550,7 +550,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   return (
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
-        ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
+        ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
     </ThreadCardId.Provider>
   );

@@ -7,7 +7,8 @@
  *
  * The class is read from the source: every kind of press a card makes through the one path
  * (useLeaveCard.ts: `leave.words('<how>', ...)`, `leave.patch({ <key>: ... })`, `leave.boxWords(`,
- * `leave.answer(`) and every way of leaving the store knows (thread-left.ts LeaveHow) must have a case
+ * `leave.answer(`, `leave.approval(`), every answer key of an approval drawn on a card (ApprovalPrompts.tsx
+ * `pressApproval(press, a, '<how>')`, ApprovalPress) and every way of leaving the store knows (thread-left.ts LeaveHow) must have a case
  * in PRESSES, so a new action fails here until it is played. Each case runs with real React on a DOM
  * and the timer on fake clocks, through the store's leave (threads_leave_at_once) and without it.
  * Invented garden data.
@@ -60,7 +61,7 @@ function filed(t: Thread, how: Press['how']): Thread {
 
 interface Press {
   /** What the store's way of leaving calls it (LeaveHow), or the patch key / path the press sends. */
-  how: 'choice' | 'reply' | 'answer' | 'follow-up' | 'ack' | 'ack-box' | 'snooze' | 'box-words'
+  how: 'choice' | 'reply' | 'answer' | 'follow-up' | 'ack' | 'ack-box' | 'snooze' | 'box-words' | 'approve' | 'deny' | 'stop-asking'
   /** The source names it stands for: a `leave.words('<how>'` how, a `leave.patch({ <key>` key, a path kind, a LeaveHow. */
   names: readonly string[]
   run: (s: State, t: Thread) => Promise<unknown>
@@ -80,6 +81,10 @@ const PRESSES: readonly Press[] = [
   { how: 'ack', names: ['ack', 'close', 'patch'], run: (s, t) => s.update(t.id, { close: 'acked' }, 'card-1') },
   { how: 'ack-box', names: ['ack_answers'], run: (s, t) => s.update(t.id, ackAnswersPatch([ackOf(t)]), 'card-1', { box: ackOf(t).id }) },
   { how: 'snooze', names: ['snooze'], run: (s, t) => s.update(t.id, { snooze: iso(600) }, 'card-1') },
+  // An approval's answer, as useLeaveCard.ts `approval` sends it: the list's hold first, then the approval's own write.
+  { how: 'approve', names: ['approval', 'approve'], run: async (s, t) => { s.approved?.(t.id, 'approve') } },
+  { how: 'deny', names: ['deny'], run: async (s, t) => { s.approved?.(t.id, 'deny') } },
+  { how: 'stop-asking', names: ['stop-asking'], run: async (s, t) => { s.approved?.(t.id, 'stop-asking') } },
   { how: 'box-words', names: ['boxWords'], run: async (s, t) => { s.heard(t.id, undefined, 'Two coats then', { re: t.messages[0]!.id, seen: ackOf(t) } as never) } },
 ]
 
@@ -151,6 +156,23 @@ describe('every press an old card makes is played here', () => {
     if (/\bleave\.patch\(\s*ackAnswersPatch\(/.test(code)) keys.add('ack_answers')
     expect(keys.size).toBeGreaterThan(1)
     for (const k of keys) expect(covered.has(k), `leave.patch({ ${k}: add a case to PRESSES`).toBe(true)
+  })
+  it('every answer key of an approval, and none of them writes around the card\'s path', () => {
+    const prompts = blankComments(fs.readFileSync('web/src/components/approvals/ApprovalPrompts.tsx', 'utf8'))
+    const union = /export type ApprovalPress =([^;]+);/.exec(prompts)?.[1] ?? ''
+    const kinds = new Set([...union.matchAll(/'([\w-]+)'/g)].map((m) => m[1]!))
+    // Each key hands its write to pressApproval: `pressApproval(press, a, '<how>', () => <the store's answer>(`.
+    const ANSWER = /\b(decideApproval|approveAndStopAsking)\(/g
+    const keyed = [...prompts.matchAll(/\bpressApproval\(\s*press,\s*\w+,\s*'([\w-]+)',\s*\(\)\s*=>\s*(?:decideApproval|approveAndStopAsking)\(/g)]
+    const keys = keyed.map((m) => m[1]!)
+    expect(kinds.size).toBeGreaterThan(1)
+    expect(new Set(keys), 'every ApprovalPress has its key').toEqual(kinds)
+    for (const k of kinds) expect(covered.has(k), `the approval key '${k}': add a case to PRESSES`).toBe(true)
+    // The store's answer is called only from those keys (and inside the store itself): a key that calls it directly would skip the card.
+    const direct = [...code.matchAll(ANSWER)].length
+    const store = blankComments(fs.readFileSync('web/src/components/approvals/approvals-store.ts', 'utf8'))
+    const inStore = [...store.matchAll(ANSWER)].length
+    expect(direct, 'decideApproval / approveAndStopAsking called outside pressApproval').toBe(inStore + keyed.length)
   })
   it('every way of leaving the store knows (thread-left.ts LeaveHow)', () => {
     const src = fs.readFileSync('web/src/components/org/thread-left.ts', 'utf8')

@@ -23,6 +23,7 @@ import { patchLeaves, type LeaveHow } from './thread-left';
 import { ackAnswersPatch } from './thread-card-ack';
 import { entryAcksAnswered, noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 import { FollowUpRefused } from './thread-follow-up-send';
+import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
@@ -43,6 +44,12 @@ export interface CardLeave {
   boxWords: (box: HeardBox, words: string, send: () => Promise<boolean>) => Promise<boolean>;
   /** An answer settled later (a letter's, a Board choice's, the held ask's): it leaves now; settle it with the server's answer. */
   answer: (said?: string) => AnswerSettle;
+  /**
+   * His answer to an approval drawn on the card (ThreadApprovals.tsx): `send` writes it and resolves
+   * whether it was taken. A list that holds every press greys the card for its stay (state.approved);
+   * anywhere else only the answer is written. Resolves whether it was taken.
+   */
+  approval: (how: ApprovalPress, send: () => Promise<boolean>) => Promise<boolean>;
   /** His last action here failed, while the card is back: which control, and why. */
   failure: LeftFailure | null;
 }
@@ -102,6 +109,12 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       }
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
+    },
+    approval: async (how, send) => {
+      const undo = state.approved?.(threadId, how);
+      const ok = await send().catch(() => false);
+      if (!ok) undo?.();
+      return ok;
     },
     // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
     failure,

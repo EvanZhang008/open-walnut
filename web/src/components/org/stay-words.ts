@@ -20,6 +20,10 @@ export const CHOSE_WORD = 'Chose';
 export const CHANGED_WORD = 'Changed to';
 /** His words typed in a decision's own field. */
 export const REPLIED_WORD = 'Replied';
+/** His Approve of an approval on the card (the new Threads screen's old cards keep the card in place, greyed). */
+export const APPROVED_WORD = 'Approved';
+/** His Deny of an approval on the card. */
+export const DENIED_WORD = 'Denied';
 /** His Snooze of the thread (the new Threads screen keeps the card in place, greyed, till the stay ends). */
 export const SNOOZED_WORD = 'Snoozed';
 /** His Branch out from a reply card, once the sub-thread it made is here (the new Threads screen). */

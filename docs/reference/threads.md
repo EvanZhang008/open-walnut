@@ -477,8 +477,11 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   approval answered, the thread his words made the node's turn), and leaves when the stay ends (QA
   recheck 2026-12-10: his choice moved the card far down the list, reading Waiting, within half a
   second). Here every press greys: his choice, Reply, Acknowledge (the card's or a box's), his words in a
-  box, an answer the card holds, his Follow up ("Replied") and his Snooze ("Snoozed", its Undo his
-  Unsnooze); on the other lists Follow up and Snooze still leave at once. Guard
+  box, an answer the card holds, his Follow up ("Replied"), his Snooze ("Snoozed", its Undo his
+  Unsnooze) and his Approve, Deny or "Approve, and stop asking me" on an approval drawn on the card
+  ("Approved", "Denied": `ThreadApprovals` sends them through `useLeaveCard` `approval`, and the
+  approvals keep the room they had at his press); on the other lists Follow up and Snooze still leave
+  at once and an approval's answer greys nothing. Guard
   `tests/web/request-view-old-cards-stay.test.ts` enumerates every press kind from the source. Its head wraps rather than cut its count; a card's
   "From <task below>" gives way letter by letter; a task below the server cannot read (removed, or
   not on this machine: its id comes as its title) reads "From a task below", with no link and never

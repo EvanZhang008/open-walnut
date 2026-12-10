@@ -17,7 +17,7 @@
  * device approves). Approve is never greyed out for want of a device.
  * Live through the `approval:changed` event; a reconnect re-reads the list.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { CORNER_ORDER, CornerSlot, useCornerState } from '@/components/common/corner-stack';
@@ -33,7 +33,7 @@ import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { APPROVALS_SWITCH_LABEL, type Approval } from '@/api/approvals';
 import {
-  applyApprovalEvent, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
+  applyApprovalEvent, approvalsSnapshot, approveAndStopAsking, dismissStoppedAsking, undoStopAsking, closeApproval, decideApproval, openApproval, pendingAt, refreshApprovals,
   useApprovals, type ApprovalsState,
 } from './approvals-store';
 import { askNoticePermission, nativeNoticeStatus, noticeAccess, openNoticeSettings, OPEN_APPROVAL_EVENT, takeClickedApproval, type NoticeAccess } from './approval-notify';
@@ -101,18 +101,38 @@ export function settledWord(a: Approval): string {
  */
 export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
   const working = s.busy[a.id];
+  const press = useContext(ApprovalPressContext);
   return (
     <div className="approval-actions">
       <button aria-busy={working === 'deny' ? true : undefined} type="button" className="btn btn-sm approval-btn approval-btn-deny" disabled={!!working}
-        onClick={(e) => { e.stopPropagation(); void decideApproval(a, 'deny'); }}>
+        onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'deny', () => decideApproval(a, 'deny')); }}>
         {working === 'deny' ? 'Denying…' : 'Deny'}
       </button>
       <button aria-busy={working === 'approve' ? true : undefined} type="button" className="btn btn-sm btn-primary approval-btn approval-btn-approve" data-testid="approval-approve" disabled={!!working}
-        onClick={(e) => { e.stopPropagation(); void decideApproval(a, 'approve'); }}>
+        onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'approve', () => decideApproval(a, 'approve')); }}>
         {working === 'approve' ? 'Approving…' : 'Approve'}
       </button>
     </div>
   );
+}
+
+/** One answer of his to an approval: Approve, Deny, or "Approve, and stop asking me". */
+export type ApprovalPress = 'approve' | 'deny' | 'stop-asking';
+
+/**
+ * Where an approval is drawn inside a thread card (ThreadApprovals.tsx): his answer goes through the
+ * card's one way of acting (useLeaveCard.ts `approval`), so a list that holds every press greys the
+ * card in place for its stay. `send` writes the answer and resolves whether it was taken. None elsewhere.
+ */
+export const ApprovalPressContext = createContext<((a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>) | null>(null);
+
+/**
+ * Every answer key of an approval calls this with its write (`answer`, the store's own): written
+ * through the card's path where one is drawn around it; taken when the store holds it answered.
+ */
+function pressApproval(press: ((a: Approval, how: ApprovalPress, send: () => Promise<boolean>) => Promise<unknown>) | null, a: Approval, how: ApprovalPress, answer: () => Promise<void>): Promise<unknown> {
+  const send = async (): Promise<boolean> => { await answer(); return !!approvalsSnapshot().done[a.id]; };
+  return press ? press(a, how, send) : send();
 }
 
 /**
@@ -206,11 +226,12 @@ export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0
 
 /** "Approve, and stop asking me": this one, then the Approvals switch off (Settings, General). */
 function StopAsking({ a, s }: { a: Approval; s: ApprovalsState }) {
+  const press = useContext(ApprovalPressContext);
   if (a.singleUse || a.outsideSwitch || s.busy[a.id]) return null;
   return (
     <button type="button" className="approval-link approval-stop-asking" data-testid="approval-stop-asking"
       title={`Approve this one and turn approvals off (Settings › General › ${APPROVALS_SWITCH_LABEL}). Each step then goes ahead and is listed there.`}
-      onClick={(e) => { e.stopPropagation(); void approveAndStopAsking(a); }}>
+      onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'stop-asking', () => approveAndStopAsking(a)); }}>
       Approve, and stop asking me
     </button>
   );

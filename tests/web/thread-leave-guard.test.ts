@@ -27,6 +27,7 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/thread-card-answer.tsx': { n: 4, why: 'Snooze (ThreadTools), and on a card waiting on him its choice buttons and its reply box (the card\'s, or the decision box\'s own)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 5, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
+  'web/src/components/approvals/ThreadApprovals.tsx': { n: 1, why: 'his Approve, Deny or "Approve, and stop asking me" on an approval drawn on a card (leave.approval): the new Threads screen\'s old cards grey the card for the stay' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
   'web/src/components/org/thread-card-decision.tsx': { n: 1, why: 'a boxed card\'s held ask answered in its decision box (its AskCard\'s parts): the answer takes the card away' },
   'web/src/components/org/thread-card-boxes.tsx': { n: 2, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays; and one box\'s own Follow up field (threads_box_input, leave.boxWords): that box read as its Acknowledge reads it' },
@@ -143,7 +144,7 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
   it('the controls on the path are the listed ones', () => {
     const found = new Map<string, number>()
     for (const f of FILES) {
-      const n = calls(codeOf(f), /\bleave\.(words|boxWords|patch|answer)\s*\(/g).length + (codeOf(f).match(/\bleave\?\.answer\(/g)?.length ?? 0)
+      const n = calls(codeOf(f), /\bleave\.(words|boxWords|patch|answer|approval)\s*\(/g).length + (codeOf(f).match(/\bleave\?\.answer\(/g)?.length ?? 0)
       if (n) found.set(f, n)
     }
     expect(Object.fromEntries(found), 'a control joined or left the path: update LEAVE_SITES with why').toEqual(Object.fromEntries(Object.entries(LEAVE_SITES).map(([f, { n }]) => [f, n])))

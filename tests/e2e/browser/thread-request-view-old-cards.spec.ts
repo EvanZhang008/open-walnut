@@ -16,6 +16,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { PROD, endTimer, preparePage } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { holdApprovalsLock } from './approvals-lock'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Potting shed ${STAMP}`
@@ -30,6 +31,8 @@ const NEXT = 'th-0c0000000a3'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
+// Its approval cases read the approvals routes (answered in the page): the corner is this file's alone meanwhile.
+holdApprovalsLock('file')
 
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 
@@ -65,12 +68,31 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-type Kind = 'needs' | 'carries'
+type Kind = 'needs' | 'carries' | 'approval'
+/** The invented approval the lead's own thread PRESSED waits on (kind 'approval'): its task is the task below, which only that thread names. */
+const APPROVAL_ID = 'ap-0c0000000001'
+function approval(): Record<string, unknown> {
+  return {
+    id: APPROVAL_ID, what: `Send the seed order to the garden centre ${STAMP}`, digest: 'dg-0c00000001', mode: 'tap', status: 'pending',
+    requester: { host: '__local__', taskId: ids.below, taskTitle: `Repot the seedlings ${STAMP}` },
+    context: { why: 'The basil seedlings need new pots before Friday.' },
+    createdAt: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  }
+}
+/** The lead's own thread an approval waits on (its work is the task below): drawn with its old card for the approval's keys. */
+function waitsOnApproval(id: string, title: string, minAgo: number): Record<string, unknown> {
+  const ask = `${title}: clay pots or wooden crates?`
+  return { id, title: `${title} ${STAMP}`, titled: true, state: 'needs', createdAt: at(60), updatedAt: at(minAgo), needsAt: at(minAgo), tasks: [ids.below], reply: ask, ask,
+    options: [{ id: 'o-clay', label: 'Clay pots', recommended: true }, { id: 'o-wood', label: 'Wooden crates' }],
+    messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `How should the ${title.toLowerCase()} be potted?`, via: 'chat' }] }
+}
 /** A thread of the task below popped up on the lead: waiting on his choice, or carrying its result for his thread (Acknowledge). */
 function popped(id: string, title: string, kind: Kind, minAgo: number): Record<string, unknown> {
-  const base = { id, title: `${title} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(minAgo), owner: { task_id: ids.below, title: `Repot the seedlings ${STAMP}` } }
+  // Beside an approval's thread, its neighbours are of another task below (one the server cannot read), so the approval names only that thread.
+  const owner = kind === 'approval' ? { task_id: 'mx9other-0001', title: 'mx9other-0001' } : { task_id: ids.below, title: `Repot the seedlings ${STAMP}` }
+  const base = { id, title: `${title} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(minAgo), owner }
   const ask = `${title}: clay pots or wooden crates?`
-  return kind === 'needs'
+  return kind !== 'carries'
     ? { ...base, state: 'needs', needsAt: at(minAgo), reply: ask, ask, options: [{ id: 'o-clay', label: 'Clay pots', recommended: true }, { id: 'o-wood', label: 'Wooden crates' }],
         messages: [{ id: `tm-${id.slice(3, 11)}`, at: at(60), text: `How should the ${title.toLowerCase()} be potted?`, via: 'chat' }] }
     : { ...base, state: 'answered', carries: 'th-0c0000000b1', reply: `The ${title.toLowerCase()} are in clay pots now.`,
@@ -88,8 +110,24 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
 async function serve(page: Page, kind: Kind): Promise<{ writes: () => number }> {
-  let pressed = popped(PRESSED, 'Basil seedlings', kind, 4)
+  let pressed = kind === 'approval' ? waitsOnApproval(PRESSED, 'Basil seedlings', 4) : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
+  if (kind === 'approval') {
+    // The invented approval as a server would list it, until he answers it in the page; his answer is
+    // answered here as a server files it (the test server never sees the approval or the answer).
+    let answered: string | null = null
+    await page.route('**/api/v1/approvals**', async (route: Route) => {
+      const req = route.request()
+      if (req.method() === 'GET') return route.fulfill({ json: { approvals: answered ? [] : [approval()], askMe: true } })
+      if (req.method() === 'POST' && req.url().includes(`/${APPROVAL_ID}/`)) {
+        writes++
+        const decision = (req.postDataJSON() as { decision: 'approve' | 'deny' }).decision
+        answered = decision
+        return route.fulfill({ json: { approval: { ...approval(), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
+      }
+      return route.continue()
+    })
+  }
   const list = () => [popped(ABOVE, 'Tomato seedlings', kind, 2), pressed, popped(NEXT, 'Pepper seedlings', kind, 6)]
   await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route: Route) => {
     const req = route.request()
@@ -174,6 +212,13 @@ const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __pl
 interface Act { name: string; kind: Kind; writes: boolean; press: (card: Locator, page: Page) => Promise<void> }
 /** Every key an old card of a task below offers him (the guard over every press kind is the unit test named above). */
 const ACTS: readonly Act[] = [
+  // An invented approval on the lead's own thread: Approve, Deny, and "Approve, and stop asking me" (the switch's write answered in the page, never made).
+  { name: 'approve', kind: 'approval', writes: true, press: async (card) => { await card.getByTestId('thread-approval').getByTestId('approval-approve').click() } },
+  { name: 'deny', kind: 'approval', writes: true, press: async (card) => { await card.getByTestId('thread-approval').getByRole('button', { name: 'Deny', exact: true }).click() } },
+  { name: 'stop-asking', kind: 'approval', writes: true, press: async (card, page) => {
+    await page.route('**/api/config', async (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ok: true } }) : route.fallback()))
+    await card.getByTestId('thread-approval').getByTestId('approval-stop-asking').click()
+  } },
   { name: 'option', kind: 'needs', writes: true, press: async (card) => { await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click() } },
   { name: 'reply', kind: 'needs', writes: true, press: async (card) => {
     const box = card.getByTestId('org-thread-popped-input').first()
