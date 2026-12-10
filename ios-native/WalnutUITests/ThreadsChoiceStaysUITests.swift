@@ -272,6 +272,7 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         XCTAssertTrue(poll(5) { inside(card, "org.thread.box.ack").count == 1 }, "the other answer has not its Acknowledge")
         let frame = try XCTUnwrap(try moment().card(d)?.frame)
 
+        let tapped = Date()
         option.tap()
         XCTAssertTrue(poll(5) { state.choice(d) != nil }, "his choice was not sent")
         XCTAssertTrue(poll(3) { (try? self.moment())?.pills(d).contains("Chose Slate grey") == true }, "the decision box does not say what he chose")
@@ -284,12 +285,17 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         XCTAssertEqual(inside(card, "org.thread.ack").count, 0, "a card-wide Acknowledge is drawn on the card held by his choice")
         XCTAssertEqual(held.card(d)?.frame.minY ?? -1, frame.minY, accuracy: 1, "the card moved")
         XCTAssertEqual(held.card(d)?.frame.height ?? -1, frame.height, accuracy: 1, "the card changed its height")
-        showCard(app, card)
+        // The picture as the screen stands: scrolling the head into sight for it took 7 s on CI and ran
+        // the press below past the stay (run 48471761909: the card left 15 s after his choice, as it
+        // should, before the box's Acknowledge was looked for). Pictures that move the list come after
+        // the test's last press (tests/web/ios-ui-stay-press-budget-guard.test.ts).
         shot(app, "choice-3-decision-box-only")
 
-        // The other box keeps its Acknowledge and a tap greys it in place.
+        // The other box keeps its Acknowledge and a tap greys it in place, inside the stay his choice started.
         let ack = inside(card, "org.thread.box.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "the other box's Acknowledge is not in sight")
+        let spent = Date().timeIntervalSince(tapped)
+        XCTAssertLessThan(spent, Self.hold - 2, "the test reached the box's Acknowledge \(Int(spent)) s after his choice: the \(Int(Self.hold)) s stay was over, so the card had left")
         ack.tap()
         XCTAssertTrue(poll(3) { state.patches(d) == 1 }, "the box's Acknowledge was not sent")
         XCTAssertTrue(poll(3) { (try? self.moment())?.pills(d).contains("Acknowledged") == true }, "the other box did not grey in place")
