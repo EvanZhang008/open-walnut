@@ -9076,7 +9076,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // Sends the close drained may have left a Threads filing (core/org/thread-filings.ts): written before the last export.
     await shutdownStep('thread filings, last', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 800, afterClose: true })
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
-    // The Done check's reads gathered since the thread check's file was last written (core/org/thread-audit-store.ts).
+    // The thread check's changes and the Done check's reads since its file was last written (core/org/thread-audit-store.ts).
     await shutdownStep('thread check counts', async () => (await import('../core/org/thread-audit-store.js')).flushDoneReads(true), { budgetMs: 800, afterClose: true })
     // The newest task and session lists and the conversation views still waiting for their files (core/projection-cache.ts
     // PROJECTION_FILE_GAP_MS, core/history-view-snapshot.ts VIEW_WRITE_GAP_MS): rebuildable, written so the next start reads what this one last had.

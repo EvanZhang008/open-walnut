@@ -13,13 +13,17 @@
  *           counts are how the other parts of the Threads plan are judged (2026-11-25).
  * A lost file only means findings told once more and a day's counts gone.
  *
- * The Done check's reads are gathered in memory and written with the file's next change, at the
- * latest DONE_FLUSH_MS after the first of them (below).
+ * The file is written at most once every AUDIT_WRITE_GAP_MS and when the server stops: a change
+ * waits in memory meanwhile, and every reader here reads the file with the waiting changes on it
+ * (below). The Done check's reads are gathered in memory and written with the file's next write,
+ * at the latest DONE_FLUSH_MS after the first of them.
  */
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { updateJsonFile } from '../../utils/fs.js';
+import { createSpacedWrites } from '../../utils/spaced-writes.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { log } from '../../logging/index.js';
 import { readJsonFileShaped } from '../../utils/json-kept.js';
 import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
@@ -341,56 +345,123 @@ let doneFlushing: Promise<void> | undefined;
 export async function flushDoneReads(atStop = false): Promise<void> {
   if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
   while (doneFlushing) await doneFlushing;
-  if (!doneWaiting.size) return;
   // A leader switch's stop began: the timer writes nothing more, the stop's own step writes them.
   if (!atStop && homeWritesStopped()) return;
-  // Another file than the one read, so updateAudit takes the reads along (below): every read
-  // noted before the file is read under its lock is in this write.
-  const write = updateAudit((cur) => trimAudit(cur, Date.now())).catch(() => {
+  const write = (async () => {
+    // A change of the file, so its write takes the reads along (writeWaiting): every read noted
+    // before the file is read under its lock is in this write.
+    if (doneWaiting.size) { waiting.push((cur) => trimAudit(cur, Date.now())); applied = undefined; }
+    // The reads' own time is up, or the server stops: written now, with every change that waits.
+    await flushAuditWrites(atStop);
     // Not written (the lock, the read or the write failed): they wait for the next write.
     if (doneWaiting.size) armDoneFlush();
-  });
+  })();
   doneFlushing = write;
   try { await write; } finally { if (doneFlushing === write) doneFlushing = undefined; }
 }
 
 /** Tests: forget the reads not yet written. */
 export function _forgetDoneReadsForTesting(): void {
+  _resetAuditWritesForTesting();
   if (doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
   doneWaiting = new Map();
 }
 
+// ── Changes between writes ──
+//
+// Every change wrote the whole file again: 3.6 MB a write, 14 writes and 48 MB in the ten minutes
+// after one start of the live server, 253 passes in eight hours (2026-12-10), each pass one node's
+// few fields. A change now waits here as the function that makes it, and the file is written at
+// most once every AUDIT_WRITE_GAP_MS (the first change after a quiet gap at once) and at the
+// server's stop. Every reader here reads the file with the waiting changes applied, so nothing in
+// this process sees an older state. The write applies them to the file as it is then, under the
+// file's lock, so a change made to the file from outside meanwhile is kept. A crash loses at most
+// the gap of them: findings told once more, a pair judged again, a day's counts short (the header).
+// A change may run more than once (for a read, then for the write): it must be a function of the
+// file it is given. A pass's change sets its node whole, so a change made to that same node from
+// outside while the pass waits is lost to it (nothing but a test writes this file from outside).
+
+export const AUDIT_WRITE_GAP_MS = 10 * 60_000;
+type Change = (cur: AuditFile) => AuditFile;
+/** The changes made and not yet in the file, oldest first. */
+let waiting: Change[] = [];
 /**
- * The file as it is on disk, normalized, kept and shared while the file is unchanged
- * (utils/json-kept.ts readJsonFileShaped). Read-only for its callers: every change goes through
- * updateAudit, which reads the file itself. The 2.2 MB file was parsed about 32 times in 20
- * minutes on the Mac (2026-12-05), half of them reads of a file nobody had written since.
+ * The changes a write under way carries, and the file as read when it began. Until the write is
+ * over, every reader here reads that file with these changes and the waiting ones: what the disk
+ * holds part way through is never asked (a file changed in the last 100 ms is parsed anew at each
+ * read, json-kept.ts, so the object read says nothing of whether the write landed).
  */
-export async function readAudit(): Promise<AuditFile> {
-  const file = await readJsonFileShaped(auditFilePath(), null, normalizeAudit).catch(() => normalizeAudit(null));
-  // With the Done check's reads not yet written (above): a copy of the day rows only, the nodes shared.
-  return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
+let writing: { changes: Change[]; base: AuditFile } | undefined;
+/** The last file read with its waiting changes applied: one application per change while the file stays the same. */
+let applied: { base: AuditFile; list: Change[]; out: AuditFile } | undefined;
+/** The server's own stop is writing: a leader switch's stop does not hold this write back. */
+let stopping = false;
+const FILE = 'file';
+/** Past this many changes waiting, the writes are failing: said once in the log each time it is passed. */
+const WAITING_MANY = 200;
+class HomeWritesStopped extends Error {}
+const fileWrites = createSpacedWrites<typeof FILE>({
+  gapMs: () => AUDIT_WRITE_GAP_MS,
+  write: () => writeWaiting(),
+  // The changes wait on and stay readable here; nothing else says the file is behind.
+  onError: (_key, err) => {
+    if (err instanceof HomeWritesStopped) return;
+    log.task.warn('thread audit: the record was not written; its changes wait for the next write', { waiting: waiting.length, error: err instanceof Error ? err.message : String(err) });
+  },
+});
+
+/** The file as it is on disk, normalized, kept and shared while it is unchanged (utils/json-kept.ts). */
+const readFile = (): Promise<AuditFile> => readJsonFileShaped(auditFilePath(), null, normalizeAudit).catch(() => normalizeAudit(null));
+
+/** The file every change here is made on: the one a write under way began with, else the one on disk. */
+const currentBase = async (): Promise<AuditFile> => {
+  const read = await readFile();
+  return writing?.base ?? read;
+};
+
+/** The changes the current base does not hold: those of a write under way, then the waiting ones. */
+function changesNow(): Change[] {
+  return writing ? [...writing.changes, ...waiting] : [...waiting];
 }
 
-/**
- * Locked read-modify-write of the file. A mutation that hands back another file than it was given
- * takes the Done check's gathered reads along (above); one that hands back the file as read writes
- * nothing, and the reads wait on. A write that failed keeps them for the next.
- */
-export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promise<void> {
+/** `base` (currentBase) with the changes it does not hold yet. */
+function withChanges(base: AuditFile): AuditFile {
+  const list = changesNow();
+  if (!list.length) { applied = undefined; return base; }
+  let from = 0;
+  let out = base;
+  if (applied && applied.base === base && applied.list.length <= list.length && applied.list.every((c, i) => c === list[i])) {
+    from = applied.list.length;
+    out = applied.out;
+  }
+  for (let i = from; i < list.length; i++) out = list[i](out);
+  applied = { base, list, out };
+  return out;
+}
+
+/** The waiting changes and the gathered reads go into the file in one write. Throws when it is not made: they wait on. */
+async function writeWaiting(): Promise<void> {
+  if (!waiting.length) return;
+  // A leader switch's stop began: nothing more is written until this server's own stop writes it.
+  if (!stopping && homeWritesStopped()) throw new HomeWritesStopped('home writes are stopped');
+  const base = await readFile();
+  const changes = waiting;
+  waiting = [];
+  writing = { changes, base };
   let taken: Map<string, DoneRead[]> | undefined;
   try {
     await updateJsonFile<unknown>(auditFilePath(), null, (raw) => {
-      const cur = normalizeAudit(raw);
-      const next = mutate(cur);
-      if (next === cur || !doneWaiting.size) return next;
+      let cur = normalizeAudit(raw);
+      for (const change of changes) cur = change(cur);
+      if (!doneWaiting.size) return cur;
       taken = doneWaiting;
       doneWaiting = new Map();
-      return withDoneReads(next, taken);
+      return withDoneReads(cur, taken);
     });
     // Nothing waits any more: the next read arms its own write, DONE_FLUSH_MS after it.
     if (taken && !doneWaiting.size && doneTimer) { clearTimeout(doneTimer); doneTimer = undefined; }
   } catch (err) {
+    waiting = [...changes, ...waiting];
     if (taken) {
       // Back in front of what came meanwhile, for the next write.
       for (const [key, list] of doneWaiting) taken.set(key, [...(taken.get(key) ?? []), ...list]);
@@ -398,7 +469,59 @@ export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promis
       armDoneFlush();
     }
     throw err;
+  } finally {
+    writing = undefined;
   }
+}
+
+/**
+ * The file with every change made here, written or not. Read-only for its callers: every change
+ * goes through updateAudit. The 2.2 MB file was parsed about 32 times in 20 minutes on the Mac
+ * (2026-12-05), half of them reads of a file nobody had written since.
+ */
+export async function readAudit(): Promise<AuditFile> {
+  const file = withChanges(await currentBase());
+  // With the Done check's reads not yet written (above): a copy of the day rows only, the nodes shared.
+  return doneWaiting.size ? withDoneReads(file, doneWaiting) : file;
+}
+
+/** Write what waits now (the server's stop, tests), whatever the gap. Never throws. */
+export async function flushAuditWrites(atStop = false): Promise<void> {
+  if (atStop) stopping = true;
+  try {
+    if (waiting.length) fileWrites.ask(FILE);
+    await fileWrites.flush(FILE);
+  } finally {
+    // A server started again in this process (tests) is held back by a later switch's stop as before.
+    if (atStop) stopping = false;
+  }
+}
+
+/** Tests: forget the changes not yet written and when the file was last written. */
+export function _resetAuditWritesForTesting(): void {
+  fileWrites.clear();
+  waiting = [];
+  writing = undefined;
+  applied = undefined;
+  stopping = false;
+}
+
+/**
+ * One change of the file: made at once for every reader here, and written with the file's next
+ * write (above), which this waits for when nothing holds it back (the first change after a quiet
+ * gap). A change that hands back the file it was given changes nothing. `mutate` may run again
+ * when the file is written: it must be a function of the file it is given.
+ */
+export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promise<void> {
+  const base = await currentBase();
+  // No wait between this read of the waiting changes and the push: a change made meanwhile is in `cur`.
+  const cur = withChanges(base);
+  const next = mutate(cur);
+  if (next === cur) return;
+  waiting.push(mutate);
+  applied = { base, list: changesNow(), out: next };
+  if (waiting.length === WAITING_MANY) log.task.warn('thread audit: many changes of the record wait for a write', { waiting: waiting.length });
+  if (fileWrites.ask(FILE) === 0) await fileWrites.flush(FILE);
 }
 
 export interface AuditCountsView {

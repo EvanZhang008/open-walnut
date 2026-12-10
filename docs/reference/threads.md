@@ -1726,7 +1726,9 @@ read, which stays owed through a change of the list in its short wait; a failed 
 new and logs once. Guards: `tests/web/thread-dup-row.test.ts`, `tests/e2e/browser/thread-dup-record.spec.ts`.
 
 Counts per day (UTC) and per node, kept 60 days in `org/thread-audit.json`: passes, found, told and
-fixed per kind, model calls and their milliseconds. Read them with `GET /api/v1/thread-audit`
+fixed per kind, model calls and their milliseconds. The file is written at most once every ten
+minutes and when the server stops (every read through the server holds what waits); a crash loses
+at most that long of the record: a finding told once more, a pair judged again. Read them with `GET /api/v1/thread-audit`
 (`?days=`, `?task=`) or the op `thread_audit`; `POST /api/v1/thread-audit/run {task}` (op
 `thread_audit` with `run: true`) checks one node now, and answers `running` after 8 s while the
 check goes on (2026-11-25, its first run in real use: one model call took 11 s and the op gave up

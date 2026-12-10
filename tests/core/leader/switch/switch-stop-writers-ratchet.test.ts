@@ -375,7 +375,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts': 'the merges of a thread audit pass in flight, checked before each merge',
   'src/core/org/thread-audit-call.ts': 'every read of the thread checks\' small model (auditRead): none starts once the stop began, so a writer acting on a read\'s answer finds none and writes nothing',
   'src/core/org/thread-layers-auto.ts': 'Walnut\'s placing under parents: the sweep\'s group read asks before each node and each read before its write; a new thread\'s read (a timer a thread change arms) asks before it starts and before its write',
-  'src/core/org/thread-audit-store.ts': 'the write of the Done check\'s gathered counts by its timer (armed by a read), checked before it writes; the server\'s stop writes them itself, before the final batch (the step "thread check counts")',
+  'src/core/org/thread-audit-store.ts': 'the write of the record\'s waiting changes (at most one every AUDIT_WRITE_GAP_MS) and of the Done check\'s gathered counts by its timer (armed by a read), each checked before it writes; the server\'s stop writes them itself, before the final batch (the step "thread check counts")',
   'src/core/org/thread-audit-outstanding.ts': 'the review of the thread check\'s notes on their way (a timer a thread change arms), checked before it writes',
   'src/core/deferred-door-work.ts': 'the retry of deferred outward work (a re-arming timer)',
   'src/core/private-tasks/kept-digest.ts': 'the kept digest\'s two timers (re-arming)',
