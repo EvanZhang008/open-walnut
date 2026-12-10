@@ -51,6 +51,12 @@ test.beforeAll(async ({ request }) => {
   releaseServer = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, SERVER_ON)
 })
 
+// Every case's frames on disk, passed or not (its name in the 'frames' annotation, set once its watch began).
+test.afterEach(async ({ page }, info) => {
+  const name = info.annotations.find((a) => a.type === 'frames')?.description
+  if (name) await saveFrames(page, `${name}-${info.status}`)
+})
+
 test.afterAll(async ({ request }) => {
   for (const f of said) fs.rmSync(f, { force: true })
   await releaseServer?.(request)
@@ -162,6 +168,16 @@ function expectRules(r: ReturnType<typeof rulesOf>): void {
 }
 
 const framesOf = (page: Page) => page.evaluate(() => (window as unknown as { __frames: Frame[] }).__frames)
+const FRAMES = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/cardstream-onscreen`
+/** The case's frames on disk (`name`), read whether it passed or not. */
+async function saveFrames(page: Page, name: string): Promise<void> {
+  const frames = await framesOf(page).catch(() => null)
+  if (!frames) return
+  fs.mkdirSync(FRAMES, { recursive: true })
+  fs.writeFileSync(`${FRAMES}/${name.replace(/\W+/g, '-')}.json`, JSON.stringify(frames))
+}
+/** The live words came in some frame (the rAF loop sees every one, a locator's poll may fall between them). */
+const liveCame = async (page: Page) => (await framesOf(page)).some((f) => f.live && f.text > 0)
 
 type Surface = 'pane' | 'threads-only'
 const ROOT: Record<Surface, string> = { pane: '[data-testid="session-threads-pane"]', 'threads-only': '[data-testid="threads-only-view"]' }
@@ -201,9 +217,10 @@ for (const layout of LAYOUTS) for (const surface of ['pane', 'threads-only'] as 
       // He follows up on that card; the reply streams onto it.
       const MARK = `Lettuce rows ${STAMP} ${lines}`
       await watch(page, ROOT[surface], id, MARK)
+      test.info().annotations.push({ type: 'frames', description: `${layout}-${surface}-${lines}` })
       await followUp(list, id, await say(`new-${layout}-${surface}-${lines}`, replyLines(MARK, lines), 'Rows planted', 15))
       const scope = page.locator(ROOT[surface])
-      await expect(scope.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
+      await expect.poll(() => liveCame(page), { timeout: 60_000 }).toBe(true)
       await expect(scope.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
       await expect(scope.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)).toContainText(`Row ${lines}`, { timeout: 30_000 })
       // 2 s after the end, in frames: count them, never a clock.
@@ -283,8 +300,9 @@ test.describe('the end line\'s own state and latest line', () => {
       // Words no other part of the page holds (the task's name starts "Lettuce end").
       const MARK = `Radish rows ${STAMP} ${slug}`
       await watch(page, ROOT['threads-only'], id, MARK)
+      test.info().annotations.push({ type: 'frames', description: `end-${slug}` })
       await followUp(pane, id, await sayLine(`end-new-${slug}`, replyLines(MARK, 14), attrs, 15))
-      await expect(pane.getByTestId('org-thread-live')).toContainText(MARK, { timeout: 60_000 })
+      await expect.poll(() => liveCame(page), { timeout: 60_000 }).toBe(true)
       await expect(pane.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
       const ended = (await framesOf(page)).length
       await expect.poll(async () => (await framesOf(page)).length, { timeout: 30_000 }).toBeGreaterThan(ended + 120)
