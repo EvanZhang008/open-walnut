@@ -55,9 +55,11 @@ html .main-content-row .open-walnut-fullscreen[data-sheet-in-host] {
 html .open-walnut-fullscreen-backdrop {
   left: var(--fullscreen-left, 0px);
 }
-/* A sheet whose page is not on show (useFullscreen keepAcrossRoutes). */
-html .open-walnut-fullscreen-away,
-html .open-walnut-fullscreen-away * {
+/* A sheet whose page is not on show (useFullscreen keepAcrossRoutes). Inside Home hidden the kept
+   way (experiment stable_chat_scrollers) the wrapper's opacity and inert hide it already, and
+   visibility here would take its scroll boxes down (utils/home-away.ts). */
+html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *),
+html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *) * {
   visibility: hidden !important;
 }
 /* The Files view's own full screen is the same sheet: the same area, gutters,

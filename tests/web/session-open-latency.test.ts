@@ -184,6 +184,9 @@ describe('chat open measurement', () => {
   it.each([
     ['checkVisibility', (panel: HTMLElement) => { (panel as unknown as { checkVisibility: (o?: { visibilityProperty?: boolean }) => boolean }).checkVisibility = (o) => !o?.visibilityProperty; }],
     ['computed style', () => { vi.stubGlobal('getComputedStyle', () => ({ visibility: 'hidden', display: 'block', opacity: '1' })); }],
+    // Experiment stable_chat_scrollers: hidden Home stays visibility: visible (see-through, inert) so
+    // its scroll boxes stay; its class says it is away (utils/home-away.ts).
+    ['the kept way, by class', (panel: HTMLElement) => { (panel as unknown as { closest: (s: string) => unknown }).closest = (sel) => (sel === '.main-page-wrapper-hidden' ? {} : null); }],
   ])('a chat laid out but hidden by the page (%s) is not a visible timeout (2026-11-14)', async (_how, hide) => {
     // Home stays mounted under visibility:hidden behind /org: its columns keep their boxes.
     const h = harness();
@@ -213,7 +216,7 @@ describe('chat open measurement', () => {
 
   it('the page hides a mounted chat with visibility, which the measurement reads', () => {
     // Each member of the class (a chat kept mounted but not drawn) must hide it in a way
-    // chatHiddenByPage() sees: visibility, never opacity alone.
+    // chatHiddenByPage() sees: visibility, or hidden Home's class (the kept way, with opacity).
     const rule = (file: string, selector: string) => {
       const css = fs.readFileSync(file, 'utf8');
       const at = css.indexOf(selector);

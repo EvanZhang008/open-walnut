@@ -51,6 +51,9 @@ import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpe
 import { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, useRouteShownSignal } from './contexts/RouteShownContext';
 import { usePageSwitchLatency } from './utils/page-switch-latency';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
+import { useExperimental } from './hooks/useExperimental';
+import { homeAwayClass } from './utils/home-away';
+import { censusWanted, startScrollerCensus } from './utils/scroller-census';
 import { askThreadsView } from './components/sessions/session-threads-model';
 
 ensureCoreAppsRegistered();
@@ -177,6 +180,10 @@ export function App() {
   // the previous render"). tests/web/hook-order-ratchet.test.ts pins this.
   const navigateRef = useRef<NavigateFunction>(navigate);
   navigateRef.current = navigate;
+  // Experiment stable_chat_scrollers: hidden Home keeps its scroll boxes (homeAwayClass), and the
+  // scroller census (diagnostic) runs in the Mac app.
+  const keepScrollers = useExperimental('stable_chat_scrollers');
+  useEffect(() => (censusWanted(keepScrollers) ? startScrollerCensus() : undefined), [keepScrollers]);
   // Home stays mounted under visibility: hidden off its route; its chats' marks must not paint on this page.
   useHidesHighlights(!isHomePath(location.pathname));
   // Home's shown or away, read without a render (RouteShownContext.ts); moved by its setter below.
@@ -205,7 +212,7 @@ export function App() {
       <FirstRunHost />
       <TopicDialogsHost />
       <DialogResizeEdges />
-      <div className={isHome ? 'main-page-wrapper' : 'main-page-wrapper main-page-wrapper-hidden'}>
+      <div className={isHome ? 'main-page-wrapper' : homeAwayClass(keepScrollers)} inert={!isHome && keepScrollers ? true : undefined}>
         <RouteShownSignalSetter signal={homeShown} shown={isHome} />
         <RouteShownContext.Provider value={isHome}>
           <RouteShownSignalContext.Provider value={homeShown}>

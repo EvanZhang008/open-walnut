@@ -135,7 +135,7 @@ function hidingSites(): string[] {
 /** A surface that hides words a painter marks, and the file that re-checks the registry when it turns. */
 const REFRESHES: Record<string, string> = {
   'web/src/styles/globals.css :: .main-page-wrapper-hidden': 'web/src/App.tsx',
-  'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen-away, html .open-walnut-fullscreen-away *': 'web/src/hooks/useFullscreen.tsx',
+  'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *), html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *) *': 'web/src/hooks/useFullscreen.tsx',
   // The sheet under a sheet: the Files view's full screen turns it here; the threads sheet in SideQuestionDrawer.
   'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen:has(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen)': 'web/src/components/common/FileContentView.tsx',
   'web/src/styles/globals.css :: .session-panel-input:has(.side-question-popover.open-walnut-fullscreen)': 'web/src/components/sessions/SideQuestionDrawer.tsx',

@@ -7651,6 +7651,14 @@ img[data-lightbox-src],
   overflow: hidden !important;
   pointer-events: none !important;
 }
+/* Experiment stable_chat_scrollers: hidden Home stays visible to the engine and see-through, and
+   App.tsx makes it inert. WebKit takes a scroll box's scrolling node down while it is visibility:
+   hidden, and keeps one the reader scrolled by wheel for good, with its layers (utils/home-away.ts).
+   Opacity also covers its fixed sheets, which the zero height does not clip. */
+.main-page-wrapper-hidden.main-page-wrapper-kept-scrollers {
+  visibility: visible !important;
+  opacity: 0 !important;
+}
 
 
 /* ===== Main Page Layout (Chat + Todo) ===== */

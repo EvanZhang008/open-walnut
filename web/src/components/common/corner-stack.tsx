@@ -32,6 +32,7 @@ import { RouteShownContext } from '@/contexts/RouteShownContext';
 import '@/styles/corner-stack.css';
 import { STACK_WIDTH_PX } from './corner-stack-width';
 import { giveStackRoom } from './corner-stack-room';
+import { insideAwayHome } from '@/utils/home-away';
 
 /** Where each kind sits in the stack: higher is nearer the bottom edge (the corner). */
 export const CORNER_ORDER = {
@@ -76,8 +77,9 @@ let listening = false;
 let roomObserver: ResizeObserver | null = null;
 let roomWatched: HTMLDivElement | null = null;
 
-/** Shown on this page now (Home stays mounted under visibility: hidden off its route). */
+/** Shown on this page now (Home stays mounted behind other pages: utils/home-away.ts). */
 function shown(el: Element): boolean {
+  if (insideAwayHome(el)) return false;
   const r = el.getBoundingClientRect();
   if (r.width === 0 || r.height === 0) return false;
   const check = (el as Element & { checkVisibility?: (o: object) => boolean }).checkVisibility;

@@ -24,6 +24,7 @@ import { nearestToOthers } from './find-near-words';
 import { liveRange, rangeViewPosition, revealRange, type OverflowCache } from './page-find-geometry';
 import { isWebKitEngine } from './webkit-engine';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from './layer-release-mark';
+import { insideAwayHome } from './home-away';
 
 export { liveRange } from './page-find-geometry';
 
@@ -178,7 +179,9 @@ function makeVisibilityCheck(): (el: Element) => boolean {
     if (v !== undefined) return v;
     const e = el as Element & { checkVisibility?: (o?: object) => boolean };
     // A session row out of the layout for one frame (layer-release-mark.ts) is back the next.
-    v = insideLayerRelease(el) ? true : typeof e.checkVisibility === 'function'
+    // Hidden Home is hidden by its class (utils/home-away.ts): with stable_chat_scrollers it keeps
+    // `visibility: visible`.
+    v = insideLayerRelease(el) ? true : insideAwayHome(el) ? false : typeof e.checkVisibility === 'function'
       ? e.checkVisibility({ visibilityProperty: true })
       : el.getClientRects().length > 0;
     cache.set(el, v);

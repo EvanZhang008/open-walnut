@@ -15,6 +15,8 @@
  * lists every `visibility: hidden` in the app and whether it can hide painted words.
  */
 
+import { insideAwayHome } from './home-away';
+
 interface RangeLike { startContainer: Node; endContainer: Node }
 interface HighlightLike {
   forEach(cb: (r: RangeLike) => void): void;
@@ -37,9 +39,11 @@ export function hiddenByVisibility(el: Element | null, seen?: Map<Element, boole
   const known = seen?.get(el);
   if (known !== undefined) return known;
   const check = (el as Element & { checkVisibility?: CheckVisibility }).checkVisibility;
+  // Hidden Home kept see-through (stable_chat_scrollers, utils/home-away.ts) reads visible by style:
+  // its words stay out of the registry as before, by its class.
   const hidden = typeof check === 'function'
     && check.call(el)
-    && !check.call(el, { visibilityProperty: true });
+    && (insideAwayHome(el) || !check.call(el, { visibilityProperty: true }));
   seen?.set(el, hidden);
   return hidden;
 }

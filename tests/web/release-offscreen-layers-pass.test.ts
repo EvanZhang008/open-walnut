@@ -19,6 +19,7 @@ import {
   DRAWN_ANIMATION, releaseRows, rowsOffView, useReleaseOffscreenLayers, type FrameClock,
 } from '../../web/src/components/sessions/release-offscreen-layers';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from '../../web/src/utils/layer-release-mark';
+import { resetWheelScrollsForTest, watchWheelScrolls } from '../../web/src/utils/wheel-scrolled';
 import { isBoxPaintMutation } from '../../web/src/utils/page-find';
 
 const SAFARI_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
@@ -108,6 +109,26 @@ describe('releaseRows', () => {
     while (f.pending() > 0) { f.frame(); marked(rows).forEach((i) => seen.add(i)); }
     expect([...seen].sort((a, b) => a - b)).toEqual([8, 12, 13, 14, 15, 16, 17, 18, 19]);
     expect(marked(rows)).toEqual([]);
+  });
+
+  it('leaves a row alone that holds a box the reader scrolled by wheel (WebKit would keep that box\'s node for good)', () => {
+    // A tool's output box in row 1 the reader scrolled with the wheel; row 2's box only the page scrolled.
+    const { box, rows } = history(Array(20).fill(600), 6000);
+    const handlers = new Map<string, (e: Event) => void>();
+    resetWheelScrollsForTest();
+    watchWheelScrolls({ addEventListener: (t: string, fn: (e: Event) => void) => handlers.set(t, fn), removeEventListener: () => {} } as unknown as Window);
+    const inner = (row: HTMLElement) => { const b = document.createElement('pre'); b.appendChild(document.createElement('span')); row.appendChild(b); return b; };
+    const scrolledByHand = inner(rows[1]!);
+    const scrolledByPage = inner(rows[2]!);
+    handlers.get('wheel')!({ target: scrolledByHand.firstChild } as unknown as Event);
+    handlers.get('scroll')!({ target: scrolledByHand } as unknown as Event);
+    handlers.get('scroll')!({ target: scrolledByPage } as unknown as Event);
+    const f = frameClock();
+    const taken: number[][] = [];
+    releaseRows(box, rows.slice(0, 4), () => false, (out) => taken.push(out.map((r) => rows.indexOf(r))), f.clock, 8);
+    expect(marked(rows)).toEqual([0, 2, 3]);
+    expect(taken).toEqual([[0, 2, 3]]);
+    resetWheelScrollsForTest();
   });
 
   it('puts a batch back at once, leaves the scroll alone and stops when anyone scrolls', () => {

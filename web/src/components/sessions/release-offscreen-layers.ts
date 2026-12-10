@@ -31,6 +31,7 @@ import { isMacDesktopWebKit } from '@/utils/webkit-engine';
 import { LAYER_RELEASE_ATTR as RELEASE_ATTR, noteLayerReleaseWrite } from '@/utils/layer-release-mark';
 import { isTimelineRow, selectionInside } from './timeline-rows';
 import { KEPT_ATTR } from '@/utils/kept-element';
+import { holdsWheelScrolled, watchWheelScrolls } from '@/utils/wheel-scrolled';
 
 /** The row's own height while its content is out. */
 const RELEASE_HEIGHT_VAR = '--layer-release-h';
@@ -71,14 +72,18 @@ export function rowsOffView(rows: readonly RowEdges[], view: { top: number; bott
 
 /**
  * A row left as it is: it holds the keyboard focus or the selection (taking its content out would
- * move the focus to the page or drop the selection), or a rich HTML block (its frame reports its
- * height, and a frame taken out of the layout could report a wrong one).
+ * move the focus to the page or drop the selection), a rich HTML block (its frame reports its
+ * height, and a frame taken out of the layout could report a wrong one), or a box inside it the
+ * reader scrolled by wheel (a tool's output, a long code block): WebKit keeps the scrolling node
+ * of such a box when its content goes out, with its layers, for good (utils/wheel-scrolled.ts),
+ * so taking the row out would leave behind the very surfaces this pass drops.
  */
 export function keepsRowAsIs(row: HTMLElement): boolean {
   if (typeof document === 'undefined') return true;
   const active = document.activeElement;
   if (active && active !== document.body && row.contains(active)) return true;
   if (selectionInside(row)) return true;
+  if (holdsWheelScrolled(row)) return true;
   return !!row.querySelector('iframe');
 }
 
@@ -224,6 +229,8 @@ export function useReleaseOffscreenLayers(
   const [shownBox, setShownBox] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!isMacDesktopWebKit()) return; // nothing to watch elsewhere: no render of its own either
+    // The boxes the reader scrolls by wheel, which a pass leaves in place (keepsRowAsIs).
+    watchWheelScrolls();
     if (containerRef.current !== shownBox) setShownBox(containerRef.current);
   });
   const run = useRef<(kind: PassKind) => void>(() => {});

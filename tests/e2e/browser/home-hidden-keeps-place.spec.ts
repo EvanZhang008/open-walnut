@@ -51,3 +51,72 @@ test('a Home chat scrolled up keeps its place and its top row through a visit to
   const after = await placeOf(page)
   expect(after, `before: ${JSON.stringify(before)}`).toEqual(before)
 })
+
+/** This page only: the experiment stable_chat_scrollers on (the fixture's config is never written). */
+async function keepScrollers(page: Page) {
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch()
+    const body = await res.json() as { config: { experimental?: Record<string, boolean> } }
+    body.config.experimental = { ...(body.config.experimental ?? {}), stable_chat_scrollers: true }
+    await route.fulfill({ response: res, json: body })
+  })
+}
+
+/** How hidden Home looks to the engine and to the reader while another page shows. */
+const awayState = (page: Page) => page.evaluate((box) => {
+  const wrapper = document.querySelector<HTMLElement>('.main-page-wrapper')!
+  const el = document.querySelector<HTMLElement>(box)!
+  const ws = getComputedStyle(wrapper)
+  // Every point of the window lands on the page in front, never on Home.
+  const hits = [[0.5, 0.5], [0.25, 0.3], [0.75, 0.7]].map(([x, y]) => document.elementFromPoint(innerWidth * x!, innerHeight * y!))
+  return {
+    wrapperVisibility: ws.visibility, wrapperOpacity: ws.opacity, inert: wrapper.inert,
+    boxVisibility: getComputedStyle(el).visibility, boxOverflows: el.scrollHeight > el.clientHeight,
+    sameBox: (el as HTMLElement & { keptMark?: number }).keptMark === 1,
+    homeHit: hits.some((h) => !!h && wrapper.contains(h)),
+  }
+}, BOX)
+
+test('with stable_chat_scrollers, hidden Home keeps its scroll boxes through a visit to Org, unseen and inert', async ({ page }) => {
+  await keepScrollers(page)
+  await serveProductionBundle(page)
+  await isolateUiPrefs(page)
+  await seedColumns(page, [SID])
+  await loadHome(page)
+  await expect(page.locator(`${REAL_PANEL} .markdown-body`).first()).toBeVisible({ timeout: 30_000 })
+  const box = page.locator(BOX)
+  await expect.poll(() => box.evaluate((el) => el.scrollHeight), { timeout: 30_000 }).toBeGreaterThan(8_000)
+  await page.waitForTimeout(2_000)
+  await box.hover()
+  for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -900); await page.waitForTimeout(150) }
+  await page.waitForTimeout(800)
+  const before = await placeOf(page)
+  expect(before.scrollTop, 'the reader is part way up').toBeGreaterThan(1_000)
+  // A mark only the same element keeps.
+  await box.evaluate((el) => { (el as HTMLElement & { keptMark?: number }).keptMark = 1 })
+
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(1_500)
+  const away = await awayState(page)
+  expect(away, 'Home behind Org: see-through and inert, its box still a scroll box').toEqual({
+    wrapperVisibility: 'visible', wrapperOpacity: '0', inert: true,
+    boxVisibility: 'visible', boxOverflows: true, sameBox: true, homeHit: false,
+  })
+  // The keyboard never lands in hidden Home.
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.main-page-wrapper')), `Tab ${i + 1}`).toBe(false)
+  }
+
+  await page.locator('.sidebar-home-group a[href="/"]').click()
+  await expect(box).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(800)
+  const back = await page.evaluate((sel) => {
+    const wrapper = document.querySelector<HTMLElement>('.main-page-wrapper')!
+    return { inert: wrapper.inert, opacity: getComputedStyle(wrapper).opacity, sameBox: (document.querySelector(sel) as HTMLElement & { keptMark?: number }).keptMark === 1 }
+  }, BOX)
+  expect(back).toEqual({ inert: false, opacity: '1', sameBox: true })
+  expect(await placeOf(page), `before: ${JSON.stringify(before)}`).toEqual(before)
+})

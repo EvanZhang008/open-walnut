@@ -1,6 +1,7 @@
 import { log } from './log';
 import { detectInputClient } from './input-latency-monitor';
 import { clientBudgets } from './client-budgets';
+import { insideAwayHome } from './home-away';
 import { isHistoryUserTurn } from '@open-walnut/history-turn-window';
 import { readTurnMarker } from './turn-end-marker';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -210,6 +211,8 @@ export function sessionOpenStageRecorder(sessionId: string): (stage: OpenHistory
  *  its 9 rows had been adopted at 102 ms). Opacity is left out on purpose: a fade-in starts
  *  at 0 and must not exclude a real open from the budget. */
 function hiddenByStyle(el: HTMLElement): boolean {
+  // Hidden Home kept see-through (stable_chat_scrollers) is visible by style: its class says it.
+  if (insideAwayHome(el)) return true;
   const check = (el as HTMLElement & { checkVisibility?: (o?: { visibilityProperty?: boolean }) => boolean }).checkVisibility;
   if (typeof check === 'function') return !check.call(el, { visibilityProperty: true });
   return getComputedStyle(el).visibility === 'hidden';
