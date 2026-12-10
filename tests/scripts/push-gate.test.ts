@@ -226,7 +226,7 @@ describe('push-gate.sh on GitHub', () => {
   const URL = 'https://github.com/acme/demo.git'
   const later = '2999-01-01T00:00:00Z'
   const RUN = 'https://github.com/acme/demo/actions/runs/77'
-  function ghRepo(answers: { before?: unknown[]; statuses?: unknown[]; runs?: unknown[]; jobs?: unknown; log?: string; logAfter?: number; signedIn?: boolean; dispatch?: 'ok' | '422' | '500'; annotations?: unknown[] }) {
+  function ghRepo(answers: { before?: unknown[]; statuses?: unknown[]; runs?: unknown[]; jobs?: unknown; log?: string; logAfter?: number; jobDoneAfter?: number; partial?: string; signedIn?: boolean; dispatch?: 'ok' | '422' | '500'; annotations?: unknown[] }) {
     const g = repo()
     git(g.r, 'config', '--unset', 'walnut.testRunner')
     const dir = path.dirname(g.r)
@@ -257,7 +257,12 @@ case $url in
   *jobs\\?*) jq -c .jobs ${a} ;;
   *annotations*) jq -c '.annotations // []' ${a} ;;
   *logs) n=$(cat ${JSON.stringify(path.join(dir, 'log-asks'))} 2>/dev/null || echo 0); echo $((n + 1)) > ${JSON.stringify(path.join(dir, 'log-asks'))}
-    [ "$n" -lt "$(jq -r '.logAfter // 0' ${a})" ] || jq -r .log ${a} ;;
+    # The job runs until jobDoneAfter reads of it or of its log: until then the log is a piece of itself.
+    c=$(cat ${JSON.stringify(path.join(dir, 'job-clock'))} 2>/dev/null || echo 0); echo $((c + 1)) > ${JSON.stringify(path.join(dir, 'job-clock'))}
+    if [ "$c" -lt "$(jq -r '.jobDoneAfter // 0' ${a})" ]; then jq -r '.partial // ""' ${a}
+    else [ "$n" -lt "$(jq -r '.logAfter // 0' ${a})" ] || jq -r .log ${a}; fi ;;
+  */actions/jobs/*) c=$(cat ${JSON.stringify(path.join(dir, 'job-clock'))} 2>/dev/null || echo 0); echo $((c + 1)) > ${JSON.stringify(path.join(dir, 'job-clock'))}
+    if [ "$c" -lt "$(jq -r '.jobDoneAfter // 0' ${a})" ]; then echo '{"status":"in_progress"}'; else echo '{"status":"completed"}'; fi ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o755 })
@@ -449,6 +454,38 @@ esac
     expect(named.stdout).toContain('[test-layers] FAILED: 1 test(s) failed twice:')
     expect(named.stdout).toContain('  tests/scripts/x.test.ts :: a case')
     expect(named.stderr).not.toMatch(/Broken pipe/)
+  })
+
+  it('reads a failed tier\'s log only once its job finished, and says so when the log names nothing', () => {
+    // 2026-12-10: a tier writes its failed status from inside its job; the gate read the log 27 s
+    // before the job ended, got a piece of it, and named no test, so the deep test blamed nobody.
+    const answers = (extra: Record<string, unknown>) => ({
+      statuses: [st('walnut/push-gate (quick 2/8)', 'failure', '1 NEW failure(s)'), st('walnut/push-gate', 'failure', 'failed: quick 2/8')],
+      jobs: { jobs: [{ id: 9, name: 'Gate (quick 2/8)' }] },
+      log: ['✗ 1 NEW failure(s) — not in the baseline', '    tests/x.test.ts :: it breaks'].map((l) => `2026-12-10T00:00:00.0Z ${l}`).join('\n') + '\n',
+      partial: '2026-12-10T00:00:00.0Z 00:00:01 INF [web] a step still running\n',
+      ...extra,
+    })
+    const env = (g: { env: Record<string, string> }) => cleanEnv({ ...g.env, WALNUT_PUSH_GATE_LOG_RETRY_SECS: '0' })
+    const run = (g: ReturnType<typeof ghRepo>) => spawnSync('bash', [GATE, 'origin', URL], { cwd: g.r, input: line(commit(g.r, { 'a.txt': '1\n' }, 'one'), g.base), encoding: 'utf8', env: env(g) })
+    const asks = (g: ReturnType<typeof ghRepo>) => Number(fs.readFileSync(path.join(path.dirname(g.r), 'log-asks'), 'utf8'))
+    // Still running for its first three asks: no log is read before it finished, then its tests are named.
+    const late = ghRepo(answers({ jobDoneAfter: 3 }))
+    const out = run(late)
+    expect(out.status).toBe(1)
+    expect(out.stdout).toContain('tests/x.test.ts :: it breaks')
+    expect(asks(late)).toBe(1)
+    // A job that never finishes in the two minutes: said so, and no piece of its log is read.
+    const never = ghRepo(answers({ jobDoneAfter: 99 }))
+    const none = run(never)
+    expect(none.status).toBe(1)
+    expect(none.stdout).toContain("This tier's job had not finished two minutes after it failed")
+    expect(fs.existsSync(path.join(path.dirname(never.r), 'log-asks'))).toBe(false)
+    // A whole log that names no test: the section says so instead of standing empty.
+    const quiet = ghRepo(answers({ log: '2026-12-10T00:00:00.0Z 00:00:01 INF [web] noise\n2026-12-10T00:00:00.0Z Cleaning up orphan processes\n' }))
+    const said = run(quiet)
+    expect(said.status).toBe(1)
+    expect(said.stdout).toContain("This tier's job log names no failing test, so none is named here")
   })
 
   it('never tests a job log with `printf | grep -q`, which a large log turns false under pipefail', () => {

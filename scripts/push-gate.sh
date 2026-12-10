@@ -396,12 +396,27 @@ if [ -z "$runner" ]; then
     # GitHub serves a job's log a little after the job ends: an empty answer is asked again (a land
     # refused with no test named, 2026-11-09; three tries 10 s apart were not enough later that day,
     # when a job's log came more than 30 s after its end), for up to two minutes, and a log that
-    # never came says so instead of naming nothing.
+    # never came says so instead of naming nothing. A tier writes its failed status from inside its
+    # job, before the job ends, and a read that hits the call's time limit keeps what came so far:
+    # either answer is a piece of the log, so the log is read only once its job says completed and
+    # only from a call that ended well (2026-12-10: two failed tiers named no test, one read 27 s
+    # before its job ended; the deep test could blame nobody for 1.5 hours).
+    jlog= jdone=
     for _ in 1 2 3 4 5 6 7 8 9; do
-      jlog=$(ghcall api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*[A-Za-z]//g')
-      [ -z "$jlog" ] || break; sleep "${WALNUT_PUSH_GATE_LOG_RETRY_SECS:-15}"
+      # Once it said completed it stays so: a later status read that fails never makes it "not finished".
+      [ "$jdone" = completed ] || jdone=$(ghcall api "repos/$repo/actions/jobs/$job" 2>/dev/null | jq -r '.status // empty' 2>/dev/null) || jdone=
+      if [ "$jdone" = completed ] && jraw=$(ghcall api "repos/$repo/actions/jobs/$job/logs" 2>/dev/null); then
+        jlog=$(printf '%s\n' "$jraw" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*[A-Za-z]//g'); jraw=
+        [ -z "$(printf '%s' "$jlog" | tr -d '[:space:]')" ] || break
+      fi
+      jlog=; sleep "${WALNUT_PUSH_GATE_LOG_RETRY_SECS:-15}"
     done
-    [ -n "$jlog" ] || echo "GitHub did not serve this job's log within two minutes, so its failing tests are not named here: read them at the link above."
+    if [ -z "$jlog" ]; then
+      [ "$jdone" = completed ] && echo "GitHub did not serve this job's log within two minutes, so its failing tests are not named here: read them at the link above." \
+        || echo "This tier's job had not finished two minutes after it failed, so its log was not read and its failing tests are not named here: read them at the link above."
+      continue
+    fi
+    named=$(
     if [ "$tier" = "iOS build" ]; then
       # The iOS app's build names no test: its compiler errors (a path, a line, a column), and its
       # verdict line; never the step's own script, which the job log echoes.
@@ -417,6 +432,10 @@ if [ -z "$runner" ]; then
       [ "$tier" != frontend ] || ! grep -aq 'test:frontend:ci' <<< "$jlog" || jlog=$(printf '%s\n' "$jlog" | awk '/test:frontend:ci/{p=1} p')
       awk '/^Fix them|^##\[error\]|^##\[group\]Run /{if (p) exit} /NEW failure|New failures|FAIL |✗/{p=1} p{print; if (++n > 60) exit}' <<< "$jlog" | grep -avE '^[0-9]{2}:[0-9]{2}:[0-9]{2} '
     fi
+    )
+    # A failed tier whose whole log names nothing says so, never an empty section.
+    if [ -n "$(printf '%s' "$named" | tr -d '[:space:]')" ]; then printf '%s\n' "$named"
+    else echo "This tier's job log names no failing test, so none is named here: read it at the link above."; fi
   done
   blocked "the test gate failed on $short. The failing tests are listed above."
 fi
