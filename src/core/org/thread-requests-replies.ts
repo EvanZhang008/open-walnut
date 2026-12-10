@@ -35,6 +35,7 @@ import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
+import { exchangesOf, type ViewThread } from './thread-view.js';
 
 /** Words written by one session for one request within this time are one reply. */
 export const SAME_REPLY_MS = 2 * 60_000;
@@ -185,24 +186,46 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
 
 /**
  * The node's unread answer that the description held before this write, when the new words state
- * the same facts (the same numbers, at least one: thread-readable.ts numbersKept): that answer said
- * again, in a turn that answered no message of his there and named no place (QA 2026-12-10: a
- * corrected result re-sent in a later turn was filed as a second card under his newest request, and
- * the card drew it beside the corrected answer). It is filed under that answer's request, replacing
- * it, so one card says the node's current word. Words with other numbers, or none, are news: today's
- * place. Pure.
+ * the same result: the same numbers, at least one (thread-readable.ts numbersKept), AND most of the
+ * same words (sameWords: shared numbers alone, "Found 2 leaks" then "Fixed 2 leaks", are news; review
+ * r1, M2). That answer said again, in a turn that answered no message of his there and named no place
+ * (QA 2026-12-10: a corrected result re-sent in a later turn was filed as a second card under his
+ * newest request, and the card drew it beside the corrected answer). It is filed under that answer's
+ * request, replacing it, so one card says the node's current word. Unread means he neither acted on
+ * the reply nor read it on the old card (thread-view.ts exchangesOf `known`: his read mark, his
+ * Acknowledge, a later message of his; review r1, M1): words he read are never moved under Earlier.
+ * Anything else is news: today's place. Pure.
  */
 function restatedAnswer(e: Edit, prev: string | undefined, words: string): { key: string; name: string } | null {
-  if (!prev?.trim() || !/\d/.test(words) || !numbersKept(prev, words)) return null;
+  if (!prev?.trim() || !/\d/.test(words) || !numbersKept(prev, words) || !sameWords(prev, words)) return null;
   let out: { key: string; name: string; at: string } | null = null;
+  let readWords: string[] | null = null;
+  const read = (r: ThreadReply): boolean => {
+    readWords ??= exchangesOf(e.t as unknown as ViewThread).flatMap((x) => (x.known && x.answer?.text ? [x.answer.text] : []));
+    return readWords.some((w) => holds(r.text, w));
+  };
   for (const k of e.keys()) {
     const rs = e.head(k)?.replies() ?? [];
     for (const r of rs) {
-      if (r.kind !== 'answer' || r.acted || !holds(r.text, prev) || rs.some((x) => x.replaces === r.name)) continue;
+      if (r.kind !== 'answer' || r.acted || !holds(r.text, prev) || rs.some((x) => x.replaces === r.name) || read(r)) continue;
       if (!out || r.at > out.at) out = { key: k, name: r.name, at: r.at };
     }
   }
   return out && { key: out.key, name: out.name };
+}
+
+/** At least this many words of four letters or more are shared by a restatement. */
+const SAME_WORDS_MIN = 4;
+/**
+ * Most of the same words: at least SAME_WORDS_MIN words of four letters or more (a plural folded),
+ * and at least half of the shorter text's. Unsure is news (today's place, nothing moved). Pure.
+ */
+function sameWords(a: string, b: string): boolean {
+  const words = (s: string) => new Set((s.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.replace(/s$/, '')));
+  const x = words(a); const y = words(b);
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared >= SAME_WORDS_MIN && shared * 2 >= Math.min(x.size, y.size);
 }
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */

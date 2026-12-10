@@ -143,7 +143,9 @@ describe('class guard: a line\'s words become a description only through the rep
 
   it('the rule\'s gates: cardLines reads partWords, planThreadWrites reads statusLineWords first, a status answer is planned as one', () => {
     const card = body(read(`${ORG}/reply-card.ts`), 'cardLines')
-    expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, hisInTurn\(/)
+    // The turn's one read of his messages there (hisInTurn), read once and handed to partWords (it also marks answeredNone).
+    expect(card).toMatch(/const his = hisInTurn\(t, turn, /)
+    expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, his, /)
     expect(card).toMatch(/const progress = part \? part\.progress/)
     const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
     expect(plan).toMatch(/replyIsCard && side && found \? statusLineWords\(given\)/)

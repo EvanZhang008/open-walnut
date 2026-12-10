@@ -1,26 +1,51 @@
 /**
- * An answer under a message of his that the requests layer says the node has replaced (experiment
- * threads_requests; thread-requests.ts ThreadReply `replaces`): every reply holding its words is
- * named by a later reply's `replaces` in the same request, so the node's current word on it is that
- * later reply. The card that draws his messages and their answers (thread-view.ts exchangesOf, with
- * threads_reply_is_card in force) reads it as history, as it reads holding words a later result
- * replaced (thread-answer-facts.ts holdReplaced): the request view folds it under the newer reply's
- * Earlier, and the card never draws it beside that reply.
+ * An answer under a message of his that the node has since corrected in the requests layer
+ * (experiment threads_requests; thread-requests.ts ThreadReply `replaces`). The card that draws his
+ * messages and their answers (thread-view.ts exchangesOf, with threads_reply_is_card in force) reads
+ * it as history, as it reads holding words a later result replaced (thread-answer-facts.ts
+ * holdReplaced): the request view folds it under the newer reply's Earlier, and the card never draws
+ * it beside that reply.
  *
  * QA 2026-12-10 (a real session with threads_reply_said on): after a line with replaces="#2" the
  * store kept A1 under A2, but the card drew A1's answer box beside the corrected one, before and after
  * a reload. A run with replaces="#1" drew one only because he had read A1 before the correction.
  *
+ * Read only while threads_reply_said is in force (each side hands its reader in:
+ * setAnswerReplacedRead; the server's reply-said-switch.ts, the web's reads-nothing-switch.ts): a slot
+ * rewrite files `replaces` with the switch off too, and with it off the card, its counts and every
+ * close that asks whether an answer is unseen read as before (review r1, B1).
+ *
+ * What is replaced is the reply THIS slot was filed as, never any reply that happens to hold the same
+ * words (review r1, B1):
+ *  - the slot is filed with the words it holds now (its `answerFiled` mark is the mark of its answer);
+ *  - the reply it was filed as: the one carrying the slot's own time and words, else the one the
+ *    write layer marked it held by (a reply holding its words whole: thread-requests-replies.ts, Held);
+ *  - a reply names it in `replaces`, written AFTER the slot's words (a slot rewritten back to words a
+ *    replaced reply holds is the node's current word again: the revert A, B, A);
+ *  - and that correction is the node's word on this message's request (stored under it or naming it
+ *    in `for`), or is held by no answer slot of another request: a correction filed only because a
+ *    sibling's slot was rewritten (one answer filed for two messages, the later one rewritten) is that
+ *    sibling's new answer, never this message's.
+ *
  * Read from the raw records (the replies on his messages and on the first post), so this file imports
- * nothing of the requests layer (thread-requests.ts imports thread-view.ts). A reply holds an
- * answer's words as the layer files them (thread-requests-replies.ts: the same words, or a longer
- * reply holding them whole). Pure.
+ * nothing of the requests layer (thread-requests.ts imports thread-view.ts). Pure but for the reader.
  */
+import { answerMark } from './answer-mark.js';
+
+let inForce: () => boolean = () => false;
+
+/** Where threads_reply_said is read: the server and the web each hand theirs in. */
+export function setAnswerReplacedRead(fn: () => boolean): void {
+  inForce = fn;
+}
 
 /** Shorter words are held only when they are the same words, never inside another reply. */
 const HOLDS_MIN = 40;
 
-interface RawReply { name: string; text: string; kind?: string; replaces?: string }
+interface RawReply { name: string; text: string; at?: string; kind?: string; replaces?: string; for?: number[] }
+interface RawReq { req?: number; reqNode?: string }
+interface RawSlot extends RawReq { answer?: { text: string; at: string }; answerFiled?: string; reactsTo?: RawReq }
+interface Holder { r: RawReply; rs: RawReply[]; head: RawReq }
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -30,32 +55,53 @@ function rawReplies(x: object | undefined): RawReply[] {
   return v.filter((r): r is RawReply => !!r && typeof r === 'object' && typeof (r as RawReply).name === 'string' && typeof (r as RawReply).text === 'string');
 }
 
-/** Reply `r` holds words `w` (already normalized): the same words, or a longer reply holding them whole. */
-function holdsWords(r: RawReply, w: string): boolean {
-  const x = norm(r.text);
-  return x === w || (w.length >= HOLDS_MIN && x.includes(w));
-}
+/** Words `x` hold words `w` (both normalized): the same words, or longer words holding them whole. */
+const holdsWords = (x: string, w: string): boolean => x === w || (w.length >= HOLDS_MIN && x.includes(w));
+
+/** The request a slot's message belongs to: its own number, or the one his reaction acts on. */
+const requestOf = (m: RawSlot): RawReq | undefined => (m.req !== undefined ? m : m.reactsTo);
+const sameReq = (a: RawReq, b: RawReq): boolean => a.req === b.req && (a.reqNode ?? '') === (b.reqNode ?? '');
 
 /**
- * Every reply holding the words of `answer` (at least one) is replaced in its request: the node
- * corrected that answer (a decision is never one of them). False on a thread no reply names. Pure.
+ * The answer in slot `m` is the reply it was filed as, and the node corrected that reply since (see
+ * the file's head). False while threads_reply_said is not in force, and on a thread no reply names.
  */
-export function answerReplacedInRequests(t: { messages?: readonly object[]; opener?: object }, answer: { text: string } | undefined): boolean {
-  const w = answer?.text ? norm(answer.text) : '';
-  if (!w) return false;
-  let held = 0;
-  for (const holder of [t.opener, ...(t.messages ?? [])]) {
-    const rs = rawReplies(holder);
-    if (!rs.some((r) => r.replaces)) {
-      // A request with no correction: any reply here holding the words keeps them current.
-      if (rs.some((r) => r.kind !== 'ask' && holdsWords(r, w))) return false;
-      continue;
-    }
-    for (const r of rs) {
-      if (r.kind === 'ask' || !holdsWords(r, w)) continue;
-      if (!rs.some((x) => x !== r && x.replaces === r.name)) return false;
-      held++;
+export function answerReplacedInRequests(t: { messages?: readonly object[]; opener?: object }, m: object | undefined): boolean {
+  if (!inForce()) return false;
+  const slot = m as RawSlot | undefined;
+  const a = slot?.answer;
+  if (!a?.text?.trim() || typeof a.at !== 'string' || slot!.answerFiled !== answerMark(a)) return false;
+  const own = requestOf(slot!);
+  if (!own) return false;
+  const msgs = (t.messages ?? []) as readonly RawSlot[];
+  const w = norm(a.text);
+  const holders: Holder[] = [];
+  for (const head of [t.opener as RawSlot | undefined, ...msgs]) {
+    const rs = rawReplies(head);
+    if (head && rs.some((r) => r.replaces)) {
+      for (const r of rs) if (r.kind !== 'ask' && holdsWords(norm(r.text), w)) holders.push({ r, rs, head });
+    } else if (rs.some((r) => r.kind !== 'ask' && holdsWords(norm(r.text), w))) {
+      return false; // a request with no correction holds these words: current
     }
   }
-  return held > 0;
+  if (!holders.length) return false;
+  const exact = holders.filter((h) => h.r.at === a.at);
+  return (exact.length ? exact : holders).every((h) => h.rs.some((x) => x !== h.r && x.replaces === h.r.name
+    && typeof x.at === 'string' && x.at > a.at
+    && (answersRequest(x, h.head, own) || !heldElsewhere(x, own, msgs))));
+}
+
+/** Reply `x`, stored under `head`, is the node's word on request `own`: stored under it, or naming it in `for`. */
+function answersRequest(x: RawReply, head: RawReq, own: RawReq): boolean {
+  if (sameReq(head, own)) return true;
+  return (head.reqNode ?? '') === (own.reqNode ?? '') && own.req !== undefined && !!x.for?.includes(own.req);
+}
+
+/** Reply `x`'s words are an answer slot of a request other than `own` (a sibling's rewrite filed it). */
+function heldElsewhere(x: RawReply, own: RawReq, msgs: readonly RawSlot[]): boolean {
+  const xw = norm(x.text);
+  return msgs.some((m) => {
+    const r = requestOf(m);
+    return !!m.answer?.text?.trim() && !!r && !sameReq(r, own) && holdsWords(xw, norm(m.answer.text));
+  });
 }

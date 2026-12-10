@@ -25,6 +25,7 @@ import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredUpTo, asksAnswer, heldBeforeSwitch, heldForHisAct, heldOpen, holdReplaced, holdingAckRead, isInterim, personsReply, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { toldWaits } from './still-waits.js';
 import { answerReplacedInRequests } from './thread-answer-replaced.js';
+export { setAnswerReplacedRead } from './thread-answer-replaced.js';
 import { NO_ANSWER_YET } from './thread-card-words.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
@@ -414,11 +415,11 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     // (2026-11-24, the threads inspection, item 10: such an answer reopened a card closed for his Acknowledge).
     const beforeAck = !!answer && !!t.ackedAt && t.ackedAt >= answer.at;
     // Holding words, a hand-off row or an answer from before parts that the node's later result there
-    // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force), or an answer the
-    // node corrected since (a later reply's `replaces` in its request: thread-answer-replaced.ts):
-    // history, nothing for him to read or acknowledge.
+    // replaced (thread-answer-facts.ts holdReplaced, threads_reply_is_card in force), or the reply this
+    // slot was filed as, which the node corrected since (a later reply's `replaces`, read only with
+    // threads_reply_said in force: thread-answer-replaced.ts): history, nothing for him to read or acknowledge.
     // The record's reading, never the told one: this marks words read, and the fact must change nothing unread.
-    const replaced = !!answer && replyCardRead() && (holdReplaced(t, first) || answerReplacedInRequests(t, answer));
+    const replaced = !!answer && replyCardRead() && (holdReplaced(t, first) || answerReplacedInRequests(t, first));
     // Holding words (threads_holding_ack) filed before the switch came on: read (heldBeforeSwitch).
     // Every later one is read by exactly the rules above, as an answer is.
     const passed = !!answer && isInterim(first) && holdingAckRead() && heldBeforeSwitch(answer);

@@ -113,16 +113,8 @@ export interface RequestFields {
   readable?: ReadableVersion;
 }
 
-/**
- * The mark an answer slot carries once it is a reply (RequestFields.answerFiled): its time and a hash
- * of its words, so new words written at the same time (a turn's part replaced by its result) are
- * filed too (review round 3, R3-1). Pure.
- */
-export function answerMark(a: { at: string; text: string }): string {
-  let h = 5381;
-  for (let i = 0; i < a.text.length; i++) h = ((h * 33) ^ a.text.charCodeAt(i)) >>> 0;
-  return `${a.at}#${h.toString(36)}`;
-}
+/** The mark an answer slot carries once it is a reply (RequestFields.answerFiled): answer-mark.ts. */
+export { answerMark } from './answer-mark.js';
 
 /** Added to OrgThread: its number on its node (T12). */
 export interface RequestThreadFields { tno?: number }

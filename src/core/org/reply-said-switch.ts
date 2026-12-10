@@ -11,10 +11,13 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 import { replyIsCardNow, replyIsCardOn } from './reply-is-card-switch.js';
+import { setAnswerReplacedRead } from './thread-answer-replaced.js';
 
 const flag = experimentCache('threads_reply_said');
 /** In force, as last read: this experiment on, and the reply as the card. */
 export const replySaidNow = (): boolean => flag.now() && replyIsCardNow();
+// The old card reads an answer the node corrected as history only while this is in force (thread-answer-replaced.ts).
+setAnswerReplacedRead(replySaidNow);
 /** The same, each experiment read from the config now. */
 export async function replySaidOn(): Promise<boolean> {
   const [own, card] = await Promise.all([flag.on(), replyIsCardOn()]);
