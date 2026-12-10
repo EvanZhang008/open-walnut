@@ -14,23 +14,36 @@
  * a held row no line names lost its `wrote` (a line on a reply of a turn then still running moved to
  * its last words). Work of one read: the rows behind the slice, at most LINE_REACH_ROWS, walked once
  * by role to find the opening, then placed as a full read places them.
+ *
+ * The wide read (`?lines=wide`, asked when a change moved where lines point: a merge, a move, a split,
+ * a sweep, a close or a reopen, lib/threads-change.ts LINE_KINDS): the lines are placed over the
+ * LINE_REACH_ROWS rows behind the slice, so a reply of any earlier turn that listed the merged thread
+ * names the one it went into. Rows of the turns whole in that span (turn-wrote.ts wideReach) go back
+ * in `rowLines` too; a row before them, or one the placing gave no line, keeps what it has: the read
+ * never takes a line away from a row it did not place whole. The same work as a full read of that many
+ * rows: each node's index read once.
  */
 import type { Response } from 'express';
 import { placeReplyThreads, withReplyThreads, type ReplyRow } from '../../core/org/reply-thread-index.js';
-import { lineReach, turnThreadsOn, type TurnRow } from '../../core/org/turn-wrote.js';
+import { lineReach, turnThreadsOn, wideReach, type TurnRow } from '../../core/org/turn-wrote.js';
 import { firstRowId, rowLinesOf } from '../../core/org/row-lines.js';
 
 /** At most how many rows before a delta's slice its lines are placed over: a long turn's write and its reply. */
 export const LINE_REACH_ROWS = 3_000;
 
-/** The rows a delta was cut from, and where its slice begins. */
-interface Behind { rows: readonly unknown[]; start: number; fromStart: boolean }
+/** The rows a delta was cut from, and where its slice begins; `wide`: the wide read was asked. */
+interface Behind { rows: readonly unknown[]; start: number; fromStart: boolean; wide?: boolean }
 /** Kept on the response itself (`res.locals`), so it ends with the response. */
 const BEHIND = 'replyRowsBehind';
 
-/** A delta's slice is `rows.slice(start)`; `fromStart`: `rows` begin at the session's first row. */
-export function replyRowsBehind(res: Response, rows: readonly unknown[], start: number, fromStart: boolean): void {
-  (res.locals as Record<string, unknown>)[BEHIND] = { rows, start, fromStart } satisfies Behind;
+/** A delta's slice is `rows.slice(start)`; `fromStart`: `rows` begin at the session's first row; `wide`: place over every row in reach. */
+export function replyRowsBehind(res: Response, rows: readonly unknown[], start: number, fromStart: boolean, wide = false): void {
+  (res.locals as Record<string, unknown>)[BEHIND] = { rows, start, fromStart, ...(wide ? { wide } : {}) } satisfies Behind;
+}
+
+/** The `lines` query of a delta: `1` the narrow read (the turn the client is in), `wide` every row in reach. */
+export function linesAsked(q: unknown): 'narrow' | 'wide' | null {
+  return q === 'wide' ? 'wide' : q === '1' ? 'narrow' : null;
 }
 
 /** The body serves every row from the first: an older page that reached the start, or all `total` rows of an unwindowed read. */
@@ -44,7 +57,11 @@ type Ctx = { chat: string; sid?: string; turnThreads?: true };
 /** A delta's body with its lines placed over the span behind it; null to place the slice alone. */
 async function linedDelta(body: Record<string, unknown>, rows: ReplyRow[], behind: Behind, ctx: Ctx): Promise<Record<string, unknown> | null> {
   if (!ctx.turnThreads || !ctx.sid || !(await turnThreadsOn())) return null;
-  const { lo, whole } = lineReach(behind.rows as readonly TurnRow[], behind.start, LINE_REACH_ROWS);
+  const turnRows = behind.rows as readonly TurnRow[];
+  const narrow = lineReach(turnRows, behind.start, LINE_REACH_ROWS);
+  const wide = behind.wide ? wideReach(turnRows, behind.start, LINE_REACH_ROWS, behind.fromStart) : undefined;
+  const lo = wide ? Math.min(wide.lo, narrow.lo) : narrow.lo;
+  const whole = narrow.whole;
   const span = behind.rows.slice(lo) as ReplyRow[];
   const held = behind.start - lo;
   if (span.length - held !== rows.length) return null;
@@ -53,10 +70,12 @@ async function linedDelta(body: Record<string, unknown>, rows: ReplyRow[], behin
     const p = placed[held + i]!;
     return p.thread || p.wrote ? { ...r, ...(p.thread ? { thread: p.thread } : {}), ...(p.wrote ? { wrote: p.wrote } : {}) } : r;
   });
-  // Rows before the turn's opening are read only so its first marks can be placed: their own turn is not whole here.
-  const ownTurn = placed.slice(whole === undefined ? 0 : whole - lo, held);
-  const rowLines = rowLinesOf(ownTurn);
-  const from = whole !== undefined && turnPlaced ? firstRowId(ownTurn) : undefined;
+  // Rows before the first whole turn are read only so its first marks can be placed: their own turn is not whole here.
+  // Narrow: the turn the client is in; wide: every turn whole in the span (only a line given is sent: a row keeps what it is not given).
+  const first = wide?.from !== undefined ? Math.min(wide.from, whole ?? wide.from) : (whole ?? lo);
+  const rowLines = rowLinesOf(placed.slice(first - lo, held));
+  // From the opening of the turn the client is in, the lines are the whole answer for `wrote` (row-lines.ts applyRowLines): never earlier.
+  const from = whole !== undefined && turnPlaced ? firstRowId(placed.slice(whole - lo, held)) : undefined;
   return { ...body, messages, ...(rowLines.length ? { rowLines } : {}), ...(from ? { rowLinesFrom: from } : {}) };
 }
 

@@ -1510,7 +1510,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const d = data as { sessionId?: string; replacesMsgId?: string };
     if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
   });
-  useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current);
+  useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current, messagesRef);
 
   // Batch delivery failed (e.g. SSH/daemon down): mark the matching optimistic
   // messages 'failed' so they keep their text + show Retry. Crucially we do NOT

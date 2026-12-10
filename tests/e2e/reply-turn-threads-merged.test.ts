@@ -32,8 +32,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
-import { chat, peerNote, threads, typeIntoChat, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
+import { answeredLine, chat, hisThread, mergeThread as merge, peerNote, setChatFlags as flags, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { fileThreadMessage } from '../../src/core/org/threads-store.js'
 import type { Task } from '../../src/core/types.js'
@@ -41,7 +40,6 @@ import type { Task } from '../../src/core/types.js'
 const SID = '77777777-6666-4777-8888-cccccccccccc'
 chat.sid = SID
 
-const line = (thread: string, summary: string) => `<walnut-card thread="${thread}" state="answered" summary="${summary}"/>`
 const wroteOn = (rows: Row[], msgId: string) => rows.find((r) => r.msgId === msgId)?.wrote
 
 let beds = ''
@@ -49,35 +47,13 @@ let herbs = ''
 let tools = ''
 let herbsReply = ''
 
-/** His words typed into the chat, taken by the CLI and acknowledged: the thread Walnut filed them in. */
-async function hisThread(text: string, word: string): Promise<string> {
-  await writeChat([{ type: 'user', text: await typeIntoChat(text) }])
-  // The CLI took his line: it leaves the queue, so the turns below answer after it.
-  await removeProcessed(SID, (await markProcessing(SID, undefined, { tracked: true })).map((r) => r.id))
-  await writeChat([{ type: 'assistant', text: 'I will look at it.' }])
-  return (await threads()).find((t) => t.messages.some((m) => m.text.includes(word)))!.id
-}
-
 /** A peer's note and the turn's reply with a line for `thread`, ended as the turn-end hook ends it: the reply's message id. */
 async function turn(note: string, words: string, thread: string, summary: string): Promise<string> {
-  const reply = `${words}\n${line(thread, summary)}`
+  const reply = `${words}\n${answeredLine(thread, summary)}`
   const id = (await writeChat([{ type: 'user', text: peerNote(note) }, { type: 'assistant', text: reply }])).at(-1)!
   const out = await applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply, replyIds: [id], endedAt: new Date().toISOString() })
   expect(out.refused.filter((r) => r.thread === thread), JSON.stringify(out)).toEqual([])
   return id
-}
-
-/** `from` merged into `into` through the thread route: by the session when `sid` is given, else by him. Answers the route's body. */
-async function merge(from: string, into: string, sid?: string): Promise<{ merged_on?: { task: string } }> {
-  const res = await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads/${from}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify({ merge_into: into }) })
-  expect(res.status, await res.clone().text()).toBe(200)
-  return await res.json() as { merged_on?: { task: string } }
-}
-
-const FLAGS = { reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true }
-async function flags(extra: Record<string, boolean> = {}): Promise<void> {
-  const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { ...FLAGS, ...extra } }) })
-  expect(put.status).toBe(200)
 }
 
 beforeAll(async () => {

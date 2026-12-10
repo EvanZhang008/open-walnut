@@ -334,6 +334,21 @@ export function lineReach(rows: readonly TurnRow[], start: number, maxBack: numb
   return { lo, whole: open };
 }
 
+/**
+ * The wide read's reach (reply-threads-json.ts, a change that moved where lines point: lib/threads-change.ts
+ * LINE_KINDS): the rows from `maxBack` before the slice, `lo`, and `from`, the first of them whose turn
+ * is whole there, its opening read with the MARK_SLACK_MS before it (turnOfMark), so every mark of the
+ * turns from it on is placed as a full read places it. `fromStart`: `rows` begin at the session's first
+ * row, so from `lo` = 0 every turn is whole. `from` is undefined when no turn opens in reach. Pure; O(start - lo).
+ */
+export function wideReach(rows: readonly TurnRow[], start: number, maxBack: number, fromStart: boolean): { lo: number; from?: number } {
+  const lo = Math.max(0, start - maxBack);
+  if (lo === 0 && fromStart) return { lo, from: 0 };
+  const loMs = msOf(rows[lo]);
+  for (let i = lo; i < start; i++) if (opensTurnAt(rows, i) && msOf(rows[i]) - MARK_SLACK_MS >= loMs) return { lo, from: i };
+  return { lo };
+}
+
 /** Does this tool call run `op` (a `walnut tools call <op>` Bash command, or the op as an MCP tool)? Pure. */
 function callsOp(tool: { name: string; input?: unknown }, op: string): boolean {
   if (tool.name === op || tool.name.endsWith(`__${op}`)) return true;

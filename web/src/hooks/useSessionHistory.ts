@@ -149,9 +149,11 @@ const STALE_EARLY_RETRY_MS = [1_500, 3_000, 4_500, 6_000, 7_500];
 /**
  * A chat's ask that its next delta carry the thread lines of the rows it holds (experiment
  * reply_turn_threads, web/src/components/sessions/useTurnWroteRefresh.ts): asked when a turn of its
- * session wrote a thread, served when a delta that carried the ask came back.
+ * session wrote a thread, served when a delta that carried the ask came back. `wide`: the last ask
+ * that wanted every held row's lines (a change moved where lines point, lib/threads-change.ts
+ * LINE_KINDS); asked wide until a delta that carried it came back.
  */
-export interface RowLinesAsk { asked: number; served: number }
+export interface RowLinesAsk { asked: number; served: number; wide?: number }
 
 /**
  * Two-phase session history loading:
@@ -439,12 +441,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // The held rows' thread lines, only when a turn's write asked for them (useTurnWroteRefresh.ts).
       const ask = linesAsk?.current;
       const linesAsked = ask && ask.asked > ask.served ? ask.asked : 0;
+      const linesWide = !!linesAsked && (ask?.wide ?? 0) > (ask?.served ?? 0);
       fetchSessionHistory(sessionId, {
         since,
         anchorMsgId: anchor.anchorMsgId,
         anchorTail: anchor.anchorTail,
         reviseIds,
-        ...(linesAsked ? { rowLines: true } : {}),
+        ...(linesAsked ? { rowLines: linesWide ? 'wide' as const : true } : {}),
         // Bounds the fall-through only: an honored delta ignores tail; a DECLINED
         // delta (anchor lost) returns a full payload, which must not be multi-MB
         // — but must not be SHORTER than what we hold either (refreshTail).

@@ -2223,8 +2223,13 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
               }, viewRead)
             }
             // reply_turn_threads: a delta that brings rows, or one asking for the held rows' lines (`lines=1`,
-            // the read a turn's thread write causes), places over the rows behind its slice too (reply-threads-json.ts).
-            if (replyChat && (slice.length > 0 || req.query.lines === '1')) (await import('./reply-threads-json.js')).replyRowsBehind(res, deltaSource, resolved.start, deltaSource === messages && !historyWindowed)
+            // the read a turn's thread write causes; `lines=wide`, a change that moved where lines point), places
+            // over the rows behind its slice too (reply-threads-json.ts).
+            if (replyChat) {
+              const json = await import('./reply-threads-json.js')
+              const asked = json.linesAsked(req.query.lines)
+              if (slice.length > 0 || asked) json.replyRowsBehind(res, deltaSource, resolved.start, deltaSource === messages && !historyWindowed, asked === 'wide')
+            }
             res.json({
               messages: markUnsettled(slice),
               ...(revised.length > 0 ? { revisedMessages: markUnsettled(revised) } : {}),

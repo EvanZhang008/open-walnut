@@ -320,8 +320,9 @@ export async function fetchSessionHistory(
     /** msgIds we hold an UNSETTLED copy of and want re-served (see collectUnsettledIds). */
     reviseIds?: string[];
     /** A delta that also carries the thread lines of the rows we hold (`rowLines`, experiment
-     *  reply_turn_threads): only the read a turn's thread write causes asks (useTurnWroteRefresh.ts). */
-    rowLines?: boolean;
+     *  reply_turn_threads): only the read a turn's thread write causes asks (useTurnWroteRefresh.ts).
+     *  `wide`: a change moved where lines point (a merge, a move, a close): every held row in reach. */
+    rowLines?: boolean | 'wide';
     /** Lazy load: only the last N messages (server-side slice — the response's
      *  `cursor`/`total` stay in the FULL count space, so deltas keep working).
      *  A whale session (3000+ msgs) shrinks from a multi-MB transfer + a 25s
@@ -389,7 +390,7 @@ async function fetchSessionHistoryOnce(
   }
   if (opts?.raw) params.raw = '1';
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
-  if (opts?.rowLines && opts.since !== undefined) params.lines = '1';
+  if (opts?.rowLines && opts.since !== undefined) params.lines = opts.rowLines === 'wide' ? 'wide' : '1';
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
   if (!opts?.source) params.loadingOk = '1';

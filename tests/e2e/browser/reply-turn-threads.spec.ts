@@ -6,7 +6,9 @@
  * that reply shows one thread line per thread, the same line as under an answer on a thread, and a
  * click opens that card. After a reload the lines are still there. With no reload: the lines stand
  * under a live reply, a write heard after it joins them, and a line drawn under a turn's words while
- * it still runs moves to its last words when it ends, shown once.
+ * it still runs moves to its last words when it ends, shown once. A thread an earlier turn's reply
+ * lists that he merges twice with the page open: the line names the last one with no reload (the
+ * wide read, src/lib/threads-change.ts LINE_KINDS), as a reload draws it.
  * The fixture is shared: this file makes its own project and tasks, and holds its server switches.
  */
 import fs from 'node:fs'
@@ -299,5 +301,40 @@ test('a turn Walnut sent back, then a peer\'s turn: the first reply stays in vie
   await expect(chat(page).locator(`[data-testid="msg-reply-thread"][data-thread-id="${barrel}"]`)).toHaveCount(1)
   fs.mkdirSync(SHOTS, { recursive: true })
   await chat(page).screenshot({ path: `${SHOTS}/reply-turn-threads-sent-back-${test.info().project.name}.png` })
+  expect(pageErrors).toEqual([])
+})
+
+test('a thread a reply of an earlier turn lists is merged twice with the page open: the line follows to the last one, with no reload, as a reload shows it', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await pinPageFlags(page, ['reply_thread_line'], ['top_thread'])
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  // The first test's reply lists both threads; the turns since then are later ones, so that reply is not the turn the chat is in.
+  const reply = chat(page).locator('.session-msg-assistant').filter({ hasText: SAID })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${ids.seeds}"]`)).toBeVisible({ timeout: 30_000 })
+  const PLAN = `Garden plan for the year ${STAMP}`
+  const plan = (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title: PLAN, text: 'The beds, the fence and the seeds in one plan.', from: 'task', state: 'answered', reply: 'One plan for the year.' })).thread.id
+  const merge = async (from: string, into: string) => {
+    const res = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${from}`, { data: { merge_into: into } })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  // He merges the seeds into the fence, then the fence into the plan, from the Threads: no turn of the session made either.
+  await merge(ids.seeds, ids.fence)
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${ids.seeds}"]`)).toHaveCount(0, { timeout: 15_000 })
+  await expect(reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${ids.fence}"]`)).toHaveCount(1)
+  await merge(ids.fence, plan)
+  const line = reply.locator(`[data-testid="msg-reply-thread"][data-thread-id="${plan}"]`)
+  await expect(line).toHaveText(PLAN, { timeout: 15_000 })
+  await expect(reply.locator('[data-testid="msg-reply-thread"]')).toHaveCount(1)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await reply.screenshot({ path: `${SHOTS}/reply-turn-threads-merged-twice-${test.info().project.name}.png` })
+  // A reload draws the same one line.
+  await page.reload()
+  await openLead(page)
+  const again = chat(page).locator('.session-msg-assistant').filter({ hasText: SAID })
+  await expect(again.locator(`[data-testid="msg-reply-thread"][data-thread-id="${plan}"]`)).toHaveText(PLAN, { timeout: 30_000 })
+  await expect(again.locator('[data-testid="msg-reply-thread"]')).toHaveCount(1)
   expect(pageErrors).toEqual([])
 })

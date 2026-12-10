@@ -10,7 +10,7 @@ import path from 'node:path'
 import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
-import { sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { markProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { applyRowLines, type RowLine } from '../../src/core/org/row-lines.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -79,11 +79,12 @@ export async function webRows(): Promise<Row[]> {
 export type Delta = { messages: Row[]; delta?: boolean; rowLines?: RowLine[]; rowLinesFrom?: string }
 /**
  * A delta read from the rows a client holds (`?since=` and its newest row's id); none held: a full
- * read. `lines`: the read a turn's thread write causes, which asks for the held rows' lines.
+ * read. `lines`: the read a turn's thread write causes, which asks for the held rows' lines; `wide`:
+ * the read a change that moved where lines point causes, over every held row in reach.
  */
-export async function deltaRows(holding?: Row[], opts: { lines?: boolean } = {}): Promise<Delta> {
+export async function deltaRows(holding?: Row[], opts: { lines?: boolean | 'wide' } = {}): Promise<Delta> {
   const anchor = [...(holding ?? [])].reverse().find((r) => r.msgId)?.msgId
-  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}${opts.lines ? '&lines=1' : ''}` : ''
+  const q = holding ? `?since=${holding.length}${anchor ? `&anchorMsgId=${encodeURIComponent(anchor)}` : ''}${opts.lines ? `&lines=${opts.lines === 'wide' ? 'wide' : '1'}` : ''}` : ''
   const res = await fetch(`${chat.base}/api/sessions/${chat.sid}/history${q}`)
   expect(res.status).toBe(200)
   return (await res.json()) as Delta
@@ -101,4 +102,32 @@ export async function phoneRows(): Promise<Row[]> {
 
 export async function threads(): Promise<OrgThread[]> {
   return ((await (await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads`)).json()) as { threads: OrgThread[] }).threads
+}
+
+/** The switches a reply's thread lines need on a node's chat. */
+export const REPLY_CHAT_FLAGS = { reply_thread_line: true, reply_turn_threads: true, threads_reply_tag: true, threads_kept_by_walnut: true }
+
+/** The switches of REPLY_CHAT_FLAGS and `extra`, through the config route. */
+export async function setChatFlags(extra: Record<string, boolean> = {}): Promise<void> {
+  const put = await fetch(`${chat.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { ...REPLY_CHAT_FLAGS, ...extra } }) })
+  expect(put.status).toBe(200)
+}
+
+/** A turn's card line for `thread`, answered. */
+export const answeredLine = (thread: string, summary: string) => `<walnut-card thread="${thread}" state="answered" summary="${summary}"/>`
+
+/** His words typed into the chat, taken by the CLI and acknowledged: the thread Walnut filed them in (found by `word`). */
+export async function hisThread(text: string, word: string): Promise<string> {
+  await writeChat([{ type: 'user', text: await typeIntoChat(text) }])
+  // The CLI took his line: it leaves the queue, so the turns below answer after it.
+  await removeProcessed(chat.sid, (await markProcessing(chat.sid, undefined, { tracked: true })).map((r) => r.id))
+  await writeChat([{ type: 'assistant', text: 'I will look at it.' }])
+  return (await threads()).find((t) => t.messages.some((m) => m.text.includes(word)))!.id
+}
+
+/** `from` merged into `into` through the thread route: by the session when `sid` is given, else by him. Answers the route's body. */
+export async function mergeThread(from: string, into: string, sid?: string): Promise<{ merged_on?: { task: string } }> {
+  const res = await fetch(`${chat.base}/api/v1/tasks/${chat.leadId}/threads/${from}`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify({ merge_into: into }) })
+  expect(res.status, await res.clone().text()).toBe(200)
+  return await res.json() as { merged_on?: { task: string } }
 }
