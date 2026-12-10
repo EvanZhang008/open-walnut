@@ -68,11 +68,14 @@ function connected(host: string, caps: string[]): { conn: DaemonConnection; d: F
   return { conn, d }
 }
 
-/** Until the push in flight ended: its gzip runs off the loop, so the fake clock alone never brings it. */
+/**
+ * Until the push in flight ended: its gzip runs off the loop, so the fake clock alone never brings
+ * it. No bound of its own (a megabyte's gzip on a loaded machine takes many turns): a push that
+ * never ends fails on the test's timeout.
+ */
 async function settle(conn: DaemonConnection): Promise<void> {
   const inFlight = () => (conn as unknown as { hostSlicePushInFlight: boolean }).hostSlicePushInFlight
-  for (let i = 0; i < 5_000 && inFlight(); i++) await new Promise((r) => setImmediate(r))
-  expect(inFlight()).toBe(false)
+  while (inFlight()) await new Promise((r) => setImmediate(r))
 }
 
 /** Push `copy` and let it go, past the size pace of the copy before it (and any retry that was due). */
@@ -162,7 +165,7 @@ describe('a host copy after the first', () => {
     expect(String(d.sent[2].deltaGz).length).toBeGreaterThanOrEqual(DaemonConnection.COPY_BULK_BYTES)
     expect(d.sent.map((p) => p.bind)).toEqual([false, undefined, false])
     expect(d.held).toEqual(copyOf(big, 3))
-  })
+  }, 30_000)
 
   it('sends no whole copy after a delta refused because its Walnut moved; after any other refusal it does', async () => {
     for (const [errorKind, after] of [['walnut_home_busy', []], ['walnut_home_taken', []], ['not_owner', ['whole']]] as const) {

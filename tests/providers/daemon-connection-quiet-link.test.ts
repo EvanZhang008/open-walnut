@@ -276,6 +276,8 @@ describe('a quiet link, asked again', () => {
       await blackhole(proxy)
       expect(await conn.probeLiveness(600)).toBe(true)
       expect(conn.connected).toBe(true)
+      // The probe that answered lets go of its place once its own settle ran (a later turn): only then is the next one new.
+      await new Promise((r) => setImmediate(r))
       c.lane = { ready: true, lastHeardAt: Date.now() - 60_000, stop() {} }
       expect(await conn.probeLiveness(600)).toBe(false)
       await vi.waitFor(() => expect(conn.connected).toBe(false), { timeout: 5000 })

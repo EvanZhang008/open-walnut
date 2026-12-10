@@ -249,11 +249,11 @@ describe.skipIf(!BUN)('a Walnut from another data dir keeps its state on this ho
     // refused as another Walnut's, and every push after it went nowhere).
     const held = slice(HOME_B, 'copy-2', Date.now())
     const body = { home: HOME_B, host: held.host, sessions: held.sessions, tasks: [{ id: 'mtaskdel-0001', title: 'Made from a delta' }], requests: held.requests, boards: [], boardOf: {} }
-    const next = { v: 1 as const, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf: Date.now() }
-    const { delta } = diffHostSlice(sliceKeys(held), next)
+    const fromDelta = { v: 1 as const, ...body, hash: sliceBodyHash(JSON.stringify(body)), asOf: Date.now() }
+    const { delta } = diffHostSlice(sliceKeys(held), fromDelta)
     expect(await b.rpc({ cmd: 'host.slice', delta })).toMatchObject({ ok: true, applied: true })
-    const kept = await waitFor(() => { try { const j = readJson(path.join(RUN_DIR, 'offline-host', `slice-${sha(HOME_A)}.json`)); return j.hash === next.hash ? j : undefined } catch { return undefined } }, 15_000, 'the copy made from the delta')
-    expect(kept).toMatchObject({ home: HOME_A, hash: next.hash })
+    const kept = await waitFor(() => { try { const j = readJson(path.join(RUN_DIR, 'offline-host', `slice-${sha(HOME_A)}.json`)); return j.hash === fromDelta.hash ? j : undefined } catch { return undefined } }, 15_000, 'the copy made from the delta')
+    expect(kept).toMatchObject({ home: HOME_A, hash: fromDelta.hash })
     // Back to the copy the tests after this one name.
     expect(await b.rpc({ cmd: 'host.slice', slice: slice(HOME_B, 'copy-2', Date.now()) })).toMatchObject({ ok: true })
 
