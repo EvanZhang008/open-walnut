@@ -8,9 +8,9 @@
  * otherwise no part, so another thread's words never land on a card. Invented garden data.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { partsFromTurn, withEarlierParts } from '../../../src/core/org/reply-card-earlier.js'
+import { earlierLines, partsFromTurn, withEarlierParts } from '../../../src/core/org/reply-card-earlier.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
-import { needsPatch } from '../../../src/core/org/reply-card-decision.js'
+import { cardsNowRead, needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -92,5 +92,35 @@ describe('a decision line held from the Stop check', () => {
     const out = withEarlierParts([...held(decision), ...cards(line(FENCE, 'working'))], [`${words}\n${decision}`, line(FENCE, 'working')])
     const t = { title: 'Fence wire', titled: true, state: 'working', messages: [] } as unknown as OrgThread
     expect(needsPatch(t, out[0])).toMatchObject({ state: 'needs', ask, reply: words, reply_is: 'reply' })
+  })
+})
+
+describe('a merge line never takes the place of a state line for its thread (2026-12-10: the answer was stored nowhere)', () => {
+  const thread = (id: string, more: Record<string, unknown> = {}) => ({ id, title: id, state: 'working', messages: [], createdAt: at(0), updatedAt: at(0), by: 'task:lead-1', ...more })
+  const file = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS)] } as never
+  const merge = `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
+
+  it('earlier messages: an answered line, then a merge-only line for the same thread, both kept', () => {
+    const out = earlierLines(file, [cards(`${seedsPart}\n\n${line(SEEDS)}`), cards(merge)])
+    expect(out.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, 'answered'], [SEEDS, `merge ${FENCE}`]])
+  })
+
+  it('a newer line of its own kind still wins: a later state line over an earlier one', () => {
+    const out = earlierLines(file, [cards(`${seedsPart}\n\n${line(SEEDS)}`), cards(`Checking.\n\n${line(SEEDS, 'working')}`)])
+    expect(out.map((c) => c.state)).toEqual(['working'])
+  })
+
+  it('a state line and a merge line that name one thread now are both kept, in the order written', () => {
+    const OLD = 'th-dddddddddddd'
+    const moved = { version: 1, taskId: 'lead-1', threads: [thread(FENCE), thread(SEEDS, { was: [OLD] })] } as never
+    const now = cardsNowRead(moved, [...cards(`${seedsPart}\n\n${line(OLD)}`), ...cards(merge)])
+    expect(now.cards.map((c) => [c.thread, c.state ?? `merge ${c.merge}`])).toEqual([[SEEDS, 'answered'], [SEEDS, `merge ${FENCE}`]])
+    expect(now.dropped).toEqual([])
+  })
+
+  it('a merge line takes no words from the turn: its thread\'s state line holds them', () => {
+    on()
+    const out = partsFromTurn([...cards(`${seedsPart}\n\n${line(SEEDS)}`), ...cards(merge)], [`${seedsPart}\n\n${line(SEEDS)}`, merge])
+    expect(out.map((c) => c.part?.trim() ?? '')).toEqual([seedsPart, ''])
   })
 })

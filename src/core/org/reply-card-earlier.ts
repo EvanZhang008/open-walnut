@@ -32,7 +32,7 @@ import { cardReadNow } from './card-read-now.js';
 import { readCardTurn, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
-import { cardsNow, turnLinesNow } from './reply-card-decision.js';
+import { cardsNow, lineSlot, turnLinesNow } from './reply-card-decision.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import type { ThreadsFile } from './threads-model.js';
 
@@ -55,7 +55,8 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
   const lastWhole = at >= 0 && !reads[at].tagged && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(messages[at]) : '';
   return cards.map((c) => {
-    if (!wordless(c)) return c;
+    // A merge line speaks for no words (lib/card-turn.ts withTurnParts): the thread's state line of the turn takes them.
+    if (!wordless(c) || c.merge) return c;
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     if (replyPartText(words)) return { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
@@ -68,10 +69,14 @@ export function withEarlierParts(cards: CardTag[], replies: readonly string[], f
   return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file) : cards;
 }
 
-/** The lines of the turn's earlier messages (`blocks`, oldest first), as they name threads now: the newest for a thread two name (reply-card.ts). Pure. */
+/**
+ * The lines of the turn's earlier messages (`blocks`, oldest first), as they name threads now: the newest
+ * of each kind for a thread two name (reply-card-decision.ts lineSlot: a merge line never drops a state
+ * line), reply-card.ts. Pure.
+ */
 export function earlierLines(file: ThreadsFile, blocks: readonly (readonly CardTag[])[]): CardTag[] {
   const seen = new Set<string>();
   const newest: CardTag[] = [];
-  for (const b of [...blocks].reverse()) for (const c of [...b].reverse()) if (!seen.has(c.thread)) { seen.add(c.thread); newest.unshift(c); }
+  for (const b of [...blocks].reverse()) for (const c of [...b].reverse()) if (!seen.has(lineSlot(c))) { seen.add(lineSlot(c)); newest.unshift(c); }
   return cardsNow(file, newest);
 }

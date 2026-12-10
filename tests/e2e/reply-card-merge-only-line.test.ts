@@ -1,0 +1,126 @@
+/**
+ * One turn, two messages: the first answers his new question above a state line on the thread Walnut
+ * opened for it, the second (after the Stop check asked to place that thread) holds only a merge line
+ * for it. On a real server with only the CLI faked (src/core/org/reply-card.ts applyReplyCards).
+ *
+ * Before the fix the merge-only line of the last message shadowed the first message's line for the
+ * same thread (the newest line per thread won, whatever it carried), so the merge moved his question
+ * with no reply and no answer: the answer was stored nowhere. A merge line says no state and no
+ * words; it never shadows a state line. After the turn's merges the kept line is written as the
+ * thread is now (the merge target): its state, latest, reply and part land under the moved request.
+ * Guards: the same with threads_reply_said off; a last message whose own state line names the target
+ * (that one still wins); a last message whose own state line names the thread (it still wins).
+ * Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-merge-only-line'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
+import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000f0d17'
+const FLAGS = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
+const SUMMER = 'Turn the compost heap every 2 weeks in summer, when it runs warm.'
+
+const thread = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+const shape = async (id: string) => requestsOf(await thread(id)).map((r) => ({ no: r.no, replies: r.replies.map((x) => x.kind) }))
+const heldBy = async (id: string, words: string) => (await thread(id)).messages.find((m) => m.answer?.text === words)
+
+/** His question on a thread of its own, and the thread Walnut opened for it. */
+async function asksApart(text: string, home: string) {
+  await say(text)
+  const rows = await cliTakes()
+  const id = filedUnder(rows[0])
+  expect(id).not.toBe(home)
+  return { rows, id }
+}
+
+/** The turn: `first` streams, the Stop check reads it, the turn ends on `last`. */
+async function twoMessages(rows: Awaited<ReturnType<typeof cliTakes>>, first: string, last: string) {
+  await streamMessage(first, rows)
+  await stopHook(first.slice(-400))
+  await streamMessage(last)
+  await questionAfter(await resultEnds(rows, last))
+}
+
+/** The thread every later question merges into: his first question there, answered. */
+async function heap(): Promise<string> {
+  await say('How often should the compost heap be turned?')
+  const rows = await cliTakes()
+  const id = filedUnder(rows[0])
+  flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Compost.'
+  await questionAfter(await turnEnds(rows, `${SUMMER}\n\n<walnut-card thread="${id}" state="answered"/>`))
+  await vi.waitFor(async () => { expect((await shape(id))[0]?.replies).toEqual(['answer']) }, { timeout: 10_000, interval: 200 })
+  return id
+}
+
+/** A merge-only last message: the first message's answer lands under the moved request on the target. */
+async function mergeOnly(home: string, n: number): Promise<void> {
+  const words = `Every ${n + 2} to ${n + 3} weeks in winter: the heap cools, so turning it less keeps what heat it has.`
+  const latest = `Every ${n + 2} to ${n + 3} weeks in winter`
+  const { rows, id } = await asksApart(`How often in winter, round ${n}?`, home)
+  await twoMessages(rows, `${words}\n\n<walnut-card thread="${id}" state="answered" title="Winter compost turning" latest="${latest}"/>`, `<walnut-card thread="${id}" merge="${home}"/>`)
+  await vi.waitFor(async () => { expect((await heldBy(home, words))?.answer?.part).toBe(true) }, { timeout: 10_000, interval: 200 })
+  const moved = (await heldBy(home, words))!
+  expect(moved.mergedFrom).toBe(id)
+  const t = await thread(home)
+  expect(t.state).toBe('answered')
+  expect(t.latest).toBe(latest)
+  // The moved request holds the answer as its reply: one reply, the answer kind.
+  const reqs = await shape(home)
+  const no = (moved as { req?: number }).req
+  expect(reqs.find((r) => r.no === no)?.replies).toEqual(['answer'])
+}
+
+describe('a merge-only last message never drops the first message\'s answered line', () => {
+  let home = ''
+  let n = 0
+
+  beforeAll(async () => {
+    await startFlow({ sid: SID, title: 'Compost heap helper', project: 'Garden' })
+    await setTag(true, { ...FLAGS, threads_reply_said: true })
+    await vi.waitFor(() => { expect(threadsRequestsNow() && replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    home = await heap()
+  }, 60_000)
+  afterAll(stopFlow)
+
+  it('threads_reply_said on: the answer, its state and latest land on the target under the moved request', async () => {
+    await mergeOnly(home, ++n)
+  }, 90_000)
+
+  it('threads_reply_said off: the same', async () => {
+    await setTag(true, { ...FLAGS, threads_reply_said: false })
+    await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
+    await mergeOnly(home, ++n)
+    await setTag(true, { ...FLAGS, threads_reply_said: true })
+    await vi.waitFor(() => { expect(replySaidNow()).toBe(true) }, { timeout: 5000 })
+  }, 90_000)
+
+  it('a last message with its own state line on the target: that line still wins', async () => {
+    const { rows, id } = await asksApart('What goes in with the autumn leaves?', home)
+    const first = 'Shred the leaves first and mix one part leaves to one part kitchen scraps.'
+    const last = 'Add a spade of finished compost too: it starts the new layer off quickly.'
+    await twoMessages(rows, `${first}\n\n<walnut-card thread="${id}" state="working" latest="Mixing leaves"/>`,
+      `${last}\n\n<walnut-card thread="${home}" state="answered" latest="Leaves, scraps and a spade of compost"/>\n\n<walnut-card thread="${id}" merge="${home}"/>`)
+    await vi.waitFor(async () => { expect((await heldBy(home, last))?.mergedFrom).toBe(id) }, { timeout: 10_000, interval: 200 })
+    const t = await thread(home)
+    expect(t.state).toBe('answered')
+    expect(t.latest).toBe('Leaves, scraps and a spade of compost')
+  }, 90_000)
+
+  it('a last message with its own state line on the thread, no merge: that line still wins', async () => {
+    const { rows, id } = await asksApart('Separately: should the heap be covered in the rain?', home)
+    await twoMessages(rows, `Yes, cover it.\n\n<walnut-card thread="${id}" state="answered" latest="Cover it"/>`,
+      `Checking whether the tarp lets it breathe first.\n\n<walnut-card thread="${id}" state="working" latest="Checking the tarp"/>`)
+    await vi.waitFor(async () => { expect((await thread(id)).latest).toBe('Checking the tarp') }, { timeout: 10_000, interval: 200 })
+    expect((await thread(id)).state).toBe('working')
+  }, 90_000)
+})
