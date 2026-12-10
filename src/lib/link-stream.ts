@@ -19,7 +19,7 @@
 import net from 'node:net'
 import { Duplex } from 'node:stream'
 import type { UploadPacer } from './upload-pacer.js'
-import { LinkWindow } from './link-window.js'
+import { LINK_PIECE, LINK_WINDOW, LinkWindow, STREAM_WINDOW } from './link-window.js'
 
 export type StreamPeer = 'primary' | 'companion' | 'follower'
 
@@ -158,8 +158,8 @@ export function heardNote(heardAgoMs: number | null): string {
   return heardAgoMs >= HEARING_MS ? `; the link had heard nothing for ${s}s` : `; the link was still hearing frames (last ${s}s ago)`
 }
 
-const CHUNK = 48 * 1024
-const DEFAULT_WINDOW = 256 * 1024
+const CHUNK = LINK_PIECE
+const DEFAULT_WINDOW = STREAM_WINDOW
 /**
  * At most this many bytes of all streams of one link are in flight (sent, not acked), plus one
  * piece per stream (link-window.ts), so a small answer waits behind about that much on a slow
@@ -169,7 +169,7 @@ const DEFAULT_WINDOW = 256 * 1024
  * at 10 s and a send into a live session on that host waited 45 s for its answer. A link of
  * 10 MB/s at 50 ms carries 512 KB per round trip, so this does not slow a fast link.
  */
-const DEFAULT_LINK_WINDOW = 1024 * 1024
+const DEFAULT_LINK_WINDOW = LINK_WINDOW
 const DEFAULT_OPEN_TIMEOUT_MS = 10_000
 /** A link that heard a frame this recently is still hearing frames (heardNote says so in the same words). */
 const HEARING_MS = 5_000

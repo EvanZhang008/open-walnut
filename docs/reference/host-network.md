@@ -539,8 +539,10 @@ not unacked: the link is ordered, so once a later piece of any stream is acked, 
 stream whose reader stopped no longer count against the others (its own window still holds it).
 A session's catch-up replay after a reconnect (`daemon-session-replay.ts`) reads its stream file
 in 64 KB pieces and sends the next only while the session socket holds under 256 KB unwritten;
-the attach answers after the last replayed line, and the live lines read meanwhile follow the
-answer. Past the daemon's socket, walnut-net's QUIC stream window (about 1.25 MB by default)
+the attach answers after the last replayed line (outside the daemon's command drain, so a
+swap never waits on a slow replay), and the session's events meanwhile (live lines, its exit)
+follow the answer. A terminal the link's room stopped goes on once the link is half empty, not
+at every ack. Past the daemon's socket, walnut-net's QUIC stream window (about 1.25 MB by default)
 still holds what the link has not carried yet.
 
 The host copy goes as what changed since the one the daemon holds (`host-slice-delta-v1`,

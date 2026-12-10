@@ -12,9 +12,10 @@
  * Order stays what the client relies on: every replayed line, then the attach's answer (its
  * `currentOffset` is where the replay ended, which the client takes as its cursor: a later line
  * that came before the answer would be dropped as already seen), then the session's live lines.
- * The live lines the tailer reads meanwhile are held for that client (`hold`) and sent on the
- * turn of the event loop after the replay resolved, so after the answer its caller sends at once.
- * A second attach of the same session on the same socket waits for the first one's replay.
+ * The session's events meanwhile (its live lines, its exit, its stderr tail) are held for that
+ * client (`hold`) and sent on the turn of the event loop after the replay resolved, so after the
+ * answer its caller sends at once. A second attach of the same session on the same socket, one
+ * with nothing to replay too, waits for the first one's replay.
  */
 import fs from 'node:fs'
 import type { DaemonLog } from './daemon-module-deps.js'
@@ -52,15 +53,19 @@ const HOLD_MAX_BYTES = 32 * 1024 * 1024
 /** How often a replay waiting for its socket to drain looks again. */
 const DRAIN_POLL_MS = 10
 
-interface Held { line: string; v: number; local?: Record<string, unknown> }
-interface Hold { depth: number; lines: Held[]; bytes: number; overflow: boolean; chain: Promise<void> }
+/** An event held for one client during its replay: a live line (`jsonl`), an `exit`, a `stderr_tail`. */
+interface Held { ev: string; data: Record<string, unknown>; local?: Record<string, unknown> }
+interface Hold { depth: number; held: Held[]; bytes: number; overflow: boolean; chain: Promise<void> }
+
+/** A permission-protocol line: never replayed (send below), so a held one always goes. */
+const isControlLine = (line: unknown) => typeof line === 'string' && line.includes('"type":"control_')
 
 export function createSessionReplay<W extends { readyState: number }>(deps: SessionReplayDeps<W>) {
   const { sendEvent, buffered, close, logMsg, wsId } = deps
   /** Per client, per session: the replays running or waiting, and the live lines held meanwhile. */
   const holds = new WeakMap<W, Map<string, Hold>>()
 
-  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  const sleep = (ms: number) => new Promise<void>((resolve) => { const t = setTimeout(resolve, ms); (t as { unref?: () => void }).unref?.() })
 
   /** Until the socket has room for another piece (or the client is gone). */
   async function drained(ws: W, job: ReplayJob): Promise<void> {
@@ -73,19 +78,24 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     }
   }
 
+  /** Whether a replay of `sid` to `ws` runs or waits (its live events are held). */
+  function replaying(ws: W, sid: string): boolean {
+    return holds.get(ws)?.has(sid) ?? false
+  }
+
   /**
-   * A live line of `sid` for `ws`: held while a replay of that session to that client runs
-   * (true), else the caller sends it now (false).
+   * An event of session `sid` for `ws` (a live `jsonl` line, its `exit`, its `stderr_tail`): held
+   * while a replay of that session to that client runs (true), else the caller sends it now (false).
    */
-  function hold(ws: W, sid: string, line: string, v: number, local?: Record<string, unknown>): boolean {
+  function hold(ws: W, sid: string, ev: string, data: Record<string, unknown>, local?: Record<string, unknown>): boolean {
     const h = holds.get(ws)?.get(sid)
     if (!h) return false
     if (h.overflow) return true
-    h.lines.push({ line, v, ...(local ? { local } : {}) })
-    h.bytes += line.length
+    h.held.push({ ev, data, ...(local ? { local } : {}) })
+    h.bytes += typeof data.line === 'string' ? data.line.length : 256
     if (h.bytes > HOLD_MAX_BYTES) {
       h.overflow = true
-      h.lines = []
+      h.held = []
       h.bytes = 0
       logMsg('error', 'replay: live lines held during a replay overflowed, closing the client', { sid, wsId: wsId(ws), cap: HOLD_MAX_BYTES })
     }
@@ -101,10 +111,18 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     let fh: fs.promises.FileHandle | null = null
     try {
       fh = await fs.promises.open(job.path, 'r')
-      let carry: Buffer = Buffer.alloc(0)
-      /** File offset of carry[0]. */
+      /** The start of a line longer than the pieces read so far: joined once its newline comes. */
+      const parts: Buffer[] = []
+      /** File offset of the first byte not yet sent (parts[0], or the next piece). */
       let base = pos
       let skipToLine = capped
+      const marker = (resumeAt: number) => {
+        const skippedBytes = resumeAt - from
+        logMsg('warn', 'addSubscriber: catch-up capped', { sid, fromOffset: from, currentOffset: to, skippedBytes, cap: maxBytes })
+        // Same shape as appendSystemMarker's lines, but sent to this ws only and never written
+        // to the file. Its v is where the replay resumes.
+        if (ws.readyState === 1) { try { sendEvent(ws, 'jsonl', { sid, line: job.marker(skippedBytes, resumeAt), v: resumeAt }) } catch {} }
+      }
       while (pos < to) {
         if (ws.readyState !== 1 || !job.still()) return
         const len = Math.min(REPLAY_PIECE, to - pos)
@@ -112,20 +130,24 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
         const { bytesRead } = await fh.read(piece, 0, len, pos)
         if (bytesRead <= 0) break
         pos += bytesRead
-        const buf = carry.length ? Buffer.concat([carry, piece.subarray(0, bytesRead)]) : piece.subarray(0, bytesRead)
-        let start = 0
+        const read = piece.subarray(0, bytesRead)
+        const firstNl = read.indexOf(10)
         if (skipToLine) {
-          const nl = buf.indexOf(10)
-          if (nl === -1) { carry = Buffer.alloc(0); base = pos; continue }
+          if (firstNl === -1) { base = pos; continue }
           skipToLine = false
-          start = nl + 1
-          const resumeAt = base + start
-          const skippedBytes = resumeAt - from
-          logMsg('warn', 'addSubscriber: catch-up capped', { sid, fromOffset: from, currentOffset: to, skippedBytes, cap: maxBytes })
-          // Same shape as appendSystemMarker's lines, but sent to this ws only and never written
-          // to the file. Its v is where the replay resumes.
-          if (ws.readyState === 1) { try { sendEvent(ws, 'jsonl', { sid, line: job.marker(skippedBytes, resumeAt), v: resumeAt }) } catch {} }
+          base += firstNl + 1
+          marker(base)
+          const rest = read.subarray(firstNl + 1)
+          if (rest.length) parts.push(rest)
+          if (rest.indexOf(10) === -1) continue
+        } else {
+          parts.push(read)
+          // Still inside one long line: nothing to send yet, and no copy of what came before.
+          if (firstNl === -1) continue
         }
+        const buf = parts.length === 1 ? parts[0]! : Buffer.concat(parts)
+        parts.length = 0
+        let start = 0
         for (;;) {
           const nl = buf.indexOf(10, start)
           if (nl === -1) break
@@ -143,13 +165,15 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
           // Prefix match: '"control_request"' misses control_request_progress
           // (heartbeats for in-flight side_question requests, inc-1786165723472)
           // and any future control_* variant — the whole family is plumbing.
-          if (line.includes('"type":"control_')) continue
+          if (isControlLine(line)) continue
           try { sendEvent(ws, 'jsonl', { sid, line, v }) } catch {}
         }
-        carry = start < buf.length ? Buffer.from(buf.subarray(start)) : Buffer.alloc(0)
+        if (start < buf.length) parts.push(buf.subarray(start))
         base += start
         await drained(ws, job)
       }
+      // Over the cap with no line start in the window (one huge line): the marker still says what was skipped.
+      if (skipToLine) marker(to)
     } finally {
       try { await fh?.close() } catch {}
     }
@@ -199,19 +223,20 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     // Another attach began a replay meanwhile: its own end releases them.
     if (mine.depth > 0) return
     if (table.get(sid) === mine) table.delete(sid)
-    const lines = mine.lines
-    mine.lines = []
+    const held = mine.held
+    mine.held = []
     mine.bytes = 0
     if (mine.overflow) { try { close(ws) } catch {} return }
     if (ws.readyState !== 1) return
-    // Held lines the replay also carried (v at or before its end) are not sent twice.
-    for (const l of lines) {
-      if (l.v <= to) continue
-      try { sendEvent(ws, 'jsonl', { sid, line: l.line, v: l.v }, l.local) } catch {}
+    for (const e of held) {
+      // A held line the replay also carried (v at or before its end) is not sent twice; the
+      // replay skips control lines, so a held one always goes.
+      if (e.ev === 'jsonl' && typeof e.data.v === 'number' && e.data.v <= to && !isControlLine(e.data.line)) continue
+      try { sendEvent(ws, e.ev, e.data, e.local) } catch {}
     }
   }
 
-  return { run, hold }
+  return { run, hold, replaying }
 }
 
 export type SessionReplay<W extends { readyState: number }> = ReturnType<typeof createSessionReplay<W>>

@@ -6,8 +6,9 @@
  * A stream sends its next piece only while it has less than `window` unacked and the link has less
  * than `linkWindow` on the wire; a stream with less than one piece unacked always may, so a far
  * side that stops reading one stream never stops the others. The bytes on the link are then at
- * most `linkWindow` plus one piece per stream, so a small answer waits behind about that much on
- * a slow hop, never behind every large answer at once.
+ * most `linkWindow` plus one write per stream (a piece for a server's stream; a socket read or a
+ * pty's output for the daemon's, which pauses its source only after it sent what it read), so a
+ * small answer waits behind about that much on a slow hop, never behind every large answer at once.
  *
  * On the wire, not unacked: a link is one ordered connection, so an ack of a piece proves that
  * every byte the link sent before that piece reached the far side too. A stream whose far reader
@@ -16,6 +17,13 @@
  * 2026-12-10: five streams whose readers stalled held 5 x 256 KB unacked, past the 1 MiB link
  * window, and every other stream of the link sent one piece per round trip until they closed.
  */
+
+/** Bytes one stream may have unacked. */
+export const STREAM_WINDOW = 256 * 1024
+/** Bytes all streams of one link may have on the wire. 1 MiB is 32 s at 256 kbit/s, and a link of 10 MB/s at 50 ms carries 512 KB per round trip. */
+export const LINK_WINDOW = 1024 * 1024
+/** One piece of a stream's data: its base64 frame stays under the daemon's 128 K-character cap. */
+export const LINK_PIECE = 48 * 1024
 
 /** What the room needs of a stream. */
 export interface WindowedStream {
@@ -31,7 +39,26 @@ interface Piece { end: number; left: number }
 /** A stream's pieces in flight, oldest first; the first `delivered` of them are off the wire. */
 interface Flight { pieces: Piece[]; delivered: number }
 
-export class LinkWindow {
+/**
+ * A link's room as the daemon's port and terminal streams use it (stream-relay-core.ts,
+ * pty-stream-core.ts take it as an interface, so their factories read nothing at module scope).
+ */
+export interface LinkRoom {
+  mayAdd(stream: WindowedStream): boolean
+  /** Whether a source paused by the room may go on: as mayAdd, with hysteresis on the link part (optional). */
+  mayResume?(stream: WindowedStream): boolean
+  added(stream: WindowedStream, n: number): void
+  acked(stream: WindowedStream, n: number): void
+  gone(stream: WindowedStream): void
+}
+
+/** The rooms of every link, one each; `drop` when the link closed. */
+export interface LinkRooms<L> {
+  of(link: L): LinkRoom
+  drop(link: L): void
+}
+
+export class LinkWindow implements LinkRoom {
   /** Bytes this link has sent, all streams: a piece's `end` is this count after it. */
   private sent = 0
   /** Every byte the link sent up to here reached the far side (a piece ending here or later was acked). */
@@ -47,6 +74,18 @@ export class LinkWindow {
   /** Whether `stream` may send its next piece now; one that may not waits until room is freed. */
   mayAdd(stream: WindowedStream): boolean {
     const ok = stream.unacked < this.window && (stream.unacked < this.piece || this.wire < this.linkWindow)
+    if (ok) this.blocked.delete(stream)
+    else this.blocked.add(stream)
+    return ok
+  }
+
+  /**
+   * Whether a source the room paused may go on: within its own window as mayAdd, but held for the
+   * link until the wire is down to half the link window. A terminal (stopped and continued with
+   * signals) otherwise flips at every ack of any stream while the link stays full.
+   */
+  mayResume(stream: WindowedStream): boolean {
+    const ok = stream.unacked < this.window && (stream.unacked < this.piece || this.wire <= this.linkWindow / 2)
     if (ok) this.blocked.delete(stream)
     else this.blocked.add(stream)
     return ok

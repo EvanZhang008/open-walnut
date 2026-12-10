@@ -73,30 +73,7 @@ export interface OutHooks {
   gone(opened: boolean, error?: string, local?: boolean): void
 }
 
-/**
- * The room all of a link's port and terminal streams share (src/lib/link-window.ts, made by the
- * daemon and handed to both factories): a stream pauses its source while `mayAdd` says no, and
- * `wake` is called once room may be back.
- */
-export interface LinkRoom {
-  mayAdd(stream: WindowedStream): boolean
-  added(stream: WindowedStream, n: number): void
-  acked(stream: WindowedStream, n: number): void
-  gone(stream: WindowedStream): void
-}
-
-/** What a room needs of a stream (link-window.ts WindowedStream). */
-export interface WindowedStream {
-  unacked: number
-  readonly destroyed: boolean
-  wake(): void
-}
-
-/** The rooms of every link, one each; `drop` when the link closed. */
-export interface LinkRooms<L> {
-  of(link: L): LinkRoom
-  drop(link: L): void
-}
+import type { LinkRoom, LinkRooms, WindowedStream } from '../lib/link-window.js'
 
 export interface StreamRelayDeps<L> {
   /** Send one event frame to a link (the daemon's sendEvent). */

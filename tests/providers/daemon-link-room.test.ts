@@ -8,9 +8,9 @@
  * link at once, and a terminal on it was never held back for them.
  */
 import { describe, expect, it } from 'vitest'
-import { createStreamRelay, type LinkRooms, type PortSocket } from '../../src/providers/stream-relay-core.js'
+import { createStreamRelay, type PortSocket } from '../../src/providers/stream-relay-core.js'
 import { createPtyStreams, type PtyChild, type PtyTerminal } from '../../src/providers/pty-stream-core.js'
-import { LinkWindow } from '../../src/lib/link-window.js'
+import { LinkWindow, type LinkRooms } from '../../src/lib/link-window.js'
 
 const KB = 1024
 
@@ -123,7 +123,7 @@ describe('a link\'s port streams on the daemon', () => {
 })
 
 describe('a terminal on the same link', () => {
-  it('is stopped while previews fill the link and it has a piece in flight, and continued on an ack of theirs', () => {
+  it('is stopped while previews fill the link and it has a piece in flight, and continued once the link is half empty', () => {
     const h = harness()
     h.relay.openPty('lane', 'o9', { sid: 'o9', to: 'pty', command: 'exec sh', cols: 80, rows: 24 })
     const out = h.outs[0]!
@@ -132,7 +132,11 @@ describe('a terminal on the same link', () => {
     out(Buffer.alloc(60 * KB, 2))
     expect(h.dataOn('lane', 'o9')).toBe(60 * KB)
     expect(h.signals).toEqual(['SIGSTOP'])
+    // One preview's ack leaves the link still more than half full: no continue and stop again at every ack.
     h.relay.frame('lane', 'ack', { sid: 'o1', n: h.dataOn('lane', 'o1') })
+    h.relay.frame('lane', 'ack', { sid: 'o2', n: h.dataOn('lane', 'o2') })
+    expect(h.signals).toEqual(['SIGSTOP'])
+    h.relay.frame('lane', 'ack', { sid: 'o3', n: h.dataOn('lane', 'o3') })
     expect(h.signals).toEqual(['SIGSTOP', 'SIGCONT'])
   })
 })

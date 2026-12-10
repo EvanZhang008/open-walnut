@@ -101,11 +101,12 @@ describe('live lines during a replay', () => {
     const to = ends[ends.length - 1]!
     const run = replay.run(ws, { sid: 's', path: file, from: 0, to: () => to, maxBytes: 8 * 1024 * KB, marker: () => '', still: () => true })
     // The tailer reads two more lines meanwhile, and one the replay also carries.
-    expect(replay.hold(ws, 's', lines[lines.length - 1]!, to)).toBe(true)
-    expect(replay.hold(ws, 's', '{"live":1}', to + 11)).toBe(true)
-    expect(replay.hold(ws, 's', '{"live":2}', to + 22)).toBe(true)
+    const live = (line: string, v: number) => ['jsonl', { sid: 's', line, v }] as const
+    expect(replay.hold(ws, 's', ...live(lines[lines.length - 1]!, to))).toBe(true)
+    expect(replay.hold(ws, 's', ...live('{"live":1}', to + 11))).toBe(true)
+    expect(replay.hold(ws, 's', ...live('{"live":2}', to + 22))).toBe(true)
     // An unrelated session's line is not held.
-    expect(replay.hold(ws, 'other', '{"x":1}', 5)).toBe(false)
+    expect(replay.hold(ws, 'other', 'jsonl', { sid: 'other', line: '{"x":1}', v: 5 })).toBe(false)
     const drain = setInterval(() => { unwritten = 0 }, 5)
     const end = await run
     // The caller answers in this same tick.
@@ -118,6 +119,77 @@ describe('live lines during a replay', () => {
     expect(tail).toEqual(['ANSWER', '{"live":1}', '{"live":2}'])
     expect(sent.filter((s) => s.line === lines[lines.length - 1]).length).toBe(1)
     // After the release, a live line goes at once.
-    expect(replay.hold(ws, 's', '{"live":3}', to + 33)).toBe(false)
+    expect(replay.hold(ws, 's', ...live('{"live":3}', to + 33))).toBe(false)
+  })
+})
+
+describe('the replay\'s edge cases', () => {
+  const quietSocket = () => {
+    const sent: Array<{ ev: string; line?: string; v?: number }> = []
+    const ws = { readyState: 1 }
+    const replay = createSessionReplay<typeof ws>({
+      sendEvent: (_ws, ev, data) => { sent.push({ ev, line: data.line as string | undefined, v: data.v as number | undefined }) },
+      buffered: () => 0,
+      close: () => {},
+      logMsg: () => {},
+      wsId: () => 1,
+    })
+    return { ws, sent, replay }
+  }
+
+  it('an exit during a replay comes after the replayed lines and the answer', async () => {
+    const { file, ends, lines } = streamFile(200)
+    const { ws, sent, replay } = quietSocket()
+    const to = ends[ends.length - 1]!
+    const run = replay.run(ws, { sid: 's', path: file, from: 0, to: () => to, maxBytes: 8 * 1024 * KB, marker: () => '', still: () => true })
+    expect(replay.hold(ws, 's', 'exit', { sid: 's', code: 0 })).toBe(true)
+    await run
+    sent.push({ ev: 'ANSWER' })
+    await new Promise((r) => setImmediate(r))
+    expect(sent.map((e) => e.ev).slice(-2)).toEqual(['ANSWER', 'exit'])
+    expect(sent.filter((e) => e.ev === 'jsonl').map((e) => e.line)).toEqual(lines)
+  })
+
+  it('a line longer than a piece arrives whole, with its v', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-paced-'))
+    const file = path.join(dir, 'stream.jsonl')
+    const long = JSON.stringify({ type: 'user', text: 'y'.repeat(300 * KB) })
+    fs.writeFileSync(file, '{"a":1}\n' + long + '\n{"b":2}\n')
+    const to = fs.statSync(file).size
+    const { ws, sent, replay } = quietSocket()
+    await replay.run(ws, { sid: 's', path: file, from: 0, to: () => to, maxBytes: 8 * 1024 * KB, marker: () => '', still: () => true })
+    expect(sent.map((e) => e.line)).toEqual(['{"a":1}', long, '{"b":2}'])
+    expect(sent.map((e) => e.v)).toEqual([8, 8 + Buffer.byteLength(long) + 1, to])
+  })
+
+  it('a capped window with no line start in it still sends the marker', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-paced-'))
+    const file = path.join(dir, 'stream.jsonl')
+    fs.writeFileSync(file, 'z'.repeat(400 * KB) + '\n')
+    const to = fs.statSync(file).size
+    const { ws, sent, replay } = quietSocket()
+    await replay.run(ws, { sid: 's', path: file, from: 0, to: () => to, maxBytes: 100 * KB, marker: (skipped, at) => `marker ${skipped} ${at}`, still: () => true })
+    expect(sent.map((e) => e.line)).toEqual([`marker ${to} ${to}`])
+  })
+
+  it('an attach that has nothing to replay waits for a replay of the same session to the same client', async () => {
+    const { file, ends } = streamFile(2000)
+    const sock = slowSocket()
+    const sid = 's1'
+    const session = { jsonlPath: file, watcher: { offset: ends[ends.length - 1]!, pollTimer: null }, subscribers: new Subscribers<typeof sock.ws>() }
+    const tailer = createDaemonSessionTailer({
+      sessions: new Map([[sid, session]]), wsId: () => 1, logMsg: () => {}, parsedFor: () => undefined,
+      sendEvent: (_ws: unknown, ev: string, data: Record<string, unknown>) => sock.take({ ev, ...data }),
+      socketBuffered: () => sock.unwritten, closeClient: () => {},
+    } as never)
+    const order: string[] = []
+    const first = tailer.addSubscriber(sock.ws as never, sid, 0).then(() => order.push('first'))
+    const second = tailer.addSubscriber(sock.ws as never, sid, Number.MAX_SAFE_INTEGER).then(() => order.push('second'))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(order).toEqual([])
+    const drain = setInterval(() => { sock.unwritten = 0 }, 5)
+    await Promise.all([first, second])
+    clearInterval(drain)
+    expect(order).toEqual(['first', 'second'])
   })
 })

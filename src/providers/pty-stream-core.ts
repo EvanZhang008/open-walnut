@@ -40,7 +40,7 @@
  * Imported by daemon-standalone.ts. The factory body references NOTHING at module scope.
  */
 
-import type { LinkRoom, LinkRooms, WindowedStream } from './stream-relay-core.js'
+import type { LinkRoom, LinkRooms, WindowedStream } from '../lib/link-window.js'
 
 /** A pty as Bun's `Bun.spawn(argv, { terminal })` gives it (src/lib/pty.ts uses the same). */
 export interface PtyTerminal {
@@ -136,9 +136,11 @@ export function createPtyStreams<L>(deps: PtyStreamDeps<L>) {
     return deps.rooms ? deps.rooms.of(end.link) : ownRoom
   }
 
-  /** Room again for a stopped terminal: what the pause stopped goes on. */
+  /** Room again for a stopped terminal: what the pause stopped goes on (with the room's hysteresis, so no stop and continue at every ack). */
   function resumeIfRoom(end: PtyEnd): void {
-    if (!end.paused || !tracked(end) || !roomOf(end).mayAdd(end)) return
+    if (!end.paused || !tracked(end)) return
+    const room = roomOf(end)
+    if (!(room.mayResume ? room.mayResume(end) : room.mayAdd(end))) return
     resume(end)
   }
 

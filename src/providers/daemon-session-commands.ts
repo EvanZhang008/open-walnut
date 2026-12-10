@@ -151,17 +151,21 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     // current offset so reconnecting clients see no gap, and answers once the
     // last replayed line went: the client takes currentOffset as its cursor, so
     // a line after it that came first would be dropped as already seen.
-    const replayedTo = alive ? await addSubscriber(ws, sid, offset) : undefined
-
-    sendOk(ws, id, {
-      pid: session.pid,
+    const found = session
+    const reply = (replayedTo: unknown) => sendOk(ws, id, {
+      pid: found.pid,
       alive,
-      state: session.state,
-      exitCode: session.exitCode,
-      outputFile: session.jsonlPath,
-      currentOffset: typeof replayedTo === 'number' ? replayedTo : session.watcher ? session.watcher.offset : 0,
-      pendingCtrl: session.pendingCtrl,
+      state: found.state,
+      exitCode: found.exitCode,
+      outputFile: found.jsonlPath,
+      currentOffset: typeof replayedTo === 'number' ? replayedTo : found.watcher ? found.watcher.offset : 0,
+      pendingCtrl: found.pendingCtrl,
     })
+    if (!alive) return reply(undefined)
+    // Not awaited: the attach is done once subscribed, and a daemon swap's drain (which waits for
+    // the commands it took) never waits on a replay paced by a thin link. A swap that cuts the
+    // socket meanwhile leaves the client to attach again from its cursor.
+    void Promise.resolve(addSubscriber(ws, sid, offset)).then(reply, () => reply(undefined))
   }
 
   // Read-only recovery query. Not reachable from bridge, follower or lane sockets.

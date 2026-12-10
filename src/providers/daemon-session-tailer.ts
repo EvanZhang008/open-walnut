@@ -91,8 +91,16 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
   function liveLine(ws: W, sid: string, line: string, v: number, parse: () => unknown): void {
     let local: Record<string, unknown> | undefined
     try { local = parsedFor(ws, parse) } catch {}
-    if (replay.hold(ws, sid, line, v, local)) return
-    try { sendEvent(ws, 'jsonl', { sid, line, v }, local) } catch {}
+    subscriberEvent(ws, sid, 'jsonl', { sid, line, v }, local)
+  }
+
+  /**
+   * An event of session `sid` for one subscriber (a live line, its `exit`, its `stderr_tail`): now,
+   * or after the replay that subscriber is getting, so it comes in file order behind the replay.
+   */
+  function subscriberEvent(ws: W, sid: string, ev: string, data: Record<string, unknown>, local?: Record<string, unknown>): void {
+    if (replay.hold(ws, sid, ev, data, local)) return
+    try { sendEvent(ws, ev, data, local) } catch {}
   }
 
   // Idempotent: if the session already has a watcher, does nothing.
@@ -120,7 +128,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     for (const ws of s.subscribers) {
       if (ws.readyState === 1) {
         recipientWsIds.push(wsId(ws))
-        try { sendEvent(ws, 'stderr_tail', { sid, tail }) } catch {}
+        subscriberEvent(ws, sid, 'stderr_tail', { sid, tail })
       }
     }
     logMsg('info', 'stderr_tail fan-out', { sid, subscriberCount: s.subscribers.size, recipientWsIds })
@@ -518,7 +526,9 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     const start = typeof fromOffset === 'number' && fromOffset >= 0 ? fromOffset : 0
     const offsetNow = () => (session.watcher ? session.watcher.offset : 0)
     const currentOffset = offsetNow()
-    if (!(start < currentOffset)) {
+    // An earlier replay of this session to this client still runs: this attach waits for it too
+    // (its answer must not pass lines that one has not sent yet).
+    if (!(start < currentOffset) && !replay.replaying(ws, sid)) {
       logMsg('info', 'addSubscriber: no replay (future-only)', {
         sid, fromOffset: start, currentOffset,
       })
@@ -542,13 +552,13 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
         session_id: sid,
         timestamp: new Date().toISOString(),
       }),
-      // Until the client leaves; a session renamed or reaped meanwhile still gets the lines the
-      // answer's offset says were sent.
-      still: () => session.subscribers.has(ws),
+      // Until the client's socket closes: a session that exits meanwhile (its subscribers are
+      // cleared, its exit is held behind the replay) still sends every line the answer's offset counts.
+      still: () => true,
     })
   }
 
-  return { ensureWatcher, stopSessionWatcher, addSubscriber }
+  return { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent }
 }
 
 /** What createDaemonSessionTailer returns (the runtime names its type, so the session areas that call each other infer no cycle). */

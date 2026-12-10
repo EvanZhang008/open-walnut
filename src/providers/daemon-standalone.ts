@@ -87,7 +87,7 @@ import { createPluginJobSupervisor } from './plugin-jobs-core.js'
 import { createPluginJobDoor } from './plugin-job-door.js'
 import { createStreamRelay } from './stream-relay-core.js'
 import { createPtyStreams, type PtyChild, type PtySpawnOptions } from './pty-stream-core.js'
-import { LinkWindow } from '../lib/link-window.js'
+import { LINK_PIECE, LINK_WINDOW, LinkWindow, STREAM_WINDOW } from '../lib/link-window.js'
 import { lineUuidOf } from './line-fate-core.js'
 import { createHostStart, type HostStartPlan } from './host-start-core.js'
 import { createFollowerEntry, type FollowerAnswer } from './follower-entry-core.js'
@@ -1504,8 +1504,9 @@ const core = createDaemonCore<SessionData>({
   },
   broadcastExitToWatchersFn: (session, code, stderrTail) => {
     // Fan exit to all current subscribers, then close watcher + clear set.
+    // A subscriber still getting its catch-up replay hears the exit after it (daemon-session-replay.ts).
     for (const client of session.subscribers) {
-      sendEvent(client, 'exit', { sid: sessionSidOf(session), code, stderr: stderrTail })
+      subscriberEvent(client, sessionSidOf(session), 'exit', { sid: sessionSidOf(session), code, stderr: stderrTail })
     }
     stopSessionWatcher(sessionSidOf(session))
     session.subscribers.clear()
@@ -3336,7 +3337,7 @@ const linkRoomByWs = new Map<ServerWebSocket<WsData>, LinkWindow>()
 const linkRooms = {
   of(ws: ServerWebSocket<WsData>): LinkWindow {
     let room = linkRoomByWs.get(ws)
-    if (!room) { room = new LinkWindow(256 * 1024, 1024 * 1024, 48 * 1024); linkRoomByWs.set(ws, room) }
+    if (!room) { room = new LinkWindow(STREAM_WINDOW, LINK_WINDOW, LINK_PIECE); linkRoomByWs.set(ws, room) }
     return room
   },
   drop(ws: ServerWebSocket<WsData>): void {
@@ -6217,7 +6218,7 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
     return n
   },
   closeClient: (ws) => { try { ws.close() } catch {} } })
-const { ensureWatcher, stopSessionWatcher, addSubscriber } = sessionTailer
+const { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent } = sessionTailer
 
 // ── Attach, send, sendRaw, the turn-start marker, setMode, status (daemon-session-commands.ts) ──
 // What is defined further down in the body is asked on use.
