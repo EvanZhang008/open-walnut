@@ -135,7 +135,18 @@
     width: 100%;
     min-width: 0;
     justify-content: flex-start;
-    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  /* Its base line is a line of its own, straight from edge to edge: drawn as the tab's inset shadow
+     it followed the tab's corners and bent up at both ends (2026-12-10 audit, the Phones & Cloud ways). */
+  .wn-tabs.wn-tabs-wrap > .wn-tab::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--border);
+    pointer-events: none;
   }
   .wn-tabs.wn-tabs-wrap > .wn-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
   .wn-tabs-wrap > .wn-tab .wn-tab-text { flex: 1 1 auto; }
