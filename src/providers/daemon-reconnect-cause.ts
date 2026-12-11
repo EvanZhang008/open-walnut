@@ -78,6 +78,8 @@ export interface ReconnectCause {
   since: number
   /** When this failure was seen. */
   at: number
+  /** When the attempt that failed began (a dial can span a sleep and fail on the wake). */
+  attemptStartedAt?: number
   standing: boolean
   retryAt?: number
 }
@@ -107,6 +109,8 @@ export function clearReconnectCause(host?: string): void {
  */
 interface SignalStore {
   lastSignalAt: number
+  /** The last wake signal alone (a network change is no sleep): wokeSinceAttempt reads it. */
+  lastWakeAt: number
   /**
    * Every signal noted so far, counted the moment it is noted: daemon-connection.ts tells what a link
    * said before a signal from what it said after by this count, never by the clock (review 6: a ping
@@ -122,13 +126,38 @@ interface SignalStore {
 const SIGNAL_KEY = Symbol.for('open-walnut.hostSignal')
 function store(): SignalStore {
   const g = globalThis as { [SIGNAL_KEY]?: SignalStore }
-  return (g[SIGNAL_KEY] ??= { lastSignalAt: 0, signalCount: 0, thawed: null })
+  const s = (g[SIGNAL_KEY] ??= { lastSignalAt: 0, lastWakeAt: 0, signalCount: 0, thawed: null })
+  // A store an older copy of this module made (a plugin bundle) has no wake field yet.
+  s.lastWakeAt ??= 0
+  return s
 }
 
-export function noteHostSignal(at: number): void {
+export function noteHostSignal(at: number, kind: 'wake' | 'network' = 'network'): void {
   const s = store()
   s.lastSignalAt = Math.max(s.lastSignalAt, at)
+  if (kind === 'wake') s.lastWakeAt = Math.max(s.lastWakeAt, at)
   s.signalCount += 1
+}
+
+/** Epoch ms of this machine's last wake from sleep (a dark wake too), 0 when none was seen. */
+export function lastHostWakeAt(): number {
+  return store().lastWakeAt
+}
+
+/**
+ * The epoch ms of the wake that came after `cause`'s attempt began, or null when none did.
+ * A dial that began before a sleep (or in a dark wake: a few seconds of CPU with the lid shut)
+ * failed for a network that was asleep, not for anything true after the wake (2026-12-11 17:45Z:
+ * a dial begun in a dark wake at 17:41:01 ran out of time 0.6 s after the real wake, and the page
+ * said "the Walnut server did not start" while it ran all along). A thaw the wake tick has not
+ * noted yet counts as a wake now. Only within WAKE_GRACE_MS of the wake: past it "just woke" is no
+ * longer true, and the failure reads as the last attempt again (the loop has dialled since, or stopped).
+ */
+export function wokeSinceAttempt(cause: Pick<ReconnectCause, 'at' | 'attemptStartedAt'>, now: number = Date.now()): number | null {
+  const s = store()
+  const began = cause.attemptStartedAt ?? cause.at
+  if (s.lastWakeAt > 0 && began < s.lastWakeAt) return now - s.lastWakeAt < WAKE_GRACE_MS ? s.lastWakeAt : null
+  try { return s.thawed?.() ? now : null } catch { return null }
 }
 
 export function lastHostSignalAt(): number {
@@ -166,4 +195,5 @@ export function ownWakeExplains(now: number = Date.now()): boolean {
 /** Test seam: forget the last signal's time. The count only grows: a link still open must never see it go back. */
 export function resetHostSignalForTest(): void {
   store().lastSignalAt = 0
+  store().lastWakeAt = 0
 }

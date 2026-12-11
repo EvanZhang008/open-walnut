@@ -194,7 +194,7 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       const { host } = hostOf(body)
       const kind = str(body.kind)
       if (!kind) throw new FixtureError(400, 'kind is required')
-      injectFixtureFailure(host, kind, body.afterWake === true)
+      injectFixtureFailure(host, kind, body.afterWake === true, body.beforeWake === true)
       push(host)
       return { host }
     }

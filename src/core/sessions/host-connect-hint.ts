@@ -13,7 +13,7 @@
  */
 
 import type { DaemonConnectPhase } from '../../providers/daemon-connection.js'
-import { thisMachine } from '../own-machine.js'
+import { thisMachine, thisMachineLabel } from '../own-machine.js'
 import { IS_DEMO } from '../../constants.js'
 import type { ConnectTransfer } from '../../providers/connect-transfer.js'
 
@@ -262,7 +262,8 @@ export function hintForKind(kind: HostConnectErrorKind, sshTarget: string, targe
     case 'dns': return `The hostname "${hostname}" does not resolve from this machine. Check the hostname in Settings › Remote Hosts (or your VPN / SSH config).`
     case 'refused': return `Nothing is listening for SSH on ${who}. Check the port and that sshd is running on the host.`
     case 'unreachable': return `${who} is not reachable from this machine right now (VPN down, host asleep, or a firewall). Retry once the network is back.`
-    case 'timeout': return `Connecting to ${who} took too long. The host may be unreachable (VPN?), or a first-time Walnut install is still running; Retry in a moment.`
+    case 'timeout': if (target.net) return `${thisMachineLabel()} reached ${who} on the host network, but its Walnut server sent nothing back in time. Walnut keeps trying; if it goes on, check that ${who} is awake and online.`
+      return `Connecting to ${who} took too long. The host may be unreachable (VPN?), or a first-time Walnut install is still running; Retry in a moment.`
     case 'not_linux': return `${who} is not a Linux machine. Walnut sets up SSH hosts on Linux only; add a Mac with Settings › Remote Hosts › Add host › Join a machine with a link, and run its one command there.`
     case 'runtime': return 'Walnut needs bun or node on the host, and neither could run there. Install one (`curl -fsSL https://bun.sh/install | bash`, or Node.js from your package manager), then Retry.'
     case 'daemon': if (target.net) return `${who} answers on the host network, but its Walnut server did not. Check that Walnut is running on that machine, then Retry.`
@@ -297,6 +298,8 @@ const WALNUT_SENTENCES: Array<[HostConnectErrorKind, RegExp]> = [
   // core/hosts/net-link.ts: a host network machine walnut-net could not reach, or reached
   // with no daemon answering (before the socket's own words, a reset or a timeout).
   ['unreachable', /is not online on the host network/g],
+  // Before 'daemon': a server that sent nothing back in time is not one that is not running.
+  ['timeout', /is reachable, but its walnut server did not answer in time|the walnut server on .{1,200}? did not answer in time/g],
   ['daemon', /is reachable, but the walnut (?:daemon|server) there did not answer/g],
   // providers/daemon-connection.ts (a test server) and providers/remote-sh.ts
   ['ephemeral', /ephemeral server|attach-only/g],

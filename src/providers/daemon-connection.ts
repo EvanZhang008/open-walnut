@@ -176,9 +176,11 @@ import { gzip } from 'node:zlib'
 import { promisify } from 'node:util'
 import {
   clearReconnectCause, decideReconnectStep, getReconnectCause, hostSignalCount, isCredentialWaitKind, lastHostSignalAt, recordReconnectCause, WAKE_GRACE_MS,
+  wokeSinceAttempt,
 } from './daemon-reconnect-cause.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { clearLinkDrops, noteLinkDrop, recentLinkDrops } from './daemon-link-drops.js'
+import { holdEndCloses, holdSilentNetLink, type NetHoldEnd } from './net-link-hold.js'
 import { noteHostLinkDialing, noteHostLinkDown, noteHostLinkUp } from './host-link-ledger.js'
 import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
@@ -1038,6 +1040,8 @@ export class DaemonConnection {
   private _remoteSet = ''
   /** Host network: the endpoint the last dial went to (service-set-move-link.ts dialled). */
   private _netDialled: string | null = null
+  /** walnut-net's connection this link rode when it came up (net-link-hold.ts), null when not known. */
+  private _netRodeConn: number | null = null
   /** A service set move holds this host's work (service-set-hold.ts): starts and sends wait as for a host that is away. */
   private readonly _setHold = new SetHold()
   /** Alias links (same daemon process) this link's move holds too (holdForServiceSet), released with it. */
@@ -9557,6 +9561,7 @@ export class DaemonConnection {
     const endpoint = await this.netEndpointNow()
     if (!endpoint) throw new Error(`${this.hostKey} has no host network id; add it again from Settings > Remote Hosts`)
     this._netDialled = endpoint
+    this._netRodeConn = null // the previous link's until this one's handshake reads its own (noteNetRodeConn)
     this.setPhase('tunnel')
     const { netForwardPort, explainNetDialFailure } = await import('../core/hosts/net-link.js')
     const port = await netForwardPort(endpoint, this.hostKey)
@@ -9570,9 +9575,52 @@ export class DaemonConnection {
     const ok = await this.verifyCapabilities()
     if (!ok && this._capabilities === null) {
       this.closeTransport()
-      throw new Error(`Host network: the Walnut server on ${this.hostKey} did not answer (is Walnut running there?)`)
+      // The socket opened: walnut-net there handed it to a listening server, which then sent no hello
+      // back in time (or dropped it mid-hello). A server that runs, so never "did not start".
+      throw new Error(`Host network: the Walnut server on ${this.hostKey} did not answer in time`)
     }
     if (!ok) log.session.warn('DaemonConnection: host network machine lacks capabilities this Mac expects; using it as is', { host: this.hostKey })
+    this.noteNetRodeConn(endpoint)
+  }
+
+  /**
+   * Which walnut-net connection the socket just opened rides, read right after its handshake: a silent
+   * link is held while walnut-net keeps that one (net-link-hold.ts). A connection walnut-net swapped
+   * in between the dial and this read is taken for the one the socket rides; the hold's 45 s bound
+   * and QUIC's own 30 s close a link on the old one all the same.
+   */
+  private noteNetRodeConn(endpoint: string): void {
+    this._netRodeConn = null
+    const ws = this.ws
+    void import('../core/hosts/net-link.js')
+      .then(({ netPeerConnection }) => netPeerConnection(endpoint))
+      .then((conn) => { if (this.ws === ws && typeof conn === 'number') this._netRodeConn = conn })
+      .catch(() => { /* not known: a silent link closes as before */ })
+  }
+
+  /**
+   * A silent host network link the probe would close: held while walnut-net still holds the very
+   * connection it rides, closed once it holds another or none (net-link-hold.ts). Resolves how the
+   * hold ended; `answered` says the probe got its answer by other means meanwhile.
+   */
+  private async holdSilentNetLinkOr(ws: WebSocket, probe: LivenessProbe, finished: () => boolean): Promise<NetHoldEnd> {
+    const endpoint = this._netDialled
+    const rode = this._netRodeConn
+    const silentSince = Math.max(this.lastHeardAt(), this._lastMainByteAt)
+    const { netPeerConnection } = await import('../core/hosts/net-link.js')
+    const end = await holdSilentNetLink({
+      rodeConn: endpoint ? rode : null,
+      peerConn: () => (endpoint ? netPeerConnection(endpoint) : Promise.resolve(undefined)),
+      // The probe's own rule of what answers (startProbe): after a signal, only the main socket's
+      // pong or bytes, never a lane's, which may ride a newer walnut-net connection.
+      heard: () => probe.answered(),
+      silentSince,
+      stillOurs: () => this.ws === ws && this._connected && !finished(),
+    })
+    log.session.info('DaemonConnection: a silent host network link held or closed', {
+      host: this.hostKey, end, conn: rode, silentMs: Date.now() - silentSince,
+    })
+    return end
   }
 
   /**
@@ -10296,6 +10344,7 @@ export class DaemonConnection {
       this.tunnel = null
     }
     this.localPort = null
+    this._netRodeConn = null
     this.setConnected(false)
   }
 
@@ -10548,6 +10597,7 @@ export class DaemonConnection {
     else this._credentialReconnects = 0
     recordReconnectCause(this.hostKey, {
       summary: summarizeConnectFailure(msg), kind, since: this._disconnectedSince ?? now, at: now, standing,
+      ...(this._connectStartedAt ? { attemptStartedAt: this._connectStartedAt } : {}),
       ...(step.retryAt ? { retryAt: step.retryAt } : {}),
     })
     log.session.warn('DaemonConnection: reconnect failed, will retry', {
@@ -11538,6 +11588,19 @@ export class DaemonConnection {
         cancel = watchedDeadline(Math.min(deadlineMs, DaemonConnection.PROBE_DEADLINE_MAX_MS), judge, (v, ext) => {
           if (v !== null) finish(v)
           else noAnswer(ext, true)
+        })
+        return
+      }
+      if (closing && this.isNetHost && this._netDialled !== null && this._netRodeConn !== null) {
+        // A redial would ride the same walnut-net connection while walnut-net keeps it: held, not
+        // closed (net-link-hold.ts). The callers hear "no answer" now, as before. A link whose
+        // connection is not known closes now, as before, so its callers see it dropped.
+        tell(false)
+        void this.holdSilentNetLinkOr(ws, probe, () => alive !== null).catch((): NetHoldEnd => 'unknown').then((end) => {
+          if (alive !== null) return
+          // A check a newer signal superseded leaves the verdict to the check that signal started.
+          if (holdEndCloses(end) && !probe.superseded() && this.ws === ws && this._connected) { probe.dropped = true; this.dropSilentLink(ws) }
+          finish(end === 'heard')
         })
         return
       }
@@ -12698,6 +12761,8 @@ export interface DaemonConnectState {
   /** The reconnect loop's last failure, while the phase is still 'reconnecting'. */
   lastError?: string
   lastKind?: string
+  /** That failure's dial began before this machine woke at this epoch ms (wokeSinceAttempt). */
+  lastWokeAt?: number
   /** When the host dropped (the current reconnect began). */
   reconnectSince?: number
   /** When the current connect attempt began (epoch ms). */
@@ -12905,6 +12970,11 @@ function foldReconnectCause(state: DaemonConnectState, conn: DaemonConnection | 
     state.lastError = cause.summary
     state.lastKind = cause.kind
     state.reconnectSince = cause.since
+    // A failure of a dial begun before this machine last woke says nothing of now (host-status.ts words
+    // it). Not a standing one (an expired certificate, a changed host key, a sign-in to do; every
+    // credential kind is standing): a sleep causes none of those, and its letter and banner read the kind.
+    const wokeAt = cause.standing ? null : wokeSinceAttempt(cause)
+    if (wokeAt !== null) state.lastWokeAt = wokeAt
   } else if (state.phase === 'failed' && cause.standing) {
     // A first-connect failure NEWER than the loop's own explains the frame
     // better. A cache entry is never evicted, so gating on its mere presence hid

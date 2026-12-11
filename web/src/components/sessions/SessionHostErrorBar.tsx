@@ -9,7 +9,7 @@
  * Sentences come from @open-walnut/host-problem (or the server) only.
  */
 import { useEffect, useRef, useState } from 'react';
-import { REMOTE_OFF_NOTE, hostProblemOf, isConnectingPhaseWire, type HostProblem } from '@open-walnut/host-problem';
+import { REMOTE_OFF_NOTE, hostProblemOf, isConnectingPhaseWire, lastAttemptLine, type HostProblem } from '@open-walnut/host-problem';
 import { serverNow, useHostStatus, useHostStatusOf } from '@/hooks/useHostStatus';
 import type { HostStatus } from '@/api/hosts';
 import { useHostActions, RETRY_FAILED_TEXT, CHECK_FAILED_TEXT } from '@/hooks/useHostActions';
@@ -69,7 +69,7 @@ export function SessionHostErrorText({ host, label, reconnecting, fallback }: {
     return (
       <div className="session-host-error" data-testid="session-host-reconnecting">
         <span className="session-error-banner-text">{reconnectingText(l)}</span>
-        {p?.type === 'reconnecting' && p.headline && <div className="hpb-last">Last attempt: {p.headline}</div>}
+        {p?.type === 'reconnecting' && p.headline && <div className="hpb-last">{lastAttemptLine(p)}</div>}
         <HostConnectButton actions={actions} replica={replica} idle="Reconnect now" busy="Reconnecting..." testId="session-host-reconnect" />
       </div>
     );

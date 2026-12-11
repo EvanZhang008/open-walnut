@@ -61,12 +61,15 @@ describe('explainNetDialFailure', () => {
     expect(classifyHostConnectError(RESET.message, '', ['home-pc']).kind).toBe('daemon')
   })
 
-  it('a live link but no daemon answering: the daemon there, also when the socket said it timed out', async () => {
+  it('a live link and a reset: no server listens there (the daemon); a socket that ran out of time is a timeout, never the daemon', async () => {
     const err = await explainNetDialFailure(RESET, ME, 'home-pc', async () => true)
     expect(err.message).toContain('home-pc is reachable, but the Walnut server there did not answer')
     expect(classifyHostConnectError(err.message, '', ['home-pc']).kind).toBe('daemon')
+    // 2026-12-11: a dial over a walnut-net connection that had died out of sight waited out its
+    // 30 s, and a server running all along read "did not start" (tests/core/hosts/host-wake-words.test.ts).
     const slow = await explainNetDialFailure(new Error('Opening handshake has timed out'), ME, 'home-pc', async () => true)
-    expect(classifyHostConnectError(slow.message, '', ['home-pc']).kind).toBe('daemon')
+    expect(slow.message).toBe('Host network: home-pc is reachable, but its Walnut server did not answer in time')
+    expect(classifyHostConnectError(slow.message, '', ['home-pc']).kind).toBe('timeout')
   })
 
   it('walnut-net cannot say: the error stays as it came, the same object', async () => {

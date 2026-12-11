@@ -13,7 +13,7 @@
  */
 import { useHostStatus } from '@/hooks/useHostStatus';
 import { useHostActions } from '@/hooks/useHostActions';
-import { hostProblemOf } from '@open-walnut/host-problem';
+import { hostProblemOf, lastAttemptLine } from '@open-walnut/host-problem';
 import { HostFailureText } from '@/components/hosts/HostFailureText';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { RemoteHostReadiness } from './RemoteHostReadiness';
@@ -51,7 +51,7 @@ export function RemoteHostDetail({ alias, name, hintOnRow = false }: { alias: st
     : problem?.type === 'reconnecting' && problem.headline
       ? (
         <div className="rh-failure" data-host={alias} data-kind={problem.kind} data-type="reconnecting">
-          <div className="hft-headline wn-title" title={problem.headline}>{`Last attempt: ${problem.headline}`}</div>
+          <div className="hft-headline wn-title" title={problem.headline}>{lastAttemptLine(problem)}</div>
           {problem.hint && <div className="hft-hint"><InlineCodeText text={problem.hint} /></div>}
         </div>
       )

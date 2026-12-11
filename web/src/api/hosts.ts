@@ -117,6 +117,8 @@ export interface HostStatus {
   lastError?: string;
   lastKind?: string;
   lastHint?: string;
+  /** Set when the last failure came from a dial begun before this machine woke: the line to show instead. */
+  lastWoke?: string;
   /** Server epoch ms when the current reconnect began. */
   reconnectSince?: number;
   /** Server epoch ms when the current connect attempt began. */

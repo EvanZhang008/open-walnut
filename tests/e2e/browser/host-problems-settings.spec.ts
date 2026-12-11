@@ -34,6 +34,7 @@ import {
   openHostDetails, openPicker, openRemoteHosts, picker, resetServerHostFixture, wireHost,
 } from './host-problems-fixture-helpers'
 import { closePanel, hostRowsOutsidePanel, openProblems, openRow, problemHosts, problemRow, seedFeed } from './host-attention-helpers'
+import { SERVER_MACHINE } from './machine-words'
 
 const SHOTS = '/tmp/walnut-host-problems-slice/fix2'
 /** Key box refuses its key and takes no password: the Settings row leads with the walkthrough's headline (walkthroughOf). */
@@ -207,6 +208,27 @@ test.describe('the Settings row itself', () => {
     // The press held the focus: it moved to the row's More, never to the page.
     await expect(r.getByTestId('rh-row-more')).toBeFocused()
     expect((await fixtureCounters(request)).connect.devbox ?? 0).toBe(before + 1)
+  })
+})
+
+test.describe('a reconnect whose last failed dial began before this machine woke', () => {
+  test.beforeAll(async ({ request }) => {
+    await loadFixture(request, fixtureFile({ devbox: { label: 'Dev box', hostname: 'dev.example.com', phase: 'connected', claude: HEALTHY } }))
+  })
+
+  test('Settings says this machine just woke, with no "Last attempt" and no kind (wake words)', async ({ page, request }) => {
+    await hostFixture(request, { action: 'start-reconnect', host: 'devbox' })
+    await hostFixture(request, { action: 'inject-failure', host: 'devbox', kind: 'unreachable', beforeWake: true })
+    const wire = await wireHost(request, 'devbox')
+    expect(wire).toMatchObject({ phase: 'reconnecting', lastWoke: `${SERVER_MACHINE} just woke and is reconnecting` })
+    expect(wire.lastKind).toBeUndefined()
+    await loadApp(page, '/settings')
+    await openRemoteHosts(page)
+    const r = hostRow(page, 'devbox')
+    await expect(r.getByTestId('rh-row-state')).toHaveText('Reconnecting to Dev box')
+    const details = await openHostDetails(page, 'devbox')
+    await expect(details.locator('.rh-failure[data-type="reconnecting"] .hft-headline')).toHaveText(`${SERVER_MACHINE} just woke and is reconnecting`)
+    await r.screenshot({ path: `${SHOTS}/settings-just-woke.png` })
   })
 })
 

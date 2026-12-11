@@ -85,7 +85,7 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
 
   const fire = (kind: HostSignalKind): string[] => {
     const at = now()
-    noteHostSignal(at)
+    noteHostSignal(at, kind)
     try { deps.recheck?.(kind) } catch (err) {
       log.session.warn('host link recheck after a signal failed to start', { signal: kind, error: err instanceof Error ? err.message : String(err) })
     }

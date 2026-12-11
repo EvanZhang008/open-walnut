@@ -33,13 +33,32 @@ const STATUS_TIMEOUT_MS = 5_000
  * failed dial leaves no link behind.
  */
 export async function netPeerLinked(endpoint: string): Promise<boolean | null> {
+  const l = await netPeerLink(endpoint, STATUS_TIMEOUT_MS)
+  return l === undefined ? null : !!l
+}
+
+/**
+ * The id of the live connection walnut-net holds to `endpoint` now (its `link.conn`), null when it
+ * holds none, undefined when it cannot say (no walnut-net, the daemon slow, an older walnut-net with
+ * no connection id). What a silent link is held on (providers/net-link-hold.ts).
+ */
+export async function netPeerConnection(endpoint: string, timeoutMs = 1_500): Promise<number | null | undefined> {
+  const l = await netPeerLink(endpoint, timeoutMs)
+  if (l === undefined || l === null) return l
+  return typeof l.conn === 'number' ? l.conn : undefined
+}
+
+type PeerLink = { path?: string; conn?: number }
+
+/** walnut-net's live link to `endpoint` (null: none), undefined when it cannot say. */
+async function netPeerLink(endpoint: string, timeoutMs: number): Promise<PeerLink | null | undefined> {
   try {
     const local = await link('__local__')
-    const s = await local.send('net.status', {}, STATUS_TIMEOUT_MS) as { node?: { peers?: Array<{ id?: string; link?: { path?: string } }> } | null }
-    if (!s.node) return null
+    const s = await local.send('net.status', {}, timeoutMs) as { node?: { peers?: Array<{ id?: string; link?: PeerLink }> } | null }
+    if (!s.node) return undefined
     const l = s.node.peers?.find((p) => p.id === endpoint)?.link
-    return !!l && l.path !== undefined && l.path !== 'none'
-  } catch { return null }
+    return l && l.path !== undefined && l.path !== 'none' ? l : null
+  } catch { return undefined }
 }
 
 /**
@@ -54,6 +73,22 @@ export async function explainNetDialFailure(err: unknown, endpoint: string, host
   // The socket's own words go to the log; the sentence is what every surface shows.
   if (up !== null) log.session.info('net: a dial through the forward port failed', { host, linked: up, error: raw.message })
   if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it`)
+  // A socket that ran out of time says only that nothing came back in time, never that no server
+  // runs there (2026-12-11 17:47Z: a dial over a walnut-net connection that had died out of sight
+  // waited its 30 s, and a server running all along read "did not start"). A reset is the far
+  // walnut-net dropping the stream it could not hand to a server: no server listens there. Any other
+  // error with the machine reached (a close before the upgrade, an odd response) keeps that reading.
+  if (up === true && isTimeoutWords(raw.message)) return new Error(netNoAnswerInTime(host))
   if (up === true) return new Error(`Host network: ${host} is reachable, but the Walnut server there did not answer (is Walnut running there?)`)
   return raw
+}
+
+/** A host network machine that walnut-net reached, whose Walnut server sent nothing back in time. */
+export function netNoAnswerInTime(host: string): string {
+  return `Host network: ${host} is reachable, but its Walnut server did not answer in time`
+}
+
+/** The socket's own words for running out of time (ws: "Opening handshake has timed out"; ours: "WebSocket connection timeout"; ETIMEDOUT). */
+function isTimeoutWords(message: string): boolean {
+  return /timed out|timeout|etimedout/i.test(message)
 }

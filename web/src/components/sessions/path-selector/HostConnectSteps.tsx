@@ -16,6 +16,7 @@ import type { DirListingPending } from '@/api/sessions';
 import { serverNow, useHostStatus } from '@/hooks/useHostStatus';
 import { connectNote, connectProgress, connectSteps, elapsedNow, formatElapsed, hostStatusText, reconnectReasonOf } from '@/utils/host-connect';
 import { SetupProgress } from '@/components/common/SetupProgress';
+import { hostProblemOf, lastAttemptLine } from '@open-walnut/host-problem';
 
 interface Props {
   /** Store key / config alias. */
@@ -65,6 +66,9 @@ export function HostConnectSteps({ hostKey, label, pending, lastHeadline, compac
   const note = connectNote(status, steps);
   // Every surface that draws the steps says why a reconnect is not back yet, not only the picker.
   const lastAttempt = lastHeadline ?? reconnectReasonOf(status);
+  // Its line, or the wake sentence alone when that attempt ran while this machine slept.
+  const problem = hostProblemOf(status);
+  const lastLine = lastAttempt ? lastAttemptLine({ headline: lastAttempt, ...(problem?.type === 'reconnecting' && problem.woke ? { woke: true as const } : {}) }) : '';
   // While the daemon file goes onto the host the bar is its bytes, else the steps done.
   const { percent, valueText } = connectProgress(status, pending?.phase);
 
@@ -96,7 +100,7 @@ export function HostConnectSteps({ hostKey, label, pending, lastHeadline, compac
 
       {note && !compact && <div className="sps-host-step-note">{note}</div>}
       {compact && <div className="sps-host-line-bg">Keeps going in the background</div>}
-      {lastAttempt && <div className="sps-host-step-last">{`Last attempt: ${lastAttempt}`}</div>}
+      {lastLine && <div className="sps-host-step-last">{lastLine}</div>}
       {totalElapsed > 0 && (
         <div className="sps-host-step-total">Connecting for {formatElapsed(totalElapsed)}</div>
       )}

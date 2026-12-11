@@ -32,7 +32,8 @@ import {
   type HostConnectErrorKind,
 } from '../sessions/host-connect-hint.js'
 
-import { OFF_PHASE_LABEL } from './host-problem.js'
+import { OFF_PHASE_LABEL, hostWokeSentence } from './host-problem.js'
+import { thisMachineLabel } from '../own-machine.js'
 import { foundHostUnadopted } from './found-hosts.js'
 import { ownRowsOf } from './this-machine-row.js'
 
@@ -124,6 +125,8 @@ export interface HostStatus {
   lastError?: string
   lastKind?: HostConnectErrorKind
   lastHint?: string
+  /** That failure came from a dial begun before this machine woke: the sentence to show instead (hostWokeSentence). */
+  lastWoke?: string
   /** When the host dropped (the current reconnect began), epoch ms. */
   reconnectSince?: number
   /** When the current connect attempt began, epoch ms. */
@@ -282,6 +285,15 @@ export function buildHostStatus(
       status.lastError = state.lastError
       status.lastKind = kind
       status.lastHint = kind === c.kind ? c.hint : hintForKind(kind, sshTargetOf(hostDef), targetOf(hostDef, label))
+      // A dial begun before this machine woke failed for a network that slept: its words are not
+      // shown as the last attempt after the wake (host-problem.ts reads lastWoke first).
+      if (state.lastWokeAt) {
+        const woke = hostWokeSentence(thisMachineLabel())
+        status.lastWoke = woke
+        status.lastError = woke
+        status.lastHint = woke
+        delete status.lastKind
+      }
     }
   } else if (state.reconnectSince && status.error) status.reconnectSince = state.reconnectSince
   if (state.attemptStartedAt && !state.connected) status.attemptStartedAt = state.attemptStartedAt

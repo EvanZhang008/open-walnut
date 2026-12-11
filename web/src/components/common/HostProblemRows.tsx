@@ -16,7 +16,7 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  DETAILS_NOT_SSH_KINDS, autofixProgressText, autofixVerbFor, firstSentence, formatElapsed, type HostActionId,
+  DETAILS_NOT_SSH_KINDS, autofixProgressText, autofixVerbFor, firstSentence, formatElapsed, lastAttemptLine, type HostActionId,
 } from '@open-walnut/host-problem';
 import { useHostStatus } from '@/hooks/useHostStatus';
 import { useServerTick } from '@/hooks/useServerTick';
@@ -349,7 +349,7 @@ export function SingleHostRow({ row, defaultExpanded, dense, leaving, onDismiss,
       <div className="hft">
         <div className="hft-headline wn-title" title={`Reconnecting to ${label}`}>Reconnecting to {label}</div>
         {after}
-        {!hasReceipt && <div className="hpb-last">Last attempt: {row.headline}</div>}
+        {!hasReceipt && row.headline && <div className="hpb-last">{lastAttemptLine({ headline: row.headline })}</div>}
         {expanded && row.hint && <div className="hft-hint"><InlineCodeText text={row.hint} /></div>}
         {(row.hint || more) && <DetailsToggle open={expanded} onToggle={toggle} />}
       </div>

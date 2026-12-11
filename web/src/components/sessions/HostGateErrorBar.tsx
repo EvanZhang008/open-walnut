@@ -13,7 +13,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { log } from '@/utils/log';
 import { useNavigate } from 'react-router-dom';
 import {
-  HOST_READY_HOLD_MS, REMOTE_OFF_NOTE, STANDING_FAILURE_KINDS, hostActionsFor, hostDotOf, hostProblemOf, hostReadySentence,
+  HOST_READY_HOLD_MS, REMOTE_OFF_NOTE, STANDING_FAILURE_KINDS, hostActionsFor, hostDotOf, hostProblemOf, hostReadySentence, lastAttemptLine,
   type HostGateBody, type HostGateCode, type HostProblem,
 } from '@open-walnut/host-problem';
 import { serverNow, useHostStatus } from '@/hooks/useHostStatus';
@@ -109,7 +109,7 @@ export function HostGateErrorBar({ gate, draftHost, label, onClear, onStartAnywa
         {problem?.type === 'reconnecting' && (
           <>
             <span className="session-error-banner-text">{`Reconnecting to ${status?.label || label}`}</span>
-            {problem.headline && <div className="hpb-last">Last attempt: {problem.headline}</div>}
+            {problem.headline && <div className="hpb-last">{lastAttemptLine(problem)}</div>}
           </>
         )}
         {problem?.type === 'connect' && (

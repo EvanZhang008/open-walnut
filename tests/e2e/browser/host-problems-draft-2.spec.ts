@@ -28,6 +28,7 @@ import {
 } from './host-problems-fixture-helpers'
 import { hostRowsOutsidePanel, openProblems, problemRow } from './host-attention-helpers'
 import { dropFakes } from './route-teardown'
+import { SERVER_MACHINE } from './machine-words'
 
 const SHOTS = '/tmp/walnut-host-problems-slice/fix2'
 const REMOTE_OFF = 'Remote hosts are off on this test server.'
@@ -310,6 +311,22 @@ test.describe('a session on a reconnecting host', () => {
     await expect(bar.locator('.hpb-last')).toHaveText('Last attempt: Connecting to Dev box timed out')
     await expect(banner).not.toContainText('Reconnecting to remote host')
     await banner.screenshot({ path: `${SHOTS}/session-error-reconnecting.png` })
+  })
+
+  // 2026-12-11: a dial begun in a dark wake failed right at the real wake, and the bar read "Last attempt:
+  // The Walnut server on ... did not start" while that server ran all along.
+  test('a failure of a dial begun before this machine woke: the bar says this machine just woke, not that attempt (wake words)', async ({ page, request }) => {
+    await hostFixture(request, { action: 'inject-failure', host: 'devbox', kind: 'unreachable', beforeWake: true })
+    await devboxSessionInError(page, 'Connection lost: unable to reach remote host', 'Reconnecting...')
+    const { panel, banner } = await openFixtureSession(page)
+    const bar = panel.locator('[data-testid="session-host-reconnecting"]')
+    await expect(bar.locator('.session-error-banner-text')).toHaveText('Reconnecting to Dev box', { timeout: 20_000 })
+    await expect(bar.locator('.hpb-last')).toHaveText(`${SERVER_MACHINE} just woke and is reconnecting`)
+    await expect(bar).not.toContainText('Last attempt')
+    await banner.screenshot({ path: `${SHOTS}/session-error-just-woke.png` })
+    // The next failure, of a dial begun after the wake, says what it met again.
+    await hostFixture(request, { action: 'inject-failure', host: 'devbox', kind: 'timeout' })
+    await expect(bar.locator('.hpb-last')).toHaveText('Last attempt: Connecting to Dev box timed out', { timeout: 20_000 })
   })
 
   test('a remote exit on a host with a problem: the host line speaks, the generic suggestion stays quiet (C70)', async ({ page, request }) => {

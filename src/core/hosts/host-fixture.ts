@@ -77,6 +77,8 @@ export interface FixtureHost {
   connectedAt?: number
   reconnectSince?: number
   lastError?: string
+  /** The last failed dial began before this machine woke then (daemon-reconnect-cause.ts wokeSinceAttempt). */
+  lastWokeAt?: number
   /** 'ok' or a failure kind: what the next connect attempt answers. */
   nextConnect?: string
   renewed?: boolean
@@ -260,6 +262,7 @@ export function fixtureConnectState(host: string, now = fixtureNow()): DaemonCon
     state.reconnectSince = h.reconnectSince ?? now
     state.attemptStartedAt = now
     if (h.lastError) state.lastError = h.lastError
+    if (h.lastWokeAt) state.lastWokeAt = h.lastWokeAt
   }
   return state
 }
@@ -343,7 +346,7 @@ export function failFixtureHost(host: string, kindOrText: { kind?: string; text?
 export function connectFixtureHost(host: string, now = fixtureNow()): void {
   const h = st.hosts.get(host)
   if (!h) return
-  Object.assign(h, { phase: 'connected', connectedAt: now, error: undefined, kind: undefined, retryAt: undefined, probeAt: undefined, lastError: undefined, reconnectSince: undefined, renewed: false, nextConnect: undefined })
+  Object.assign(h, { phase: 'connected', connectedAt: now, error: undefined, kind: undefined, retryAt: undefined, probeAt: undefined, lastError: undefined, lastWokeAt: undefined, reconnectSince: undefined, renewed: false, nextConnect: undefined })
 }
 
 /**
@@ -369,7 +372,7 @@ export function fixtureConnectAttempt(host: string): { connected: boolean; error
 export function startFixtureReconnect(host: string, since?: number): void {
   const h = st.hosts.get(host)
   if (!h) return
-  Object.assign(h, { phase: 'reconnecting', reconnectSince: since ?? fixtureNow(), connectedAt: undefined, error: undefined, kind: undefined, lastError: undefined, probeAt: undefined })
+  Object.assign(h, { phase: 'reconnecting', reconnectSince: since ?? fixtureNow(), connectedAt: undefined, error: undefined, kind: undefined, lastError: undefined, lastWokeAt: undefined, probeAt: undefined })
 }
 
 /**
@@ -377,7 +380,7 @@ export function startFixtureReconnect(host: string, since?: number): void {
  * whether it is standing (the frame turns failed, with the slow probe or the
  * credential re-dial as retryAt) or the network waking up (stays reconnecting).
  */
-export function injectFixtureFailure(host: string, kind: string, afterWake: boolean): void {
+export function injectFixtureFailure(host: string, kind: string, afterWake: boolean, beforeWake = false): void {
   const h = st.hosts.get(host)
   if (!h) return
   const now = fixtureNow()
@@ -388,7 +391,8 @@ export function injectFixtureFailure(host: string, kind: string, afterWake: bool
   })
   const text = fixtureFailureText(kind, h.spec.hostname)
   if (!step.standing) {
-    Object.assign(h, { phase: 'reconnecting', lastError: text, error: undefined, kind })
+    // beforeWake: the dial that failed began before this machine woke (a sleep-time failure).
+    Object.assign(h, { phase: 'reconnecting', lastError: text, error: undefined, kind, lastWokeAt: beforeWake ? now : undefined })
     return
   }
   Object.assign(h, { phase: 'failed', error: text, kind, connectedAt: undefined })

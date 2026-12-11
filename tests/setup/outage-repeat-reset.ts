@@ -7,7 +7,8 @@
  *     expects would never come;
  *   - no wake or network signal of this machine (src/providers/daemon-reconnect-cause.ts): a
  *     link failure warned inside a signal's grace is written at info, so a signal one test noted
- *     would quiet the next test's warn. The count only grows (links compare it), so it stays;
+ *     would quiet the next test's warn, and a wake one test noted would make the next test's
+ *     reconnect read "just woke". The count only grows (links compare it), so it stays;
  *   - no update gap state of a host (src/providers/daemon-update-gap.ts hostUpdateGap): a build
  *     one test asked for, or held, would be asked for or held in the next test of the same host.
  *   - no network-settle hold of a host update and no reading of this machine's own wake time
@@ -20,8 +21,8 @@ beforeEach(() => {
   const g = globalThis as { [k: symbol]: Map<string, unknown> | undefined }
   g[Symbol.for('open-walnut.outageRepeats')]?.clear()
   g[Symbol.for('open-walnut.hostUpdateGaps')]?.clear()
-  const signal = (globalThis as { [k: symbol]: { lastSignalAt: number; thawed: unknown } | undefined })[Symbol.for('open-walnut.hostSignal')]
-  if (signal) { signal.lastSignalAt = 0; signal.thawed = null }
+  const signal = (globalThis as { [k: symbol]: { lastSignalAt: number; lastWakeAt?: number; thawed: unknown } | undefined })[Symbol.for('open-walnut.hostSignal')]
+  if (signal) { signal.lastSignalAt = 0; signal.lastWakeAt = 0; signal.thawed = null }
   const settle = Symbol.for('open-walnut.updateSettle')
   const sg = globalThis as { [k: symbol]: { wake: unknown; readWake: unknown; firstHeld: Map<string, unknown> } | undefined }
   sg[settle] = { wake: null, readWake: null, firstHeld: new Map() }

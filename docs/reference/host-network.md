@@ -498,6 +498,21 @@ when it is removed is not told, but it can no longer reach anything.
   keeps the old one. A connection cached across a wake still read as open while its path was
   stale, and a stream on it hung until QUIC's idle timeout (24 s in the network simulator,
   against 0.6 s for a fresh dial).
+- A Walnut link that goes silent is not closed while walnut-net still holds the very connection
+  it rides (`providers/net-link-hold.ts`): a redial opens a new stream on that same connection,
+  so a close only adds a redial, a handshake and a resync to the outage. The link's walnut-net
+  connection id (`link.conn` in `walnut net status`) is read right after its handshake; a probe
+  that would close the link tells its callers "no answer" at once and looks at walnut-net every
+  2 s, closing the link once walnut-net holds another connection (it dialled fresh after a
+  sleep), none, or cannot say, or after 45 s of silence. 2026-12-11 on a shuttle's Wi-Fi: two
+  19 to 20 s outages that walnut-net's connection rode out on both machines each cost a reconnect,
+  back 11 s and 9 s after the network was. `scripts/net-sim` profile `shuttle-outage` drills it.
+- A dial through the forward port that reached the machine but heard nothing back in time says
+  "did not answer in time" (kind `timeout`), never that the Walnut server there did not start; a
+  reset with the machine reached (walnut-net there found no server listening) is the one case read
+  as the server (`net-link.ts` `explainNetDialFailure`). A reconnect whose last failed dial began
+  before this machine woke reads "This Mac just woke and is reconnecting" instead of that failure
+  (`daemon-reconnect-cause.ts` `wokeSinceAttempt`, `host-problem.ts` `lastAttemptLine`).
 
 ## Limits
 

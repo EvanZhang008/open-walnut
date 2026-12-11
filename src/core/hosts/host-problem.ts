@@ -35,6 +35,7 @@ export interface HostStatusInput {
   lastError?: string
   lastKind?: HostFailureKind | string
   lastHint?: string
+  lastWoke?: string // the last failed dial began before this machine woke: shown instead (hostWokeSentence)
   /** Server epoch ms when the current reconnect began. */
   reconnectSince?: number
   /** Server epoch ms when the current connect attempt began. */
@@ -63,7 +64,8 @@ export type HostProblem =
       type: 'connect'; kind: string; headline: string; hint: string; summary: string
       retryable: boolean; retryAt?: number; dismissKey: string
     }
-  | { type: 'reconnecting'; kind?: string; headline?: string; hint?: string; since: number }
+  /** `woke`: the headline says this machine just woke, not what a dial during its sleep met (lastAttemptLine). */
+  | { type: 'reconnecting'; kind?: string; headline?: string; hint?: string; since: number; woke?: true }
   | { type: 'readiness'; problem: HostReadinessProblemInput; blocking: boolean; dismissKey: string }
   | { type: 'listing'; hint: string; summary: string; headline: string }
 
@@ -154,6 +156,12 @@ export function hostFailureHeadline(
   }
 }
 
+/** A reconnect whose last failed dial began before this machine woke (`machine`: "This Mac"). */
+export const hostWokeSentence = (machine: string): string => `${machine} just woke and is reconnecting`
+/** The line under "Reconnecting to X" on every surface; a dial that ran while this machine slept names no attempt. */
+export const lastAttemptLine = (p: { headline?: string; woke?: true }): string =>
+  !p.headline ? '' : p.woke ? p.headline : `Last attempt: ${p.headline}`
+
 /** One row for several hosts waiting on the same login: 'Could not connect to A and B: SSH certificate expired'. */
 export function credentialGroupHeadline(labels: readonly string[], kind: string): string {
   return hostFailureHeadline(kind, joinLabels(labels))
@@ -181,22 +189,16 @@ function formatDuration(ms: number, round: (n: number) => number): string {
 }
 
 /** '42s', '3m 12s', '1h 0m' (no seconds from an hour up). Rounds up: 0.4s left reads '1s'. */
-export function formatRetryIn(ms: number): string {
-  return formatDuration(ms, Math.ceil)
-}
-
+export const formatRetryIn = (ms: number): string => formatDuration(ms, Math.ceil)
 /** Elapsed time in the same three formats, rounded down. */
-export function formatElapsed(ms: number): string {
-  return formatDuration(ms, Math.floor)
-}
+export const formatElapsed = (ms: number): string => formatDuration(ms, Math.floor)
 
 /** How long a passed retryAt may read 'Trying again...' before the line is dropped. */
 export const RETRY_STALE_MS = 30_000
 
 /**
- * The countdown line. Only a real schedule (`retryAt`) earns one. Once the
- * moment passed it reads 'Trying again...'; when it passed more than 30s ago
- * and no newer frame arrived (tab asleep, server busy), there is no line at all.
+ * The countdown line. Only a real schedule (`retryAt`) earns one. Once the moment passed it reads
+ * 'Trying again...'; passed more than 30s ago with no newer frame (tab asleep), no line at all.
  */
 export function retryCountdownText(retryAt: number | undefined, now: number, lastFrameAt?: number): string | null {
   if (typeof retryAt !== 'number' || !Number.isFinite(retryAt)) return null
@@ -320,12 +322,11 @@ export function hostProblemOf(
   }
   // A dial of the loop (`tunnel`) is still the loop (2026-11-04: an offline PC said only "Reaching home-pc").
   if ((status.phase === 'reconnecting' || (!!status.lastError && LOOP_DIAL_PHASES.has(status.phase ?? ''))) && !status.connected) {
+    const since = status.reconnectSince ?? status.attemptStartedAt ?? status.at ?? 0
+    // A failure of a dial that ran while this machine slept is no cause now: no kind, no banner.
+    if (status.lastWoke) return { type: 'reconnecting', woke: true, headline: status.lastWoke, hint: '', since }
     const kind = status.lastKind || undefined
-    return {
-      type: 'reconnecting',
-      ...(kind ? { kind, headline: hostFailureHeadline(kind, label), hint: status.lastHint ?? '' } : {}),
-      since: status.reconnectSince ?? status.attemptStartedAt ?? status.at ?? 0,
-    }
+    return { type: 'reconnecting', ...(kind ? { kind, headline: hostFailureHeadline(kind, label), hint: status.lastHint ?? '' } : {}), since }
   }
   if (status.connected && readinessAnsweredThisConnection(status)) {
     const problem = env.surface === 'banner' ? bannerReadinessProblem(status) : blockingReadinessProblem(status)
