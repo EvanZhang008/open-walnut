@@ -39,6 +39,7 @@ import { blankRun, controlRow, deadControls } from './stay-ink'
 import { STAY_KINDS } from './stay-kinds'
 import { REPLIED_WORD, choseWord } from '../../../web/src/components/org/stay-words'
 import { SENT_WORD } from '../../../web/src/components/org/stay-words-sent'
+import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Rose garden ${STAMP}`
@@ -227,6 +228,8 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (lines === 'one line') expect(fieldLines, 'one line in the field').toBeLessThanOrEqual(2)
     else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
     const shotName = lines === 'one line' ? `${theme}-line` : theme
+    // Where his words show in the field at his press: the textarea's text box and its scroll.
+    const atPress = await field.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft, top: r.top + el.clientTop, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
     await shot(card, `${shotName}-1-before`)
     // Production: once his reply reached the task, the lead's list held the thread no more.
     reads.gone()
@@ -239,9 +242,16 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(said, 'his words on the card').toBeVisible()
     await expect(said, 'his own words, whole').toHaveText(words)
     await expect(card.getByTestId('thread-stay-box').getByTestId('thread-stay-said'), 'in the field\'s own box').toHaveCount(1)
-    await expect(card.getByTestId('thread-stay-box').getByTestId('thread-ack-stay-label'), 'the stay word where the send key was').toHaveText(REPLIED_WORD)
+    // One word for the result in the field, where the send key was; the stay's word in the card's tools row.
     await expect(card.getByTestId('thread-stay-sent')).toHaveText(SENT_WORD)
+    await expect(card.getByTestId('thread-stay-box').getByTestId('thread-ack-stay-label'), 'no stay word in the field').toHaveCount(0)
+    await expect(card.locator('.ask-card-tools [data-testid="thread-ack-stay-label"]'), 'the stay word in the card\'s tools row').toHaveText(REPLIED_WORD)
     await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+    await expect(card.getByText(SENT_WORD, { exact: true }), 'the result said once').toHaveCount(1)
+    // His words exactly as the field showed them at his press: its text box and its scroll.
+    const held = await said.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, scrollTop: el.scrollTop } })
+    for (const k of ['left', 'top', 'width', 'height', 'scrollTop'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
+    expect(await wordsCovered(said), 'nothing lies over his words').toEqual([])
     // D: the options drawn, greyed and inert, none marked after typed words.
     const options = decision.getByTestId('org-answer-option')
     await expect(options).toHaveCount(OPTIONS.length)
@@ -334,6 +344,21 @@ async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Lo
   expect(Math.abs(after.height - before.height), `${when}: the card as it was after the Undo`).toBeLessThanOrEqual(1)
 }
 
+/** Every drawn element of the card whose box lies over the text box of his held words (each named by its test id, class or text). */
+function wordsCovered(said: Locator): Promise<string[]> {
+  return said.evaluate((words) => {
+    const card = words.closest('[data-testid="org-thread"]')!
+    const w = words.getBoundingClientRect()
+    const out: string[] = []
+    for (const e of Array.from(card.querySelectorAll<HTMLElement>('*'))) {
+      if (e.contains(words) || words.contains(e) || getComputedStyle(e).visibility !== 'visible' || e.closest('[aria-hidden="true"]')) continue
+      const r = e.getBoundingClientRect()
+      if (r.width && r.height && Math.min(r.right, w.right) - Math.max(r.left, w.left) > 1 && Math.min(r.bottom, w.bottom) - Math.max(r.top, w.top) > 1) out.push(e.dataset.testid ?? (e.className || (e.textContent ?? '').trim().slice(0, 40)))
+    }
+    return out
+  })
+}
+
 /** Drawn keys and fields in `card` that its stay label lies over (each named by its test id or its text). */
 function labelCovers(card: Locator): Promise<string[]> {
   return card.evaluate((root) => {
@@ -352,9 +377,9 @@ function labelCovers(card: Locator): Promise<string[]> {
 
 /**
  * One box of two greyed: its "Acknowledged" stands over its own Acknowledge in that row (ending where the
- * box's keys ended, inside the key's row), and the card's "Acknowledge n replies",
- * now with one box left, is drawn off in its place, never hidden with its room left (2026-12-11: a 57 px
- * blank above the card's answer row).
+ * box's keys ended, inside the key's row), and the card's "Acknowledge n replies", now with one box left,
+ * says that one and stays live in its place, never hidden with its room left (2026-12-11: a 57 px blank
+ * above the card's answer row; then, drawn off, it still said "Acknowledge 2 replies").
  */
 async function oneBoxHeld(card: Locator, box: Locator): Promise<void> {
   const place = await box.evaluate((el) => {
@@ -365,9 +390,11 @@ async function oneBoxHeld(card: Locator, box: Locator): Promise<void> {
   })
   expect(Math.abs(place.labelRight - place.endRight), '"Acknowledged" ends where the box\'s keys ended').toBeLessThanOrEqual(1)
   expect(place.labelTop <= place.keyMid && place.labelBottom >= place.keyMid, '"Acknowledged" is in the row of his Acknowledge').toBe(true)
-  const off = card.getByTestId('org-thread-ack-all-off')
-  await expect(off, 'the card\'s Acknowledge all is drawn off in its place').toBeVisible()
-  await expect(off).toBeDisabled()
+  const all = card.getByTestId('org-thread-ack-all')
+  await expect(all, 'the card\'s Acknowledge all is drawn live in its place').toBeVisible()
+  await expect(all).toBeEnabled()
+  await expect(all, 'it says the one still unread').toHaveText(ackRepliesLabel(1))
+  await expect(card.getByTestId('org-thread-ack-all-off')).toHaveCount(0)
 }
 
 /**
@@ -388,7 +415,7 @@ async function ackAllHeld(card: Locator): Promise<void> {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`${STAY_KINDS.ackBox!.walk} (${theme}): its "Acknowledged" over its Acknowledge, its menu drawn, the card's Acknowledge all off in its place, no blank`, async ({ page }) => {
+  test(`${STAY_KINDS.ackBox!.walk} (${theme}): its "Acknowledged" over its Acknowledge, its menu drawn, the card's Acknowledge all live in its place saying the one left, no blank`, async ({ page }) => {
     const view: View = { width: 1280, height: 1400, theme }
     await preparePage(page, view, PAGE_FLAGS)
     const two = await openCard(page, view, tid(TWO_BOXES), false)
