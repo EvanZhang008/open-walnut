@@ -230,14 +230,20 @@ async function appendLines(taskId: string, kind: keyof typeof APPENDED, lines: r
     if (last === id || !lines.length) return false;
     const blockText = `\n## ${block} ${at} (move ${id})\n${lines.join('\n')}\n`;
     let fresh = was === null;
+    let renamed: string | undefined;
     if (was !== null && Buffer.byteLength(was) + Buffer.byteLength(blockText) > APPENDED_FILE_MAX_BYTES) {
-      const archive = await archiveName(dir, name, at);
+      // Never dated before the newest part: an offline replay carries its away time, and a part named by it would
+      // sort before newer parts (2026-12-11 review).
+      const newest = await newestArchive(dir, name);
+      const newestDay = newest ? appendedFileOf(newest)?.part?.day : undefined;
+      const archive = await archiveName(dir, name, newestDay && newestDay > at.slice(0, 10) ? newestDay : at);
+      renamed = archive;
       await fsp.rename(file, path.join(dir, archive));
       log.task.info('agent memory: an appended memory-folder file was full, renamed and a new one started', { taskId, file: name, archive, bytes: Buffer.byteLength(was) });
       fresh = true;
     }
-    // A new file's heading names the part before it: the one just renamed, or one a crash after its rename left.
-    const earlier = fresh ? await newestArchive(dir, name) : undefined;
+    // A new file's heading names the part before it: the one just renamed, or (a crash after its rename) the newest.
+    const earlier = renamed ?? (fresh ? await newestArchive(dir, name) : undefined);
     const fh = await fsp.open(file, 'a');
     try {
       await fh.write(`${fresh ? `${head}${earlier ? `${earlierPartLine(earlier)}\n` : ''}` : ''}${blockText}`);

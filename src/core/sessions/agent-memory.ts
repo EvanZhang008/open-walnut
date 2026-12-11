@@ -420,9 +420,11 @@ const movedNote = (m: NonNullable<AgentMemory['moved']>): string =>
  * cut at the limit) and `{ more }` the characters left out. The compaction readback and a routine
  * run's copy (routines/offline-run.ts) both send this. Pure.
  */
-export function agentMemoryHead(text: string): { head: string; more: number } {
+export function agentMemoryHead(raw: string): { head: string; more: number } {
   // Walnut's own lines take no room of the limit (agentMemorySizes): a file at the limit with its pointers comes back whole.
-  // Each counts once: a file edited by hand to repeat one gets no more room for it (2026-12-11 review, 60 copies).
+  // Each counts once, and repeats are dropped before the cut: a file edited by hand to repeat one neither gets more room
+  // nor pushes the newest entries out of the copy (2026-12-11 reviews).
+  const text = withWalnutLines(raw);
   const own = new Set(text.split('\n').filter(isPointer).map((l) => l.trim()));
   const max = AGENT_MEMORY_MAX_CHARS + [...own].reduce((n, l) => n + l.length + 1, 0);
   if (text.length <= max) return { head: text, more: 0 };

@@ -1236,7 +1236,11 @@ function appendedTail(read: unknown, args: Record<string, unknown>, fit: AnswerF
   const after = text.indexOf('\n', from - 1) + 1
   const before = text.lastIndexOf('\n', from - 1) + 1
   // The nearest line start; one after the last line start is none (a last line longer than the room starts at its own).
-  const start = after > 0 && after < text.length && (after - from <= from - before || before === 0) ? after : before
+  let start = after > 0 && after < text.length && (after - from <= from - before || before === 0) ? after : before
+  // Start at the block that holds it, so the first lines read carry their time and never open inside a fence;
+  // the line start alone when that block's heading is more than a page earlier (2026-12-11 review).
+  const heading = Math.max(text.lastIndexOf('\n## Left out ', start - 1), text.lastIndexOf('\n## Moved ', start - 1)) + 1
+  if (heading > 0 && start - heading <= APPENDED_TAIL_CHARS) start = heading
   if (start <= 0) return undefined
   const line = `(Walnut: this is the end of the file. The ${start.toLocaleString('en-US')} characters above it hold the older lines: `
     + `${readCall(args, file, { offset: 0 })} reads it from the start.)\n`

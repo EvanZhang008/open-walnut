@@ -234,6 +234,13 @@ describe('Walnut\'s own pointer lines count in no size the writer is judged by',
     expect(count(fitAgentMemory(hand, 'one more rule', 'append', NOW).text, LEFT_OUT_POINTER)).toBe(1)
     expect(count(fitAgentMemory(hand, o.join('\n'), 'replace', NOW).text, LEFT_OUT_POINTER)).toBe(1)
     expect(agentMemoryHead(hand).head.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS + LEFT_OUT_POINTER.length + 1)
+    // Repeats before the newest entries never push those entries out of the copy.
+    const newest = '- the newest rule, written last'
+    const mid = [...own(AGENT_MEMORY_MAX_CHARS - 200), ...copies, newest].join('\n')
+    const h = agentMemoryHead(mid)
+    expect(h.head).toContain(newest)
+    expect(h.more).toBe(0)
+    expect(count(h.head, LEFT_OUT_POINTER)).toBe(1)
   })
 })
 

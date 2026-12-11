@@ -146,7 +146,10 @@ describe('the file on disk and its reads', () => {
     const start = whole.length - body.length
     expect(whole.slice(start)).toBe(body)
     expect(whole[start - 1]).toBe('\n')
-    expect(Math.abs(whole.length - APPENDED_TAIL_CHARS - start)).toBeLessThan(80)
+    // Here the block holding the 12,000th character from the end opens more than a page earlier: the line start.
+    const cut = whole.length - APPENDED_TAIL_CHARS
+    expect(cut - (whole.lastIndexOf('\n## Left out ', cut) + 1)).toBeGreaterThan(APPENDED_TAIL_CHARS)
+    expect(Math.abs(cut - start)).toBeLessThan(80)
     expect(first).toBe(`(Walnut: this is the end of the file. The ${start.toLocaleString('en-US')} characters above it hold the older lines: `
       + `agent_memory_read {"task":"${id}","file":"left-out.md","offset":0} reads it from the start.)`)
     expect(tail.page?.shown).toBe(`Characters ${start} to ${whole.length} of ${whole.length}.`)
@@ -164,6 +167,22 @@ describe('the file on disk and its reads', () => {
     expect(got).toBe(whole.slice(start))
     // _full (no cap) and a small file read whole.
     expect((await getOp('agent_memory_read')!.handler!({ task: id, file: LEFT_OUT_FILE }, routeCall as never, { kind: 'agent' } as never) as Page).text).toBe(whole)
+  })
+
+  it('the op starts the end at the block that holds it when that block opens within a page, so its lines carry their time', async () => {
+    const other = (await addTask({ title: 'Orchard lead', project: 'Garden' })).task.id
+    // Small blocks: the 12,000th character from the end falls inside one that opens a few hundred characters earlier.
+    for (let i = 0; i < 60; i++) {
+      const lines = rules(8, `b${i}`)
+      await changeNodeMemory(other, (cur) => ({ ...(cur ?? {}), text: ['- keep', ...lines].join('\n'), at: `2026-12-11T10:${String(i).padStart(2, '0')}:00.000Z` }))
+      await changeNodeMemory(other, (cur) => ({ ...cur!, text: '- keep', at: `2026-12-11T10:${String(i).padStart(2, '0')}:30.000Z`, left_out: lines }))
+    }
+    const whole = await fs.readFile(path.join(notesDirOf(other), LEFT_OUT_FILE), 'utf-8')
+    const body = bodyOf(await readOp({ task: other, file: LEFT_OUT_FILE }))
+    const start = whole.length - body.length
+    const cut = whole.length - APPENDED_TAIL_CHARS
+    expect(whole.slice(start)).toMatch(/^## Left out \S+ \(move [^)]+\)\n/)
+    expect(start).toBe(whole.lastIndexOf('\n## Left out ', cut) + 1)
   })
 
   it('a section read pages to the section\'s end and never loops', async () => {
@@ -226,5 +245,21 @@ describe('the file on disk and its reads', () => {
     expect((await fs.readdir(notesDirOf(id))).filter((n) => n.includes('2026-12-12'))).toEqual([])
     // MEMORY.md was not written without the lines either.
     expect((await readNodeMemory(id))!.text).toContain(big.at(-1)!)
+  })
+
+  it('a replayed write with an older time names its part after the newest one, and the new file names the part just renamed', async () => {
+    // A part from a later day is already there (a write on 12-15); a host away since 12-13 replays its rewrite now.
+    const later = path.join(notesDirOf(id), 'left-out.part-2026-12-15.md')
+    await fs.writeFile(later, '# Lines left out of MEMORY.md\n\n## Left out 2026-12-15T08:00:00.000Z (move later)\n- a later line\n')
+    const was = await leftOut()
+    const big = (await readNodeMemory(id))!.text.split('\n').filter((l) => l.startsWith('- Rule denied'))
+    expect(big.length).toBeGreaterThan(100)
+    await changeNodeMemory(id, (cur) => ({ ...cur!, text: '- keep', at: '2026-12-13T09:01:00.000Z', left_out: big }))
+    const renamed = 'left-out.part-2026-12-15-2.md'
+    expect(await fs.readFile(path.join(notesDirOf(id), renamed), 'utf-8')).toBe(was)
+    expect(await fs.readdir(notesDirOf(id))).not.toContain('left-out.part-2026-12-13.md')
+    const now = await leftOut()
+    expect(now).toContain(`\n${earlierPartLine(renamed)}\n`)
+    for (const l of [big[0]!, big.at(-1)!]) expect(now).toContain(l)
   })
 })
