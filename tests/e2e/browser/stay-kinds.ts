@@ -22,4 +22,4 @@ export const STAY_KINDS: Record<string, StayKind> = {
 }
 
 /** Words of stay-words.ts that name no stay: the keys beside the word and the ring's hover text. */
-export const NOT_A_STAY = ['UNDO_WORD', 'REOPEN_WORD', 'RING_AFTER_ACK', 'RING_AFTER_CLOSE', 'CHOSE_LABEL_MAX']
+export const NOT_A_STAY = ['UNDO_WORD', 'CLEAR_ALL_WORD', 'REOPEN_WORD', 'RING_AFTER_ACK', 'RING_AFTER_CLOSE', 'CHOSE_LABEL_MAX']
