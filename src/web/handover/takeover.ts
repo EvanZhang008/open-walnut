@@ -7,8 +7,9 @@
  */
 import fsp from 'node:fs/promises'
 import net from 'node:net'
+import { isProcessAlive } from '../../utils/process.js'
 import { bindFront, type PortFront } from './front.js'
-import { encode, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
+import { encode, EXIT_AFTER_RELEASED_MS, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
 
 export class HandoverError extends Error {
   constructor(message: string) { super(message); this.name = 'HandoverError' }
@@ -31,13 +32,13 @@ export interface TakeoverOptions {
   host?: string
   build?: string
   releasedWaitMs?: number
+  /** After `released`, the longest wait for the old process to exit (tests). */
+  exitWaitMs?: number
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
 
-function alive(pid: number): boolean {
-  if (!pid) return false
-  try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
-}
+const alive = (pid: number): boolean => pid > 0 && isProcessAlive(pid)
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
   const t0 = Date.now()
@@ -87,17 +88,25 @@ export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
   socket.write(encode({ t: 'go', bound: coBound }))
   const deadline = Date.now() + (o.releasedWaitMs ?? RELEASED_WAIT_MS)
   let released = await next(deadline)
-  while (released && released.t !== 'released') released = await next(deadline)
+  while (released && released.t !== 'released' && released.t !== 'refused') released = await next(deadline)
   socket.destroy()
+  const giveUp = async (why: string): Promise<never> => {
+    await front?.closeListener()
+    front?.turnAwayHeld()
+    throw new HandoverError(why)
+  }
+  // Refused after go (it began a stop of another kind, a leader switch's): it is not ours to take.
+  if (released?.t === 'refused') await giveUp(`handover: the old server refused after go (${released.why})`)
   if (!released) {
-    // No word: an old server that ended anyway (its bail) has let go too, as at a plain restart.
-    while (alive(peerPid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
-    if (alive(peerPid)) {
-      await front?.closeListener()
-      front?.turnAwayHeld()
-      throw new HandoverError(`handover: the old server (pid ${peerPid}) did not let go within ${Math.round((o.releasedWaitMs ?? RELEASED_WAIT_MS) / 1000)} s`)
-    }
+    // No word (its bail, or a stop step still running there): it has let go once its process ended.
+    while (alive(peerPid) && Date.now() < deadline) await pause(50)
+    if (alive(peerPid)) await giveUp(`handover: the old server (pid ${peerPid}) did not let go within ${Math.round((o.releasedWaitMs ?? RELEASED_WAIT_MS) / 1000)} s`)
     o.log('warn', 'handover: the old server ended without saying released; taking over', { peerPid })
+  } else {
+    // Released: every step of its stop finished. Its exit follows at once; nothing of it may run beside this one.
+    const until = Date.now() + (o.exitWaitMs ?? EXIT_AFTER_RELEASED_MS)
+    while (alive(peerPid) && Date.now() < until) await pause(20)
+    if (alive(peerPid)) o.log('warn', 'handover: the old server said released and still runs; taking over (its stop had finished)', { peerPid })
   }
   if (!front) {
     // Option 1: the old let go of the port at its stop; bind now, retrying the moment it takes.

@@ -86,7 +86,7 @@ export async function listenThroughFront(o: { server: HttpServer; port: number; 
 export function servesThroughFront(): boolean { return front !== null }
 
 /** Once this server serves through its front: the door the next server's hello reaches. True when open. */
-export async function openHandoverDoorAfterListen(o: { home: string; accepting(): boolean; log: Log }): Promise<boolean> {
+export async function openHandoverDoorAfterListen(o: { home: string; accepting(): boolean; leavingMark(): void; log: Log }): Promise<boolean> {
   if (!front || door) return door !== null
   const { openHandoverDoor } = await import('./door.js')
   try {
@@ -97,6 +97,9 @@ export async function openHandoverDoorAfterListen(o: { home: string; accepting()
       onGo: (req) => {
         if (!stopper || pending) return false
         pending = req
+        // At go, before anything of the stop: the launcher must read this server as leaving from here on,
+        // or a new one that dies now gets a stopping old one handed back as current (sync write).
+        try { o.leavingMark() } catch { /* never the stop's problem */ }
         if (stopper(req)) return true
         pending = null
         return false
@@ -118,12 +121,11 @@ export function handoverStopPending(): boolean { return pending !== null }
 export async function quiesceIfHandover(o: {
   http: HttpServer | null
   stopWatchdog(): void
-  leavingMark(): void | Promise<void>
   log: Log
 }): Promise<void> {
   if (!pending) return
   const [{ quiesceForHandover }, { closeWssForHandover }] = await Promise.all([import('./quiesce.js'), import('../ws/handler.js')])
-  const r = await quiesceForHandover({ front, http: o.http, stopWatchdog: o.stopWatchdog, leavingMark: o.leavingMark, closeSockets: closeWssForHandover })
+  const r = await quiesceForHandover({ front, http: o.http, stopWatchdog: o.stopWatchdog, closeSockets: closeWssForHandover })
   o.log('info', 'handover: this server let go of its port and its sockets', { peerPid: pending.peerPid, coBound: pending.bound, ...r })
 }
 
@@ -137,9 +139,21 @@ export async function endHandoverStop(): Promise<void> {
   await d?.close().catch(() => {})
 }
 
-/** After the stop (commands/web.ts): tell the new server, then the process exits. */
+/**
+ * After the stop (commands/web.ts): tell the new server, then the process exits. A step of the stop
+ * that overran still runs and may still write the home: no `released` then, and the new server waits
+ * for this process to end instead (takeover.ts), which follows at once.
+ */
 export async function finishHandover(): Promise<void> {
   const p = pending
   pending = null
-  await p?.released()
+  if (!p) return
+  const [{ shutdownStepsStillRunning }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../logging/index.js')])
+  const running = shutdownStepsStillRunning()
+  if (running.length > 0) {
+    log.web.warn('handover: a stop step still runs; no released, the new server waits for this exit', { steps: running })
+    p.abandon()
+    return
+  }
+  await p.released()
 }

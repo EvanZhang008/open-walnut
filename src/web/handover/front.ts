@@ -12,12 +12,11 @@
  * and closeAllConnections()), so code that asks the http server keeps working unchanged.
  */
 import net from 'node:net'
-import type { Server as HttpServer } from 'node:http'
+import type { Server as HttpServer, IncomingMessage, ServerResponse } from 'node:http'
+import { HANDOVER_RAW_503 } from './protocol.js'
 
 /** The longest a socket waits at a closed gate before it is answered 503 (ms). */
 export const GATE_HOLD_MAX_MS = 30_000
-
-const GATE_TIMEOUT_ANSWER = 'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\nContent-Length: 0\r\nx-walnut-handover: 1\r\n\r\n'
 
 export interface PortFront {
   /** Feed sockets into this http server (once). */
@@ -34,6 +33,15 @@ export interface PortFront {
   /** A handover that failed: the held sockets get the 503 the web client asks again on, at once. */
   turnAwayHeld(): void
   address(): net.AddressInfo | null
+  /**
+   * A handover's stop: every keep-alive connection with no request in flight closes now (a client
+   * asks again on a new one, which reaches the new server), and each busy one closes once its last
+   * answer went. Upgraded sockets are left to the websocket close, and one that has not carried a
+   * request yet to the turn-away. Answers how many closed now.
+   */
+  quiesce(): number
+  /** The 'request' listener the front counts requests with (a quiesce keeps it). */
+  readonly requestTracker: (req: IncomingMessage, res: ServerResponse) => void
 }
 
 export interface BindFrontOptions {
@@ -52,6 +60,23 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
   let longest = 0
   const held: Array<{ socket: net.Socket; at: number; timer: ReturnType<typeof setTimeout> }> = []
   const tracked = new Set<net.Socket>()
+  // Requests in flight per connection, and the connections an upgrade took (the websocket close ends those).
+  const busy = new Map<net.Socket, number>()
+  const upgraded = new WeakSet<net.Socket>()
+  // Connections that answered a request: only such a one is an idle keep-alive (a new one may carry its first request now).
+  const served = new WeakSet<net.Socket>()
+  let quiescing = false
+  const requestTracker = (req: IncomingMessage, res: ServerResponse) => {
+    const s = req.socket as net.Socket
+    busy.set(s, (busy.get(s) ?? 0) + 1)
+    res.once('close', () => {
+      served.add(s)
+      const n = (busy.get(s) ?? 1) - 1
+      if (n > 0) { busy.set(s, n); return }
+      busy.delete(s)
+      if (quiescing) s.end()
+    })
+  }
 
   const pass = (socket: net.Socket) => {
     if (socket.destroyed) return
@@ -61,6 +86,8 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
     socket.resume()
   }
   const listener = net.createServer({ pauseOnConnect: true }, (socket) => {
+    // First of all: a client gone while its socket is held, or as its 503 is written, must not end the process.
+    socket.on('error', () => {})
     if (isOpen && target) { pass(socket); return }
     const entry = {
       socket,
@@ -69,7 +96,7 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
         const i = held.indexOf(entry)
         if (i >= 0) held.splice(i, 1)
         longest = Math.max(longest, Date.now() - entry.at)
-        try { socket.end(GATE_TIMEOUT_ANSWER) } catch { socket.destroy() }
+        try { socket.end(HANDOVER_RAW_503) } catch { socket.destroy() }
       }, holdMaxMs),
     }
     entry.timer.unref?.()
@@ -100,6 +127,8 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
     attach(server) {
       if (target) throw new Error('front already attached')
       target = server
+      server.prependListener('request', requestTracker)
+      server.prependListener('upgrade', (req: IncomingMessage) => { upgraded.add(req.socket as net.Socket) })
       const addr = () => listener.address() as net.AddressInfo | null
       const s = server as unknown as Record<string, unknown>
       Object.defineProperty(server, 'listening', { configurable: true, get: () => isOpen && closed === null })
@@ -142,9 +171,20 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
     turnAwayHeld() {
       for (const h of held.splice(0)) {
         clearTimeout(h.timer)
-        try { h.socket.end(GATE_TIMEOUT_ANSWER) } catch { h.socket.destroy() }
+        try { h.socket.end(HANDOVER_RAW_503) } catch { h.socket.destroy() }
       }
     },
+    quiesce() {
+      quiescing = true
+      let n = 0
+      for (const s of tracked) {
+        if (s.destroyed || upgraded.has(s) || !served.has(s) || (busy.get(s) ?? 0) > 0) continue
+        s.destroy()
+        n++
+      }
+      return n
+    },
+    requestTracker,
     heldCount: () => held.length,
     longestHoldMs: () => longest,
     closeListener,

@@ -36,6 +36,11 @@ export const GO_WAIT_MS = 5_000
 export const OK_WAIT_MS = 3_000
 /** How long the new waits for "released" after "go" (ms): the old's stop has a 7 s bail. */
 export const RELEASED_WAIT_MS = 15_000
+/** After "released", how long the new waits for the old process to exit before it takes the home (ms). */
+export const EXIT_AFTER_RELEASED_MS = 3_000
+
+/** The raw 503 a socket gets that no route may answer during a handover (the gate's timeout, a late upgrade). */
+export const HANDOVER_RAW_503 = `HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 0\r\nContent-Length: 0\r\n${HANDOVER_HEADER}: 1\r\n\r\n`
 
 export function handoverDir(home: string): string {
   return path.join(home, 'local', 'handover')

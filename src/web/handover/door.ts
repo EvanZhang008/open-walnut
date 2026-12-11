@@ -16,6 +16,8 @@ export interface HandoverRequest {
   bound: boolean
   /** Tell the new server everything is let go (bounded; never throws). */
   released(): Promise<void>
+  /** End the connection with no `released`: the new server then waits for this process to exit. */
+  abandon(): void
 }
 
 export interface HandoverDoor {
@@ -89,6 +91,7 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
               socket.write(encode({ t: 'released', pid: process.pid }), () => { clearTimeout(t); socket.end(); resolve() })
             } catch { clearTimeout(t); resolve() }
           }),
+          abandon: () => { socket.destroy() },
         }
         if (!o.onGo(req)) { committed = false; refuse('this server cannot hand over now') }
       }

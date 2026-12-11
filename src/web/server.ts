@@ -3950,7 +3950,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const label = dev ? 'dev' : 'production'
   log.web.info(`server listening on http://localhost:${port}`, { mode: label, port, ...(handover.servesThroughFront() ? { front: true } : {}) })
   // The door the next server's hello reaches (web/handover/door.ts): its ready mark then says handover=1.
-  await handover.openHandoverDoorAfterListen({ home: WALNUT_HOME, accepting: () => !serverStopping, log: (level, msg, data) => log.web[level](msg, data) })
+  const { serveLauncherLeaving } = await import('./serve-launcher-beat.js')
+  await handover.openHandoverDoorAfterListen({
+    home: WALNUT_HOME, accepting: () => !serverStopping, leavingMark: () => serveLauncherLeaving('handover'), log: (level, msg, data) => log.web[level](msg, data),
+  })
   // How much of this build's runtime tree came from an earlier build's without a write, whichever
   // process unpacked it (src/binary/runtime-tree.ts). `taken` 0 on a Mac with an earlier build's tree
   // beside it means the taking stopped working (a first install has none to take from).
@@ -8560,7 +8563,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     await shutdownStep('handover quiesce', () => handover.quiesceIfHandover({
       http: httpServer,
       stopWatchdog: () => { foreignWriterWatchdog?.stop(); foreignWriterWatchdog = null },
-      leavingMark: async () => (await import('./serve-launcher-beat.js')).serveLauncherLeaving('handover'),
       log: (level, msg, data) => log.web[level](msg, data),
     }), { budgetMs: 1_500 })
   }

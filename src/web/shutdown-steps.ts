@@ -60,6 +60,11 @@ let lastDone: { name: string; at: number } | null = null
 let slowest: { name: string; ms: number } | null = null
 /** Where the stretch now running began: the last step's end, or the stop's start before the first. */
 let stretchFrom: { name: string; at: number } | null = null
+/** Steps that overran their budget and still run in the background. */
+const stillRunning = new Set<string>()
+
+/** The steps of this stop that overran and have not finished yet: work of this server that may still write. */
+export function shutdownStepsStillRunning(): string[] { return [...stillRunning] }
 
 function noteStretch(name: string, ms: number): void {
   if (!slowest || ms > slowest.ms) slowest = { name, ms }
@@ -79,6 +84,7 @@ export function beginShutdownSteps(opts: { bailMs?: number; now?: number } = {})
   lastDone = null
   slowest = null
   stretchFrom = { name: 'the stop\'s start', at: startedAt }
+  stillRunning.clear()
 }
 
 /**
@@ -157,6 +163,8 @@ export async function shutdownStep(
       new Promise<'overran'>((resolve) => { timer = setTimeout(() => resolve('overran'), budget) }),
     ])
     if (out === 'overran') {
+      stillRunning.add(name)
+      void work.then(() => { stillRunning.delete(name) })
       log.web.warn('shutdown step overran its budget; shutdown goes on without it', {
         step: name, budgetMs: budget, stepsLeftMs: Math.max(0, left ?? 0),
       })
