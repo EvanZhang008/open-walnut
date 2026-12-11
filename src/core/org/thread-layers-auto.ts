@@ -50,7 +50,8 @@ import { threadsLayersOn } from './thread-layers-switch.js';
 import {
   agreedGroups, agreedUnder, applyAutoPlans, fileCandidates, fileInput, groupInput, groupSet, LAYERS_AUTO_SYSTEM, markRead, mayAutoPlace, planFile, planGroups, readable, readFileAnswer, readGroupAnswer,
 } from './thread-layers-auto-rules.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { WALNUT_WRITER } from './thread-layers-view.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
 export const layersAutoFlag = experimentCache('threads_layers_auto');
@@ -165,6 +166,8 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
     const answer = read.agreed;
     const under = answer.under ? open[answer.under - 1]!.id : null;
     if (stoppedBeforeWrite(base)) return 'skipped';
+    // threads_followup_joins: his message's thread read as of an open thread's matter joins that thread (thread-followup-joins.ts); a refused join places it as before.
+    if (under && await followUpJoined(taskId, file, threadId, under)) return 'placed';
     const at = new Date().toISOString();
     // One write: the placement (planned again on the file as it is now) and the mark that this read
     // judged it, so the next sweep's group read does not read it a second time.
@@ -179,6 +182,19 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
   } catch (err) {
     log.task.warn('thread layers auto: the read of a new thread failed, nothing placed', { taskId, threadId, error: err instanceof Error ? err.message : String(err) });
     return 'unread';
+  }
+}
+
+/** Read 1's placement of his message's thread made a join instead (thread-followup-joins.ts): true when joined. Never throws. */
+async function followUpJoined(taskId: string, file: Pick<ThreadsFile, 'threads'>, threadId: string, under: string): Promise<boolean> {
+  const fj = await import('./thread-followup-joins.js');
+  if (!fj.followUpJoinTarget(file, threadId, under) || !(await fj.followUpJoinsOn())) return false;
+  try {
+    await fj.joinFollowUp({ taskId, threadId, into: under, by: WALNUT_WRITER, door: 'walnut', when: (cur) => mayAutoPlace(cur, cur.threads.find((t) => t.id === threadId)) });
+    return true;
+  } catch (err) {
+    log.task.info('follow-up joins: Walnut\'s join was refused, the thread is placed as before', { taskId, threadId, into: under, error: err instanceof Error ? err.message : String(err) });
+    return false;
   }
 }
 

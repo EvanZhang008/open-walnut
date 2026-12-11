@@ -497,6 +497,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_followup_joins',
+    name: 'Your follow-ups join the card they are about',
+    description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent, or Walnut\'s own reading, would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before. "Every experiment on" does not turn this on: it changes where your messages go, so it keeps its own switch.',
+    summary: 'A follow-up of yours on an open thread joins that card as one more request instead of a sub-thread.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_layers_auto',
     name: 'Walnut puts threads of one matter under one parent',
     description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, and a thread an agent or you placed is never moved by it. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',

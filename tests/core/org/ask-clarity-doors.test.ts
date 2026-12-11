@@ -282,6 +282,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
       'core/topics/topic-host.ts': { author: 0, own: 1, why: 'a topic\'s quiet thread, out of his sight' },
       'core/sessions/owed-waits.ts': { author: 0, own: 1, why: 'a wait set aside (pending)' },
       'core/org/thread-handoff-run.ts': { author: 0, own: 3, why: 'a task listed on a thread (a hand-off, and the thread his quoted words are on: threads_hand_quoted)' },
+      'core/org/thread-for-now.ts': { author: 0, own: 1, why: 'a held branch of his message\'s thread whose join was refused, written as the session asked (threads_followup_joins): branch_of alone, no card handed to him' },
       'core/org/reply-card.ts': { author: 0, own: 1, why: 'a line\'s under="..." (threads_layers): branch_of alone, a row under a parent, no card handed to him' },
       'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
       'core/org/thread-one-object-join.ts': { author: 1, own: 0, why: 'an agent\'s open written on the open thread about its object (threads_one_matter_open): its own update, read as its thread_update would be; a decision is refused before any write' },

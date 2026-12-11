@@ -137,6 +137,10 @@ describe('every way a turn end reaches or skips the settle of the threads his me
     const each = fnBody(FOR_NOW, 'judgeEach')
     expect(each.slice(each.lastIndexOf('} catch (err) {'))).toMatch(/writeMarks\(input\.taskId, \[t\.id\], new Map\(\)\)/)
     expect(each.slice(each.lastIndexOf('} finally {'))).toMatch(/judging\.delete\(key\)/)
+    // A held join that the store refuses writes the branch as asked, and one refused too takes the mark off.
+    const held = fnBody(FOR_NOW, 'joinHeld')
+    expect(held).toMatch(/branchAsAsked: true/)
+    expect(held.slice(held.lastIndexOf('} catch (e) {'))).toMatch(/writeMarks\(input\.taskId, \[j\.t\.id\], new Map\(\)\)/)
     expect(fnBody(FOR_NOW, 'joinJudged')).toMatch(/finally \{ for \(const \{ t \} of judged\) judging\.delete\(/)
   })
 })
@@ -195,6 +199,8 @@ function branchFaults(src: string): string[] {
   return branches.filter((b) => {
     if (/\bclear\.push\(t\.id\)/.test(b)) return !/\brow\(t\.id, \{ by: '\w+', how: '\w+'/.test(b)
     if (/\bjudged\.push\(owned\(/.test(b)) return false
+    // threads_followup_joins: a branch held this turn joins after the marks are written (joinHeld: the join, else the branch as asked, else its mark goes).
+    if (/\bjoins\.push\(\{ t, /.test(b)) return false
     const kept = /\bkeepMark\(input, t\.id, '(\w+)'/.exec(b)?.[1]
     return !kept || !(kept in KEPT)
   })
