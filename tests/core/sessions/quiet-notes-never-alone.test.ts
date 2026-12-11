@@ -11,9 +11,11 @@
  *  - a quiet note a session or a script sent (QUIET) never goes before its rule (under 15 minutes
  *    and under 10 held for the target, every sender together) and always goes once it is due (15
  *    minutes, or the 10th), in ONE message with everything held for the target: to an idle target
- *    (with a quiet turn open to it or not) and a stopped one (that message starts it); a task that
- *    waits on the user or is snoozed gets it only in a quiet turn (a normal turn would flip it on his
- *    board), else it waits for that session's next message (WAITS), as does a session whose task is
+ *    (with a quiet turn open to it or not) and a stopped one (that message starts it). A task that
+ *    waits on the user or is snoozed always gets it too, and only ever in a quiet turn (a normal turn
+ *    would flip it on his board; 2026-12-11, the lead: its stopped session is resumed, then the quiet
+ *    turn, the board does not move, nothing unread, no push); a session no quiet turn can reach (a
+ *    prompt open, a chat lane) waits for its next message (WAITS), as does a session whose task is
  *    gone, never started; the senders' tells keep their 60-minute base (TELL_AFTER_BASE_MS);
  *  - every send Walnut's own code makes with wake=false is marked Walnut's own (no caller, a source
  *    that is no person's, no callerLabel), so it never becomes a note that goes alone;
@@ -209,7 +211,18 @@ const TARGETS: Record<string, () => Promise<void>> = {
     alive.add(TARGET);
     snoozed.set('t-target', snoozeDay());
   },
+  'NEED_ACTION, stopped (resumed by the quiet row)': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    phases.set('t-target', 'NEED_ACTION');
+  },
+  'snoozed, stopped (resumed by the quiet row)': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    snoozed.set('t-target', snoozeDay());
+  },
 };
+
+/** A target whose task is held for the user: what it gets is only ever a quiet turn's row. */
+const heldForUser = () => phases.get('t-target') === 'NEED_ACTION' || snoozed.has('t-target');
 
 /** Targets a due quiet note never goes to on its own: no quiet turn for a task held for the user, or a task that is gone. */
 const WAITS: Record<string, () => Promise<void>> = {
@@ -219,8 +232,9 @@ const WAITS: Record<string, () => Promise<void>> = {
     alive.add(TARGET);
     phases.set('t-target', 'NEED_ACTION');
   },
-  'NEED_ACTION, stopped': async () => {
+  'NEED_ACTION, a chat lane (never a quiet turn)': async () => {
     await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    await updateSessionRecord(TARGET, { lane: 'chat' } as never);
     phases.set('t-target', 'NEED_ACTION');
   },
   'its task gone, idle': async () => {
@@ -232,10 +246,6 @@ const WAITS: Record<string, () => Promise<void>> = {
   },
   'snoozed, idle, no quiet turn': async () => {
     await TARGETS['idle, no quiet turn (a prompt open)']!();
-    snoozed.set('t-target', snoozeDay());
-  },
-  'snoozed, stopped': async () => {
-    await TARGETS['stopped']!();
     snoozed.set('t-target', snoozeDay());
   },
 };
@@ -352,6 +362,7 @@ describe('a quiet note goes by its rule: never before 15 minutes or the 10th, al
     const rows = await getQueue(TARGET);
     expect(rows).toHaveLength(1);
     for (const words of [KINDS[kind]!.words, 'Your request timed out.']) expect(rows[0]!.message).toContain(words);
+    if (heldForUser()) expect(isQuietRowId(rows[0]!.id), `${targetKind}: only ever a quiet turn`).toBe(true);
     expect(heldNoticeKeys(TARGET)).toEqual([]);
     expect(await getQueue(SENDER)).toEqual([]);
     // Delivered once.
@@ -384,6 +395,7 @@ describe('a quiet note goes by its rule: never before 15 minutes or the 10th, al
     const rows = await getQueue(TARGET);
     expect(rows).toHaveLength(1);
     for (let i = 0; i < QUIET_NOTE_BATCH.count; i++) expect(rows[0]!.message).toContain(`Count note ${i}.`);
+    if (heldForUser()) expect(isQuietRowId(rows[0]!.id), `${targetKind}: only ever a quiet turn`).toBe(true);
     expect(rows[0]!.message).toContain('reached its number of messages');
   });
 

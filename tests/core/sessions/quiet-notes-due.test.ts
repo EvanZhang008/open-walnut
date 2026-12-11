@@ -160,6 +160,14 @@ async function target(status: 'idle' | 'stopped', sid = TARGET, taskId = 't-targ
   await createSessionRecord(sid, taskId, 'Acme', '/tmp', { initialProcessStatus: status });
   if (status === 'idle') alive.add(sid);
 }
+/**
+ * An idle target no quiet turn can reach now (a prompt open): a task held for the user (snoozed, or
+ * waiting on him) keeps its due notes for its next message, its senders told.
+ */
+async function unreachable(sid = TARGET, taskId = 't-target'): Promise<void> {
+  await target('idle', sid, taskId);
+  await updateSessionRecord(sid, { pendingPermission: { requestId: 'perm-u', toolName: 'Bash' } });
+}
 /** The runner drains the queue: what goes out in one line. */
 async function drain(sid = TARGET): Promise<string[]> {
   return (await markProcessing(sid)).map((m) => m.id);
@@ -389,8 +397,8 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await heldNoteState('qm-xr')).toMatchObject({ state: 'delivered', row: row.id });
   });
 
-  it('a note that waits on for a snoozed stopped target says so in the log at 4 h, 12 h and 24 h, once each, with its age', async () => {
-    await target('stopped');
+  it('a note that waits on for a snoozed target no quiet turn can reach says so in the log at 4 h, 12 h and 24 h, once each, with its age', async () => {
+    await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-long', t0, 'Reflection: three updates were written in English.');
@@ -422,8 +430,8 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect([0, 3.9, 4, 11.9, 12, 24, 47.9, 48, 72].map((h) => longWaitStep(h * H))).toEqual([0, 0, 1, 1, 2, 3, 3, 4, 5]);
   });
 
-  it('a snoozed stopped target: the sender is told ONCE (across laps and a restart) that the note is not delivered yet; it stays held and is delivered when the target runs', async () => {
-    await target('stopped');
+  it('a snoozed target no quiet turn can reach: the sender is told ONCE (across laps and a restart) that the note is not delivered yet; it stays held and is delivered when the target runs', async () => {
+    await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-st', t0, 'FYI: the cache was rebuilt.');
@@ -470,7 +478,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
 
   it('a waiting tell no live session takes: the note reads not told, is told again a max hold later, and again if the sender\'s task completes first', async () => {
     // Snoozed: its note waits past the max hold instead of starting it.
-    await target('stopped');
+    await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     await updateSessionRecord(SENDER, { archived: true });
     // Sent a max hold ago, so the lap's clock is the flush's (the tell is tried at the real time).
@@ -548,7 +556,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
   });
 
   it('a sender whose task is complete is not told a note still waits, recorded once and never retried', async () => {
-    await target('stopped');
+    await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     alive.add(SENDER);
     phases.set('t-vp', 'COMPLETE');
@@ -616,7 +624,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
   });
 
   it('a script\'s note has no session to tell; a note younger than the max hold is told on a later lap', async () => {
-    await target('stopped');
+    await unreachable();
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     const t0 = Date.now() - 2 * MIN;
     await scriptNote('qm-sc', t0);
@@ -835,24 +843,66 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await heldNoteState('qm-nq')).toMatchObject({ state: 'delivered', row: row.id });
   });
 
-  it('a stopped task that waits on the user is never started for due notes: no row, no send; its phase and status stay', async () => {
+  it('a stopped task that waits on the user is resumed for due notes by a quiet row: the turn it starts is quiet', async () => {
     await target('stopped');
     phases.set('t-target', 'NEED_ACTION');
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-ns', t0, 'FYI: stopped and waiting on him.');
-    for (const at of [t0 + COLD_HOLD_MAX_MS, t0 + TELL + MIN, t0 + 6 * TELL]) {
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS - 1);
+    expect(sends).toEqual([]);
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    // The send the runner resumes the session for carries the quiet row, and the quiet turn is begun for it.
+    expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
+    const [row] = await getQueue(TARGET);
+    expect(isQuietRowId(row.id)).toBe(true);
+    expect(isQuietTurn(TARGET)).toBe(true);
+    expect(row.message).toContain('FYI: stopped and waiting on him.');
+    expect(await heldNoteState('qm-ns')).toMatchObject({ state: 'delivered', row: row.id });
+    // Its line goes out alone: the turn stays quiet.
+    expect(await drain()).toEqual([row.id]);
+    expect(isQuietTurn(TARGET)).toBe(true);
+  });
+
+  it('a stopped snoozed task is resumed by a quiet row the same way; a stopped task in no such state gets a normal message', async () => {
+    await target('stopped');
+    snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-ss', t0, 'FYI: snoozed and stopped.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    const [row] = await getQueue(TARGET);
+    expect(isQuietRowId(row.id)).toBe(true);
+    expect(isQuietTurn(TARGET)).toBe(true);
+  });
+
+  it('a stopped task held for the user that no quiet turn can reach (a lane) waits, told once; it never gets a normal turn', async () => {
+    await target('stopped');
+    phases.set('t-target', 'NEED_ACTION');
+    await updateSessionRecord(TARGET, { lane: 'chat' } as never);
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-nl', t0, 'FYI: a lane cannot take it quietly.');
+    for (const at of [t0 + COLD_HOLD_MAX_MS, t0 + TELL + MIN]) {
       _resetQuietDelivery();
       await sweepColdHolds(at);
     }
     expect(sends).toEqual([]);
     expect(await getQueue(TARGET)).toEqual([]);
-    expect(await heldNoteState('qm-ns')).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
-    const { getTask } = await import('../../../src/core/task-manager.js');
-    expect(await getTask('t-target')).toMatchObject({ phase: 'NEED_ACTION', user_status: { state: 'needs' } });
-    expect(phases.get('t-target')).toBe('NEED_ACTION');
-    // Its next run carries it.
-    const row = await sendMessageToSession(TARGET, 'pick it up', { source: 'ui' });
-    expect(row.message).toContain('FYI: stopped and waiting on him.');
+    expect(await heldNoteState('qm-nl')).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
+    expect((await heldTells(SENDER))[0].text).toContain(`not delivered yet: ${QUIET_WAITS.needAction.cause}.`);
+  });
+
+  it('a quiet row whose quiet turn ended before it went out, for a task held for the user, is not sent on as a normal message', async () => {
+    await target('stopped');
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-ne', t0, 'FYI: its quiet turn timed out.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    expect(sends).toHaveLength(1);
+    endQuietTurn(TARGET, 'timeout');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sends).toHaveLength(1);
+    // It stays queued and goes with the session's next message.
+    const row = await sendMessageToSession(TARGET, 'here is my answer', { source: 'ui' });
+    expect(await drain()).toContain(row.id);
   });
 
   it('a snoozed idle task with a quiet turn open gets its due notes quietly', async () => {

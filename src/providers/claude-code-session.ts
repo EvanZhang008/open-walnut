@@ -225,7 +225,7 @@ import { lightSubagentRows } from '../core/subagents/registry.js'
 import { recordTurn } from '../core/observability/recorder.js'
 import { TurnSpeedMeter, tokensPerSecond, type TurnSpeedFinal } from '../core/sessions/turn-speed.js'
 import { noteCompaction, noteRequestUsage, type ClaudeUsageLike, type PromptCacheFacts } from '../core/sessions/prompt-cache.js'
-import { noteTurnStart as noteQuietTurnStart } from '../core/sessions/quiet-turn.js'
+import { isQuietTurn, noteTurnStart as noteQuietTurnStart } from '../core/sessions/quiet-turn.js'
 import type { SessionServerClient } from './session-server-client.js'
 import { sanitizeInitModel } from '../model/providers/defaults.js'
 import {
@@ -16547,9 +16547,13 @@ export class SessionRunner {
       } = await sessionPort().records.loadTracker()
       const record = await getSessionByClaudeId(sessionId)
       if (!record) return
+      // A quiet turn (sessions/quiet-turn.ts: Walnut's upkeep, or held notes to a task held for the
+      // user, which may resume a stopped session) is no one resuming the task: its phase, its place in
+      // Recent and its triage stay as they are (applySessionPhase skips the quiet edge by itself).
+      const quiet = isQuietTurn(sessionId)
 
       // Phase sync: session input → IN_PROGRESS
-      if (record.taskId) {
+      if (record.taskId && !quiet) {
         // Cancel stale triage runs for this task — user has resumed, triage analysis is outdated
         try {
           const { subagentRunner } = await import('./subagent-runner.js')
@@ -16583,7 +16587,7 @@ export class SessionRunner {
         // Emit status change so frontend clears the error banner immediately
         emitSessionStatusChanged(
           updated,
-          { phase: 'IN_PROGRESS' },
+          quiet ? {} : { phase: 'IN_PROGRESS' },
           ['*'],
           { source: 'session-runner' },
         )

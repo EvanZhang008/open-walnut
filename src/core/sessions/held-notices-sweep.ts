@@ -26,8 +26,9 @@
  * user's words of 2026-12-11, after eight such notes to an idle task waited up to 21 hours): all of
  * them and everything else held for it in ONE message, to an idle target or a stopped one (that
  * message starts it). A task that waits on the user or is snoozed takes them only in a quiet turn (it
- * moves no phase and marks nothing unread), else they wait for its next message; a session whose task
- * is gone is never started for them. What a wait sets off (a sender's tell, a drop for a completed
+ * moves no phase, marks nothing unread, pushes nothing), its stopped session resumed by the quiet row
+ * itself; one no quiet turn can reach waits for its next message. A session whose task is gone is
+ * never started for them. What a wait sets off (a sender's tell, a drop for a completed
  * task) keeps its 60-minute base (hold-limits.ts TELL_AFTER_BASE_MS, RIDER_DROP_AFTER_MS).
  * From 2026-12-08 (the CEO node: seven agent-ack turns in one night, each a note sent alone past its
  * one-hour max hold) to 12-11 no note ever went alone. A batched notice (org/thread-below-notice.ts)
@@ -412,14 +413,18 @@ export const QUIET_WAITS = {
   /** A router's session takes only a person's words (router/delivery-scope.ts). */
   router: { cause: 'its target takes only a person\'s words', then: 'it rides the next one', tellAfter: 1 },
   /**
-   * Due notes or a batch, the task waits on the user and no quiet turn can carry them (a stopped
-   * session never can): a normal turn would move it on his board (phase.ts sessionTurnStartPhase:
-   * NEED_ACTION to IN_PROGRESS and back, with an unread mark and a push), only for an FYI. They wait
-   * for its next message, or a quiet turn once one can carry them; a note's sender is told once.
+   * Due notes or a batch, the task waits on the user: they go only in a quiet turn (it moves no
+   * phase, marks nothing unread, pushes nothing; a stopped session is resumed by the quiet row,
+   * 2026-12-11, the lead), as a normal turn would move it on his board (phase.ts
+   * sessionTurnStartPhase: NEED_ACTION to IN_PROGRESS and back, with an unread mark and a push).
+   * This wait is a session no quiet turn can reach now (quietCarries: a prompt open, other messages
+   * in its queue, another quiet turn running) or ever (an ACP or embedded engine, a chat lane, a
+   * session another server judges): tried again every lap, its next message carries them; a
+   * note's sender is told once.
    */
   needAction: {
-    cause: 'its task waits on the user and its session cannot take a quiet turn now, and a normal turn would move the task on the user\'s board',
-    then: 'it rides that session\'s next message, or goes in a quiet turn once one can carry it', tellAfter: 1,
+    cause: 'its task waits on the user and its session cannot take a quiet turn now (a prompt or other messages open, or an engine, lane or host that takes none), and a normal turn would move the task on the user\'s board',
+    then: 'it goes in a quiet turn once one can carry it, or rides that session\'s next message', tellAfter: 1,
   },
   /** The session's task is gone from the task store: Walnut starts or wakes nothing for it; the notes ride its next message. */
   taskGone: {
@@ -431,13 +436,13 @@ export const QUIET_WAITS = {
     cause: 'Walnut keeps failing to read or reach its target', then: 'Walnut tries it again every few minutes', tellAfter: 1,
   },
   /**
-   * Notes or a batch are due, the task is snoozed (src/core/snooze.ts) and no quiet turn can carry
-   * them (a stopped session never can): everything waits for the snooze to end, or its next message.
-   * A note's sender is told once.
+   * Notes or a batch are due and the task is snoozed (src/core/snooze.ts): as needAction, only a
+   * quiet turn carries them (a stopped session resumed by it); this wait is a session no quiet turn
+   * can reach. A note's sender is told once.
    */
   snoozed: {
-    cause: 'its task is snoozed and its session cannot take a quiet turn now, and a normal turn would put it back on the user\'s board before the snooze ends',
-    then: 'it rides that session\'s next message, or goes once the snooze ends', tellAfter: 1,
+    cause: 'its task is snoozed and its session cannot take a quiet turn now (a prompt or other messages open, or an engine, lane or host that takes none), and a normal turn would put it back on the user\'s board before the snooze ends',
+    then: 'it goes in a quiet turn once one can carry it, or rides that session\'s next message, or goes once the snooze ends', tellAfter: 1,
   },
 } as const satisfies Record<string, QuietWait>;
 export type QuietWaitKind = keyof typeof QUIET_WAITS;
@@ -636,6 +641,18 @@ function deliveryNote(why: BatchDueWhy): string {
 
 let quietListening = false;
 
+/** Whether `sid`'s task waits on the user or is snoozed now (a normal turn would move it on his board). */
+async function heldForUserNow(sid: string): Promise<boolean> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const taskId = (await getSessionByClaudeId(sid))?.taskId;
+  if (!taskId) return false;
+  const { getTask } = await import('../task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  if (!task) return false;
+  const { snoozedUntil } = await import('../snooze.js');
+  return task.user_status?.state === 'needs' || !!snoozedUntil(task);
+}
+
 /**
  * A quiet line whose quiet turn ended before it went out (another send, a turn the CLI began by
  * itself, its time ran out) is a normal row now (quiet-turn.ts KEPT_QUIET_ROW_PREFIX): asked to go
@@ -650,6 +667,12 @@ async function listenQuietEnds(): Promise<void> {
     void (async () => {
       const { getQueue } = await import('../session-message-queue.js');
       if (!(await getQueue(end.sessionId)).some((m) => m.id === end.rowId && m.status === 'pending')) return;
+      // A task held for the user (it waits on him, or is snoozed) never gets them as a normal turn:
+      // the row stays queued and goes with the session's next message.
+      if (await heldForUserNow(end.sessionId)) {
+        log.session.info('held quiet notes: their quiet turn ended before the line went out; the task is held for the user, so it waits for the next message', { sessionId: end.sessionId, why: end.why });
+        return;
+      }
       const { bus, EventNames } = await import('../event-bus.js');
       bus.emit(EventNames.SESSION_SEND, { sessionId: end.sessionId, message: '' }, ['session-runner'], { source: HELD_NOTES_SOURCE });
       log.session.info('held quiet notes: their quiet turn ended before the line went out; it goes as a normal message', { sessionId: end.sessionId, why: end.why });
@@ -744,9 +767,12 @@ async function lookAtQuiet(
   const notesDue = isDue(batchDue(sid, 'notes'));
   if (v.stopped) {
     // A stopped session is started only for quiet notes that fell due (never for a batched notice
-    // alone), by a normal message; never for a task that waits on the user or is snoozed (a normal
-    // turn would move it on his board: phase.ts sessionTurnStartPhase): those wait for its next message.
-    const holdFor: QuietWaitKind | undefined = !notesDue ? 'stopped' : v.heldForUser;
+    // alone). A task that waits on the user or is snoozed (2026-12-11, the lead: "resume the session
+    // first, then the quiet turn: the board does not move, nothing unread, no push") is resumed by
+    // the quiet row itself, so the turn it starts is quiet everywhere (quiet-turn.ts); one no quiet
+    // turn can reach (quietCarries) waits for its next message. Any other task: a normal message.
+    const quiet = notesDue && v.heldForUser ? await quietCarries(v.rec, sid) : false;
+    const holdFor: QuietWaitKind | undefined = !notesDue ? 'stopped' : v.heldForUser && !quiet ? v.heldForUser : undefined;
     if (holdFor) {
       const changed = waitOn(sid, holdFor, v.target, now, tellBaseMs);
       warnLongWait(sid, holdFor, v.target, now);
@@ -754,7 +780,7 @@ async function lookAtQuiet(
       return { changed, sent: false };
     }
     setQuietWaitWhy(sid, null);
-    return { changed: false, sent: await deliverQuiet(sid, v.rec, false, now, 'notes') === 'sent', quiet: false };
+    return { changed: false, sent: await deliverQuiet(sid, v.rec, quiet, now, 'notes') === 'sent', quiet };
   }
   // No warning for an idle wait: nothing is wrong, the notes go by their rule (tellStillWaiting logs each tell).
   if (!isDue(batch)) {
@@ -792,15 +818,16 @@ async function lookAtQuiet(
  *    sendMessageToSession: queued, stored, retried like any), under HELD_NOTES_SOURCE (no person's
  *    input): it wakes once. As a quiet turn when one can carry it (quiet-turn.ts: the task's phase,
  *    unread mark and board do not move; its line is never dropped, and goes as a normal one if its
- *    quiet turn ends first); else as a normal message, but for a task that waits on the user
- *    (NEED_ACTION) or is snoozed, which keeps everything for its next message (a normal turn would
- *    move it on his board);
+ *    quiet turn ends first, but for a task held for the user, where it waits for the next message);
+ *    else as a normal message, but for a task that waits on the user (NEED_ACTION) or is snoozed,
+ *    which keeps everything for its next message (a normal turn would move it on his board);
  *  - can take a message and nothing is due: not woken (IDLE_WAIT_WHY), no warning; with nothing held
  *    that goes by a rule, parked once its senders are told (park: looked at again when something
  *    changes, or IDLE_RECHECK_MS);
- *  - is stopped (no live process): its quiet notes due, ONE normal message starts it with all of them,
- *    never for a task that waits on the user or is snoozed, nor a task that is gone (QUIET_WAITS.taskGone);
- *    a batched notice alone does not start it (STOPPED_WAIT_WHY);
+ *  - is stopped (no live process): its quiet notes due, ONE message starts it with all of them: a
+ *    quiet row for a task that waits on the user or is snoozed (the resume's turn is quiet), when a
+ *    quiet turn can carry it (else it waits), a normal one for any other task; never a task that is
+ *    gone (QUIET_WAITS.taskGone); a batched notice alone does not start it (STOPPED_WAIT_WHY);
  *  - runs a turn: not woken; the notes ride that turn's next message, or go the first lap after it;
  *  - its task is COMPLETE: not woken; its notes are recorded not delivered (DROP_WHY.complete) and
  *    each sending session is told (dropParts, the drop-tell path);
