@@ -174,13 +174,30 @@ const projectHeader = (page: Page, project: string) => page.locator('.todo-group
 /**
  * Right-click a row and wait for its menu, RETRYING the gesture: the menu closes on any scroll
  * by design, and the fixture's list can settle-scroll for a moment after load.
+ *
+ * The menu is taken only when the row is where it was pressed. A list still settling puts
+ * ANOTHER row under the pointer by the time the press lands, and that row's menu has the same
+ * items. Measured 2026-12-11: about 1.7 s after a pin the tier's rows move up 99 px, the
+ * subfolder's chip came to where the parent's was pressed, and the folder test unpinned the
+ * subfolder's two tasks and left the parent's pinned.
  */
 async function openMenu(page: Page, row: Locator, testId: string, anItem: RegExp | string): Promise<Locator> {
   const menu = page.getByTestId(testId)
+  const place = async () => {
+    const box = await row.boundingBox()
+    return box ? `${Math.round(box.x)},${Math.round(box.y)}` : 'gone'
+  }
   await expect(async () => {
+    const pressedAt = await place()
     await row.click({ button: 'right' })
     await expect(menu.getByRole('menuitemradio', { name: anItem }).or(menu.getByRole('menuitem', { name: anItem })).first())
       .toBeVisible({ timeout: 2_000 })
+    const now = await place()
+    if (now !== pressedAt) {
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      throw new Error(`the row moved while its menu opened (${pressedAt} to ${now}): the menu may be another row's`)
+    }
   }).toPass({ timeout: 30_000 })
   return menu
 }
