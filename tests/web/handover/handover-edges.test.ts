@@ -164,11 +164,10 @@ describe('the new server after go', () => {
     const home = tempHome()
     const port = await freePort()
     await standInDoor(home, process.pid, (s) => s.write(encode({ t: 'refused', why: 'a leader switch stops it' })))
-    const t0 = Date.now()
-    const err = await takeOverFromPeer({ home, port, host: '127.0.0.1', log }).catch((e: unknown) => e)
+    // At once: the wait for released (10 minutes here) would outlast the test.
+    const err = await takeOverFromPeer({ home, port, host: '127.0.0.1', log, releasedWaitMs: 600_000 }).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(HandoverError)
     expect(String((err as Error).message)).toMatch(/refused after go \(a leader switch stops it\)/)
-    expect(Date.now() - t0).toBeLessThan(3_000)
     // Its front is gone: nothing listens on the port (a co-bind would not show it; a connect does).
     const refused = await new Promise<string>((resolve) => {
       const c = net.connect(port, '127.0.0.1')

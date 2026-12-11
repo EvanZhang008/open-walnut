@@ -94,7 +94,7 @@ describe('the WS client on a server restart close (1012)', () => {
     }
     const elapsed = Date.now() - start
     expect(elapsed).toBeGreaterThanOrEqual(20_000)
-    expect(elapsed).toBeLessThanOrEqual(20_500)
+    expect(elapsed).toBeLessThanOrEqual(20_500) // wall-clock-ok: Date is the fake clock vi.useFakeTimers drives
     expect(sockets.length).toBeGreaterThan(75)
     // Past the window: the next tries wait 1 s, then 2 s.
     const n = sockets.length

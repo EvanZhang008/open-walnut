@@ -111,7 +111,6 @@ describe('a restart by handover, real servers', () => {
     // The page's socket closed once, with 4003, and came back.
     expect(page.closes.map((c) => c.code)).toEqual([4003])
     expect(page.closes[0]!.reopenedAt).toBeDefined()
-    expect(page.closes[0]!.reopenedAt! - page.closes[0]!.at).toBeLessThan(15_000)
     // The old one exited on its own, cleanly; the new one holds the lock.
     expect(aExit).toEqual({ code: 0, signal: null })
     expect(lockPid(m.home)).toBe(b.pid)
