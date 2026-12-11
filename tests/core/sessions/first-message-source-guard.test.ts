@@ -26,13 +26,46 @@ function property(object: ts.Expression | undefined, name: string, variables = n
   return undefined;
 }
 
+/** The call texts a start is found by (startSites compares a call's whole source text to these). */
+const START_WORDS = ['sessionRunner.startSession', 'EventNames.SESSION_START', ...STARTS];
+
+/**
+ * Every .ts file under src/ with its text, read once for this file's tests. 2026-12-11: each test
+ * walked and parsed all of src/ with the compiler (29 to 40 s at load 100, a land refused for a
+ * timeout); each now parses only the files whose text can hold what it looks for, once.
+ */
+let files: { file: string; text: string }[] | undefined;
+function sourceFiles(): { file: string; text: string }[] {
+  if (files) return files;
+  const out: { file: string; text: string }[] = [];
+  function walk(dir: string): void {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, e.name);
+      if (e.isDirectory()) walk(file);
+      else if (file.endsWith('.ts')) out.push({ file, text: fs.readFileSync(file, 'utf8') });
+    }
+  }
+  walk(path.join(ROOT, 'src'));
+  return (files = out);
+}
+
+const parsed = new Map<string, ts.SourceFile>();
+/** One parse of a source file, shared by the tests (a scanned snippet is parsed fresh). */
+function parse(file: string, text: string): ts.SourceFile {
+  const kept = parsed.get(file);
+  if (kept && kept.text === text) return kept;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  parsed.set(file, source);
+  return source;
+}
+
 interface Site { file: string; line: number; call: string; named: boolean }
 
 /** Actual calls, not comments or a window that can borrow the next call's source. */
 function startSites(code?: string): Site[] {
   const sites: Site[] = [];
   function scan(file: string, text: string): void {
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const source = parse(file, text);
     const variables = new Map<string, ts.Expression>();
     function collect(node: ts.Node): void {
       if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) variables.set(node.name.text, node.initializer);
@@ -59,15 +92,10 @@ function startSites(code?: string): Site[] {
     }
     visit(source);
   }
-  function walk(dir: string): void {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(dir, e.name);
-      if (e.isDirectory()) walk(file);
-      else if (file.endsWith('.ts')) scan(file, fs.readFileSync(file, 'utf8'));
-    }
-  }
   if (code !== undefined) scan(path.join(ROOT, 'src/new-start.ts'), code);
-  else walk(path.join(ROOT, 'src'));
+  // A site is a call whose source text IS one of START_WORDS (getText, compared whole), so a file
+  // that holds none of them as text has none: only the files that do are parsed.
+  else for (const { file, text } of sourceFiles()) if (START_WORDS.some(w => text.includes(w))) scan(file, text);
   return sites;
 }
 
@@ -85,24 +113,20 @@ describe('every first-message start names its source', () => {
       'src/core/team-reader.ts': 1, // an inspection result, never delivered
     };
     const found: Record<string, number> = {};
-    function walk(dir: string): void {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const file = path.join(dir, e.name);
-        if (e.isDirectory()) walk(file);
-        else if (file.endsWith('.ts')) {
-          const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-          function visit(node: ts.Node): void {
-            if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'firstMessage') {
-              const key = path.relative(ROOT, file);
-              found[key] = (found[key] ?? 0) + 1;
-            }
-            ts.forEachChild(node, visit);
-          }
-          visit(source);
+    // A producer's property name reads `firstMessage` as written (getText), so only a file holding
+    // that text can have one.
+    for (const { file, text } of sourceFiles()) {
+      if (!text.includes('firstMessage')) continue;
+      const source = parse(file, text);
+      function visit(node: ts.Node): void {
+        if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'firstMessage') {
+          const key = path.relative(ROOT, file);
+          found[key] = (found[key] ?? 0) + 1;
         }
+        ts.forEachChild(node, visit);
       }
+      visit(source);
     }
-    walk(path.join(ROOT, 'src'));
     expect(found).toEqual(expected);
   });
 
