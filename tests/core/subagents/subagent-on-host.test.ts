@@ -135,7 +135,7 @@ import { __setTransferConnectionResolverForTesting, type TransferConn } from '..
 import { createTransferPack, type TransferPackDeps } from '../../../src/providers/transfer-pack-core.js'
 import { createTransferCore, type TransferCoreDeps } from '../../../src/providers/transfer-core.js'
 import { recordRepoPath, repoKey } from '../../../src/core/hosts/host-profile.js'
-import { _closeOrphansForTest, _forgetLightSubagentsForTest, detachAllLightSubagents, hasRunningLightSubagents, restoreLightSubagents, restoreSubagentCallerAliases, RESUME_PROMPT, _resetLightSubagentsForTest, _setKeepIdleMsForTest, _setLightRunnerForTest, _skipEngineCheckForTest, lightSubagentRows, lightSubagentSettled, markTold, sendLightSubagent, startLightSubagent, waitLightSubagent, stopLightSubagent, getLightSubagent } from '../../../src/core/subagents/registry.js'
+import { _closeOrphansForTest, _forgetLightSubagentsForTest, detachAllLightSubagents, hasRunningLightSubagents, restoreLightSubagents, restoreSubagentCallerAliases, RESUME_PROMPT, _resetLightSubagentsForTest, _setKeepIdleMsForTest, _setLightRunnerForTest, _setTellGraceMsForTest, _skipEngineCheckForTest, lightSubagentRows, lightSubagentSettled, markTold, sendLightSubagent, startLightSubagent, waitLightSubagent, stopLightSubagent, getLightSubagent } from '../../../src/core/subagents/registry.js'
 import { _setSubagentStarterForTest, _setLateStopCheckMsForTest, _setResumeCheckMsForTest, SUBAGENT_LANE_PREFIX } from '../../../src/core/subagents/on-host.js'
 import { canonicalCallerSid, _clearCallerAliasesForTest } from '../../../src/core/sessions/acp-caller-sid.js'
 import { grant, revokeGrant, findGrant } from '../../../src/core/hosts/exec-grants.js'
@@ -300,9 +300,18 @@ beforeEach(async () => {
   })
 })
 
+/**
+ * A test that waits for an end notice to reach the caller by itself, and makes no read that races it,
+ * takes it after this grace instead of the real 3 s (6 s after a wait): the notice's path is the same,
+ * only the wait for a read that never comes is shorter. A test whose read or restart must land INSIDE
+ * the grace keeps the real one.
+ */
+const SHORT_TELL_GRACE_MS = 100
+
 afterEach(async () => {
   _setSubagentStarterForTest(null)
   _setKeepIdleMsForTest(null)
+  _setTellGraceMsForTest(null)
   _skipEngineCheckForTest(false)
   _resetLightSubagentsForTest()
   __setTransferConnectionResolverForTesting(null)
@@ -590,6 +599,7 @@ describe('subagent_run on another host', () => {
   }, 90_000)
 
   it('a message sent while it is still answering waits for that answer, and each answer reaches the caller as it was', async () => {
+    _setTellGraceMsForTest(SHORT_TELL_GRACE_MS)
     await updateSessionRecord(SID, { process_status: 'idle' } as never)
     let release!: () => void
     behave = () => new Promise<string>((resolve) => { release = () => resolve('first, late') })
@@ -708,6 +718,7 @@ describe('subagent_run on another host', () => {
   }, 90_000)
 
   it('NO POLLING: a background run\'s answer reaches the idle caller by itself, and nothing tells it to read or wait', async () => {
+    _setTellGraceMsForTest(SHORT_TELL_GRACE_MS)
     await updateSessionRecord(SID, { process_status: 'idle' } as never)
     const run = await startLightSubagent(SID, { host: 'cloud', prompt: 'In the background.', background: true })
     expect(run.status).toBe('running')
@@ -753,7 +764,7 @@ describe('a Walnut subagent outlives the server', () => {
   }
   let release: (() => void) | null = null
   const hold = () => { behave = () => new Promise<string>((resolve) => { release = () => resolve('the cut-off answer') }) }
-  beforeEach(() => _setResumeCheckMsForTest(50))
+  beforeEach(() => { _setResumeCheckMsForTest(50); _setTellGraceMsForTest(SHORT_TELL_GRACE_MS) })
   afterEach(() => { release?.(); release = null; _setResumeCheckMsForTest(null) })
 
   it.each([['claude'], ['codex']] as const)('on %s: a restart mid-turn keeps it listed, the cut-off turn is answered, and its caller is told by itself', async (engine) => {
@@ -895,6 +906,8 @@ describe('a Walnut subagent outlives the server', () => {
   }, 90_000)
 
   it('an end the restart came before telling is told by the next server', async () => {
+    // The restart must come within the grace: the real one.
+    _setTellGraceMsForTest(null)
     await updateSessionRecord(SID, { process_status: 'idle' } as never)
     const run = await startLightSubagent(SID, { host: 'cloud', prompt: 'Quick.', background: true })
     await waitLightSubagent(run, 30_000)

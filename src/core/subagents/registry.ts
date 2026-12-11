@@ -53,6 +53,7 @@ const ANSWER_KEEP_MAX = 200_000
 const PROMPT_KEPT_MAX = 4_000
 /** A run whose end nobody read in this long is told to the parent session. */
 const TELL_GRACE_MS = 3_000
+let tellGraceMs = TELL_GRACE_MS
 const TELL_TRIES = 5
 const TELL_RETRY_MS = 60_000
 const PANEL_EMIT_GAP_MS = 400
@@ -174,6 +175,8 @@ let pruneTimer: ReturnType<typeof setInterval> | null = null
 const emitTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let runnerOverride: LightRunner | null = null
 let keepIdleMs = KEEP_IDLE_MS
+/** Tests: how long an ended turn waits for a read before it is told to the parent session. */
+export function _setTellGraceMsForTest(ms: number | null): void { tellGraceMs = ms ?? TELL_GRACE_MS }
 /** Tests: close an idle subagent this much after its last turn. */
 export function _setKeepIdleMsForTest(ms: number | null): void { keepIdleMs = ms ?? KEEP_IDLE_MS }
 /** Tests: the prune round's check for subagents whose caller is gone. */
@@ -639,7 +642,7 @@ function end(live: Live, status: Exclude<LightSubagentStatus, 'running'>, o: { a
   notifyWaiters(live)
   emitPanel(run.parentSid)
   // Nobody took it from a call: tell the parent, unless a read takes it first.
-  setTimeout(() => { if (!tell.told && !live.detached) void tellParent(run, turn, tell) }, waited ? TELL_GRACE_MS * 2 : TELL_GRACE_MS).unref?.()
+  setTimeout(() => { if (!tell.told && !live.detached) void tellParent(run, turn, tell) }, waited ? tellGraceMs * 2 : tellGraceMs).unref?.()
 }
 
 /** The run of `parentSid` named `id` (a session never reads another's run). */
