@@ -81,16 +81,20 @@ export class LiveStore {
   /**
    * Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. A card
    * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts),
-   * and that moment on the page's own clock (`seen`, ordered against a threads read's start: card-live-hold.ts).
-   * Called from the stream's timer, never at render.
+   * and that moment on the page's own clock (`seen`, ordered against a threads read's start: card-live-hold.ts),
+   * within one turn only: a card the last turn left (still waiting for the stored card) is never this
+   * turn's, so a new turn on the same thread stamps its own first frame (2026-12-11: his follow-up's
+   * words kept his first question's stamps, and a read sent between the turns released them as the
+   * node's own update, 20 to 25 px above where they settled). Called from the stream's timer, never at render.
    */
   put(next: LiveCards, now = serverNow(), seen = pageNow()): void {
     const merged = new Map<string, LiveCard>();
     let changed = next.size !== this.cards.size;
     for (const [k, v] of next) {
-      const was = this.cards.get(k);
+      const had = this.cards.get(k);
+      const was = had?.turn === this.turn ? had : undefined;
       const keep = was && was.words === v.words && was.writing === v.writing;
-      merged.set(k, keep ? was : { ...v, at: was?.at ?? new Date(now).toISOString(), seen: was?.seen ?? seen });
+      merged.set(k, keep ? was : { ...v, turn: this.turn, at: was?.at ?? new Date(now).toISOString(), seen: was?.seen ?? seen });
       if (!keep) changed = true;
     }
     if (!changed) return;

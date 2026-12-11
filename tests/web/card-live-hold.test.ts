@@ -303,6 +303,29 @@ describe('a read and the live words are ordered on the page clock, never on the 
     expect(shown[shown.length - 1]).toEqual(liveOf())
   })
 
+  it('a new turn on the same thread stamps its own first frame, never the last turn\'s, on both clocks', async () => {
+    // His first question's turn: its words came at this stamp and are still held for the stored card when the next turn begins.
+    store.begin(Date.now())
+    await words('Eight poles stand by the fence.')
+    const last = liveOf()!
+    // His follow-up's turn begins on the same thread; a read left the page between the two turns.
+    pass(1_500, 0)
+    await render()
+    expect(api.calls).toBe(1)
+    pass(1_000, 0)
+    store.begin(Date.now())
+    await words('Tie the runners loosely')
+    const next = liveOf()!
+    expect(next.seen).toBe(clock.page)
+    expect(next.seen).not.toBe(last.seen)
+    expect(next.at > last.at).toBe(true)
+    // So the read sent between the turns does not release the new words.
+    await answer([answered])
+    await render()
+    expect(shown[shown.length - 1]).toBeNull()
+    expect(api.calls).toBe(2)
+  })
+
   it('a tab that was hidden: the words are stamped when the page drew them (its throttled timer), so a read sent between their arrival and that draw waits for one more', async () => {
     await render()
     await answer([answered])

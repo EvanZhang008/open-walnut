@@ -15,8 +15,8 @@ import type { OrgThread } from '@/api/org-threads';
  * read here: the card draws the stored thread above the words until the store wrote it (rule 2 of
  * card-live-thread.ts).
  */
-/** A thread's live words; `at`: when first put, on the server clock estimate (an answer's time); `seen`: the same moment on the page clock (page-clock.ts). */
-export interface LiveCard { thread: string; words: string; writing: boolean; at?: string; seen?: number }
+/** A thread's live words; `at`: when first put in turn `turn`, on the server clock estimate (an answer's time); `seen`: the same moment on the page clock (page-clock.ts). */
+export interface LiveCard { thread: string; words: string; writing: boolean; at?: string; seen?: number; turn?: number }
 export type LiveCards = ReadonlyMap<string, LiveCard>;
 
 export const NONE: LiveCards = new Map();
