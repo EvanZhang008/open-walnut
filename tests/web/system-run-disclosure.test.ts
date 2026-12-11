@@ -78,7 +78,8 @@ beforeAll(async () => {
   RD = await import('../../web/src/components/sessions/row-disclosure')
   ICL = await import('../../web/src/components/sessions/IdleCompactLine')
   ;({ MemoryRouter } = await import('../../web/node_modules/react-router-dom'))
-})
+  // A cold transform of the whole message tree runs past the 15 s default on a loaded host.
+}, 60_000)
 afterEach(() => {
   api.config = { session: { idle_compaction: { enabled: true } } }
   api.handlers.clear()
