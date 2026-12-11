@@ -111,7 +111,8 @@ export const VIEW_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
  * The least time between two writes of one session's view file. The first save after a quiet
- * stretch is written WRITE_COALESCE_MS later, as before; the saves after it stay in memory and the
+ * stretch is written WRITE_COALESCE_MS later, as before (unless the file is younger than the gap:
+ * a restart, below); the saves after it stay in memory and the
  * newest goes to the file when the gap is up, when memory lets the view go (remember), or when the
  * server stops (flushHistoryViews).
  *
@@ -120,8 +121,13 @@ export const VIEW_MAX_BYTES = 8 * 1024 * 1024;
  * is the picture of an open's first paint, and while this process runs that picture comes from
  * memory. What a crash costs: a session's file is up to this far behind, so its first open after
  * the restart paints that older tail until the full read replaces it, as it does after any save.
+ *
+ * Thirty minutes since 2026-12-11 (ten before): about seventeen sessions at work still had their
+ * views written 102 times an hour, 128 MB, the largest file writer left after the databases; and
+ * a restart no longer starts the gap anew (a view the stop wrote is not written again seconds
+ * after the start: the file's own time counts, utils/spaced-writes.ts `lastWrittenAt`).
  */
-export const VIEW_WRITE_GAP_MS = 10 * 60_000;
+export const VIEW_WRITE_GAP_MS = 30 * 60_000;
 
 const memory = new Map<string, HistoryViewSnapshot>();
 /** Views memory let go while their write waited: kept, and read, until that write has run. */
@@ -133,6 +139,11 @@ const viewWrites = createSpacedWrites<string>({
   gapMs: VIEW_WRITE_GAP_MS,
   settleMs: WRITE_COALESCE_MS,
   write: (sessionId) => flush(sessionId),
+  // A same-rows save and an open (touchView) move the file's time too: the gap then counts from
+  // there, so after a restart the file can hold rows older than the gap until its next write
+  // (its readers in this process read memory; a crash before that write loses those rows of the
+  // view, which the next open reads from the transcript again).
+  lastWrittenAt: (sessionId) => fsp.stat(viewPath(sessionId)).then((st) => st.mtimeMs, () => undefined),
 });
 /**
  * The rows this process last wrote to each view file (a digest of the view without what its

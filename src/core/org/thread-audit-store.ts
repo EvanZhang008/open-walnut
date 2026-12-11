@@ -18,6 +18,7 @@
  * (below). The Done check's reads are gathered in memory and written with the file's next write,
  * at the latest DONE_FLUSH_MS after the first of them.
  */
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { updateJsonFile } from '../../utils/fs.js';
@@ -372,7 +373,8 @@ export function _forgetDoneReadsForTesting(): void {
 // Every change wrote the whole file again: 3.6 MB a write, 14 writes and 48 MB in the ten minutes
 // after one start of the live server, 253 passes in eight hours (2026-12-10), each pass one node's
 // few fields. A change now waits here as the function that makes it, and the file is written at
-// most once every AUDIT_WRITE_GAP_MS (the first change after a quiet gap at once) and at the
+// most once every AUDIT_WRITE_GAP_MS (the first change after a quiet gap at once, unless the file
+// is younger than the gap: a restart does not start it anew) and at the
 // server's stop. Every reader here reads the file with the waiting changes applied, so nothing in
 // this process sees an older state. The write applies them to the file as it is then, under the
 // file's lock, so a change made to the file from outside meanwhile is kept. A crash loses at most
@@ -404,6 +406,7 @@ const HELD_BY_SWITCH_STOP = new Error('home writes are stopped');
 const fileWrites = createSpacedWrites<typeof FILE>({
   gapMs: () => AUDIT_WRITE_GAP_MS,
   write: () => writeWaiting(),
+  lastWrittenAt: () => fsp.stat(auditFilePath()).then((st) => st.mtimeMs, () => undefined),
   // The changes wait on and stay readable here; nothing else says the file is behind.
   onError: (_key, err) => {
     if (err === HELD_BY_SWITCH_STOP) return;
@@ -522,7 +525,7 @@ export async function updateAudit(mutate: (cur: AuditFile) => AuditFile): Promis
   waiting.push(mutate);
   applied = { base, list: changesNow(), out: next };
   if (waiting.length === WAITING_MANY) log.task.warn('thread audit: many changes of the record wait for a write', { waiting: waiting.length });
-  if (fileWrites.ask(FILE) === 0) await fileWrites.flush(FILE);
+  await fileWrites.askNow(FILE);
 }
 
 export interface AuditCountsView {

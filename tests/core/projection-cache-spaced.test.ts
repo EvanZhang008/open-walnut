@@ -33,6 +33,9 @@ const fileWrites = () => diskWritesSince().reduce((n, r) => n + r.writes, 0);
 const spaced = (title: string, n: number) => writeProjectionCache('tasks', tasks(title, n), Date.now(), { spaced: true });
 
 async function wipe(): Promise<void> {
+  // No write of the last test lands after the wipe: a file left behind would hold back the next
+  // test's first export (its own time counts).
+  await flushProjectionFiles();
   _resetProjectionCacheForTesting();
   _resetDiskWritesForTesting();
   await fsp.rm(WALNUT_HOME as string, { recursive: true, force: true });
@@ -107,3 +110,64 @@ describe('the exporters\' projection file', () => {
     expect(onDisk().tasks[0].title).toBe('kept');
   });
 });
+
+/**
+ * A restart does not start the gap anew (2026-12-11): each start of the live server wrote the
+ * task list and the session list again seconds after the stop's flush. The gap counts from the
+ * file's own time, and this process's readers get the new export all along.
+ */
+describe('a projection file an earlier process wrote', () => {
+  /** The restart: what this process held and when it wrote are gone, the file stays. */
+  const restart = () => { _resetProjectionCacheForTesting(); _resetDiskWritesForTesting(); };
+
+  it('the first export after a restart waits out the gap of the file the stop wrote', async () => {
+    await spaced('before the stop', 0);
+    await vi.waitFor(() => expect(onDisk().tasks[0].title).toBe('before the stop'));
+    restart();
+    await spaced('after the start', 1);
+    expect(await titleRead()).toBe('after the start');
+    expect((await readTaskProjection())?.tasks[0].title).toBe('after the start');
+    expect(fileWrites()).toBe(0);
+    expect(onDisk().tasks[0].title).toBe('before the stop');
+    // The next stop writes it.
+    await flushProjectionFiles();
+    expect(onDisk().tasks[0].title).toBe('after the start');
+    expect(fileWrites()).toBe(1);
+  });
+
+  it('a file older than the gap is written at once, as a first export is', async () => {
+    await spaced('before the stop', 0);
+    await vi.waitFor(() => expect(onDisk().tasks[0].title).toBe('before the stop'));
+    restart();
+    const old = new Date(Date.now() - PROJECTION_FILE_GAP_MS - 60_000);
+    await fsp.utimes(file(), old, old);
+    await spaced('after the start', 1);
+    expect(onDisk().tasks[0].title).toBe('after the start');
+    expect(fileWrites()).toBe(1);
+  });
+
+  it('the stop writes an export whose file\'s time is still being read', async () => {
+    await spaced('before the stop', 0);
+    await vi.waitFor(() => expect(onDisk().tasks[0].title).toBe('before the stop'));
+    restart();
+    // The read of the file's time is held until the stop's flush has run.
+    let answer: (() => void) | undefined;
+    const real = fsp.stat.bind(fsp) as (p: string) => Promise<unknown>;
+    const stat = vi.spyOn(fsp, 'stat').mockImplementation((async (p: string) => {
+      if (p === file()) await new Promise<void>((resolve) => { answer = resolve; });
+      return real(p);
+    }) as never);
+    try {
+      const exported = spaced('after the start', 1);
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+      await flushProjectionFiles();
+      expect(onDisk().tasks[0].title).toBe('after the start');
+      answer?.();
+      await exported;
+    } finally {
+      stat.mockRestore();
+    }
+    expect(fileWrites()).toBe(1);
+  });
+});
+

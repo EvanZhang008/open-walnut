@@ -99,6 +99,8 @@ registerMemoryHolder({
 
 const writes = createSpacedWrites<string>({
   gapMs: () => CARD_WRITE_GAP_MS,
+  // Every ask here waits a whole gap (holdCard), and a start writes the cards its journal held.
+  lastWrittenAt: null,
   write: async (file) => {
     const w = waiting.get(file);
     if (!w?.cards.length || !writer) return;

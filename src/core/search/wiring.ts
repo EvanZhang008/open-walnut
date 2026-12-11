@@ -821,7 +821,15 @@ const FILE_SWEEP_INTERVAL_MS = 10 * 60_000;
  * passages, keeps what it embedded, and the next one starts after that pause.
  */
 export const VEC_BATCH_BUDGET_MS = 15_000;
-const SESSION_REEMBED_MIN_INTERVAL_MS = 10 * 60_000;
+/**
+ * The least time between two syncs of one session's document. Thirty minutes since 2026-12-11
+ * (ten before): a session at work is read and indexed again each time this opens, a 50 KB
+ * document whose rewrite costs about 600 KB in the index (its text, its keyword segments and
+ * their merges, its vectors), and the index was the server's largest writer (26 session
+ * documents in ten minutes, 278 MB an hour). A session that stops is synced when its wait is up,
+ * so only the last half hour of a session still at work is found late.
+ */
+export const SESSION_REEMBED_MIN_INTERVAL_MS = 30 * 60_000;
 const DEBOUNCE_MS = 2_000;
 
 export interface SearchV2Wiring {
@@ -922,6 +930,9 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   const sessionQueue: IncrementalQueue = createIncrementalQueue({
     debounceMs: DEBOUNCE_MS,
     minIntervalMs: SESSION_REEMBED_MIN_INTERVAL_MS,
+    // The document's own time (its session's last change when it was synced): never later than
+    // that sync, so a restart holds a session back no longer than one more sync would have.
+    lastSyncedAt: (id) => index.getDoc('session', id)?.updatedAt,
     dispatch: (ids) => syncSessions(ids),
     onError: (err, retryInMs) => log.memory.warn('search-v2 session sync failed; retry scheduled', {
       error: err instanceof Error ? err.message : String(err), retryInMs,

@@ -46,6 +46,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.useRealTimers();
+  // No write of this test lands after the wipe: a file left behind would hold back the next
+  // test's first write (its own time counts).
+  await flushHistoryViews();
   _resetHistoryViewsForTesting();
   await fsp.rm(WALNUT_HOME as string, { recursive: true, force: true });
 });
@@ -131,3 +134,64 @@ describe('a session\'s view file between its writes', () => {
     expect(lastOnDisk('s1')).toBe('a');
   });
 });
+
+/**
+ * A restart does not start a view's gap anew (2026-12-11): the live server restarts dozens of
+ * times a day, and each start wrote every working session's view again seconds after the stop's
+ * flush had written it (21 MB a start). The gap counts from the file's own time.
+ */
+describe('a view file an earlier process wrote', () => {
+  /** The restart: this process's memory and write times are gone, the files stay. */
+  const restart = () => { _resetHistoryViewsForTesting(); _resetDiskWritesForTesting(); };
+  /** The save's settle time is up and the file's own time was read: its write is armed again, or done. */
+  const settled = async (sid = 's1') => {
+    const stat = vi.spyOn(fsp, 'stat');
+    try {
+      await vi.advanceTimersByTimeAsync(SETTLE_MS);
+      const read = () => stat.mock.calls.findIndex((call) => call[0] === file(sid));
+      await vi.waitFor(() => expect(read()).toBeGreaterThanOrEqual(0));
+      await (stat.mock.results[read()].value as Promise<unknown>).catch(() => undefined);
+      // The read's answer arms the wait again (held back) or begins the write.
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      stat.mockRestore();
+    }
+  };
+
+  it('a save right after a restart waits out the gap of the file the stop wrote', async () => {
+    await firstWrite('s1', 'turn 0');
+    restart();
+    save('s1', ['turn 0', 'turn 1']);
+    await settled();
+    // An open in this process reads the newest; the file is the earlier process's until the gap is up.
+    expect(await lastRead('s1')).toBe('turn 1');
+    expect(viewWrites()).toBe(0);
+    expect(lastOnDisk('s1')).toBe('turn 0');
+    await vi.advanceTimersByTimeAsync(VIEW_WRITE_GAP_MS);
+    await vi.waitFor(() => expect(lastOnDisk('s1')).toBe('turn 1'));
+    expect(viewWrites()).toBe(1);
+  });
+
+  it('a file older than the gap is written after the settle time, as a first save is', async () => {
+    await firstWrite('s1', 'turn 0');
+    restart();
+    const old = new Date(Date.now() - VIEW_WRITE_GAP_MS - 60_000);
+    await fsp.utimes(file('s1'), old, old);
+    save('s1', ['turn 0', 'turn 1']);
+    await settled();
+    await vi.waitFor(() => expect(lastOnDisk('s1')).toBe('turn 1'));
+    expect(viewWrites()).toBe(1);
+  });
+
+  it('the stop writes a view the file\'s time held back', async () => {
+    await firstWrite('s1', 'turn 0');
+    restart();
+    save('s1', ['turn 0', 'turn 1']);
+    await settled();
+    expect(lastOnDisk('s1')).toBe('turn 0');
+    await flushHistoryViews();
+    expect(lastOnDisk('s1')).toBe('turn 1');
+    expect(viewWrites()).toBe(1);
+  });
+});
+

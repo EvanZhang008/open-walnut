@@ -122,17 +122,20 @@ export const PROJECTION_FILE_REFRESH_MS = DELIVERY_BOUND_MS['projection-upsert']
 
 /**
  * The least time between two writes of a projection file by the exporter of this process
- * (`spaced`). The first export after a quiet stretch is written at once; the ones after it wait
+ * (`spaced`). The first export after a quiet stretch is written at once (unless the file is
+ * younger than the gap: a restart does not start it anew); the ones after it wait
  * here, the newest replacing the one before, and go to the file when the gap is up or the server
  * stops (flushProjectionFiles).
  *
  * Why (2026-12-10): the leader wrote its task list (1.2 MB) 15 to 29 times in ten minutes and its
  * session list (0.7 MB) 18 times, one whole file for each small change, and nothing but this
  * process reads those files while it runs: every reader goes through readProjectionCache, which
- * hands out the export that waits. What a crash costs: the file is up to this far behind until the
- * exporters' first export of the next start (a few seconds after it), which builds it anew from
- * the stores. The receiving side (a pushed frame, events-v1.ts) is never spaced: its import reads
- * the file it was just given.
+ * hands out the export that waits. What a crash costs: the file is up to this far behind, also
+ * across the next start, whose exporters build the rows anew from the stores a few seconds after
+ * it and hand them to this process's readers at once: the gap counts from the file's own time, so
+ * a file the stop wrote is not written again by the start (utils/spaced-writes.ts `lastWrittenAt`).
+ * The receiving side (a pushed frame, events-v1.ts) is never spaced: its import reads the file it
+ * was just given.
  */
 export const PROJECTION_FILE_GAP_MS = 5 * 60_000;
 
@@ -143,6 +146,7 @@ const waitingFiles = new Map<ProjectionKind, EnvelopeText>();
 const fileWrites = createSpacedWrites<ProjectionKind>({
   gapMs: PROJECTION_FILE_GAP_MS,
   write: (which) => writeWaitingProjection(which),
+  lastWrittenAt: (which) => fsp.stat(projectionCachePath(which)).then((st) => st.mtimeMs, () => undefined),
   onError: (which, err) => log.session.warn('projection-cache: a projection file was not written; the next export writes it', {
     which, error: err instanceof Error ? err.message : String(err),
   }),
@@ -179,7 +183,7 @@ export function writeProjectionCache(which: ProjectionKind, payload: unknown, no
   const envelope: EnvelopeText | null = prep && prep.data !== undefined ? { data: prep.data, hash: prep.hash, stamp } : null;
   if (opts.spaced && envelope) {
     waitingFiles.set(which, envelope);
-    return fileWrites.ask(which) === 0 ? fileWrites.flush(which) : Promise.resolve();
+    return fileWrites.askNow(which);
   }
   // Written now: an export that waits is older than this one.
   waitingFiles.delete(which);

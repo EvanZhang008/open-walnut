@@ -19,10 +19,23 @@ export interface IncrementalQueueOptions {
    *  46MB session re-embedded 62×/day with 5GB worker RSS peaks). Search
    *  freshness doesn't need turn-level granularity. */
   minIntervalMs?: number;
+  /**
+   * With `minIntervalMs`: when an ID this process has not synced was last synced (ms; undefined
+   * when never or not known), asked once per ID before its first sync. A restart does not open the
+   * cooldown: the live server restarts dozens of times a day, and each start synced every working
+   * session again within seconds, whatever the one before it had just written (2026-12-11).
+   * A throw reads as not known.
+   */
+  lastSyncedAt?: (id: string) => number | undefined | Promise<number | undefined>;
   dispatch: (ids: string[]) => Promise<void>;
   onSuccess?: (counts: { synced: number; deleted: number }) => void;
   onError?: (error: unknown, retryInMs: number) => void;
 }
+
+/** IDs whose earlier sync time is remembered as asked: past this they are asked about again. */
+const ASKED_MAX = 20_000;
+/** The earlier sync times are read this many in a row before the loop gives way. */
+const LEARN_YIELD_EVERY = 50;
 
 export interface IncrementalQueue {
   enqueue: (id: string, operation: IncrementalOperation) => void;
@@ -52,12 +65,15 @@ export function createIncrementalQueue(
   const minIntervalMs = Math.max(0, options.minIntervalMs ?? 0);
   const pending = new Map<string, PendingChange>();
   const lastSyncedAt = new Map<string, number>();
+  /** IDs whose earlier sync time was asked for (lastSyncedAt option): once each. */
+  const asked = new Set<string>();
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: Promise<void> | null = null;
   let retryAttempt = 0;
   let retryNotBefore = 0;
   let stopped = false;
+  let learning: Promise<void> | null = null;
 
   function schedule(delayMs: number): void {
     if (stopped || timer || inFlight || pending.size === 0) return;
@@ -77,10 +93,38 @@ export function createIncrementalQueue(
     return Math.max(0, last + minIntervalMs - now);
   }
 
+  /** The earlier sync time of each pending ID this process has not synced, taken once (see the option). */
+  async function learnEarlierSyncs(): Promise<void> {
+    const read = options.lastSyncedAt;
+    if (!read) return;
+    if (asked.size > ASKED_MAX) asked.clear();
+    let reads = 0;
+    for (const [id, change] of [...pending]) {
+      if (change.operation === 'delete' || asked.has(id) || lastSyncedAt.has(id)) continue;
+      asked.add(id);
+      // A read may be synchronous (a row of the index), and a start can have hundreds pending:
+      // the loop gives way to the rest of the server every few.
+      if (++reads % LEARN_YIELD_EVERY === 0) await new Promise<void>((resolve) => { setImmediate(resolve); });
+      let at: number | undefined;
+      try { at = await read(id); } catch { at = undefined; }
+      // A time ahead of the clock counts as now; a sync of this process meanwhile is the newer fact.
+      if (at !== undefined && Number.isFinite(at) && !lastSyncedAt.has(id)) lastSyncedAt.set(id, Math.min(at, Date.now()));
+    }
+  }
+
   async function flush(): Promise<void> {
     if (stopped || inFlight || pending.size === 0) {
       await inFlight;
       return;
+    }
+    if (options.lastSyncedAt && minIntervalMs > 0) {
+      if (learning) { await learning; return flush(); }
+      learning = learnEarlierSyncs().finally(() => { learning = null; });
+      await learning;
+      if (stopped || inFlight || pending.size === 0) {
+        await inFlight;
+        return;
+      }
     }
 
     // Partition by cooldown: dispatch ready IDs now, leave held IDs pending
