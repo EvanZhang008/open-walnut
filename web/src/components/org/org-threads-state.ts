@@ -34,19 +34,20 @@ export interface OrgThreadsState {
   /**
    * Only a list that holds its cards (useAckStay.tsx): his choice `how` on this thread's decision (a
    * choice, a reply, an answer; `words`: what he chose or typed) greys its card in place for the stay.
-   * Returns the undo for a write that did not go, or undefined when nothing is held. useLeaveCard.ts
-   * calls it with threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
+   * Returns the settle of the write, called once with its answer (true: it went; none or false: it did
+   * not, the card is back), or undefined when nothing is held. useLeaveCard.ts calls it with
+   * threads_leave_at_once off; with it on, the list's `leave` holds the card itself.
    */
-  hold?: (threadId: string, how: LeaveHow, words?: string) => (() => void) | undefined;
+  hold?: (threadId: string, how: LeaveHow, words?: string) => ((ok?: boolean) => void) | undefined;
   /**
    * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
    * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the
    * card in place for the stay, saying what he answered, or only that approval while anything else on
    * the card is still his (`others`: another approval drawn on it waits) and always on the Threads list
-   * (useAckStay `approvalAlone`). Returns the undo for an answer that did not go.
-   * useLeaveCard.ts `approval` calls it.
+   * (useAckStay `approvalAlone`). Returns the settle of the answer, called once with whether it was
+   * taken (none or false: it did not go, the approval is back). useLeaveCard.ts `approval` calls it.
    */
-  approved?: (threadId: string, how: ApprovalPress, approvalId: string, others: boolean) => (() => void) | undefined;
+  approved?: (threadId: string, how: ApprovalPress, approvalId: string, others: boolean) => ((taken?: boolean) => void) | undefined;
   /**
    * Only a list that holds every press: the approvals live on this thread's card now (ThreadApprovals.tsx).
    * One that was not live on it before it greyed whole is news for him: its grey ends and its place is

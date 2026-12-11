@@ -168,6 +168,7 @@ describe('the label', () => {
     const all = keys[1]!
     expect(all.getAttribute('aria-label')).toBe(clearAllName(3))
     expect(all.getAttribute('aria-label')).toContain('3')
+    expect(all.getAttribute('aria-label')!.startsWith(CLEAR_ALL_WORD), 'the name starts with the visible words').toBe(true)
     expect(all.className).toContain('btn')
     expect(all.className).toContain('btn-sm')
     expect(all.className, 'the same key as Undo').toBe(keys[0]!.className)
@@ -178,6 +179,7 @@ describe('the label', () => {
     const el = await label({ place: 'end', undo: () => {}, clear: { n: 1, run } })
     expect(Array.from(el.querySelectorAll('button')).map((k) => k.textContent)).toEqual([CLEAR_ALL_WORD, UNDO_WORD])
     expect(el.querySelector('[data-testid="thread-ack-stay-clear"]')!.getAttribute('aria-label')).toBe(clearAllName(1))
+    expect(clearAllName(1).startsWith(CLEAR_ALL_WORD), 'for one card too').toBe(true)
   })
   it('draws it on a label with no Undo too, and none without a clear', async () => {
     const alone = await label({ place: 'start', clear: { n: 2, run } })

@@ -81,7 +81,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       const saved = typeof r === 'boolean' ? undefined : r.saved;
       // Not sent: no leave of the card is his (noteOwnLeave).
       if (!ok) undo();
-      if (!ok) held?.();
+      held?.(ok);
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words);
@@ -106,14 +106,13 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       noteOwnLeave(threadId, motion);
       if (!on) {
         const held = state.hold?.(threadId, 'answer', said);
-        return held ? (f) => { if (f) held(); } : noSettle;
+        return held ? (f) => held(!f) : noSettle;
       }
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);
     },
     approval: (how, approvalId, others) => {
-      const undo = state.approved?.(threadId, how, approvalId, others);
-      return undo ? (taken) => { if (!taken) undo(); } : undefined;
+      return state.approved?.(threadId, how, approvalId, others);
     },
     // Every write of his that did not go, said on its card (thread-write-failure.tsx), whatever the switches.
     failure,

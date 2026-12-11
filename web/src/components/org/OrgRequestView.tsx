@@ -33,7 +33,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-card-answer';
 import { ThreadTools } from './thread-card-answer';
 import { SnoozedUntil } from './OrgThreadSnooze';
-import { focusOnwardFrom } from './useAckStay';
+import { focusOnwardFrom } from './ack-stay-focus';
 import { useRequestStay, type FiledRecord, type RequestStay } from './useRequestStay';
 import type { StayClear } from './ack-stay-release';
 import { entriesOf, groupCounts, oldCardsAfter, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
@@ -62,7 +62,7 @@ const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
 /** The name of threads_layers_auto in Settings (src/core/experimental.ts). */
 const WALNUT_PLACES = 'Walnut puts threads of one matter under one parent';
 
-/** Where the focus goes on after a press (useAckStay.tsx focusOnwardFrom): the next key he can press, never a greyed one. */
+/** Where the focus goes on after a press (ack-stay-focus.ts focusOnwardFrom): the next key he can press, never a greyed one. */
 const ONWARD = {
   keys: '[data-testid=org-request-ack], [data-testid=org-answer-option]',
   list: '[data-testid=org-requests]',
@@ -122,12 +122,15 @@ function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups,
   };
 }
 
-/** His Clear all, pressed on a greyed card: the focus goes on to the next key he can press first (the key leaves with the grey). */
+/**
+ * His Clear all, pressed on a greyed card: the focus goes on to the next key he can press first (the key
+ * leaves with the grey), from the key he pressed when the click gave it no focus (WebKit).
+ */
 function clearPast(clear: StayClear, rootRef: RefObject<HTMLDivElement | null>): StayClear {
   return {
     n: clear.n,
-    run: () => {
-      const card = document.activeElement?.closest<HTMLElement>(ONWARD.cards);
+    run: (from) => {
+      const card = document.activeElement?.closest<HTMLElement>(ONWARD.cards) ?? from?.closest<HTMLElement>(ONWARD.cards);
       if (card && rootRef.current?.contains(card)) focusOnwardFrom(card, card, ONWARD);
       clear.run();
     },

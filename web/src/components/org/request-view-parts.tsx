@@ -45,7 +45,7 @@ export interface RequestActs {
   filed: (e: RequestEntry, names: readonly string[], record: StayRecord | undefined) => void;
   /** Open the thread page of `threadId`, at request `no` when given (a "#57" link; on that page already, brings it into view). */
   open: (threadId: string, no?: number) => void;
-  /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (useAckStay.tsx focusOnwardFrom). */
+  /** Before a press greys the card `name` of request `key`: the focus goes on to the next key he can press (ack-stay-focus.ts focusOnwardFrom). */
   focusOn: (key: string, name: string) => void;
   /** A "started from" link asked to see reply `name` of request `no` (its folds open, it takes the focus); `at` tells one ask from the next. */
   reveal: Reveal | null;

@@ -34,8 +34,8 @@ export const BRANCHING_WORD = 'Branching out';
 export const UNDO_WORD = 'Undo';
 /** The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
 export const CLEAR_ALL_WORD = 'Clear all';
-/** Its name for a screen reader: what it does and how many it lets go. Pure. */
-export const clearAllName = (n: number): string => (n === 1 ? 'Clear the greyed card from this list now' : `Clear all ${n} greyed cards from this list now`);
+/** Its name for a screen reader: the visible words first (said aloud, "click Clear all" finds it), then how many it lets go. Pure. */
+export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} greyed card${n === 1 ? '' : 's'} of this list`;
 /** The key beside the words of a card its node closed while it stays greyed: it opens the thread again. */
 export const REOPEN_WORD = 'Reopen';
 /** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */

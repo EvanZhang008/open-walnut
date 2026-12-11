@@ -157,6 +157,26 @@ export function releaseAll(m: AckStays): { ids: string[]; boxes: Array<[string, 
 }
 
 /**
+ * The model after his Clear all (threads_ack_clear), read from the model as it stands now: every stay
+ * lets go (releaseAll) but a card whose write is still on its way (`out`: his press or his Undo not yet
+ * answered, a press made in the same frame as the click) and one whose press on its last box is not
+ * answered (`pending`). Those keep their stay, the list's timer and their presses' ends, and leave or
+ * come back once the answer is in, as without the key (2026-12-11 review item 1: an Undo in flight was
+ * played leaving, then popped back live). `ids`, `boxes`: what the close motion is told. Pure.
+ */
+export function clearPast(m: AckStays, out: ReadonlySet<string>): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
+  const stays = new Map<string, Stay>();
+  const gone = new Map<string, Stay>();
+  for (const [id, s] of m.stays) (out.has(id) || s.pending ? stays : gone).set(id, s);
+  const leaving: AckStays = { ...m, stays: gone };
+  const told = { ids: releaseIds(leaving), boxes: releaseBoxes(leaving) };
+  if (!stays.size) return { ...told, next: NO_STAYS };
+  // A press's key is its card's id, or that id and the boxes it read (ack-stay.ts pressKey).
+  const presses = new Map([...m.presses].filter(([key]) => stays.has(key.split('\n')[0]!)));
+  return { ...told, next: { stays, deadline: m.deadline, presses } };
+}
+
+/**
  * How many cards of `m` stand greyed, whole or in a box: what his Clear all names. A card that only
  * holds its place (news or his Undo ended its grey: placeOf) is drawn live and is not counted, though
  * it lets go with the rest. Pure.

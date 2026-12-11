@@ -118,7 +118,7 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
   const key = reopen
     ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
     : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : null;
-  const all = clear ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={clear.run}>{CLEAR_ALL_WORD}</button> : null;
+  const all = clear ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button> : null;
   return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : <>{label}{key}{all}</>}</span>;
 }
 
