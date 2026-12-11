@@ -55,6 +55,12 @@ async function startWorker(extra: Record<string, string> = {}): Promise<AcpWorke
   return w
 }
 
+/**
+ * The interrupt bound (10 s in use) for a case that waits it out on a Codex that never ends its turn:
+ * what follows the bound is the same, only sooner.
+ */
+const SHORT_INTERRUPT = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: '2000' }
+
 async function startSession(extra: Record<string, string> = {}): Promise<{ w: AcpWorker; threadId: string }> {
   const w = await startWorker(extra)
   const ns = await op(w, 'newSession', { cwd: tmpDir })
@@ -330,7 +336,7 @@ describe('direct Codex: steering', () => {
   })
 
   it('a message sent while a stop is on its way is not steered into the stopping turn', async () => {
-    const { w } = await startSession()
+    const { w } = await startSession(SHORT_INTERRUPT)
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'DEAF' })
     await waitFor(records, (r) => metas(r).some((e) => e.type === 'turn-started'), 'turn started')
     const stop = op(w, 'cancel', { commandId: 'x1' })
@@ -437,7 +443,7 @@ describe('direct Codex: stop', () => {
   })
 
   it('a turn Codex does not end within the bound reports turnClosed false (the daemon then tears it down)', async () => {
-    const { w } = await startSession()
+    const { w } = await startSession(SHORT_INTERRUPT)
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'DEAF' })
     await waitFor(records, (r) => metas(r).some((e) => e.type === 'turn-started'), 'turn started')
     const cancel = await op(w, 'cancel', { commandId: 'x1' })
@@ -563,7 +569,7 @@ describe('direct Codex: failures', () => {
   })
 
   it('a stalled turn Codex does not end after an answered interrupt is ended with its process', async () => {
-    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400' })
+    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400', ...SHORT_INTERRUPT })
     const pid = ((await op(w, 'getState')).result as WorkerStateSnapshot).adapterPid!
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'HANG_DEAF' })
     await waitTurn('c1', 5000)
@@ -575,7 +581,7 @@ describe('direct Codex: failures', () => {
   }, 25_000)
 
   it('a message sent while that app-server is being ended is refused before anything is journaled', async () => {
-    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400' })
+    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400', ...SHORT_INTERRUPT })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'HANG_DEAF' })
     await waitTurn('c1', 5000)
     const sent = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'hello' })

@@ -54,6 +54,12 @@ const TERMINATE_BUDGET_MS = 3_000
 /** Reading what runs on at a turn's end: the turn's end waits on it. */
 const BACKGROUND_LIST_TIMEOUT_MS = 5_000
 
+/** How long an interrupt, and a stopped turn's end, may take (a test shortens it). */
+function interruptTimeoutMs(env: NodeJS.ProcessEnv): number {
+  const n = Number(env.WALNUT_CODEX_INTERRUPT_TIMEOUT_MS)
+  return Number.isFinite(n) && n > 0 ? n : INTERRUPT_TIMEOUT_MS
+}
+
 /** How long a turn/steer may go unanswered (a test shortens it). */
 function steerTimeoutMs(env: NodeJS.ProcessEnv): number {
   const n = Number(env.WALNUT_CODEX_STEER_TIMEOUT_MS)
@@ -370,14 +376,14 @@ export class CodexDirectConnection {
       await this.stopBackground()
       return { turnClosed: true }
     }
-    const deadline = Date.now() + INTERRUPT_TIMEOUT_MS
+    const deadline = Date.now() + interruptTimeoutMs(this.env)
     // An active goal is paused first: Codex would start its next turn behind the stop.
     if (this.goal.active && this.threadId) {
-      await this.rpc.request('thread/goal/set', { threadId: this.threadId, status: 'paused' }, INTERRUPT_TIMEOUT_MS)
+      await this.rpc.request('thread/goal/set', { threadId: this.threadId, status: 'paused' }, interruptTimeoutMs(this.env))
         .then((resp) => this.goal.adopt(resp), () => {})
     }
     // Between a goal's turns no Codex turn runs: the turn ends at the grace (followGoal).
-    const turnId = turn.id ?? await Promise.race([withTimeout(turn.started, INTERRUPT_TIMEOUT_MS), turn.ended.then(() => undefined)])
+    const turnId = turn.id ?? await Promise.race([withTimeout(turn.started, interruptTimeoutMs(this.env)), turn.ended.then(() => undefined)])
     if (turn.settled) return { turnClosed: true }
     if (!turnId) return { turnClosed: false }
     try {
@@ -602,7 +608,7 @@ export class CodexDirectConnection {
     // still read why the goal stopped.
     this.emit({ sessionUpdate: 'agent_message_chunk', messageId: `codex-goal-paused:${turn.continuations}`, content: { type: 'text', text: `\n\n${REPEAT_PAUSED_TEXT}\n\n` } })
     if (threadId) {
-      await this.rpc.request('thread/goal/set', { threadId, status: 'paused' }, INTERRUPT_TIMEOUT_MS)
+      await this.rpc.request('thread/goal/set', { threadId, status: 'paused' }, interruptTimeoutMs(this.env))
         .then((resp) => this.goal.adopt(resp), () => {})
     }
     if (turn.settled || this.turn !== turn) return
@@ -610,7 +616,7 @@ export class CodexDirectConnection {
     if (turn.settled || this.turn !== turn) return
     if (next && threadId) {
       // Its end (completeTurn, stopping) ends the Walnut turn.
-      await this.rpc.request('turn/interrupt', { threadId, turnId: next }, INTERRUPT_TIMEOUT_MS).catch(() => this.endTurn(turn, { stopReason: 'end_turn' }))
+      await this.rpc.request('turn/interrupt', { threadId, turnId: next }, interruptTimeoutMs(this.env)).catch(() => this.endTurn(turn, { stopReason: 'end_turn' }))
       return
     }
     this.endTurn(turn, { stopReason: 'end_turn' })
@@ -621,9 +627,9 @@ export class CodexDirectConnection {
     const threadId = this.threadId
     if (!threadId) return
     this.retireTurnId(turnId)
-    void this.rpc.request('thread/goal/set', { threadId, status: 'paused' }, INTERRUPT_TIMEOUT_MS)
+    void this.rpc.request('thread/goal/set', { threadId, status: 'paused' }, interruptTimeoutMs(this.env))
       .then((resp) => this.goal.adopt(resp), () => {})
-      .finally(() => this.rpc.request('turn/interrupt', { threadId, turnId }, INTERRUPT_TIMEOUT_MS).catch(() => {}))
+      .finally(() => this.rpc.request('turn/interrupt', { threadId, turnId }, interruptTimeoutMs(this.env)).catch(() => {}))
   }
 
   /** An active goal: the Codex turn Codex starts next is this Walnut turn's too (goal.ts). */
@@ -707,9 +713,9 @@ export class CodexDirectConnection {
     const turnId = turn.id
     if (!turnId || !this.threadId) { await this.rpc.killAndWait(); return }
     const ended = new Promise<true>((res) => this.endWaiters.set(turnId, () => res(true)))
-    const deadline = Date.now() + INTERRUPT_TIMEOUT_MS
+    const deadline = Date.now() + interruptTimeoutMs(this.env)
     try {
-      await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId }, INTERRUPT_TIMEOUT_MS)
+      await this.rpc.request('turn/interrupt', { threadId: this.threadId, turnId }, interruptTimeoutMs(this.env))
       if (await withTimeout(ended, Math.max(1, deadline - Date.now())) !== true) await this.rpc.killAndWait()
     } catch {
       await this.rpc.killAndWait()
