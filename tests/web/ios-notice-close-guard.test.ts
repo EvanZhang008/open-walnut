@@ -134,6 +134,7 @@ const OWN_XMARK: Record<string, { count: number; why: string }> = {
   'Views/Shared/VoiceInputControls.swift': { count: 1, why: 'the recording bar\'s cancel, which drops a take' },
   'Views/Sessions/VoiceModeBar.swift': { count: 1, why: 'voice mode\'s cancel recording key' },
   'Views/Shared/VoiceDictation.swift': { count: 1, why: 'a menu row: Discard recording' },
+  'Core/MenuSymbols.swift': { count: 1, why: 'draws nothing: the Discard recording menu row\'s symbol, read at launch so a long press finds it warm' },
   'Views/Chat/Camera/CameraCaptureView.swift': { count: 1, why: 'the camera\'s own close, on a full screen' },
   'Views/Chat/PillSheet.swift': { count: 1, why: 'a sheet\'s toolbar close' },
   'Talk/TalkPanel.swift': { count: 1, why: 'the Talk panel\'s close, a sheet of its own' },
