@@ -236,7 +236,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.
-    refuse(...readRefusals(reads), ...(input.earlierUnread ? [refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString())] : []));
+    refuse(...readRefusals(reads)); if (input.earlierUnread) refuse(refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
