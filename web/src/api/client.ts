@@ -490,15 +490,17 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
 /** fetch, and once more without keepalive when keepalive refused it (its in-flight budget was full). */
 async function fetchOnce(path: string, opts: RequestInit): Promise<Response> {
   let res: Response;
+  let used = opts;
   try {
     res = await fetch(path, opts);
   } catch (err) {
     if (!opts.keepalive || readsSuspended() || !(err instanceof TypeError) || opts.signal?.aborted) throw err;
-    res = await fetch(path, { ...opts, keepalive: false });
+    used = { ...opts, keepalive: false };
+    res = await fetch(path, used);
   }
   // Turned away by a server handing over to its next version before it ran anything
-  // (src/web/handover/quiesce.ts): asked once more, at once, of the new server.
-  if (res.status === 503 && res.headers.get(HANDOVER_HEADER) === '1' && !opts.signal?.aborted) return fetch(path, opts);
+  // (src/web/handover/quiesce.ts): asked once more, at once, of the new server, the way the first try went.
+  if (res.status === 503 && res.headers.get(HANDOVER_HEADER) === '1' && !opts.signal?.aborted && !readsSuspended()) return fetch(path, used);
   return res;
 }
 /** src/web/handover/protocol.ts HANDOVER_HEADER. */
