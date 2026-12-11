@@ -21,6 +21,13 @@
  * held in a file keeps it open; an open held before it returns names no file). The capture runs in
  * child processes and reads their stdout, never a file: a file read would wait
  * in the very pool it looks at. WALNUT_FILE_POOL_WATCH=0 turns it off.
+ *
+ * The holds seen on the Mac (12-03, 12-10, 12-11) were not calls that never return: 13 or 14 pool
+ * threads sat in the kernel's open of plain files for 1 to 4 s, no FIFO open, while the loop's own
+ * openSync and renameSync were slow in the same seconds. So the capture also times an open of the
+ * probed directory by another process, inside that process (`outsideOpenMs`), and the child's whole
+ * run (`outsideRunMs`, its start included): a slow outside open means the kernel's open is slow for
+ * every process at that moment, not only this server's pool; a fast one points back at this server.
  */
 
 import { execFile } from 'node:child_process';
@@ -120,8 +127,26 @@ function run(bin: string, args: string[], killSignal: NodeJS.Signals = 'SIGTERM'
   });
 }
 
-/** `opened`: files open now that were not 30 s after boot (a read held in a file keeps it open). */
-export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[] }
+/**
+ * `opened`: files open now that were not 30 s after boot (a read held in a file keeps it open).
+ * `outside`: an open of the probed directory by another process (see the header); absent where none ran.
+ */
+export interface PoolCapture { pool: PoolView; fifos: string[]; opened: string[]; outside?: OutsideOpen }
+
+/** `openMs`: the open as timed inside the other process (null when it printed no time); `runMs`: its whole run. */
+export interface OutsideOpen { openMs: number | null; runMs: number }
+
+const OUTSIDE_OPEN = 'my $t = time; opendir(my $d, $ARGV[0]) or exit 1; printf("%.1f\\n", (time - $t) * 1000)';
+
+/** Times an open of `dir` by a separate process (perl, on macOS and most Linux); null where perl is missing. */
+export async function outsideOpen(dir: string, perl = '/usr/bin/perl'): Promise<OutsideOpen | null> {
+  const start = performance.now();
+  const out = (await run(perl, ['-MTime::HiRes=time', '-e', OUTSIDE_OPEN, dir])).trim();
+  const runMs = Math.round(performance.now() - start);
+  if (!out) return runMs >= CAPTURE_TIMEOUT_MS ? { openMs: null, runMs } : null;
+  const openMs = Number(out);
+  return { openMs: Number.isFinite(openMs) ? openMs : null, runMs };
+}
 
 const LIST_MAX = 20;
 
@@ -133,15 +158,22 @@ async function openFiles(platform: NodeJS.Platform, pid: number): Promise<{ fifo
   return filesFromLsof(await run('/bin/sh', ['-c', script]));
 }
 
-async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlySet<string>): Promise<PoolCapture | null> {
+async function capture(platform: NodeJS.Platform, pid: number, atBoot: ReadonlySet<string>, probePath: string): Promise<PoolCapture | null> {
+  if (platform !== 'darwin' && platform !== 'linux') return null;
+  // Started with the stacks, while the hold still holds: by the time `sample` ends it may be over.
+  const outside = outsideOpen(probePath).catch(() => null);
   let pool: PoolView;
   if (platform === 'darwin') pool = parsePoolSample(await run('/usr/bin/sample', [String(pid), '1', '10', '-mayDie', '-file', '/dev/stdout'], 'SIGINT'));
-  else if (platform === 'linux') {
+  else {
     const script = `for t in /proc/${pid}/task/*; do printf '%s\\t%s\\t%s\\n' "$(cat $t/comm 2>/dev/null)" "$(cat $t/wchan 2>/dev/null)" "$(cat $t/syscall 2>/dev/null)"; done`;
     pool = parsePoolProc(await run('/bin/sh', ['-c', script]));
-  } else return null;
+  }
   const open = await openFiles(platform, pid);
-  return { pool, fifos: (open?.fifos ?? []).slice(0, LIST_MAX), opened: (open?.files ?? []).filter((f) => !atBoot.has(f)).slice(0, LIST_MAX) };
+  const other = await outside;
+  return {
+    pool, fifos: (open?.fifos ?? []).slice(0, LIST_MAX), opened: (open?.files ?? []).filter((f) => !atBoot.has(f)).slice(0, LIST_MAX),
+    ...(other ? { outside: other } : {}),
+  };
 }
 
 export interface FilePoolWatchOptions {
@@ -170,7 +202,7 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
   let atBoot: Set<string> = new Set();
   const bootRead = opts.captureFn ? undefined : setTimeout(() => { void openFiles(platform, process.pid).then((f) => { atBoot = new Set(f?.files ?? []); }); }, 30_000);
   bootRead?.unref?.();
-  const captureFn = opts.captureFn ?? (() => capture(platform, process.pid, atBoot));
+  const captureFn = opts.captureFn ?? (() => capture(platform, process.pid, atBoot, opts.probePath));
   let probing = false;
   let lastCapture = -Infinity;
   let captures = 0;
@@ -222,7 +254,7 @@ export function startFilePoolWatch(opts: FilePoolWatchOptions): FilePoolWatch {
       const seen = pending ? await pending : null;
       log.web.warn('file pool held', {
         probeMs: ms, heldSinceStart: held,
-        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened } : { captured: false }),
+        ...(seen ? { poolThreads: seen.pool.threads, poolBusy: seen.pool.busy, poolLeaves: seen.pool.leaves, fifos: seen.fifos, opened: seen.opened, ...(seen.outside ? { outsideOpenMs: seen.outside.openMs, outsideRunMs: seen.outside.runMs } : {}) } : { captured: false }),
       });
     } finally {
       probing = false;

@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { log } from '../../src/logging/index.js';
-import { filesFromLsof, parsePoolProc, parsePoolSample, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
+import { filesFromLsof, outsideOpen, parsePoolProc, parsePoolSample, startFilePoolWatch, type PoolCapture } from '../../src/core/file-pool-watch.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -108,7 +108,35 @@ describe('startFilePoolWatch', () => {
     expect(fields, 'no "file pool held" line').toBeTruthy();
     expect(fields!.poolThreads).toBeGreaterThan(0);
     expect(fields!.poolBusy).toBeGreaterThan(0);
+    // Another process opened the same directory while this one's pool was held.
+    expect(typeof fields!.outsideOpenMs).toBe('number');
+    expect(fields!.outsideRunMs).toBeGreaterThanOrEqual(fields!.outsideOpenMs);
   }, 30_000);
+
+  it('a held line carries the outside open the capture timed', async () => {
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => undefined);
+    const captureFn = async (): Promise<PoolCapture> => ({ pool: { threads: 18, busy: 14, leaves: [] }, fifos: [], opened: [], outside: { openMs: 2100.5, runMs: 2230 } });
+    const statFn = () => new Promise((r) => setTimeout(r, 400));
+    const watch = startFilePoolWatch({ probePath: '/', everyMs: 3_600_000, heldMs: 200, statFn, captureFn });
+    await watch.probeOnce();
+    watch.stop();
+    expect(warn.mock.calls.find((c) => c[0] === 'file pool held')?.[1]).toMatchObject({ outsideOpenMs: 2100.5, outsideRunMs: 2230 });
+  });
+});
+
+describe('outsideOpen', () => {
+  it.runIf(fs.existsSync('/usr/bin/perl'))('times an open of a real directory inside another process', async () => {
+    const got = await outsideOpen(os.tmpdir());
+    expect(got, 'perl printed no time').not.toBeNull();
+    expect(typeof got!.openMs).toBe('number');
+    expect(got!.openMs!).toBeGreaterThanOrEqual(0);
+    expect(got!.runMs).toBeGreaterThanOrEqual(Math.floor(got!.openMs!));
+  });
+
+  it('answers null when there is no perl to run, and when the directory cannot be opened', async () => {
+    expect(await outsideOpen(os.tmpdir(), '/nonexistent/perl')).toBeNull();
+    if (fs.existsSync('/usr/bin/perl')) expect(await outsideOpen(path.join(os.tmpdir(), `no-such-dir-${process.pid}-${Date.now()}`))).toBeNull();
+  });
 
   it('captures at most once per gap, and stays quiet on a fast probe or a held loop', async () => {
     const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => undefined);
