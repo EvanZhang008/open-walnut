@@ -56,7 +56,7 @@ import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
 import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
-import { _forgetAnswerBasesForTesting, answeredRowsOf, noteAnswered } from './host-history-bases.js'
+import { _forgetAnswerBasesForTesting, answeredRowsOf, baseOwnerOf, noteAnswered } from './host-history-bases.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -340,7 +340,8 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   const base = deltaAsked ? await answeredRowsOf(tag!.known!) : undefined
   const answer = answerOf(e, value, tag, now, t, base)
   // Only the readers a page polls keep their rows' hashes (a one-off page is never asked again), and a `same` keeps its own fresh.
-  if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes)
+  // Each base belongs to its read (session, reader, arguments): a read keeps its newest few (host-history-bases.ts).
+  if ((answer.k === 'full' || answer.k === 'paged' || answer.k === 'delta' || answer.k === 'same') && !ONE_OFF_READS.has(member)) noteAnswered(answer.version, e.rowHashes, baseOwnerOf(sid, member, args))
   // How long ago the leader asked, by its clock (so only a hint: the clocks of two machines differ):
   // the link's way here and this host's queue before the read began. Logged, never the trigger.
   const askedMsAgo = typeof tag?.at === 'number' ? readAt - tag.at : undefined

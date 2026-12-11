@@ -37,7 +37,7 @@ import {
 } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers, keptOnDisk } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
-import { _forgetAnswerBasesForTesting, flushAnswerBases } from '../../../src/core/sessions/host-history-bases.js'
+import { _forgetAnswerBasesForTesting, baseOwnerOf, flushAnswerBases, noteAnswered } from '../../../src/core/sessions/host-history-bases.js'
 import { SLOW_LOG_EVERY_MS, _resetSlowLinesForTesting, findRowDelta, slowLineDue } from '../../../src/core/sessions/host-history-delta.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
@@ -228,6 +228,26 @@ describe('a live session\'s poll moves only what changed', () => {
     _resetHistoryCacheForTesting()
     await whole()
     expect(reads()[2]!.kind).toBe('same')
+  })
+
+  // 2026-12-11: clouddev's 256 bases were full 30 minutes after its server restarted (46k of 200k rows):
+  // the polls of its live sessions pushed out every quiet session's base, and 54 reads answered whole.
+  it('a quiet session a page comes back to after an hour of other sessions\' polls answers a delta, across the host server\'s restart too', async () => {
+    await writeTurns(60, 2_000)
+    const first = await whole()
+    // An hour of 30 live sessions' polls on this host, each poll a new version of 180 rows.
+    for (let poll = 0; poll < 720; poll++) {
+      for (let s = 0; s < 30; s++) noteAnswered(`live-${s}-v${poll}`, new Uint32Array(360).fill(poll), baseOwnerOf(`live-${s}`, 'readSessionHistory', [{ skipSubagents: true }]))
+    }
+    await flushAnswerBases()
+    _forgetAnswerBasesForTesting({ restartOnly: true })
+    _resetHistoryCacheForTesting()
+    await append(turn(60, 2_000))
+    const second = await whole()
+    const [a, b] = reads()
+    expect(a!.kind).toBe('full')
+    expect(b!.kind).toBe('delta')
+    expect(second.length).toBe(first.length + 2)
   })
 
   it('a `same` for a copy the budget dropped while the ask was out keeps that copy again: never read whole', async () => {
