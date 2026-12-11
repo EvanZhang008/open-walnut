@@ -2,7 +2,7 @@
  * Two reads of a greyed card (threads_ack_stays) every stay is held to (thread-reply-stays.spec.ts):
  *
  * - blankRun: the tallest vertical run inside it with no visible ink (text, a picture, an icon, a
- *   field or a key that is drawn), from its top to its bottom. A part hidden with its room kept is such
+ *   field or a key that is drawn, a box's drawn outline), from its top to its bottom. A part hidden with its room kept is such
  *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
  * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
  *   hit by a pointer at its middle nor greyed with the stay's own words colour (--ack-stay-words, read
@@ -30,7 +30,7 @@ export function controlRow(page: Page): Promise<number> {
 }
 
 /** The tallest run (px) inside `el` with no visible ink, top to bottom. */
-export function blankRun(el: Locator): Promise<{ run: number; at: number }> {
+export function blankRun(el: Locator): Promise<{ run: number; at: number; where: string }> {
   return el.evaluate((root) => {
     const box = root.getBoundingClientRect()
     const spans: Array<[number, number]> = []
@@ -53,6 +53,15 @@ export function blankRun(el: Locator): Promise<{ run: number; at: number }> {
       for (const r of Array.from(range.getClientRects())) add(r)
     }
     for (const e of Array.from(root.querySelectorAll('img, svg, input, textarea, button, [contenteditable="true"]'))) if (visible(e)) add(e.getBoundingClientRect())
+    // A drawn outline is ink too: each box's top and bottom line (the stay draws them: --ack-stay-line).
+    for (const e of Array.from(root.querySelectorAll('*'))) {
+      if (!visible(e)) continue
+      const st = getComputedStyle(e)
+      const r = e.getBoundingClientRect()
+      const line = (w: string, c: string) => parseFloat(w) > 0 && st.borderStyle !== 'none' && !/rgba\([^)]*,\s*0\)$|transparent/.test(c)
+      if (line(st.borderTopWidth, st.borderTopColor)) add(new DOMRect(r.left, r.top, r.width, Math.max(1, parseFloat(st.borderTopWidth))))
+      if (line(st.borderBottomWidth, st.borderBottomColor)) add(new DOMRect(r.left, r.bottom - 1, r.width, Math.max(1, parseFloat(st.borderBottomWidth))))
+    }
     spans.sort((a, b) => a[0] - b[0])
     let run = 0
     let at = box.top
@@ -62,7 +71,11 @@ export function blankRun(el: Locator): Promise<{ run: number; at: number }> {
       edge = Math.max(edge, bottom)
     }
     if (box.bottom - edge > run) { run = box.bottom - edge; at = edge }
-    return { run: Math.round(run), at: Math.round(at - box.top) }
+    // The deepest parts that span the blank, to name it in a failure.
+    const y = at + run / 2
+    const spanning = Array.from(root.querySelectorAll('*')).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top <= y && r.bottom >= y })
+    const where = spanning.slice(-3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).trim().split(/\s+/).join('.')}`).join(' > ')
+    return { run: Math.round(run), at: Math.round(at - box.top), where }
   })
 }
 
@@ -70,7 +83,12 @@ export function blankRun(el: Locator): Promise<{ run: number; at: number }> {
 export function deadControls(el: Locator): Promise<string[]> {
   return el.evaluate(withCssColor((toRgba) => (root: Element) => {
     const host = root.closest('[data-ack-stay], [data-ack-stay-box]') ?? root
-    const greyWords = toRgba(getComputedStyle(host).getPropertyValue('--ack-stay-words').trim() || 'transparent').join(',')
+    // The stay's words colour as the engine resolves it (a color-mix of the theme's tokens), on a probe in the card.
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--ack-stay-words)'
+    host.append(probe)
+    const greyWords = toRgba(getComputedStyle(probe).color).join(',')
+    probe.remove()
     const out: string[] = []
     for (const e of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], [role="button"], input, textarea'))) {
       const s = getComputedStyle(e)

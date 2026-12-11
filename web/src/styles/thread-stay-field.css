@@ -7,7 +7,13 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) {
   visibility: visible;
 }
-.thread-stay-field { display: grid; min-width: 0; flex: 1 1 100%; }
+/* org-threads.css hides each part of a greyed card's answer row; in a held decision its options and
+   his words are drawn (only the field under his words keeps its room unseen: .thread-stay-under). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > :is(.org-answer-options, .thread-stay-field) {
+  visibility: visible;
+}
+/* Where the field it holds sat in the answer row's order (actions/ask-card.css .org-answer-words). */
+.thread-stay-field { display: grid; min-width: 0; flex: 1 1 100%; order: 3; }
 .thread-stay-field > * { grid-area: 1 / 1; min-width: 0; }
 .thread-stay-under { visibility: hidden; }
 .thread-stay-over { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
@@ -25,4 +31,11 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-answer-options [data-chosen] {
   border-color: var(--ack-stay-words) !important;
   box-shadow: inset 0 0 0 1px var(--ack-stay-words) !important;
+}
+/* The card's own tools row (Snooze, the Watch eye) of a card held by his choice is drawn greyed and
+   inert in its place (thread-ack-stay.css takes its pointer, stay-label.tsx its keyboard), never a
+   blank row where it was. */
+.org-thread[data-ack-stay]:has(.thread-stay-field[data-held]) .ask-card-answer:has(> .ask-card-tools),
+.org-thread[data-ack-stay]:has(.thread-stay-field[data-held]) .ask-card-answer:has(> .ask-card-tools) > .ask-card-tools {
+  visibility: visible;
 }

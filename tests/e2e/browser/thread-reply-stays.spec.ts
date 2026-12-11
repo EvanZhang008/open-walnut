@@ -17,10 +17,13 @@
  * it one follow-up of his answered at length and not read. The lead's list is read as production read it
  * once his reply reached the task: the thread no longer listed above the lead (thread-view.ts
  * listedAbove), through a route on the page's reads; the answer to his reply comes on the thread's own
- * read the same way. Only the switches these cards read are pinned (eight on the page, six on the
- * server). Left out, as no reading of these cards depends on them: threads_below (the leader's notice,
- * server side), threads_feed_stable, threads_card_stream (no session writes here), threads_close_motion
- * and threads_done_group (no card leaves during the walk), threads_layers, threads_decision_one_card.
+ * read the same way. Only the switches these cards read are pinned (eight on the page, seven on the
+ * server; threads_reply_tag and threads_one_matter are what threads_reply_is_card needs to be in force,
+ * thread-reply-view.ts REPLY_IS_CARD_NEEDS). Left out, as no reading of these cards depends on them:
+ * threads_box_input (a card of a task below draws the decision's own field without it), threads_below
+ * (the leader's notice, server side), threads_feed_stable, threads_card_stream (no session writes
+ * here), threads_close_motion and threads_done_group (no card leaves during the walk), threads_layers,
+ * threads_decision_one_card.
  * Never production.
  */
 import fs from 'node:fs'
@@ -40,21 +43,21 @@ import { SENT_WORD } from '../../../web/src/components/org/stay-words-sent'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Rose garden ${STAMP}`
 const SHOTS = process.env.REPLY_STAY_SHOTS ?? 'test-results/reply-stays'
-const PAGE_FLAGS = ['threads_ack_stays', 'threads_card_boxes', 'threads_box_input', 'threads_choice_reads_box', 'threads_one_card', 'threads_reply_is_card', 'threads_leave_at_once', 'threads_one_matter']
-const SERVER_FLAGS = ['threads_reply_is_card', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_ack_stays', 'threads_choice_reads_box']
+const PAGE_FLAGS = ['threads_ack_stays', 'threads_card_boxes', 'threads_reply_tag', 'threads_choice_reads_box', 'threads_one_card', 'threads_reply_is_card', 'threads_leave_at_once', 'threads_one_matter']
+const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_ack_stays', 'threads_choice_reads_box']
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''
 const ids = { lead: '', below: '' }
-const tid = (k: string) => `th-r9${k}`.padEnd(15, '0')
-const mid = (k: string, i: number) => `tm-r9${k}${i}`.padEnd(15, '0')
+const tid = (k: string) => `th-e9${k}`.padEnd(15, '0')
+const mid = (k: string, i: number) => `tm-e9${k}${i}`.padEnd(15, '0')
 const FILLER = 'a1'
-const REPLY_LIGHT = 'l1'
+const REPLY_LIGHT = 'b1'
 const REPLY_DARK = 'd1'
 const CHOICE = 'c1'
 const SUMMARY = 'The south bed gets sun from ten until five and the soil there holds water after rain. The roses were pruned in March and the new canes are about a hand high. Mulch keeps the roots cool in summer and stops the weeds coming back between the plants. '.repeat(8).trim()
 const ANSWER1 = 'Yes: a handful of rose feed around each plant first, watered in, and then the mulch two fingers deep, kept off the stems so they do not rot. '.repeat(11).trim()
-const TYPED = 'Go with the pine bark, but keep it a hand away from the stems.\nAnd please check the two roses by the gate first: their leaves were spotted last week, and I would rather treat them before anything goes on top. If the spots are back, leave those two bare for now and tell me.'
+const TYPED = 'Go with the pine bark, but keep it a hand away from the stems. And please check the two roses by the gate first: their leaves were spotted last week, and I would rather treat them before anything goes on top. If the spots are back, leave those two bare for now and tell me.'
 const ANSWER2 = 'Done: the pine bark is down on the south bed, a hand away from every stem. The two roses by the gate had black spot again, so they are bare for now; I picked off the spotted leaves and will spray them on Thursday. '.repeat(18).trim()
 const OPTIONS = [
   { id: 'o-bark', label: 'Pine bark', detail: 'Lasts two seasons; slightly acid, which roses like.', recommended: true },
@@ -107,7 +110,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => { await releaseServer?.(request); releaseServer = undefined })
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
 
-type Row = { id: string; messages: Array<{ id: string; via?: string; text?: string; readAt?: string; answer?: { text: string; at: string }; delivery?: Record<string, unknown> }> }
+type Row = { id: string; messages: Array<{ id: string; via?: string; text?: string; readAt?: string; answer?: { text: string; at: string; part?: boolean }; delivery?: Record<string, unknown> }> }
 
 /**
  * The page's reads as production made them once his reply reached the task below: `gone`, the lead's
@@ -123,8 +126,9 @@ async function readsAsProduction(page: Page, id: string): Promise<{ gone: () => 
     if (body.threads && mode.gone) body.threads = body.threads.filter((t) => t.id !== id)
     if (body.thread && mode.answered) {
       const his = [...body.thread.messages].reverse().find((m) => m.via === 'follow-up' && !m.answer)
-      if (his) { his.answer = { text: ANSWER2, at: new Date().toISOString() }; his.delivery = { ...his.delivery, state: 'delivered', seen: true } }
-      for (const m of body.thread.messages) if (m.answer && !m.readAt) m.readAt = new Date().toISOString()
+      if (his) { his.answer = { text: ANSWER2, at: new Date().toISOString(), part: true }; his.delivery = { ...his.delivery, state: 'delivered', seen: true } }
+      // His reply read the answers before it (thread-view.ts readAfter); the answer to it is new, unread.
+      for (const m of body.thread.messages) if (m !== his && m.answer && !m.readAt) m.readAt = new Date().toISOString()
     }
     await route.fulfill({ response: res, json: body })
   })
@@ -152,9 +156,13 @@ async function openCard(page: Page, view: View, id: string): Promise<Locator> {
 
 const decisionOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-kind="decision"]')
 
+/** The page at 1280 px, the card's decision box (or, once the grey ended, its newest box) in the middle of the rail. */
 async function shot(card: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
-  await card.screenshot({ path: `${SHOTS}/${name}.png` })
+  const at = (await decisionOf(card).count()) ? decisionOf(card) : card.locator('[data-testid="org-thread-entry"]').last()
+  await at.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(card.page(), 2)
+  await card.page().screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
 /** A change on the lead's own Threads (its other card watched and back): the page reads the list and each held card again. */
@@ -166,7 +174,7 @@ async function touchLead(request: APIRequestContext): Promise<void> {
 async function heldWell(page: Page, card: Locator, before: number, when: string): Promise<{ blank: number; height: number }> {
   const row = await controlRow(page)
   const blank = await blankRun(card)
-  expect(blank.run, `${when}: the tallest blank in the greyed card (at ${blank.at} px from its top)`).toBeLessThanOrEqual(row)
+  expect(blank.run, `${when}: the tallest blank in the greyed card (at ${blank.at} px from its top, over ${blank.where})`).toBeLessThanOrEqual(row)
   expect(await deadControls(card), `${when}: no key that looks live and takes no pointer`).toEqual([])
   const height = (await card.boundingBox())!.height
   expect(height, `${when}: never shorter than at his press`).toBeGreaterThanOrEqual(before - 1)
