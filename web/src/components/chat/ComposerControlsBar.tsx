@@ -1,4 +1,5 @@
 // Controls stay mounted so the add menu can activate their existing handlers and popovers.
+import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
 import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
@@ -192,7 +193,20 @@ export function ComposerControlsBar(props: ComposerControlsBarProps) {
   );
 }
 
-function ComposerControlsBarBody({ controls, className, handleRef }: ComposerControlsBarProps) {
+/** What a composer's controls row keeps of its fit (kept-fit.ts): its state and the widths it measured. */
+interface KeptRowShape {
+  folded: boolean;
+  overflow: string[];
+  condensed: boolean;
+  showDetail: boolean;
+  pinned: string | null;
+  widths: Map<string, number>;
+  shortWidths: Map<string, number>;
+  detailWidths: Map<string, number>;
+  directWidths: Map<string, number>;
+}
+
+function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: ComposerControlsBarProps) {
   const routeShown = useContext(RouteShownContext) !== false;
   // On a phone the model pill's percentage gives way before Note and btw fold (foldDirectButtons).
   const phone = usePhoneLayout();
@@ -205,28 +219,35 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   const inlineNow = useMemo(() => present.filter((c) => !c.inAddMenu), [present]);
   const inline = useSameByKey(inlineNow, inlineNow.map((c) => `${c.id}:${c.priority}`).join('|'));
   const ids = useMemo(() => present.map((c) => c.id).join('|'), [present]);
+  // The fit this row was left in, when it was drawn before (kept-fit.ts): it starts so.
+  const keptKey = keptFitKey('composer-row', sessionId, className, ids, phone ? 'phone' : 'desk');
+  const keeper = useKeptFit<KeptRowShape>(keptKey);
+  const was = keeper.was;
+  const wasShape = was?.shape;
+  // The controls row's width at the last measure (a kept row is drawn again only at it).
+  const rowWidth = useRef(was?.width ?? 0);
   const barRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   /** Last measured natural width per control id; hidden ones keep their last. */
-  const widths = useRef(new Map<string, number>());
+  const widths = useRef(new Map<string, number>(wasShape?.widths));
   /** Last measured width of a control's SHORT form (condensed row, detail excluded). */
-  const shortWidths = useRef(new Map<string, number>());
+  const shortWidths = useRef(new Map<string, number>(wasShape?.shortWidths));
   /** Last measured width of a control's detail, kept while the detail is hidden
    *  so the row can tell when there is room to bring it back. */
-  const detailWidths = useRef(new Map<string, number>());
+  const detailWidths = useRef(new Map<string, number>(wasShape?.detailWidths));
   /** Last measured width of each direct button beside the row, kept while it is
    *  folded so the row can tell when there is room to bring it back. */
-  const directWidths = useRef(new Map<string, number>());
+  const directWidths = useRef(new Map<string, number>(wasShape?.directWidths));
   /** The layout the widths above were measured in. */
   const layoutRef = useRef(phone);
-  const [folded, setFolded] = useState(false);
-  const [overflow, setOverflow] = useState<string[]>([]);
+  const [folded, setFolded] = useState(wasShape?.folded ?? false);
+  const [overflow, setOverflow] = useState<string[]>(wasShape?.overflow ?? []);
   const overflowRef = useRef(overflow);
   overflowRef.current = overflow;
-  const [condensed, setCondensed] = useState(false);
-  const [showDetail, setShowDetail] = useState(true);
-  const [pinned, setPinned] = useState<string | null>(null);
+  const [condensed, setCondensed] = useState(wasShape?.condensed ?? false);
+  const [showDetail, setShowDetail] = useState(wasShape?.showDetail ?? true);
+  const [pinned, setPinned] = useState<string | null>(wasShape?.pinned ?? null);
   const [open, setOpen] = useState(false);
   const placement = useMenuPlacement(open, buttonRef, menuRef, {
     align: 'right', preferSide: 'up', minHeight: 120,
@@ -236,11 +257,12 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   /** Measures since the last frame (`reset` ends the count at the next one); while
    *  `throttled`, only the one a frame runs (`inFrame`). */
   const burst = useRef({ count: 0, reset: 0, deferred: 0, throttled: false, inFrame: false, warned: false });
-  const measureRef = useRef<() => void>(() => {});
+  const measureRef = useRef<() => boolean>(() => false);
 
-  const measure = useCallback(() => {
+  /** Fits the row to its room; true when it read the row and its shape held. */
+  const measure = useCallback((): boolean => {
     const bar = barRef.current;
-    if (!bar || !shownRef.current) return;
+    if (!bar || !shownRef.current) return false;
     const b = burst.current;
     if (!b.reset) b.reset = requestAnimationFrame(() => { b.reset = 0; b.count = 0; });
     if (!b.throttled && ++b.count > MAX_MEASURES_PER_BURST) {
@@ -258,7 +280,7 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
           try { measureRef.current(); } finally { b.inFrame = false; }
         });
       }
-      return;
+      return false;
     }
     // Widths measured in the other layout (a phone's 44px finger targets, a desktop's labels)
     // say nothing about this one: forget them, so a fold decided on a desktop never stays on a
@@ -273,6 +295,7 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
     const hint = rowItems(bar.parentElement, '.chat-recall-hint')[0];
     const yielded = hint ? Math.max(0, hint.getBoundingClientRect().width - RECALL_HINT_MIN_PX) : 0;
     const available = bar.getBoundingClientRect().width + (spacer?.getBoundingClientRect().width ?? 0) + yielded;
+    rowWidth.current = bar.parentElement?.getBoundingClientRect().width ?? 0;
     // The direct buttons (Note, btw) give their room up before a control leaves
     // the row or loses its detail. Their room is what they take while shown: their
     // remembered widths and a gap each. Only a button whose control is mounted
@@ -360,9 +383,11 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
     // nothing: its shape there means "show all", so the buttons keep where they are.
     const fold = roomFolded > 0 ? directRoom > 0 && foldDirectButtons(shown, foldedShape, { detailFirst: phone }) : folded;
     const next = fold ? foldedShape : shown;
+    const held = fold === folded && next.compact === condensed && next.withDetail === showDetail
+      && next.overflow.length === overflowRef.current.length && next.overflow.every((id, i) => id === overflowRef.current[i])
+      && !(next.overflow.length === 0 && pinned !== null);
     // The shape held: measures run as they come again.
-    if (b.throttled && fold === folded && next.compact === condensed && next.withDetail === showDetail
-      && next.overflow.length === overflowRef.current.length && next.overflow.every((id, i) => id === overflowRef.current[i])) {
+    if (b.throttled && held) {
       b.throttled = false;
       b.count = 0;
     }
@@ -374,6 +399,7 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
     // Everything fits again: drop the pin, so a column that grew goes back to
     // the plain priority order instead of remembering one menu click forever.
     if (next.overflow.length === 0) setPinned((p) => (p === null ? p : null));
+    return held;
   }, [inline, pinned, condensed, showDetail, folded, phone]);
   measureRef.current = measure;
   useEffect(() => () => {
@@ -389,22 +415,49 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   // bubble: 40 to 60 ms in a 620-row chat, on the bubble and again on the answer, 2026-11-29).
   // The row's other items count too (the recall hint, the direct Note and btw buttons, the send keys:
   // rowRoom and directRoom read them), so one that appears or changes its words is measured at once.
-  const measuredAs = useRef<string | null>(null);
+  const measuredAs = useRef<string | null>(was?.drawnAs ?? null);
+  // The row as its last measure left it, kept for the next time it is drawn (kept-fit.ts):
+  // after a measure that changed nothing (a new width, the same shape) and after each commit that
+  // stands as measured. Copies: the maps here go on changing (a phone switch clears them).
+  const keep = useLeanCallback((drawn: string) => {
+    const state = `${drawn}|${folded}|${condensed}|${showDetail}|${pinned}|${overflow.join(',')}|${rowWidth.current}`;
+    keeper.keep(state, () => ({
+      shape: {
+        folded, overflow, condensed, showDetail, pinned,
+        widths: new Map(widths.current), shortWidths: new Map(shortWidths.current),
+        detailWidths: new Map(detailWidths.current), directWidths: new Map(directWidths.current),
+      },
+      drawnAs: drawn, width: rowWidth.current,
+    }));
+  // No deps: one identity, so measureNow keeps its own (a new one re-runs the mount effect); it runs
+  // the latest committed draw's state.
+  }, []);
   const measureNow = useLeanCallback(() => {
-    measure();
+    const held = measure();
     // After the measure: its reads put back every inline style they set.
     measuredAs.current = barAsDrawn(barRef.current);
+    // A measure that changes the shape is kept by the commit that draws it (a frame's measure
+    // commits later: kept now, the old shape would be kept at the new width); one that does not is
+    // kept here.
+    if (held && measuredAs.current !== null) keep(measuredAs.current);
   }, [measure]);
   useLayoutEffect(() => {
     if (!routeShown) return;
-    measureNow();
+    // A row drawn again as it was left (kept-fit.ts) is not measured here, inside the commit:
+    // its observer's first delivery says whether its width held.
+    if (!keeper.takeKeptStart()) measureNow();
     const bar = barRef.current;
     if (!bar || typeof ResizeObserver === 'undefined') return;
     // Measured on the next frame, never inside the observer's callback: condensing the
     // row there resizes what it watches and leaves its notifications undelivered.
     let frame = 0;
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measureNow); };
-    const ro = new ResizeObserver(schedule);
+    // A kept row's first delivery (after the frame's layout): at the width it was kept at, it stands.
+    // The frame's layout is done here, so the read costs nothing.
+    const ro = new ResizeObserver(() => {
+      if (keeper.standsAt(() => bar.parentElement?.getBoundingClientRect().width)) return;
+      schedule();
+    });
     ro.observe(bar);
     for (const el of bar.querySelectorAll<HTMLElement>(OWN_CONTROL)) ro.observe(el);
     // The room is read off the whole controls row (the bar, its spacer, the recall line, Note and
@@ -428,8 +481,12 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   }, [measure, measureNow, ids, routeShown]);
   // Every commit: a bar whose content changed (a pill's label, a control's state) is measured before
   // the paint, as every draw was before; an unchanged one is not.
+  // A row that stands as its last measure left it is kept for the next time it is drawn.
   useLayoutEffect(() => {
-    if (routeShown && barRef.current && barAsDrawn(barRef.current) !== measuredAs.current) measureNow();
+    if (!routeShown || !barRef.current) return;
+    const drawn = barAsDrawn(barRef.current);
+    if (drawn !== measuredAs.current) { measureNow(); return; }
+    if (drawn !== null) keep(drawn);
   });
 
   useOverlayLayer({

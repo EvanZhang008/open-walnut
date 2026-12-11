@@ -58,7 +58,6 @@ const PASSING: Record<string, string> = {
   'components/chat/ChatInput.tsx#drawingOpen': 'the drawing pad dialog, opened for one sketch in the composer',
   'components/drawing/DrawingWorkspace.tsx#drawerOpen': "the drawings list drawn over the canvas on a phone, open for one pick: it shuts once a drawing is chosen, and the list a wide window keeps is its own (filesKept)",
   'components/drawing/DrawingWorkspace.tsx#previewFullScreen': "a note's drawing preview in full screen: it starts in the note's panel on every open, by design (workspace-place.ts)",
-  'components/chat/ComposerControlsBar.tsx#showDetail': 'the controls bar expanded for one compose',
   'components/chat/MentionPalette.tsx#pickedTab': 'the mention palette, a popover',
   'components/tasks/ProjectDetailPane.tsx#scriptsOpen': "the project's scripts dialog, open now",
   'components/workspaces/DraftWorkspaceRow.tsx#commandOpen': "a long setup command shown whole in one draft, gone once it starts",
