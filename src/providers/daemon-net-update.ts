@@ -38,7 +38,7 @@ import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { busyRetryLeftMs, busyRetryWhy, noteBusyRefusal } from './daemon-busy-retry.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { ACP_BUSY_FILE, acpTurnsHold, acpTurnsReason } from './acp-upgrade-hold.js'
-import { behindClockRunning, daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
+import { behindClockRunning, daemonUpdateOverdue, daemonUpdateOverdueRead, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
 import { noteUpdateLate, updateServerNames } from './daemon-update-server.js'
 import { DAEMON_UPDATE_GAP_RECHECK_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, hostUpdateGap, type UpdateAsk } from './daemon-update-gap.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
@@ -678,9 +678,13 @@ export class NetDaemonUpdater {
         claimKept = 'busy'
         this.lastAttempt = null
         this.launched.outcome(key, null)
-        const wait = noteBusyRefusal(this.server, from ?? '', busyOpts(goesOver), (this.d.now ?? Date.now)())
+        // A try begun before the bound and refused after it is overdue now: its next try comes within
+        // minutes, not after the cooldown (2026-12-11: clouddev's try of 05:56Z, refused at 06:03Z, waited 10 min).
+        const at = (this.d.now ?? Date.now)()
+        const overNow = goesOver || (otherVersion && daemonUpdateOverdueRead(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), at))
+        const wait = noteBusyRefusal(this.server, from ?? '', busyOpts(overNow), at)
         return this.postpone(daemonBusyWhy(err, { host: c.host, forced: goesOver }),
-          goesOver ? wait : Math.max(this.d.cooldownMs, wait))
+          overNow ? wait : Math.max(this.d.cooldownMs, wait))
       }
       // The link dropped while the new daemon was put on the host (a cut upload, a command lost
       // with the link): nothing changed there and the next connection tries again, as the SSH path

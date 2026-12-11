@@ -637,6 +637,45 @@ describe('NetDaemonUpdater', () => {
     }
   })
 
+  // 2026-12-11: a try begun 5 min before the bound was refused as busy after it, and waited the 10 min cooldown.
+  it('a try refused as busy after the bound passed during it asks again within minutes, not after the cooldown', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'net-busy-late-'))
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    vi.useFakeTimers()
+    try {
+      resetBusyRetryForTest()
+      // Behind for the bound less 30 s: not overdue when the try starts.
+      const now = Date.now()
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS + 30_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('studio-mac', OLD, true, t)
+      let calls = 0
+      const { u } = updater({
+        cooldownMs: 10 * 60_000,
+        update: vi.fn(async () => {
+          calls += 1
+          if (calls === 1) {
+            // The upload and the ask take a minute: the bound passes meanwhile.
+            await new Promise((resolve) => setTimeout(resolve, 60_000))
+            throw new Error('Managed daemon update failed: service.handover: active ACP workers or relay requests must finish first (open: 1 relay request)')
+          }
+        }),
+      })
+      u.schedule(0)
+      await vi.advanceTimersByTimeAsync(61_000)
+      expect(u.state.phase).toBe('postponed')
+      expect(calls).toBe(1)
+      // Overdue: on the busy clock's overdue wait (a minute here), well before the 10 min cooldown.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(calls).toBe(2)
+      expect(u.state.phase).toBe('updated')
+      u.stop()
+    } finally {
+      vi.useRealTimers()
+      resetBusyRetryForTest()
+      setAcpUpgradeHoldFileForTest(null)
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
   // host_daemon_update over_busy (2026-11-25: a host this busy refused every asked update, so the build never landed).
   it('asked with over_busy, the asked build goes over the host\'s work on this try and the next; a plain ask or another build waits for it', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'net-over-busy-'))
