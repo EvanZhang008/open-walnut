@@ -1,0 +1,153 @@
+/**
+ * The port front of a server that can hand over (experiment restart_handover): a `node:net`
+ * listener with SO_REUSEPORT that feeds every accepted socket into the existing `node:http`
+ * server (`emit('connection')`). Bun's own `node:http` ignores reusePort on macOS; `node:net`
+ * honours it, so an old and a new server can both be bound to the same port for a moment.
+ *
+ * Until `open()`, the front is a gate: an accepted socket is held, paused (nothing read), so
+ * an HTTP request or a websocket upgrade waits instead of being refused. A socket held longer
+ * than GATE_HOLD_MAX_MS gets a 503 and is closed. `open()` lets the held ones through, in order.
+ *
+ * `attach()` makes the http server read as listening on the front (address(), listening, close()
+ * and closeAllConnections()), so code that asks the http server keeps working unchanged.
+ */
+import net from 'node:net'
+import type { Server as HttpServer } from 'node:http'
+
+/** The longest a socket waits at a closed gate before it is answered 503 (ms). */
+export const GATE_HOLD_MAX_MS = 30_000
+
+const GATE_TIMEOUT_ANSWER = 'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\nContent-Length: 0\r\nx-walnut-handover: 1\r\n\r\n'
+
+export interface PortFront {
+  /** Feed sockets into this http server (once). */
+  attach(server: HttpServer): void
+  /** Let the held sockets and every later one through. */
+  open(): void
+  readonly isOpen: boolean
+  /** Sockets waiting at the gate now. */
+  heldCount(): number
+  /** The longest any socket waited at the gate so far (ms). */
+  longestHoldMs(): number
+  /** Stop accepting (idempotent). Accepted sockets stay as they are. */
+  closeListener(): Promise<void>
+  /** A handover that failed: the held sockets get the 503 the web client asks again on, at once. */
+  turnAwayHeld(): void
+  address(): net.AddressInfo | null
+}
+
+export interface BindFrontOptions {
+  port: number
+  host?: string
+  /** Opened at once (a cold start): no gate. */
+  open?: boolean
+  holdMaxMs?: number
+}
+
+/** Bind the front. Rejects as listen does (EADDRINUSE when the port is held without SO_REUSEPORT). */
+export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
+  const holdMaxMs = o.holdMaxMs ?? GATE_HOLD_MAX_MS
+  let target: HttpServer | null = null
+  let isOpen = o.open === true
+  let longest = 0
+  const held: Array<{ socket: net.Socket; at: number; timer: ReturnType<typeof setTimeout> }> = []
+  const tracked = new Set<net.Socket>()
+
+  const pass = (socket: net.Socket) => {
+    if (socket.destroyed) return
+    tracked.add(socket)
+    socket.once('close', () => tracked.delete(socket))
+    target!.emit('connection', socket)
+    socket.resume()
+  }
+  const listener = net.createServer({ pauseOnConnect: true }, (socket) => {
+    if (isOpen && target) { pass(socket); return }
+    const entry = {
+      socket,
+      at: Date.now(),
+      timer: setTimeout(() => {
+        const i = held.indexOf(entry)
+        if (i >= 0) held.splice(i, 1)
+        longest = Math.max(longest, Date.now() - entry.at)
+        try { socket.end(GATE_TIMEOUT_ANSWER) } catch { socket.destroy() }
+      }, holdMaxMs),
+    }
+    entry.timer.unref?.()
+    socket.once('close', () => {
+      const i = held.indexOf(entry)
+      if (i >= 0) { held.splice(i, 1); clearTimeout(entry.timer) }
+    })
+    held.push(entry)
+  })
+  // An accept error after the bind (EMFILE under load) must not end the process.
+  listener.on('error', () => {})
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => { listener.off('listening', onListening); reject(err) }
+    const onListening = () => { listener.off('error', onError); resolve() }
+    listener.once('error', onError)
+    listener.once('listening', onListening)
+    listener.listen({ port: o.port, ...(o.host ? { host: o.host } : {}), reusePort: true })
+  })
+  let closed: Promise<void> | null = null
+  // The port is let go at once (close() unbinds before it returns); its callback would wait for
+  // every accepted socket to end, which the http server's own close and cut see to.
+  const closeListener = () => {
+    closed ??= new Promise<void>((resolve) => { listener.close(); setImmediate(resolve) })
+    return closed
+  }
+
+  return {
+    attach(server) {
+      if (target) throw new Error('front already attached')
+      target = server
+      const addr = () => listener.address() as net.AddressInfo | null
+      const s = server as unknown as Record<string, unknown>
+      Object.defineProperty(server, 'listening', { configurable: true, get: () => isOpen && closed === null })
+      s.address = addr
+      const closeAll = server.closeAllConnections?.bind(server)
+      // Node's close(): stop accepting, call back once every connection ended.
+      s.close = (cb?: (err?: Error) => void) => {
+        void closeListener().then(async () => {
+          // Bounded like every wait here: closeHttpServer's cut destroys what is left well before.
+          const until = Date.now() + 10_000
+          // A destroyed socket counts as ended: Bun does not always emit 'close' for one an upgrade took.
+          const open = () => { for (const t of tracked) if (t.destroyed) tracked.delete(t); return tracked.size }
+          while ((open() > 0 || held.length > 0) && Date.now() < until) {
+            for (const h of held.splice(0)) { clearTimeout(h.timer); h.socket.destroy() }
+            await new Promise((r) => setTimeout(r, 20))
+          }
+          server.emit('close')
+          cb?.()
+        })
+        return server
+      }
+      // The cut: what Node's closeAllConnections leaves (an upgraded socket) goes too.
+      s.closeAllConnections = () => {
+        try { closeAll?.() } catch { /* Bun may not track emitted sockets */ }
+        for (const socket of tracked) socket.destroy()
+      }
+    },
+    open() {
+      if (!target) throw new Error('front not attached')
+      if (isOpen) return
+      isOpen = true
+      const now = Date.now()
+      for (const h of held.splice(0)) {
+        clearTimeout(h.timer)
+        longest = Math.max(longest, now - h.at)
+        pass(h.socket)
+      }
+    },
+    get isOpen() { return isOpen },
+    turnAwayHeld() {
+      for (const h of held.splice(0)) {
+        clearTimeout(h.timer)
+        try { h.socket.end(GATE_TIMEOUT_ANSWER) } catch { h.socket.destroy() }
+      }
+    },
+    heldCount: () => held.length,
+    longestHoldMs: () => longest,
+    closeListener,
+    address: () => listener.address() as net.AddressInfo | null,
+  }
+}

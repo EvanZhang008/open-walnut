@@ -1,0 +1,126 @@
+/**
+ * The old server's side of a handover (protocol.ts): its door, open while it serves through its
+ * port front. A hello with the token gets "ok"; "go" hands the stop to `onGo` (commands/web.ts:
+ * the planned stop, then `released`, then the exit). Until "go" nothing here changes the server.
+ */
+import fsp from 'node:fs/promises'
+import net from 'node:net'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { encode, GO_WAIT_MS, handoverDir, handoverSocketPath, handoverTokenFile, lineReader, sameToken, type HandoverMessage } from './protocol.js'
+
+export interface HandoverRequest {
+  /** The new server's pid (its hello). */
+  peerPid: number
+  /** The new server already holds the port beside this one (else it binds once this one let go). */
+  bound: boolean
+  /** Tell the new server everything is let go (bounded; never throws). */
+  released(): Promise<void>
+}
+
+export interface HandoverDoor {
+  readonly socketPath: string
+  close(): Promise<void>
+}
+
+export interface HandoverDoorOptions {
+  home: string
+  /** The stop starts: false when this server cannot hand over now (stopping already). */
+  onGo(req: HandoverRequest): boolean
+  /** Whether a hello may be answered "ok" now. */
+  accepting(): boolean
+  log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
+}
+
+/** Open the door; null when its folder is not this account's own. */
+export async function openHandoverDoor(o: HandoverDoorOptions): Promise<HandoverDoor | null> {
+  const sock = handoverSocketPath(o.home)
+  const dirs = [...new Set([handoverDir(o.home), path.dirname(sock)])]
+  for (const dir of dirs) {
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+    // The folder must be this account's own, a real folder (on a shared /tmp another user could have made it).
+    const st = await fsp.lstat(dir)
+    if (!st.isDirectory() || (typeof process.getuid === 'function' && st.uid !== process.getuid())) {
+      o.log('warn', 'handover: the door folder is not this account\'s own; no door', { dir })
+      return null
+    }
+    await fsp.chmod(dir, 0o700)
+  }
+  // Only the one server of this home (it holds the instance lock) opens the door: a file left is stale.
+  await fsp.rm(sock, { force: true })
+  const token = crypto.randomBytes(24).toString('hex')
+  let committed = false
+
+  const server = net.createServer((socket) => {
+    let said = false
+    let goTimer: ReturnType<typeof setTimeout> | null = null
+    let peerPid = 0
+    socket.setNoDelay?.(true)
+    socket.on('error', () => {})
+    const send = (m: HandoverMessage) => { try { socket.write(encode(m)) } catch { /* gone */ } }
+    const refuse = (why: string) => { send({ t: 'refused', why }); socket.end() }
+    // A peer that says nothing useful soon is dropped.
+    const idle = setTimeout(() => { if (!said) socket.destroy() }, GO_WAIT_MS)
+    idle.unref?.()
+    socket.on('data', lineReader((m) => {
+      if (m.t === 'hello' && !said) {
+        said = true
+        clearTimeout(idle)
+        if (!sameToken(String(m.token ?? ''), token)) { o.log('warn', 'handover: a hello with a wrong token was refused', { pid: m.pid }); refuse('token'); return }
+        if (committed || !o.accepting()) { refuse('this server is stopping'); return }
+        peerPid = Number(m.pid) || 0
+        o.log('info', 'handover: hello from the new server', { peerPid, build: m.build })
+        send({ t: 'ok', pid: process.pid })
+        goTimer = setTimeout(() => { o.log('warn', 'handover: the new server never said go; this one keeps serving', { peerPid }); socket.destroy() }, GO_WAIT_MS)
+        goTimer.unref?.()
+        return
+      }
+      if (m.t === 'go' && said && peerPid && !committed) {
+        if (goTimer) clearTimeout(goTimer)
+        if (!o.accepting()) { refuse('this server is stopping'); return }
+        committed = true
+        const req: HandoverRequest = {
+          peerPid,
+          bound: m.bound === true,
+          released: () => new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, 1_000)
+            t.unref?.()
+            try {
+              socket.write(encode({ t: 'released', pid: process.pid }), () => { clearTimeout(t); socket.end(); resolve() })
+            } catch { clearTimeout(t); resolve() }
+          }),
+        }
+        if (!o.onGo(req)) { committed = false; refuse('this server cannot hand over now') }
+      }
+    }))
+    socket.on('close', () => { clearTimeout(idle); if (goTimer) clearTimeout(goTimer) })
+  })
+  server.on('error', (err) => o.log('warn', 'handover: door error', { error: err instanceof Error ? err.message : String(err) }))
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(sock, () => { server.off('error', reject); resolve() })
+  })
+  await fsp.chmod(sock, 0o600)
+  const ownIno = (await fsp.stat(sock)).ino
+  const tokenFile = handoverTokenFile(o.home)
+  const tmp = `${tokenFile}.${process.pid}.tmp`
+  await fsp.writeFile(tmp, token, { mode: 0o600 })
+  await fsp.rename(tmp, tokenFile)
+  o.log('info', 'handover: door open', { socket: sock })
+
+  let closing: Promise<void> | null = null
+  return {
+    socketPath: sock,
+    close() {
+      closing ??= (async () => {
+        // Stops accepting at once. Its callback waits for every connection to end, and a handover's
+        // connection stays open for its `released`, sent after the stop: never awaited.
+        server.close()
+        // Only this server's own files: a later server's door is never removed.
+        try { if ((await fsp.stat(sock)).ino === ownIno) await fsp.rm(sock, { force: true }) } catch { /* gone */ }
+        try { if ((await fsp.readFile(tokenFile, 'utf8')) === token) await fsp.rm(tokenFile, { force: true }) } catch { /* gone */ }
+      })()
+      return closing
+    },
+  }
+}

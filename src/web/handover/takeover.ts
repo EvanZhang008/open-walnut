@@ -1,0 +1,112 @@
+/**
+ * The new server's side of a handover (protocol.ts), run by startServer before it takes the
+ * instance lock: hello, bind the port beside the old server (its gate closed), go, then wait for
+ * `released`. Nothing of the home is written here. Every wait has a deadline; a handover that
+ * cannot finish throws before this server took anything, so the old one keeps serving (or, once
+ * it let go, the launcher puts the good version back).
+ */
+import fsp from 'node:fs/promises'
+import net from 'node:net'
+import { bindFront, type PortFront } from './front.js'
+import { encode, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
+
+export class HandoverError extends Error {
+  constructor(message: string) { super(message); this.name = 'HandoverError' }
+}
+
+export interface Takeover {
+  /** The front, bound (its gate closed): attach it to the http server and open it once ready. */
+  front: PortFront
+  /** The old server's pid (to exempt from the task-db guard: it may still be ending). */
+  peerPid: number
+  /** The new server bound beside the old one (false: it bound after the old let go). */
+  coBound: boolean
+  /** From hello to released (ms). */
+  waitedMs: number
+}
+
+export interface TakeoverOptions {
+  home: string
+  port: number
+  host?: string
+  build?: string
+  releasedWaitMs?: number
+  log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
+}
+
+function alive(pid: number): boolean {
+  if (!pid) return false
+  try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
+  const t0 = Date.now()
+  const token = (await fsp.readFile(handoverTokenFile(o.home), 'utf8').catch(() => '')).trim()
+  if (!token) throw new HandoverError('handover: the old server opened no door (no token)')
+  const socket = net.connect(handoverSocketPath(o.home))
+  socket.on('error', () => {})
+  const inbox: HandoverMessage[] = []
+  let wake: (() => void) | null = null
+  let ended = false
+  socket.on('data', lineReader((m) => { inbox.push(m); wake?.() }))
+  socket.on('close', () => { ended = true; wake?.() })
+  /** The next message, or null when the socket ended or the deadline passed. */
+  const next = async (deadline: number): Promise<HandoverMessage | null> => {
+    while (inbox.length === 0 && !ended && Date.now() < deadline) {
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, Math.max(1, deadline - Date.now()))
+        wake = () => { clearTimeout(t); resolve() }
+      })
+      wake = null
+    }
+    return inbox.shift() ?? null
+  }
+  const connected = await new Promise<boolean>((resolve) => {
+    const t = setTimeout(() => resolve(false), OK_WAIT_MS)
+    socket.once('connect', () => { clearTimeout(t); resolve(true) })
+    socket.once('error', () => { clearTimeout(t); resolve(false) })
+  })
+  if (!connected) { socket.destroy(); throw new HandoverError('handover: the old server\'s door did not answer') }
+  socket.write(encode({ t: 'hello', token, pid: process.pid, ...(o.build ? { build: o.build } : {}) }))
+  const ok = await next(Date.now() + OK_WAIT_MS)
+  if (!ok || ok.t !== 'ok') {
+    socket.destroy()
+    throw new HandoverError(`handover: the old server did not accept (${ok?.t === 'refused' ? ok.why : 'no answer'})`)
+  }
+  const peerPid = ok.pid
+
+  // Beside the old one: from here new connections wait at this gate instead of being refused.
+  let front: PortFront | null = null
+  try {
+    front = await bindFront({ port: o.port, host: o.host })
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'EADDRINUSE') { socket.destroy(); throw err }
+    o.log('warn', 'handover: the port could not be bound beside the old server (no SO_REUSEPORT there); binding once it let go', { port: o.port })
+  }
+  const coBound = front !== null
+  socket.write(encode({ t: 'go', bound: coBound }))
+  const deadline = Date.now() + (o.releasedWaitMs ?? RELEASED_WAIT_MS)
+  let released = await next(deadline)
+  while (released && released.t !== 'released') released = await next(deadline)
+  socket.destroy()
+  if (!released) {
+    // No word: an old server that ended anyway (its bail) has let go too, as at a plain restart.
+    while (alive(peerPid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+    if (alive(peerPid)) {
+      await front?.closeListener()
+      front?.turnAwayHeld()
+      throw new HandoverError(`handover: the old server (pid ${peerPid}) did not let go within ${Math.round((o.releasedWaitMs ?? RELEASED_WAIT_MS) / 1000)} s`)
+    }
+    o.log('warn', 'handover: the old server ended without saying released; taking over', { peerPid })
+  }
+  if (!front) {
+    // Option 1: the old let go of the port at its stop; bind now, retrying the moment it takes.
+    const { listenAfterHold } = await import('../port-hold.js')
+    const holder: { front?: PortFront } = {}
+    await listenAfterHold(async () => { holder.front = await bindFront({ port: o.port, host: o.host }) })
+    front = holder.front!
+  }
+  const waitedMs = Date.now() - t0
+  o.log('info', 'handover: the old server let go', { peerPid, waitedMs, coBound })
+  return { front, peerPid, coBound, waitedMs }
+}
