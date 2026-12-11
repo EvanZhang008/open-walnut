@@ -1,0 +1,86 @@
+/**
+ * Two reads of a greyed card (threads_ack_stays) every stay is held to (thread-reply-stays.spec.ts):
+ *
+ * - blankRun: the tallest vertical run inside it with no visible ink (text, a picture, an icon, a
+ *   field or a key that is drawn), from its top to its bottom. A part hidden with its room kept is such
+ *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
+ * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
+ *   hit by a pointer at its middle nor greyed with the stay's own words colour (--ack-stay-words, read
+ *   through css-color.ts). A key that looks live and does nothing (2026-12-11: "I can't seem to click
+ *   the acknowledge").
+ *
+ * controlRow is one row of small controls as the CSS draws it (buttons.css .btn-sm min-height), read
+ * from the page, never copied.
+ */
+import type { Locator, Page } from '@playwright/test'
+import { withCssColor } from './css-color'
+
+/** One row of small controls, in px, as the page's CSS draws it. */
+export function controlRow(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const b = document.createElement('button')
+    b.className = 'btn btn-sm'
+    b.style.position = 'absolute'
+    b.style.visibility = 'hidden'
+    document.body.append(b)
+    const h = parseFloat(getComputedStyle(b).minHeight)
+    b.remove()
+    return h
+  })
+}
+
+/** The tallest run (px) inside `el` with no visible ink, top to bottom. */
+export function blankRun(el: Locator): Promise<{ run: number; at: number }> {
+  return el.evaluate((root) => {
+    const box = root.getBoundingClientRect()
+    const spans: Array<[number, number]> = []
+    // Drawn: visible itself (visibility inherits), no ancestor up to the card out of the layout or faded out.
+    const visible = (e: Element) => {
+      if (getComputedStyle(e).visibility !== 'visible') return false
+      for (let x: Element | null = e; x && x !== root.parentElement; x = x.parentElement) {
+        const t = getComputedStyle(x)
+        if (t.display === 'none' || Number(t.opacity) <= 0.05) return false
+      }
+      return true
+    }
+    const add = (r: DOMRect) => { if (r.width > 0 && r.height > 0) spans.push([Math.max(r.top, box.top), Math.min(r.bottom, box.bottom)]) }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const p = n.parentElement
+      if (!p || !(n.textContent ?? '').trim() || !visible(p)) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      for (const r of Array.from(range.getClientRects())) add(r)
+    }
+    for (const e of Array.from(root.querySelectorAll('img, svg, input, textarea, button, [contenteditable="true"]'))) if (visible(e)) add(e.getBoundingClientRect())
+    spans.sort((a, b) => a[0] - b[0])
+    let run = 0
+    let at = box.top
+    let edge = box.top
+    for (const [top, bottom] of spans) {
+      if (top - edge > run) { run = top - edge; at = edge }
+      edge = Math.max(edge, bottom)
+    }
+    if (box.bottom - edge > run) { run = box.bottom - edge; at = edge }
+    return { run: Math.round(run), at: Math.round(at - box.top) }
+  })
+}
+
+/** Keys and fields in `el` drawn as live that take no pointer and are not greyed: each named by its test id or its text. */
+export function deadControls(el: Locator): Promise<string[]> {
+  return el.evaluate(withCssColor((toRgba) => (root: Element) => {
+    const host = root.closest('[data-ack-stay], [data-ack-stay-box]') ?? root
+    const greyWords = toRgba(getComputedStyle(host).getPropertyValue('--ack-stay-words').trim() || 'transparent').join(',')
+    const out: string[] = []
+    for (const e of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], [role="button"], input, textarea'))) {
+      const s = getComputedStyle(e)
+      const r = e.getBoundingClientRect()
+      if (s.visibility !== 'visible' || s.display === 'none' || r.width === 0 || r.height === 0 || e.closest('[inert], [aria-hidden="true"]')) continue
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      if (hit && (hit === e || e.contains(hit))) continue
+      if (toRgba(s.color).join(',') === greyWords) continue
+      out.push(e.dataset.testid ?? (e.textContent ?? '').trim().slice(0, 40))
+    }
+    return out
+  }))
+}
