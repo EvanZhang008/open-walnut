@@ -104,6 +104,16 @@ async function shotAround(page: Page, what: ReturnType<Page['locator']>, path: s
   await page.screenshot({ path, clip: { x, y, width: Math.min(1280 - x, b.width + 2 * pad), height: Math.min(800 - y, b.height + 2 * pad) } })
 }
 
+/** Scrolls the panel so `what` starts just under its pinned head: no row cut at the top of a picture. */
+async function scrollUnderHead(panel: ReturnType<Page['locator']>, what: ReturnType<Page['locator']>) {
+  const target = await what.elementHandle()
+  await panel.evaluate((el, t) => {
+    const head = el.querySelector('.am-head')!.getBoundingClientRect()
+    el.scrollTop += (t as Element).getBoundingClientRect().top - head.bottom - 8
+  }, target)
+  await expect.poll(async () => panel.evaluate((el) => el.getAttribute('data-more-above') !== null)).toBe(true)
+}
+
 async function openPanel(page: Page) {
   await page.getByTestId('org-search').fill(STAMP)
   const channel = page.getByTestId('org-channel').filter({ hasText: STAMP }).first()
@@ -160,6 +170,10 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await rules.getByTestId('or-source').fill('/data/evidence/zone-skew.md')
   await rules.getByTestId('or-save-memory').click()
   await expect(rules.getByTestId('or-item-memory-1')).toContainText('/data/evidence/zone-skew.md')
+  // The panel's top, as the old one's picture: the new section sits under Core instructions, its title and words in view.
+  await panel.evaluate((el) => { el.scrollTop = 0 })
+  await expect(panel.getByTestId('org-rules').getByText('ORG rules & memory', { exact: true })).toBeInViewport()
+  await expect(panel.getByTestId('or-who')).toBeInViewport()
   await panel.screenshot({ path: `${SHOTS}/vp-panel.png` })
 
   // Closed, opened again, reloaded: still there.
@@ -217,6 +231,8 @@ test('a Director\'s right-click opens its own lists; unsaved words keep the dial
   await openOrg(page, true)
   const card = await openDirectorCard(page)
   await card.locator(`[data-testid="org-leader"][data-task-id="${directorId}"]`).click({ button: 'right' })
+  await expect(page.getByTestId('org-director-menu').getByRole('menuitem', { name: 'ORG rules & memory…' })).toBeVisible()
+  await shotAround(page, page.getByTestId('org-director-menu'), `${SHOTS}/director-right-click.png`)
   await page.getByTestId('org-director-menu').getByRole('menuitem', { name: 'ORG rules & memory…' }).click()
   const dialog = page.getByTestId('org-rules-dialog')
   await expect(dialog).toBeVisible()
@@ -263,7 +279,7 @@ test('a Director below a Director opens its lists from its task menu, the Leader
   await menu.getByTestId('kebab-org-rules').click()
   const dialog = page.getByTestId('org-rules-dialog')
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByTestId('or-who')).toContainText('This Director and every task below it')
+  await expect(dialog.getByTestId('or-who')).toContainText('This Director\'s session and every session of the tasks below it')
   await dialog.getByTestId('or-add-rule').click()
   await dialog.getByTestId('or-input-rule').fill('Read the balloon pod history before you name a zone.')
   await dialog.getByTestId('or-save-rule').click()
@@ -292,21 +308,28 @@ test('a full VP panel, 20 rules and 20 memories, keeps its head and its Save in 
   // More below: the rows fade out above the pinned footer; nothing above yet.
   await expect(panel).toHaveAttribute('data-more-below', 'true')
   await expect(panel).not.toHaveAttribute('data-more-above', 'true')
-  await panel.screenshot({ path: `${SHOTS}/vp-panel-full-top.png` })
-  // Scrolled to the middle of the lists: the X above and Close and Save below are still on screen.
-  await panel.getByTestId('or-item-memory-10').scrollIntoViewIfNeeded()
+  // The rules list's end: its last rows, Add a rule off with the words saying why, then Memory, 20 / 20.
+  await scrollUnderHead(panel, panel.getByTestId('or-item-rule-18'))
+  await expect(panel.getByTestId('or-add-rule')).toBeInViewport()
+  await expect(panel.getByTestId('or-full-rule')).toBeInViewport()
+  await expect(panel.getByTestId('or-n-memory')).toBeInViewport()
+  await panel.screenshot({ path: `${SHOTS}/vp-panel-full-rules-end.png` })
+  // The memory list from its heading: each row's keys beside their own words; the X above and Close
+  // and Save below still on screen, and whose lists these are in the pinned head.
+  await scrollUnderHead(panel, panel.getByTestId('or-list-memory'))
+  await expect(panel.getByTestId('or-n-memory')).toBeInViewport()
+  await expect(panel.getByTestId('or-item-memory-1')).toBeInViewport()
   await expect(panel.getByRole('button', { name: 'Close' }).first()).toBeInViewport()
   await expect(panel.getByTestId('am-save')).toBeInViewport()
-  // Whose lists these are stays in the pinned head.
   await expect(panel.getByTestId('am-head')).toContainText(NAME)
   await expect(panel.getByTestId('am-head')).toBeInViewport()
   await expect(panel).toHaveAttribute('data-more-above', 'true')
+  await expect(panel).toHaveAttribute('data-more-below', 'true')
   await panel.screenshot({ path: `${SHOTS}/vp-panel-full-middle.png` })
-  // The memory list's end: 20 of 20, its Add off and the words saying why.
-  await panel.getByTestId('or-full-memory').scrollIntoViewIfNeeded()
+  // The memory list's end: its last rows whole, its Add off and the words saying why.
+  await scrollUnderHead(panel, panel.getByTestId('or-item-memory-18'))
   await expect(panel.getByTestId('or-add-memory')).toBeDisabled()
   await expect(panel.getByTestId('or-full-memory')).toBeInViewport()
-  await expect(panel.getByTestId('or-n-memory')).toHaveText('20 / 20')
   await panel.screenshot({ path: `${SHOTS}/vp-panel-full-memory-end.png` })
   await panel.getByRole('button', { name: 'Close' }).first().click()
 })

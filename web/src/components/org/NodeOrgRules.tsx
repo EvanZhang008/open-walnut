@@ -11,7 +11,7 @@
  * refused, never overwritten; the list is read again and the typed words stay, offered as a new item.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX, sentenceCount, tidyRuleText, type OrgRuleItem, type OrgRuleKind } from '@open-walnut/org-tree';
+import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_HINT_ROOM, ORG_RULES_MAX, sentenceCount, tidyRuleText, type OrgRuleItem, type OrgRuleKind } from '@open-walnut/org-tree';
 import { addOrgRule, deleteOrgRule, editOrgRule, fetchOrgRules, type OrgRulesView } from '@/api/org-rules';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -30,13 +30,13 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
  * hint (org-rules-hint.ts), which names a layer by its file when the whole would pass the room.
  */
 const whoReads = (node: OrgRulesView['node']): string => (
-  node.level === 'ceo' ? 'Every task\'s session, the CEO\'s own too, is told these at its start and after each compaction.'
-    : node.level === 'vp' ? 'This VP and every session of the projects it leads are told these at their start and after each compaction.'
-      : 'This Director and every task below it are told these at their start and after each compaction.'
+  node.level === 'ceo' ? 'Every task\'s session, the CEO\'s own too, is told these when it starts and after each compaction.'
+    : node.level === 'vp' ? 'This VP\'s session and every session of the projects it leads are told these when each starts and after each compaction.'
+      : 'This Director\'s session and every session of the tasks below it are told these when each starts and after each compaction.'
 );
 
 /** What a session gets when every layer above it would not fit its room (org-rules-hint.ts `fit`). */
-const ROOM = 'When all the layers together are too long, rules go before memories and broader layers before narrower ones; a list that does not fit is named by its count and file.';
+const ROOM = `When all the layers together pass ${ORG_RULES_HINT_ROOM.toLocaleString('en-US')} characters, rules go before memories and broader layers before narrower ones; a list that does not fit is named by its count and file.`;
 
 const FULL = `${ORG_RULES_MAX} is the most a list keeps: fold one into another or delete one to add.`;
 const ONE_BOX = 'One box is open at a time: save or cancel this one to edit, add or delete another.';

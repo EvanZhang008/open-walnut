@@ -3,8 +3,9 @@
  * a session's task (org-rules-store.ts orgRuleNodesFor), at its start, after a compaction, and when
  * they change. A session with none above it hears nothing; one told some hears when the last is gone.
  *
- * Its size: the whole text stays within ORG_RULES_HINT_ROOM (2026-12-11, the user: "没必要的不要放
- * context 要小心"; a deep chain of full Directors reached about 42 KB uncapped). Rules come first,
+ * Its size: the whole text stays within ORG_RULES_HINT_ROOM (org-rules.ts, so the Org page names it;
+ * 2026-12-11, the user: leave out what is not needed, be careful with context; a deep chain of full
+ * Directors reached about 42 KB uncapped). Rules come first,
  * broadest layer first, each layer's rules said whole or, past the room, named by count and file; the
  * memory takes what is left the same way. The room holds one node's full list of rules, so the CEO's
  * are always said. An item longer than the write's limit (a hand edit) is cut
@@ -13,11 +14,11 @@
 import { createHash } from 'node:crypto';
 import type { Task } from '../types.js';
 import { screenDocumentForPrompt } from '../memory-safety.js';
-import { ORG_RULES_MAX, readableItems, type OrgRuleItem } from './org-rules.js';
+import { ORG_RULES_HINT_ROOM, ORG_RULES_MAX, readableItems, type OrgRuleItem } from './org-rules.js';
 import type { OrgRulesLayer } from './org-rules-store.js';
 
 /** Characters the whole text may fill: one node's 20 rules at their longest, with room to spare. */
-export const ORG_RULES_HINT_ROOM = 9000;
+export { ORG_RULES_HINT_ROOM };
 
 export interface OrgRulesState {
   /** Empty: none apply now (a session told some earlier hears they are gone). */
