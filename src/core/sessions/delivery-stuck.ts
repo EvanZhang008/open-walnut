@@ -120,7 +120,12 @@ async function quietRender(key: string, text: string): Promise<Held['render'] | 
 
 /** Why a settle was refused. */
 export class SettleError extends Error {
-  constructor(readonly code: 'not_held' | 'bad_request', message: string) { super(message); }
+  /** A coded refusal (lib/coded-refusal.ts): not held is 404, a settle it will not do is 400. */
+  readonly status: number;
+  constructor(readonly code: 'not_held' | 'bad_request', message: string) {
+    super(message);
+    this.status = code === 'not_held' ? 404 : 400;
+  }
 }
 
 /**

@@ -86,7 +86,7 @@ deliveryRouter.post('/:id/settle', async (req: Request, res: Response, next: Nex
       res.json({ id: one(req.params.id), action, ...out })
     } catch (err) {
       if (err instanceof SettleError) {
-        res.status(err.code === 'not_held' ? 404 : 400).json({ error: err.code, message: err.message })
+        res.status(err.status).json({ error: err.code, message: err.message })
         return
       }
       throw err
