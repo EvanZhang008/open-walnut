@@ -101,7 +101,7 @@ import { endUpdateWait, noteRunningBuild, noteUpdateWait, type DaemonUpdateWait 
 import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
 import { busyRetryLeftMs, busyRetryWhy, endBusyRefusals, noteBusyRefusal } from './daemon-busy-retry.js'
-import { behindClockRunning, daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
+import { behindClockRunning, daemonUpdateOverdue, daemonUpdateOverdueRead, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
 import { noteUpdateLate, updateServerNames } from './daemon-update-server.js'
 import { setDaemonFileFence } from './daemon-file-fence.js'
 import { ensureDaemonGz } from './daemon-gz-cache.js'
@@ -2013,7 +2013,10 @@ export class DaemonConnection {
     return this._connected && this._helloConfirmed ? this._daemonInstanceId : null
   }
 
-  /** Every name of this host's Walnut server for its update clocks, its one name first (daemon-update-server.ts), as the last decision read them. */
+  /**
+   * Every name of this host's Walnut server for its update clocks, its one name first (daemon-update-server.ts), as the
+   * last decision read them: a postpone outside a decision uses those, and the next decision reads them again.
+   */
   private _updateNames: string[] | null = null
   private get updateNames(): string[] { return this._updateNames ?? updateServerNames(this.hostKey, this.daemonNamesKnownNow()) }
   /** The one name this host's Walnut server's update clocks go by, from every host name of it. */
@@ -6586,7 +6589,7 @@ export class DaemonConnection {
       // The new build runs: a later build's busy asks start from the first again, and a record
       // an update left on the host when its answer came late is read and removed.
       if (!updateStillDue(key, remoteVersion, fileGap)) {
-        this.clearUpgradeRecheck(); endBusyRefusals(this.updateServer)
+        this.clearUpgradeRecheck(); endBusyRefusals(this.updateServer, this.updateNames)
         this._behindMs = 0; this._behindForces = false
         endUpdateWait(this.hostKey)
         if (this._unreadUpdate !== null) void this.readBackUnreadUpdate()
@@ -7151,7 +7154,8 @@ export class DaemonConnection {
     const waitMs = await networkSettleHoldMs({
       host: this.hostKey, expected, running,
       asked: !!asked || this._gap.asked(expected),
-      overdue: behind && daemonUpdateOverdue(this.updateServer, behindClockRunning(running, this._helloFileBuild), true, Date.now(), { names: this.updateNames }).overdue,
+      // Read only: the decision after it keeps the clock, from the version its SSH probe reads (one clock for every name).
+      overdue: behind && daemonUpdateOverdueRead(this.updateServer, behindClockRunning(running, this._helloFileBuild)),
       needs: !!this._gap.needs(running),
       modeDue: async () => (await this.serviceModeNow()).due,
     })

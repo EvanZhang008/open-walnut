@@ -190,7 +190,7 @@ describe('one Walnut server under two host names', () => {
 })
 
 describe('source guard: every update clock goes by the server, never by one host name', () => {
-  const CLOCKS = /\b(busyRetryLeftMs|noteBusyRefusal|endBusyRefusals|daemonUpdateOverdue)\(([^,)]*)/g
+  const CLOCKS = /\b(busyRetryLeftMs|noteBusyRefusal|endBusyRefusals|daemonUpdateOverdue|daemonUpdateOverdueRead)\(([^,)]*)/g
   const PATHS: Record<string, RegExp> = {
     // An SSH host and a host network machine: the server's one name (daemon-update-server.ts).
     'src/providers/daemon-connection.ts': /^this\.updateServer$/,
@@ -220,6 +220,16 @@ describe('source guard: every update clock goes by the server, never by one host
     }
     expect(wrong, 'a host name keys an update clock: two names of one server would each keep their own').toEqual([])
     expect([...readers].sort()).toEqual(Object.keys(PATHS).sort())
+  })
+
+  it('both paths give the busy clock how long the host has been behind only for another daemon version', () => {
+    // A walnut file build is never overdue: a wait cut to the overdue moment would ask every minute past 3 h behind on one.
+    const dc = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-connection.ts'), 'utf8')
+    const nu = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-net-update.ts'), 'utf8')
+    expect(dc).toContain('...(this._behindForces ? { behindMs: this._behindMs } : {})')
+    expect(dc).toContain('this._behindForces = !!remoteVersion && remoteVersion !== expected')
+    expect(nu).toContain('...(otherVersion ? { behindMs: behind.behindMs } : {})')
+    for (const text of [dc, nu]) expect(text).not.toMatch(/(busyRetryLeftMs|noteBusyRefusal)\([^)]*behindMs: (this\._behindMs|behind\.behindMs)/)
   })
 
   it('the host network path reads the busy clock before the other name, so a wait says the server\'s reason', () => {

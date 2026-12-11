@@ -79,7 +79,7 @@ export function noteBusyRefusal(host: string, running: string, opts: BusyRetryOp
   return busyRetryWaitMs(heldMs, opts)
 }
 
-/** How long before a try of the update of `host` (a server's updateServerName) may start (0: now); the clock is left as it is. */
+/** How long before a try of the update of `host` (a server's updateServerName) may start (0: now); the clock is not touched (a row of another of its names is carried over). */
 export function busyRetryLeftMs(host: string, running: string, opts: BusyRetryOpts = {}, now: number = Date.now()): number {
   const key = keyOf(host, running)
   carry(host, running, opts, now)
@@ -91,9 +91,9 @@ export function busyRetryLeftMs(host: string, running: string, opts: BusyRetryOp
   return Math.min(wait, Math.max(0, row.seen + wait - now))
 }
 
-/** The refusal row of `host` is over (its daemon runs the build this server would put there). */
-export function endBusyRefusals(host: string): void {
-  dropHoldClocks(hostPrefix(host), '')
+/** The refusal rows of `host` and of every other name of its server are over (it runs the build this server would put there). */
+export function endBusyRefusals(host: string, names: readonly string[] = []): void {
+  for (const name of new Set([host, ...names])) dropHoldClocks(hostPrefix(name), '')
 }
 
 /** The one wording of a try not started because the last one was refused as busy. */

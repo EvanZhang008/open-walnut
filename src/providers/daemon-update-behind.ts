@@ -19,7 +19,7 @@
  * open (each run's log says why), as a plain daemon restart always did. Session commands and file
  * writes in flight finish first, and the CLI sessions keep running across the swap.
  */
-import { carryHoldClock, dropHoldClocks, upgradeHoldClock } from './acp-upgrade-hold.js'
+import { carryHoldClock, dropHoldClocks, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
 
 export const DAEMON_UPDATE_BEHIND_MAX_MS = 3 * 60 * 60_000
 
@@ -65,6 +65,17 @@ export function daemonUpdateOverdue(server: string, running: string, behind: boo
   dropHoldClocks(`behind:${server}:`, key)
   const { holds, heldMs } = upgradeHoldClock(key, due, DAEMON_UPDATE_BEHIND_MAX_MS, now, DAEMON_UPDATE_BEHIND_STALE_MS)
   return { overdue: behind && !holds, behindMs: heldMs }
+}
+
+/**
+ * Whether `server`'s update is overdue now, read without touching the clock (a check before the decision, which keeps it).
+ * It carries no row of another name: right after the server's name changed, it may read "not overdue" for one check,
+ * until the decision carries the row over (daemonUpdateOverdue).
+ */
+export function daemonUpdateOverdueRead(server: string, running: string, now: number = Date.now()): boolean {
+  if (!running) return false
+  const row = readHoldClock(`behind:${server}:${running}`, now, DAEMON_UPDATE_BEHIND_STALE_MS)
+  return !!row && now - row.since >= DAEMON_UPDATE_BEHIND_MAX_MS
 }
 
 /** What the host runs, in the overdue clock's terms: its daemon version, and the walnut file it runs where its hello names one. */
