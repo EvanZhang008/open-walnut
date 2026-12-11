@@ -245,17 +245,21 @@ export function RoutinesView({ compact = false, head }: {
   return (
     <div className={`routines-view${compact ? ' routines-view-compact' : ''}`}>
       {pageHead}
-      <div className="routines-toolbar">
-        <span className="routines-summary">
-          {empty ? 'No routines yet' : `${routines.length} ${routines.length === 1 ? 'routine' : 'routines'}`}{/* empty-state-ok: the toolbar's count label */}
-          {failing > 0 && (
-            <button type="button" className="routines-summary-failing" onClick={showFirstFailing} title="Show the first failing routine">
-              {failing} failing
-            </button>
-          )}
-        </span>
-        {!head && newKey}
-      </div>
+      {/* With none, the empty state below says so: no count line saying the same sentence twice, and
+          no blank line where the page's own head already holds the New key. */}
+      {(!empty || !head) && (
+        <div className="routines-toolbar">
+          <span className="routines-summary">
+            {!empty && `${routines.length} ${routines.length === 1 ? 'routine' : 'routines'}`}
+            {failing > 0 && (
+              <button type="button" className="routines-summary-failing" onClick={showFirstFailing} title="Show the first failing routine">
+                {failing} failing
+              </button>
+            )}
+          </span>
+          {!head && newKey}
+        </div>
+      )}
 
       {(composing || empty) && (
         <RoutineComposer onDraft={handleDraft} onDraftFailed={handleDraftFailed} onManual={handleManual} autoFocus={composeFocus.current} />
