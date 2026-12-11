@@ -35,10 +35,10 @@ const deliveries = (h: ReturnType<typeof host>) => h.journal.records(JHOME).filt
 describe('handOffOf (send-rules.ts): what a send hands on', () => {
   it('a thread named, a request handed on, or a reply asked; the words only with no thread named', () => {
     expect(peerHandOffOf({ thread: ' th-0a1b2c3d4e5f ', text: 'plant the tulips' }, false)).toEqual({ thread: 'th-0a1b2c3d4e5f' })
-    expect(peerHandOffOf({ hands_on: 'rq-0a0a0a0a0a0a', text: 'water the ferns' }, true)).toEqual({ handsOn: true, text: 'water the ferns' })
-    expect(peerHandOffOf({ text: 'prune the roses' }, true)).toEqual({ text: 'prune the roses' })
+    expect(peerHandOffOf({ hands_on: 'rq-0a0a0a0a0a0a', text: 'water the ferns' }, true)).toEqual({ handsOn: true, text: 'water the ferns', asks: true })
+    expect(peerHandOffOf({ text: 'prune the roses' }, true)).toEqual({ text: 'prune the roses', asks: true })
     expect(peerHandOffOf({ text: 'a note up, asking nothing' }, false)).toBeUndefined()
-    expect(peerHandOffOf(undefined, true)).toEqual({})
+    expect(peerHandOffOf(undefined, true)).toEqual({ asks: true })
     expect(peerHandOffOf({ thread: 'x'.repeat(81) }, false)).toBeUndefined()
     expect(peerHandOffOf({ text: 'm'.repeat(PEER_HANDOFF_TEXT_MAX + 50) }, true)!.text).toHaveLength(PEER_HANDOFF_TEXT_MAX)
   })
@@ -50,14 +50,14 @@ describe('every host path that delivers a send journals its hand-off', () => {
     const r = await h.host.handleLocal(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: 'mulch the beds', thread: 'th-0a1b2c3d4e5f' } })
     expect(r).toMatchObject({ ok: true })
     expect(h.delivered).toHaveLength(1)
-    expect(deliveries(h)).toEqual([expect.objectContaining({ fromSessionId: SID_A, toTaskId: TASK_B, requestId: expect.stringMatching(/^rq-/), handOff: { thread: 'th-0a1b2c3d4e5f' } })])
+    expect(deliveries(h)).toEqual([expect.objectContaining({ fromSessionId: SID_A, toTaskId: TASK_B, requestId: expect.stringMatching(/^rq-/), handOff: { thread: 'th-0a1b2c3d4e5f', asks: true } })])
   })
 
   it('the daemon\'s away answer: a reply asked with no thread named keeps the handed words', async () => {
     const h = host()
     const r = await h.host.handle(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: 'sow the beans by the fence' } })
     expect(r).toMatchObject({ ok: true })
-    expect(deliveries(h)).toEqual([expect.objectContaining({ requestId: expect.stringMatching(/^rq-/), handOff: { text: 'sow the beans by the fence' } })])
+    expect(deliveries(h)).toEqual([expect.objectContaining({ requestId: expect.stringMatching(/^rq-/), handOff: { text: 'sow the beans by the fence', asks: true } })])
   })
 
   it('follower.peer (the host\'s own Walnut server): its fact is journaled, checked again', async () => {
@@ -69,8 +69,8 @@ describe('every host path that delivers a send journals its hand-off', () => {
     // A note that asks nothing and names no thread hands nothing on.
     await h.host.handleFollowerPeer(JHOME, { ...send, messageId: 'qm-host-garden3', opId: 'op-garden-3' })
     const [a, b, c] = deliveries(h)
-    expect(a!.handOff).toEqual({ thread: 'th-0a1b2c3d4e5f' })
-    expect(b!.handOff).toEqual({})
+    expect(a!.handOff).toEqual({ thread: 'th-0a1b2c3d4e5f', asks: true })
+    expect(b!.handOff).toEqual({ asks: true })
     expect(c!.handOff).toBeUndefined()
     expect(h.delivered).toHaveLength(3)
   })
@@ -82,5 +82,19 @@ describe('every host path that delivers a send journals its hand-off', () => {
     await h.host.handleFollowerPeer(JHOME, { kind: 'reply', fromSessionId: SID_B, toSessionId: SID_A, requestId: copy.id, text: 'done', messageId: 'qm-host-garden4', opId: 'op-garden-4', handOff: { thread: 'th-0a1b2c3d4e5f' } })
     expect(deliveries(h)).toEqual([expect.objectContaining({ reply: true })])
     expect(deliveries(h)[0]!.handOff).toBeUndefined()
+  })
+
+  it('follower.send of a session\'s task start (replica/away-starts.ts): its hand-off rides the record, by a session here', async () => {
+    const h = host()
+    const text = '<walnut-message kind="task-start">weed the onion bed</walnut-message>'
+    const r = await h.host.deliverHuman(JHOME, SID_B, text, 'qm-host-garden5', { handOff: { thread: 'th-0a1b2c3d4e5f', asks: true, by: 'forged' }, handOffFrom: SID_A })
+    expect(r).toMatchObject({ ok: true })
+    // `by` is the session the server named, checked here; the follower's own `by` is never read.
+    expect(deliveries(h)).toEqual([expect.objectContaining({ fromSessionId: '', toSessionId: SID_B, handOff: { thread: 'th-0a1b2c3d4e5f', asks: true, by: SID_A } })])
+    // A sender that is no session of this Walnut here, or the target itself: no hand-off, delivered all the same.
+    await h.host.deliverHuman(JHOME, SID_B, text, 'qm-host-garden6', { handOff: { thread: 'th-0a1b2c3d4e5f' }, handOffFrom: 'cccccccc-3333-4333-8333-333333333333' })
+    await h.host.deliverHuman(JHOME, SID_B, text, 'qm-host-garden7', { handOff: { thread: 'th-0a1b2c3d4e5f' }, handOffFrom: SID_B })
+    expect(deliveries(h).slice(1).map((d) => d.handOff)).toEqual([undefined, undefined])
+    expect(h.delivered).toHaveLength(3)
   })
 })

@@ -80,6 +80,16 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect(handOffParties).toHaveBeenCalledTimes(1)
   })
 
+  it('a session\'s task start continued here (follower.send, no sender): the delivery or the resume hands on as `by`', async () => {
+    const h = host([
+      delivery(5, { fromSessionId: '', handOff: { thread: 'th-0a1b2c3d4e5f', by: A } }),
+      { v: 2, seq: 6, opId: `op-garden-${hostN}-6`, rev: 1, at: Date.now(), online: true, kind: 'resume', sid: B, taskId: TASK_B, messageId: 'qm-host-garden-6', handOff: { thread: 'th-0f1e2d3c4b5a', by: A } },
+    ])
+    await runOfflineHandover(h.conn)
+    expect(handOffParties.mock.calls).toEqual([[A, TASK_B], [A, TASK_B]])
+    expect(h.kept()).toEqual([])
+  })
+
   it('a reply, or a delivery that carries no hand-off (an older host), hands nothing on', async () => {
     const h = host([delivery(3, { reply: true, requestId: 'rq-0a0a0a0a0a0a', handOff: { thread: 'th-0a1b2c3d4e5f' } }), delivery(4)])
     await runOfflineHandover(h.conn)

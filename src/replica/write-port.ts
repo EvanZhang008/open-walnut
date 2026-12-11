@@ -40,6 +40,7 @@
  * request itself (forwarded to the Mac that came back, or a 503 it chose).
  */
 
+import type { PeerHandOff } from '../core/sessions/send-rules.js'
 import crypto from 'node:crypto'
 import { escapeHintTags, splitHinted } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
@@ -257,9 +258,11 @@ export interface WritePort {
   /**
    * A message to a session that runs on this host: `follower.send`. A person's text is
    * escaped as the Mac's queue escapes it; `framed`: text already in its sender's envelope
-   * (a local call's, away-starts.ts) goes as it is.
+   * (a local call's, away-starts.ts) goes as it is. `handOff`: the work a session's task start hands
+   * on with it, by session `handOff.by` (away-starts.ts), journaled with the delivery for the leader's
+   * drain (send-rules.ts PeerHandOff; an older daemon drops it).
    */
-  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean; threadBox?: BoxRef }): Promise<PortAnswer>
+  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string; person?: boolean; threadBox?: BoxRef; handOff?: PeerHandOff & { by: string } }): Promise<PortAnswer>
   /** A person's answer to that session's prompt: `follower.permission`. */
   permission(w: ReplicaWrite, sid: string, answer: Record<string, unknown>): Promise<PortAnswer>
   /** A paired device revoked while away: `device_revoke` (applied to this replica's device copy by the caller). */
@@ -446,7 +449,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
       await attachJudgeFirst(sid, 'write-port.send')
       // The person's words and the Follow up's thread ride the daemon's record of it, for the leader's Threads (an older daemon drops both).
-      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox) } : {}), ...(opts?.person ? { person: true } : {}) })
+      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox) } : {}), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })

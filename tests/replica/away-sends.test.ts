@@ -248,7 +248,7 @@ describe('a send that hands work on carries its hand-off to the daemon (thread-h
     expect((await online.post({ to: 'tc', text: 'weed the onions', thread: 'th-0a1b2c3d4e5f' })).body).toMatchObject({ delivery: 'queued', via: 'host' })
     await online.post({ to: 'tc', text: 'stake the peas' })
     await online.post({ to: 'ta', text: 'done here' })
-    expect(online.calls.map((c) => c.handOff)).toEqual([{ thread: 'th-0a1b2c3d4e5f' }, { text: 'stake the peas' }, undefined])
+    expect(online.calls.map((c) => c.handOff)).toEqual([{ thread: 'th-0a1b2c3d4e5f', asks: true }, { text: 'stake the peas', asks: true }, undefined])
     const away = harness()
     await away.post({ to: 'tc', text: 'net the berries', thread: 'th-0a1b2c3d4e5f', hands_on: 'rq-0a0a0a0a0a0a' })
     expect(away.calls[0]).toMatchObject({ online: false, handOff: { thread: 'th-0a1b2c3d4e5f', handsOn: true } })

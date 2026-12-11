@@ -408,11 +408,50 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     expect(k.indexOf('await applyDelivery(record, offset)')).toBeGreaterThan(-1)
     expect(k.indexOf('applyDelivery(')).toBeLessThan(k.indexOf('handOffOfDelivery('))
     expect(k).toMatch(/if \(!record\.reply && record\.handOff\) await handOffOfDelivery\(record, offset\)/)
-    expect(src).toContain('handOffOfHostDelivery(record, target,')
+    // A session's start that resumed a stopped session here hands its thread on from the resume record too.
+    const r = src.slice(at(src, "case 'resume': {", 'the drain\'s resume case'))
+    expect(r.slice(0, 600)).toMatch(/if \(record\.handOff\) await handOffOfDelivery\(record, offset\)/)
+    expect(src).toContain('await handOffOfHostDelivery({ fromSessionId:')
     // The drain's hand-off is handOffThread's, the one door; only it calls handOffThread outside the routes.
     const run = code(read('src/core/org/thread-handoff-run.ts'))
     const fn = run.slice(at(run, 'export async function handOffOfHostDelivery(', 'handOffOfHostDelivery'))
-    expect(fn.slice(0, 1200)).toMatch(/await handOffThread\(\{[\s\S]*threadId,[\s\S]*asks: fresh && !!record\.requestId/)
+    expect(fn.slice(0, 1600)).toMatch(/await handOffThread\(\{[\s\S]*threadId,[\s\S]*asks: fresh && \(!!record\.requestId \|\| h\.asks === true\)/)
     expect(callersOf('handOffOfHostDelivery').sort()).toEqual([HOST_HANDOFF_PATHS.drain, 'src/core/org/thread-handoff-run.ts'].sort())
+  })
+
+  it('a session\'s task start that continues a session here carries its hand-off to the daemon, which journals it', () => {
+    // Every message the host's own Walnut server hands its daemon as follower.send, by who sends it.
+    const PORT_SENDS: Record<string, string> = {
+      'src/replica/away-starts.ts': 'a task start that continues a session here: a session\'s carries its hand-off (below)',
+      'src/replica/away-sends.ts': 'a plugin job\'s note (jobSend): no session, so it keeps no Threads',
+      'src/replica/away-writes.ts': 'a person\'s message: his words and Follow up thread ride the record (delivered-send-filing.ts)',
+      'src/replica/ws-writes.ts': 'a person\'s message over the socket, as away-writes',
+    }
+    const found = fs.readdirSync(path.join(ROOT, 'src/replica')).filter((f) => f.endsWith('.ts')).map((f) => `src/replica/${f}`)
+      .filter((rel) => /\bport\.send\(w,/.test(code(read(rel))))
+    expect(found.sort()).toEqual(Object.keys(PORT_SENDS).sort())
+    const starts = code(read('src/replica/away-starts.ts'))
+    expect(starts).toMatch(/actor\.kind === 'session' \? handOffOf\(\{ thread: b\.thread, hands_on: b\.hands_on/)
+    expect(starts).toMatch(/deps\.port\.send\(w, sid, [^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
+    expect(code(read('src/replica/write-port.ts'))).toMatch(/handOff: opts\.handOff, handOffFrom: opts\.handOff\.by/)
+    expect(code(read('src/providers/follower-entry-core.ts'))).toMatch(/handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom/)
+    const daemon = code(read(HOST_HANDOFF_PATHS.daemon))
+    const human = daemon.slice(at(daemon, 'async function deliverHuman(', 'deliverHuman'))
+    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery', fromSessionId: '',[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'resume', sid,[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
+  })
+
+  it('only the leader runs a drained hand-off: a replica never drains a host\'s journal, and the drain refuses on one', () => {
+    // The drain's callers: the leader's own daemon links, and the Mac's drain of the companion's journal.
+    expect(callersOf('runOfflineHandover').sort()).toEqual(['src/core/companion-journal-drain.ts', 'src/core/offline-handover.ts', 'src/providers/daemon-connection.ts'].sort())
+    // The daemon refuses offline.drain on a follower socket (a host's own Walnut server).
+    const standalone = code(read('src/providers/daemon-standalone.ts'))
+    const allowed = standalone.slice(at(standalone, 'const FOLLOWER_ALLOWED_COMMANDS = new Set([', 'FOLLOWER_ALLOWED_COMMANDS'))
+    expect(allowed.slice(0, allowed.indexOf('])'))).not.toContain("'offline.drain'")
+    // And the brake: on a replica the drained hand-off writes nothing on its copy.
+    const run = code(read('src/core/org/thread-handoff-run.ts'))
+    const fn = run.slice(at(run, 'export async function handOffOfHostDelivery(', 'handOffOfHostDelivery'))
+    expect(fn.indexOf('if (isFollower())')).toBeGreaterThan(-1)
+    expect(fn.indexOf('if (isFollower())')).toBeLessThan(fn.indexOf('await handOffThread('))
   })
 })

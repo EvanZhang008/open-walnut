@@ -43,6 +43,7 @@ import type { SessionMode } from '../core/types.js'
 import { awayStartCaller, capAwayStart, replicaStartCaller, type StartCallerDeps } from './start-ceiling.js'
 import { callerUnprovenOf } from '../lib/caller-unproven.js'
 import { askedStartArgs } from '../lib/asked-start-args.js'
+import { handOffOf, type PeerHandOff } from '../core/sessions/send-rules.js'
 import { keptStartAnswer } from '../core/leader/start-kept.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 
@@ -130,8 +131,8 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
     }
   }
 
-  async function sendTo(w: ReplicaWrite, actor: WriteActor, sid: string, taskId: string, text: string, job: VouchedJob | null): Promise<PortAnswer> {
-    const a = await deps.port.send(w, sid, await deps.frame(text, actor, job), undefined, { framed: true })
+  async function sendTo(w: ReplicaWrite, actor: WriteActor, sid: string, taskId: string, text: string, job: VouchedJob | null, handOff?: PeerHandOff & { by: string }): Promise<PortAnswer> {
+    const a = await deps.port.send(w, sid, await deps.frame(text, actor, job), undefined, { framed: true, ...(handOff ? { handOff } : {}) })
     if (a.answered || a.status >= 300) return a
     deps.continued?.(sid)
     deps.log('info', 'replica: a message to a task on this host was delivered while the Mac is away', { taskId, sessionId: sid, opId: w.opId })
@@ -182,7 +183,12 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
       const same = own.find((x) => x.sid === startSessionId(w.opId, taskId))
       if (same) return { answered: false, status: 200, body: { taskId, sessionId: same.sid, started: true, offline: true, duplicate: true } }
       if (!message) return needsLeaderAnswer('session_resume_needs_mac', 'This task already has its session on this host; starting it again with no message needs your Mac.')
-      const a = await sendTo(w, actor, s.sid, taskId, message, job)
+      // A session's start hands its work on as the Mac's start route does (task-v1.ts handOffThread: the
+      // thread it names, hands_on, and his quoted words in its message unless it said thread_handed):
+      // journaled with the delivery, and the Mac hands the thread on when it drains it.
+      const handed = b.thread_handed === true
+      const asked = actor.kind === 'session' ? handOffOf({ thread: b.thread, hands_on: b.hands_on, ...(handed ? {} : { text: message }) }, !handed) : undefined
+      const a = await sendTo(w, actor, s.sid, taskId, message, job, asked && actor.kind === 'session' ? { ...asked, by: actor.sid } : undefined)
       return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
     }
     if (sessions.length) return needsLeaderAnswer('task_runs_elsewhere', 'This task\'s session runs on another machine; starting it needs your Mac.')

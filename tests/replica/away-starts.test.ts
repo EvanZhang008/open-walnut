@@ -40,7 +40,7 @@ function harness(over: Partial<AwayStartsDeps> = {}, o: { start?: ReplicaWriteRe
   const calls: Array<{ cmd: string; params: Record<string, unknown> }> = []
   /** follower.op writes (a start kept for the Mac: keepForMac). */
   const submits: Array<{ op: string; args: Record<string, unknown>; actor?: object }> = []
-  const sends: Array<{ sid: string; text: string; framed?: boolean }> = []
+  const sends: Array<{ sid: string; text: string; framed?: boolean; handOff?: Record<string, unknown> }> = []
   const writeOf = (opId: string): ReplicaWrite => ({
     opId, away: 'host-write', raw: Buffer.from(''),
     submit: vi.fn(async (op: string, args: Record<string, unknown>, _base?: unknown, actor?: object) => {
@@ -54,8 +54,8 @@ function harness(over: Partial<AwayStartsDeps> = {}, o: { start?: ReplicaWriteRe
     },
   })
   const port = {
-    send: async (_w: ReplicaWrite, sid: string, text: string, _m?: string, opts?: { framed?: boolean }): Promise<PortAnswer> => {
-      sends.push({ sid, text, framed: opts?.framed })
+    send: async (_w: ReplicaWrite, sid: string, text: string, _m?: string, opts?: { framed?: boolean; handOff?: Record<string, unknown> }): Promise<PortAnswer> => {
+      sends.push({ sid, text, framed: opts?.framed, ...(opts?.handOff ? { handOff: opts.handOff } : {}) })
       return { answered: false, status: 202, body: { delivered: true, messageId: 'qm-1', offline: true } }
     },
   } as unknown as WritePort
@@ -297,6 +297,23 @@ describe('away starts', () => {
     expect((await h.post('/v1/tasks/t1/start', { message: 'go', host: 'other-box' })).body.error).toMatchObject({ why: 'task_runs_elsewhere' })
     expect((await h.post('/v1/tasks/t1/start', { message: 'go', expect_reply: true })).body.error).toMatchObject({ why: 'start_needs_mac', fields: ['expect_reply'] })
     expect(h.calls).toEqual([])
+  })
+
+  it('a session\'s start that continues a session here hands its work on with the message, as the Mac\'s start route does', async () => {
+    const h = harness(asSession('sess-caller'))
+    await h.post('/v1/tasks/t3/start', { message: 'stake the tomatoes', thread: 'th-0a1b2c3d4e5f' }, 'op-st-1')
+    await h.post('/v1/tasks/t3/start', { message: 'tie the vines', thread_handed: true, hands_on: 'rq-0a0a0a0a0a0a' }, 'op-st-2')
+    await h.post('/v1/tasks/t3/start', { message: 'pick the beans' }, 'op-st-3')
+    expect(h.sends.map((x) => x.handOff)).toEqual([
+      { thread: 'th-0a1b2c3d4e5f', asks: true, by: 'sess-caller' },
+      // thread_handed: the line was in the message already, nothing is guessed from it.
+      { handsOn: true, by: 'sess-caller' },
+      { text: 'pick the beans', asks: true, by: 'sess-caller' },
+    ])
+    // A plugin job's start keeps no Threads: none.
+    const job = harness()
+    await job.post('/v1/tasks/t3/start', { message: 'more', thread: 'th-0a1b2c3d4e5f' })
+    expect(job.sends[0]!.handOff).toBeUndefined()
   })
 
   it('a task with its session here continues it: the message goes to that session, which is watched again', async () => {

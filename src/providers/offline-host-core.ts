@@ -253,6 +253,8 @@ export type OfflineRecord =
    * `handOff`: a session's send this host delivered by itself that hands work on (a thread named, a
    * request handed on, or a reply asked for: send-rules.ts handOffOf), so the server hands the caller's thread on
    * when it drains it, as its own send route does (core/org/thread-handoff-run.ts handOffOfHostDelivery).
+   * A session's task start that continued a session here is a follower.send (fromSessionId ''): its
+   * hand-off names the starting session in `handOff.by`.
    * An older server reads the record without it: no thread is handed on, as before.
    */
   | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: PeerHandOff }
@@ -288,8 +290,8 @@ export type OfflineRecord =
    * server claimed (deliverTrigger). The server's record still says stopped:
    * it looks at the session again and takes the running CLI back.
    */
-  /** `words`/`threadId`: a person's message that resumed it (as on `delivery`). */
-  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string }
+  /** `words`/`threadId`: a person's message that resumed it (as on `delivery`); `handOff`: a start's, as on `delivery`. */
+  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string; handOff?: PeerHandOff }
 
 /**
  * Journal v2 kinds (offline-journal-core.ts). New names on purpose: an old Mac's drain
@@ -4358,7 +4360,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown } = {}): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; handOff?: unknown; handOffFrom?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -4373,6 +4375,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const keep = sender.person === true
       // With the thread, the box of its card it was typed in (threads_box_input), so the server files it reading nothing more.
       const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread, ...boxWire(boxOfWire(sender)) } : {}) } : {}
+      // A session's task start that continued a session here (replica/away-starts.ts): the work it hands
+      // on rides the record, named by the session that started it, a session of this Walnut here, so the
+      // server hands its thread on when it drains it, as its start route does (handOffOfHostDelivery).
+      const by = typeof sender.handOffFrom === 'string' && sender.handOffFrom !== sid && sessionOf(home, sender.handOffFrom) ? sender.handOffFrom : ''
+      const asked = by ? rules.handOffOf(sender.handOff, (sender.handOff as { asks?: unknown } | undefined)?.asks === true) : undefined
+      const handOff: PeerHandOff | undefined = asked ? { ...asked, by } : undefined
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       if (!liveHere(home, sid)) {
@@ -4385,7 +4393,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const taskId = sessionOf(home, sid)?.taskId ?? ''
         const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId, true)
         if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
-        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard })
+        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
         if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
         return ok({ delivered: true, resumed: true, targetSessionId: sid, messageId: mid })
@@ -4414,7 +4422,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const run = (async (): Promise<GatewayResult> => {
         const delivered = await deliverWithTaskRouting(home, sid, body, mid, { person: true })
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
-        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard })
+        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
         if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
         return ok({ delivered: true, targetSessionId: sid, messageId: mid })

@@ -23,8 +23,11 @@ export interface SendRuleInput {
  * leader's drain when the host delivers the send itself (offline-host-core.ts deliverPeer,
  * org/thread-handoff-run.ts handOffOfHostDelivery): the thread it names, whether it hands a request
  * on, and, with no thread named, the words it hands on (where the user's quoted words are looked for).
+ * `asks`: it asks the target for work (a reply asked, or a start's message to a session that runs:
+ * the start route's `asks`). `by`: the session that handed it on, on a record whose own sender is
+ * none (a start's message, written as follower.send).
  */
-export interface PeerHandOff { thread?: string; handsOn?: true; text?: string }
+export interface PeerHandOff { thread?: string; handsOn?: true; text?: string; asks?: true; by?: string }
 
 /** A refusal: its code, words and HTTP status, as the leader's SendError carries them. */
 export interface SendRuleRefusal { code: string; message: string; status: number; detail?: Record<string, unknown> }
@@ -170,7 +173,8 @@ export function createSendRules() {
    * The hand-off a send carries, from its arguments (`thread`, `hands_on`, `text`; or a follower's
    * `handOff`, the same shape, checked again) and whether it asked for a reply: undefined when it
    * hands nothing on (no thread, no request handed on, no reply asked), as the leader's route then
-   * hands none. No arguments (an older follower's call): only the reply asked.
+   * hands none. No arguments (an older follower's call): only the reply asked. `by` is never read
+   * from the arguments: the path that journals the record names it (offline-host-core.ts follower.send).
    */
   function handOffOf(args: unknown, asks: boolean): PeerHandOff | undefined {
     const a = (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>
@@ -178,7 +182,7 @@ export function createSendRules() {
     const handsOn = (typeof a.hands_on === 'string' && !!a.hands_on.trim()) || a.handsOn === true
     if (!thread && !handsOn && !asks) return undefined
     const text = !thread && typeof a.text === 'string' ? a.text.trim().slice(0, HANDOFF_TEXT_MAX) : ''
-    return { ...(thread ? { thread } : {}), ...(handsOn ? { handsOn: true as const } : {}), ...(text ? { text } : {}) }
+    return { ...(thread ? { thread } : {}), ...(handsOn ? { handsOn: true as const } : {}), ...(text ? { text } : {}), ...(asks ? { asks: true as const } : {}) }
   }
 
   return {

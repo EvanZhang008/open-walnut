@@ -1245,12 +1245,17 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
   await tellLeaderOfNote(record, taskId);
 }
 
-/** The hand-off a host's delivery record carries (send-rules.ts handOffOf), to the task the send went to. */
-async function handOffOfDelivery(record: OfflineRecord & { kind: 'delivery' }, offset: number): Promise<void> {
-  const target = record.toTaskId ?? await taskOfSession(record.toSessionId);
+/**
+ * The hand-off a host's delivery or resume record carries (send-rules.ts handOffOf), to the task the
+ * send or the start's message went to. `offset`: the host's clock against this one.
+ */
+async function handOffOfDelivery(record: (OfflineRecord & { kind: 'delivery' }) | (OfflineRecord & { kind: 'resume' }), offset: number): Promise<void> {
+  const to = record.kind === 'delivery' ? record.toSessionId : record.sid;
+  const target = (record.kind === 'delivery' ? record.toTaskId : record.taskId) ?? await taskOfSession(to);
   if (!target) return;
   const { handOffOfHostDelivery } = await import('./org/thread-handoff-run.js');
-  await handOffOfHostDelivery(record, target, Date.now() - (record.at + offset));
+  const sentAt = record.at + offset;
+  await handOffOfHostDelivery({ fromSessionId: record.kind === 'delivery' ? record.fromSessionId : '', toSessionId: to, ...(record.kind === 'delivery' && record.requestId ? { requestId: record.requestId } : {}), handOff: record.handOff }, target, Date.now() - sentAt, sentAt);
 }
 
 async function applyRecord(
@@ -1431,6 +1436,8 @@ async function applyRecord(
     case 'resume': {
       // A person's message that started it again: filed as a delivery's is.
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
+      // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
+      if (record.handOff) await handOffOfDelivery(record, offset);
       // The host started a stopped session again to hand it a trigger fire no
       // server claimed (the fire itself is recorded from the trigger's replay).
       // Our record still says stopped; handover() has the connection look at it.
