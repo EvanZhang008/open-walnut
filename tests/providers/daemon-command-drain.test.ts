@@ -24,6 +24,7 @@ import { SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAdde
 import { busyOpenWords } from '../../src/providers/daemon-busy-words.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
+import { handoverRelayHold } from '../../src/providers/daemon-relay-hold.js'
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -426,6 +427,8 @@ describe('daemon command drain', () => {
         readStartTime: () => 'start', readStartTimeAsync: async () => 'start', readRegistry: () => ({}), handoverHooks: () => null,
         acp: { workers: new Map(), holdingWorkers: () => 0 }, sttRelayPending: new Map(), launchRelayPending: new Map(),
         controlRelayPending: new Map(), messageRelayPending: new Map(), gatewayRelayPending: new Map(), gatewayWaiting: new Set(),
+        // The handover's relay rule (daemon-relay-hold.ts), real; no relay or waiting call is open in these runs.
+        handoverRelayHold, openGatewayRelays: () => [], gatewayWaitingCount: () => 0,
         // No host_exec run here; a running one refuses the handover (daemon-service-handover-busy-twins-e2e.test.ts).
         hostExec: { running: () => 0, holding: () => 0 },
         noteRestarting: mark.note, clearRestartMark: mark.clear,
@@ -617,7 +620,7 @@ describe('daemon command drain', () => {
     vi.useFakeTimers()
     try {
       const ws = { readyState: closeAfter === 0 ? 3 : 1 }
-      const wait = compile<(socket: typeof ws) => Promise<void>>(`${extract(source, 'waitForHandoverReceipt')}\nreturn waitForHandoverReceipt;`, { Date, setTimeout })
+      const wait = compile<(socket: typeof ws) => Promise<void>>(`${extract(source, 'waitForHandoverReceipt')}\nreturn waitForHandoverReceipt;`, { Date, setTimeout, daemonEnv: {} })
       let finished = false
       const receipt = wait(ws).then(() => { finished = true })
       if (closeAfter !== null && closeAfter > 0) setTimeout(() => { ws.readyState = 3 }, closeAfter)
