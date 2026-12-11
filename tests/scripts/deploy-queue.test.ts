@@ -12,7 +12,7 @@
  * dev-prod.sh's success stamp), or fails. The gap is 4 s. Nothing is built and no
  * server is touched; every queue file lives in the test's temp dir.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -123,16 +123,22 @@ async function until(what: () => boolean, ms: number, label: string): Promise<vo
 const runnerGone = (f: Fixture) => until(() => !fs.existsSync(path.join(f.queue, 'runner.lock')), 30_000, 'the runner to end')
 const stampNow = (f: Fixture) => fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000)))
 
-afterEach(async () => {
-  for (const f of fixtures.splice(0)) {
-    // Only the runner this test started, by the pid it wrote into the test's own dir.
+// The tests run concurrently (describe.concurrent below): each is a real queue on a real clock that
+// mostly waits out its gaps, and each has its own fixture (repo, TMPDIR, queue dir, config, moves
+// dir) and env, so none sees another's. One after another they took 460 s at load 80 (2026-12-11).
+// So the fixtures are cleaned once all are done, never by one test under another's feet.
+afterAll(async () => {
+  const all = fixtures.splice(0)
+  for (const f of all) {
+    // Only the runner a test started, by the pid it wrote into the test's own dir.
     const pid = runnerPid(f)
-    if (pid) { try { process.kill(pid, 'SIGTERM') } catch { /* gone */ } await sleep(200) }
-    fs.rmSync(f.root, { recursive: true, force: true })
+    if (pid) { try { process.kill(pid, 'SIGTERM') } catch { /* gone */ } }
   }
+  await sleep(200)
+  for (const f of all) fs.rmSync(f.root, { recursive: true, force: true })
 })
 
-describe('the deploy queue', () => {
+describe.concurrent('the deploy queue', () => {
   // 2026-11-26: with a 5-minute gap every land was its own restart (104 in a day), and each one drops
   // every window's socket and every host's link for a moment. The default holds restarts 30 minutes (2026-12-11)
   // apart; a build still starts up to WALNUT_DEPLOY_PREBUILD_SECS before the gap's end.
