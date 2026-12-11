@@ -228,9 +228,11 @@ export async function patchOrgThread(taskId: string, threadId: string, patch: Or
 
 /** His reply on a thread of a task below this node: filed on that task's thread and sent to it.
  *  Answers the thread and his message as filed (its id and its delivery so far). */
-export async function replyOnOrgThread(taskId: string, threadId: string, text: string, askId?: string, key?: string, pictures?: { imageRefs?: ImageRef[] }): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
+export async function replyOnOrgThread(taskId: string, threadId: string, text: string, askId?: string, key?: string, pictures?: { imageRefs?: ImageRef[] }, seen?: ReadonlyArray<{ id: string; at: string }>): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
   // Pictures ride the same request (uploaded first): the task gets them with his words.
-  const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures });
+  // `seen`: his choice or reply on a card waiting on his decision names every entry the card drew at his
+  // press (`card_seen`, as ack_answers names them): read with it (src/core/org/choice-reads-seen.ts).
+  const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(askId ? { ask_id: askId } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}) });
   return { thread: res.thread, ...(res.message ? { message: res.message } : {}) };
 }
 

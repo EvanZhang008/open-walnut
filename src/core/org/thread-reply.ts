@@ -27,6 +27,7 @@ import { oneIdNow } from './thread-one-id.js';
 import { deliveryOpen, personsReply, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
 import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
+import type { AckSeen } from './thread-answer-ack.js';
 import { discardedByPerson } from '../sessions/person-row-guard.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
@@ -80,6 +81,8 @@ export interface ThreadReplyInput {
   notLive?: true;
   /** Typed in one box of a card (threads_box_input): it never reads more than that box (reads-nothing.ts typedInBox). */
   re?: string;
+  /** His choice or reply on the card waiting on his decision: every entry its boxes drew at his press (threads-model.ts FileMessageInput.cardSeen). */
+  cardSeen?: AckSeen[];
 }
 
 /** File his reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -91,6 +94,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.re ? { re: input.re } : {}),
+    ...(input.cardSeen?.length ? { cardSeen: input.cardSeen } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
   if (!res.duplicate) {

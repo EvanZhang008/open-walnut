@@ -68,7 +68,8 @@ import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/waln
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { ACK_PLACES, cardView, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
-import { choiceReadOn, decisionBoxSeen } from './choice-reads.js';
+import { decisionBoxSeen } from './choice-reads.js';
+import { choiceSeenReadOn } from './choice-reads-seen.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
@@ -1269,6 +1270,13 @@ export interface FileMessageInput {
   boxOff?: true;
   /** With `re`: the replies of that box's request his words answer (ThreadMessage.reReplies); the box is kept whatever threads_box_input says. */
   reReplies?: string[];
+  /**
+   * His choice or his reply on the named card waiting on his decision: every entry of that card's
+   * boxes as drawn at his press (the wire's `threadSeen`, box-ref.ts seenOfWire). Read with the
+   * decision's box, as his "Acknowledge all" would at that moment, only on a live filing that reads
+   * the decision's box (`chose`: choice-reads-seen.ts). None (an older client): the decision's box alone.
+   */
+  cardSeen?: AckSeen[];
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1477,7 +1485,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // His choice reads the decision's box as his card drew it (choice-reads.ts); not sent live, that box
     // only when it was written before he sent and nothing newer was asked since (his send's own time).
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
-    const reacted = chose ? choiceReadOn(rest, choiceSeen, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
+    // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
+    const reacted = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
     const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left

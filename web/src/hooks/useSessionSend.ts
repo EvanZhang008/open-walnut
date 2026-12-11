@@ -22,6 +22,7 @@ import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
+import { seenWire } from '../../../src/core/org/box-ref';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
 import { clientBudgets, eventStart } from '@/utils/client-budgets';
 
@@ -54,6 +55,12 @@ export interface SessionSendOptions {
   threadId?: string;
   /** With `threadId`: the box of its card he typed it in (threads_box_input; core/org/thread-box-follow-up.ts BoxRef). */
   threadBox?: { re: string; at?: string; replies?: string[] };
+  /**
+   * With `threadId`: every entry the card's boxes drew at his press (his choice or reply on a decision
+   * reads them in the same write that files it, core/org/choice-reads-seen.ts). On the wire one field,
+   * `threadSeen` (core/org/box-ref.ts seenWire); a server that does not know it reads as before.
+   */
+  threadSeen?: ReadonlyArray<{ id: string; at: string }>;
   /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
   onRefused?: (reason: string) => void;
   /**
@@ -520,6 +527,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
         ...(opts?.threadId && opts.threadBox ? { threadRe: opts.threadBox.re, ...(opts.threadBox.at !== undefined ? { threadReAt: opts.threadBox.at } : {}), ...(opts.threadBox.replies?.length ? { threadReplies: opts.threadBox.replies.join(',') } : {}) } : {}),
+        ...(opts?.threadId ? seenWire(opts.threadSeen) : {}),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.

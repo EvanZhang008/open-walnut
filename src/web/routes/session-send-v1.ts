@@ -24,7 +24,7 @@ import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf } from '../../core/org/box-ref.js'
+import { boxRefOf, seenOfWire } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -65,6 +65,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const namedThread = followUpThreadOf(req.body?.threadId)
     // `threadReplies` (additive): a Reply from one card names its replies, as the web send does (session-chat.ts).
     const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies) : undefined
+    // `threadSeen` (additive): his choice or reply on a decision names every entry his card drew at his press, as the web send does (session-chat.ts).
+    const namedSeen = namedThread ? seenOfWire(req.body?.threadSeen) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
@@ -255,6 +257,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // and the box of its card it was typed in (`threadRe`, `threadReAt`: threads_box_input, additive).
       ...(namedThread ? { threadId: namedThread } : {}),
       ...(namedBox ? { threadBox: namedBox } : {}),
+      ...(namedSeen ? { threadSeen: namedSeen } : {}),
       clock: steps,
     })
     steps.mark('hints')

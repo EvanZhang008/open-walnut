@@ -8,7 +8,8 @@
  * post, the answer to his question, and an update. He clicks an option on the lead's Threads (POST
  * /api/v1/tasks/:lead/threads with the card's thread and ask id, core/org/thread-reply.ts): the thread
  * in the route's answer is answered (no longer needs) and still has those three boxes unread, and so
- * does the stored thread. With the switch off the same click reads them all, as before.
+ * does the stored thread. With what his card drew at his press (`card_seen`), those boxes are read
+ * with his click (core/org/choice-reads-seen.ts). With the switch off the same click reads them all, as before.
  *
  * What's real: server, task store, threads store, the route, the switches. Mocked: constants. No
  * session runs (his reply waits pending for the owner's session). Invented garden data.
@@ -77,7 +78,7 @@ beforeAll(async () => {
   const vp = await ensureProjectLead('Garden')
   lead = (await addTask({ title: 'Plan the beds', project: 'Garden', parent_task_id: vp.id })).task.id
   await updateTaskRaw(lead, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-  for (const k of ['a', 'b', 'c']) {
+  for (const k of ['a', 'b', 'c', 'd', 'e']) {
     const id = (await addTask({ title: `Stake the tomatoes ${k}`, project: 'Garden', parent_task_id: lead })).task.id
     await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
     await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${id}.json`), JSON.stringify({ version: 1, taskId: id, threads: [k === 'c' ? openerOnly(k) : card(k)] }))
@@ -113,6 +114,25 @@ describe('his option click through the route', () => {
     const read = await listOf(below[2]!)
     expect(read.threads.find((t) => t.id === c.id)).toMatchObject({ shown: false, counted: false, group: 'working' })
     expect(read.shown_count).toBe(0)
+  })
+
+  it('switch on, with what his card drew at his press (card_seen): those boxes are read in the same write, the one not named stays', async () => {
+    const c = card('d')
+    const t = (await readThreads(below[3]!)).threads[0]!
+    const drawn = (cardView(t, new Set(), { reply: true }).entries ?? []).map((e) => ({ id: e.ackId ?? e.kind, at: e.at ?? '' }))
+    const r = await api<{ thread: OrgThread; message: { chose?: boolean } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Bamboo canes', thread: c.id, ask_id: c.askId, card_seen: drawn.filter((s) => s.id !== 'opener') })
+    expect(r.status).toBe(200)
+    expect(r.json.message.chose).toBe(true)
+    expect(unread(r.json.thread)).toEqual(['opener'])
+    expect(unread((await readThreads(below[3]!)).threads[0]!)).toEqual(['opener'])
+  })
+
+  it('switch on, a malformed card_seen is ignored, never refused: the decision\'s box alone, as an older client', async () => {
+    const c = card('e')
+    const r = await api<{ thread: OrgThread; message: { chose?: boolean } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Bamboo canes', thread: c.id, ask_id: c.askId, card_seen: [{ id: c.messages[0]!.id }] })
+    expect(r.status).toBe(200)
+    expect(r.json.message.chose).toBe(true)
+    expect(unread(r.json.thread)).toEqual(['opener', c.messages[0]!.id, 'description'])
   })
 
   it('switch off: the same click reads every box before it, as before', async () => {

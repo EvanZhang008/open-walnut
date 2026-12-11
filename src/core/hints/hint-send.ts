@@ -305,6 +305,7 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
       ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.threadKey ? { key: opts.threadKey } : {}),
       ...(opts.threadId && opts.threadBox ? { box: opts.threadBox } : {}),
+      ...(opts.threadId && opts.threadSeen?.length ? { seen: opts.threadSeen } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
       ...(opts.now ? { now: opts.now() } : {}),
     });
@@ -429,6 +430,8 @@ export interface HintSendOptions {
   threadId?: string;
   /** With `threadId`: the box of its card he typed it in (threads_box_input, org/thread-box-follow-up.ts). */
   threadBox?: import('../org/thread-box-follow-up.js').BoxRef;
+  /** With `threadId`: every entry its card drew at his press (his choice or reply on a decision reads them, org/choice-reads-seen.ts). */
+  threadSeen?: import('../org/box-ref.js').SeenRef[];
   /** False: not one of the user's requests to file (a side question asked beside the chat, a
    *  Retry of a message filed when it was first sent). */
   threads?: boolean;

@@ -139,8 +139,9 @@ describe('every box for an AI takes pictures', () => {
     expect(card).toMatch(/onSend=\{reply\('reply'\)\}/)
     expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice'\) => \(text: string, images\?: ImageAttachment\[\]\)/)
     expect(card).toMatch(/await buildImageRefsPayload\(images\)/)
-    expect(card).toMatch(/replyOnOrgThread\(node, t\.id, text, t\.ask_id, key\.current\.key, pictures\)/)
-    expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(key \? \{ key \} : \{\}\), \.\.\.pictures \}/)
+    // After the pictures, what the card drew at his press may follow (replyOnOrgThread's `seen`).
+    expect(card).toMatch(/replyOnOrgThread\(node, t\.id, text, t\.ask_id, key\.current\.key, pictures[,)]/)
+    expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(key \? \{ key \} : \{\}\), \.\.\.pictures[,} ]/)
     const route = fs.readFileSync(path.resolve(WEB_SRC, '../../src/web/routes/org-threads-v1.ts'), 'utf8')
     expect(route).toMatch(/\.\.\.\(await savedPicturePaths\(b\)\)/)
     expect(route).toMatch(/replyOnThread\(\{ viewer: task\.id, node: there\.node, threadId: thread!, text, images,/)

@@ -36,6 +36,7 @@ import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
 import { threadFollowUp, type ThreadBox } from './thread-follow-up-send';
+import type { AckSeen } from './thread-left';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
 import { markAskAnswered } from '@/components/actions/ask-pages';
 import { AgentText } from '@/components/common/AgentText';
@@ -136,9 +137,10 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
     const settle = answered(task.id);
     return (failure) => { if (failure) unmark(); settle(failure); };
   };
-  const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox): Promise<boolean> => {
+  // `seen`: his choice or reply here names every entry the card drew at his press (thread-follow-up-send.ts OnFollowUp).
+  const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[], box?: ThreadBox, _took?: (messageId: string) => void, seen?: readonly AckSeen[]): Promise<boolean> => {
     const settle = answered(task.id);
-    const ok = await threadFollowUp(send, sessionId)(threadId, text, images, box).catch(() => false);
+    const ok = await threadFollowUp(send, sessionId)(threadId, text, images, box, undefined, seen).catch(() => false);
     settle(ok ? undefined : { message: 'Not sent. Try again.' });
     return ok;
   } : null;

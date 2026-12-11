@@ -139,17 +139,21 @@ describe('every writer of a card\'s Follow up passes the box through', () => {
   })
 
   it('every card follow-up passes the box, or is listed with why it has none', () => {
-    const bare = Object.fromEntries(found.map((x) => [x.f, x.followUps.filter((c) => argsOf(c.args).length < 4).length]).filter(([, n]) => n))
+    // A 4th argument passes a box unless it is `undefined` (a call that names later arguments only, OnFollowUp's `seen`).
+    const passesBox = (c: { args: string }) => { const a = argsOf(c.args); return a.length >= 4 && a[3]!.trim() !== 'undefined' }
+    const bare = Object.fromEntries(found.map((x) => [x.f, x.followUps.filter((c) => !passesBox(c)).length]).filter(([, n]) => n))
     expect(bare, 'pass the box (its 4th argument) or list the call in NO_BOX_FOLLOW_UPS with why').toEqual(Object.fromEntries(Object.entries(NO_BOX_FOLLOW_UPS).map(([f, v]) => [f, v.n])))
-    const boxed = found.flatMap((x) => x.followUps.filter((c) => argsOf(c.args).length >= 4).map(() => x.f))
+    const boxed = found.flatMap((x) => x.followUps.filter(passesBox).map(() => x.f))
     expect(boxed).toEqual(['web/src/components/org/thread-card-boxes.tsx'])
   })
 
   it('a sender typed with no box, wrapping the helper, still takes it on', () => {
-    // The task's ask card wraps the helper: its own follow-up takes the box and hands it on.
+    // The task's ask card wraps the helper: its own follow-up takes the box and hands it on (and what
+    // the card drew at his press after it, OnFollowUp's `seen`).
     const ask = codeAlone(read('web/src/components/org/ThreadAskCard.tsx'))
-    expect(ask).toMatch(/async \(threadId: string, text: string, images\?: ImageAttachment\[\], box\?: ThreadBox\)/)
-    expect(ask).toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box\)/)
+    expect(ask).toMatch(/async \(threadId: string, text: string, images\?: ImageAttachment\[\], box\?: ThreadBox[,)]/)
+    expect(ask).toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box[,)]/)
+    expect(ask, 'the list his card drew at his press rides on too').toMatch(/threadFollowUp\(send, sessionId\)\(threadId, text, images, box, undefined, seen\)/)
   })
 
   it('the check sees a new writer that drops the box', () => {

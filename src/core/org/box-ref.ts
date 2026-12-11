@@ -107,6 +107,45 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
   return x ? boxRefOf(x.threadRe, x.threadReAt, x.threadReplies) : undefined;
 }
 
+/**
+ * One entry his card drew at his press (thread-answer-ack.ts AckSeen as the card names it): its ack
+ * id (his message, tm-..., or a node box's kind) and the time the card drew it ("" for a node box
+ * drawn with none). His choice or reply on a decision sends every one of them (`threadSeen`), and the
+ * filing reads them as "Acknowledge all" would at that moment (choice-reads-seen.ts).
+ */
+export interface SeenRef { id: string; at: string }
+/** At most this many entries one send names (the same bound as an Acknowledge's ack_answers, ACK_ANSWERS_MAX). */
+export const SEEN_MAX = 50;
+/** An id is at most 35 characters and an ISO time at most 40, with its '@' and ','. */
+const SEEN_ITEM_CHARS = 80;
+
+/** `seen` as the wire's one field, `threadSeen`: "id@at" joined by commas ({} for none). Pure. */
+export function seenWire(seen: readonly SeenRef[] | undefined): { threadSeen?: string } {
+  return seen?.length ? { threadSeen: seen.map((s) => `${s.id}@${s.at}`).join(',') } : {};
+}
+
+/**
+ * The entries a `threadSeen` field names, or none: 1 to SEEN_MAX items "id@at", each id a message of
+ * his or a node box's kind, each time an ISO time ("" only for a node box), no id twice. Anything else
+ * is ignored whole, never refused (the send still goes, read as an older client's). Pure.
+ */
+export function seenOfWire(v: unknown): SeenRef[] | undefined {
+  if (typeof v !== 'string' || !v || v.length > SEEN_MAX * SEEN_ITEM_CHARS) return undefined;
+  const items = v.split(',');
+  if (items.length > SEEN_MAX) return undefined;
+  const out: SeenRef[] = [];
+  for (const item of items) {
+    const cut = item.indexOf('@');
+    if (cut < 0) return undefined;
+    const id = item.slice(0, cut);
+    const at = item.slice(cut + 1);
+    if (!(MESSAGE_ID.test(id) || BOX_NODE_RE.has(id)) || !(ISO(at) || (at === '' && BOX_NODE_RE.has(id)))) return undefined;
+    if (out.some((s) => s.id === id)) return undefined;
+    out.push({ id, at });
+  }
+  return out;
+}
+
 /** The box a frame or a record carries as a send's option (hints/hint-send.ts threadBox), {} for none. Pure. */
 export function threadBoxOf(x: BoxWireIn): { threadBox?: BoxRef } {
   const b = boxOfWire(x);
