@@ -87,13 +87,14 @@ describe('RemoteJudgedSession', () => {
     const p = remoteJudgedSession('s1', 'devbox', 'native')
     await expect(p.getContextUsage()).resolves.toEqual({ echoed: 'getContextUsage' })
     await p.gracefulStop('why')
-    await p.transport.prepareOutbound('x')
+    // prepareOutbound is NOT forwarded: the files its words name are this machine's (see below).
+    expect(await p.transport.prepareOutbound('x')).toBe('x')
     await p.bashCallMatchingOp('task_get', undefined, ['t1'])
     const a = remoteJudgedSession('a1', 'devbox', 'acp')
     await a.setModel('m')
     await a.gracefulStop()
     expect(calls.map((c) => `${c.host}:${c.target}.${c.member}`)).toEqual([
-      'devbox:session.getContextUsage', 'devbox:session.gracefulStop', 'devbox:session.prepareOutbound',
+      'devbox:session.getContextUsage', 'devbox:session.gracefulStop',
       'devbox:session.bashCallMatchingOp', 'devbox:acp.setModel', 'devbox:acp.gracefulStop',
     ])
     expect(calls[1].args).toEqual(['why'])
@@ -102,7 +103,7 @@ describe('RemoteJudgedSession', () => {
     p.setForegroundFromSnapshot()
     p.resetConsumedOffsetFromSnapshot()
     p.setCronArmedFromSnapshot()
-    expect(calls).toHaveLength(6)
+    expect(calls).toHaveLength(5)
   })
 
   it('R2-L3: an ACP proxy never reaches its host\'s native lookups: detach and kill go to its ACP object, the catalog and teardown mark stay here', async () => {

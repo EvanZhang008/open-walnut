@@ -17,7 +17,8 @@ import fsp from 'node:fs/promises'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { REMOTE_IMAGES_DIR } from '../constants.js'
+import os from 'node:os'
+import { IMAGES_DIR, REMOTE_IMAGES_DIR } from '../constants.js'
 import { log } from '../logging/index.js'
 
 export interface MirrorSidecar {
@@ -97,6 +98,58 @@ export function resolveSessionMirrorPath(
     }
   }
   return hashed
+}
+
+const LOCAL_HOME = os.homedir()
+
+/**
+ * Is `p`, a path the text of a session on another host names, a file of THIS machine? Such a path
+ * is never fetched from the host: the rewrites leave it as it is and /api/local-image serves it
+ * from this disk. The one answer for the history replay, the live stream and the hint scan (each
+ * had its own copy of the first two rules, with two different ideas of the home folder).
+ *
+ *  - anything under this user's home, and a mirror slot (already this machine's copy);
+ *  - a file that EXISTS directly in Walnut's own picture store here (IMAGES_DIR). A picture a person sends
+ *    is saved there under a name no other machine makes (`<ms>-<random>`), and a line that still
+ *    names it is this machine's picture. 2026-12-11: a picture pasted into a session its host ran
+ *    went there named by that path; the replay took it for the host's, gave it a mirror slot and
+ *    asked the host for it, the host had no such file, and the chat drew a broken image for a
+ *    picture that sat on this disk the whole time. Only an existing file counts: the host has a
+ *    store at the same path (a picture it saved itself), and one that is not here is the host's.
+ */
+export function isThisMachinesPath(p: string): boolean {
+  if (p === LOCAL_HOME || p.startsWith(LOCAL_HOME + path.sep) || p.startsWith(REMOTE_IMAGES_DIR + path.sep)) return true
+  if (!inOwnPictureStore(p)) return false
+  // One stat, only for a path in the own picture store (a row names one or two), on a row that is rewritten once.
+  try { return fs.statSync(p).isFile() } catch { return false }
+}
+
+/**
+ * Does `p` name a file directly in Walnut's own picture store on this machine (IMAGES_DIR, where
+ * a picture a person sends is saved)? One that exists there is this machine's whatever host its
+ * session runs on: the rewrites leave its path alone (isThisMachinesPath), and /api/local-image
+ * serves it from this disk even when the request names the session's host, as the chat's requests
+ * do. Not its subfolders: the mirror slots, staged phone pictures and rendered drawings there have
+ * names another machine makes too.
+ */
+export function inOwnPictureStore(p: string): boolean {
+  return path.dirname(p) === IMAGES_DIR
+}
+
+/**
+ * The file of this machine's own picture store that `slot` was minted for, or null. Until
+ * 2026-12-11 a rewrite gave such a file a mirror slot (see isThisMachinesPath), and rows rewritten
+ * then are still around (a history view kept on disk, a page that is open): the slot was never
+ * filled, since no host has the file, but the picture is here. Exact: the slot of the candidate
+ * path is computed again and must be this one.
+ */
+export function ownPictureOfSlot(slot: string): string | null {
+  const parts = path.relative(REMOTE_IMAGES_DIR, slot).split(path.sep)
+  if (parts.length !== 2 || parts[0] === '..') return null
+  const named = /^[0-9a-f]{16}-(.+)$/.exec(parts[1])
+  if (!named) return null
+  const own = path.join(IMAGES_DIR, named[1])
+  return sessionMirrorPath(parts[0], own) === slot ? own : null
 }
 
 /** True when a path lives inside the remote-images mirror tree. */

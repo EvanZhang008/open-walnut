@@ -309,6 +309,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/sessions/session-lifecycle.ts': 'sets held rows aside at a Stop',
   'src/core/sessions/session-stop.ts': 'sets held rows aside at a Stop',
   'src/providers/host-judged-send.ts': 'hands held rows to the host; a row stays in the durable queue until the host took it (putBack)',
+  'src/providers/host-lines.ts': 'reads: a held row crosses to its host as a line that carries its hold (host-judged-send.ts and host-resume.ts hand it)',
   'src/providers/host-handover.ts': 'reads: parks only the rows that would run',
   'src/providers/host-resume.ts': 'reads: lines waiting include held rows',
   // Senders that ask for the hold (sendMessageToSession `afterTurn`): their line is a row of the durable queue.

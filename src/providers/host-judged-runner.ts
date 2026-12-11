@@ -30,6 +30,7 @@ import { HostCallError, hostHoldsNone, hostHoldsNoneErr } from '../core/session-
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
 import { CwdMissingError } from './cwd-check.js'
 import { prepareFolderForHost, prepareHostSessionFolder } from './session-folder-prep.js'
+import { newCopyRecord, shipForHostSession } from './outbound-attachments.js'
 import { _resetHostHandOverForTesting, armLostStartCheck, handOverAnswered, handOverPending, handStartToHost, startLostHooks, takeStartBack } from './host-handover.js'
 
 type AnyFn = (...args: any[]) => any
@@ -245,16 +246,24 @@ export async function startOnJudgingHost<T extends StartData>(
   const folder = await prepareFolderForHost(null, { taskId: data.taskId, cwd: data.cwd, host: asked })
   if (!folder.ok) throw new CwdMissingError(folder.error ?? 'Working directory not available')
   noteAttempt(host, (data as { transferAttemptId?: unknown }).transferAttemptId)
+  // The first message's pictures and files are this machine's: copied to the host before the start
+  // goes, and the message names the host's copies (outbound-attachments.ts), as every later line does.
+  const preassigned = (data as { preassignedSessionId?: unknown }).preassignedSessionId
+  const owner = { sessionId: typeof preassigned === 'string' && preassigned ? preassigned : null, taskId: data.taskId }
+  // One record for both: a picture in the spilled text and in the message that points at it crosses once.
+  const record = newCopyRecord()
+  const forHost = (words: string) => shipForHostSession(host, words, owner, asked, record)
   const { largePromptFile, ...rest } = data
   const payload = { ...rest } as unknown as StartBody
   // The spilled message's file is this server's: its text goes instead, with the path the message
   // names, and the host spills it again and points the message at its own file.
   if (largePromptFile) {
-    payload.largePrompt = await fsp.readFile(largePromptFile.localPath, 'utf8')
+    payload.largePrompt = await forHost(await fsp.readFile(largePromptFile.localPath, 'utf8'))
     payload.largePromptPath = largePromptFile.localPath
     // This server's copy is read: nothing here reads it again.
     await fsp.rm(largePromptFile.localPath, { force: true }).catch(() => {})
   }
+  if (data.message) payload.message = await forHost(data.message)
   payload.startBundle = await startBundle(data)
   if (source) payload.busSource = source
   const side = await leaderSide()

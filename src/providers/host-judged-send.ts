@@ -43,6 +43,7 @@ import { hostHoldsNone } from '../core/session-channel/host-api.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { _settleLeaderDeliveriesForTesting, askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
+import { linesForHost } from './host-lines.js'
 import { _settleHandBackForTesting, _stopHandBackRetriesForTesting } from '../core/sessions/handed-holds-back.js'
 
 /** Waits before each retry of a session's waiting lines; the last one repeats for good. */
@@ -104,18 +105,6 @@ export function inOrder(sid: string, run: () => Promise<void>): Promise<void> {
   commandChains.set(sid, next)
   void next.finally(() => { if (commandChains.get(sid) === next) commandChains.delete(sid) }).catch(() => {})
   return next
-}
-
-/** One queued row as it crosses to a host (host-api.ts QueuedLine). */
-export function queuedLineOf(m: QueuedMessage): QueuedLine {
-  const held = heldOf(m)
-  return {
-    id: m.id, message: m.message,
-    ...(m.userUuid ? { userUuid: m.userUuid } : {}), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}),
-    ...(m.lineUuid && typeof m.lineAt === 'number' ? { lineAt: m.lineAt } : {}),
-    ...(m.closesPrompt ? { closesPrompt: true as const } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
-    ...(held ? { held } : {}),
-  }
 }
 
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -258,7 +247,7 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   const payload: Record<string, unknown> = {
     ...(o.body ?? { sessionId: sid, message: '' }),
     sessionId: sid,
-    queued: taken.lines.map(queuedLineOf),
+    queued: [] as QueuedLine[],
     busSource: (o.body?.busSource as string | undefined) ?? o.source,
     ...(kick ? {} : { holdOnly: true }),
   }
@@ -273,6 +262,12 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   }
   let a: Awaited<ReturnType<typeof side.sendToHost>>
   try {
+    // Inside the try: a throw here puts the lines back in this queue, as a send that fails does.
+    // The lines as the host takes them, their pictures and files copied there first, and the
+    // send's own copy of the words with the same paths (host-lines.ts).
+    const hand = await linesForHost(sid, host, taken.lines, typeof payload.message === 'string' ? payload.message : '')
+    payload.queued = hand.queued
+    if (typeof payload.message === 'string') payload.message = hand.words
     a = await side.sendToHost(host, payload)
   } catch (err) {
     await taken.putBack()

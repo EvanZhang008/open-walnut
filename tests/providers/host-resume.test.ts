@@ -21,6 +21,11 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
   probeDaemonSession: vi.fn(async () => { probe.calls++; if (probe.gate) await probe.gate; return probe.answer }),
 }))
 vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: vi.fn() }))
+// No command link to the host in this file: a dial of it answers at once (outbound-attachments.ts hostLink).
+vi.mock('../../src/core/hosts/link.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  link: async (host: string) => { throw new Error(`no command link to ${host} in this test`) },
+}))
 
 import { SID, harness, probeSetup, probeTeardown, settle, type Harness } from '../helpers/runner-probe-harness.js'
 import { notAtRestReason, resumeHostOf, _resetHostResumeForTesting, type RestFacts } from '../../src/providers/host-resume.js'
@@ -184,6 +189,27 @@ describe('a send to a legacy session at rest on a host that judges', () => {
     await enqueueMessage(SID, 'and more', { id: 'qm-rest-2', sentBy: 'person' })
     bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'and more' }, ['*'], { source: 'ui' })
     await vi.waitFor(() => expect(sent.filter((s) => s.op === 'send')).toHaveLength(1))
+  })
+
+  it('a line with a picture goes through the copy step on its way: with no command link it carries the reason, never the bare path', async () => {
+    // 2026-12-11: a resume handed its lines as they were queued, so a picture reached the host's
+    // agent as a path of this machine. (The copy itself: tests/providers/host-judged-send-attachments.test.ts.)
+    await legacyAtRest()
+    const { IMAGES_DIR } = await import('../../src/constants.js')
+    const { withImagePaths } = await import('../../src/core/sessions/cloud-images.js')
+    const { SHIP_FAILED_NOTE } = await import('../../src/providers/outbound-uploads.js')
+    const fs = await import('node:fs')
+    fs.mkdirSync(IMAGES_DIR, { recursive: true })
+    const picture = `${IMAGES_DIR}/1796951018835-993e0152bda6.jpg`
+    fs.writeFileSync(picture, 'jpeg-bytes')
+    await enqueueMessage(SID, withImagePaths('and this', [picture]), { id: 'qm-rest-pic', sentBy: 'person' })
+    const { sent } = fakeSide()
+    kick()
+    await vi.waitFor(() => expect(sent.filter((s) => s.op === 'start')).toHaveLength(1), HAND)
+    const lines = sent[0].body.queued as Array<{ id: string; message: string }>
+    expect(lines.map((l) => l.id)).toEqual(['qm-rest-1', 'qm-rest-pic'])
+    expect(lines[1].message).toContain(`- ${picture}${SHIP_FAILED_NOTE}`)
+    expect(lines[1].message.endsWith('and this')).toBe(true)
   })
 
   it('a refusal delivers it here, once, and the row stays the leader\'s', async () => {

@@ -239,8 +239,20 @@ export class RemoteJudgedSession {
   setConfigOption(...a: unknown[]) { return this.call('setConfigOption', a, 'acp') }
   requestTurnCompleteSelfReport(...a: unknown[]) { return this.call('requestTurnCompleteSelfReport', a, 'acp') }
 
-  /** The transport's one leader-side member (prepareOutbound), as its own call. */
-  readonly transport = { prepareOutbound: (...a: unknown[]) => this.call('prepareOutbound', a, 'session') }
+  /**
+   * The transport's one leader-side member. The files the words name are THIS machine's (a
+   * picture in an answer to a prompt), so the copy to the host runs here (outbound-attachments.ts).
+   * Asked of the host, as it was until 2026-12-11, its own transport is a local one and answers
+   * the words unchanged: the agent got a path of this machine.
+   */
+  readonly transport = {
+    prepareOutbound: async (message: string): Promise<string> => {
+      const [{ shipForHostSession }, { getSessionByClaudeId }] = await Promise.all([import('./outbound-attachments.js'), import('../core/session-tracker.js')])
+      // The row's name of the host: the one its command link goes by when the judging key is another.
+      const row = await getSessionByClaudeId(this.sid).catch(() => null)
+      return shipForHostSession(this.host, message, { sessionId: this.sid, taskId: this.taskId }, row?.host)
+    },
+  }
 
   // ── forwarded, fire and forget ──
   invalidateModelCatalog(): void { if (this.kind !== 'acp') this.send('invalidateModelCatalog', [], 'session') }

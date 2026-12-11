@@ -150,6 +150,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     'scheduleUpgradeRecheck timer': 'local', 'rpc timer': 'local', 'rpc socket': 'local', 'ping timer': 'local', 'ping socket': 'local',
     'stopDaemon timer': 'local', 'spawnDaemonWithEnv process': 'local', 'spawnDaemonWithEnv process #2': 'local', 'waitForPortFile timer': 'local',
   },
+  // The wait for a host's command link before a message's attachments are copied: cleared before it returns.
+  'src/providers/outbound-attachments.ts': { 'hostLink timer': 'call' },
   'src/providers/remote-session-manager.ts': {
     'ensureCloudLink dial': 'outside', 'connectTransport dial': 'link', 'connectTransport dial #2': 'link', 'confirmSend timer': 'call',
   },

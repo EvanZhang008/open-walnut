@@ -67,7 +67,6 @@ const BASELINE: Record<string, number> = {
   'src/providers/daemon-session-state.ts': 1,
   'src/providers/host-exec-wait.ts': 2,
   'src/providers/in-process-daemon.ts': 1,
-  'src/providers/remote-session-manager.ts': 1,
   'src/providers/service-set-net.ts': 4,
   'src/providers/session-io.ts': 3,
   // stampMarker: the sweep's stamp read and written in one turn, once per directory, so a session start cannot land between (on purpose).

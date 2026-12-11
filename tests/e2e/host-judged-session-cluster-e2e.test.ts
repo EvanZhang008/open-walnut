@@ -167,6 +167,24 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
   }, 180_000)
 
+  it('S2p: a picture sent on the Mac is copied to the host before its line, and the line names the host\'s copy', async () => {
+    // 2026-12-11: the line went as it was queued, naming the file the Mac saved (`<its images
+    // dir>/<file>`); the host's agent could not open it and the chat drew a broken image.
+    expect(sid).toBeTruthy()
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: 'ROUND picture', images: [{ data: PNG, mediaType: 'image/png' }] })
+    expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
+    const answer = await waitFor(async () => resultOn(await channelEvents(sid), 'ROUND picture'), 120_000, 'the picture\'s answer on the Mac').catch((err) => { throw new Error(say(String(err))) })
+    // The mock CLI echoes the line it was given: the path in it is the one the host's agent would Read.
+    const given = String(answer!.data?.result ?? '')
+    const named = /^- (\/\S+\.(?:png|jpe?g|webp))\s*$/m.exec(given)?.[1]
+    expect(named, given).toBeTruthy()
+    // Beside the host's server folder (`<that folder>-images/`), never the Mac's own picture store.
+    expect(path.basename(path.dirname(named!)), given).toMatch(/-images$/)
+    expect(given).not.toContain('could not be copied')
+    expect(fs.statSync(named!).isFile()).toBe(true)
+  }, 180_000)
+
   it('S2c: a follow-up ends while another helper still runs: the host says each end once with its words, and the Mac hears each once', async () => {
     // 2026-12-04: a result withheld for background work said nothing until the drain, whose result
     // carried a later reply's words. The turn: two helpers start and the turn's result comes while they

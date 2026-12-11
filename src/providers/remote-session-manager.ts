@@ -19,23 +19,20 @@ import { noteLineParsed } from './line-parse-count.js'
 import fs from 'node:fs'
 import { STATUS_PROBE_TIMEOUT_MS, statusReplyAlive } from './daemon-status-reply.js'
 import path from 'node:path'
-import { IS_EPHEMERAL, REMOTE_IMAGES_DIR, WALNUT_HOME } from '../constants.js'
-import {
-  attachedFilePaths, attachmentBlocks, findShippableFiles, localShipRoots, rewriteShipped, shipFile, UPLOAD_PART_CAPABILITY,
-  type ShippableFile, type ShipOutcome,
-} from './outbound-uploads.js'
+import { IS_EPHEMERAL, WALNUT_HOME } from '../constants.js'
+import { OutboundAttachments } from './outbound-attachments.js'
 import { cliStateOf, isConversationActivityLine, type CliTurnState } from './stream-activity.js'
 import {
   writeMirrorSidecar, backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored,
-  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload,
+  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload, isThisMachinesPath,
 } from '../core/remote-image-mirror.js'
 import { log } from '../logging/index.js'
 import type { AttachState } from './session-manager.js'
-import { getConnectedDaemonConnection, getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
+import { getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, cliStoppedBeforeFirstLine, cliStoppedSentence, startFailureSentence, heldByAnotherProcess, holderKindOf, holderPidOf, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { InheritedSessionRefusedError } from './ephemeral-session-gate.js'
-import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hosts.js'
-import { asPersonCall, outsidePersonCall } from '../core/session-channel/person-call.js'
+import { HostRevokedError } from '../core/session-channel/revoked-hosts.js'
+import { outsidePersonCall } from '../core/session-channel/person-call.js'
 import { linkFailureKind, markLinkFailure } from './link-failure.js'
 import type { LineFate } from './line-fate-core.js'
 import { CloudSessionLink } from './cloud-session-link.js'
@@ -124,9 +121,6 @@ export async function askCliHolder(conn: Pick<DaemonConnection, 'hasCapability' 
   }
 }
 
-/** Why an attachment did not reach a host whose link was down when the message went. */
-const LINK_DOWN_REASON = 'the link to this host was down'
-
 export class RemoteSessionManager implements SessionManager {
   /** When this manager's CLI was spawned (ms; 0 = attached, not spawned here). */
   private _spawnedAtMs = 0
@@ -189,14 +183,8 @@ export class RemoteSessionManager implements SessionManager {
   // those we fall back to the uuid Set below. -1 = nothing seen yet.
   private _lastSeenV = -1
   private _imageCache = new Map<string, string>()
-  /** Local file (resolved) → its copy on the host, for files shipLocalFiles already sent (outbound-uploads.ts). */
-  private _shippedFiles = new Map<string, string>()
-  /**
-   * Local file (resolved) → its ship in flight. Two sends naming the same file
-   * at once (a queued line and a resend) share one, so the host never takes two
-   * interleaved copies of one upload id.
-   */
-  private _shipping = new Map<string, Promise<ShipOutcome>>()
+  /** The attachments of this session's messages, copied to its host (outbound-attachments.ts). */
+  private readonly _attachments: OutboundAttachments
   /** The task start() was given: the host files shipped files under its directory. */
   private _taskId: string | undefined
   /**
@@ -331,6 +319,7 @@ export class RemoteSessionManager implements SessionManager {
     private readonly cliCommand = 'claude',
   ) {
     this.hostKey = hostKey
+    this._attachments = new OutboundAttachments(hostKey)
     this.sshTarget = sshTarget
     this._directWsUrl = directWsUrl
   }
@@ -1572,8 +1561,7 @@ export class RemoteSessionManager implements SessionManager {
     // events after a detach but before re-attach, so clearing there would drop
     // dedup state mid-reconnect. cleanup() = real teardown, safe to clear.
     this._imageCache.clear()
-    this._shippedFiles.clear()
-    this._shipping.clear()
+    this._attachments.clear()
     this._seenUuids.clear()
     this.cloudRewriteAttempts.clear()
     this.knownPermissionRequests.clear()
@@ -1585,157 +1573,11 @@ export class RemoteSessionManager implements SessionManager {
 
   // ── Message Processing ──
 
-  async prepareOutbound(message: string): Promise<string> {
+  prepareOutbound(message: string): Promise<string> {
     // Local daemon: same filesystem — no path rewriting needed
-    if (!this.isRemote) return message
-    // A line's pictures and files on a revoked host: the queue hands out only a person's lines there
-    // (session-message-queue.ts parkAutomatedOnRevoked), so they go as that person's (person-call.ts).
-    if (revokedAs(this.hostKey)) return asPersonCall(() => this.prepareOutboundNow(message))
-    return this.prepareOutboundNow(message)
-  }
-
-  private async prepareOutboundNow(message: string): Promise<string> {
-    // No link: nothing can be copied, so every attachment the message lists is a failure, said to
-    // the agent on its line and to the sender in the chat (never a bare local path passed on).
-    if (!this.conn?.connected) return this.markUndelivered(message, LINK_DOWN_REASON)
-
-    let rewritten = message
-
-    // Upload local images to remote host via daemon (path rewritten to remote location).
-    // A picture sent as a file (one too big for the picture lane is listed under
-    // the files header) is read whole by fs.write here, so a path listed under a
-    // files or paste header takes shipLocalFiles' chunked lane, whatever its extension.
-    const asFiles = attachedFilePaths(message)
-    const imagePaths = findLocalImagePaths(message).filter((p) => !asFiles.has(p))
-    // A picture the host would not take keeps its local path WITH the reason after it (the
-    // files lane's note, outbound-uploads.ts rewriteShipped): before, the bare local path went
-    // on, and the agent was handed a file that does not exist there with no word why.
-    const imageFailed = new Map<string, string>()
-    for (const localPath of imagePaths) {
-      try {
-        const data = fs.readFileSync(localPath)
-        // Beside the daemon dir (/tmp/open-walnut-images, or ~/.cache/open-walnut-images
-        // when /tmp is unusable on this host): never inside it, which fs.write refuses.
-        const remotePath = `${this.conn.remoteDaemonDir || '/tmp/open-walnut'}-images/${path.basename(localPath)}`
-
-        const result = await this.conn.send('fs.write', {
-          path: remotePath,
-          data: data.toString('base64'),
-          encoding: 'base64',
-        })
-        // send() RESOLVES with {ok:false} on a daemon-side error — it only
-        // throws on transport failure. Rewriting regardless pointed the CLI at
-        // a remote path that was never written, so Claude got a bogus
-        // "file not found" for a path the user never typed. Keep the original
-        // local path on failure (the SCP-era transfer had the same contract).
-        if (!result.ok) {
-          log.session.warn('RemoteSessionManager: image upload rejected by daemon — keeping local path', {
-            localPath, remotePath, host: this.hostKey, error: result.error,
-          })
-          imageFailed.set(localPath, String(result.error ?? 'the host refused the picture'))
-          continue
-        }
-
-        rewritten = rewritten.split(localPath).join(remotePath)
-      } catch (err) {
-        log.session.warn('RemoteSessionManager: image upload failed', {
-          localPath, error: err instanceof Error ? err.message : String(err),
-        })
-        imageFailed.set(localPath, err instanceof Error ? err.message : String(err))
-      }
-    }
-    if (imageFailed.size > 0) {
-      rewritten = rewriteShipped(rewritten, new Map(), imageFailed)
-      this.tellUndelivered(imageFailed)
-    }
-
-    return this.shipLocalFiles(rewritten)
-  }
-
-  /** Every attachment `message` lists that exists here, marked as not copied for `reason`. */
-  private markUndelivered(message: string, reason: string): string {
-    const failed = new Map<string, string>()
-    for (const block of attachmentBlocks(message)) {
-      if (block.kind === 'narration') continue
-      for (const p of block.paths) if (path.isAbsolute(p) && fs.existsSync(p)) failed.set(p, reason)
-    }
-    if (failed.size === 0) return message
-    this.tellUndelivered(failed)
-    return rewriteShipped(message, new Map(), failed)
-  }
-
-  /**
-   * The sender's half of an attachment that did not reach the host: an error row in the
-   * session's chat (session:system-event), right where the message went. The agent's half is
-   * the note on its line (rewriteShipped). This runs at delivery, after the send was accepted,
-   * so the chat is the one place left to say it.
-   */
-  private tellUndelivered(failed: Map<string, string>): void {
-    const sessionId = this._sid
-    if (failed.size === 0 || !sessionId) return
-    const names = [...failed.keys()].map((p) => path.basename(p))
-    const reason = [...new Set(failed.values())].join('; ')
-    const taskId = this._taskId
-    const host = this.hostKey
-    log.session.warn('RemoteSessionManager: attachments did not reach the host; the sender is told', { host, sid: sessionId, count: failed.size, reason })
-    void Promise.all([import('../core/event-bus.js'), import('../core/hosts/host-display-name.js')]).then(([{ bus, EventNames }, { hostDisplayName }]) => {
-      const one = failed.size === 1
-      const message = `${one ? `The attachment ${names[0]} did not` : `${failed.size} attachments (${names.join(', ')}) did not`} reach ${hostDisplayName(host)} (${reason}). The agent was told it cannot open ${one ? 'it' : 'them'}; send ${one ? 'it' : 'them'} again.`
-      bus.emit(EventNames.SESSION_SYSTEM_EVENT, { sessionId, ...(taskId ? { taskId } : {}), variant: 'error' as const, message },
-        ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
-    }).catch(() => {})
-  }
-
-  /**
-   * Walnut's own files the message names (an attachment uploaded before the
-   * session existed, a spilled paste) exist only here: send them to the host in
-   * chunks and name the host's copy (outbound-uploads.ts). A file that could not
-   * be sent (the host refused it, its daemon has no `upload.part`, the link
-   * failed) keeps its local path with a note after it, so the agent is told why
-   * it cannot open it rather than handed a path that does not exist there.
-   */
-  private async shipLocalFiles(message: string): Promise<string> {
-    const conn = this.conn
-    if (!conn?.connected) return this.markUndelivered(message, LINK_DOWN_REASON)
-    const files = findShippableFiles(message, localShipRoots(getConnectedDaemonConnection('__local__')?.taskDirRoot))
-    if (files.length === 0) return message
-    const shipped = new Map<string, string>()
-    const failed = new Map<string, string>()
-    if (!conn.hasCapability(UPLOAD_PART_CAPABILITY)) {
-      log.session.warn('RemoteSessionManager: host cannot take files yet, keeping local paths', { host: this.hostKey, count: files.length })
-      for (const file of files) failed.set(file.localPath, "this host's Walnut server cannot take files yet")
-      this.tellUndelivered(failed)
-      return rewriteShipped(message, shipped, failed)
-    }
-    for (const file of files) {
-      const outcome = await this.shipOnce(file, conn)
-      if (outcome.ok) shipped.set(file.localPath, outcome.path)
-      else failed.set(file.localPath, outcome.reason)
-    }
-    this.tellUndelivered(failed)
-    return rewriteShipped(message, shipped, failed)
-  }
-
-  /** One file to the host, at most one ship of it at a time; a shipped one is not sent again. */
-  private shipOnce(file: ShippableFile, conn: DaemonConnection): Promise<ShipOutcome> {
-    const known = this._shippedFiles.get(file.readPath)
-    if (known) return Promise.resolve({ ok: true, path: known })
-    const inFlight = this._shipping.get(file.readPath)
-    if (inFlight) return inFlight
-    const owner = { ...(this._sid ? { sessionId: this._sid } : {}), ...(this._taskId ? { taskId: this._taskId } : {}), home: WALNUT_HOME }
-    const ship = shipFile(file, (cmd, params, timeoutMs) => conn.send(cmd, params, timeoutMs) as Promise<Record<string, unknown>>, owner)
-      .then((outcome): ShipOutcome => {
-        if (outcome.ok) this._shippedFiles.set(file.readPath, outcome.path)
-        else log.session.warn('RemoteSessionManager: file upload refused by daemon, keeping local path', { localPath: file.localPath, host: this.hostKey, reason: outcome.reason })
-        return outcome
-      }, (err: unknown): ShipOutcome => {
-        const reason = err instanceof Error ? err.message : String(err)
-        log.session.warn('RemoteSessionManager: file upload failed', { localPath: file.localPath, host: this.hostKey, error: reason })
-        return { ok: false, reason }
-      })
-      .finally(() => { this._shipping.delete(file.readPath) })
-    this._shipping.set(file.readPath, ship)
-    return ship
+    if (!this.isRemote) return Promise.resolve(message)
+    // The one copy step every message to another host takes (outbound-attachments.ts).
+    return this._attachments.prepare(message, this.conn, { sessionId: this._sid, taskId: this._taskId })
   }
 
   /**
@@ -1786,12 +1628,11 @@ export class RemoteSessionManager implements SessionManager {
     // Download remote images and rewrite paths to local
     const remotePaths = findImagePaths(text, findOpts)
     let rewritten = text
-    const localHome = process.env.HOME || '/root'
 
     for (const remotePath of remotePaths) {
       // Skip local paths, and anything that already is (or embeds) a mirror slot
       // — see looksAlreadyMirrored; the same guard exists in session-history.ts.
-      if (remotePath.startsWith(localHome) || remotePath.startsWith(REMOTE_IMAGES_DIR)) continue
+      if (isThisMachinesPath(remotePath)) continue
       if (looksAlreadyMirrored(remotePath)) continue
 
       let localPath = this._imageCache.get(remotePath)

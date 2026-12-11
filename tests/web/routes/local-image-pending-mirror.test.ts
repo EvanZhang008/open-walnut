@@ -29,6 +29,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
@@ -49,13 +51,14 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionByClaudeId: async () => ({ host: 'remotehost' }),
 }))
 
-import { WALNUT_HOME, REMOTE_IMAGES_DIR } from '../../../src/constants.js'
+import { WALNUT_HOME, REMOTE_IMAGES_DIR, IMAGES_DIR } from '../../../src/constants.js'
 import { localImageRouter } from '../../../src/web/routes/local-image.js'
 import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { rewriteHistoryRemoteImages } from '../../../src/core/session-history.js'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
 import { RemoteSessionManager } from '../../../src/providers/remote-session-manager.js'
-import { clearFailedFetches, sessionMirrorPath, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
+import { clearFailedFetches, sessionMirrorPath, isThisMachinesPath, ownPictureOfSlot, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
+import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { watchTimers } from '../../helpers/wall-clock-cures.js'
 import type { SshTarget } from '../../../src/providers/session-io.js'
 
@@ -263,5 +266,100 @@ describe('GET /api/local-image for a mirror slot that is still downloading', () 
     expect(res.status).toBe(200)
     expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
     expect(readsOf(slot)).toBe(0)
+  })
+})
+
+/**
+ * 2026-12-11: a picture pasted into a session its host ran was never copied there, so the host's
+ * transcript named THIS machine's file (`<images dir>/<file>`). The rewrite took that for a path
+ * of the host, pointed the bubble at a mirror slot, the host answered ENOENT, and the chat drew a
+ * broken image though the picture sat right here.
+ */
+describe('a picture of this machine named by a remote session\'s row', () => {
+  const NAME = '1796951018835-993e0152bda6.jpg'
+  const here = () => path.join(IMAGES_DIR, NAME)
+  const row = (p: string): SessionHistoryMessage[] => [{
+    role: 'user', text: withImagePaths('why is this red?', [p]), timestamp: '2026-12-11T01:03:38.000Z',
+  } as SessionHistoryMessage]
+
+  beforeEach(async () => {
+    await fsp.mkdir(IMAGES_DIR, { recursive: true })
+    await fsp.writeFile(here(), PNG)
+    sendMock.mockImplementation(slowDaemon(0, { uploadedExists: false }))
+  })
+
+  it('history keeps its path, asks the host for nothing, and the picture is served', async () => {
+    const [msg] = await rewriteHistoryRemoteImages(row(here()), 'remotehost', SID)
+    expect(msg.text).toBe(withImagePaths('why is this red?', [here()]))
+    const res = await getImage(here())
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    // No slot was minted, so no download could start; a request went by since, and the host heard nothing.
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('the request the chat makes, WITH the session\'s host, is served from this disk and the host is not asked', async () => {
+    // The bubble of a session on another host asks with `&host=<its host>` (web MessageAttachments
+    // imageSrc). 2026-12-11: that sent the request to the host, which never had the file: 404.
+    const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(here())}&host=remotehost`)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('with the session\'s host, a path of the store that is no file here is still asked of the host', async () => {
+    const onHost = path.join(IMAGES_DIR, 'staged-on-the-host.png')
+    sendMock.mockImplementation(async (cmd: string, params: { path: string }) => {
+      if (cmd === 'fs.read' && params.path === onHost) return { ok: true, data: PNG.toString('base64') }
+      if (cmd === 'fs.stat' && params.path === onHost) return { ok: true, exists: true, mtimeMs: 1, size: PNG.length }
+      return { ok: false, error: `ENOENT: no such file or directory, open '${params.path}'` }
+    })
+    const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(onHost)}&host=remotehost`)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    expect(readsOf(onHost)).toBe(1)
+  })
+
+  it('a slot an older rewrite minted for it (a kept history view, an open page) serves the picture itself', async () => {
+    // Before the fix the row was rewritten to a mirror slot nobody could fill: rows rewritten then
+    // still ask for the slot, with the session's host or without.
+    const slot = sessionMirrorPath(SID, here())
+    for (const host of ['', '&host=remotehost']) {
+      const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(slot)}${host}`)
+      expect(res.status, host).toBe(200)
+      expect(Buffer.from(await res.arrayBuffer()).equals(PNG), host).toBe(true)
+    }
+    expect(sendMock).not.toHaveBeenCalled()
+    expect(ownPictureOfSlot(slot)).toBe(here())
+    // A slot of a host's own file is nobody's picture here.
+    expect(ownPictureOfSlot(sessionMirrorPath(SID, UPLOADED))).toBeNull()
+    expect(ownPictureOfSlot(here())).toBeNull()
+  })
+
+  it('the live stream rewrite keeps it too', async () => {
+    const text = withImagePaths('why is this red?', [here()])
+    expect(makeManager().processInbound(text, SID)).toBe(text)
+    // No slot was minted, so no download could start; a request goes by, and the host heard nothing.
+    expect((await getImage(here())).status).toBe(200)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('a path in the same folder that is no file here is the host\'s own: mirrored as before', async () => {
+    // A host keeps its pictures under the same folder name; only a file that exists here is ours.
+    const onHost = path.join(IMAGES_DIR, 'only-on-the-host.jpg')
+    const [msg] = await rewriteHistoryRemoteImages(row(onHost), 'remotehost', SID)
+    expect(msg.text).toContain(sessionMirrorPath(SID, onHost))
+    await vi.waitFor(() => expect(readsOf(onHost)).toBe(1))
+  })
+
+  it('isThisMachinesPath: the home folder, a mirror slot, a file in the images folder; nothing else', async () => {
+    await fsp.mkdir(path.join(IMAGES_DIR, 'a-folder.png'), { recursive: true })
+    expect(isThisMachinesPath(path.join(os.homedir(), 'shots', 'a.png'))).toBe(true)
+    expect(isThisMachinesPath(sessionMirrorPath(SID, UPLOADED))).toBe(true)
+    expect(isThisMachinesPath(here())).toBe(true)
+    expect(isThisMachinesPath(path.join(IMAGES_DIR, 'only-on-the-host.jpg'))).toBe(false)
+    expect(isThisMachinesPath(path.join(IMAGES_DIR, 'a-folder.png'))).toBe(false)
+    expect(isThisMachinesPath(UPLOADED)).toBe(false)
+    expect(isThisMachinesPath(`${IMAGES_DIR}-other/${NAME}`)).toBe(false)
   })
 })

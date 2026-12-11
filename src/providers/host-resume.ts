@@ -60,7 +60,7 @@ import { anyHostSwitchOn, hostResumesSessions, hostSwitchOnFor } from '../core/s
 import { isHandedHold } from '../core/sessions/handed-holds.js'
 import { startGoesToHost } from './host-judged-runner.js'
 import { armLostStartCheck, cliOnHost, handOverAnswered, handOverPending, handStartToHost, hostVerdict, rearmHandOvers, startLostHooks, takeStartBack, type LostHooks } from './host-handover.js'
-import { queuedLineOf } from './host-judged-send.js'
+import { linesForHost } from './host-lines.js'
 import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
 import { prepareFolderForHost } from './session-folder-prep.js'
@@ -352,7 +352,7 @@ async function resumeNow(sid: string, host: string, r: RunnerRest, o: { attachin
     // The send's own source frames its lines and stamps a person's input on the host, as a send to a
     // host-judged session does (host-judged-send.ts); a delivery no send asked for is Walnut's.
     taskId: marked.taskId ?? '', message: '', busSource: r.sendSource ?? 'host-resume',
-    resumeSessionId: sid, resumeRow: marked, queued: lines.map(queuedLineOf),
+    resumeSessionId: sid, resumeRow: marked, queued: [],
   }
   const fallBack = async (what: string, err: string): Promise<false> => {
     log.session.warn(`host resume: ${what}; delivered here as legacy`, { sessionId: sid, host, error: err })
@@ -362,6 +362,8 @@ async function resumeNow(sid: string, host: string, r: RunnerRest, o: { attachin
   }
   const side = activeLeaderSide()
   if (!side) return fallBack('this leader has no link to its hosts', 'no leader side')
+  // The lines as the host takes them, their pictures and files copied there first (host-lines.ts).
+  try { body.queued = (await linesForHost(sid, host, lines)).queued } catch (err) { return fallBack('the attachments of its lines could not be made ready', errText(err)) }
   log.session.info('session routing', { taskId: marked.taskId, type: 'host-resume', host, sessionId: sid, lines: lines.length })
   // His lines the host will hold, kept before they go (core/org/host-held-lines.ts): its first line start may come before the answer.
   if (lines.length > 0) await noteHeldOnHost(sid, lines).catch((err) => log.session.warn('host resume: its held lines were not kept', { sessionId: sid, host, error: errText(err) }))

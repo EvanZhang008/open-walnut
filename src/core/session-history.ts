@@ -29,11 +29,9 @@ import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from './workfl
 import { sessionModeFromCli, type InPlaceRewindCut, type JsonlLineCheck } from './types.js';
 import type { PersistedHistoryInc } from './history-disk-cache.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
-import os from 'node:os';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
-import { REMOTE_IMAGES_DIR } from '../constants.js';
-import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload } from './remote-image-mirror.js';
+import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath } from './remote-image-mirror.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
 import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
@@ -63,9 +61,6 @@ setHistoryParseHooks({
   noteBlockTypes: (content, line, version) => noteMessageBlockTypes(content, line, version),
   noteLinesParsed: (lines) => noteTranscriptLinesParsed(lines),
 });
-
-/** Cached homedir — avoids repeated syscall on each history request */
-const LOCAL_HOME = os.homedir();
 
 // ── Server-side parsed history cache (mtime-based, for completed/historical sessions) ──
 
@@ -3021,7 +3016,7 @@ export async function rewriteHistoryRemoteImages(
       // Skip local paths, and anything that is (or embeds) a mirror slot already
       // — re-mirroring rewritten text mints a second, undownloadable slot and
       // re-attempts its download on every single replay. See looksAlreadyMirrored.
-      if (remotePath.startsWith(LOCAL_HOME) || remotePath.startsWith(REMOTE_IMAGES_DIR)) continue
+      if (isThisMachinesPath(remotePath)) continue
       if (looksAlreadyMirrored(remotePath)) continue
 
       let localPath = cache.get(remotePath)
@@ -3150,7 +3145,7 @@ const imageRewriteSignature = (msg: SessionHistoryMessage): string =>
 
 function scanImageHints(msg: SessionHistoryMessage): string[] {
   const isUsefulHint = (p: string) =>
-    !p.startsWith(LOCAL_HOME) &&        // skip local filesystem paths
+    !isThisMachinesPath(p) &&           // skip this machine's own files
     !looksAlreadyMirrored(p) &&         // a rewritten path is not a source of truth
     p.lastIndexOf('/') > 0              // require at least two path components
   const paths: string[] = []

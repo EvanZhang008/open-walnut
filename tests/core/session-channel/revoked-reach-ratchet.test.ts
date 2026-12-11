@@ -248,6 +248,7 @@ describe('a ban is read only through the one alias-aware function', () => {
       'src/web/routes/host-doors.ts': 'says the ban, and refuses a revoke or allow through a banned host',
       'src/providers/delivery-failure.ts': 'a refusal is a permanent delivery failure (parked with why)',
       'src/providers/remote-session-manager.ts': 'a refusal is an answer: nothing was written',
+      'src/providers/outbound-attachments.ts': 'a line\'s files to a session this leader runs on a revoked host go as the person\'s own call (asPersonCall: only a person\'s lines are handed out there); words for a session a revoked host runs copy nothing there',
       'src/integrations/cloud-bridge-config.ts': 'never mints a machine token for a revoked host (copy:pushBridgeConfig)',
       // One machine under several host keys: what one name's records grant another (oneDaemonNow), never the ban.
       'src/core/session-channel/handed-sessions.ts': 'a hand under another name of one daemon is that daemon\'s (oneDaemonNow)',

@@ -126,7 +126,7 @@ const VARIABLE_SENDS: Record<string, [number, string]> = {
   'src/providers/daemon-connection.ts': [7, 'the link handing its own send to helpers (updates, replica pushes, net, transfers): each helper\'s commands are counted in its own file, and this send runs the gate'],
   'src/providers/service-set-move-link.ts': [2, 'a service set move\'s own link (maintenance); its session reads take judgedHereRecords (service-set-move-checks.ts)'],
   'src/providers/service-set-move-checks.ts': [1, 'cli.holder of the move\'s sessions, judgedHereRecords only'],
-  'src/providers/remote-session-manager.ts': [1, 'uploads of a message\'s files (upload.part, fs.write): host-local work'],
+  'src/providers/outbound-attachments.ts': [1, 'uploads of a message\'s files (upload.part): host-local work'],
   'src/core/turn-snapshots/service.ts': [1, 'turns.* (host-local work)'],
   'src/core/transfer/daemon-transfer-client.ts': [1, 'transfer.* (host-local work)'],
   'src/core/standby/remote-transport.ts': [1, 'a standby leader\'s spool commands (maintenance)'],

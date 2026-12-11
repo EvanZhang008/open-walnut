@@ -3,7 +3,10 @@
  *
  * GET /api/local-image?path=/absolute/path/to/file.png[&host=clouddev]
  *
- * An explicit remote `host` selects that machine, even when the path exists locally.
+ * An explicit remote `host` selects that machine, even when the path exists locally. The one
+ * exception is a file in this server's own picture store (IMAGES_DIR): a picture a person sent is
+ * saved there, the chat of a session on another host asks for it WITH that host, and it is served
+ * from this disk (2026-12-11: asked of the host, which never had it, it answered 404).
  * The bytes come from its daemon and are cached in the REMOTE_IMAGES_DIR
  * mirror (with a .src.json sidecar recording their origin). Mirror hits are
  * revalidated against the remote mtime/size before serving, so an image the
@@ -37,6 +40,8 @@ import {
   readMirrorSidecar,
   awaitPendingMirror,
   hasPendingMirror,
+  inOwnPictureStore,
+  ownPictureOfSlot,
 } from '../../core/remote-image-mirror.js'
 
 export const localImageRouter = Router()
@@ -113,7 +118,9 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
 
     const remote = typeof host === 'string' && !!host && host !== 'local' && host !== '__local__'
     let buffer: Buffer | null = null
-    if (!remote || isMirrorPath(filePath)) try {
+    // Read from this disk: no host named, a mirror slot, or a file of this server's own picture
+    // store (one that is not here falls through to the host below, whose store has the same path).
+    if (!remote || isMirrorPath(filePath) || inOwnPictureStore(filePath)) try {
       const stat = await fsp.stat(filePath)
       if (stat.isFile() && stat.size <= MAX_FILE_SIZE) {
         // Mirror files carry a .src.json sidecar — check the remote source
@@ -126,6 +133,13 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
       }
     } catch {
       // File not found locally — try remote fallback
+    }
+
+    // A slot an older rewrite minted for a picture of this server's own store was never filled (no
+    // host has that file): the picture itself is served (remote-image-mirror.ts ownPictureOfSlot).
+    if (!buffer && isMirrorPath(filePath)) {
+      const own = ownPictureOfSlot(filePath)
+      if (own) buffer = await fsp.stat(own).then((s) => (s.isFile() && s.size <= MAX_FILE_SIZE ? fsp.readFile(own) : null)).catch(() => null)
     }
 
     // A mirror slot a rewrite just handed out may still be downloading: the

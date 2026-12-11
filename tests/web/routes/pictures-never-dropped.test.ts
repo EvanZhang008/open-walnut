@@ -220,10 +220,12 @@ describe('guard: the drop sites stay closed', () => {
       ['src/core/answer-pictures.ts', /checkImagePayloads\(body\.images, MAX_ANSWER_PICTURES\)/],
       ['src/core/answer-pictures.ts', /checkImageRefNames\(body\.imageRefs, MAX_ANSWER_PICTURES\)/],
       // A picture a remote host would not take is named with the reason, not passed on bare.
-      ['src/providers/remote-session-manager.ts', /rewriteShipped\(rewritten, new Map\(\), imageFailed\)/],
+      ['src/providers/outbound-attachments.ts', /rewriteShipped\(rewritten, new Map\(\), imageFailed\)/],
       // ... and the sender is told in the session chat.
-      ['src/providers/remote-session-manager.ts', /this\.tellUndelivered\(imageFailed\)/],
-      ['src/providers/remote-session-manager.ts', /if \(!this\.conn\?\.connected\) return this\.markUndelivered\(message, LINK_DOWN_REASON\)/],
+      ['src/providers/outbound-attachments.ts', /this\.tellUndelivered\(imageFailed, owner\)/],
+      ['src/providers/outbound-attachments.ts', /if \(!conn\?\.connected\) return this\.markUndelivered\(message, LINK_DOWN_REASON, owner, record\)/],
+      // A session this server runs on another host copies at the write, through the one copy step.
+      ['src/providers/remote-session-manager.ts', /return this\._attachments\.prepare\(message, this\.conn, \{ sessionId: this\._sid, taskId: this\._taskId \}\)/],
       // A web answer box says what it did not take, and a read from before a clear never lands.
       ['web/src/components/common/image-attachments.ts', /setNotice\(leftOutNotice\(left\)\)/],
       ['web/src/components/common/image-attachments.ts', /if \(gen !== generation\.current\) return;/],
@@ -245,5 +247,44 @@ describe('guard: the drop sites stay closed', () => {
     expect(read('src/web/routes/session-send-v1.ts')).not.toMatch(/extractValidImages/);
     expect(read('src/web/routes/session-chat.ts')).not.toMatch(/MAX_IMAGE_BASE64_LENGTH|Failed to save session image/);
     expect(read('src/web/routes/quick-input-v1.ts')).not.toMatch(/quick input image not saved/);
+  });
+
+  it('every hand of words to a session its host runs copies their attachments to the host first', () => {
+    // 2026-12-11: a session its host runs gets its words over the session channel (a start, a
+    // resume, a send's lines, an answer to a prompt), never through RemoteSessionManager, and none
+    // of them copied a picture: it reached the agent as a path of this machine. A new file that
+    // hands words to a host must take them through linesForHost or shipForHostSession and be
+    // listed here with how many times it names a hand (a call, its type, an import: any new one counts). What the hands carry is checked by behaviour in
+    // tests/providers/host-judged-send-attachments.test.ts and tests/providers/host-resume.test.ts.
+    const hands: Record<string, { calls: number; through: RegExp }> = {
+      // A send's lines, and the send's own copy of the words.
+      'src/providers/host-judged-send.ts': { calls: 2, through: /const hand = await linesForHost\(sid, host, taken\.lines, [^\n]+\n\s+payload\.queued = hand\.queued\n\s+if \(typeof payload\.message === 'string'\) payload\.message = hand\.words\n\s+a = await side\.sendToHost\(host, payload\)/ },
+      // A resume, with the lines that wake it (its own message is empty).
+      'src/providers/host-resume.ts': { calls: 3, through: /body\.queued = \(await linesForHost\(sid, host, lines\)\)\.queued/ },
+      // A start's first message, and its spilled text.
+      'src/providers/host-judged-runner.ts': { calls: 3, through: /payload\.largePrompt = await forHost\([\s\S]+payload\.message = await forHost\(data\.message\)/ },
+      // Asks the host to hold: no words go.
+      'src/providers/host-handover.ts': { calls: 1, through: /sendToHost\(host, \{ sessionId: sid, message: '', queued: \[\], holdOnly: true \}\)/ },
+    };
+    const defines = new Set(['src/core/session-channel/leader-side.ts', 'src/core/session-channel/switch-catch-up.ts'].map((f) => path.normalize(f)));
+    const code = (f: string) => read(f).replace(/^\s*(\/\/|\*).*$/gm, '');
+    const HAND = /\b(sendToHost|startOnHost|startOnHostCatchingUp)\b/g;
+    const found = Object.fromEntries(sourceFiles('src')
+      .filter((f) => !defines.has(f))
+      .map((f) => [f, (code(f).match(HAND) ?? []).length] as const)
+      .filter(([, n]) => n > 0));
+    // Every mention counts (a call, an alias, a bind): a second hand in a listed file turns this red too.
+    expect(found).toEqual(Object.fromEntries(Object.entries(hands).map(([f, h]) => [path.normalize(f), h.calls])));
+    for (const [file, h] of Object.entries(hands)) expect(read(file), file).toMatch(h.through);
+    // A queued row becomes a host's line in ONE place, host-lines.ts.
+    const users = sourceFiles('src').filter((f) => /\bqueuedLineOf\b/.test(code(f)));
+    expect(users).toEqual([path.join('src', 'providers', 'host-lines.ts')]);
+    const lines = read('src/providers/host-lines.ts');
+    expect(lines).not.toMatch(/export function queuedLineOf/);
+    expect(lines).toMatch(/return shipForHostSession\(host, words, owner, owner\.alias, record\)/);
+    // An answer to a prompt: the proxy copies from here, it never asks the host (whose own transport is a local one).
+    const proxy = read('src/providers/remote-judged-session.ts');
+    expect(proxy).toMatch(/return shipForHostSession\(this\.host, message, \{ sessionId: this\.sid, taskId: this\.taskId \}, row\?\.host\)/);
+    expect(proxy).not.toMatch(/this\.call\('prepareOutbound'/);
   });
 });
