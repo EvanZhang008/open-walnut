@@ -36,3 +36,7 @@
 .chat-thread-card-words > :first-child { margin-top: 0; }
 .chat-thread-card-words > :last-child { margin-bottom: 0; }
 .chat-thread-card-foot { justify-content: flex-end; }
+/* The title and the Parent link only go somewhere: live on the greyed card (stay-label.tsx
+   [data-stay-live]). thread-ack-stay.css takes the pointer from every control of a greyed box at
+   specificity (0,3,1); this names the controls too and outranks it (0,4,1), as org-requests.css does. */
+.chat-thread-card[data-ack-stay-box] :is(button[data-stay-live], [data-stay-live] :is(a[href], button)) { pointer-events: auto; cursor: pointer; }

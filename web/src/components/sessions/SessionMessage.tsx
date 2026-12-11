@@ -1614,7 +1614,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // blank shown runs are not drawn; the first shown run keeps the reply's scope.
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;
   // Thread cards in the chat (experiment threads_chat_cards, chat-cards.tsx): the parts of the reply that answer threads as their cards.
-  const cardPieces = useChatCardPieces(message, written, plainReply && !laterPart);
+  const cardPieces = useChatCardPieces(message, written, bodyText, plainReply && !laterPart);
   const cardIds = useCardThreadIds(cardPieces);
   const replyParts = useMemo(() => {
     if (!hiddenParts || !plainReply) return null;

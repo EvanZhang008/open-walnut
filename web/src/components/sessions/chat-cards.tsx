@@ -19,13 +19,16 @@ import { CHAT_CARDS_VIEWS, useChatCardsOffered, useChatCardsOn, useChatCardsView
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { ReplyThreadsContext } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
+import { writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
 
 /**
  * The pieces of this reply with the mode on, else null (drawn as today). `written`: the reply as
- * written, as the row holds it (SessionMessage `written`); `eligible`: the row is a plain reply.
+ * written, as the row holds it (SessionMessage `written`); `shown`: the row's words; `eligible`: the
+ * row is a plain reply. A row whose words are not the written reply less Walnut's lines (one part of a
+ * reply cut per question, a path rewritten for a remote host) is drawn as today (writtenIsShown).
  */
-export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, eligible: boolean): ChatPiece[] | null {
+export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): ChatPiece[] | null {
   const on = useChatCardsOn();
   const { remember } = useWrittenReply(message.msgId);
   const streaming = message.rawText !== undefined;
@@ -33,7 +36,7 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
   useEffect(() => {
     if (on && message.msgId && message.rawText !== undefined) remember?.(message.msgId, message.rawText);
   }, [on, remember, message.msgId, message.rawText]);
-  return useMemo(() => (on && eligible && written ? chatCardPieces(written, streaming) : null), [on, eligible, written, streaming]);
+  return useMemo(() => (on && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardPieces(written, streaming) : null), [on, eligible, written, shown, streaming]);
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */
@@ -57,7 +60,7 @@ export function ChatCardPieces({ pieces, msgId, rowAt, streaming, md }: {
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
-        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} scope={scope ?? `p${i}`} streaming={streaming && i === last} md={md} />;
+        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === last} md={md} />;
         const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === last);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}

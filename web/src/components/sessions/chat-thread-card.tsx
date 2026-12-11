@@ -10,7 +10,9 @@
  * renderer; then the foot of a box of the card: the Acknowledge of the answer this part is
  * (chat-thread-card-model.ts partAnswerOf), the same write as on the Threads list, so both agree at
  * once. After his press the card is greyed in place with the stay's label ("Acknowledged", Undo:
- * stay-label.tsx StayLabel), never moved or taken away; his Undo takes that one press back.
+ * stay-label.tsx StayLabel), never moved or taken away; his Undo takes that one press back. The
+ * title and the Parent link only go somewhere, so they stay live on the greyed card ([data-stay-live]).
+ * A press the server did not take comes off, the shared words saying why (thread-write-failure.tsx).
  *
  * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
  * reply still written shows the frame from its opening line on and the end line arriving changes
@@ -37,9 +39,11 @@ import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
-import { chatPresses, partAnswerOf, pressKey } from './chat-thread-card-model';
+import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
+import { chatPresses, partAnswerOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
+import '@/styles/org-threads.css';
 import '@/styles/thread-ack-stay.css';
 import '@/styles/chat-thread-card.css';
 
@@ -57,10 +61,12 @@ function elsewhereWord(at: ReplyThread): string | null {
   return null;
 }
 
-export function ChatThreadCard({ piece, rowAt, scope, streaming, md }: {
+export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
   /** The reply row's time: the store files the part's answer at it. */
   rowAt: string;
+  /** The reply row is still written: its time is the client's and its answer still grows, so no Acknowledge yet. */
+  rowStreaming: boolean;
   /** The words' scope for the renderer (one per piece of the row). */
   scope: string;
   /** The reply is still written: its last words may hold the start of a tag. */
@@ -77,32 +83,53 @@ export function ChatThreadCard({ piece, rowAt, scope, streaming, md }: {
   const at = where.thread;
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
-  const answer = useMemo(() => (t ? partAnswerOf(t, shared, now, rowAt, piece.text) : null), [t, shared, now, rowAt, piece.text]);
+  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
+  const answer = useMemo(
+    () => (t ? partAnswerOf(t, shared, now, { at: rowAt, streaming: rowStreaming }, { words, closed: piece.closed }) : null),
+    [t, shared, now, rowAt, rowStreaming, words, piece.closed],
+  );
   const key = pressKey(piece.thread, rowAt);
-  const press = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
+  const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
+  const press = marks?.press;
+  const failed = marks?.failed;
   const greyed = !!press;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
   const badge = t ? threadBadge(t, true, now, working, undefined, shared) : null;
-  const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
 
+  // A press the server did not take is never shown as taken: refused, or read nothing of (skipped as
+  // filed anew since he saw it), the grey comes off and the shared words say why beside the key.
   const onAck = useLeanCallback(async () => {
     if (!t || !ack) return;
-    chatPresses.set(key, { ack });
+    chatPresses.set(key, { press: { ack } });
     log.info('chat-thread-card', 'acknowledged in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id });
-    const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
+    const patch = ackAnswersPatch([ack]);
+    const heard: { why?: string } = {};
+    const ok = await state.update(t.id, patch, undefined, {
       box: ack.id,
-      saved: (s) => { const f = filedPress(s, [ack.id]); const p = chatPresses.get(key); if (f && p) chatPresses.set(key, { ...p, undoAt: f.at }); },
+      skipped: (s) => { if (s.length) heard.why = CHANGED_WORDS; },
+      failed: (err) => { heard.why = failureWords(err); },
+      saved: (s) => { const f = filedPress(s, [ack.id]); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
     });
-    if (!ok) chatPresses.set(key, undefined);
+    if (!ok || heard.why) {
+      log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id, skipped: ok });
+      chatPresses.set(key, { failed: failureOfPatch(patch, heard.why ?? NOT_SAVED_WORDS, ack.id) });
+    }
   }, [t, ack, key, state, host?.chat]);
   const onUndo = useLeanCallback(async () => {
-    const p = chatPresses.get(key);
+    const p = chatPresses.get(key)?.press;
     if (!t || !p?.undoAt) return;
     log.info('chat-thread-card', 'acknowledge undone in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
-    const ok = await state.update(t.id, { unack: { at: p.undoAt, boxes: [p.ack.id] } }, undefined, { box: p.ack.id });
-    if (ok) chatPresses.set(key, undefined);
+    chatPresses.set(key, { press: p });
+    const patch = { unack: { at: p.undoAt, boxes: [p.ack.id] } };
+    const heard: { why?: string; gone?: boolean } = {};
+    const ok = await state.update(t.id, patch, undefined, { box: p.ack.id, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
+    if (ok) { chatPresses.set(key, undefined); return; }
+    log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
+    // The press stays read; an Undo too late to take back offers no Undo again.
+    const kept: ChatPress = heard.gone ? { ack: p.ack } : p;
+    chatPresses.set(key, { press: kept, failed: failureOfPatch(patch, heard.why ?? NOT_SAVED_WORDS, p.ack.id) });
   }, [t, key, state, host?.chat]);
 
   const elsewhere = elsewhereWord(at);
@@ -112,20 +139,22 @@ export function ChatThreadCard({ piece, rowAt, scope, streaming, md }: {
       <div className="chat-thread-card-head" data-testid="chat-thread-card-head">
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
-          <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-title" disabled={!host || !!at.gone}
+          <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
       </div>
       {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
-      {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} />}
+      {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
       <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
         {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
       </div>
-      {(ack || greyed) && (
+      {(ack || greyed || failed) && (
         <div className="org-thread-entry-meta chat-thread-card-foot">
           <span className="org-thread-box-end">
+            {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
+            <CardWriteFailure failure={failed} box={failed?.box} />
             <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
-            {(ack || greyed) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+            {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
           </span>
         </div>
       )}

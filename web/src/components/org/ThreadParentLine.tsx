@@ -37,10 +37,12 @@ export function linesOf(all: readonly OrgThread[], walnutOn: boolean): Map<strin
   return slot[at]!;
 }
 
-export function ThreadParentLine({ t, all, state, node }: {
+export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   t: OrgThread; all: readonly OrgThread[]; state: OrgThreadsState | undefined;
   /** The node's task id: where the link goes. */
   node: string | undefined;
+  /** The link stays live on a greyed card (stay-label.tsx [data-stay-live]): it only goes somewhere (a chat's card). */
+  liveLink?: boolean;
 }) {
   const on = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
@@ -63,7 +65,7 @@ export function ThreadParentLine({ t, all, state, node }: {
     <p className="org-thread-parent-line" data-testid="org-thread-parent-line" data-parent-id={line.id}>
       {PARENT_LABEL}:{' '}
       <button
-        type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" data-goes={'why' in aim ? 'nowhere' : aim.goes}
+        type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" {...(liveLink ? { 'data-stay-live': '' } : {})} data-goes={'why' in aim ? 'nowhere' : aim.goes}
         disabled={!node || 'why' in aim} {...('why' in aim ? { title: aim.why } : {})} onClick={show}
       >{line.title}</button>
       {line.walnut && (
