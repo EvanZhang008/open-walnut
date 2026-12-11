@@ -10,6 +10,8 @@
  *     item; Delete takes the rule off
  *   - a Director's right-click "ORG rules & memory…" opens its own lists and takes the keyboard focus;
  *     words typed and not saved keep the dialog open on an outside click and Escape, and its X asks first
+ *   - a full panel keeps whose it is in its pinned head, fades the rows on the side with more to scroll, and says
+ *     why a full list's Add is off
  *   - a Director below a Director, which the Org page does not list, opens the same lists from its
  *     task menu, with only `org_rules_panel` on
  * The fixture is shared, so this file makes its own VP and tasks and removes them.
@@ -93,6 +95,15 @@ async function openDirectorCard(page: Page) {
   return card
 }
 
+/** A picture of a small floating thing (a menu) with a margin of the page around it. */
+async function shotAround(page: Page, what: ReturnType<Page['locator']>, path: string) {
+  const b = (await what.boundingBox())!
+  const pad = 24
+  const x = Math.max(0, b.x - pad)
+  const y = Math.max(0, b.y - pad)
+  await page.screenshot({ path, clip: { x, y, width: Math.min(1280 - x, b.width + 2 * pad), height: Math.min(800 - y, b.height + 2 * pad) } })
+}
+
 async function openPanel(page: Page) {
   await page.getByTestId('org-search').fill(STAMP)
   const channel = page.getByTestId('org-channel').filter({ hasText: STAMP }).first()
@@ -132,7 +143,8 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await box.fill('Check the run. Then the logs. Then the code. Then report.')
   await expect(rules.getByTestId('or-count-rule')).toHaveText('4 sentences: at most 3.')
   await expect(rules.getByTestId('or-save-rule')).toBeDisabled()
-  await rules.screenshot({ path: `${SHOTS}/refused.png` })
+  // The rules list alone: the whole of it fits the picture, its Add key and the memory's below it.
+  await rules.getByTestId('or-list-rule').screenshot({ path: `${SHOTS}/refused.png` })
 
   const rule = 'Every investigation verifies its cause in the logs and the actual run where it can, not only in the code. Say which record you read.'
   await box.fill(rule)
@@ -185,6 +197,8 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await expect(ask).toBeVisible()
   // The keyboard starts on Keep: an extra Enter keeps the rule. The text is named as the rule's.
   await expect(ask.getByRole('button', { name: 'Keep' })).toBeFocused()
+  // Opened by a click, it still shows where the keyboard is: a ring on Keep.
+  expect(await ask.getByRole('button', { name: 'Keep' }).evaluate((b) => getComputedStyle(b).outlineStyle)).toBe('solid')
   await expect(ask).toContainText('The rule: \u201cChanged by an agent meanwhile.\u201d')
   await page.screenshot({ path: `${SHOTS}/delete-confirm.png` })
   await ask.getByRole('button', { name: 'Keep' }).click()
@@ -243,7 +257,10 @@ test('a Director below a Director opens its lists from its task menu, the Leader
   const row = page.locator(`.todo-panel [data-peek-row][data-task-id="${subDirectorId}"]`)
   await expect(row).toBeVisible({ timeout: 30_000 })
   await row.getByRole('button', { name: 'More actions' }).click()
-  await page.locator('.task-kebab-menu:visible').getByTestId('kebab-org-rules').click()
+  const menu = page.locator('.task-kebab-menu:visible')
+  await expect(menu.getByTestId('kebab-org-rules')).toBeVisible()
+  await shotAround(page, menu, `${SHOTS}/director-menu.png`)
+  await menu.getByTestId('kebab-org-rules').click()
   const dialog = page.getByTestId('org-rules-dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.getByTestId('or-who')).toContainText('This Director and every task below it')
@@ -271,12 +288,26 @@ test('a full VP panel, 20 rules and 20 memories, keeps its head and its Save in 
   await expect(panel.getByTestId('or-n-rule')).toHaveText('20 / 20')
   await expect(panel.getByTestId('or-n-memory')).toHaveText('20 / 20')
   await expect(panel.getByTestId('or-add-rule')).toBeDisabled()
+  await expect(panel.getByTestId('or-full-rule')).toHaveText('20 is the most a list keeps: fold one into another or delete one to add.')
+  // More below: the rows fade out above the pinned footer; nothing above yet.
+  await expect(panel).toHaveAttribute('data-more-below', 'true')
+  await expect(panel).not.toHaveAttribute('data-more-above', 'true')
   await panel.screenshot({ path: `${SHOTS}/vp-panel-full-top.png` })
   // Scrolled to the middle of the lists: the X above and Close and Save below are still on screen.
   await panel.getByTestId('or-item-memory-10').scrollIntoViewIfNeeded()
   await expect(panel.getByRole('button', { name: 'Close' }).first()).toBeInViewport()
   await expect(panel.getByTestId('am-save')).toBeInViewport()
+  // Whose lists these are stays in the pinned head.
+  await expect(panel.getByTestId('am-head')).toContainText(NAME)
+  await expect(panel.getByTestId('am-head')).toBeInViewport()
+  await expect(panel).toHaveAttribute('data-more-above', 'true')
   await panel.screenshot({ path: `${SHOTS}/vp-panel-full-middle.png` })
+  // The memory list's end: 20 of 20, its Add off and the words saying why.
+  await panel.getByTestId('or-full-memory').scrollIntoViewIfNeeded()
+  await expect(panel.getByTestId('or-add-memory')).toBeDisabled()
+  await expect(panel.getByTestId('or-full-memory')).toBeInViewport()
+  await expect(panel.getByTestId('or-n-memory')).toHaveText('20 / 20')
+  await panel.screenshot({ path: `${SHOTS}/vp-panel-full-memory-end.png` })
   await panel.getByRole('button', { name: 'Close' }).first().click()
 })
 
@@ -293,6 +324,10 @@ test('a Director opened from the Org list reaches its lists from a key on its ca
   // It has no chat yet, so no chat menu: its card beside the list has the key, reached by the keyboard too.
   const key = page.getByTestId('org-side').getByTestId('org-side-rules')
   await expect(key).toBeVisible()
+  // The card's head and body, not the empty panel below them.
+  const side = (await page.getByTestId('org-side').boundingBox())!
+  const body = (await page.getByTestId('org-side').locator('.org-side-card-body').boundingBox())!
+  await page.screenshot({ path: `${SHOTS}/director-card.png`, clip: { x: side.x, y: side.y, width: side.width, height: body.y + body.height + 16 - side.y } })
   await key.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByTestId('org-rules-dialog')

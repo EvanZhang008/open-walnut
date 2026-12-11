@@ -30,11 +30,15 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
  * hint (org-rules-hint.ts), which names a layer by its file when the whole would pass the room.
  */
 const whoReads = (node: OrgRulesView['node']): string => (
-  node.level === 'ceo' ? 'Every task\'s session is told these at its start and after each compaction.'
-    : node.level === 'vp' ? 'Every session of the projects this VP leads is told these at its start and after each compaction.'
+  node.level === 'ceo' ? 'Every task\'s session, the CEO\'s own too, is told these at its start and after each compaction.'
+    : node.level === 'vp' ? 'This VP and every session of the projects it leads are told these at their start and after each compaction.'
       : 'This Director and every task below it are told these at their start and after each compaction.'
 );
 
+/** What a session gets when every layer above it would not fit its room (org-rules-hint.ts `fit`). */
+const ROOM = 'When all the layers together are too long, rules go before memories and broader layers before narrower ones; a list that does not fit is named by its count and file.';
+
+const FULL = `${ORG_RULES_MAX} is the most a list keeps: fold one into another or delete one to add.`;
 const ONE_BOX = 'One box is open at a time: save or cancel this one to edit, add or delete another.';
 
 /** What a draft breaks before it is sent, measured as the server measures it; null when it is fine. */
@@ -135,6 +139,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
   const items = kind === 'rule' ? view.rules : view.memory;
   const full = items.length >= ORG_RULES_MAX;
   const one = kind === 'rule' ? 'rule' : 'memory';
+  const fullId = useId();
   // Another box open anywhere: this list's rows wait for it.
   const locked = busy || open !== null;
   const adding = open?.kind === kind && open.n === null;
@@ -145,7 +150,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
         <span className="or-list-name">{kind === 'rule' ? 'Rules' : 'Memory'}</span>
         <span className="am-count" data-testid={`or-n-${kind}`}>{items.length} / {ORG_RULES_MAX}</span>
       </div>
-      {kind === 'memory' && <span className="am-hint">What the org learned, with its proof. If the memory is too long to include, sessions get a reference instead.</span>}
+      {kind === 'memory' && <span className="am-hint">What the org learned, with its proof.</span>}
       {items.length === 0 && !adding && (
         <EmptyState size="row" title={kind === 'rule' ? 'No rules yet' : 'No memories yet'} testId={`or-empty-${kind}`} />
       )}
@@ -199,10 +204,14 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
           {note}
         </>
       ) : (
-        <button type="button" className="btn btn-sm or-add" disabled={locked || full} onClick={() => setOpen({ kind, n: null })}
-          title={full ? `${ORG_RULES_MAX} is the most: fold one into another or delete one first` : open !== null ? ONE_BOX : undefined} data-testid={`or-add-${kind}`}>
-          {kind === 'rule' ? 'Add a rule' : 'Add a memory'}
-        </button>
+        <>
+          <button type="button" className="btn btn-sm or-add" disabled={locked || full} onClick={() => setOpen({ kind, n: null })}
+            title={full ? FULL : open !== null ? ONE_BOX : undefined} aria-describedby={full ? fullId : undefined} data-testid={`or-add-${kind}`}>
+            {kind === 'rule' ? 'Add a rule' : 'Add a memory'}
+          </button>
+          {/* A full list says so beside its Add, in words, not only by the key being off. */}
+          {full && <span id={fullId} className="am-hint" data-testid={`or-full-${kind}`}>{FULL}</span>}
+        </>
       )}
     </div>
   );
@@ -269,7 +278,7 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   return (
     <section className={`or-rules${phone ? ' is-phone-layer' : ''}`} data-testid="org-rules">
       {!titled && <span className="am-label">ORG rules &amp; memory</span>}
-      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each rule and each memory is 1 to {ORG_RULE_SENTENCES_MAX} sentences.</span>
+      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each rule and each memory is 1 to {ORG_RULE_SENTENCES_MAX} sentences. {ROOM}</span>
       {view.over > 0 && <p className="am-note am-error">{view.over} items are past the limit ({ORG_RULES_MAX} a list, {ORG_RULE_CHARS_MAX} characters): sessions read them cut or not at all. Shorten or delete them.</p>}
       <List kind="rule" {...lists} />
       <List kind="memory" {...lists} />

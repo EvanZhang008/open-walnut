@@ -31,6 +31,7 @@ import { instructionsSource } from './instructions-source';
 import { NodeDuties } from './NodeDuties';
 import { NodeOrgRules } from './NodeOrgRules';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useScrollEdges } from '@/hooks/useScrollEdges';
 import { useExperimental } from '@/hooks/useExperimental';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/agent-memory.css';
@@ -136,6 +137,8 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [own, setOwn] = useState<Load<AgentMemory>>({ state: 'loading' });
   const name = orgDisplayTitle(task);
+  // The pinned head and footer fade the rows on the side that has more to scroll.
+  const [scrollBox, edges] = useScrollEdges();
   const followsDefault = !text.trim() || isDefaultOrgInstructions(role, text);
   // Following the default before and after (a respaced copy of it, say) is no change.
   const dirty = !(followsDefault && isDefaultOrgInstructions(role, saved)) && reads(text) !== saved;
@@ -225,13 +228,19 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
         aria-modal="true"
         aria-label={`Memory and instructions: ${name}`}
         data-testid="agent-memory-panel"
+        ref={scrollBox}
+        data-more-above={edges.above || undefined}
+        data-more-below={edges.below || undefined}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="am-head wn-dialog-head" data-fit-header="">
-          <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
+        {/* Whose panel it is stays in the pinned head: a long list scrolls the rest away. */}
+        <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
+          <div className="am-head-text">
+            <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
+            <div className="am-sub">{name}</div>
+          </div>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={() => void closeAsked()} disabled={busy} aria-label="Close">{ICON_CLOSE}</button>
         </div>
-        <div className="am-sub">{name}</div>
 
         <label className="am-field">
           <span className="am-label">Core instructions {fresh && <em className="am-source" data-testid="am-instructions-source">{instructionsSource({ followsDefault, edited: reads(text) !== saved, stored })}</em>}</span>

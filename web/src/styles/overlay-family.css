@@ -250,6 +250,9 @@ html .wn-dialog-foot {
   align-items: center;
   gap: 8px;
 }
+/* The key a confirm starts on when it is not the primary one (ConfirmDialog focusCancel: Keep before
+   Delete): a ring while it holds the focus, the mouse having opened the dialog or not. */
+html .wn-dialog-foot .btn[data-default-key]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The key hints at the foot of a menu, picker or palette (the folder picker, the draft's Where menu,
    the notes command palette, the quick bar): ONE footer and ONE key cap everywhere (2026-11-23, the

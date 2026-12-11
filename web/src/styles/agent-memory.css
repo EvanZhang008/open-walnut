@@ -19,6 +19,15 @@
   background: var(--bg-elevated, var(--card-bg));
   border-top: 1px solid var(--border);
 }
+/* More to scroll on that side: the rows fade out under the pinned part (useScrollEdges), so a row cut
+   there reads as "more here", not as the end. */
+.app-modal.am-modal[data-more-above] > .am-head::after,
+.app-modal.am-modal[data-more-below] > .wn-dialog-foot::before {
+  content: ''; position: absolute; left: 0; right: 0; height: 24px; pointer-events: none;
+}
+.app-modal.am-modal[data-more-above] > .am-head::after { top: 100%; background: linear-gradient(to bottom, var(--bg-elevated, var(--card-bg)), transparent); }
+.app-modal.am-modal[data-more-below] > .wn-dialog-foot::before { bottom: 100%; background: linear-gradient(to top, var(--bg-elevated, var(--card-bg)), transparent); }
+.am-head-text { min-width: 0; }
 .am-close {
   border: none; background: none; color: var(--fg-muted); font-size: var(--font-size-xl); line-height: 1;
   width: 28px; height: 28px; border-radius: 6px; cursor: pointer; flex: none;

@@ -118,7 +118,9 @@ export function ConfirmDialog({
           )}
           <div className="app-modal-actions wn-dialog-foot">
             {cancelLabel && (
-              <button ref={cancelRef} className="btn btn-ghost" onClick={() => { draft.clear(); onCancel(); }}>
+              // The key the keyboard starts on (focusCancel) shows a ring while focused, even when a mouse click
+              // opened the dialog: a ghost button has no other look of being the default.
+              <button ref={cancelRef} className="btn btn-ghost" data-default-key={focusCancel || undefined} onClick={() => { draft.clear(); onCancel(); }}>
                 {cancelLabel}
               </button>
             )}
