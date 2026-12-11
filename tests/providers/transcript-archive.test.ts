@@ -5,7 +5,7 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  MANIFEST_SUFFIX, MIN_FILE_BYTES, archiveTranscripts, archivedSessionOf, ensurePlain, noteSessionOpened, plainFindResults, restoreForRead, restoreSession, restoreSessionAnywhere, resumeSourceId, transcriptSessionId,
+  MANIFEST_SUFFIX, MIN_FILE_BYTES, RESTORE_KEEP_MS, archiveTranscripts, archivedSessionOf, ensurePlain, noteSessionOpened, plainFindResults, restoreForRead, restoreSession, restoreSessionAnywhere, resumeSourceId, setArchiveInfo, transcriptSessionId,
 } from '../../src/providers/transcript-archive.js'
 
 const DAY = 86_400_000
@@ -410,6 +410,52 @@ describe('transcript archive', () => {
     const gz = fs.readdirSync(proj).filter(n => n.endsWith('.jsonl.gz')).length
     expect([plain, gz]).toEqual([3, 2])
     expect(fs.readdirSync(proj).filter(n => n.endsWith('.jsonl.walnut-orig'))).toHaveLength(2)
+  })
+
+  // 2026-12-10: reads brought ~3,400 sessions of July to September back plain, and the ctime
+  // their restore set held each one plain for the whole retention period: 8 GB on a full disk.
+  it('a restored session that nobody writes goes back a day after its restore, not a retention period', async () => {
+    makeSession('s-back', Date.now() - 100 * DAY)
+    await archiveFully()
+    expect(exists('s-back' + MANIFEST_SUFFIX)).toBe(true)
+    expect(await ensurePlain(path.join(proj, 's-back.jsonl'))).toBe(true)
+    expect(exists('s-back' + MANIFEST_SUFFIX)).toBe(false)
+    // Within the day: plain still.
+    const soon = await archiveTranscripts([projects], { olderThanMs: 60 * DAY, now: Date.now() + RESTORE_KEEP_MS / 2 })
+    expect(soon.sessions).toBe(0)
+    expect(exists('s-back.jsonl')).toBe(true)
+    // A day on, by its age: archived again, then the asides go.
+    const later = { olderThanMs: 60 * DAY, now: Date.now() + RESTORE_KEEP_MS + 60_000 }
+    expect((await archiveTranscripts([projects], later)).sessions).toBe(1)
+    expect((await archiveTranscripts([projects], { ...later, now: later.now + 2 * 60 * 60_000 })).finalized).toBe(1)
+    expect(exists('s-back.jsonl')).toBe(false)
+    expect(exists('s-back' + MANIFEST_SUFFIX)).toBe(true)
+  })
+
+  it('a session written after its restore is young again and stays plain', async () => {
+    makeSession('s-wr', Date.now() - 100 * DAY)
+    await archiveFully()
+    expect(await ensurePlain(path.join(proj, 's-wr.jsonl'))).toBe(true)
+    fs.appendFileSync(path.join(proj, 's-wr.jsonl'), line(99))
+    const r = await archiveTranscripts([projects], { olderThanMs: 60 * DAY, now: Date.now() + RESTORE_KEEP_MS + 60_000 })
+    expect(r.sessions).toBe(0)
+    expect(exists('s-wr.jsonl')).toBe(true)
+  })
+
+  it('each restore is logged with what asked for it', async () => {
+    const lines: Array<Record<string, unknown>> = []
+    setArchiveInfo((msg, fields) => lines.push({ msg, ...fields }))
+    try {
+      makeSession('s-why', Date.now() - 100 * DAY)
+      await archiveFully()
+      await restoreForRead(path.join(proj, 's-why.jsonl'), [projects], 'fs.stat')
+      expect(lines).toEqual([{ msg: 'transcript restored', sessionId: 's-why', dir: path.basename(proj), why: 'fs.stat' }])
+      // A path that is plain already restores nothing and logs nothing.
+      await restoreForRead(path.join(proj, 's-why.jsonl'), [projects], 'fs.read')
+      expect(lines).toHaveLength(1)
+    } finally {
+      setArchiveInfo(() => {})
+    }
   })
 })
 

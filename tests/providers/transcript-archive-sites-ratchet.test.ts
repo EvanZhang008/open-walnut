@@ -117,7 +117,7 @@ describe('transcript archive: every transcript site is listed', () => {
 
   it('the restoring sites really call the archive', () => {
     const calls: Record<string, RegExp> = {
-      'src/providers/daemon-standalone.ts': /restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS\)[\s\S]*plainFindResults\(found, name\)[\s\S]*restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)|restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)[\s\S]*restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS\)/,
+      'src/providers/daemon-standalone.ts': /restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS, 'fs\.read'\)[\s\S]*plainFindResults\(found, name\)[\s\S]*restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)|restoreForStart\(CLAUDE_PROJECTS_DIRS, archivedSource\)[\s\S]*restoreForRead\(filePath, CLAUDE_PROJECTS_DIRS, 'fs\.read'\)/,
       'src/core/session-file-reader.ts': /restoreArchivedAt\(/,
       'src/providers/session-changes-core.ts': /restoreArchivedAt\(/,
       'src/core/session-jsonl-migration.ts': /restoreArchivedAt\(/,

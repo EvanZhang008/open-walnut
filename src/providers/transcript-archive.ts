@@ -45,10 +45,13 @@
  * or fork opened (noteSessionOpened); each is asked again right before the
  * originals are set aside and before they are removed.
  *
- * A session is old when its transcript's mtime AND ctime, and every sidecar
- * file's mtime, are older than the cutoff. A restore renames a fresh file into
- * place, which moves its ctime to now, so a session someone opened stays plain
- * for another full retention period with no marker of our own.
+ * A session is old when its transcript's mtime and every sidecar file's mtime
+ * are older than the cutoff, and nothing changed its transcript's ctime for a
+ * day (RESTORE_KEEP_MS). A restore puts a fresh file in place (a link, then the
+ * temp name goes), which moves its ctime to now: a session someone opened stays plain a day, then goes back
+ * by its age. 2026-12-10: with the ctime held to the whole retention period, one
+ * afternoon of reads brought about 3,400 sessions of July to September back
+ * from remote storage, 8 GB that would have stayed on a full disk for 60 days.
  *
  * Host-local by design: the daemon runs the sweep and the restores next to the
  * data (bundled into the binary daemon, and into the task-dir-core.cjs sidecar
@@ -79,6 +82,8 @@ const LOCK_BEAT_MS = 30_000
  * the session goes back plain with every copy kept.
  */
 const ASIDE_KEEP_MS = 60 * 60_000
+/** A session a restore (or anything else) touched stays plain this long after its transcript's last ctime. */
+export const RESTORE_KEEP_MS = 24 * 60 * 60_000
 /** A session opened this recently is never archived (its CLI may still be starting). */
 const OPENED_GRACE_MS = 30 * 60_000
 /** How long a restore waits for an archive pass of the same session. */
@@ -358,10 +363,10 @@ async function writeManifest(dir: string, m: Manifest): Promise<void> {
 type Candidate = { dir: string; sid: string; stamp: FileStamp; side: Array<{ rel: string; stamp: FileStamp }> }
 
 /** Is session `sid` in `dir` old enough, with all its files? Null when not (or when it is not plain). */
-async function candidate(dir: string, sid: string, cutoff: number): Promise<Candidate | null> {
+async function candidate(dir: string, sid: string, cutoff: number, touchedCutoff = cutoff): Promise<Candidate | null> {
   let st: fs.Stats
   try { st = await fsp.lstat(path.join(dir, sid + '.jsonl')) } catch { return null }
-  if (!st.isFile() || st.mtimeMs >= cutoff || st.ctimeMs >= cutoff) return null
+  if (!st.isFile() || st.mtimeMs >= cutoff || st.ctimeMs >= touchedCutoff) return null
   const side: Candidate['side'] = []
   const sideDir = path.join(dir, sid)
   for (const rel of await walkFiles(sideDir)) {
@@ -496,6 +501,8 @@ async function sweepTemps(dir: string, names: string[], now: number): Promise<vo
 export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOptions): Promise<ArchiveReport> {
   const now = opts.now ?? Date.now()
   const cutoff = now - opts.olderThanMs
+  // The ctime only has to be a day old (never less than the age asked): a restore's day.
+  const touchedCutoff = Math.max(cutoff, now - RESTORE_KEEP_MS)
   const until = Date.now() + (opts.budgetMs ?? 10 * 60_000)
   const max = opts.maxSessions ?? Infinity
   const r: ArchiveReport = { sessions: 0, files: 0, bytesBefore: 0, bytesAfter: 0, finalized: 0, freedBytes: 0, aside: 0, conflicts: 0, skippedLive: 0, failed: 0, errors: [], partial: false, dryRun: !!opts.dryRun }
@@ -548,7 +555,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
         const sid = name.slice(0, -6)
         if (!SID_RE.test(sid) || handled.has(sid)) continue
         if (Date.now() > until || r.sessions >= max) { r.partial = true; return r }
-        const c = await candidate(dir, sid, cutoff)
+        const c = await candidate(dir, sid, cutoff, touchedCutoff)
         if (!c) continue
         if (isLive(sid) || openedRecently(sid)) { r.skippedLive++; continue }
         if (opts.dryRun) {
@@ -563,7 +570,7 @@ export async function archiveTranscripts(projectsDirs: string[], opts: ArchiveOp
             // A pass that stopped halfway left a manifest: finish the way back first, so
             // the new manifest names every file of the session, then archive it whole.
             let cur: Candidate | null = c
-            if (fs.existsSync(manifestPath(dir, sid))) { await restoreLocked(dir, sid); cur = await candidate(dir, sid, cutoff) }
+            if (fs.existsSync(manifestPath(dir, sid))) { await restoreLocked(dir, sid); cur = await candidate(dir, sid, cutoff, touchedCutoff) }
             if (!cur) return
             const got = await archiveSession(cur, h, isLiveNow)
             r.sessions++; r.aside++; r.files += got.files; r.bytesBefore += got.before; r.bytesAfter += got.after
@@ -623,7 +630,11 @@ export function restoreSession(dir: string, sid: string, opts?: RestoreOptions):
 }
 
 /** `retryRemote`: an open of the session (a resume, a start) asks remote storage again whatever failed before. */
-export interface RestoreOptions { retryRemote?: boolean }
+export interface RestoreOptions {
+  retryRemote?: boolean
+  /** What asked for it (a daemon file command, a start), for the restore's log line. */
+  why?: string
+}
 
 async function restoreSessionNow(dir: string, sid: string, opts?: RestoreOptions): Promise<boolean> {
   const plain = path.join(dir, sid + '.jsonl')
@@ -632,7 +643,13 @@ async function restoreSessionNow(dir: string, sid: string, opts?: RestoreOptions
   if (!(await exists(manifestPath(dir, sid))) && !(await exists(lockPath(dir, sid)))) return exists(plain)
   const h = await lockWait(dir, sid, RESTORE_WAIT_MS)
   if (!h) throw Object.assign(new Error(`session ${sid} is being archived; try again`), { passing: true })
-  return withBeat(h, async () => (await exists(manifestPath(dir, sid))) ? restoreLocked(dir, sid, opts) : exists(plain))
+  return withBeat(h, async () => {
+    if (!(await exists(manifestPath(dir, sid)))) return exists(plain)
+    const ok = await restoreLocked(dir, sid, opts)
+    // Each restore is named with what asked for it: a reader that brings history back in bulk shows by name.
+    if (ok) info('transcript restored', { sessionId: sid, dir: path.basename(dir), why: opts?.why ?? 'unknown' })
+    return ok
+  })
 }
 
 /**
@@ -755,6 +772,9 @@ export function setRemoteFetcher(fn: RemoteFetcher | null): void { remoteFetcher
 let log: (msg: string) => void = (msg) => { try { process.stderr.write(`[transcript-archive] ${msg}\n`) } catch { /* closed */ } }
 /** Where the archive reports a file kept twice (the daemons pass their logger). */
 export function setArchiveLog(fn: (msg: string) => void): void { log = fn }
+/** An info line with fields (each restore); the daemon sends it to its log. Silent until set. */
+let info: (msg: string, fields: Record<string, unknown>) => void = () => {}
+export function setArchiveInfo(fn: (msg: string, fields: Record<string, unknown>) => void): void { info = fn }
 
 /**
  * Make sure a transcript or sidecar path is plain before it is opened: when
@@ -762,14 +782,14 @@ export function setArchiveLog(fn: (msg: string) => void): void { log = fn }
  * True when `p` exists afterwards. Never throws; a failed restore reads as
  * missing, which every caller already handles.
  */
-export async function ensurePlain(p: string): Promise<boolean> {
+export async function ensurePlain(p: string, why?: string): Promise<boolean> {
   let there = true
   try { await fsp.lstat(p) } catch { there = false }
   // Present or not, a path of a session with a manifest (its sidecar folder, a
   // transcript a stopped pass left plain) is restored, so what it lists is whole.
   const at = archivedSessionOf(p)
   if (!at) return there
-  try { await restoreSession(at.dir, at.sid) } catch (e) {
+  try { await restoreSession(at.dir, at.sid, why ? { why } : undefined) } catch (e) {
     // Kept in remote storage and not fetched: the read goes on as for a missing file, so say why here.
     if (e instanceof RemoteHistoryError && !e.repeated) log(`restore of ${at.sid} from remote storage failed: ${e.message}`)
     return there
@@ -805,8 +825,8 @@ export function archivedSessionOf(p: string): { dir: string; sid: string } | nul
  * roots; restore it and return its plain path. A resume calls this: it marks
  * the session opened first, so a pass at work on it gives up.
  */
-export async function restoreSessionAnywhere(projectsDirs: string[], sid: string): Promise<string | null> {
-  return restoreForStart(projectsDirs, sid).catch(() => null)
+export async function restoreSessionAnywhere(projectsDirs: string[], sid: string, why?: string): Promise<string | null> {
+  return restoreForStart(projectsDirs, sid, why).catch(() => null)
 }
 
 /** A restore that only ran out of time waiting: for an archive pass on the session, or a download still under way. */
@@ -840,12 +860,12 @@ async function archivedDirsOf(projectsDirs: string[], sid: string): Promise<stri
  * under that id would put a new conversation where the old one belongs (2026-11-19: a resumed session whose history was
  * only in remote storage, with the storage's credentials refused, started over empty).
  */
-export async function restoreForStart(projectsDirs: string[], sid: string): Promise<string | null> {
+export async function restoreForStart(projectsDirs: string[], sid: string, why = 'a start or resume'): Promise<string | null> {
   if (!SID_RE.test(sid)) return null
   noteSessionOpened(sid)
   for (const dir of await archivedDirsOf(projectsDirs, sid)) {
     try {
-      if (await restoreSession(dir, sid, { retryRemote: true })) return path.join(dir, sid + '.jsonl')
+      if (await restoreSession(dir, sid, { retryRemote: true, why })) return path.join(dir, sid + '.jsonl')
     } catch (e) {
       // Its transcript is here (written since, or never set aside): the CLI goes on with it, and
       // the archive stays for a later restore, which keeps every copy.
@@ -872,9 +892,9 @@ const underAny = (p: string, roots: readonly string[]): boolean => {
  * projects dirs comes back plain before the command reads, stats or lists it.
  * Any other path costs one prefix check. Never throws.
  */
-export async function restoreForRead(p: unknown, projectsDirs: readonly string[]): Promise<void> {
+export async function restoreForRead(p: unknown, projectsDirs: readonly string[], why = 'a read'): Promise<void> {
   if (typeof p !== 'string' || !p || !underAny(p, projectsDirs)) return
-  await ensurePlain(p).catch(() => false)
+  await ensurePlain(p, why).catch(() => false)
 }
 
 /**
@@ -902,14 +922,14 @@ export async function plainFindResults(found: readonly string[], name: string): 
     // A session kept only in remote storage has nothing here but its manifest: restore it, answer its transcript.
     if (base.endsWith(MANIFEST_SUFFIX) && findNameMatch(base, name) && !base.includes(name)) {
       const plain = path.join(path.dirname(f), name)
-      if (!(await ensurePlain(plain).catch(() => false))) continue
+      if (!(await ensurePlain(plain, 'fs.find').catch(() => false))) continue
       if (!out.includes(plain)) out.push(plain)
       continue
     }
     if (base.includes(TMP_TAG) || base.includes(CONFLICT_TAG) || base.endsWith(ORIG_SUFFIX) || base.endsWith(MANIFEST_SUFFIX) || base.endsWith(LOCK_SUFFIX)) continue
     if (isArchivedTranscriptName(base) && !name.endsWith(ARCHIVE_SUFFIX)) {
       const plain = f.slice(0, -ARCHIVE_SUFFIX.length)
-      if (!(await ensurePlain(plain).catch(() => false))) continue
+      if (!(await ensurePlain(plain, 'fs.find').catch(() => false))) continue
       if (!out.includes(plain)) out.push(plain)
       continue
     }
@@ -951,10 +971,10 @@ export function liveTranscriptIdsFromPs(psOutput: string): Set<string> {
  * manifest is present): async, for callers on a busy event loop that already
  * know the dir. True when its transcript is plain afterwards. Never throws.
  */
-export async function restoreArchivedAt(dir: string, sid: string): Promise<boolean> {
+export async function restoreArchivedAt(dir: string, sid: string, why = 'a server read'): Promise<boolean> {
   if (!SID_RE.test(sid)) return false
   try { await fsp.access(manifestPath(dir, sid)) } catch { return false }
-  return restoreSession(dir, sid).catch(() => false)
+  return restoreSession(dir, sid, { why }).catch(() => false)
 }
 
 /** The pieces transcript-offload.ts shares with the archive: one lock, one manifest format, one way to place a file. */

@@ -147,7 +147,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -6051,6 +6051,8 @@ async function cmdTranscriptArchive(ws: ServerWebSocket<WsData>, id: number, cmd
 const HISTORY_FETCH_MS = 180_000
 // A restore's own warnings (a file kept twice, a fetch that failed) go to this daemon's log from the start.
 setArchiveLog((msg) => logMsg('warn', 'transcript archive', { msg }))
+// And each restore, with what asked for it (2026-12-10: 3,400 sessions came back and nothing named the reader).
+setArchiveInfo((msg, fields) => logMsg('info', msg, fields))
 /**
  * The server that fetches a session's history: its own Walnut's (only that Walnut's storage
  * holds it, gateway-identity-core.ts). A session no record names (one started before homes were
@@ -6118,7 +6120,7 @@ async function cmdTranscriptRestore(ws: ServerWebSocket<WsData>, id: number, cmd
   const sid = typeof cmd.sessionId === 'string' ? cmd.sessionId : ''
   if (!sid) return sendError(ws, id, 'transcript.restore: missing sessionId')
   try {
-    sendOk(ws, id, { path: await restoreSessionAnywhere(CLAUDE_PROJECTS_DIRS, sid) })
+    sendOk(ws, id, { path: await restoreSessionAnywhere(CLAUDE_PROJECTS_DIRS, sid, 'transcript.restore') })
   } catch (err) {
     sendError(ws, id, 'transcript.restore failed: ' + (err as Error).message)
   }

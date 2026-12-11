@@ -658,7 +658,7 @@ export async function resolveJsonlPathHostLocal(
   }
   // An archived session (transcript-archive.ts) comes back plain.
   for (const d of dirs) {
-    if (await restoreArchivedAt(path.join(projectsDir, d), sessionId)) return path.join(projectsDir, d, `${sessionId}.jsonl`);
+    if (await restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes')) return path.join(projectsDir, d, `${sessionId}.jsonl`);
   }
   return null;
 }

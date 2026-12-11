@@ -3533,6 +3533,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { startTaskDirSweep } = await import('../core/task-dir-sweep.js')
     const taskDirSweep = startTaskDirSweep()
     // Old Claude Code session history compressed on its host, restored on open (core/transcript-archive-sweep.ts).
+    // A restore this server does itself (a session file lookup, session changes) is logged with what asked for it.
+    ;(await import('../providers/transcript-archive.js')).setArchiveInfo((msg, fields) => log.session.info(msg, fields))
     const historyArchive = (await import('../core/transcript-archive-sweep.js')).startTranscriptArchiveSweep()
     // Removal of test runs' tasks, sessions and projects once idle (core/test-run-sweep.ts).
     const testRunSweep = (await import('../core/test-run-sweep.js')).startTestRunSweep()

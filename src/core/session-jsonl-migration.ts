@@ -80,7 +80,7 @@ export async function migrateSessionJsonlForCwd(
   try {
     // An archived session (transcript-archive.ts) comes back plain first, so it moves whole.
     const { restoreArchivedAt } = await import('../providers/transcript-archive.js');
-    await restoreArchivedAt(path.dirname(oldJsonl), sessionId);
+    await restoreArchivedAt(path.dirname(oldJsonl), sessionId, 'a jsonl migration');
     const jsonlResult = await moveIfPresent(oldJsonl, newJsonl);
     let subagentResult: string = 'skipped';
     try {

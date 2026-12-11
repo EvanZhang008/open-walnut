@@ -49,7 +49,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       filePath = HOME_DIR + filePath.slice(1)
     }
     // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS)
+    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.read')
 
     try {
       // Regular files ONLY, checked BEFORE open: open() on a FIFO with no writer
@@ -176,7 +176,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
     }
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS)
+    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.readBounded')
     if (filePath.includes('..')) return fail('fs.readBounded: invalid path (EDENIED)')
     if (!path.isAbsolute(filePath)) return fail('fs.readBounded: path must be absolute (EDENIED)')
     try {
@@ -261,7 +261,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       dirPath = HOME_DIR + dirPath.slice(1)
     }
     // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(dirPath, CLAUDE_PROJECTS_DIRS)
+    await restoreForRead(dirPath, CLAUDE_PROJECTS_DIRS, 'fs.ls')
 
     try {
       // detail:true adds per-file size/mtimeMs (one stat per entry) — used by the
@@ -334,7 +334,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       filePath = HOME_DIR + filePath.slice(1)
     }
     // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS)
+    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.stat')
 
     try {
       const st = await fs.promises.stat(filePath)
@@ -436,7 +436,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       filePath = HOME_DIR + filePath.slice(1)
     }
     // An archived session's transcript comes back plain first (transcript-archive.ts).
-    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS)
+    await restoreForRead(filePath, CLAUDE_PROJECTS_DIRS, 'fs.readRange')
 
     let fh: fs.promises.FileHandle | null = null
     try {

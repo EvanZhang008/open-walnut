@@ -159,7 +159,7 @@ export async function findLocalJsonlPath(sessionId: string, cwd?: string): Promi
   if (cwd) {
     const filePath = canonicalJsonlPath(sessionId, cwd);
     if (await fileExists(filePath)) return filePath;
-    if (await restoreArchivedAt(path.dirname(filePath), sessionId)) return filePath;
+    if (await restoreArchivedAt(path.dirname(filePath), sessionId, 'a session file lookup')) return filePath;
   }
 
   // Fallback: search all project directories
@@ -170,7 +170,7 @@ export async function findLocalJsonlPath(sessionId: string, cwd?: string): Promi
       if (await fileExists(filePath)) return filePath;
     }
     for (const dir of dirs) {
-      if (await restoreArchivedAt(path.join(projectsDir, dir), sessionId)) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
+      if (await restoreArchivedAt(path.join(projectsDir, dir), sessionId, 'a session file lookup')) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
     }
   } catch (err) {
     log.session.debug('failed to scan projects dir for session', {
