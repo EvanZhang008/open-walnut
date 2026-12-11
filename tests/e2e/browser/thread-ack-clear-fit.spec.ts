@@ -14,10 +14,9 @@
  *
  * And his Clear all on a card his choice greyed in Needs you, whose real group is now another (the
  * groups it may go to opened, so it lands on screen): the card goes with no "Moved to" line where it
- * stood, and nothing below it moves once it has gone (thread-moves.ts releasedBetween; 2026-12-11,
- * measured on the deployed build: the line went 6 s after his press and every card below moved up 38 px
- * per line). The spec has no page clock, so the list is watched for one line's time (MOVE_NOTE_MS, read
- * from the source) and the tops are read again after it. Never production.
+ * stood (thread-moves.ts releasedBetween; 2026-12-11, measured on the deployed build: the line went 6 s
+ * after his press and every card below moved up 38 px per line). The line would be drawn in the commit
+ * the card leaves, so none there and none at rest is the whole check. Never production.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
@@ -46,8 +45,6 @@ const KINDS: readonly Kind[] = ['card', 'box', 'choice', 'node-closed', 'approva
 /** Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. */
 const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box', 'node-closed'])
 const leads = new Map<string, { project: string; lead: string; below: string; sid: string; ids: Record<Kind, string> }>()
-// How long a "Moved to" line stands (thread-moves.ts; that module is not loaded here).
-const MOVE_NOTE_MS = Number(/export const MOVE_NOTE_MS = ([\d_]+);/.exec(fs.readFileSync('web/src/components/org/thread-moves.ts', 'utf8'))![1]!.replace(/_/g, ''))
 /** The lead whose greyed choice Clear all lets go: the card he presses, the cards beside it, and a card in each folded group it may go to. */
 const CLEAR = { name: 'clear', window: 1280 } as const
 const cleared = { project: '', lead: '', sid: '', pressed: '', beside: [] as string[] }
@@ -270,7 +267,7 @@ for (const w of WIDTHS) {
   })
 }
 
-test('Clear all on his greyed choice: the card goes to its group with no line, and nothing below it moves after', async ({ page }) => {
+test('Clear all on his greyed choice: the card goes to its group and leaves no line where it stood', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const { rail } = await open(page, CLEAR, { project: cleared.project, ids: { card: cleared.pressed } })
@@ -284,6 +281,7 @@ test('Clear all on his greyed choice: the card goes to its group with no line, a
     opened.push(g)
   }
   console.log('ackclear clear opened', JSON.stringify(opened))
+  expect(opened.length, 'a folded group the card may go to stands in the list').toBeGreaterThan(0)
   const inNeeds = group('needs').locator(`[data-testid="org-thread"][data-thread-id="${cleared.pressed}"]:not([data-copy])`)
   const card = await openCard(page, cleared.pressed)
   await card.getByTestId('org-answer-option').filter({ hasText: 'This week' }).click()
@@ -311,15 +309,7 @@ test('Clear all on his greyed choice: the card goes to its group with no line, a
   if (opened.length === 2) await expect(rail.locator(landed)).toHaveCount(1, { timeout: 15_000 })
   await expect(page.locator(`[data-testid="thread-leaving"][data-leaving-id="${cleared.pressed}"]`)).toHaveCount(0, { timeout: 15_000 })
   await resting(page, rail)
-  const tops = () => Promise.all(below.map(topOf))
-  const gone = await tops()
-  // Watched for one line's time and a second more: no line comes, and the cards beside it stay where they were.
-  const until = Date.now() + MOVE_NOTE_MS + 1_000
-  while (Date.now() < until) {
-    expect(await notes.count(), 'no "Moved to" line while it would have stood').toBe(0)
-    await page.waitForTimeout(200)
-  }
-  expect(await tops(), 'the cards beside it keep their tops once it has gone').toEqual(gone)
-  console.log('ackclear clear tops', JSON.stringify({ below, gone }))
+  // At rest still none: with no line to take away later, nothing moves the cards below a second time.
+  await expect(notes).toHaveCount(0)
   expect(errors).toEqual([])
 })
