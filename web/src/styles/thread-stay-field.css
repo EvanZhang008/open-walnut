@@ -37,6 +37,8 @@
 /* Laid in the textarea's own place (stay-said.tsx textPlace): the foot goes to the box's end, where the keys were. */
 .thread-stay-said[data-placed] { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; }
 .thread-stay-over:has(> .thread-stay-said[data-placed]) > .thread-stay-foot { margin-left: auto; position: relative; }
+/* Laid in the textarea's own place, size and scroll at his press (stay-said.tsx fieldAtPress): its words as the field showed them. */
+.thread-stay-said[data-placed="press"] { display: block; }
 .thread-stay-field .thread-stay-foot > .thread-ack-stay-label {
   position: static;
   transform: none;

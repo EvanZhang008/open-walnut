@@ -38,3 +38,13 @@ export function pickedOf(m: AckStays, id: string): string | undefined {
   const s = sentOf(m, id);
   return s?.pick ? s.text : undefined;
 }
+
+/**
+ * His typed reply (words or pictures, no option clicked) that holds the stay of `id`: the held field
+ * shows it with one "Sent", and the stay's word stands in the card's tools row (stay-label.tsx
+ * CardStayTools), never over his words. Pure.
+ */
+export function typedOf(m: AckStays, id: string): StaySent | undefined {
+  const s = sentOf(m, id);
+  return s && !s.pick ? s : undefined;
+}

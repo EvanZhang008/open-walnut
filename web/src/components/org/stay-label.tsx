@@ -10,6 +10,7 @@ import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWo
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckStayContext, AckUndoContext, useStayClear } from './useAckStay';
 import type { StayClear } from './ack-stay-release';
+import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
 
@@ -87,8 +88,9 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
   const closer = m.stays.get(threadId)?.closer;
   if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
-  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in the tools row (CardStayTools), not here.
-  if (cardLabelBox(m, threadId)) return null;
+  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in
+  // the tools row; held by his typed reply: its label stands in the tools row (CardStayTools), not here.
+  if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
@@ -143,11 +145,18 @@ function ClearKey({ clear }: { clear: StayClear }) {
  * at the row's start, in its flow and one key tall, so the row keeps its height (thread-ack-stay.css
  * `.is-tools`). A card greyed whole by its only box's Acknowledge says "Acknowledged" in that box's foot
  * (useBoxStay), where no Clear all fits; it offers Clear all here, so every card greyed whole offers it
- * (2026-12-11 review M4: a list whose greyed cards all came this way had none). Null for any other card.
+ * (2026-12-11 review M4: a list whose greyed cards all came this way had none). A card held by his typed
+ * reply says its word ("Replied") here with its Clear all, not over his words in the held field (stay-said.tsx;
+ * 2026-12-11 picture review). Null for any other card.
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useContext(AckStayContext);
   const clear = useStayClear();
+  const undo = useContext(AckUndoContext);
+  if (cardGreyed(m, threadId) && typedOf(m, threadId)) {
+    const can = !!undo && !!undoOf(m, threadId);
+    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  }
   if (!clear || !cardLabelBox(m, threadId)) return null;
   return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
 }

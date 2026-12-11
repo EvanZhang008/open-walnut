@@ -1,8 +1,12 @@
 /**
  * A decision's own field while his choice or reply holds the card greyed (useAckStay.tsx hold): the
  * field's own box as he left it. His typed words stay IN it (how many pictures went with them too),
- * greyed and not editable, and where its keys were (the send key) the stay's word ("Replied",
- * "Chose ...") and one quiet "Sent". The field stays mounted under that box, unseen, holding the height
+ * greyed and not editable, exactly as the field showed them at his press: the textarea's place, size and
+ * scroll read at his press (fieldAtPress), so the same lines show, wrapped the same; where its keys were
+ * (the send key) one quiet "Sent", inside the room the keys had, so nothing lies over his words; the
+ * stay's word ("Replied") with its Clear all stands in the card's tools row (stay-label.tsx CardStayTools;
+ * 2026-12-11 picture review: "Replied" lay over his last line and the result was said twice). After a
+ * click on an option the box holds the stay's word ("Chose ..."). The field stays mounted under that box, unseen, holding the height
  * it had at his send (ReplyComposer holdHeight); the box is laid over it (thread-stay-field.css), so the
  * card keeps the height it had at his press to the pixel and nothing in it moves (2026-12-11, his rule:
  * "no change, just grey out"; before, his words in a taller bubble grew the card 42 px, and earlier
@@ -14,6 +18,7 @@
  * that did not go takes the stay away: the field is back with his words and its error line.
  */
 import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { AckStayContext, useChoiceHeld } from './useAckStay';
 import { DecisionStayLabel } from './stay-label';
 import { sentOf } from './stay-sent';
@@ -40,28 +45,64 @@ function textPlace(field: HTMLElement | null): CSSProperties | null {
   return { position: 'absolute', left: r.left - f.left, top: 0, width: r.width, bottom: 0, paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, lineHeight: cs.lineHeight, fontSize: cs.fontSize };
 }
 
+/** His textarea at his press, in the field's own box (its border box): place, size, scroll, the room the keys had beside it, and its type. */
+interface FieldAtPress { left: number; top: number; width: number; height: number; scrollTop: number; room: number; type: CSSProperties }
+
+/** The live field's textarea read now, while it holds his words (none when empty or not drawn). `live`: the field's holder. */
+function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
+  const root = live?.firstElementChild?.firstElementChild;
+  const ta = live?.querySelector('textarea');
+  if (!(root instanceof HTMLElement) || !ta || !ta.value.trim()) return null;
+  const f = root.getBoundingClientRect();
+  const r = ta.getBoundingClientRect();
+  const cs = getComputedStyle(ta);
+  return {
+    left: r.left + ta.clientLeft - f.left, top: r.top + ta.clientTop - f.top, width: ta.clientWidth, height: ta.clientHeight, scrollTop: ta.scrollTop, room: f.right - r.right,
+    type: { paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, font: cs.font, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, wordSpacing: cs.wordSpacing, overflowWrap: cs.overflowWrap as CSSProperties['overflowWrap'], wordBreak: cs.wordBreak as CSSProperties['wordBreak'], tabSize: cs.tabSize },
+  };
+}
+
+/** Where his words and "Sent" go in the held box: his textarea's place at his press (`at`), else laid at the box's end (textPlace). */
+function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CSSProperties; foot?: CSSProperties; scrollTop?: number } | null {
+  const over = box?.querySelector<HTMLElement>('.thread-stay-over');
+  if (!at || !over) { const said = textPlace(box); return said ? { said } : null; }
+  // From the box's inner edge (its 1 px border is the field's own); "Sent" no wider than the keys' room, less the box's own edge.
+  const edge = over.clientLeft + parseFloat(getComputedStyle(over).paddingRight || '0');
+  return {
+    said: { position: 'absolute', boxSizing: 'border-box', left: at.left - over.clientLeft, top: at.top - over.clientTop, width: at.width, height: at.height, overflow: 'hidden', whiteSpace: 'pre-wrap', ...at.type },
+    foot: { maxWidth: Math.max(0, at.room - edge), overflow: 'hidden' },
+    scrollTop: at.scrollTop,
+  };
+}
+
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it. */
 export function HeldField({ threadId, field }: { threadId: string; field: ReactNode }) {
   const held = useChoiceHeld(threadId);
   const sent = sentOf(useContext(AckStayContext), threadId);
   const box = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<CSSProperties | null>(null);
-  useLayoutEffect(() => { setPlace(held ? textPlace(box.current) : null); }, [held]);
+  const said = useRef<HTMLDivElement>(null);
+  // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).
+  const atPress = useRef<FieldAtPress | null>(null);
+  const read = useLeanCallback((): void => { if (!held) atPress.current = fieldAtPress(box.current) ?? atPress.current; }, [held]);
   const words = sent && !sent.pick ? sent : null;
+  const [place, setPlace] = useState<ReturnType<typeof heldPlace>>(null);
+  useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
+  // The same lines as at his press: the textarea's own scroll.
+  useLayoutEffect(() => { if (said.current && place?.scrollTop !== undefined) said.current.scrollTop = place.scrollTop; }, [place]);
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
-  if (!held) return <div className="thread-stay-live"><div className="thread-stay-live">{field}</div></div>;
+  if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div></div>;
   return (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="">
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className="thread-stay-over wn-input is-line" data-testid="thread-stay-box">
-        <div className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place, 'data-placed': '' } : {})}>
+        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrollTop !== undefined ? 'press' : '' } : {})}>
           {words?.text && <span data-testid="thread-stay-said-words">{words.text}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>
-        <div className="thread-stay-foot">
-          <DecisionStayLabel threadId={threadId} />
-          {words && <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span>}
+        {/* One word for the result where the send key was; after a click, the stay's word in the empty box. */}
+        <div className="thread-stay-foot" {...(words && place?.foot ? { style: place.foot } : {})}>
+          {words ? <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span> : <DecisionStayLabel threadId={threadId} />}
         </div>
       </div>
     </div>
