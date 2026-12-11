@@ -257,9 +257,10 @@ test('a re-sort that takes the row at the top of the view away does not scroll t
   expect(Math.abs(nextAfter!.top - next.top), 'the list followed the row it re-sorted').toBeLessThanOrEqual(40)
 })
 
-// Hidden Home reads no box of its own (useScrollAnchor.ts): the list's place is
-// not held while Home is behind Org, and the row the person read goes back where it stood as Home
-// shows again, however the list changed above it meanwhile (2026-12-10).
+// Hidden Home reads no box of its own (useScrollAnchor.ts) and draws no task write (TodoPanel holds
+// its tasks while away): the list's place is not held while Home is behind Org, and the row the
+// person read goes back where it stood as Home shows again and the list takes what changed above
+// it meanwhile (2026-12-10; the writes drawn on the return, 2026-12-11).
 test('the rows on screen are where they were after a visit to Org while tasks came and went above them', async ({ page, baseURL }) => {
   const project = `0 Keeps place away ${tag}`
   const ids = await openScrolledProject(page, baseURL!, project)
@@ -273,12 +274,14 @@ test('the rows on screen are where they were after a visit to Org while tasks ca
   const added = await Promise.all([make(page, 'away a', project), make(page, 'away b', project)])
   const top = ids[ids.length - 1]!
   await drop(page, top)
-  for (const id of added) await expect(page.locator(`[data-task-id="${id}"]`)).toBeAttached({ timeout: 15_000 })
-  await expect(page.locator(`[data-task-id="${top}"]`)).toHaveCount(0, { timeout: 15_000 })
+  // Home's list is not drawn while it is behind Org (TodoPanel holds its tasks while away, 2026-12-11):
+  // the writes reach the page here, and the list takes them as Home shows again.
   await page.waitForTimeout(1_000)
 
   await page.locator('.sidebar-home-group a[href="/"]').click()
   await expect(page.locator('.todo-panel-item').first()).toBeVisible({ timeout: 30_000 })
+  for (const id of added) await expect(page.locator(`[data-task-id="${id}"]`)).toBeAttached({ timeout: 15_000 })
+  await expect(page.locator(`[data-task-id="${top}"]`)).toHaveCount(0, { timeout: 15_000 })
   await frames(page)
   expectHeld(await rowsOnScreen(page), shown, 'back from Org')
   for (const id of added) expect(await aboveView(page, id), `${id.slice(0, 8)} above the view`).toBe(true)
