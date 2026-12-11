@@ -72,6 +72,10 @@ func clearOfPockets(_ band: ClosedRange<CGFloat>, _ pockets: [ClosedRange<CGFloa
     return top...max(top, bottom)
 }
 
+/// How deep the top scroll-edge pocket reaches into the list band, with `pocketClearance`: about
+/// 55 pt under the navigation bar (`scrollPockets`).
+let topPocketDepth: CGFloat = 64
+
 /// How far (points, down positive) a frame must move to lie inside `band`: 0 when it does. The
 /// smallest move that gets it there with `margin` to spare, so what sits next to it stays in view.
 /// A frame taller than the band is in place with its top in the band's upper half.
@@ -82,6 +86,12 @@ func clearOfPockets(_ band: ClosedRange<CGFloat>, _ pockets: [ClosedRange<CGFloa
 /// back and forth until the tries run out (2026-12-10, CI run 48631487794: a 476.7 pt card in the
 /// 487 pt band clear of the scroll-edge pockets had 12 pt to land in; 16 drags went 399, 406, 435,
 /// 498 and round again). `ListScrollBandUITests` holds every height to it.
+///
+/// A frame within `topPocketDepth` of the band's height and not whole in it is in place with its
+/// top just under the band's top. The band is that much shorter once the top pocket shows, and the
+/// list's first row, too tall to fit under its own top, would be sent up by one band and back down
+/// by the other until the tries ran out (a model of CI run 48631487794's loop: a first row 503 to
+/// 545 pt tall under a 546 pt band). `ListScrollBandUITests` holds every height to settling there.
 func distanceIntoBand(_ frame: CGRect, _ band: ClosedRange<CGFloat>, margin: CGFloat = 16) -> CGFloat {
     let lo = band.lowerBound, hi = band.upperBound
     if frame.height >= hi - lo {
@@ -90,6 +100,9 @@ func distanceIntoBand(_ frame: CGRect, _ band: ClosedRange<CGFloat>, margin: CGF
     let slack = max(1, margin - (hi - lo - frame.height) / 2)
     if frame.minY >= lo - slack && frame.maxY <= hi + slack { return 0 }
     let room = min(margin, (hi - lo - frame.height) / 2)
+    if frame.height > hi - lo - topPocketDepth {
+        return frame.minY >= lo - 1 && frame.minY <= lo + topPocketDepth + margin ? 0 : lo + room - frame.minY
+    }
     let top = frame.minY < lo ? lo + room : hi - room - frame.height
     return top - frame.minY
 }
@@ -184,7 +197,10 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
         }
     }
     waitStill(target, timeout: 3)
-    return target.exists && !target.frame.isEmpty && need(target.frame) == 0
+    let there = target.exists && !target.frame.isEmpty && need(target.frame) == 0
+    // What the failure message cannot say: where it stopped, in which band.
+    if !there { print("scrollList gave up on \(target.identifier): frame \(target.frame), band \(shown?() ?? listBand(app))") }
+    return there
 }
 
 /// Scrolls until `target` lies whole in the list band (`listBand`), moving the list as little as
