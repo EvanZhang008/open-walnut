@@ -87,6 +87,22 @@ describe('type checks in scripts run under a working node when there is one', ()
       fakeNode(path.join(dir, 'old'), 12)
       expect(pick([path.join(dir, 'old'), '/usr/bin', '/bin'])).toBe('/opt/bun/bin/bun')
     }))
+    // 2026-12-11: web/'s check of main used 4.2 GB under node's default 4.2 GB old space, and a
+    // change of a few lines died out of memory in every check that ran it this way.
+    const nodeOptions = (dirs: string[], given?: string) => execFileSync('/bin/bash', ['-c', `. "${lib}"; walnut_tsc_runtime /opt/bun/bin/bun; printf %s "$NODE_OPTIONS"`], {
+      env: { PATH: dirs.join(':'), ...(given === undefined ? {} : { NODE_OPTIONS: given }) }, encoding: 'utf-8',
+    })
+    it('gives a node an 8 GB old space, keeping the options and a limit the caller set', () => withTmp((dir) => {
+      fakeNode(path.join(dir, 'ok'), 22)
+      const dirs = [path.join(dir, 'ok'), '/usr/bin', '/bin']
+      expect(nodeOptions(dirs)).toBe('--max-old-space-size=8192')
+      expect(nodeOptions(dirs, '--enable-source-maps')).toBe('--enable-source-maps --max-old-space-size=8192')
+      expect(nodeOptions(dirs, '--max-old-space-size=12000')).toBe('--max-old-space-size=12000')
+    }))
+    it('leaves NODE_OPTIONS alone when bun runs the check', () => withTmp((dir) => {
+      fakeNode(path.join(dir, 'old'), 12)
+      expect(nodeOptions([path.join(dir, 'old'), '/usr/bin', '/bin'])).toBe('')
+    }))
     it('keeps bun on a machine with no node', () => withTmp((dir) => {
       fs.mkdirSync(path.join(dir, 'empty'))
       expect(pick([path.join(dir, 'empty')])).toBe('/opt/bun/bin/bun')
