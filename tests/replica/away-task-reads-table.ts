@@ -85,6 +85,7 @@ export const AWAY_TASK_READS: Readonly<Record<string, AwayTaskReadDecision>> = {
   'GET /api/sessions/:sessionId': { answer: 'host', why: RECORD },
   'GET /api/v1/sessions/:id': { answer: 'host', why: RECORD },
   'GET /api/sessions/:sessionId/history': { answer: 'host', why: SELF_HOST },
+  'GET /api/sessions/:sessionId/held-notes': { answer: 'leader', why: 'the held notes live in the leader\'s held store, which no replica copies: needs_leader held_notes_need_leader, never an empty list' },
   'GET /api/v1/sessions/:id/history': { answer: 'host', why: SELF_HOST },
   'GET /api/v1/sessions/:id/transcript': { answer: 'host', why: `task_history's conversation: ${SELF_HOST}` },
   'GET /api/sessions/:sessionId/subagent/:agentId/history': { answer: 'host', why: HOST_DAEMON },

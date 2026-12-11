@@ -88,6 +88,8 @@ export const EventNames = {
   SESSION_BATCH_FAILED: 'session:batch-failed',
   SESSION_DELIVERY_HELD: 'session:delivery-held',
   SESSION_MESSAGE_QUEUED: 'session:message-queued',
+  // What waits for a session's next message changed (held-notices-store.ts heldChanged): the chat reads its list again.
+  SESSION_HELD_NOTES_CHANGED: 'session:held-notes-changed',
   // A session's saved messages (Save for later) changed: browsers re-read them (sessions/saved-messages.ts).
   SAVED_MESSAGES_CHANGED: 'saved-messages:changed',
   SESSION_SYSTEM_EVENT: 'session:system-event',

@@ -11,6 +11,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+vi.mock('@/api/ws', () => ({ wsClient: { onEvent: () => {}, offEvent: () => {} } }))
 
 import { HeldNotesView, heldNotesWords } from '../../web/src/components/sessions/HeldNotesLine'
 import type { HeldNote } from '../../web/src/api/held-notes'
@@ -39,7 +40,16 @@ beforeAll(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
   win = dom.window as unknown as Window & typeof globalThis
 })
+class MemStorage {
+  private m = new Map<string, string>()
+  getItem(k: string) { return this.m.has(k) ? this.m.get(k)! : null }
+  setItem(k: string, v: string) { this.m.set(k, String(v)) }
+  removeItem(k: string) { this.m.delete(k) }
+  clear() { this.m.clear() }
+}
+
 beforeEach(() => {
+  ;(globalThis as { localStorage?: unknown }).localStorage = new MemStorage()
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -56,12 +66,12 @@ describe('HeldNotesView', () => {
   })
 
   it('draws nothing when nothing waits', async () => {
-    await render(createElement(HeldNotesView, { notes: [] }))
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes: [] }))
     expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
   })
 
   it('folded by default; a click lists each title in full with its sender and time; a second click folds it', async () => {
-    await render(createElement(HeldNotesView, { notes }))
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes }))
     const toggle = host.querySelector('[data-testid="held-notes-toggle"]')
     expect(toggle?.textContent).toContain('3 notes wait for this session\'s next message')
     expect(toggle?.getAttribute('aria-expanded')).toBe('false')
@@ -75,12 +85,37 @@ describe('HeldNotesView', () => {
     expect(items[0].querySelector('time')?.getAttribute('dateTime') ?? items[0].querySelector('time')?.getAttribute('datetime')).toBe('2026-12-10T04:22:00.000Z')
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.getAttribute('aria-expanded')).toBe('true')
 
+    expect(host.querySelector('[data-testid="held-notes-line"]')?.getAttribute('role')).toBe('status')
+
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
     expect(host.querySelector('[data-testid="held-notes-list"]')).toBeNull()
   })
 
+  it('its open state is kept per session', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes }))
+    await click(host.querySelector('[data-testid="held-notes-toggle"]'))
+    await render(createElement(HeldNotesView, { sessionId: 's3', notes }))
+    expect(host.querySelector('[data-testid="held-notes-list"]')).toBeNull()
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes }))
+    expect(host.querySelector('[data-testid="held-notes-list"]')).not.toBeNull()
+  })
+
+  it('its × hides it until another note comes', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes: notes.slice(0, 2) }))
+    await click(host.querySelector('[data-testid="held-notes-close"]'))
+    expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
+    await render(createElement(HeldNotesView, { sessionId: 's1', notes }))
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('3 notes wait')
+  })
+
+  it('a note that says why it waits beyond the next message shows that line', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's4', notes: [{ ...notes[0], why: 'it goes on its own with its batch at 05:26' }] }))
+    await click(host.querySelector('[data-testid="held-notes-toggle"]'))
+    expect(host.querySelector('.held-notes-item')?.textContent).toContain('it goes on its own with its batch at 05:26')
+  })
+
   it('one note reads in the singular', async () => {
-    await render(createElement(HeldNotesView, { notes: notes.slice(2) }))
+    await render(createElement(HeldNotesView, { sessionId: 's2', notes: notes.slice(2) }))
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('1 note waits for this session\'s next message')
   })
 })

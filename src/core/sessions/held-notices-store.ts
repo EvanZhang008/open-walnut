@@ -684,6 +684,8 @@ const SLOW_WRITE_MS = 50;
  * in memory only). Never rejects. A no-op (true) until the file was opened.
  */
 export function persist(): Promise<boolean> {
+  // Every change of what is held ends in a persist (or a take, pendingHeldNotices): browsers hear of it.
+  heldChanged();
   if (!opened) return Promise.resolve(true);
   if (queuedWrite) return queuedWrite;
   const gen = generation;
@@ -715,6 +717,38 @@ export function persist(): Promise<boolean> {
   return next;
 }
 
+// ── telling browsers ──
+
+/** What each session held at the last `session:held-notes-changed` round: one event per session that changed. */
+let lastSeen = new Map<string, string>();
+let changeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function signatureOf(slot: Map<string, Held>): string {
+  return [...slot].map(([key, v]) => `${key}\u0000${v.at}\u0000${v.parts?.length ?? 0}\u0000${v.text.length}`).join('\u0001');
+}
+
+/**
+ * Something held may have changed: once this tick is over, every session whose held items differ
+ * from the last round gets one `session:held-notes-changed` (the chat's held-notes line reads its
+ * list again, experiment held_notes_visible). Called by persist (every hold, put back, move, drop
+ * and cut ends in one) and by the take (pendingHeldNotices), so no writer has to remember it.
+ */
+export function heldChanged(): void {
+  if (changeTimer) return;
+  changeTimer = setTimeout(() => {
+    changeTimer = null;
+    const now = new Map<string, string>();
+    for (const [sid, slot] of held) if (slot.size) now.set(sid, signatureOf(slot));
+    const changed = [...new Set([...now.keys(), ...lastSeen.keys()])].filter((sid) => now.get(sid) !== lastSeen.get(sid));
+    lastSeen = now;
+    if (!changed.length) return;
+    void import('../event-bus.js').then(({ bus, EventNames }) => {
+      for (const sessionId of changed) bus.emit(EventNames.SESSION_HELD_NOTES_CHANGED, { sessionId }, ['web-ui'], { source: 'held-notices' });
+    }).catch(() => {});
+  }, 0);
+  (changeTimer as { unref?: () => void }).unref?.();
+}
+
 /** Server stop: resolves once every write asked for is on disk. */
 export async function closeStore(): Promise<void> {
   await writeChain;
@@ -736,6 +770,9 @@ export function clearNow(removeFile = true): void {
   tells.length = 0;
   tellsOut.clear();
   quietWaitWhy.clear();
+  lastSeen = new Map();
+  if (changeTimer) clearTimeout(changeTimer);
+  changeTimer = null;
   opened = false;
   writable = true;
   loaded = false;

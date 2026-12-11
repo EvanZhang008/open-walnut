@@ -5,14 +5,16 @@
  *
  * 2026-12-10: eight Slack digest notes for a task that waited on the user sat held 11 to 22 hours,
  * one of them a meeting the next morning; a held note was in no chat, so nobody saw it. Every held
- * item is listed: each part of a folded key (a quiet note of a session, a script or Walnut, a
- * threads-below batch, a topic's lines, a sender's tell, a row of riding notices) and each plain
- * key (a subtask's completion, a request past its deadline, an overdue reminder, a topic not taken).
- * What a message has already taken (the store's `taken`) is not listed: it rides that queued row.
+ * item is listed: each part of a folded key and each plain key, by the kinds in HELD_KINDS (a key
+ * of no known kind still lists, as Walnut's, and is logged; tests/web/routes/session-held-notes.test.ts
+ * fails on a hold call whose key is of no kind here). What the next take would drop (past its age
+ * limit, or its requests all answered) is not listed, and neither is what a message has already
+ * taken (the store's `taken`): it rides that queued row.
  */
+import { log } from '../../logging/index.js';
 import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
-import { heldNoteState } from './held-notices.js';
+import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides } from './held-notices.js';
 import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, storeLoading, type Held } from './held-notices-store.js';
 
 export interface HeldNoteView {
@@ -21,18 +23,85 @@ export interface HeldNoteView {
   mid?: string;
   /** Its own title, else the first line of its words, plain. */
   title: string;
-  /** Who sent it: the sending task's title, a script's name, or "Walnut". */
+  /** Who sent it: the sending task's (or session's) title, a script's name, or "Walnut". */
   from: string;
   /** session | script | walnut, as the store says (Walnut's own when the store says nothing). */
   by: string;
   /** When it was held (ISO). */
   at: string;
-  /** Why it still waits (heldNoteState), when the note has a message id. */
+  /** Why it still waits, when that is more than riding the next message (heldPartWhy). */
   why?: string;
 }
 
-const RIDES = 'it rides this session\'s next message; it starts no turn of its own';
-const THREADS_BELOW_KEY = `${QUIET_NOTE_KEY}threads-below`;
+type Sender = { from: string; by: string };
+type Kind = { prefix: string; sender: (key: string, v: Held, part: unknown, senders: SenderCache) => Promise<Sender> };
+type SenderCache = Map<string, Promise<string>>;
+
+/** The envelope's own sender (attrs.from) or its topic, else Walnut. */
+function envelopeFrom(text: string): string {
+  const env = parseWalnutMessage(text);
+  return env?.attrs.about?.trim() || env?.attrs.from?.trim() || 'Walnut';
+}
+
+/** A Walnut notice: its envelope names who it is from (a part's own, else the notice's: a topic's lines have none). */
+const walnutNotice = async (_key: string, v: Held, part: unknown): Promise<Sender> => {
+  const words = part === null ? v.text : wordsOf(part);
+  return { from: envelopeFrom(parseWalnutMessage(words) ? words : v.text), by: 'walnut' };
+};
+
+/** A script's or Walnut's sender name, from its key (`quiet-note:<label>@<host>`, session-send-core.ts). */
+function labelOfKey(key: string): string {
+  const rest = key.slice(QUIET_NOTE_KEY.length);
+  const at = rest.lastIndexOf('@');
+  return (at > 0 ? rest.slice(0, at) : rest).replace(/^automation:\s*/, '').trim();
+}
+
+/** A sending session's name: its task's title, else the session's own (sender-name.ts), read once per list. */
+function sessionTitle(sid: string | undefined, taskId: string | undefined, senders: SenderCache): Promise<string> {
+  const k = `${sid ?? ''}\u0000${taskId ?? ''}`;
+  let p = senders.get(k);
+  if (!p) {
+    p = (async () => {
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      const rec = sid ? await getSessionByClaudeId(sid).catch(() => null) : null;
+      return senderTitleOf(rec ? { title: rec.title, taskId: rec.taskId ?? taskId ?? null } : { taskId: taskId ?? null });
+    })().catch(() => '');
+    senders.set(k, p);
+  }
+  return p;
+}
+
+/**
+ * Every kind of held key (the writers: quiet-notes.ts, org/thread-below-notice.ts, wake-policy.ts,
+ * topics/topic-delivery.ts, held-notices-sweep.ts, subtask-notices.ts, session-request-notify.ts,
+ * topics/topic-replies.ts). Longest prefix first: threads-below is a quiet-note key too.
+ */
+export const HELD_KINDS: readonly Kind[] = [
+  { prefix: `${QUIET_NOTE_KEY}threads-below`, sender: async () => ({ from: 'Your message on a thread below', by: 'walnut' }) },
+  {
+    prefix: QUIET_NOTE_KEY,
+    sender: async (key, _v, part, senders) => {
+      const m = metaOf(part);
+      const by = m.by ?? (key.startsWith(`${QUIET_NOTE_KEY}Walnut (`) ? 'walnut' : m.from ? 'session' : 'script');
+      if (by === 'session') return { from: (await sessionTitle(m.from, m.fromTask, senders)) || 'a task', by };
+      return { from: labelOfKey(key) || 'a script', by };
+    },
+  },
+  { prefix: 'riding-notices', sender: walnutNotice },
+  { prefix: 'topic:', sender: walnutNotice },
+  { prefix: DROP_TELL_KEY, sender: async () => ({ from: 'Walnut', by: 'walnut' }) },
+  { prefix: 'subtask-completed:', sender: walnutNotice },
+  { prefix: 'request-timeout:', sender: walnutNotice },
+  { prefix: 'overdue:', sender: walnutNotice },
+  { prefix: 'topic-not-taken:', sender: walnutNotice },
+];
+
+/** The kind of a held key, or null for a key no kind here knows. */
+export function heldKindOf(key: string): Kind | null {
+  return HELD_KINDS.find((k) => key === k.prefix || key.startsWith(k.prefix)) ?? null;
+}
+
+const unknownLogged = new Set<string>();
 
 /** The first line of a notice's words that says something, out of its envelope and quote marks. */
 export function firstLine(text: string): string {
@@ -44,7 +113,7 @@ export function firstLine(text: string): string {
   return '';
 }
 
-/** The words a part carries: a quiet note's text, a topic fold's lines, or the part itself (riding notices). */
+/** The words a part carries: a quiet note's or a riding row's text, a topic fold's lines, or the part itself (an older riding row). */
 function wordsOf(part: unknown): string {
   if (typeof part === 'string') return part;
   const p = part as { text?: unknown; lines?: unknown };
@@ -53,51 +122,37 @@ function wordsOf(part: unknown): string {
   return '';
 }
 
-/** A script's or Walnut's sender name, from its key (`quiet-note:<label>@<host>`, session-send-core.ts). */
-function labelOfKey(key: string): string {
-  const rest = key.slice(QUIET_NOTE_KEY.length);
-  const at = rest.lastIndexOf('@');
-  return (at > 0 ? rest.slice(0, at) : rest).replace(/^automation:\s*/, '').trim();
-}
-
-/** The envelope's own sender (attrs.from) or its topic, else Walnut. */
-function envelopeFrom(text: string): string {
-  const env = parseWalnutMessage(text);
-  return env?.attrs.about?.trim() || env?.attrs.from?.trim() || 'Walnut';
-}
-
-async function fromOf(key: string, v: Held, part: unknown): Promise<{ from: string; by: string }> {
-  const m = metaOf(part);
-  if (key === THREADS_BELOW_KEY) return { from: 'Your message on a thread below', by: 'walnut' };
-  if (key === DROP_TELL_KEY) return { from: 'Walnut', by: 'walnut' };
-  if (key.startsWith(QUIET_NOTE_KEY)) {
-    const by = m.by ?? (key.startsWith(`${QUIET_NOTE_KEY}Walnut (`) ? 'walnut' : m.from ? 'session' : 'script');
-    if (by === 'session') {
-      const title = await senderTitleOf({ taskId: m.fromTask ?? null }).catch(() => '');
-      return { from: title || 'a task', by };
-    }
-    return { from: labelOfKey(key) || 'a script', by };
-  }
-  return { from: envelopeFrom(typeof part === 'string' ? part : v.text), by: m.by ?? 'walnut' };
-}
-
 /** Every held item for `sessionId`, oldest first. */
-export async function listHeldNotes(sessionId: string): Promise<HeldNoteView[]> {
+export async function listHeldNotes(sessionId: string, now = Date.now()): Promise<HeldNoteView[]> {
   const loading = storeLoading();
   if (loading) await loading;
   const slot = held.get(sessionId);
   if (!slot) return [];
+  const senders: SenderCache = new Map();
   const out: Array<HeldNoteView & { ms: number }> = [];
   for (const [key, v] of [...slot]) {
+    if (!(await heldStillRides(v, now))) continue;
+    let kind = heldKindOf(key);
+    if (!kind) {
+      if (!unknownLogged.has(key)) {
+        unknownLogged.add(key);
+        log.session.warn('held notes list: a held key of no known kind, listed as Walnut\'s', { sessionId, key });
+      }
+      kind = { prefix: '', sender: walnutNotice };
+    }
     const parts = v.parts?.length ? v.parts : [null];
     for (const part of parts) {
       const m = metaOf(part);
       const ms = typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : v.at;
-      const title = (typeof m.title === 'string' && m.title.replace(/\s+/g, ' ').trim()) || firstLine(part === null ? v.text : wordsOf(part)) || firstLine(v.text) || '(no words)';
-      const { from, by } = await fromOf(key, v, part);
+      const title = (typeof m.title === 'string' && m.title.replace(/\s+/g, ' ').trim())
+        || firstLine(part === null ? v.text : wordsOf(part)) || firstLine(v.text) || '(no words)';
+      const { from, by } = await kind.sender(key, v, part, senders);
       const mid = typeof m.mid === 'string' && m.mid ? m.mid : undefined;
-      const why = mid ? (await heldNoteState(mid).catch(() => null))?.why : undefined;
-      out.push({ key, ...(mid ? { mid } : {}), title, from, by, at: new Date(ms).toISOString(), why: why ?? RIDES, ms });
+      const why = heldPartWhy(sessionId, key, part);
+      out.push({
+        key, ...(mid ? { mid } : {}), title, from, by, at: new Date(ms).toISOString(),
+        ...(why !== RIDES_WHY && why !== WALNUT_RIDES_WHY ? { why } : {}), ms,
+      });
     }
   }
   return out.sort((a, b) => a.ms - b.ms).map(({ ms: _ms, ...rest }) => rest);

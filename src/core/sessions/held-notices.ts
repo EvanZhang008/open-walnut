@@ -26,7 +26,7 @@
 import {
   DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, held, heldTellOf, metaOf, persist, queueTell, quietWatched,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
-  clearNow, type DropTell, type Held, type PartMeta, type TellKind,
+  clearNow, heldChanged, type DropTell, type Held, type PartMeta, type TellKind,
 } from './held-notices-store.js';
 import { log } from '../../logging/index.js';
 import { callerItemLine } from './caller-notice.js';
@@ -109,6 +109,7 @@ export function dropParts(sid: string, parts: readonly unknown[], why: string, n
     queued = true;
   }
   if (queued) flushTellsSoon();
+  heldChanged();
   // A tell that such a note still waits is stale now: the drop's own tell says what became of it.
   forgetWaitingTells(parts.map((p) => metaOf(p).mid).filter((x): x is string => !!x));
 }
@@ -373,6 +374,16 @@ async function anyRequestOpen(ids: readonly string[]): Promise<boolean> {
   return false;
 }
 
+/** A notice held while requests are open (`whileOpen`) still rides while any of them is (an error reads open). */
+async function stillOpen(v: Held): Promise<boolean> {
+  return !v.whileOpen?.length || anyRequestOpen(v.whileOpen).catch(() => true);
+}
+
+/** Does this held notice still ride the next message: the next take (pendingHeldNotices) would not drop it. */
+export async function heldStillRides(v: Held, now = Date.now()): Promise<boolean> {
+  return !expiredByAge(v, now) && stillOpen(v);
+}
+
 let nextToken = 1;
 
 /**
@@ -393,6 +404,7 @@ export async function pendingHeldNotices(sessionId: string, now = Date.now()): P
   const slot = held.get(sessionId);
   if (!slot) return null;
   held.delete(sessionId);
+  heldChanged();
   const token = nextToken++;
   const t = { sid: sessionId, at: now, entries: [...slot] };
   taken.set(token, t);
@@ -401,7 +413,7 @@ export async function pendingHeldNotices(sessionId: string, now = Date.now()): P
   for (const [k, v] of t.entries) {
     if (expiredByAge(v, now)) { dropParts(sessionId, v.parts ?? [], DROP_WHY.age, now); dropped = true; continue; }
     // A notice its own news overtook (the request got its reply) is dropped, never sent stale.
-    if (v.whileOpen?.length && !(await anyRequestOpen(v.whileOpen).catch(() => true))) { dropped = true; continue; }
+    if (!(await stillOpen(v))) { dropped = true; continue; }
     keep.push([k, v]);
   }
   t.entries = keep;
@@ -499,9 +511,7 @@ export async function heldNoteState(mid: string): Promise<{
     const tell = tellState(mid);
     return {
       message_id: mid, state: 'waiting', at: new Date(waiting.at).toISOString(), session_id: waiting.sid,
-      ...(waiting.key.startsWith(QUIET_NOTE_KEY) ? {
-        why: quietWatched(waiting.key, waiting.part) ? quietWaitWhy(waiting.sid, !!metaOf(waiting.part).batch) : 'Walnut\'s own notice: it rides its target\'s next message and wakes nothing',
-      } : {}),
+      ...(waiting.key.startsWith(QUIET_NOTE_KEY) ? { why: heldPartWhy(waiting.sid, waiting.key, waiting.part) } : {}),
       ...(tell ? { sender_told: tell }
         : waiting.key.startsWith(QUIET_NOTE_KEY) && (!quietWatched(waiting.key, waiting.part) || !metaOf(waiting.part).from)
           ? { sender_told: noSenderWords(waiting.key, waiting.part) }
@@ -520,6 +530,20 @@ export async function heldNoteState(mid: string): Promise<{
     };
   }
   return { message_id: mid, state: 'unknown' };
+}
+
+/** What every held notice that is no quiet note (and Walnut's own quiet notes) waits for: nothing but the next message. */
+export const RIDES_WHY = 'it rides its target\'s next message';
+export const WALNUT_RIDES_WHY = 'Walnut\'s own notice: it rides its target\'s next message and wakes nothing';
+
+/**
+ * Why one held part still waits (op_result's `why`, the chat's held-notes list): a quiet note the
+ * lap watches by when it goes (quietWaitWhy: the lap's word on its target, its batch's time or
+ * QUIET_NOTE_BATCH's), Walnut's own by WALNUT_RIDES_WHY, any other notice by RIDES_WHY.
+ */
+export function heldPartWhy(sid: string, key: string, part: unknown): string {
+  if (!key.startsWith(QUIET_NOTE_KEY)) return RIDES_WHY;
+  return quietWatched(key, part) ? quietWaitWhy(sid, !!metaOf(part).batch) : WALNUT_RIDES_WHY;
 }
 
 /** A tell about this note still held for its sender: where it waits, and why. */
@@ -546,7 +570,7 @@ function quietWaitWhy(sid: string, batch = false): string {
   }
   const due = batchDue(sid);
   if (due) return `it rides its target's next message, or the batch of notices held with it, which goes on its own ${when(due)}`;
-  return 'it rides its target\'s next message';
+  return RIDES_WHY;
 }
 
 /** Test seam: forget every held notice (and the file, when this process opened it). */

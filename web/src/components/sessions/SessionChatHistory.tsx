@@ -7431,7 +7431,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             when the last answer has no Asked-from list to go before. */}
         {!stripPlaced && pageStrip}
         {/* What waits for this session's next message, unseen otherwise (experiment held_notes_visible). */}
-        {heldNotesOn && !onQuestionPage && sessionId && <HeldNotesLine sessionId={sessionId} refreshKey={historyVersion} />}
+        {heldNotesOn && !onQuestionPage && !readTimeline && rowsBelow === 0 && sessionId && <HeldNotesLine sessionId={sessionId} />}
         {!isStreaming && rowsBelow === 0 && <SessionWorkingIndicator sessionId={sessionId} />}
         {/* Floating scroll-to-bottom arrow — sticky to bottom of scroll viewport */}
         {/* Phone: a prompt pill stacked over the jump pill (PhoneTimelinePills). */}

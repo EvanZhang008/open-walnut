@@ -2,8 +2,9 @@
  * Notes that wait show in the session chat (experiment held_notes_visible). 2026-12-10: eight
  * Slack digest notes for a task that waited on the user sat held 11 to 22 hours and nobody saw
  * them, because a held note was in no chat. On a real session with real clicks:
- *  · three wake=false notes from a script (the real POST /api/v1/messages) wait for the session:
- *    the chat's bottom shows one folded line "3 notes wait for this session's next message";
+ *  · wake=false notes from a script (the real POST /api/v1/messages) wait for the session: the
+ *    chat's bottom shows one folded line "2 notes wait for this session's next message", and a
+ *    third held while the chat is open makes it "3 notes ..." with no reload;
  *  · a click lists each title in full with its sender and time; a second click folds it;
  *  · a session with one note reads in the singular; once its next message carries it, the line
  *    goes away with no reload (nothing held, no line).
@@ -77,10 +78,9 @@ test.describe('held notes in the session chat', () => {
     const oneTitle = 'Capacity review notes'
     const main = await taskWithSession(request, mainTitle, 'Track the plan to cut the fleet use by 12/15 and keep the list of open items.')
     const one = await taskWithSession(request, oneTitle, 'Keep the capacity review notes up to date.')
-    for (const t of NOTES) await holdNote(request, main.taskId, t)
+    // Two wait before the chat opens; the third comes while it is open.
+    for (const t of NOTES.slice(0, 2)) await holdNote(request, main.taskId, t)
     await holdNote(request, one.taskId, NOTES[2])
-    const listed = await (await request.get(`/api/sessions/${main.sessionId}/held-notes`)).json()
-    expect(listed.count).toBe(3)
 
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -94,7 +94,11 @@ test.describe('held notes in the session chat', () => {
     const panel = await openTask(page, main.taskId, mainTitle, main.sessionId)
     const line = panel.getByTestId('held-notes-line')
     const toggle = panel.getByTestId('held-notes-toggle')
+    await expect(toggle).toHaveText('2 notes wait for this session\'s next message', { timeout: 20_000 })
+    // A note held while the chat is open shows with no reload (session:held-notes-changed).
+    await holdNote(request, main.taskId, NOTES[2])
     await expect(toggle).toHaveText('3 notes wait for this session\'s next message', { timeout: 20_000 })
+    expect((await (await request.get(`/api/sessions/${main.sessionId}/held-notes`)).json()).count).toBe(3)
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
     await line.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)

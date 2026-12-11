@@ -1617,6 +1617,7 @@ export interface EventPayloadMap {
   'session:delivery-held': SessionDeliveryHeldEvent;
   'session:message-queued': SessionMessageQueuedEvent;
   'saved-messages:changed': { sessionId: string };
+  'session:held-notes-changed': { sessionId: string };
   'session:system-event': SessionSystemEventPayload;
   'pictures:may-load': { sessionId: string; host: string };
   'session:user-line': SessionUserLinePayload;

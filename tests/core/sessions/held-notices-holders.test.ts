@@ -33,6 +33,7 @@ const HOLDERS: Record<string, How> = {
   // The tells that a note was dropped: on disk until told, tried again while telling fails (2026-11-23).
   'src/core/sessions/held-notices-store.ts#tells': { durable: 'held-notices.json' },
   'src/core/sessions/held-notices-store.ts#tellsOut': { durable: 'held-notices.json' },
+  'src/core/sessions/held-notices-store.ts#lastSeen': { 'no-text': 'a signature per session of what it held at the last session:held-notes-changed round, so each change is told once; a restart tells every session once more' },
   'src/core/sessions/held-notices-store.ts#quietWaitWhy': { 'no-text': 'why a quiet note past its max hold still waits, for op_result; the next lap after a restart says it again' },
   'src/core/sessions/held-notices-sweep.ts#quietRetryAt': { 'no-text': 'when a failed delivery of quiet notes is tried again; a restart only tries sooner' },
   'src/core/sessions/held-notices-sweep.ts#parked': { 'no-text': 'which idle targets the lap set aside once their senders were told, and the facts it looked at; a restart only looks at them again' },
