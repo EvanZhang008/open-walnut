@@ -58,9 +58,15 @@ async function startWorker(extra: Record<string, string> = {}): Promise<AcpWorke
 
 /**
  * The interrupt bound (10 s in use) for a case that waits it out on a Codex that never ends its turn:
- * what follows the bound is the same, only sooner.
+ * what follows the bound is the same, only sooner. Fixed, as the case's own waits after it are: a
+ * busy machine stretched to ten times would run it past them (2026-12-11, "adapter gone").
  */
-const SHORT_INTERRUPT = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: String(loadScaled(2000)) }
+const SHORT_INTERRUPT = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: '2000' }
+/**
+ * The same bound for a case that acts while it runs (a message sent while the stop is on its way):
+ * its steps fit in it on a busy machine too.
+ */
+const INTERRUPT_WINDOW = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: String(loadScaled(2000)) }
 
 async function startSession(extra: Record<string, string> = {}): Promise<{ w: AcpWorker; threadId: string }> {
   const w = await startWorker(extra)
@@ -92,6 +98,12 @@ const ended = (commandId: string) => (recs: JournalRecord[]) =>
   metas(recs).some((e) => (e.type === 'turn-ended' || e.type === 'turn-interrupted') && e.commandId === commandId)
 const waitTurn = (commandId: string, timeoutMs?: number) => waitFor(records, ended(commandId), `turn ${commandId}`, timeoutMs)
 const errorRows = () => metas().filter((e) => e.type === 'error')
+/**
+ * The requests of `method` once the mock Codex has read one: a request the client sends as the turn
+ * ends, or after (the interrupt of a turn Walnut stopped, a repeating goal's pause), is in the mock's
+ * log only once that other process reads its stdin, which can be after the turn's end is journaled.
+ */
+const readByCodex = (method: string, what: string) => waitFor(() => requests(method), (r) => r.length > 0, what)
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-direct-'))
@@ -251,18 +263,20 @@ describe('direct Codex: steering', () => {
 
   for (const timeout of ['200', '']) {
     it(`a steer Codex took stays taken when its answer comes after the turn ended${timeout ? ' and past its deadline' : ''}`, async () => {
-      // With a deadline, the answer never comes in time (a lost answer); without, it is only late.
-      const { w } = await startSession(timeout ? { WALNUT_CODEX_STEER_TIMEOUT_MS: timeout, MOCK_STEER_ACK_MS: '60000' } : {})
+      // With a deadline, the answer never comes in time (a lost answer): ten minutes, longer than any
+      // test may run, so a steer that waited for it never settles here. Without, it is only late.
+      const { w } = await startSession(timeout ? { WALNUT_CODEX_STEER_TIMEOUT_MS: timeout, MOCK_STEER_ACK_MS: '600000' } : {})
       await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'SLOW_ACK' })
       await waitFor(records, (r) => metas(r).some((e) => e.type === 'turn-started'), 'turn started')
-      const st = await Promise.race([
-        op(w, 'steer', { commandId: 's1', walnutMessageId: 'm2', text: 'taken words' }),
-        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('steer did not settle in 5 s')), 5000)),
-      ])
+      const st = await op(w, 'steer', { commandId: 's1', walnutMessageId: 'm2', text: 'taken words' })
       // Handed back, the caller's queue would send these words again as a turn of their own.
       expect(st.ok, JSON.stringify(st)).toBe(true)
       await waitTurn('c1')
       expect(metas().filter((e) => e.type === 'steer-accepted' && e.walnutMessageId === 'm2')).toHaveLength(1)
+      // Taken on Codex's report of it, ahead of the turn's end, which Codex sends before the answer.
+      const order = metas().map((e) => e.type)
+      expect(order.indexOf('steer-accepted')).toBeLessThan(order.indexOf('turn-ended'))
+      expect(agentText()).toContain('[steered: taken words]')
       expect(requests('turn/start')).toHaveLength(1)
       expect(errorRows()).toHaveLength(0)
     })
@@ -337,7 +351,7 @@ describe('direct Codex: steering', () => {
   })
 
   it('a message sent while a stop is on its way is not steered into the stopping turn', async () => {
-    const { w } = await startSession(SHORT_INTERRUPT)
+    const { w } = await startSession(INTERRUPT_WINDOW)
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'DEAF' })
     await waitFor(records, (r) => metas(r).some((e) => e.type === 'turn-started'), 'turn started')
     const stop = op(w, 'cancel', { commandId: 'x1' })
@@ -529,7 +543,8 @@ describe('direct Codex: failures', () => {
     expect(err?.errorKind).toBe('connection')
     expect(String(err?.message)).toMatch(/^Codex could not reach its model at http:\/\/127\.0\.0\.1:9\/openai\/v1 for \d+ seconds? and Walnut stopped the turn \(network error; \d+ retries\)\.$/)
     expect(classifyTurnError(`${err?.errorKind}: ${err?.message}`)).toBe('retryable')
-    expect(requests('turn/interrupt')).toHaveLength(1)
+    // Sent once Walnut ended the turn (cancelStalled).
+    expect(await readByCodex('turn/interrupt', 'the interrupt at Codex')).toHaveLength(1)
     const next = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'after the retries' })
     expect(next.ok, JSON.stringify(next)).toBe(true)
     await waitTurn('c2')
@@ -582,7 +597,7 @@ describe('direct Codex: failures', () => {
   }, 25_000)
 
   it('a message sent while that app-server is being ended is refused before anything is journaled', async () => {
-    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400', ...SHORT_INTERRUPT })
+    const { w } = await startSession({ WALNUT_CODEX_STALL_MS: '400', ...INTERRUPT_WINDOW })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'HANG_DEAF' })
     await waitTurn('c1', 5000)
     const sent = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'hello' })
@@ -896,6 +911,8 @@ describe('direct Codex: plan mode and commands', () => {
     const { w } = await startSession({ MOCK_GOAL_STUCK: '1' })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: '/goal COUNT 5' })
     await waitTurn('c1')
+    // Codex's next goal turn can end the Walnut turn while the pause is on its way.
+    await waitFor(() => requests('thread/goal/set'), (r) => r.some((e) => e.params?.status === 'paused'), 'the pause at Codex')
     expect(requests('thread/goal/set').at(-1)!.params).toMatchObject({ status: 'paused' })
     expect(agentText()).toContain('answered the same way 3 turns in a row')
     const said = (agentText().match(/The goal is complete\./g) ?? []).length
@@ -912,6 +929,8 @@ describe('direct Codex: plan mode and commands', () => {
     const { w } = await startSession({ MOCK_GOAL_STUCK: '1', MOCK_GOAL_PAUSE_ANSWER_MS: '500' })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: '/goal COUNT 5' })
     await waitTurn('c1')
+    // Codex's next goal turn can end the Walnut turn while the pause is on its way.
+    await waitFor(() => requests('thread/goal/set'), (r) => r.some((e) => e.params?.status === 'paused'), 'the pause at Codex')
     expect(requests('thread/goal/set').at(-1)!.params).toMatchObject({ status: 'paused' })
     expect(agentText()).toContain('answered the same way 3 turns in a row')
     expect(errorRows()).toHaveLength(0)

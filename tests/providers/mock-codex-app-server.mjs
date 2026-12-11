@@ -20,8 +20,8 @@
  *   RACE              a steer meets the turn's end: turn/completed first, then the steer's error
  *   RACE_LATE         the steer's error first, the turn's end 200ms later
  *   NOT_STEERABLE     a steer is refused with activeTurnNotSteerable
- *   SLOW_ACK          a steer is taken (its userMessage item is sent), the turn ends 300ms later,
- *                     and the steer's answer comes MOCK_STEER_ACK_MS (1500) after it
+ *   SLOW_ACK          a steer is taken (its userMessage item is sent) and answered in the turn, the
+ *                     turn ends 300ms later, and the steer's answer comes MOCK_STEER_ACK_MS (1500) after it
  *   HANG_DEAF         like HANG, and turn/interrupt is answered but never ends the turn
  *   RETRY_FOREVER     says "Reconnecting... waiting for network" (error, willRetry) every
  *                     MOCK_RETRY_EVERY_MS (50) until interrupted, as Codex does for an endpoint
@@ -503,6 +503,9 @@ async function handle(msg) {
       }
       if (t.kind === 'SLOW_ACK') {
         userItem(t.id, text, params.clientUserMessageId)
+        // Answered in the turn, wherever the steer lands (before the turn's first output, or after it on
+        // a busy machine): one left unanswered is asked again in a follow-up Codex turn (completeTurn).
+        message(t.id, `[steered: ${text}]`)
         t.held = true
         setTimeout(() => t.end('completed'), 300)
         setTimeout(() => send({ id, result: { turnId: t.id } }), Number(process.env.MOCK_STEER_ACK_MS) || 1500)
