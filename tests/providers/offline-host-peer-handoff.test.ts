@@ -6,7 +6,9 @@
  * handOffOfHostDelivery). Pinned: the daemon's handleLocal (host_call_entry off), its away answer,
  * and follower.peer (the host's own Walnut server) each record the thread named, a request handed
  * on, and the handed words when no thread is named; a reply and a note that asks nothing record none;
- * the follower's fact is checked again; the message is delivered at once all the same.
+ * the follower's fact is checked again; the message is delivered at once all the same. The handed
+ * words ride apart (`handOffText`), and only the newest records keep them (handOffTextBound), so a
+ * Mac away for days leaves no growing pile of words nothing reads (review r1 C M1).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanupJournalDirs, JHOME, journalHost, journalTmpDir, jslice, SID_A, SID_B, TASK_B } from '../helpers/offline-journal-harness.js'
@@ -18,11 +20,12 @@ const T0 = Date.parse('2026-12-11T05:00:00Z')
 
 afterEach(() => cleanupJournalDirs())
 
-function host() {
+function host(o: { maxKeptHandOffTexts?: number } = {}) {
   const h = journalHost(journalTmpDir(), { now: T0 }, { drains: [...JOURNAL_V2_DRAINS, 'held-op'] })
   const delivered: Array<{ sid: string; text: string }> = []
   const host = createOfflineHost({
     ...h.deps,
+    ...(o.maxKeptHandOffTexts !== undefined ? { maxKeptHandOffTexts: o.maxKeptHandOffTexts } : {}),
     pendingPrompt: () => null,
     deliver: async (sid, text) => { delivered.push({ sid, text }); return { ok: true } },
   })
@@ -39,7 +42,8 @@ describe('handOffOf (send-rules.ts): what a send hands on', () => {
     expect(peerHandOffOf({ text: 'prune the roses' }, true)).toEqual({ text: 'prune the roses', asks: true })
     expect(peerHandOffOf({ text: 'a note up, asking nothing' }, false)).toBeUndefined()
     expect(peerHandOffOf(undefined, true)).toEqual({ asks: true })
-    expect(peerHandOffOf({ thread: 'x'.repeat(81) }, false)).toBeUndefined()
+    // A thread longer than any id is cut, never dropped: the drain refuses it out loud.
+    expect(peerHandOffOf({ thread: 'x'.repeat(81) }, false)).toEqual({ thread: 'x'.repeat(80) })
     expect(peerHandOffOf({ text: 'm'.repeat(PEER_HANDOFF_TEXT_MAX + 50) }, true)!.text).toHaveLength(PEER_HANDOFF_TEXT_MAX)
   })
 })
@@ -57,7 +61,21 @@ describe('every host path that delivers a send journals its hand-off', () => {
     const h = host()
     const r = await h.host.handle(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: 'sow the beans by the fence' } })
     expect(r).toMatchObject({ ok: true })
-    expect(deliveries(h)).toEqual([expect.objectContaining({ requestId: expect.stringMatching(/^rq-/), handOff: { text: 'sow the beans by the fence', asks: true } })])
+    expect(deliveries(h)).toEqual([expect.objectContaining({ requestId: expect.stringMatching(/^rq-/), handOff: { asks: true }, handOffText: 'sow the beans by the fence' })])
+  })
+
+  it('only the newest records keep the handed words: past the bound the oldest lose them, the hand-off stays', async () => {
+    const h = host({ maxKeptHandOffTexts: 2 })
+    for (const crop of ['beans', 'peas', 'leeks']) {
+      const r = await h.host.handle(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: `sow the ${crop} by the fence` } })
+      expect(r).toMatchObject({ ok: true })
+    }
+    const d = deliveries(h)
+    expect(d.map((x) => x.handOffText)).toEqual([undefined, 'sow the peas by the fence', 'sow the leeks by the fence'])
+    expect(d.map((x) => x.handOff)).toEqual([{ asks: true }, { asks: true }, { asks: true }])
+    // A named thread keeps no words: it never counts against the bound.
+    await h.host.handle(JHOME, SID_A, 'tools.call', { name: 'task_send', args: { to: TASK_B, text: 'stake the leeks', thread: 'th-0a1b2c3d4e5f' } })
+    expect(deliveries(h).map((x) => x.handOffText)).toEqual([undefined, 'sow the peas by the fence', 'sow the leeks by the fence', undefined])
   })
 
   it('follower.peer (the host\'s own Walnut server): its fact is journaled, checked again', async () => {

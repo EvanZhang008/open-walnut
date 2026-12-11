@@ -230,6 +230,9 @@ export interface OfflineRequestRow {
 /** A reply's review score as journalled: normalized here (each 0..10), stamped when it was given. */
 export interface OfflineReplyScore { function?: number; ux?: number; ui?: number; at: string; taskId: string }
 
+/** A hand-off as a `delivery` or `resume` record keeps it: its words go in `handOffText` (handOffFields). */
+export type RecordHandOff = Omit<PeerHandOff, 'text'>
+
 /**
  * `online`: written while the server answered (a same-host message this host
  * delivered itself, handleLocal). The server takes it within moments, and a
@@ -254,10 +257,12 @@ export type OfflineRecord =
    * request handed on, or a reply asked for: send-rules.ts handOffOf), so the server hands the caller's thread on
    * when it drains it, as its own send route does (core/org/thread-handoff-run.ts handOffOfHostDelivery).
    * A session's task start that continued a session here is a follower.send (fromSessionId ''): its
-   * hand-off names the starting session in `handOff.by`.
-   * An older server reads the record without it: no thread is handed on, as before.
+   * hand-off names the starting session in `handOff.by`. `handOffText`: the words it handed on, where
+   * the server looks for his quoted words, kept apart so the newest records alone keep them
+   * (handOffTextBound). `threadId` is another thing: the Follow up a person's message was typed in.
+   * An older server reads the record without them: no thread is handed on, as before.
    */
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: PeerHandOff }
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: RecordHandOff; handOffText?: string }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -291,7 +296,7 @@ export type OfflineRecord =
    * it looks at the session again and takes the running CLI back.
    */
   /** `words`/`threadId`: a person's message that resumed it (as on `delivery`); `handOff`: a start's, as on `delivery`. */
-  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string; handOff?: PeerHandOff }
+  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string; handOff?: RecordHandOff; handOffText?: string }
 
 /**
  * Journal v2 kinds (offline-journal-core.ts). New names on purpose: an old Mac's drain
@@ -498,6 +503,8 @@ export interface OfflineHostDeps {
   maxRecords?: number
   /** Pending delivery and resume records per Walnut that keep a person's words, the newest (default 500, deliverHuman). */
   maxKeptWords?: number
+  /** Pending delivery and resume records per Walnut that keep a hand-off's words, the newest (default 100, handOffTextBound). */
+  maxKeptHandOffTexts?: number
 }
 
 /** A message the leader routes to a session of this host (`leader.deliver`). */
@@ -600,6 +607,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   const MAX_RECORDS = deps.maxRecords ?? 10_000
   /** A person's words kept on pending delivery and resume records, per Walnut: past it the oldest record keeps no words (keptWordsBound). */
   const MAX_KEPT_WORDS = deps.maxKeptWords ?? 500
+  /**
+   * A hand-off's words (`handOffText`) kept on pending delivery and resume records, per Walnut: past it
+   * the oldest record keeps none (handOffTextBound). The server reads them only for a record it drains
+   * within minutes of the send (thread-handoff-run.ts HOST_HANDOFF_GUESS_MS), so the newest are enough.
+   */
+  const MAX_KEPT_HANDOFF_TEXTS = deps.maxKeptHandOffTexts ?? 100
   const MAX_ARGS_BYTES = 256 * 1024
   const WRITE_BUDGET = 30
   const WRITE_WINDOW_MS = 60_000
@@ -2009,7 +2022,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Written into its live CLI: the target has the ask (a silent target's notice reads it).
     if (row) { row.messageId = p.messageId; row.reachedAt = new Date(deps.now()).toISOString() }
     if (row) append(home, { kind: 'row', row: { ...row } }, p.online)
-    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}), ...peerOfText(p.envelope), ...(p.handOff ? { handOff: p.handOff } : {}) }, p.online, p.opId ? { opId: p.opId } : {})
+    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}), ...peerOfText(p.envelope), ...handOffFields(p.handOff) }, p.online, p.opId ? { opId: p.opId } : {})
+    if (p.handOff?.text) handOffTextBound(home)
     return delivered
   }
 
@@ -4339,6 +4353,24 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
   }
 
+  /** A send's hand-off as its record keeps it: the words apart (`handOffText`), so handOffTextBound can drop them alone. */
+  function handOffFields(h: PeerHandOff | undefined): { handOff?: RecordHandOff; handOffText?: string } {
+    if (!h) return {}
+    const { text, ...handOff } = h
+    return { handOff, ...(text ? { handOffText: text } : {}) }
+  }
+
+  /**
+   * At most MAX_KEPT_HANDOFF_TEXTS pending delivery and resume records of `home` keep a hand-off's
+   * words, the NEWEST: past it the oldest lose `handOffText` (the record and its hand-off stay, and
+   * drain as before: a named thread still goes, only no quote is looked for), never a record a drain
+   * holds. So a server away for days leaves no growing pile of words that nothing reads.
+   */
+  function handOffTextBound(home: string): void {
+    const gone = journal.evictOldestWords(home, { kinds: ['delivery', 'resume'], field: 'handOffText', keep: MAX_KEPT_HANDOFF_TEXTS })
+    if (gone.length) deps.log('info', 'offline host: the oldest hand-offs kept for the server lose their words (the bound is reached)', { home, count: gone.length, seqs: gone.map((r) => r.seq), bound: MAX_KEPT_HANDOFF_TEXTS })
+  }
+
   /**
    * A person's message to a session of this Walnut here, from the server this
    * daemon started while no server leads (follower.send). Written as the person
@@ -4393,8 +4425,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const taskId = sessionOf(home, sid)?.taskId ?? ''
         const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId, true)
         if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
-        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
+        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard, ...handOffFields(handOff) })
         if (keep) keptWordsBound(home)
+        if (handOff?.text) handOffTextBound(home)
         deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
         return ok({ delivered: true, resumed: true, targetSessionId: sid, messageId: mid })
       }
@@ -4422,8 +4455,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const run = (async (): Promise<GatewayResult> => {
         const delivered = await deliverWithTaskRouting(home, sid, body, mid, { person: true })
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
-        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) })
+        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...handOffFields(handOff) })
         if (keep) keptWordsBound(home)
+        if (handOff?.text) handOffTextBound(home)
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
         return ok({ delivered: true, targetSessionId: sid, messageId: mid })
       })()

@@ -178,6 +178,24 @@ export async function waitForOfflineHandovers(maxMs = HANDOVER_WAIT_MS): Promise
 }
 
 /**
+ * A turn end of a session a host runs waits for the drain due or running (at most HANDOVER_WAIT_MS,
+ * free when none is): a send it made there was delivered by the host, and the thread it named is
+ * handed on only when this server drains that record (org/thread-handoff-run.ts handOffOfHostDelivery).
+ * The turn's filing reads that hand-off (thread-handed-on.ts), so his message is held, never answered
+ * by "I handed it on". Never waits for a session of this machine. Never throws.
+ */
+export async function waitForHostHandOffs(sessionId: string, maxMs = HANDOVER_WAIT_MS): Promise<void> {
+  pruneDue();
+  if (running.size === 0 && due.size === 0) return;
+  try {
+    const { getSessionByClaudeId } = await import('./session-tracker.js');
+    const host = (await getSessionByClaudeId(sessionId))?.host;
+    if (!host || host === '__local__') return;
+    await waitForOfflineHandovers(maxMs);
+  } catch { /* the filing goes on as before */ }
+}
+
+/**
  * One handover per host at a time; a call while one runs joins it. Not one that rides a
  * connection already gone: its commands fail "not connected", and a new connection that joined
  * it failed with them and waited 30 s for its next try (2026-11-12, a flaky test that a
@@ -1247,15 +1265,30 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
 
 /**
  * The hand-off a host's delivery or resume record carries (send-rules.ts handOffOf), to the task the
- * send or the start's message went to. `offset`: the host's clock against this one.
+ * send or the start's message went to, with its words (`handOffText`, which the host keeps apart and
+ * may have dropped). `offset`: the host's clock against this one.
+ *
+ * Once per message: the ledger keeps `handoff:<messageId>` under the host. The record's own ledger row
+ * is written only after the whole record applied, and its key moves with its rev (a host that drops
+ * the words appends rev + 1), so a server that stops between this hand-off and that row, or a record
+ * drained again at another rev, finds the hand-off done here and runs none a second time (a second
+ * guess of an awaiting thread would list one the send never named).
  */
-async function handOffOfDelivery(record: (OfflineRecord & { kind: 'delivery' }) | (OfflineRecord & { kind: 'resume' }), offset: number): Promise<void> {
+async function handOffOfDelivery(host: string, record: (OfflineRecord & { kind: 'delivery' }) | (OfflineRecord & { kind: 'resume' }), offset: number): Promise<void> {
   const to = record.kind === 'delivery' ? record.toSessionId : record.sid;
   const target = (record.kind === 'delivery' ? record.toTaskId : record.taskId) ?? await taskOfSession(to);
-  if (!target) return;
+  if (!target || !record.messageId) return;
+  const { lookupJournaled, recordApplied } = await import('./offline-merge/ledger.js');
+  const key = { hostKey: host, home: WALNUT_HOME, opId: `handoff:${record.messageId}`, rev: 1 };
+  if (lookupJournaled(key)) {
+    log.session.info('offline handover: a host-delivered hand-off already ran (ledger)', { host, seq: record.seq, messageId: record.messageId });
+    return;
+  }
   const { handOffOfHostDelivery } = await import('./org/thread-handoff-run.js');
   const sentAt = record.at + offset;
-  await handOffOfHostDelivery({ fromSessionId: record.kind === 'delivery' ? record.fromSessionId : '', toSessionId: to, ...(record.kind === 'delivery' && record.requestId ? { requestId: record.requestId } : {}), handOff: record.handOff }, target, Date.now() - sentAt, sentAt);
+  const handOff = { ...record.handOff, ...(typeof record.handOffText === 'string' && record.handOffText ? { text: record.handOffText } : {}) };
+  await handOffOfHostDelivery({ fromSessionId: record.kind === 'delivery' ? record.fromSessionId : '', toSessionId: to, ...(record.kind === 'delivery' && record.requestId ? { requestId: record.requestId } : {}), handOff }, target, Date.now() - sentAt, sentAt);
+  recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'thread hand-off' });
 }
 
 async function applyRecord(
@@ -1284,8 +1317,8 @@ async function applyRecord(
     case 'delivery': {
       await applyDelivery(record, offset);
       // A send its host delivered by itself hands the caller's thread on now, as the send route does
-      // (org/thread-handoff-run.ts HOST_HANDOFF_PATHS), after the delivery's own effects; once (the ledger).
-      if (!record.reply && record.handOff) await handOffOfDelivery(record, offset);
+      // (org/thread-handoff-run.ts HOST_HANDOFF_PATHS), after the delivery's own effects; once per message.
+      if (!record.reply && record.handOff) await handOffOfDelivery(host, record, offset);
       return;
     }
     case 'op': {
@@ -1437,7 +1470,7 @@ async function applyRecord(
       // A person's message that started it again: filed as a delivery's is.
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
       // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
-      if (record.handOff) await handOffOfDelivery(record, offset);
+      if (record.handOff) await handOffOfDelivery(host, record, offset);
       // The host started a stopped session again to hand it a trigger fire no
       // server claimed (the fire itself is recorded from the trigger's replay).
       // Our record still says stopped; handover() has the connection look at it.

@@ -257,7 +257,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect([...new Set(kinds('src/core/org/thread-one-id-view.ts'))]).toEqual(['work'])
     expect(run.slice(0, run.indexOf('export async function handOne(')).match(/runMove\(/g) ?? []).toEqual([])
     // handOne holds first, before its first move, listing or link.
-    const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}) });', 'handOne holds first')
+    const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}), ...(c.at ? { at: c.at } : {}) });', 'handOne holds first')
     for (const later of ['runMove(', 'patchThread(', 'link()']) expect(hold, later).toBeLessThan(at(one, later, later))
     // The callers of the named path: handOffThread (a named thread, hands_on) and the quoted settle, which hands its quoted messages on.
     expect(callersOf('handOne').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-handoff-run.ts'])
@@ -266,7 +266,8 @@ describe('work handed on with no thread named still puts the task on his card (t
     // The one place: it notes a reply still to be filed, and holds one filed already for the quoted messages,
     // each with the reply request the hand-off made (thread-handed-result.ts reads it back).
     const place = run.slice(at(run, 'export async function holdForHandOff(', 'holdForHandOff'), at(run, 'export async function handOne(', 'handOne'))
-    expect(place).toContain('noteHandedOn(h.t, h.to, undefined, h.asks ?? [])')
+    // Noted at the hand-off's own time (now, or a drained host send's time) under his messages that waited by then.
+    expect(place).toContain('noteHandedOn(h.t, h.to, h.at, h.asks ?? [], h.at)')
     expect(place).toContain('holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to, h.asks ?? [])')
     expect(callersOf('holdHandedAnswers').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/threads-store.ts'])
     // Never over a judged answer, by handOffHold's own rule.
@@ -360,7 +361,8 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     const src = code(read(HOST_HANDOFF_PATHS.daemon))
     const def = at(src, 'async function deliverPeer(', 'deliverPeer')
     const body = src.slice(def, at(src, 'async function deliverReply(', 'deliverReply', def))
-    expect(body, 'the delivery record carries the hand-off').toMatch(/kind: 'delivery'[^\n]*\.\.\.\(p\.handOff \? \{ handOff: p\.handOff \} : \{\}\)/)
+    // The hand-off rides the record, its words apart and bounded (handOffFields, handOffTextBound).
+    expect(body, 'the delivery record carries the hand-off').toMatch(/kind: 'delivery'[^\n]*\.\.\.handOffFields\(p\.handOff\) \}[^\n]*\n\s*if \(p\.handOff\?\.text\) handOffTextBound\(home\)/)
     expect(body, 'every caller says what it hands on (undefined only with why)').toMatch(/handOff: PeerHandOff \| undefined \}/)
     // Each envelope built is written by deliverPeer before the next one is built.
     const builds = [...src.matchAll(/buildPeerWrapper\(/g)].map((m) => m.index!)
@@ -407,11 +409,15 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     const k = src.slice(c, src.indexOf("case 'op': {", c))
     expect(k.indexOf('await applyDelivery(record, offset)')).toBeGreaterThan(-1)
     expect(k.indexOf('applyDelivery(')).toBeLessThan(k.indexOf('handOffOfDelivery('))
-    expect(k).toMatch(/if \(!record\.reply && record\.handOff\) await handOffOfDelivery\(record, offset\)/)
+    expect(k).toMatch(/if \(!record\.reply && record\.handOff\) await handOffOfDelivery\(host, record, offset\)/)
     // A session's start that resumed a stopped session here hands its thread on from the resume record too.
     const r = src.slice(at(src, "case 'resume': {", 'the drain\'s resume case'))
-    expect(r.slice(0, 600)).toMatch(/if \(record\.handOff\) await handOffOfDelivery\(record, offset\)/)
+    expect(r.slice(0, 600)).toMatch(/if \(record\.handOff\) await handOffOfDelivery\(host, record, offset\)/)
     expect(src).toContain('await handOffOfHostDelivery({ fromSessionId:')
+    // Once per message: the ledger row for `handoff:<messageId>` is read before the hand-off and written after it.
+    const once = src.slice(at(src, 'async function handOffOfDelivery(', 'handOffOfDelivery'))
+    const order = ['opId: `handoff:${record.messageId}`', 'if (lookupJournaled(key))', 'await handOffOfHostDelivery(', 'recordApplied(key,'].map((x) => once.indexOf(x))
+    expect(order.every((x, i) => x > -1 && (i === 0 || x > order[i - 1]!)), JSON.stringify(order)).toBe(true)
     // The drain's hand-off is handOffThread's, the one door; only it calls handOffThread outside the routes.
     const run = code(read('src/core/org/thread-handoff-run.ts'))
     const fn = run.slice(at(run, 'export async function handOffOfHostDelivery(', 'handOffOfHostDelivery'))
@@ -437,8 +443,8 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     expect(code(read('src/providers/follower-entry-core.ts'))).toMatch(/handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom/)
     const daemon = code(read(HOST_HANDOFF_PATHS.daemon))
     const human = daemon.slice(at(daemon, 'async function deliverHuman(', 'deliverHuman'))
-    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery', fromSessionId: '',[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'resume', sid,[^\n]*\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery', fromSessionId: '',[^\n]*\.\.\.handOffFields\(handOff\) \}\)[\s\S]{0,80}if \(handOff\?\.text\) handOffTextBound\(home\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'resume', sid,[^\n]*\.\.\.handOffFields\(handOff\) \}\)[\s\S]{0,80}if \(handOff\?\.text\) handOffTextBound\(home\)/)
   })
 
   it('only the leader runs a drained hand-off: a replica never drains a host\'s journal, and the drain refuses on one', () => {

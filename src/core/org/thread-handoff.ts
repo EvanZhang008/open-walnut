@@ -48,6 +48,13 @@ export interface HandOffResult {
 
 /** A message of his with no answer counts as what the node is answering for this long. */
 export const AWAITING_MAX_MS = 12 * 3600_000;
+/**
+ * How long a quoted hand-off's mark waits for its turn end before the follow pass drops it
+ * (thread-hand-quote-settle.ts QUOTE_SETTLE_AFTER_MS), and how late a host's drained hand-off may
+ * still be read for a guess or a quote (thread-handoff-run.ts HOST_HANDOFF_GUESS_MS): one window, so
+ * a drained quote is never marked older than its settle allows.
+ */
+export const HAND_QUOTE_WINDOW_MS = 5 * 60_000;
 /** How many waiting threads an outcome names (the last ones he wrote in). */
 export const AWAITING_NAMED_MAX = 3;
 

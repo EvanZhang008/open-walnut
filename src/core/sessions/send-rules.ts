@@ -173,12 +173,14 @@ export function createSendRules() {
    * The hand-off a send carries, from its arguments (`thread`, `hands_on`, `text`; or a follower's
    * `handOff`, the same shape, checked again) and whether it asked for a reply: undefined when it
    * hands nothing on (no thread, no request handed on, no reply asked), as the leader's route then
-   * hands none. No arguments (an older follower's call): only the reply asked. `by` is never read
+   * hands none. No arguments (an older follower's call): only the reply asked. `text` is kept on the
+   * record apart (offline-host-core.ts handOffFields), the newest records only. `by` is never read
    * from the arguments: the path that journals the record names it (offline-host-core.ts follower.send).
    */
   function handOffOf(args: unknown, asks: boolean): PeerHandOff | undefined {
     const a = (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>
-    const thread = typeof a.thread === 'string' && a.thread.trim().length <= 80 ? a.thread.trim() : ''
+    // A thread longer than any id is cut, never dropped: the leader's drain refuses it out loud, as its route would.
+    const thread = typeof a.thread === 'string' ? a.thread.trim().slice(0, 80) : ''
     const handsOn = (typeof a.hands_on === 'string' && !!a.hands_on.trim()) || a.handsOn === true
     if (!thread && !handsOn && !asks) return undefined
     const text = !thread && typeof a.text === 'string' ? a.text.trim().slice(0, HANDOFF_TEXT_MAX) : ''

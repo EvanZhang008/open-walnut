@@ -251,7 +251,8 @@ describe('a send that hands work on carries its hand-off to the daemon (thread-h
     expect(online.calls.map((c) => c.handOff)).toEqual([{ thread: 'th-0a1b2c3d4e5f', asks: true }, { text: 'stake the peas', asks: true }, undefined])
     const away = harness()
     await away.post({ to: 'tc', text: 'net the berries', thread: 'th-0a1b2c3d4e5f', hands_on: 'rq-0a0a0a0a0a0a' })
-    expect(away.calls[0]).toMatchObject({ online: false, handOff: { thread: 'th-0a1b2c3d4e5f', handsOn: true } })
+    expect(away.calls[0]).toMatchObject({ online: false })
+    expect(away.calls[0]!.handOff).toEqual({ thread: 'th-0a1b2c3d4e5f', handsOn: true, asks: true })
   })
 
   it('a daemon that cannot journal it: online the Mac delivers it, so the thread still goes; away it is delivered here', async () => {

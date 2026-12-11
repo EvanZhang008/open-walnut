@@ -485,6 +485,8 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     try { unpaired = turn ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
     noted(turn && unpaired !== undefined ? { ...turn, unpaired } : turn);
     try {
+      // A send this turn made on its host hands its thread on at the drain: the filing waits for it (bounded).
+      if (cards && !input.settledOnly) await import('../offline-handover.js').then((m) => m.waitForHostHandOffs(sessionId), () => {});
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), questionWentOn });
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));

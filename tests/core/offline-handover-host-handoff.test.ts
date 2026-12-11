@@ -5,10 +5,15 @@
  * runs it after the delivery's own effects (offline-handover.ts handOffOfDelivery), once: a record
  * drained again after an ack that did not arrive is a ledger hit, never a second hand-off. A reply,
  * or a delivery that carries none, hands nothing on. Drained late (the Mac was away), a named
- * thread still goes but nothing is guessed (thread-handoff-run.ts HOST_HANDOFF_GUESS_MS).
+ * thread still goes but nothing is guessed (thread-handoff-run.ts HOST_HANDOFF_GUESS_MS). Once per
+ * message: a record drained again at another rev (the host dropped its words) runs no second hand-off
+ * (review r1 C M2). A named thread refused at the drain is told to the caller once (A M1). The named
+ * thread is really tagged: the caller's thread lists the target, and only his messages written before
+ * the send are held as handed on, at the send's time (B M1, M2).
  *
- * What's real: the handover's rounds, takes and ledger against a fake v2 host journal, and
- * handOffOfHostDelivery. Stubbed: the task store, the phase writes, and the hand-off's parties.
+ * What's real: the handover's rounds, takes and ledger against a fake v2 host journal,
+ * handOffOfHostDelivery, handOffThread and the handed-on notes. Stubbed: the task store, the phase
+ * writes, the hand-off's parties, the threads store, the quote match and the caller notice.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -22,12 +27,29 @@ vi.mock('../../src/core/org/retired-lead.js', () => ({ retiredLead: async () => 
 vi.mock('../../src/core/phase.js', () => ({ adoptOnInput: vi.fn(async () => {}), applySessionPhase: vi.fn(async () => {}), PROGRAM_RUN_SEND_SOURCE: 'program-run' }))
 vi.mock('../../src/core/sessions/plugin-run.js', () => ({ programRunDelivery: async () => false }))
 vi.mock('../../src/core/org/team-asks.js', () => ({ noteTeamAsk: vi.fn(async () => {}) }))
-const handOffParties = vi.hoisted(() => vi.fn(async () => ({ refused: 'You keep no Threads.' })))
+const handOffParties = vi.hoisted(() => vi.fn(async (): Promise<Record<string, unknown>> => ({ refused: 'You keep no Threads.' })))
 vi.mock('../../src/core/org/thread-handoff.js', async (orig) => ({ ...(await orig<object>()), handOffParties }))
+const NODE = 'mnodeaaa-0001'
+const SENT_AT = Date.now() - 120_000
+const THREAD = {
+  id: 'th-0a1b2c3d4e5f', title: 'Spring seed order', state: 'working', tasks: [] as string[],
+  messages: [
+    { id: 'm-before', from: 'user', text: 'which seeds go in first?', at: new Date(SENT_AT - 60_000).toISOString() },
+    { id: 'm-after', from: 'user', text: 'and the onions?', at: new Date(SENT_AT + 60_000).toISOString() },
+  ],
+}
+const store = vi.hoisted(() => ({ readThreads: vi.fn(async () => ({ threads: [] as unknown[] })), patchThread: vi.fn(async () => ({})), noteHandQuoted: vi.fn(async () => {}) }))
+vi.mock('../../src/core/org/threads-store.js', () => store)
+const quotedNow = vi.hoisted(() => vi.fn(async () => []))
+vi.mock('../../src/core/org/thread-hand-quote.js', async (orig) => ({ ...(await orig<object>()), quotedNow }))
+vi.mock('../../src/core/org/thread-follow.js', async (orig) => ({ ...(await orig<object>()), handOffTo: () => undefined }))
+const tellCallers = vi.hoisted(() => vi.fn(async () => 1))
+vi.mock('../../src/core/sessions/caller-notice.js', async (orig) => ({ ...(await orig<object>()), tellCallers }))
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting } from '../../src/core/offline-handover.js'
 import { HOST_HANDOFF_GUESS_MS, handOffOfHostDelivery } from '../../src/core/org/thread-handoff-run.js'
 import { adoptOnInput } from '../../src/core/phase.js'
+import { handedOnFor } from '../../src/core/org/thread-handed-on.js'
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111'
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -59,7 +81,7 @@ const delivery = (seq: number, over: Record<string, unknown> = {}) => ({
 })
 
 describe('the drain hands the thread on from a send its host delivered', () => {
-  beforeEach(() => { handOffParties.mockClear(); vi.mocked(adoptOnInput).mockClear(); _resetOfflineHandoverForTesting() })
+  beforeEach(() => { vi.clearAllMocks(); _resetOfflineHandoverForTesting() })
   afterEach(() => _resetOfflineHandoverForTesting())
 
   it('a named thread is handed on to the task the send went to, after the delivery\'s own effects', async () => {
@@ -78,6 +100,48 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     await runOfflineHandover(h.conn)
     expect(h.kept()).toEqual([])
     expect(handOffParties).toHaveBeenCalledTimes(1)
+  })
+
+  it('the named thread is tagged: it lists the target, and only his messages written before the send are held, at its time', async () => {
+    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
+    store.readThreads.mockResolvedValueOnce({ threads: [THREAD] })
+    const h = host([delivery(8, { at: SENT_AT, messageId: 'qm-host-garden-tag', handOff: { thread: THREAD.id } })])
+    await runOfflineHandover(h.conn)
+    expect(store.patchThread).toHaveBeenCalledWith(NODE, THREAD.id, { add_tasks: [TASK_B] }, `task:${NODE}`)
+    // His waiting message is held as handed to B by a turn that ended just after the send; the one he wrote since is not.
+    expect(handedOnFor('m-before', new Date(SENT_AT + 1_000).toISOString())).toEqual([TASK_B])
+    expect(handedOnFor('m-after')).toBeUndefined()
+    expect(tellCallers).not.toHaveBeenCalled()
+  })
+
+  it('once per message: the record drained again at another rev (its words dropped) hands nothing on a second time', async () => {
+    const h = host([delivery(9, { messageId: 'qm-host-garden-rev', handOff: { asks: true }, requestId: 'rq-0e0e0e0e0e0e', handOffText: 'net the berries' })], { failAcks: 1 })
+    await runOfflineHandover(h.conn).catch(() => undefined)
+    expect(h.kept()).toHaveLength(1)
+    const [r] = h.kept()
+    h.kept().splice(0, 1, { ...r, rev: 2, handOffText: undefined, wordsEvicted: true })
+    await runOfflineHandover(h.conn)
+    expect(h.kept()).toEqual([])
+    expect(handOffParties).toHaveBeenCalledTimes(1)
+  })
+
+  it('a named thread refused at the drain is told to the caller\'s session, once', async () => {
+    const h = host([delivery(10, { messageId: 'qm-host-garden-no', handOff: { thread: 'th-0f0f0f0f0f0f' } })], { failAcks: 1 })
+    await runOfflineHandover(h.conn).catch(() => undefined)
+    const [r] = h.kept()
+    h.kept().splice(0, 1, { ...r, rev: 2 })
+    await runOfflineHandover(h.conn)
+    expect(tellCallers).toHaveBeenCalledTimes(1)
+    expect((tellCallers.mock.calls[0] as unknown[])[0]).toEqual([{ callerSid: A, op: 'task_send', taskId: TASK_B, reason: 'You keep no Threads.' }])
+    const words = ((tellCallers.mock.calls[0] as unknown[])[1] as (i: unknown[]) => string)([])
+    expect(words).toContain('thread th-0f0f0f0f0f0f it named was not handed on: You keep no Threads.')
+  })
+
+  it('the handed words the host kept apart are the hand-off\'s, where his quoted words are looked for', async () => {
+    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
+    const h = host([delivery(11, { messageId: 'qm-host-garden-text', requestId: 'rq-0f1f2f3f4f5f', handOff: { asks: true }, handOffText: 'net the berries' })])
+    await runOfflineHandover(h.conn)
+    expect(quotedNow).toHaveBeenCalledWith([], 'net the berries', TASK_B)
   })
 
   it('a session\'s task start continued here (follower.send, no sender): the delivery or the resume hands on as `by`', async () => {

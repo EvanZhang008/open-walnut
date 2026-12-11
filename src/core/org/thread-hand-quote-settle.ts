@@ -38,10 +38,10 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
 import type { QuoteSettle, QuoteStay } from './thread-hand-quote.js';
-import { AWAITING_MAX_MS, type HandOffResult } from './thread-handoff.js';
+import { AWAITING_MAX_MS, HAND_QUOTE_WINDOW_MS, type HandOffResult } from './thread-handoff.js';
 
 /** A mark the turn-end hook left this long is settled by the follow pass (the hook runs within seconds of a turn end). */
-export const QUOTE_SETTLE_AFTER_MS = 5 * 60_000;
+export const QUOTE_SETTLE_AFTER_MS = HAND_QUOTE_WINDOW_MS;
 /**
  * A mark's longest life: past it, it is dropped (one log row) and the thread stays listed. The window
  * his waiting words count in (AWAITING_MAX_MS, 12 h): a mark that old is no turn of the sender's any

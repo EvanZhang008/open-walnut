@@ -1,8 +1,9 @@
 /**
  * Telling the sessions that made calls what did not happen as their answer said it would: one
- * notice per session, listing each of its calls. Two callers: the offline handover (writes a host
- * held while the server was away that did not apply, offline-handover.ts) and the held notes
- * (a task_send wake=false note dropped before it reached its target, held-notices-sweep.ts).
+ * notice per session, listing each of its calls. Three callers: the offline handover (writes a host
+ * held while the server was away that did not apply, offline-handover.ts), the held notes
+ * (a task_send wake=false note dropped before it reached its target, held-notices-sweep.ts), and a
+ * thread hand-off its host's send named, refused when the server drained it (org/thread-handoff-run.ts).
  * Each builds its own words (`notice`); this groups, finds each session and delivers. Best effort:
  * a caller that is gone keeps only the log line. Never throws.
  */

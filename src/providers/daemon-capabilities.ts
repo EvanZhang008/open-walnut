@@ -1257,7 +1257,8 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // `handOff {thread?, handsOn?, text?}` and journals it on the `delivery` record, as handleLocal and
   // the daemon's away answer journal theirs, so the server hands the caller's thread on when it drains
   // (core/org/thread-handoff-run.ts handOffOfHostDelivery). Optional: without it the follower hands a
-  // send that hands work on to the server while it answers (replica/away-sends.ts).
+  // send that hands work on (any reply-asking send too) to the server while it answers
+  // (replica/away-sends.ts): slower, never lost, and only until the daemon updates itself on connect.
   'follower-peer-handoff-v1',
   // 'follower-trigger-delivery-v1' (follower-trigger-delivery-core.ts): while no leader claims a
   // trigger fire, a follower that said `deliversTriggers: true` at follower.hello gets a

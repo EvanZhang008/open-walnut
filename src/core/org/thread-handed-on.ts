@@ -53,18 +53,23 @@ interface HandOff { at: string; tasks: string[]; asks?: string[] }
 /** His message's id -> the hand-offs made while it waited, oldest first. */
 const notes = new Map<string, HandOff[]>();
 
-/** The messages of his on `t` a hand-off now covers: each still waits for its answer (none, or holding words). Pure. */
-export function waitingMessageIds(t: Pick<OrgThread, 'messages'>): string[] {
-  return t.messages.filter((m) => m.via !== 'letter' && waitsForAnswer(t, m)).map((m) => m.id);
+/**
+ * The messages of his on `t` a hand-off now covers: each still waits for its answer (none, or holding
+ * words), and was written by `upTo` when given (a send drained after he wrote more). Pure.
+ */
+export function waitingMessageIds(t: Pick<OrgThread, 'messages'>, upTo?: string): string[] {
+  const by = upTo ? Date.parse(upTo) : NaN;
+  return t.messages.filter((m) => m.via !== 'letter' && waitsForAnswer(t, m) && !(Date.parse(m.at) > by)).map((m) => m.id);
 }
 
 /**
  * The node gave the work of thread `t` to `tasks` now (`at`, the server's clock): noted under each
  * message of his waiting there, with the reply requests the hand-off made (`asks`), which the holding
  * words keep (ThreadAnswer.handedAsks) so the result of those requests can be told later.
+ * `waitedBy`: only his messages written by then (a host's send drained later, `at` its send time).
  */
-export function noteHandedOn(t: Pick<OrgThread, 'messages'>, tasks: readonly string[], at: string = new Date().toISOString(), asks: readonly string[] = []): void {
-  const ids = waitingMessageIds(t);
+export function noteHandedOn(t: Pick<OrgThread, 'messages'>, tasks: readonly string[], at: string = new Date().toISOString(), asks: readonly string[] = [], waitedBy?: string): void {
+  const ids = waitingMessageIds(t, waitedBy);
   if (!ids.length) return;
   const cut = new Date(Date.parse(at) - KEEP_MS).toISOString();
   const named = [...new Set(tasks.filter(Boolean))];

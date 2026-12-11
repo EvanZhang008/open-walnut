@@ -12,7 +12,7 @@ import type { Task } from '../types.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { oneIdOn, openTask, sameIdTaskLine, stayWords } from './thread-one-id.js';
-import { AWAITING_NAMED_MAX, awaitingThreads, handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
+import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
 import { handOffTo, isNode, moveEnd as end, orgNodesAbove, ownersKey, runMove, type FollowTask, type OrgPlaces } from './thread-follow.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */
@@ -37,8 +37,12 @@ export const HOST_HANDOFF_PATHS = {
   drain: 'src/core/offline-handover.ts',
 } as const;
 
-/** A host's hand-off drained later than this guesses nothing by time (his waiting words then are not the ones the send answered). */
-export const HOST_HANDOFF_GUESS_MS = 10 * 60_000;
+/**
+ * A host's hand-off drained later than this guesses nothing by time (his waiting words then are not the
+ * ones the send answered). The quote settle's own window (HAND_QUOTE_WINDOW_MS): a quote drained later
+ * would be marked already older than the follow pass keeps an unsettled mark.
+ */
+export const HOST_HANDOFF_GUESS_MS = HAND_QUOTE_WINDOW_MS;
 
 const q = (s: string) => JSON.stringify(s);
 
@@ -85,7 +89,9 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     // reply of this turn filed under his message waiting there is holding words, not his answer
     // (handOne's holdForHandOff). Never the guessed link below (linkAwaiting), nor a quoted thread
     // before the turn end: each keeps its chip only.
-    for (const t of picked) await handOne({ from, target, p, to, writer, oneId, named: !!named, ...(told ? { told } : {}), ...(input.requestId ? { asks: [input.requestId] } : {}) }, t, out);
+    // `atMs` (a host's send drained later): his messages waiting then are the ones it handed on, never one he wrote since.
+    const at = input.atMs !== undefined ? new Date(input.atMs).toISOString() : undefined;
+    for (const t of picked) await handOne({ from, target, p, to, writer, oneId, named: !!named, ...(told ? { told } : {}), ...(input.requestId ? { asks: [input.requestId] } : {}), ...(at ? { at } : {}) }, t, out);
     // threads_hand_quoted: none named, and the send or start hands work on with his words quoted.
     const quoted = !named && (input.asks || input.handsOn) ? await quotedHere(input, mine, open, target.id) : [];
     if (quoted.length) await listByQuote({ from, target, to, writer, sid: input.callerSid, out, ...(input.atMs !== undefined ? { atMs: input.atMs } : {}) }, quoted);
@@ -100,8 +106,10 @@ export async function handOffThread(input: { callerSid?: string; target: string;
 
 /**
  * A send its host delivered by itself (HOST_HANDOFF_PATHS) hands the caller's thread on when this
- * server drains its `delivery` record, as the send route would have: once, since the drain's ledger
- * applies a record once (offline-handover.ts). The message itself never waited for it. `ageMs`: how
+ * server drains its `delivery` record, as the send route would have: once per message (the drain keeps
+ * `handoff:<messageId>` in its ledger, offline-handover.ts handOffOfDelivery). The message itself never
+ * waited for it. A named thread refused here (closed, moved, not on the caller's Threads) is told to
+ * the caller's session once (tellRefusedAtDrain), as the send route's answer tells it. `ageMs`: how
  * long ago the host delivered it; drained later than HOST_HANDOFF_GUESS_MS (the Mac was away), a named
  * thread and a request handed on still go, but nothing is guessed from his waiting words or quoted
  * ones, which have moved on since. No `told`: the move tells the target itself (handOne's line).
@@ -137,8 +145,29 @@ export async function handOffOfHostDelivery(record: { fromSessionId: string; toS
     from: caller, target, threadId, requestId: record.requestId, fresh,
     moved: r.moved.map((x) => x.id), linked: r.linked.map((x) => x.id), ...(r.refused ? { refused: r.refused } : {}),
   });
+  if (r?.refused && threadId) await tellRefusedAtDrain(caller, target, threadId, r.refused);
   if (r?.linked.some((x) => x.quoted)) await settleQuotedIfTurnEnded(caller);
   return r;
+}
+
+/**
+ * The send's answer said nothing of the thread it named (its host delivered it, and the hand-off ran
+ * at the drain): its refusal goes to the caller's session as a notice, the one place it can read it.
+ */
+async function tellRefusedAtDrain(callerSid: string, target: string, threadId: string, why: string): Promise<void> {
+  try {
+    const [{ tellCallers }, { buildWalnutMessage }] = await Promise.all([import('../sessions/caller-notice.js'), import('../peers/walnut-message-tag.js')]);
+    await tellCallers([{ callerSid, op: 'task_send', taskId: target, reason: why }], () => buildWalnutMessage({
+      kind: 'notification',
+      attrs: { from: 'Walnut', note: 'automated Walnut status notice' },
+      body: [
+        `Your message to ${target} was delivered, but thread ${threadId} it named was not handed on: ${why}`,
+        'Check your Threads (walnut tools call thread_list) and name the right one, or leave the thread where it is.',
+      ].join('\n'),
+    }), 'a thread hand-off refused at the drain');
+  } catch (err) {
+    log.task.warn('org threads: a refused drained hand-off was not told to its caller', { from: callerSid, target, threadId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** The caller's turn that marked a quoted thread already ended: its turn-end settle ran without the mark, so it runs now. */
@@ -176,6 +205,8 @@ export interface HandOneContext {
   quoted?: readonly string[];
   /** The reply request the send or start made (rq-...): the holding words keep it (ThreadAnswer.handedAsks). */
   asks?: readonly string[];
+  /** When the work was handed on, if before now (a host's send drained later): the time its note keeps. */
+  at?: string;
 }
 
 /**
@@ -187,9 +218,11 @@ export interface HandOneContext {
  * (thread-follow.ts moveThreadTo; guard: thread-handoff-paths-guard.test.ts). `fromId`: the node
  * handing `t` on, `to`: the tasks or node it goes to.
  */
-export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: readonly string[]; quoted?: readonly string[]; asks?: readonly string[] }): Promise<void> {
+export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: readonly string[]; quoted?: readonly string[]; asks?: readonly string[]; at?: string }): Promise<void> {
   const { noteHandedOn } = await import('./thread-handed-on.js');
-  noteHandedOn(h.t, h.to, undefined, h.asks ?? []);
+  // A send its host delivered, drained later: noted at the send's time (the caller's turn end reads
+  // notes up to its end) and only under his messages that waited then.
+  noteHandedOn(h.t, h.to, h.at, h.asks ?? [], h.at);
   if (h.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to, h.asks ?? []).catch(() => false);
 }
 
@@ -203,7 +236,7 @@ export async function handOne(c: HandOneContext, t: OrgThread, out: HandOffResul
   const { from, target, p, to, writer } = c;
   const store = await import('./threads-store.js');
   // Before any move: the copy the target gets carries the replies held as this hand-off's words.
-  await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}) });
+  await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted, ...(c.asks?.length ? { asks: c.asks } : {}), ...(c.at ? { at: c.at } : {}) });
   const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
   const tellFrom = c.tellFrom === true;
   // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.

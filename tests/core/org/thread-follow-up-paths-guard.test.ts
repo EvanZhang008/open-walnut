@@ -172,10 +172,11 @@ const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
  * A host replica's sends (write-port.ts WritePort.send, into follower.send): each call, and whether
  * it carries the person's judgment, or why its words are never his.
  */
-const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; none: string }> = {
+const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; none: string; framed?: RegExp }> = {
   'src/replica/away-writes.ts': { n: 1, person: /port\.send\([^\n]*\.\.\.\(person \? \{ person \} : \{\}\)/ },
   'src/replica/ws-writes.ts': { n: 1, person: /port\.send\([^\n]*\.\.\.\(person \? \{ person \} : \{\}\)/ },
-  'src/replica/away-starts.ts': { n: 1, none: 'a start\'s first message, framed by Walnut for the session it starts (framed: true)' },
+  // A start's message may carry the starting session's hand-off beside the frame (never a person's mark).
+  'src/replica/away-starts.ts': { n: 1, none: 'a start\'s first message, framed by Walnut for the session it starts (framed: true)', framed: /port\.send\([^\n]*\{ framed: true, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)/ },
   'src/replica/away-sends.ts': { n: 1, none: 'a task\'s or a job\'s message to another task, framed as theirs (framed: true)' },
 }
 
@@ -338,12 +339,15 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const human = core.slice(core.indexOf('async function deliverHuman('))
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies \}\)/)
+    // The sender's facts, each named: a start's hand-off (handOff, handOffFrom) rides beside them and is never his words.
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ words: body/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    // After his words only the start's hand-off, which keeps no words of his (handOffFields: the send's own, bounded apart).
+    expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(core).toMatch(/function handOffFields\(h: PeerHandOff \| undefined\): \{ handOff\?: RecordHandOff; handOffText\?: string \} \{\n\s*if \(!h\) return \{\}\n\s*const \{ text, \.\.\.handOff \} = h\n\s*return \{ handOff, \.\.\.\(text \? \{ handOffText: text \} : \{\}\) \}\n\s*\}/)
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{\s*await applyDelivery\(record, offset\)/)
     expect(handover).toMatch(/async function applyDelivery\([^\n]*\n[\s\S]{0,300}fileHostDelivery\(/)
@@ -383,7 +387,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     for (const [file, how] of Object.entries(PORT_SENDS)) {
       const c = code(read(file))
       if ('person' in how) expect(c, `${file}: port.send carries the person's judgment`).toMatch(how.person)
-      else expect(c, `${file}: ${how.none}`).toMatch(/port\.send\([^\n]*\{ framed: true \}\)/)
+      else expect(c, `${file}: ${how.none}`).toMatch(how.framed ?? /port\.send\([^\n]*\{ framed: true \}\)/)
     }
     // The port's send taken apart from it, or reached by a computed name.
     expect(callCounts(/\{\s*send\b[^}]*\}\s*=\s*[\w.]*\bport\b|\bport\s*\[/), 'port.send by another name').toEqual({})
