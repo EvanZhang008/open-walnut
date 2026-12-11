@@ -62,3 +62,23 @@ export function slowJoinWaitMs(startedAt: number, answerByAt: number): number | 
 export function requestReadWait(requestAt: number): { answerByMs: number } {
   return { answerByMs: Math.max(0, requestAt + POLLED_HOST_READ_MS - Date.now()) }
 }
+
+/**
+ * How long a page's request whose answer this server already holds a copy of waits on a connected
+ * host before it answers that copy marked loading (remote-read-bound.ts `copyHeldMs`). The read and
+ * its own waits (its copy on disk, a host back soon) keep the request's whole ceiling, and the page's
+ * next ask (HISTORY_LOADING_JOIN_GAP_MS later) joins the read and gets the fresh answer. A request
+ * with no copy keeps the whole POLLED_HOST_READ_MS: an answer of nothing is worth waiting for, and
+ * so does a request whose link is still being dialled (a degraded answer there is "Reconnecting").
+ *
+ * 2026-12-10/11: on clouddev, reached through a relay, a small answer waited behind the multi-MB
+ * answers on the one link (one-way p90 2.9 s, p95 7.6 s, p99 13.9 s) while the host's own read took
+ * 4 to 100 ms; 1 in 7 full history reads held its request to the 4.5 s ceiling to serve the copy
+ * this server already had.
+ */
+export const COPY_HELD_READ_MS = 400
+
+/** What is left of COPY_HELD_READ_MS since the request arrived (remote-read-bound.ts `copyHeldMs`). */
+export function copyHeldWait(requestAt: number): { copyHeldMs: number } {
+  return { copyHeldMs: Math.max(0, requestAt + COPY_HELD_READ_MS - Date.now()) }
+}

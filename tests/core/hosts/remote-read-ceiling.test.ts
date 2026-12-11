@@ -13,7 +13,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-read-ceil
 import {
   HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, resetSharedHostReadsForTest,
 } from '../../../src/core/hosts/remote-read-bound.js'
-import { POLLED_HOST_READ_MS, requestReadWait } from '../../../src/core/hosts/polled-read-wait.js'
+import { COPY_HELD_READ_MS, POLLED_HOST_READ_MS, copyHeldWait, requestReadWait } from '../../../src/core/hosts/polled-read-wait.js'
+import { currentReadAsk } from '../../../src/core/hosts/read-progress.js'
 import { never } from '../../helpers/wall-clock-cures.js'
 
 const label = async (h: string) => h
@@ -162,5 +163,56 @@ describe('a host read answers by its request ceiling', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('copyHeldWait is what is left of COPY_HELD_READ_MS since the request arrived, well under the whole ceiling', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const now = Date.now()
+      expect(COPY_HELD_READ_MS).toBeLessThan(POLLED_HOST_READ_MS)
+      expect(copyHeldWait(now).copyHeldMs).toBe(COPY_HELD_READ_MS)
+      vi.setSystemTime(now + 300)
+      expect(copyHeldWait(now).copyHeldMs).toBe(COPY_HELD_READ_MS - 300)
+      vi.setSystemTime(now + 5_000)
+      expect(copyHeldWait(now).copyHeldMs).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a caller holding a copy: still loading at copyHeldMs on a connected link, while the read keeps the whole ceiling', async () => {
+    // The read's own waits (its copy on disk, a host back soon) read the ReadAsk: they keep answerByMs.
+    let askedBy = 0
+    const t0 = Date.now()
+    const err = await boundHostRead('devbox', () => { askedBy = currentReadAsk()?.answerByAt ?? 0; return never() }, {
+      wouldWait: () => 'connected', quietMs: 1_000, probe: async () => true, heard: () => 0, idleMs: 600_000, label,
+      // A ceiling that outlasts the test: a read that waited it instead of copyHeldMs fails on the test's timeout.
+      ...pool, waitHandover: noSwap, answerByMs: 600_000, preferCopy: true, copyHeldMs: 150,
+    }).catch((e) => e)
+    expect(err).toBeInstanceOf(HostStillLoadingError)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(140)
+    expect(askedBy - t0).toBeGreaterThanOrEqual(599_000)
+  })
+
+  it('a caller holding a copy on a link still being dialled keeps the whole ceiling (its degraded answer is no copy-and-loading)', async () => {
+    const t0 = Date.now()
+    const err = await boundHostRead('devbox', () => never(), {
+      wouldWait: () => 'cold', capMs: 400, label, ...pool, waitHandover: noSwap, answerByMs: 5_000, preferCopy: true, copyHeldMs: 50,
+    }).catch((e) => e)
+    expect(err).toBeInstanceOf(HostReconnectingError)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(390)
+  })
+
+  it('a shared read cut at copyHeldMs hands its result to the next request, with no second read', async () => {
+    resetSharedHostReadsForTest()
+    let reads = 0
+    let land = () => {}
+    const read = () => { reads++; return new Promise<string>((r) => { land = () => r(`rows #${reads}`) }) }
+    const deps = { wouldWait: () => 'connected' as const, quietMs: 1_000, probe: async () => true, heard: () => 0, label, ...pool, waitHandover: noSwap, answerByMs: 5_000, preferCopy: true, copyHeldMs: 100 }
+    expect(await boundSharedHostRead('devbox', 'history:copy', read, deps).catch((e) => e)).toBeInstanceOf(HostStillLoadingError)
+    land()
+    await later(10, null)
+    expect(await boundSharedHostRead('devbox', 'history:copy', read, deps)).toBe('rows #1')
+    expect(reads).toBe(1)
   })
 })

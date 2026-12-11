@@ -66,7 +66,7 @@ function boundReads(src: string): Site[] {
     const args = argsOf(text)
     const read = args[m[1] ? 2 : 1] ?? ''
     const deps = args[m[1] ? 3 : 2] ?? ''
-    sites.push({ line: i + 1, reads: readerOf(read), ceiled: /^(requestReadWait\(requestAt\)|ceiling(\(\))?)$/.test(deps), text: args.join(', ') })
+    sites.push({ line: i + 1, reads: readerOf(read), ceiled: /^(requestReadWait\(requestAt\)|ceiling(\((\{ copyHeld \})?\))?)$/.test(deps), text: args.join(', ') })
   })
   return sites
 }
@@ -100,7 +100,14 @@ describe('the history route answers by its request ceiling', () => {
     const handler = src.slice(src.indexOf("sessionsRouter.get('/:sessionId/history'"))
     const head = handler.slice(0, handler.indexOf('try {'))
     expect(head).toMatch(/const requestAt = Date\.now\(\)/)
-    expect(head).toMatch(/const ceiling = \(\)[^\n]*req\.query\.loadingOk === '1' \? \{ \.\.\.requestReadWait\(requestAt\), preferCopy: true \} : \{\}/)
+    expect(head).toMatch(/const ceiling = \(o: \{ copyHeld\?: boolean \} = \{\}\)[^\n]*req\.query\.loadingOk === '1' \? \{ \.\.\.requestReadWait\(requestAt\), preferCopy: true, \.\.\.\(o\.copyHeld \? copyHeldWait\(requestAt\) : \{\}\) \} : \{\}/)
+  })
+
+  it('a full read whose copy this server holds answers that copy by the short ceiling (COPY_HELD_READ_MS)', () => {
+    // 2026-12-10/11: 1 in 7 full reads of clouddev's sessions held their request to the 4.5 s ceiling
+    // to serve the copy this server had all along (tests/web/routes/sessions-history-copy-held.test.ts).
+    expect(src).toMatch(/boundSharedHostRead\(record\?\.host, readKey, readHistory, ceiling\(\{ copyHeld \}\)\)/)
+    expect(src).toMatch(/copyHeld = [^\n]*req\.query\.since === undefined[^\n]*req\.query\.copyOk === '1'[^\n]*\n\s*&& \(getCachedSessionHistory\(sessionId, record\?\.host\)\?\.length \?\? 0\) > 0/)
   })
 
   it('the check tells a read that forgets the ceiling from one that passes it', () => {
@@ -147,7 +154,7 @@ describe('every host reader the history route calls is under its ceiling', () =>
     const close = closeOf(src, open)
     const args = argsOf(src.slice(m.index!, close + 1))
     const last = args[args.length - 1] ?? ''
-    if (/^(ceiling\(\)|ceiling|requestReadWait\(requestAt\)|firstPaintWait\([^)]*\))$/.test(last)) boundSpans.push([m.index!, close])
+    if (/^(ceiling\((\{ copyHeld \})?\)|ceiling|requestReadWait\(requestAt\)|firstPaintWait\([^)]*\))$/.test(last)) boundSpans.push([m.index!, close])
   }
   // A named reader a ceiled bound read runs: its whole body counts as under that bound.
   for (const name of ['readHistory', 'readPage']) {
@@ -200,6 +207,15 @@ describe('the page joins a read still arriving', () => {
     expect(api).toMatch(/HISTORY_LOADING_JOIN_BUDGET_MS = 10 \* 60_000/)
     const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useSessionHistory.ts'), 'utf8')
     expect(hook).not.toMatch(/MAX_LOADING_JOINS/)
+  })
+
+  it('only the open whose first paint is short of the window asks for a copy at once (copyOk): every other read keeps the whole ceiling', () => {
+    // The other callers show their own copy meanwhile and ignore a loading answer's rows: a cut would only bring their fresh rows later.
+    const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useSessionHistory.ts'), 'utf8')
+    const asks = hook.split('\n').filter((l) => /copyOk:/.test(l) && !/^\s*\/\//.test(l))
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toMatch(/fetchJoiningLoad\(sessionId, \{ tail: refreshTail\(p1Count\)[^\n]*copyOk: p1Count < HISTORY_TAIL_LIMIT \}/)
+    expect(api).toMatch(/if \(opts\?\.copyOk && !opts\.source && opts\.since === undefined\) params\.copyOk = '1'/)
   })
 
   it('only the hook opts out of the join, and it joins itself', () => {

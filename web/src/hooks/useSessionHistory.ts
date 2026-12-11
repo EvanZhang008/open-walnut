@@ -739,7 +739,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // (the server's last-good parse, often empty) only fills a view that
           // holds fewer rows. Phase 1's rows count before React commits them.
           const shown = () => Math.max(p1Count, messagesRef.current.length);
-          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal }, (from, partial) => {
+          // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
+          // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
+          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (cancelled) return;
             setLoadingFrom(from);
             if (partial.messages.length > shown()) {

@@ -338,6 +338,9 @@ export async function fetchSessionHistory(
     /** False: hand back a still-loading answer (`loading`) as it is; the caller joins it itself
      *  (useSessionHistory's fetchJoiningLoad, which shows the loading line meanwhile). */
     joinLoading?: boolean;
+    /** The caller shows a loading answer's rows (it has less of its own to show): a server holding
+     *  a copy answers it within a moment (COPY_HELD_READ_MS) and the fresh rows on the next ask. */
+    copyOk?: boolean;
   },
 ): Promise<SessionHistoryResult> {
   // A full read still arriving answers `loading` within a few seconds (the server's request
@@ -394,6 +397,7 @@ async function fetchSessionHistoryOnce(
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
   if (!opts?.source) params.loadingOk = '1';
+  if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;

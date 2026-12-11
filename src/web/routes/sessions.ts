@@ -24,7 +24,7 @@ import {
   updateSessionRecord,
   updateSessionRecordConditionally,
 } from '../../core/session-tracker.js'
-import { readSessionHistory, extractPlanContent, rewriteHistoryRemoteImages, isWindowedHistory, HISTORY_COLD_TAIL_READ_BYTES } from '../../core/session-history.js'
+import { readSessionHistory, getCachedSessionHistory, extractPlanContent, rewriteHistoryRemoteImages, isWindowedHistory, HISTORY_COLD_TAIL_READ_BYTES } from '../../core/session-history.js'
 import { resolveDeltaStart, deltaCursor, collectRequestedRevisions, isUnsettledRow } from '../../core/history-delta.js'
 import { READY_VIEW_DEADLINE_MS, firstPaintRace, readyViewEligible, readyViewWithin, type FirstPaintPick, type ReadyViewRows } from '../../core/history-ready-view.js'
 import { holdHostForOpen } from '../../core/host-open-hold.js'
@@ -917,7 +917,7 @@ import {
 import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
-import { requestReadWait } from '../../core/hosts/polled-read-wait.js'
+import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 
@@ -1520,7 +1520,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
   // older bundle keeps the waits it handles.
   const requestAt = Date.now()
   // Such a page also takes a copy kept on this side at once while the host is away (ReadAsk).
-  const ceiling = (): { answerByMs: number; preferCopy: true } | Record<string, never> => req.query.loadingOk === '1' ? { ...requestReadWait(requestAt), preferCopy: true } : {}
+  // A read whose copy this side holds (`copyHeld`) waits on a connected host only COPY_HELD_READ_MS
+  // before it answers that copy; the read keeps the whole ceiling.
+  const ceiling = (o: { copyHeld?: boolean } = {}): { answerByMs: number; preferCopy: true; copyHeldMs?: number } | Record<string, never> => req.query.loadingOk === '1' ? { ...requestReadWait(requestAt), preferCopy: true, ...(o.copyHeld ? copyHeldWait(requestAt) : {}) } : {}
   // A first paint is a preview whatever it waits for, so every bundle's is bounded by what is left.
   const firstPaintWait = (ms: number): number => Math.min(ms, requestReadWait(requestAt).answerByMs)
   try {
@@ -1818,6 +1820,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // ancestors may carry their own set — unioned where their fetches merge.
     const finishedAgentIdSet = new Set<string>()
     let fromRemote: { L: typeof import('../../core/history-remote/loading.js'); remote: boolean } | null = null
+    let copyHeld = false
     try {
       // skipSubagents: frontend lazy-loads each subagent via /subagent/:agentId/history on demand.
       // Tail-bounded request → bound a COLD read to the last few MB too
@@ -1877,10 +1880,19 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       fromRemote = req.query.since === undefined && !isRemoteHost(record?.host)
         ? await import('../../core/history-remote/loading.js').then(async (L) => ({ L, remote: await L.remoteOnlyHere(sessionId, record?.cwd) }))
         : null
+      // A page's open with nothing of its own to show (`copyOk=1`) of a host's session whose copy this
+      // side holds in memory (the last whole answer its host gave, the copy the degraded answer below
+      // serves): it gets that copy, marked loading, within COPY_HELD_READ_MS, and its next ask joins the
+      // read for the fresh rows, instead of waiting out a link busy with other answers. A page that
+      // shows its own copy meanwhile keeps the whole ceiling (a cut would only bring its fresh rows
+      // later), and so does a copy only on disk (after a restart): its read loads it into memory for
+      // the next ask, and reading it here would parse MBs on every ask.
+      copyHeld = !fromRemote && req.query.since === undefined && req.query.loadingOk === '1' && req.query.copyOk === '1' && isRemoteHost(record?.host)
+        && (getCachedSessionHistory(sessionId, record?.host)?.length ?? 0) > 0
       const history = fromRemote
         ? await fromRemote.L.withRemoteLoading(readKey, fromRemote.remote, readHistory)
         : req.query.since === undefined
-          ? await boundSharedHostRead(record?.host, readKey, readHistory, ceiling())
+          ? await boundSharedHostRead(record?.host, readKey, readHistory, ceiling({ copyHeld }))
           : await boundHostRead(record?.host, readHistory, ceiling())
       messages = history.messages
       historySourceAvailable = history.sourceAvailable
@@ -1896,11 +1908,16 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const msg = fromRemote && fromRemote.remote && !(err instanceof HostStillLoadingError)
         ? 'This conversation is kept in remote storage and could not be brought back now (the storage or its credentials did not answer). Nothing was lost; try again.'
         : away?.message ?? raw
-      // A host that is away answers degraded below: expected while it is away (info).
-      log.web[hostReadFailureLevel(away ?? err)]('session history read failed', { sessionId, host: record?.host, error: raw })
       // Still arriving, on a link that answers: the client keeps what it shows
       // and asks again at once, joining the read (boundSharedHostRead).
       const loading = err instanceof HostStillLoadingError ? { loading: { from: err.from } } : {}
+      // A host that is away answers degraded below: expected while it is away (info). A read cut at
+      // its copy's wait did not fail: the bound logged the cut (throttled, as the page asks each second).
+      const copyCut = !!loading.loading && copyHeld
+      if (!copyCut) log.web[hostReadFailureLevel(away ?? err)]('session history read failed', { sessionId, host: record?.host, error: raw })
+      // A copy answered while the read goes on is the window the page asked for: the page asks again
+      // each second until the read lands (COPY_HELD_READ_MS), so it is never the whole conversation each time.
+      const shownWhileLoading = <T extends SessionHistoryMessage>(rows: T[]): T[] => (loading.loading ? sliceHistory(rows) : rows)
       // Degraded mode: an SSH-down window shouldn't blank the whole
       // conversation ("Failed to load history" over hours-old streaming
       // blocks — inc-1783406628291). Serve the last successfully parsed
@@ -1908,17 +1925,19 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // reconnecting banner. Delta requests (?since=) must NOT get this —
       // a stale total would corrupt the client cursor; they fail as before.
       if (req.query.since === undefined) {
-        const { getCachedSessionHistory, getOrphanFinishedAgentIds } = await import('../../core/session-history.js')
+        const { getOrphanFinishedAgentIds } = await import('../../core/session-history.js')
         const cached = getCachedSessionHistory(sessionId, record?.host)
         if (cached && cached.length > 0) {
-          log.web.info('serving stale history cache (live read failed)', {
+          if (!copyCut) log.web.info('serving stale history cache (live read failed)', {
             sessionId, host: record?.host, messages: cached.length,
           })
           // The cached array is the exact object the parser marked, so its
           // orphan finished-agent ids are still readable from the WeakMap.
           const staleOrphans = getOrphanFinishedAgentIds(cached)
           res.json({
-            messages: cached, total: cached.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
+            // While loading, the window asked for with its images as a page shows them (the fresh read's rows are
+            // rewritten so too; copy on write and memoized by row, so the kept copy stays as it is).
+            messages: loading.loading ? await diskRowsShown(shownWhileLoading(cached), record, sessionId) : cached, total: cached.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
             ...(staleOrphans && staleOrphans.size > 0 ? { finishedAgentIds: [...staleOrphans].sort() } : {}),
           })
           return
@@ -1931,7 +1950,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             sessionId, host: record?.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
           })
           res.json({
-            messages: await diskRowsShown(diskCached.messages, record, sessionId), total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
+            messages: await diskRowsShown(shownWhileLoading(diskCached.messages), record, sessionId), total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
             ...(diskCached.finishedAgentIds?.length ? { finishedAgentIds: diskCached.finishedAgentIds } : {}),
           })
           return

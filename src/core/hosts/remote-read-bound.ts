@@ -164,9 +164,20 @@ export interface BoundDeps {
   answerByMs: number
   /** When answerByMs ends for this request (set once, by acrossHandover). */
   answerByAt: number
+  /**
+   * The caller holds a copy of the answer (polled-read-wait.ts COPY_HELD_READ_MS): on a connected
+   * link this request answers HostStillLoadingError this long after it began, and the read goes on.
+   * Only the request's own wait: the read, and every wait inside it, keep answerByMs (ReadAsk), so
+   * a read cut early still asks its host with the version kept on disk. A link still being dialled
+   * keeps answerByMs too (its degraded answer would be "Reconnecting", not the copy and loading).
+   */
+  copyHeldMs: number
+  /** When copyHeldMs ends for this request (set once, by acrossHandover). */
+  copyHeldAt: number
   /** Called the moment this request gives up on a read that goes on (before any await), so a shared
-   *  read that settles meanwhile still keeps its result for the next request. */
-  onCut: () => void
+   *  read that settles meanwhile still keeps its result for the next request. `byCopy`: cut at
+   *  copyHeldMs, not at a ceiling: the read is not known slow for that (joinCeilingOf). */
+  onCut: (byCopy?: boolean) => void
 }
 
 type Pool = typeof import('../../providers/daemon-connection.js')
@@ -352,7 +363,7 @@ export async function boundHostRead<T>(
   read: () => Promise<T>,
   deps: Partial<BoundDeps> = {},
 ): Promise<T> {
-  return acrossHandover(host, deps, (answerByAt) => boundHostReadIn(host, read, { ...withTestBounds(deps), answerByAt }, new ReadProgress(currentReadProgress())))
+  return acrossHandover(host, deps, (answerByAt, copyHeldAt) => boundHostReadIn(host, read, { ...withTestBounds(deps), answerByAt, copyHeldAt }, new ReadProgress(currentReadProgress())))
 }
 
 /**
@@ -361,13 +372,14 @@ export async function boundHostRead<T>(
  * once more when the swap took the link from under it. A swap that does not
  * finish within HOST_READ_HANDOVER_CAP_MS answers as before.
  */
-async function acrossHandover<T>(host: string | null | undefined, deps: Partial<BoundDeps>, run: (answerByAt: number) => Promise<T>): Promise<T> {
+async function acrossHandover<T>(host: string | null | undefined, deps: Partial<BoundDeps>, run: (answerByAt: number, copyHeldAt: number) => Promise<T>): Promise<T> {
   const startedAt = Date.now()
   // The request's own ceiling counts from its arrival, the swap's wait included.
   const answerByAt = deps.answerByMs !== undefined ? startedAt + deps.answerByMs : Infinity
-  // Every wait inside the read takes no more than the request has left (ReadAsk).
-  const asked = () => runWithReadAsk({ answerByAt, preferCopy: deps.preferCopy === true }, () => run(answerByAt))
-  if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity)
+  const copyHeldAt = deps.copyHeldMs !== undefined ? startedAt + deps.copyHeldMs : Infinity
+  // Every wait inside the read takes no more than the request has left (ReadAsk): its whole ceiling, never copyHeldAt.
+  const asked = () => runWithReadAsk({ answerByAt, preferCopy: deps.preferCopy === true }, () => run(answerByAt, copyHeldAt))
+  if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity, Infinity)
   const wait = deps.waitHandover ?? defaultWaitHandover
   const epochOf = deps.linkEpoch ?? await defaultLinkEpoch()
   // A page's read that takes a stale answer (preferCopy) never waits on a swap: the route answers
@@ -394,6 +406,8 @@ async function acrossHandover<T>(host: string | null | undefined, deps: Partial<
 
 /** What is left of a request's own ceiling (Infinity: none). */
 const ceilingLeft = (deps: Partial<BoundDeps>): number => Math.max(0, (deps.answerByAt ?? Infinity) - Date.now())
+/** What is left of a connected request's wait: its ceiling, or sooner when the caller holds a copy (copyHeldAt). */
+const answerLeft = (deps: Partial<BoundDeps>): number => Math.min(ceilingLeft(deps), Math.max(0, (deps.copyHeldAt ?? Infinity) - Date.now()))
 
 /** What a bound read found on entry (the pool's state), or that the dial cap ended its wait. */
 export type HostReadStep = WouldWait | 'answered-at-cap'
@@ -488,17 +502,23 @@ async function connectedRead<T>(
   }
   /** The request's own ceiling passed: it answers "still loading", and the read goes on. */
   const ceilingPassed = async (): Promise<HostStillLoadingError> => {
-    deps.onCut?.()
+    // Which wait ended it: the earlier of the two (a timer may fire a ms early, so never read off the clock).
+    const atCopy = (deps.copyHeldAt ?? Infinity) < (deps.answerByAt ?? Infinity)
+    deps.onCut?.(atCopy)
     abandon(work)
     const name = await label()
-    log.web.info('host read answered at its request ceiling: still arriving, the read goes on', { host, answerByMs: deps.answerByMs })
+    // A cut at the copy's wait is the designed answer of every slow read with a copy (a page asks each
+    // second until the read lands): one line per host per window, with how many it stands for.
+    const lines = atCopy ? copyCutLineDue(host) : 1
+    if (lines) log.web.info(atCopy ? 'host read answered the copy it holds: still arriving, the read goes on' : 'host read answered at its request ceiling: still arriving, the read goes on',
+      { host, ...(atCopy ? { copyHeldMs: deps.copyHeldMs, ...(lines > 1 ? { lines } : {}) } : { answerByMs: deps.answerByMs }) })
     return new HostStillLoadingError(host, name)
   }
   /** One probe, raced with the read (and the request's ceiling). Silent: the degraded answer, said as what the pool did. */
   const askTheLink = async (): Promise<{ value: T } | null> => {
     let ceilingTimer: ReturnType<typeof setTimeout> | undefined
     // setTimeout fires at once past 2^31-1 ms: a ceiling that far off is none.
-    const left = ceilingLeft(deps) > 2 ** 31 - 1 ? Infinity : ceilingLeft(deps)
+    const left = answerLeft(deps) > 2 ** 31 - 1 ? Infinity : answerLeft(deps)
     const verdict = await Promise.race([
       work.then((value) => ({ value })),
       probe(host, deps.probeMs ?? HOST_LIVENESS_PROBE_MS).catch(() => true).then((alive) => ({ alive })),
@@ -531,9 +551,9 @@ async function connectedRead<T>(
     if (answered) return answered.value
   }
   for (;;) {
-    const step = await within(work, Math.min(windowMs, ceilingLeft(deps)))
+    const step = await within(work, Math.min(windowMs, answerLeft(deps)))
     if (step.done) return step.value
-    if (ceilingLeft(deps) === 0) throw await ceilingPassed()
+    if (answerLeft(deps) === 0) throw await ceilingPassed()
     if (!progressed()) {
       const answered = await askTheLink()
       if (answered) return answered.value
@@ -553,6 +573,16 @@ async function connectedRead<T>(
       throw new HostStillLoadingError(host, name)
     }
   }
+}
+
+/** One copy-cut line per host each COPY_CUT_LINE_MS; the count of those it stands for rides the next. */
+const COPY_CUT_LINE_MS = 60_000
+const copyCutLines = new Map<string, { at: number; skipped: number }>()
+function copyCutLineDue(host: string, now = Date.now()): number {
+  const was = copyCutLines.get(host)
+  if (was && now - was.at < COPY_CUT_LINE_MS) { was.skipped++; return 0 }
+  copyCutLines.set(host, { at: now, skipped: 0 })
+  return 1 + (was?.skipped ?? 0)
 }
 
 interface SharedRead {
@@ -645,7 +675,7 @@ export function boundSharedHostRead<T>(
   deps: Partial<BoundDeps> = {},
 ): Promise<T> {
   if (!isRemoteHost(host) || isSelfHost(host)) return read()
-  return acrossHandover(host, deps, (answerByAt) => sharedHostRead(host, key, read, { ...deps, answerByAt }))
+  return acrossHandover(host, deps, (answerByAt, copyHeldAt) => sharedHostRead(host, key, read, { ...deps, answerByAt, copyHeldAt }))
 }
 
 function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, deps: Partial<BoundDeps>): Promise<T> {
@@ -661,7 +691,8 @@ function sharedHostRead<T>(host: string, key: string, read: () => Promise<T>, de
     entry.start()
     return entry.work as Promise<T>
   }
-  const onCut = (): void => { if (entry.started) { entry.cut = true; entry.outlived = true } }
+  // A cut at a caller's copy wait keeps the result for the next request, but is no sign the read is slow.
+  const onCut = (byCopy?: boolean): void => { if (entry.started) { entry.cut = true; if (!byCopy) entry.outlived = true } }
   return boundHostReadIn(host, join, { ...withTestBounds(deps), ...(entry.started && entry.outlived ? joinCeilingOf(deps) : {}), onCut }, entry.progress).then((value) => {
     // A request got the result itself: nothing is left to hand over.
     entry.cut = false
@@ -689,6 +720,7 @@ export function forgetSharedHostRead(host: string, key: string): void {
 export function resetSharedHostReadsForTest(): void {
   sharedReads.clear()
   cutResults.clear()
+  copyCutLines.clear()
 }
 
 /**
