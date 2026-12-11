@@ -17215,7 +17215,7 @@ export class SessionRunner {
       const fresh = await freshResumePrompt(record, Date.now(), record.promptCache)
       if (!fresh) return stored
       await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
-      log.session.info('resume: runs on the current prompt (the stored one is behind, and rebuilding costs less than restating it)', {
+      log.session.info('resume: runs on the current prompt (the stored one is behind: rebuilding costs less than restating it, or a compaction left a restatement too large)', {
         sessionId, storedLength: stored.length, promptLength: fresh.length,
       })
       return fresh
