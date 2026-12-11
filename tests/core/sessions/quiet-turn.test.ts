@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-  beginQuietTurn, isQuietTurn, noteQuietTurnDelivery, noteQuietTurnSettled, noteSessionSend, noteTurnStart, onQuietTurnEnd,
+  beginQuietTurn, isQuietTurn, moveQuietTurn, noteQuietTurnDelivery, quietTurnRow, noteQuietTurnSettled, noteSessionSend, noteTurnStart, onQuietTurnEnd,
   quietTurnKind, resetQuietTurnsForTest, QUIET_TURN_GRACE_MS, QUIET_TURN_MAX_MS, type QuietTurnEnd,
 } from '../../../src/core/sessions/quiet-turn.js';
 import { lastWorkTurnEnd } from '../../../src/core/sessions/status-reconcile.js';
@@ -54,6 +54,32 @@ describe('how long a quiet turn lasts', () => {
     beginQuietTurn('s1', 'idle-compact', 'idle-compact', Date.now() - (QUIET_TURN_MAX_MS - 5_000), 'row-1');
     vi.advanceTimersByTime(5_001);
     expect(isQuietTurn('s1')).toBe(false);
+  });
+
+  it('its cap counts from its row\'s delivery: a cold resume\'s start before it does not eat it', () => {
+    beginQuietTurn('s1', 'held-notes', 'held-notes', Date.now(), 'row-1');
+    vi.advanceTimersByTime(QUIET_TURN_MAX_MS - 60_000);
+    noteQuietTurnDelivery('s1', ['row-1']);
+    vi.advanceTimersByTime(QUIET_TURN_MAX_MS - 1);
+    expect(isQuietTurn('s1')).toBe(true);
+    vi.advanceTimersByTime(2);
+    expect(isQuietTurn('s1')).toBe(false);
+  });
+
+  it('a resume that came back under a new session id takes the quiet turn with it, its row, generations and clock', () => {
+    beginQuietTurn('s1', 'held-notes', 'held-notes', Date.now(), 'row-1');
+    noteQuietTurnDelivery('s1', ['row-1']);
+    moveQuietTurn('s1', 's2');
+    expect(isQuietTurn('s1')).toBe(false);
+    expect(isQuietTurn('s2')).toBe(true);
+    expect(quietTurnRow('s2')).toBe('row-1');
+    noteTurnStart('s2', 7);
+    noteQuietTurnSettled('s2');
+    expect(isQuietTurn('s2', 7)).toBe(true);
+    vi.advanceTimersByTime(QUIET_TURN_GRACE_MS + 1);
+    expect(isQuietTurn('s2')).toBe(false);
+    // Nothing is left under the old id to end later.
+    expect(isQuietTurn('s1', 7)).toBe(false);
   });
 
   it('is per session', () => {

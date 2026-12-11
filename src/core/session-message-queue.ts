@@ -54,7 +54,7 @@ import { notePersonRow } from './sessions/ack-on-person-rows.js';
 import { ambientTestRun } from './test-run.js';
 import { dropRepeatedHintBlocks, foldTidyIntoThreads, hintBlocksIn, replaceHintedText } from './hints/hint-format.js';
 import { noteUserActivity } from './self-update/idle-gate.js';
-import { endQuietTurn, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
+import { endQuietTurn, isHeldNotesRowId, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
 import { aiOnlyEnvelopes, hasAiOnly, keepAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
 import { forgetBriefsTold } from './sessions/app-brief.js';
 import { keepWalnutFrame } from './sessions/queue-edit-frame.js';
@@ -69,7 +69,7 @@ export type { MessageStatus, QueuedMessage } from './session-queue-store.js';
 export { QueueNotStoredError, resetCache } from './session-queue-store.js';
 // The dead-letter API and the identity move (session-queue-park.ts), re-exported: callers know one module.
 export {
-  MAX_PENDING_AGE_MS, parkIfQueued, parkMessages, parkStalePending, unparkMessage, unparkAgentWaitRows, unparkRowsAhead, sessionsWithAgentWaitRows, type ParkCause,
+  MAX_PENDING_AGE_MS, parkIfQueued, parkMessages, parkStalePending, unparkMessage, unparkAgentWaitRows, unparkRowsAhead, hasRowsRidingAhead, sessionsWithAgentWaitRows, type ParkCause,
   START_RECOVERY_HELD_REASON, holdForStartRecovery, startRecoveryHeld, sessionsWithStartRecoveryHeld, settleStartRecoveryHeld, removeStartRecoveryRows,
   migrateSessionQueue, rollbackSessionQueueMigration, type SessionQueueMigration,
 } from './session-queue-park.js';
@@ -779,7 +779,9 @@ function parkAutomatedOnRevoked(queue: QueuedMessage[], host: string | null): vo
  * with nothing else waiting. Otherwise it is dropped here, in the same write: a
  * stale `/compact` never runs in front of, beside or inside anyone's turn. A kept quiet row of
  * Walnut's tells only (isRidingQuietRowId) past its quiet turn is never taken alone: it waits for
- * the next row and goes in line with it.
+ * the next row and goes in line with it. So does a kept row of held notes (isHeldNotesRowId) past its
+ * quiet turn (its cap, a restart, a retry after it) while its task is held for the user
+ * (sessions/held-for-user.ts): alone it would be a normal turn, which moves that task on his board.
  */
 export async function markProcessing(
   sessionId: string,
@@ -794,6 +796,7 @@ export async function markProcessing(
   // only when a fresh row waits to be frozen.
   const routing = await pendingTaskRouting(sessionId);
   const liveQuietRow = quietTurnRow(sessionId);
+  const heldNotesWait = await heldNotesRowWaits(sessionId, liveQuietRow);
   const dropped: string[] = [];
   const pending = await mutateStore((s) => {
     if (demoAdmissionClosed()) return [];
@@ -819,7 +822,10 @@ export async function markProcessing(
     const pendingRows = queue.filter((m) => m.status === 'pending');
     // Walnut's tells to the session past their quiet turn (quiet-turn.ts isRidingQuietRowId: rows
     // written before 2026-12-09) never go alone: they wait, kept, and ride the next row (a restart's drain included).
-    if (pendingRows.length && pendingRows.every((m) => isRidingQuietRowId(m.id) && m.id !== liveQuietRow && isFreshRow(m))) return [];
+    // A held-notes row past its quiet turn, its task held for the user, waits the same way (in doubt
+    // too: only when nothing else waits, so it never holds up a row behind it).
+    const waits = (m: QueuedMessage) => m.id !== liveQuietRow && ((isRidingQuietRowId(m.id) && isFreshRow(m)) || (heldNotesWait && isHeldNotesRowId(m.id)));
+    if (pendingRows.length && pendingRows.every(waits)) return [];
     const head = pendingRows[0];
     if (!head) return [];
     const run: QueuedMessage[] = [];
@@ -881,6 +887,18 @@ export async function markProcessing(
   noteQuietTurnDelivery(sessionId, pending.map((m) => m.id));
   log.session.info('messages batched for delivery', { sessionId, count: pending.length });
   return pending;
+}
+
+/**
+ * A pending kept row of held notes that is not the live quiet turn's, for a task held for the user
+ * now: it waits (markProcessing). Read before the lock, and the task only when such a row waits. A
+ * task that cannot be read reads held: the row then waits for the next message, never lost.
+ */
+async function heldNotesRowWaits(sessionId: string, liveQuietRow: string | undefined): Promise<boolean> {
+  const queue = (await getStore()).queues[sessionId];
+  if (!queue?.some((m) => m.status === 'pending' && isHeldNotesRowId(m.id) && m.id !== liveQuietRow)) return false;
+  const { heldForUserNow } = await import('./sessions/held-for-user.js');
+  return heldForUserNow(sessionId).catch(() => true);
 }
 
 /** A row never written to the CLI: its bytes are not frozen yet. */

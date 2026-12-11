@@ -81,14 +81,14 @@ vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => 
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
-import { getQueue, loadQueue, markProcessing, resetCache, revertToPending, sendMessageToSession } from '../../../src/core/session-message-queue.js';
+import { enqueueMessage, getQueue, loadQueue, markProcessing, resetCache, revertToPending, sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { holdRidingNotice } from '../../../src/core/sessions/wake-policy.js';
 import { withoutWalnutRows } from '../../../src/core/sessions/session-extras.js';
 import { parkMessages } from '../../../src/core/session-queue-park.js';
 import { STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
-import { KEPT_QUIET_ROW_PREFIX, QUIET_ROW_PREFIX, endQuietTurn, isQuietRowId, isQuietTurn, isRidingQuietRowId, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
+import { KEPT_QUIET_ROW_PREFIX, QUIET_ROW_PREFIX, endQuietTurn, isHeldNotesRowId, isQuietRowId, isQuietTurn, isRidingQuietRowId, quietTurnRow, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
 import { holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js';
 import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
@@ -101,7 +101,7 @@ import { DROP_WHY, TELL_CHOICE, _clearHeldNotices, heldNoteState, heldNoticeKeys
 import { _resetHeldStoreForTesting, held, persist } from '../../../src/core/sessions/held-notices-store.js';
 import {
   DROP_TELL_KEY, HELD_NOTES_SOURCE, IDLE_WAIT_WHY, deliverDueQuietNotes, sweepHeldNotices, NEED_ACTION_WAIT_WHY, QUIET_DELIVERIES_PER_LAP, QUIET_WAITS, SNOOZED_WAIT_WHY, STOPPED_WAIT_WHY, _resetQuietDelivery,
-  LONG_WAIT_LOG_HOURS, flushDropTells, longWaitStep, startHeldNotices, stopHeldNotices, waitWhy,
+  LONG_WAIT_LOG_HOURS, flushDropTells, longWaitStep, reopenQuietNoteTurns, startHeldNotices, stopHeldNotices, waitWhy,
 } from '../../../src/core/sessions/held-notices-sweep.js';
 
 const TARGET = 'dddddddd-1111-4222-8333-555555555555';
@@ -897,12 +897,98 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await taskNote('qm-ne', t0, 'FYI: its quiet turn timed out.');
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
     expect(sends).toHaveLength(1);
+    const [quietRow] = await getQueue(TARGET);
+    expect(isHeldNotesRowId(quietRow.id)).toBe(true);
     endQuietTurn(TARGET, 'timeout');
     await new Promise((r) => setTimeout(r, 300));
     expect(sends).toHaveLength(1);
-    // It stays queued and goes with the session's next message.
+    // No drain takes it alone as a normal row: not past its cap, not after a restart (the queue read again).
+    expect(await drain()).toEqual([]);
+    resetQuietTurnsForTest();
+    await loadQueue();
+    expect(await drain()).toEqual([]);
+    expect((await getQueue(TARGET))[0]).toMatchObject({ id: quietRow.id, status: 'pending' });
+    // It stays queued and goes with the session's next message, in its line.
     const row = await sendMessageToSession(TARGET, 'here is my answer', { source: 'ui' });
-    expect(await drain()).toContain(row.id);
+    expect(await drain()).toEqual([row.id, quietRow.id]);
+  });
+
+  it('a quiet row that went out and came back (a failed write) past its quiet turn is not sent again alone while its task is held for the user', async () => {
+    await target('idle');
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-nr', t0, 'FYI: a retry after its cap.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    const [quietRow] = await getQueue(TARGET);
+    await revertToPending(await markProcessing(TARGET));
+    endQuietTurn(TARGET, 'timeout');
+    expect(await drain()).toEqual([]);
+    // The user answered: the task no longer waits on him, and the row goes, under the line it went out in.
+    phases.delete('t-target');
+    expect(await drain()).toEqual([quietRow.id]);
+  });
+
+  it('after a restart the startup recovery opens the quiet turn again for its row, so the drain sends it quiet; never for a failed session', async () => {
+    await target('stopped');
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-nb', t0, 'FYI: queued before the restart.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    const [quietRow] = await getQueue(TARGET);
+    resetQuietTurnsForTest();
+    await loadQueue();
+    expect(await reopenQuietNoteTurns([TARGET, SENDER])).toEqual([TARGET]);
+    expect(quietTurnRow(TARGET)).toBe(quietRow.id);
+    expect(await drain()).toEqual([quietRow.id]);
+    expect(isQuietTurn(TARGET)).toBe(true);
+
+    // A session that ended in an error is never resumed for notes: no quiet turn, and the row waits.
+    resetQuietTurnsForTest();
+    await revertToPending((await getQueue(TARGET)).filter((m) => m.id === quietRow.id));
+    await updateSessionRecord(TARGET, { process_status: 'error' });
+    expect(await reopenQuietNoteTurns([TARGET])).toEqual([]);
+    expect(await drain()).toEqual([]);
+  });
+
+  it('a stopped task held for the user whose session ended in an error is not resumed for its notes: they wait, told once, and ride its next message', async () => {
+    await target('stopped');
+    await updateSessionRecord(TARGET, { process_status: 'error' });
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-err', t0, 'FYI: its session failed.');
+    for (const at of [t0 + COLD_HOLD_MAX_MS, t0 + TELL + MIN, t0 + 2 * TELL + MIN]) {
+      _resetQuietDelivery();
+      await sweepColdHolds(at);
+    }
+    expect(sends).toEqual([]);
+    expect(await getQueue(TARGET)).toEqual([]);
+    expect(await heldNoteState('qm-err')).toMatchObject({ state: 'waiting', why: waitWhy('sessionError') });
+    const tells = await heldTells(SENDER);
+    expect(tells).toHaveLength(1);
+    expect(tells[0].text).toContain(`not delivered yet: ${QUIET_WAITS.sessionError.cause}.`);
+    const row = await sendMessageToSession(TARGET, 'retry', { source: 'ui' });
+    expect(row.message).toContain('FYI: its session failed.');
+  });
+
+  it('a parked row its delivery would put ahead (waiting for the agent) keeps the quiet turn off: a task held for the user waits; once it is gone the notes go quietly', async () => {
+    await target('idle');
+    phases.set('t-target', 'NEED_ACTION');
+    await enqueueMessage(TARGET, 'run the build');
+    await parkMessages(await markProcessing(TARGET), { reason: 'claude is missing', waitsFor: 'claude_missing' });
+    expect((await getQueue(TARGET))[0]).toMatchObject({ status: 'parked', waitsFor: 'claude_missing' });
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-pk', t0, 'FYI: behind a parked row.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    expect(sends).toEqual([]);
+    expect(quietTurnRow(TARGET)).toBeUndefined();
+    expect(await heldNoteState('qm-pk')).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
+    // The parked row is dismissed: the next lap carries the notes in a quiet turn.
+    const { deleteMessage } = await import('../../../src/core/session-message-queue.js');
+    expect(await deleteMessage(TARGET, (await getQueue(TARGET))[0].id)).toBe(true);
+    _resetQuietDelivery();
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
+    expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
+    expect(isQuietRowId((await getQueue(TARGET))[0].id)).toBe(true);
   });
 
   it('a snoozed idle task with a quiet turn open gets its due notes quietly', async () => {

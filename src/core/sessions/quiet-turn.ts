@@ -15,7 +15,8 @@
  * its row went out or after its result, so a real turn is never kept quiet. Its
  * end listener (idle-compaction.ts) takes back a row that never went out. A
  * server restart forgets it; the idle compaction begins it again from the
- * session record while the row still waits.
+ * session record while the row still waits, and the startup recovery a held-notes
+ * one for its row (held-notices-sweep.ts reopenQuietNoteTurns).
  *
  * Every reader of a session's turn edges asks `isQuietTurn(sessionId)`;
  * tests/core/sessions/quiet-turn-ratchet.test.ts lists them.
@@ -41,12 +42,17 @@ interface QuietTurn {
   begunAt: number;
   /** The turn's result or error was seen; the entry stays for GRACE_MS. */
   endedAt?: number;
-  timer: ReturnType<typeof setTimeout>;
+  /** When its timer ends it: MAX_MS from its row's delivery (from its begin while the row waits), GRACE_MS from its end. */
+  endsAt: number;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /** How long after its result a quiet turn still reads as quiet: the result's readers run late. */
 export const QUIET_TURN_GRACE_MS = 60_000;
-/** A quiet turn whose end never came (a lost process) stops being quiet after this. */
+/**
+ * A quiet turn whose end never came (a lost process) stops being quiet after this, counted from its
+ * row's delivery (a cold resume's start is inside it), and from its begin while its row waits.
+ */
 export const QUIET_TURN_MAX_MS = 30 * 60_000;
 
 const turns = new Map<string, QuietTurn>();
@@ -85,18 +91,38 @@ export function addQuietTurnEndListener(listener: (end: QuietTurnEnd) => void): 
   return () => { extraListeners.delete(listener); };
 }
 
-function arm(sessionId: string, ms: number): ReturnType<typeof setTimeout> {
-  const t = setTimeout(() => endQuietTurn(sessionId, ms === QUIET_TURN_GRACE_MS ? 'settled' : 'timeout'), ms);
-  t.unref?.();
-  return t;
+/** (Re)arm `t`'s end at `endsAt`. */
+function arm(sessionId: string, t: QuietTurn, endsAt: number): void {
+  clearTimeout(t.timer);
+  t.endsAt = endsAt;
+  t.timer = setTimeout(() => endQuietTurn(sessionId, t.endedAt ? 'settled' : 'timeout'), Math.max(1_000, endsAt - Date.now()));
+  t.timer.unref?.();
 }
 
 /** Mark the session's next turn quiet. Called right before Walnut sends `rowId`. */
 export function beginQuietTurn(sessionId: string, kind: QuietTurnKind, source: string, nowMs = Date.now(), rowId?: string): void {
   // One quiet turn per session: an earlier one ends first, so its row is taken back.
   if (turns.has(sessionId)) endQuietTurn(sessionId, 'replaced');
-  const left = Math.max(1_000, QUIET_TURN_MAX_MS - (Date.now() - nowMs));
-  turns.set(sessionId, { kind, source, begunAt: nowMs, ...(rowId ? { rowId } : {}), timer: arm(sessionId, left) });
+  const t: QuietTurn = { kind, source, begunAt: nowMs, ...(rowId ? { rowId } : {}), endsAt: 0 };
+  turns.set(sessionId, t);
+  arm(sessionId, t, nowMs + QUIET_TURN_MAX_MS);
+}
+
+/**
+ * A resume came back under a new session id (the runner renames the record and moves its queue):
+ * the quiet turn moves with it, so the readers of the new id's turn edges still see it quiet.
+ */
+export function moveQuietTurn(fromId: string, toId: string): void {
+  if (fromId === toId) return;
+  const gens = quietGens.get(fromId);
+  if (gens) { quietGens.delete(fromId); quietGens.set(toId, gens); }
+  const t = turns.get(fromId);
+  if (!t) return;
+  turns.delete(fromId);
+  if (turns.has(toId)) endQuietTurn(toId, 'replaced');
+  turns.set(toId, t);
+  arm(toId, t, t.endsAt);
+  log.session.info('quiet turn moved to the session id its resume came back under', { fromId, toId, kind: t.kind });
 }
 
 /** Every quiet turn's row id starts so: the queue knows one without asking (session-message-queue.ts markProcessing). */
@@ -128,6 +154,18 @@ export function isRidingQuietRowId(id: string): boolean {
   return id.startsWith(RIDING_QUIET_ROW_PREFIX);
 }
 
+/**
+ * A kept quiet row of held notes that fell due (held-notices-sweep.ts deliverQuiet). For a task held
+ * for the user (it waits on him, or is snoozed) it goes only as its quiet turn's row: past that turn
+ * (its cap, a restart, a retry after it) it waits, kept, for the session's next row
+ * (session-message-queue.ts markProcessing), or a restart opens its quiet turn again
+ * (held-notices-sweep.ts reopenQuietNoteTurns).
+ */
+export const HELD_NOTES_ROW_PREFIX = `${KEPT_QUIET_ROW_PREFIX}held-notes-`;
+export function isHeldNotesRowId(id: string): boolean {
+  return id.startsWith(HELD_NOTES_ROW_PREFIX);
+}
+
 /** The row of the session's quiet turn, while one runs. */
 export function quietTurnRow(sessionId: string): string | undefined {
   return turns.get(sessionId)?.rowId;
@@ -140,7 +178,12 @@ export function quietTurnRow(sessionId: string): string | undefined {
 export function noteQuietTurnDelivery(sessionId: string, rowIds: readonly string[]): void {
   const t = turns.get(sessionId);
   if (!t?.rowId) return;
-  if (rowIds.length === 1 && rowIds[0] === t.rowId) { t.delivered = true; return; }
+  if (rowIds.length === 1 && rowIds[0] === t.rowId) {
+    // Its cap counts from here: a cold resume's start does not eat it.
+    if (!t.endedAt) arm(sessionId, t, Date.now() + QUIET_TURN_MAX_MS);
+    t.delivered = true;
+    return;
+  }
   endQuietTurn(sessionId, 'other-line');
 }
 
@@ -175,10 +218,9 @@ export function quietTurnKind(sessionId: string | undefined | null): QuietTurnKi
 export function noteQuietTurnSettled(sessionId: string | undefined): void {
   const t = sessionId ? turns.get(sessionId) : undefined;
   if (!t || t.endedAt) return;
-  clearTimeout(t.timer);
   t.endedAt = Date.now();
   shortenGens(sessionId!, t.endedAt);
-  t.timer = arm(sessionId!, QUIET_TURN_GRACE_MS);
+  arm(sessionId!, t, t.endedAt + QUIET_TURN_GRACE_MS);
 }
 
 /** A send reached the session: one of another source is a real turn, and ends the quiet one. */

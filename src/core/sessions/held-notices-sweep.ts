@@ -426,6 +426,16 @@ export const QUIET_WAITS = {
     cause: 'its task waits on the user and its session cannot take a quiet turn now (a prompt or other messages open, or an engine, lane or host that takes none), and a normal turn would move the task on the user\'s board',
     then: 'it goes in a quiet turn once one can carry it, or rides that session\'s next message', tellAfter: 1,
   },
+  /**
+   * Due notes for a task held for the user whose session ended in an error (process_status 'error'):
+   * resumed quietly, its error would be cleared before he saw it and a new failure would show no card
+   * (a quiet turn marks nothing). Walnut resumes no such session for notes: they ride its next message
+   * (his Retry or answer), and a note's sender is told once.
+   */
+  sessionError: {
+    cause: 'its task waits on the user or is snoozed and its session ended in an error, and Walnut resumes no failed session for notes',
+    then: 'it rides that session\'s next message', tellAfter: 1,
+  },
   /** The session's task is gone from the task store: Walnut starts or wakes nothing for it; the notes ride its next message. */
   taskGone: {
     cause: 'its target\'s task is not in the task list, and Walnut starts no session for a task that is not there',
@@ -599,6 +609,8 @@ async function quietVerdict(sid: string): Promise<QuietVerdict> {
   // stopped: only due quiet notes start it, as a normal message). A host's session: its host reports its status.
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   const stopped = !(rec.process_status === 'idle' && (rec.host || sessionRunner.holdsLiveSession(sid)));
+  // Resumed for notes in a quiet turn, a failed session's error would go unseen (QUIET_WAITS.sessionError).
+  if (heldForUser && stopped && rec.process_status === 'error') return { act: 'wait', wait: 'sessionError', target };
   return { act: 'deliver', rec, target, ...(heldForUser ? { heldForUser } : {}), ...(stopped ? { stopped: true as const } : {}) };
 }
 
@@ -623,15 +635,20 @@ function waitOn(
 /**
  * Can a quiet turn carry the batch (sessions/quiet-turn.ts: it moves no phase, marks nothing unread,
  * runs no turn-end hook)? A Claude CLI judged here, between turns, with no prompt open, no other
- * quiet turn and nothing else in its queue (a row in line with it drops the quiet row).
+ * quiet turn and nothing else in its queue (a row in line with it drops the quiet row), nor a parked
+ * row its delivery would put back in line ahead of it (session-queue-park.ts unparkRowsAhead: a row
+ * waiting for the agent or for its folder). `own`: the kept row the quiet turn is for, already queued
+ * (reopenQuietNoteTurns).
  */
-async function quietCarries(rec: SessionRecord, sid: string): Promise<boolean> {
+async function quietCarries(rec: SessionRecord, sid: string, own?: string): Promise<boolean> {
   if (rec.lane || rec.provider === 'embedded' || isAcpEngine(rec.engine) || rec.pendingPermission) return false;
-  const [{ judgedHereRecords }, { quietTurnKind }, { getQueue }, { isColdHold }] = await Promise.all([
+  const [{ judgedHereRecords }, { quietTurnKind }, { getQueue, hasRowsRidingAhead }, { isColdHold }] = await Promise.all([
     import('./judge-of.js'), import('./quiet-turn.js'), import('../session-message-queue.js'), import('./cold-hold.js'),
   ]);
   if (!judgedHereRecords([rec]).length || quietTurnKind(sid)) return false;
-  return !(await getQueue(sid)).some((m) => m.status === 'pending' || m.status === 'processing' || isColdHold(m));
+  const queue = await getQueue(sid);
+  if (queue.some((m) => m.id !== own && (m.status === 'pending' || m.status === 'processing' || isColdHold(m)))) return false;
+  return !(await hasRowsRidingAhead(sid, queue));
 }
 
 /** The words the delivery carries behind the notes: why they go now (a batch's count or time). */
@@ -641,22 +658,12 @@ function deliveryNote(why: BatchDueWhy): string {
 
 let quietListening = false;
 
-/** Whether `sid`'s task waits on the user or is snoozed now (a normal turn would move it on his board). */
-async function heldForUserNow(sid: string): Promise<boolean> {
-  const { getSessionByClaudeId } = await import('../session-tracker.js');
-  const taskId = (await getSessionByClaudeId(sid))?.taskId;
-  if (!taskId) return false;
-  const { getTask } = await import('../task-manager.js');
-  const task = await getTask(taskId).catch(() => null);
-  if (!task) return false;
-  const { snoozedUntil } = await import('../snooze.js');
-  return task.user_status?.state === 'needs' || !!snoozedUntil(task);
-}
-
 /**
  * A quiet line whose quiet turn ended before it went out (another send, a turn the CLI began by
  * itself, its time ran out) is a normal row now (quiet-turn.ts KEPT_QUIET_ROW_PREFIX): asked to go
- * as one. A restart's (its quiet turn forgotten) goes with the runner's boot recovery of pending rows.
+ * as one, but for a task held for the user, where it waits for the session's next row. A restart's
+ * (its quiet turn forgotten) gets its quiet turn back before the startup recovery drains it
+ * (reopenQuietNoteTurns).
  */
 async function listenQuietEnds(): Promise<void> {
   if (quietListening) return;
@@ -668,7 +675,8 @@ async function listenQuietEnds(): Promise<void> {
       const { getQueue } = await import('../session-message-queue.js');
       if (!(await getQueue(end.sessionId)).some((m) => m.id === end.rowId && m.status === 'pending')) return;
       // A task held for the user (it waits on him, or is snoozed) never gets them as a normal turn:
-      // the row stays queued and goes with the session's next message.
+      // the row stays queued and goes with the session's next message (markProcessing holds it too).
+      const { heldForUserNow } = await import('./held-for-user.js');
       if (await heldForUserNow(end.sessionId)) {
         log.session.info('held quiet notes: their quiet turn ended before the line went out; the task is held for the user, so it waits for the next message', { sessionId: end.sessionId, why: end.why });
         return;
@@ -700,7 +708,7 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now
   const notes = await pendingHeldNotices(sid);
   if (!notes) return 'none';
   const body = `${notes.text}\n\n${buildWalnutNote(deliveryNote(due.why))}`;
-  const rowId = quiet ? `${qt.KEPT_QUIET_ROW_PREFIX}held-notes-${randomUUID()}` : undefined;
+  const rowId = quiet ? `${qt.HELD_NOTES_ROW_PREFIX}${randomUUID()}` : undefined;
   try {
     if (rowId) qt.beginQuietTurn(sid, 'held-notes', HELD_NOTES_SOURCE, Date.now(), rowId);
     const row = await sendMessageToSession(sid, body, {
@@ -721,6 +729,38 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now
     if (rowId && qt.quietTurnRow(sid) === rowId) qt.endQuietTurn(sid, 'send-failed');
     throw err;
   }
+}
+
+/**
+ * The startup recovery, before it drains the queues (claude-code-session.ts): a kept held-notes row
+ * still pending from before the restart (its quiet turn, in memory, is gone) gets its quiet turn
+ * again, with the same row, when it is the only row waiting and a quiet turn can carry it
+ * (quietCarries; never a failed session's, QUIET_WAITS.sessionError). The drain then sends it quiet.
+ * One that cannot stays queued: for a task held for the user it waits for the session's next row
+ * (session-message-queue.ts markProcessing), for any other it goes as a normal row. Returns the
+ * sessions whose quiet turn it opened.
+ */
+export async function reopenQuietNoteTurns(sessionIds: readonly string[]): Promise<string[]> {
+  const [{ getQueue }, { getSessionByClaudeId }, qt] = await Promise.all([
+    import('../session-message-queue.js'), import('../session-tracker.js'), import('./quiet-turn.js'),
+  ]);
+  const opened: string[] = [];
+  for (const sid of sessionIds) {
+    try {
+      const pending = (await getQueue(sid)).filter((m) => m.status === 'pending' || m.status === 'processing');
+      const row = pending.length === 1 && qt.isHeldNotesRowId(pending[0]!.id) ? pending[0]! : null;
+      if (!row || qt.quietTurnKind(sid)) continue;
+      const rec = await getSessionByClaudeId(sid);
+      if (!rec || rec.archived || rec.supersededBy || rec.process_status === 'error' || !(await quietCarries(rec, sid, row.id))) continue;
+      await listenQuietEnds();
+      qt.beginQuietTurn(sid, 'held-notes', HELD_NOTES_SOURCE, Date.now(), row.id);
+      opened.push(sid);
+    } catch (err) {
+      log.session.warn('held quiet notes: a quiet turn could not be opened again after the restart', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  if (opened.length) log.session.info('held quiet notes: their quiet turns opened again after the restart', { sessions: opened });
+  return opened;
 }
 
 /**

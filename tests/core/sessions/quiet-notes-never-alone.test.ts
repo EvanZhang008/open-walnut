@@ -237,6 +237,16 @@ const WAITS: Record<string, () => Promise<void>> = {
     await updateSessionRecord(TARGET, { lane: 'chat' } as never);
     phases.set('t-target', 'NEED_ACTION');
   },
+  'NEED_ACTION, stopped after an error (never resumed for notes)': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    await updateSessionRecord(TARGET, { process_status: 'error' });
+    phases.set('t-target', 'NEED_ACTION');
+  },
+  'snoozed, stopped after an error (never resumed for notes)': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    await updateSessionRecord(TARGET, { process_status: 'error' });
+    snoozed.set('t-target', snoozeDay());
+  },
   'its task gone, idle': async () => {
     await createSessionRecord(TARGET, 'gone-task', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
     alive.add(TARGET);

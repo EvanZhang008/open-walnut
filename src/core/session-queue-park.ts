@@ -251,9 +251,28 @@ export async function unparkRowsAhead(sessionId: string, fence?: string | null):
     try { stopFence = await sessionStops.fence(sessionId); } catch { return []; }
   }
   const now = Date.now();
-  const ids = await unparkWhere(sessionId, (msg) => (!!msg.waitsFor && (msg.stopFence ?? null) === stopFence) || waitsForFolder(msg, stopFence, now), true);
+  const ids = await unparkWhere(sessionId, (msg) => ridesAhead(msg, stopFence, now), true);
   if (ids.length > 0) log.session.info('parked messages go out ahead of the row going out now', { sessionId, messageIds: ids });
   return ids;
+}
+
+/** A parked row the next delivery puts back in line ahead of its row (unparkRowsAhead). */
+function ridesAhead(msg: QueuedMessage, stopFence: string | null, now: number): boolean {
+  return (msg.status === 'parked' && !!msg.waitsFor && (msg.stopFence ?? null) === stopFence) || waitsForFolder(msg, stopFence, now);
+}
+
+/**
+ * Whether the session's next delivery would put parked rows back in line ahead of its row
+ * (unparkRowsAhead): a quiet turn's row then goes in line with them, not alone
+ * (held-notices-sweep.ts quietCarries). A fence that cannot be read answers yes.
+ */
+export async function hasRowsRidingAhead(sessionId: string, queue: readonly QueuedMessage[]): Promise<boolean> {
+  if (!queue.some((m) => m.status === 'parked')) return false;
+  const { sessionStops } = await import('./sessions/session-stop.js');
+  let stopFence: string | null;
+  try { stopFence = await sessionStops.fence(sessionId); } catch { return true; }
+  const now = Date.now();
+  return queue.some((m) => ridesAhead(m, stopFence, now));
 }
 
 /** Put back in line, as a Retry would, the parked rows `pick` chooses (`withPending`: only beside a pending row). */

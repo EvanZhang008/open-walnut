@@ -38,6 +38,8 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   needAction: { tellsAfter: 1 },
   // A session whose task is gone is never started for a note: it rides that session's next message.
   taskGone: { tellsAfter: 1 },
+  // A failed session of a task held for the user is never resumed for notes (its error would go unseen): they ride its next message.
+  sessionError: { tellsAfter: 1 },
   // A snooze holds the due notes too, until it ends: their senders are told.
   snoozed: { tellsAfter: 1 },
 };

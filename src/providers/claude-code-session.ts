@@ -225,7 +225,7 @@ import { lightSubagentRows } from '../core/subagents/registry.js'
 import { recordTurn } from '../core/observability/recorder.js'
 import { TurnSpeedMeter, tokensPerSecond, type TurnSpeedFinal } from '../core/sessions/turn-speed.js'
 import { noteCompaction, noteRequestUsage, type ClaudeUsageLike, type PromptCacheFacts } from '../core/sessions/prompt-cache.js'
-import { isQuietTurn, noteTurnStart as noteQuietTurnStart } from '../core/sessions/quiet-turn.js'
+import { isQuietTurn, moveQuietTurn, noteTurnStart as noteQuietTurnStart } from '../core/sessions/quiet-turn.js'
 import type { SessionServerClient } from './session-server-client.js'
 import { sanitizeInitModel } from '../model/providers/defaults.js'
 import {
@@ -8410,6 +8410,8 @@ export class ClaudeCodeSession {
           ;(async () => {
             try {
               if (expectedId && expectedId !== newId) {
+                // A quiet turn moves to the new id first, before any await: its results come under it.
+                moveQuietTurn(expectedId, newId)
                 // Resume failed — Claude created a new session. Rename the original record's
                 // ID to the new ID so history/UI stays connected.
                 log.session.warn('resume produced different session ID, renaming record', {
@@ -13686,6 +13688,11 @@ export class SessionRunner {
         return
       }
       const pendingSessions = await getAllSessionsWithPending()
+      // A held-notes row from before the restart gets its quiet turn back before the drain takes it:
+      // sent as a normal row it would move a task held for the user on his board.
+      await import('../core/sessions/held-notices-sweep.js').then((m) => m.reopenQuietNoteTurns(pendingSessions)).catch((err: unknown) => {
+        log.session.warn('startup queue recovery: quiet turns of held notes not opened again', { error: err instanceof Error ? err.message : String(err) })
+      })
       for (const sessionId of pendingSessions) {
         log.session.info('recovering pending queue messages on startup', { sessionId })
         this.processNext(sessionId).catch((err) => {
@@ -16539,6 +16546,11 @@ export class SessionRunner {
    *  is later parked or fails leaves the task IN_PROGRESS, and the error path or
    *  the reconciler hands it back (red row) the same way it does for any task. */
   private async syncPhaseAfterSend(sessionId: string, source?: string, endsWait?: boolean): Promise<void> {
+    // A quiet turn (sessions/quiet-turn.ts: Walnut's upkeep, or held notes to a task held for the
+    // user, which may resume a stopped session) is no one resuming the task: its phase, its place in
+    // Recent, its triage and its error stay as they are (applySessionPhase skips the quiet edge by
+    // itself). Read at the send, before any await: a quick turn may have ended by then.
+    const quiet = isQuietTurn(sessionId)
     try {
       const {
         emitSessionStatusChanged,
@@ -16547,10 +16559,6 @@ export class SessionRunner {
       } = await sessionPort().records.loadTracker()
       const record = await getSessionByClaudeId(sessionId)
       if (!record) return
-      // A quiet turn (sessions/quiet-turn.ts: Walnut's upkeep, or held notes to a task held for the
-      // user, which may resume a stopped session) is no one resuming the task: its phase, its place in
-      // Recent and its triage stay as they are (applySessionPhase skips the quiet edge by itself).
-      const quiet = isQuietTurn(sessionId)
 
       // Phase sync: session input → IN_PROGRESS
       if (record.taskId && !quiet) {
@@ -16578,8 +16586,8 @@ export class SessionRunner {
         touchLastSessionUpdate(record.taskId).catch(err =>
           log.session.warn('touchLastSessionUpdate failed', { taskId: record.taskId, error: String(err) }))
       }
-      // Clear stale error message and update activity on resume
-      if (record.process_status === 'error' || record.errorMessage) {
+      // Clear stale error message and update activity on resume (a quiet turn leaves the user's error to him)
+      if (!quiet && (record.process_status === 'error' || record.errorMessage)) {
         const updated = await updateSessionRecord(sessionId, {
           activity: 'Processing follow-up...',
           errorMessage: undefined,  // Clear stale error on resume
@@ -16587,7 +16595,7 @@ export class SessionRunner {
         // Emit status change so frontend clears the error banner immediately
         emitSessionStatusChanged(
           updated,
-          quiet ? {} : { phase: 'IN_PROGRESS' },
+          { phase: 'IN_PROGRESS' },
           ['*'],
           { source: 'session-runner' },
         )
