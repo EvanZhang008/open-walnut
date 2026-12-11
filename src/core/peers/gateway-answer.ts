@@ -307,6 +307,9 @@ export async function answerRelayedCall(call: RelayedCall, deps: RelayedCallDeps
         host: deps.hostKey, relayId, capability, callerSid, errorCode: lifted.code, ...op,
         // How the API answered (`needs_leader` and its why, say): what the caller is told next.
         ...(outcome.error.api?.code ? { apiCode: outcome.error.api.code } : {}),
+        // No API answer behind it (the op threw, or the call never reached the API): its own words, or
+        // nothing says what failed (2026-12-09: one trigger_create ended `internal` with no reason kept).
+        ...(!outcome.error.api && outcome.error.message ? { reason: outcome.error.message.slice(0, 200) } : {}),
         ...(typeof (outcome.error.detail as { why?: unknown } | undefined)?.why === 'string' ? { why: (outcome.error.detail as { why: string }).why } : {}),
         ...(seen.suppressed > 0 ? { suppressed: seen.suppressed } : {}),
       });

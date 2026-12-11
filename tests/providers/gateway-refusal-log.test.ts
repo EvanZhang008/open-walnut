@@ -97,6 +97,8 @@ describe('ratchet: every gateway refusal line of the relay goes through the refu
     expect(src).toMatch(/const seen = refusalLog\.admit\(deps\.hostKey, callerSid, `before:/)
     expect(src).toMatch(/isOpAnswer\(outcome\.opStatus, apiCode\)/)
     expect(src).toMatch(/refusalLog\.sweep\(\)/)
+    // A refusal with no API answer behind it (the op threw) keeps its own words: else nothing says what failed.
+    expect(src).toMatch(/!outcome\.error\.api && outcome\.error\.message \? \{ reason: outcome\.error\.message\.slice\(0, 200\) \}/)
   })
 
   it('the links answering relays write no refusal line of their own, and answer through the shared path', () => {
