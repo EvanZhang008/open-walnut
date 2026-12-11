@@ -317,8 +317,8 @@ export async function listForeignDbHolders(): Promise<DbHolder[]> {
 }
 
 /** Holders present in BOTH probes (spaced by `gapMs`) — i.e. resident, not a transient hook. */
-export async function listPersistentForeignDbHolders(gapMs = 1500): Promise<DbHolder[]> {
-  const first = await listForeignDbHolders()
+export async function listPersistentForeignDbHolders(gapMs = 1500, exemptPid: number | null = null): Promise<DbHolder[]> {
+  const first = (await listForeignDbHolders()).filter((h) => h.pid !== exemptPid)
   if (first.length === 0) return []
   await new Promise((r) => setTimeout(r, gapMs))
   const second = await listForeignDbHolders()
@@ -349,14 +349,16 @@ export class ForeignDbHolderError extends Error {
  * closed. A holder that disappears within ~15s is that — wait it out; only a
  * holder that survives every round is a genuine resident co-writer.
  */
-export async function assertNoForeignDbHolders(): Promise<void> {
+export async function assertNoForeignDbHolders(opts: { exemptPid?: number | null } = {}): Promise<void> {
   let holders: DbHolder[] = []
   for (let round = 0; round < 4; round++) {
     if (round > 0) {
       log.web.warn('foreign task-db holder present — waiting for it to exit (old server shutting down?)', { round, holders })
       await new Promise((r) => setTimeout(r, 4000))
     }
-    holders = await listPersistentForeignDbHolders()
+    // `exemptPid`: the server a handover took over from (web/handover/), which let go of every
+    // writer before it said so and only has its exit left: never waited for or refused.
+    holders = await listPersistentForeignDbHolders(undefined, opts.exemptPid ?? null)
     if (holders.length === 0) return
   }
   if (process.env.WALNUT_IGNORE_DB_HOLDERS === '1') {

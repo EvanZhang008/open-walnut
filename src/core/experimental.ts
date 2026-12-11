@@ -970,6 +970,15 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
     ownSwitchOnly: true,
   },
+  {
+    id: 'restart_handover',
+    name: 'Restarts without a disconnect',
+    summary: 'A restart of this computer\'s Walnut server hands over to the new one, so open pages stay connected.',
+    description: 'When a deploy or an update restarts the Walnut server on this computer, the new server starts beside the old one, takes the same port, and the old one hands over its work and exits. Pages and the app wait a moment for the new server instead of losing their connection and backing off. A server that cannot hand over restarts as before. Off: a restart stops the old server first, then starts the new one.',
+    default: false,
+    // It changes how the production server is replaced: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
 ] as const;
 
 /**

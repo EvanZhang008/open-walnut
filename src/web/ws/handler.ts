@@ -9,6 +9,7 @@ import { WebSocketServer, WebSocket } from '#ws'
 import type { IncomingMessage } from 'node:http'
 import type { Server as HttpServer } from 'node:http'
 import type { WsFrame } from './protocol.js'
+import { WS_SERVER_HANDOVER } from '../handover/protocol.js'
 import { isCompanion, isHostReplica } from '../../core/server-role.js'
 import { openSocketDoor } from '../../core/capabilities.js'
 import { toDisposable, type Disposable } from '../../core/plugins/disposable.js'
@@ -92,6 +93,7 @@ const personMethods = new Set<string>()
 const PING_INTERVAL_MS = 30_000
 
 let pingTimer: ReturnType<typeof setInterval> | null = null
+const inflightRpcs = new Set<Promise<unknown>>()
 let socketCounter = 0
 
 function logTraffic(client: Client, closing = false): void {
@@ -761,11 +763,14 @@ export function attachWss(server: HttpServer): WebSocketServer {
     })
 
     ws.on('message', (data) => {
-      handleMessage(client, data.toString()).catch((err) => {
+      const handled = handleMessage(client, data.toString()).catch((err) => {
         log.ws.error('message handler error', {
           error: err instanceof Error ? err.message : String(err),
         })
       })
+      // A handover answers the RPCs in flight before it closes the sockets (closeWssForHandover).
+      inflightRpcs.add(handled)
+      void handled.finally(() => inflightRpcs.delete(handled))
     })
 
     ws.on('close', () => {
@@ -814,10 +819,20 @@ export function closeWss(): void {
   }
 
   // A close frame instead of a bare cut (1006): the page tells a restart from a lost network
-  // and retries at once (web/src/api/ws.ts). A socket still open after the flush time is cut.
+  // and retries at once (web/src/api/ws.ts).
+  closeClients(WS_SERVER_RESTART, 'server_restart')
+
+  if (wss) {
+    wss.close()
+    wss = null
+  }
+}
+
+/** Every socket gets a close frame; one still open after the flush time is cut. Answers how many. */
+function closeClients(code: number, reason: string): number {
   const closing = [...clients].map((c) => c.ws)
   for (const ws of closing) {
-    try { ws.close(WS_SERVER_RESTART, 'server_restart') } catch { ws.terminate() }
+    try { ws.close(code, reason) } catch { ws.terminate() }
   }
   clients.clear()
   if (closing.length > 0) {
@@ -825,11 +840,21 @@ export function closeWss(): void {
       for (const ws of closing) if (ws.readyState !== WebSocket.CLOSED) ws.terminate()
     }, CLOSE_FLUSH_MS).unref()
   }
+  return closing.length
+}
 
-  if (wss) {
-    wss.close()
-    wss = null
+/**
+ * A handover's close (web/handover/quiesce.ts): the RPCs in flight get up to `answerMs` to answer,
+ * then every socket closes with 4003, and its page connects again at once, to the new server's
+ * gate. The rest (feature nodes, the server itself) closes later with closeWss. Answers how many.
+ */
+export async function closeWssForHandover(answerMs: number): Promise<number> {
+  if (inflightRpcs.size > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([Promise.allSettled([...inflightRpcs]), new Promise((r) => { timer = setTimeout(r, answerMs) })])
+    clearTimeout(timer)
   }
+  return closeClients(WS_SERVER_HANDOVER, 'server_handover')
 }
 
 /**

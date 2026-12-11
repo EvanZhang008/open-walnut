@@ -1,5 +1,6 @@
 /**
- * The WS client after a server restart close (1012, src/web/ws/handler.ts closeWss):
+ * The WS client after a server restart close (1012, src/web/ws/handler.ts closeWss) or a handover's (4003,
+ * src/web/handover/quiesce.ts):
  * it reconnects at once, then retries every 250 ms with no backoff growth for up to
  * 20 s, after which the plain backoff resumes; a successful open ends the fast window.
  * RPCs sent while the socket is down wait in the pre-open queue and go out on open.
@@ -122,6 +123,23 @@ describe('the WS client on a server restart close (1012)', () => {
     expect(req.method).toBe('tasks:list')
     sockets[2]!.onmessage?.({ data: JSON.stringify({ type: 'res', id: req.id, ok: true, payload: { ok: 1 } }) })
     await expect(p).resolves.toEqual({ ok: 1 })
+  })
+
+  it('a handover close (4003) reconnects at once, and a try the new server\'s gate is slow to answer is retried every 250 ms', async () => {
+    const ws = await load()
+    close(0, 4003)
+    expect(ws.lastClose).toMatchObject({ code: 4003, codeDesc: 'server handover (the next version took over)' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sockets).toHaveLength(2)
+    refuse(1)
+    await vi.advanceTimersByTimeAsync(250)
+    expect(sockets).toHaveLength(3)
+    // The RPC sent meanwhile waits for the socket the gate lets through.
+    const p = ws.sendRpc('tasks:list', {})
+    open(2)
+    const req = JSON.parse(sockets[2]!.sent[0]!) as { id: string }
+    sockets[2]!.onmessage?.({ data: JSON.stringify({ type: 'res', id: req.id, ok: true, payload: 7 }) })
+    await expect(p).resolves.toBe(7)
   })
 
   it('a plain drop (1006) keeps the growing backoff; 4001 still reconnects at 0 ms with the backoff reset', async () => {

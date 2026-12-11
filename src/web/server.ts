@@ -14,6 +14,7 @@ import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } f
 import { reopenInProcessDaemon } from '../providers/in-process-daemon.js'
 import { decideLauncherEnd } from '../providers/launcher-leaving.js'
 import { serverBindAddress } from './bind-address.js'
+import * as handover from './handover/server-glue.js'
 import { ownRowsOf, withoutOwnRows } from '../core/hosts/this-machine-row.js'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { attachClientErrorAnswer } from './client-error-answer.js'
@@ -1426,6 +1427,14 @@ export function standbyEnded(): Promise<string> | null {
   return handedOverServer?.ended ?? null
 }
 
+/** The experiment restart_handover, on a leader (never a host replica or a follower): it serves through a front. */
+async function restartHandoverWanted(): Promise<boolean> {
+  if (isHostReplica() || isFollower()) return false
+  const [{ experimentalEnabled }, { getConfig }] = await Promise.all([import('../core/experimental.js'), import('../core/config-manager.js')])
+  return experimentalEnabled((await getConfig()).experimental, 'restart_handover')
+}
+export { onHandoverRequest, finishHandover } from './handover/server-glue.js'
+
 export async function startServer(options: ServerOptions = {}): Promise<HttpServer> {
   resetServerStopping()
   if (httpServer || handedOverServer) throw new Error('Server already running. Call stopServer() first.')
@@ -1465,6 +1474,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const raisedByDeploy = takeQosClampRequest()
   // The same for the service launcher's variables: only this server writes its marks.
   takeLauncherEnv()
+  // And its handover request (WALNUT_HANDOVER_FROM): this boot takes over from the running server (web/handover/).
+  handover.takeHandoverEnv()
 
   // FIRST, before any await: install exit diagnostics + always-fatal SIGTERM/
   // SIGHUP handlers. A `kill -15` during the multi-second boot below must kill
@@ -1659,6 +1670,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
   assertNotTestHomeOnProductionPort(port, dev)
 
+  // A handover's new server (experiment restart_handover, web/handover/): the port is bound beside
+  // the running server, its gate closed, and the running server lets go of everything it owns
+  // before this one takes the lock below. Nothing of the home was written up to here.
+  await handover.handoverBeforeLock({
+    home: WALNUT_HOME, port, host: serverBindAddress({ replica: isHostReplica(), requested: options.bindAddress }),
+    log: (level, msg, data) => log.web[level](msg, data),
+  })
+
   // Single-instance lock on WALNUT_HOME: a second server on the SAME data dir
   // (even on a different port) silently corrupts task data — each process's
   // whole-store cache goes stale against the other's writes, and writeStore()'s
@@ -1816,7 +1835,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       ))
       .catch(() => {})
     if (bootPolicy('foreign-db-guard')) {
-      await assertNoForeignDbHolders()
+      // The server a handover took over from may still be ending, its files open: never a second writer.
+      await assertNoForeignDbHolders({ exemptPid: handover.handoverPeerPid() })
       // The all-clear (the user killed the rogue writer) retires the SECOND
       // WRITER card. Edge-gated inside the watchdog, so a healthy box's 60s tick
       // stays a bare lsof and never touches notifications.json.
@@ -2130,7 +2150,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // must never hand it this one (port-hold.ts). Released right before the real listen.
   await serverPortHold?.release()
   serverPortHold = null
-  try {
+  // A handover's front already holds it (and holds connections instead of refusing them).
+  if (!handover.handoverHoldsPort()) try {
     const { holdPort } = await import('./port-hold.js')
     serverPortHold = await holdPort(port, serverBindAddress({ replica: isHostReplica(), requested: options.bindAddress }))
   } catch (err) {
@@ -3909,7 +3930,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     let retries = 0
     // A host replica listens on loopback only; the companion's unit asks for loopback too (bind-address.ts).
     const bindAddress = serverBindAddress({ replica: isHostReplica(), requested: options.bindAddress })
-    await listenAfterHold(() => listenAttempt(httpServer!, port, bindAddress || undefined), { onRetry: (n) => { retries = n } })
+    // Through the handover front (web/handover/front.ts): a handover's opens its gate here; with the
+    // experiment on, a leader's cold start binds one, so the next restart can hand over to it.
+    const viaFront = await handover.listenThroughFront({
+      server: httpServer, port, host: bindAddress || undefined, wanted: await restartHandoverWanted(),
+      log: (level, msg, data) => log.web[level](msg, data),
+    })
+    if (!viaFront) await listenAfterHold(() => listenAttempt(httpServer!, port, bindAddress || undefined), { onRetry: (n) => { retries = n } })
     if (retries) log.web.info('listen: the port came free after a brief hold', { port, retries })
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'EADDRINUSE') throw err
@@ -3921,7 +3948,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     log.web.error('http server error after listen', { error: err instanceof Error ? err.message : String(err) })
   })
   const label = dev ? 'dev' : 'production'
-  log.web.info(`server listening on http://localhost:${port}`, { mode: label, port })
+  log.web.info(`server listening on http://localhost:${port}`, { mode: label, port, ...(handover.servesThroughFront() ? { front: true } : {}) })
+  // The door the next server's hello reaches (web/handover/door.ts): its ready mark then says handover=1.
+  await handover.openHandoverDoorAfterListen({ home: WALNUT_HOME, accepting: () => !serverStopping, log: (level, msg, data) => log.web[level](msg, data) })
   // How much of this build's runtime tree came from an earlier build's without a write, whichever
   // process unpacked it (src/binary/runtime-tree.ts). `taken` 0 on a Mac with an earlier build's tree
   // beside it means the taking stopped working (a first install has none to take from).
@@ -4005,7 +4034,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Under a launcher (`walnut serve` kept by service-launcher-script.ts), its marks are the server's own.
   {
     const bound = httpServer.address()
-    ;(await import('./serve-launcher-beat.js')).startServeLauncherBeat(bound && typeof bound === 'object' ? bound.port : port)
+    ;(await import('./serve-launcher-beat.js')).startServeLauncherBeat(bound && typeof bound === 'object' ? bound.port : port, { handover: handover.handoverDoorOpen() })
   }
 
   // -- The tunnel port and the tunnel in front of it (off unless config.yaml's expose says so) --
@@ -8518,6 +8547,16 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one.
   beginShutdownSteps({ bailMs: opts.bailMs })
+  // A handover (web/handover/quiesce.ts): first of all, every new connection and socket goes to the
+  // new server's gate. The rest of the stop is the restart's, and `released` follows it (commands/web.ts).
+  if (handover.handoverStopPending()) {
+    await shutdownStep('handover quiesce', () => handover.quiesceIfHandover({
+      http: httpServer,
+      stopWatchdog: () => { foreignWriterWatchdog?.stop(); foreignWriterWatchdog = null },
+      leavingMark: async () => (await import('./serve-launcher-beat.js')).serveLauncherLeaving('handover'),
+      log: (level, msg, data) => log.web[level](msg, data),
+    }), { budgetMs: 1_500 })
+  }
   // A planned restart (a deploy, an update): each host's daemon hears it and answers before anything of this
   // stop may close a link, and holds its sessions' calls that need this server for the next run
   // (core/leader/stop-notice.ts). The first awaited step, on purpose: the in-process daemon's stop below ends
@@ -9149,5 +9188,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // Started before the HTTP close; the release itself is capped at 3 s (RELEASE_CAP_MS), its lock's release after
     // it is not. After a switch's final batch the step's budget is what the widened bail leaves (extendShutdownBail above).
     await shutdownStep('leader permit release', () => permitReleased, { budgetMs: 3_500, afterClose: true })
+    // The handover door closes (a handover's open connection stays for its `released`), the front goes.
+    await handover.endHandoverStop()
   }
 }

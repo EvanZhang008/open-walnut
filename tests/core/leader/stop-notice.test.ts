@@ -31,6 +31,8 @@ describe('noticeHostsOfRestart: only a leader, only for a restart', () => {
       expect(await run({ reason: 'SIGTERM', planned }), planned).toEqual({ result: sent, asked: 1 })
     }
     expect(await run({ reason: 'self-update' })).toEqual({ result: sent, asked: 1 })
+    // A handover's stop (src/web/handover/): the next version already holds the port beside this one.
+    expect(await run({ reason: 'handover' })).toEqual({ result: sent, asked: 1 })
   })
   it('a host that did not answer in time is named as unanswered, not held', async () => {
     expect(await run({ planned: 'deploy', told: { held: ['east'], unanswered: ['west'] } }))

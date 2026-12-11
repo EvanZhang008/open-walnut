@@ -6,14 +6,16 @@
  * automatic takeover, server.ts onSupersededRestart): the planned stop, then exit 75, as `walnut web` ends for its
  * launcher to start it again (as the marker's standby). A restart a person asked for (`restart`, the restart handler a
  * supervised `walnut web` registers, src/commands/web-restart.ts): the planned stop, then exit 75 for the rehearsal to
- * start it again. Shared by rehearsal-server.ts and machine-server.ts.
+ * start it again. A handover (the next server started beside it, src/web/handover/, server.ts onHandoverRequest): the
+ * planned stop, then `released`, then exit 0. Shared by rehearsal-server.ts and machine-server.ts.
  */
 export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: () => Promise<void>; restart: () => Promise<void> }> {
-  const [{ stopServer, onSwitchStopRequest, onSupersededRestart }, { SWITCH_ABORT_BAIL_MS }] = await Promise.all([import('../../src/web/server.js'), import('../../src/commands/web.js')])
+  const [{ stopServer, onSwitchStopRequest, onSupersededRestart, onHandoverRequest, finishHandover, shutdownStepSuffix }, { SWITCH_ABORT_BAIL_MS }] = await Promise.all([import('../../src/web/server.js'), import('../../src/commands/web.js')])
   let stopping = false
+  let handingOver = false
   let switchStop: import('../../src/web/server.js').SwitchStop | null = null
   let bail: ReturnType<typeof setTimeout> | null = null
-  const armBail = (ms: number) => { if (bail) clearTimeout(bail); bail = setTimeout(() => process.exit(1), ms) }
+  const armBail = (ms: number) => { if (bail) clearTimeout(bail); bail = setTimeout(() => { console.error(`rehearsal-server: stop bail after ${ms} ms${shutdownStepSuffix()}`); process.exit(1) }, ms) }
   let exitCode = 0
   const stop = async (forSwitch?: import('../../src/web/server.js').SwitchStop) => {
     if (stopping) {
@@ -23,11 +25,14 @@ export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: ()
     stopping = true
     switchStop = forSwitch ?? null
     armBail(o.bailMs + (forSwitch?.windowMs ?? 0))
-    try { await stopServer({ reason: forSwitch ? 'leader-switch' : 'SIGTERM' }) } catch { /* exit anyway */ }
+    // A handover's stop as `walnut web` runs it: its steps bounded by the bail, the exit left the closes it would pay anyway.
+    try { await stopServer({ reason: forSwitch ? 'leader-switch' : handingOver ? 'handover' : 'SIGTERM', ...(handingOver ? { bailMs: o.bailMs, endsProcess: true } : {}) }) } catch { /* exit anyway */ }
     if (bail) clearTimeout(bail)
+    if (handingOver) await finishHandover()
     process.exit(exitCode)
   }
   onSwitchStopRequest((s) => { if (stopping) return false; void stop(s); return true })
+  onHandoverRequest(() => { if (stopping) return false; handingOver = true; void stop(); return true })
   onSupersededRestart((why) => { console.log(`REHEARSAL_SERVER_SUPERSEDED ${why}`); exitCode = 75; void stop() })
   process.on('SIGTERM', () => { void stop() })
   process.on('SIGINT', () => { void stop() })

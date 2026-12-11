@@ -184,7 +184,7 @@ export interface LauncherBeat {
    * The service serves: the launcher may commit it. With `check`, only once it passes (asked again every
    * READY_RETRY_MS until it does; the launcher's trial time decides when it gave up).
    */
-  ready(info: { exe: string; instance?: string; serves?: string }, check?: () => Promise<string | null>): Promise<void>
+  ready(info: { exe: string; instance?: string; serves?: string; handover?: boolean }, check?: () => Promise<string | null>): Promise<void>
   /** One long thing for up to `seconds`: the launcher does not take a quiet heartbeat for a stall meanwhile. */
   busy(seconds: number): void
   /** The long thing is over. */
@@ -256,7 +256,8 @@ export function startLauncherBeat(opts: {
       const readyFile = path.join(dir, 'ready')
       try {
         // `serves`: what the process runs as, when it is not the session daemon (the boot proof's check, daemon-boot-proof.ts).
-        await writeWhole(readyFile, `pid=${pid}\nexe=${info.exe}\ninstance=${info.instance ?? ''}\n${info.serves ? `serves=${info.serves}\n` : ''}at=${Math.floor(Date.now() / 1000)}\n`)
+        // `handover=1`: the next version may start beside this one and take over (web/handover/, the launcher's mode=handover).
+        await writeWhole(readyFile, `pid=${pid}\nexe=${info.exe}\ninstance=${info.instance ?? ''}\n${info.serves ? `serves=${info.serves}\n` : ''}${info.handover ? 'handover=1\n' : ''}at=${Math.floor(Date.now() / 1000)}\n`)
       } catch (err) { warn(`launcher ready mark not written: ${(err as Error).message}`) }
       // The end was decided while the mark was being written: take it back while it is still this process's.
       if (ending()) {

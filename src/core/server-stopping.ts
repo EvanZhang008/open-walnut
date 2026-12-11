@@ -24,14 +24,15 @@ export function isServerStopping(): boolean { return stopping }
 
 /**
  * Why this server stops, once known: a planned restart's marker (`deploy`, `companion-update`, `app-update`,
- * planned-restart.ts) or stopServer's own `self-update`. A signal name says nothing of why (a
+ * planned-restart.ts) or stopServer's own `self-update` or `handover`. A signal name says nothing of why (a
  * deploy stops the server with SIGTERM too), so it is never taken.
  */
 export function noteServerStopReason(reason: string | undefined): void {
   if (stopping && reason && WORDS[reason]) why = reason
 }
 
-const WORDS: Record<string, string> = { deploy: 'a deploy', 'companion-update': 'an update', 'app-update': 'an update', 'self-update': 'an update' }
+// `handover`: stopServer's own reason when the next version took the port beside this one (web/handover/), a deploy's switch.
+const WORDS: Record<string, string> = { deploy: 'a deploy', 'companion-update': 'an update', 'app-update': 'an update', 'self-update': 'an update', handover: 'a deploy' }
 
 /** `reason` names a restart (a deploy, an update), after which this server runs again: never a signal, a quit or a shutdown. */
 export function isRestartReason(reason: string | undefined): boolean {

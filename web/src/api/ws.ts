@@ -90,6 +90,7 @@ const WS_CLOSE_CODES: Record<number, string> = {
   1003: 'unsupported', 1006: 'abnormal (no close frame)',
   1011: 'server error', 1012: 'server restart', 1013: 'try again later',
   4001: 'leader away (host replica)', 4002: 'leader back (host replica)',
+  4003: 'server handover (the next version took over)',
   4401: 'signed out (this device was removed)',
   4419: 'sign-in ran out (renew, then connect again)',
 };
@@ -100,6 +101,8 @@ const WS_SIGNED_OUT = 4401;
 const WS_RENEW_SIGN_IN = 4419;
 /** The server restarts (src/web/ws/handler.ts WS_SERVER_RESTART): it is back in seconds. */
 const WS_SERVER_RESTART = 1012;
+/** The server hands over to its next version (src/web/handover/protocol.ts): the new one already holds the port. */
+const WS_SERVER_HANDOVER = 4003;
 /** After a restart close: connect at once, then every 250 ms (no backoff growth) for up to 20 s. */
 const RESTART_RETRY_MS = 250;
 const RESTART_WINDOW_MS = 20_000;
@@ -259,7 +262,7 @@ class WsClient {
       const renew = ev.code === WS_RENEW_SIGN_IN;
       // A server restart: the new server listens within seconds, so retry at once and then
       // every 250 ms until it answers (20 s at most, then the plain backoff resumes).
-      const restart = ev.code === WS_SERVER_RESTART;
+      const restart = ev.code === WS_SERVER_RESTART || ev.code === WS_SERVER_HANDOVER;
       if (restart) this.fastRetryUntil = Date.now() + RESTART_WINDOW_MS;
       const fastRetry = !restart && this.fastRetryUntil > Date.now();
       if (handover || renew || restart) this.reconnectDelay = 1000;

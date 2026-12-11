@@ -179,7 +179,7 @@ export async function runWeb(options: {
     )
   }
 
-  const { startServer, stopServer, armGracefulSignalExit, exitTraceFile, shutdownStepSuffix, onSwitchStopRequest, onSupersededRestart } = await import('../web/server.js')
+  const { startServer, stopServer, armGracefulSignalExit, exitTraceFile, shutdownStepSuffix, onSwitchStopRequest, onSupersededRestart, onHandoverRequest, finishHandover } = await import('../web/server.js')
 
   const port = options.port ? parseInt(options.port, 10) : undefined
 
@@ -216,6 +216,8 @@ export async function runWeb(options: {
   }
   // `signal`: the name Node passes a signal listener; it becomes the stop's reason (stopServer).
   let exitCode = 0
+  // A handover's stop (web/handover/): the new server hears `released` once the stop is done.
+  let handingOver = false
   const shutdown = async (signal?: unknown, switchArg?: unknown) => {
     // A signal listener is called with (name, number): only onSwitchStopRequest passes a stop.
     const forSwitch = switchArg && typeof switchArg === 'object' && 'run' in switchArg ? switchArg as import('../web/server.js').SwitchStop : undefined
@@ -239,12 +241,23 @@ export async function runWeb(options: {
     } finally {
       if (bail) clearTimeout(bail)
     }
+    // Bounded (1 s): the new server takes over the moment it hears it, and this process exits.
+    if (handingOver) await finishHandover()
     process.exit(exitCode)
   }
   // The switch stop is an API call to this server (routes/leader-switch.ts), never a signal.
   onSwitchStopRequest((stop) => {
     if (shuttingDown) return false
     void shutdown(undefined, stop)
+    return true
+  })
+
+  // The next version started beside this one (the service launcher's handover): the restart's stop, then
+  // `released`, then the exit; the new server answers every request meanwhile held at its gate.
+  onHandoverRequest(() => {
+    if (shuttingDown) return false
+    handingOver = true
+    void shutdown('handover')
     return true
   })
 

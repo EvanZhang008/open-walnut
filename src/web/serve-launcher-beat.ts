@@ -57,8 +57,9 @@ export async function serveReadyCheck(deps: {
  * Starts the beat when a launcher runs this server; a no-op otherwise. Call once the port listens.
  * `standby`: a leading service's standby (standby-service.ts): the same check (its runtime's door,
  * then GET /api/config, which the standby answers), and nothing written in its home.
+ * `handover`: its handover door is open (web/handover/), so its ready mark says `handover=1`.
  */
-export function startServeLauncherBeat(port: number, opts: { standby?: boolean } = {}): void {
+export function startServeLauncherBeat(port: number, opts: { standby?: boolean; handover?: boolean } = {}): void {
   if (beat) return
   const { dir, servicePid } = takeLauncherEnv()
   beat = startLauncherBeat({ dir, ...(servicePid ? { pid: servicePid } : {}), warn: (message) => log.web.warn(message) })
@@ -67,7 +68,7 @@ export function startServeLauncherBeat(port: number, opts: { standby?: boolean }
   const own = beat
   void (async () => {
     const [inProcess, { isHostReplica }] = await Promise.all([import('../providers/in-process-daemon.js'), import('../core/server-role.js')])
-    await own.ready({ exe: process.execPath, serves: SERVES_WALNUT }, () => serveReadyCheck({
+    await own.ready({ exe: process.execPath, serves: SERVES_WALNUT, ...(opts.handover ? { handover: true } : {}) }, () => serveReadyCheck({
       port,
       ...(isHostReplica() ? { path: '/api/v1/instance' } : {}),
       inProcess: { wanted: inProcess.inProcessDaemonWanted, check: inProcess.inProcessDaemonServesCheck },
