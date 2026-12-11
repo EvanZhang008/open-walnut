@@ -107,10 +107,63 @@ export function currentReadAsk(): ReadAsk | undefined {
  * A link that serves later callers is made outside (session-channel/person-call.ts outsidePersonCall).
  */
 export function outsideCallerReads<T>(fn: () => T): T {
-  return askStore.exit(() => store.exit(fn))
+  return askStore.exit(() => store.exit(() => tallyStore.exit(fn)))
 }
 
 /** Whether the work running now is inside a caller's read (its ask or its progress). */
 export function inCallerRead(): boolean {
-  return askStore.getStore() !== undefined || store.getStore() !== undefined
+  return askStore.getStore() !== undefined || store.getStore() !== undefined || tallyStore.getStore() !== undefined
+}
+
+/**
+ * What one older page cost (web/routes/sessions.ts logs it): each host read it asked and how long
+ * those took, the ranges it took from copies kept here instead, and the image checks its rows
+ * started. 2026-12-11: what a page spent its second on could only be inferred, as no host read of
+ * it reached the 2 s slow line.
+ */
+export interface PageTally {
+  /** Host reads asked (each may be more than one call: pages of a long answer). */
+  asks: number
+  /** Their time, summed (they run one after another). */
+  askMs: number
+  /** Host reads already in flight for another caller (a poll, a read ahead) that this page waited on. */
+  joins: number
+  /** That wait, summed. */
+  joinMs: number
+  /** How the host answered them, by kind (same, full, delta, ...; `here`: read on this side as the
+   *  host said, `failed`: no answer). */
+  answers: Record<string, number>
+  /** Ranges answered from a copy the host marked final (sessions/host-history-final-range.ts). */
+  finalCopies: number
+  /** The held row's window taken from a copy the host answered moments ago. */
+  recentCopies: number
+  /** The page planned from a size probe asked moments ago, not one of its own. */
+  probeReused: boolean
+  /** Pictures the rows name, first seen by this read: each a check for its file on this side. */
+  imageChecks: number
+  /** Of those, the ones asked of the host behind the read (started, or joined when a fetch of the
+   *  same picture runs). No older page waits for them: only the phone's snapshot read does. */
+  imageAsks: number
+}
+
+const tallyStore = new AsyncLocalStorage<PageTally>()
+
+export function newPageTally(): PageTally {
+  return { asks: 0, askMs: 0, joins: 0, joinMs: 0, answers: {}, finalCopies: 0, recentCopies: 0, probeReused: false, imageChecks: 0, imageAsks: 0 }
+}
+
+/** Run `fn` as the page `tally` counts for (every await inside it included). */
+export function runWithPageTally<T>(tally: PageTally, fn: () => T): T {
+  return tallyStore.run(tally, fn)
+}
+
+/** The older page the work running now counts for, if any. */
+export function currentPageTally(): PageTally | undefined {
+  return tallyStore.getStore()
+}
+
+/** Count `add` for the older page the work running now is part of (none: nothing to count). */
+export function countForPage(add: (tally: PageTally) => void): void {
+  const tally = tallyStore.getStore()
+  if (tally) add(tally)
 }

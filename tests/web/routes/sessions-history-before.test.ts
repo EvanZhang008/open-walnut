@@ -33,8 +33,10 @@ let letHeldEnd = () => {};
 
 vi.mock('../../../src/core/session-history-pages.js', () => ({
   readSessionHistoryBefore: async (sessionId: string, cwd: string | undefined, host: string | undefined, before: string, want: Want) => {
-    const { currentReadAsk } = await import('../../../src/core/hosts/read-progress.js');
+    const { countForPage, currentReadAsk } = await import('../../../src/core/hosts/read-progress.js');
     calls.push({ sessionId, cwd, host, before, want, at: Date.now(), ask: currentReadAsk() });
+    // One host ask of 7 ms, as the page's read would count it (sessions/host-history-reads.ts).
+    countForPage((t) => { t.asks++; t.askMs += 7; t.answers.same = (t.answers.same ?? 0) + 1; });
     if (before === heldBefore) await held;
     const answer = pageFor.get(before) ?? pageAnswer;
     if (answer instanceof Error) throw answer;
@@ -242,6 +244,52 @@ describe('GET /:sessionId/history?before=', () => {
     expect(ahead.ask!.answerByAt - ahead.at - STALE_ANSWER_MARGIN_MS).toBeGreaterThanOrEqual(DISK_LOAD_MS);
   });
 
+  /** The "older page answered" lines logged while `run` ran. */
+  async function olderPageLines(run: () => Promise<unknown>): Promise<Array<Record<string, unknown>>> {
+    const { log } = await import('../../../src/logging/index.js');
+    const info = vi.spyOn(log.web, 'info');
+    try {
+      await run();
+      return info.mock.calls.filter(([msg]) => msg === 'older page answered').map(([, data]) => data as Record<string, unknown>);
+    } finally {
+      info.mockRestore();
+    }
+  }
+
+  it('each older page answered logs one line: who read it, what it asked, and the work after the read', async () => {
+    const sid = 'before-log-001';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { host: 'clouddev' } as never);
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: true };
+
+    const lines = await olderPageLines(() => request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' }));
+
+    expect(lines).toHaveLength(1);
+    // The read's own counts reach the line (the tally travels with the page it made).
+    expect(lines[0]).toMatchObject({
+      sessionId: sid, host: 'clouddev', outcome: 'page', by: 'click', asks: 1, askMs: 7, answers: { same: 1 }, joins: 0,
+      finalCopies: 0, recentCopies: 0, probeReused: false,
+      rows: 2, imageChecks: 0, imageAsks: 0, ms: expect.any(Number), readMs: expect.any(Number), assemblyMs: expect.any(Number),
+    });
+  });
+
+  it('a page that does not arrive logs its line too, with what its read asked; a session here logs none', async () => {
+    const sid = 'before-log-fail';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { host: 'clouddev' } as never);
+    pageAnswer = new Error('Remote read timeout (30s)');
+
+    const failed = await olderPageLines(() => request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' }));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ sessionId: sid, outcome: 'failed', asks: 1, askMs: 7 });
+    expect(failed[0]).not.toHaveProperty('rows');
+
+    const here = 'before-log-here';
+    await createSessionRecord(here, `task-${here}`, 'p');
+    pageAnswer = { messages: [row(1)], reachedStart: true };
+    expect(await olderPageLines(() => request(createApp()).get(`/api/sessions/${here}/history`).query({ before: BEFORE }))).toEqual([]);
+  });
+
   it('a click on the page being read ahead joins that read', async () => {
     const sid = 'before-ahead-002';
     await createSessionRecord(sid, `task-${sid}`, 'p');
@@ -253,13 +301,18 @@ describe('GET /:sessionId/history?before=', () => {
 
     await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' });
     await vi.waitFor(() => expect(calls).toHaveLength(2));
-    const click = request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: row(1).timestamp, beforeId: 'm1', turns: '20', loadingOk: '1' }).then((r) => r);
-    await new Promise((r) => setTimeout(r, 50));
-    letHeldEnd();
-    const res = await click;
+    let res: { body: { messages: Row[] } } | undefined;
+    const lines = await olderPageLines(async () => {
+      const click = request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: row(1).timestamp, beforeId: 'm1', turns: '20', loadingOk: '1' }).then((r) => r);
+      await new Promise((r) => setTimeout(r, 50));
+      letHeldEnd();
+      res = await click;
+    });
 
-    expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['m0']);
+    expect(res!.body.messages.map((m: Row) => m.msgId)).toEqual(['m0']);
     expect(calls.filter((c) => c.before === row(1).timestamp)).toHaveLength(1);
+    // The click's line names the read ahead it joined, and that read's ask.
+    expect(lines.find((l) => l.rows === 1)).toMatchObject({ outcome: 'page', by: 'read-ahead', asks: 1 });
   });
 
   it('no read ahead past the start, nor for a session on this machine', async () => {

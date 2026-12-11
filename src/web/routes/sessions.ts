@@ -918,7 +918,7 @@ import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
-import { outsideCallerReads } from '../../core/hosts/read-progress.js'
+import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 
@@ -1036,6 +1036,17 @@ function readAheadDue(key: string, now = Date.now()): boolean {
   readAheadAt.set(key, now)
   if (readAheadAt.size > 500) readAheadAt.delete(readAheadAt.keys().next().value!)
   return true
+}
+/**
+ * The tally of the read that made each older page (hosts/read-progress.ts PageTally), by the page it
+ * answered: a click that joined a read ahead, or took its kept result, logs that read's.
+ */
+const olderPageTallies = new WeakMap<object, { tally: PageTally; readMs: number; by: 'click' | 'read-ahead' }>()
+async function talliedPage<T extends object | null>(by: 'click' | 'read-ahead', read: () => Promise<T>, tally = newPageTally()): Promise<T> {
+  const at = Date.now()
+  const page = await runWithPageTally(tally, read)
+  if (page) olderPageTallies.set(page, { tally, readMs: Date.now() - at, by })
+  return page
 }
 /** What one older page (`?before=`) holds at least: rows, and rows a reader sees as prose. */
 const HISTORY_PAGE_MIN_MESSAGES = 400
@@ -1588,6 +1599,27 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // kept here by the click, which its host then need not be asked for (host-history-final-range.ts),
     // and a click while it runs joins it. Each page at most once a READ_AHEAD_EVERY_MS (an open rebuilt
     // whole asks again).
+    // One line per older page answered, read at the source (2026-12-11: a page's second could only be
+    // inferred). `by`: who read it (this click, or a read ahead it joined or whose kept page it took).
+    // `assemblyMs`: this side's work after the read (pictures, a fork's ancestors, the answer written).
+    // `outcome`: the page, or what was answered instead (still loading, unreadable, failed). `readMs`: the
+    // read's own time from its start, which for a read ahead may be before this request. Only a host's
+    // session: a page read here asks no host. A page that did not arrive counts this request's own read.
+    const logOlderPage = (outcome: 'page' | 'loading' | 'unreadable' | 'failed', own: PageTally,
+      answered?: { page: { messages: readonly unknown[]; windowsRead: number }; rows: number; assemblyAt: number; images: PageTally }): void => {
+      if (!isRemoteHost(record?.host)) return
+      const read = answered ? olderPageTallies.get(answered.page) : undefined
+      const t = read?.tally ?? own
+      log.web.info('older page answered', {
+        sessionId, host: record?.host, outcome, ms: Date.now() - requestAt, readMs: read?.readMs, by: read?.by,
+        asks: t.asks, askMs: t.askMs, joins: t.joins, joinMs: t.joinMs, answers: t.answers,
+        finalCopies: t.finalCopies, recentCopies: t.recentCopies, probeReused: t.probeReused,
+        ...(answered ? {
+          windows: answered.page.windowsRead, rows: answered.rows, assemblyMs: Date.now() - answered.assemblyAt,
+          imageChecks: answered.images.imageChecks, imageAsks: answered.images.imageAsks,
+        } : {}),
+      })
+    }
     const readAhead = (rows: readonly SessionHistoryMessage[], turns: number): void => {
       const oldest = rows.find((m) => m.timestamp)
       if (!record || !isRemoteHost(record.host) || !oldest?.timestamp) return
@@ -1600,7 +1632,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         void (async () => {
           const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
           await boundSharedHostRead(record.host, olderPageKey(before, id, turns),
-            () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id }), readAheadWait())
+            () => talliedPage('read-ahead', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id })), readAheadWait())
         })().catch(() => {})
       })
     }
@@ -1799,20 +1831,26 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         res.json({ messages: [], reachedStart: false, ...(unavailable ? { unavailable } : {}) })
         return
       }
+      // This request's own read (a page it took from a read ahead counts that one's).
+      const own = newPageTally()
       try {
         // The held first row's id: the page ends at its place in the file, not at its stamp.
         const beforeId = typeof req.query.beforeId === 'string' && req.query.beforeId ? req.query.beforeId : undefined
         const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
-        const readPage = () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId })
+        const readPage = () => talliedPage('click', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId }), own)
         // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again.
         const page = await boundSharedHostRead(record.host, olderPageKey(beforeRaw, beforeId, turnCount), readPage, ceiling())
         if (!page) {
           res.json({ messages: [], reachedStart: false, unavailable: 'unreadable' })
+          logOlderPage('unreadable', own)
           return
         }
-        let rows = record.host
+        const assemblyAt = Date.now()
+        // This request's own picture work (a joined read's rows may be planned here for the first time).
+        const images = newPageTally()
+        let rows = await runWithPageTally(images, async () => record.host
           ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd)
-          : page.messages
+          : page.messages)
         let forkBoundary: number | undefined
         if (page.reachedStart && record.forkedFromSessionId) {
           // An ancestor read as a window joins as that window: its older part is the oldest of
@@ -1828,6 +1866,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             // Still arriving: the page says so and is asked again (its own read is kept), never served without its ancestors.
             if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
               res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
+              logOlderPage('loading', own)
               return
             }
             log.web.warn('older page: fork ancestors unreadable, serving the fork alone', {
@@ -1839,12 +1878,15 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
         const { settledRows } = await import('../../core/history-parse.js')
         res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
+        logOlderPage('page', own, { page, rows: rows.length, assemblyAt, images })
         if (!page.reachedStart) readAhead(page.messages, turnCount)
       } catch (err) {
         if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
           res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
+          logOlderPage('loading', own)
           return
         }
+        logOlderPage('failed', own)
         // The host away (whatever the error's class): the designed "Reconnecting" answer, never a 502.
         const away = await hostAwayAnswer(err, record.host)
         if (away) { sendControlError(res, away); return }

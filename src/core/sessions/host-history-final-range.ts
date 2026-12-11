@@ -22,6 +22,7 @@
  */
 import type { SessionHistoryMessage } from '../session-history.js'
 import { kept, heldFromDisk, type KeptAnswer } from './host-history-kept.js'
+import { countForPage } from '../hosts/read-progress.js'
 
 /** How long a size probe the host answered stands for the file it names. */
 export const RANGE_PROBE_FRESH_MS = 60_000
@@ -107,6 +108,7 @@ export async function finalRangeAnswer(host: string, sid: string, key: string, e
   // A rewind in place since (this side's record of it): the host answers such a session's ranges null now.
   if (await rewoundInPlace(sid)) return undefined
   kept.get(key)
+  countForPage((t) => { t.finalCopies++ })
   // Last asked here, or confirmed by the host this run, or (a copy loaded back after a restart) when
   // the host last confirmed the copy on disk.
   const last = recheckedAt.get(key) ?? confirmedAt.get(key) ?? entry.diskUsedAt

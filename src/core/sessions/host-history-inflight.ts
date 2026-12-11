@@ -3,7 +3,7 @@
  * and arguments share one call to the host, and a page's read that joins one already running longer
  * than a whole request ceiling answers "still loading" sooner (joinRead).
  */
-import { currentReadAsk } from '../hosts/read-progress.js'
+import { countForPage, currentReadAsk } from '../hosts/read-progress.js'
 import { slowJoinWaitMs } from '../hosts/polled-read-wait.js'
 
 const inflight = new Map<string, Promise<unknown>>()
@@ -16,7 +16,15 @@ const inflightAt = new Map<Promise<unknown>, number>()
  */
 export async function sharedHostRead<T>(key: string, host: string, start: () => Promise<unknown>, finish: (got: unknown) => Promise<T>): Promise<T> {
   const shared = inflight.get(key)
-  if (shared) return finish(await joinRead(shared, host))
+  if (shared) {
+    // A page that waits on another's read asked no host itself: its wait is counted apart (PageTally).
+    const joinedAt = Date.now()
+    try {
+      return finish(await joinRead(shared, host))
+    } finally {
+      countForPage((t) => { t.joins++; t.joinMs += Date.now() - joinedAt })
+    }
+  }
   const run = start()
   inflight.set(key, run)
   inflightAt.set(run, Date.now())

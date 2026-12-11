@@ -62,7 +62,7 @@ import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
-import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
+import { countForPage, currentReadAsk, outsideCallerReads, type PageTally } from '../hosts/read-progress.js'
 import { _forgetHostReadsInFlightForTesting, sharedHostRead } from './host-history-inflight.js'
 import { _resetFinalRangesForTesting, finalRangeAnswer, noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
@@ -260,6 +260,11 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
 
 const READ_HERE_MARK = Symbol('read here')
 
+/** One more host answer of `kind` for the page (PageTally.answers). */
+function countAnswer(tally: PageTally, kind: string): void {
+  tally.answers[kind] = (tally.answers[kind] ?? 0) + 1
+}
+
 /** Whether this server's chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
 async function drawsHiddenParts(): Promise<boolean> {
   try {
@@ -296,8 +301,10 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const failedMs = Date.now() - startedAt
+    const here = readHere(err)
+    countForPage((t) => { t.asks++; t.askMs += failedMs; countAnswer(t, here ? 'here' : 'failed') })
     if (failedMs >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, failedMs, steps, null, msg)
-    if (readHere(err)) return READ_HERE_MARK
+    if (here) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
     void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
     // The host away (a link failure; a request that never left is one) is not this read failing for
@@ -309,6 +316,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt
+  countForPage((t) => { t.asks++; t.askMs += ms; countAnswer(t, answer.k) })
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
     noteHostConfirmed(key)

@@ -13,6 +13,7 @@
 import { settledRows } from './history-parse.js';
 import { readSessionHistoryRange, type HistoryWindowStart, type SessionHistoryMessage } from './session-history.js';
 import { rowPlace } from './transcript-row-place.js';
+import { countForPage } from './hosts/read-progress.js';
 
 const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Most windows one page reads, so a tap costs at most this many bounded reads. */
@@ -136,7 +137,10 @@ export async function readSessionHistoryBefore(
   if (recent) {
     const got = await pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, recent, true);
     // Unreadable as planned (a window of another file since): the page asks the probe again too.
-    if (got !== STALE_PROBE && got !== null) return got;
+    if (got !== STALE_PROBE && got !== null) {
+      countForPage((t) => { t.probeReused = true; });
+      return got;
+    }
   }
   // A zero-length read answers the file's size (and whether it is readable).
   const probe = await readSessionHistoryRange(sessionId, cwd, host, 0, 0);
@@ -179,7 +183,9 @@ async function pageBefore(
     // The window the held row is in, as the host answered it moments ago (the window still being
     // written, which a page asks for its rows before that row only): those rows are what they were.
     const copy = want.beforeId !== undefined && host ? finalRanges?.recentRangeCopy(sessionId, n * WINDOW_BYTES, end, idx.epoch) : undefined;
-    const got = copy && rowPlace(copy.messages, want.beforeId!, before) >= 0 ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
+    const fromCopy = !!copy && rowPlace(copy.messages, want.beforeId!, before) >= 0;
+    if (fromCopy) countForPage((t) => { t.recentCopies++; });
+    const got = fromCopy ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
     windowsRead++;
     // "No timestamp" says nothing about a window cut short, nor about the last

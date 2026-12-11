@@ -38,7 +38,7 @@ import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
 import { _resetTailWindowsForTesting, dropTailWindows, readTailWindowRead, setTailWindowShedding } from './history-tail-window.js';
 import { isByteCeilingError } from './byte-ceiling.js';
-import { outsideCallerReads } from './hosts/read-progress.js';
+import { countForPage, outsideCallerReads } from './hosts/read-progress.js';
 import { clearDeadSets, deadSetKey, dropDeadSets, getDeadSet, setDeadSet, type DisplayDeadSet } from './history-dead-set-memo.js';
 import { copyCallerCounter, registerMemoryHolder } from './observability/memory-ledger.js';
 import { noteTranscriptLinesParsed } from '../providers/line-parse-count.js';
@@ -3036,7 +3036,10 @@ export async function rewriteHistoryRemoteImages(
 
   /** The fetches this call started or joined (a snapshot reader gives them a moment, below). */
   const asked: Array<Promise<boolean>> = []
-  const startGuess = (picture: PlannedPicture): void => { asked.push(askHostForPicture(picture)) }
+  const startGuess = (picture: PlannedPicture): void => {
+    countForPage((t) => { t.imageAsks++ })
+    asked.push(askHostForPicture(picture))
+  }
   /**
    * A picture on its first sight in this call: its file is here (its origin is recorded, so
    * /api/local-image can revalidate a mirror file from before the sidecars), or the host is asked
@@ -3045,6 +3048,7 @@ export async function rewriteHistoryRemoteImages(
    * when it was asked too often or too lately (three reads of one open are one ask).
    */
   const firstSight = (picture: PlannedPicture): void => {
+    countForPage((t) => { t.imageChecks++ })
     if (fs.existsSync(picture.slot)) {
       if (picture.candidates[0]) backfillMirrorSidecar(picture.slot, host, picture.candidates[0])
     } else if (!pictureKnownMissing(picture) && pictureMayBeAsked(picture)) startGuess(picture)

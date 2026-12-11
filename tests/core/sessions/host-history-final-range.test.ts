@@ -35,7 +35,7 @@ import { createHostSessionRoutes } from '../../../src/core/session-channel/host-
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { isHistoryUserTurn } from '../../../src/lib/history-turn-window.js'
-import { runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
+import { newPageTally, runWithPageTally, runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
 
 const HOST = 'devbox'
 const SID = '60000000-0000-4000-8000-0000000000f7'
@@ -291,6 +291,47 @@ describe('an older page asks the host only for what it does not already hold', (
     expect(reads().map((s) => s.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
     expect(ids(page1)).toEqual(ids(first))
     expect(ids(page2)).toEqual(ids(second))
+  })
+
+  // What a page spent its time on is counted at the source (the history route logs it per page).
+  it('a page\'s tally names its host asks and the copies it took instead', async () => {
+    await probe()
+    const first = newPageTally()
+    await runWithPageTally(first, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    expect(first.asks).toBe(reads().length - 1)
+    expect(first.asks).toBeGreaterThan(0)
+    expect(first.askMs).toBeGreaterThanOrEqual(0)
+    expect(first.probeReused).toBe(true)
+    sent.length = 0
+    const again = newPageTally()
+    await runWithPageTally(again, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    expect(reads()).toEqual([])
+    // Its window is the one still being written: the copy the host answered moments ago.
+    expect({ asks: again.asks, probeReused: again.probeReused, recent: again.recentCopies, final: again.finalCopies }).toEqual({ asks: 0, probeReused: true, recent: 1, final: 0 })
+    // A page further back takes whole windows inside the file: from their `final` copies.
+    const next = (await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))!.messages[0]
+    await runWithPageTally(newPageTally(), () => readSessionHistoryBefore(SID, CWD, HOST, next!.timestamp, want(next!.msgId!)))
+    sent.length = 0
+    const back = newPageTally()
+    await runWithPageTally(back, () => readSessionHistoryBefore(SID, CWD, HOST, next!.timestamp, want(next!.msgId!)))
+    expect(reads()).toEqual([])
+    expect(back.asks).toBe(0)
+    expect(back.finalCopies).toBeGreaterThan(0)
+  })
+
+  // 2026-12-11 review: a page whose window was already being read for another caller (a poll, a read
+  // ahead) asked nothing itself, so its line said 0 asks over a second of reading.
+  it('a page that waits on a host read already in flight counts the wait as a join, not an ask', async () => {
+    const { sharedHostRead } = await import('../../../src/core/sessions/host-history-inflight.js')
+    let release!: (v: unknown) => void
+    const started = sharedHostRead('join-key', HOST, () => new Promise((r) => { release = r }), async (got) => got)
+    const tally = newPageTally()
+    const joined = runWithPageTally(tally, () => sharedHostRead('join-key', HOST, async () => 'not asked', async (got) => got))
+    release('answer')
+    expect(await joined).toBe('answer')
+    await started
+    expect({ joins: tally.joins, asks: tally.asks }).toEqual({ joins: 1, asks: 0 })
+    expect(tally.joinMs).toBeGreaterThanOrEqual(0)
   })
 
   it('a row written after the recent probe is still found', async () => {
