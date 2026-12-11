@@ -10,8 +10,10 @@
  * for itself, which headers cross, and how big a call may be. The companion
  * reads it to decide whether to forward (proxy.ts); the Mac reads it again
  * before it runs a forwarded call (target.ts), so a call the companion should
- * never have sent is refused there too. No imports: both sides load it.
+ * never have sent is refused there too. No imports but the reader of an approval id's owner
+ * (itself with none): both sides load it.
  */
+import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 
 /** The methods a forwarded call may use. */
 export const FORWARD_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
@@ -193,6 +195,22 @@ export function heldKindsOf(family: HeldFamily): Set<string> {
 export function noteForwardedTaskWrite(method: string, rel: string, status: number): void {
   if (status < 200 || status >= 300 || !isTaskCopyWrite(method, rel)) return
   void import('../../core/replication/task-replica.js').then((m) => m.taskReplicaRoundNow()).catch(() => {})
+}
+
+/**
+ * A phone's read or answer of one approval this box made itself (a led ask, core/approvals/led-asks.ts):
+ * its owner answers it whoever leads, the Mac holds no such ask. Keyed on the id's owner alone;
+ * the companion applies it only while it keeps led asks (proxy.ts), so a box without them forwards
+ * as before. `rel` is the path under /api/v1, as it came (an id is case-sensitive).
+ */
+export function ownAskCall(method: string, rel: string): boolean {
+  const m = /^\/approvals\/([^/]+)(\/answer)?$/i.exec(rel)
+  if (!m) return false
+  const verb = method.toUpperCase() === 'HEAD' ? 'GET' : method.toUpperCase()
+  if (verb !== (m[2] ? 'POST' : 'GET')) return false
+  let id: string
+  try { id = decodeURIComponent(m[1]!) } catch { return false }
+  return ownerOfApprovalId(id) === 'companion'
 }
 
 /** Why the companion answers this call itself, or null when the Mac should. `rel` is the path under /api/v1. */

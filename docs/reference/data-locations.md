@@ -246,6 +246,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/backup/run.lock` | machine | no | This machine's backup run lock |
 | `~/.open-walnut/local/ai/` | leader-data | no | In-app AI conversations and spend |
 | `~/.open-walnut/local/drafts.json` | leader-data | no | Unsent message drafts |
+| `~/.open-walnut/local/led-asks.json` | machine | yes | Approvals this server asked for a host it led while the leader was away (the cloud companion); only this server answers them, so they never move with the leader's data |
 | `~/.open-walnut/local/focus-active.json` | machine | no | The focus space the person is in now, and until when |
 | `~/.open-walnut/local/stt-learned-corrections.json` | leader-data | no | Voice input corrections learned from sends |
 | `~/.open-walnut/local/page-visits.json` | leader-data | no | When the user last opened each page |

@@ -105,7 +105,9 @@ plus a public capability ... we must not maintain a pile of logic", then "it can
 A Walnut server is the **leader** (the Mac) or a **replica**. The cloud companion is a replica like
 the server on any host; what it offers on top is a set of **capabilities**, each a flag the box turns
 on (`public-door` phones pair, push and voice reach it from the internet; `bridge-door` daemons dial in;
-`cloud-exec` it runs its own machine's daemon; `backup-leader` it may stand in for the Mac). Each one is a
+`cloud-exec` it runs its own machine's daemon; `backup-leader` it may stand in for the Mac;
+`lead-approvals`, off until a box names it, it keeps the approvals a host's sessions ask for while it
+leads that host: `docs/reference/approvals.md`, "While the Mac is away"). Each one is a
 manifest in `src/core/capabilities/` (see "Adding a capability" below). Walnut keeps ONE replica logic,
 never a second one for the companion:
 

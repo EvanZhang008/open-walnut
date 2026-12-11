@@ -140,6 +140,15 @@ export interface ApprovalRecord {
    * devices, and an automated browser never sees (or clicks) one of the user's real ones.
    */
   testRun?: string
+  /**
+   * Absent: the leader's own ask, as every record before led asks. `companion`: an ask a box that
+   * led the asking host made in its own store (led-asks.ts); its id has that owner's shape
+   * (approval-owner.ts) and only that store answers, waits on, spends or withdraws it. An older
+   * Walnut and an older app ignore both fields.
+   */
+  owner?: 'companion'
+  /** A led ask: the host whose link carried it (its bridge alias) and the lead's epoch it was asked under. */
+  led?: { host: string; epoch: number }
 }
 
 /** What clients see: never the wait tokens' hashes, nor the asking write's. */

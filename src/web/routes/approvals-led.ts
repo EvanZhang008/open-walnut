@@ -1,0 +1,130 @@
+/**
+ * Which store an approvals route serves, and who asks on a box that keeps led asks
+ * (core/approvals/led-asks.ts). Used by approvals-v1.ts for every route.
+ *
+ * One owner per ask, read from its id's shape (core/approvals/approval-owner.ts):
+ *
+ *   on the leader        its own ids: served from its store, as ever.
+ *                        a led ask's id, with the experiment on in its settings: 503
+ *                        `owner_unreachable` with `notRun: true`. The ask lives on the box that
+ *                        made it; a 404 would tell its waiting command that the ask is gone, and
+ *                        it would withdraw. With the experiment off the id is unknown to its
+ *                        store, as every unknown id (404), so off is today's answer exactly.
+ *   on a follower        that takes no led asks: 503 `leader_only` on every route, as ever.
+ *                        that takes them: a led ask's id is served from its own store; the
+ *                        leader's ids, and a list or a new ask with no id, are told apart below.
+ *
+ * A new ask on such a box comes only through its backup gateway while it leads the asking host
+ * (core/leader/led-asks-gateway.ts): the asker is named by the gateway's own hold (relay-proof.ts
+ * holdLedAsk), never by a header alone, and its session by this box's copy of the sessions.
+ */
+import type { Request } from 'express'
+import { isFollower, leaderAnswers } from '../../core/server-role.js'
+import { requestOrigin } from '../middleware/request-origin.js'
+import { hostOrigin } from '../../lib/caller-origin.js'
+import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
+import { LEADER_ONLY_WORDS, ledAsksSwitchOn, takesLedAsks } from '../../core/approvals/led-asks.js'
+import type { ApprovalRequester } from '../../core/approvals/types.js'
+import type { AskerContext } from '../../core/approvals/asker-context.js'
+import type { CallerProof } from '../../providers/gateway-core.js'
+
+export function header(req: Request, name: string): string | undefined {
+  const raw = req.headers[name]
+  const v = Array.isArray(raw) ? raw[0] : raw
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined
+}
+
+export function str(v: unknown, max: number): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
+}
+
+export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only' | 'owner_unreachable'; notRun?: true } }
+
+const LEADER_ONLY: OwnerRefusal = { status: 503, body: { error: LEADER_ONLY_WORDS, code: 'leader_only' } }
+const OWNER_UNREACHABLE: OwnerRefusal = {
+  status: 503,
+  body: {
+    error: 'This approval was asked on the cloud companion while it led the asking host, and only the companion answers it. Nothing was run here. Do not make a new ask: read this one again in a moment.',
+    code: 'owner_unreachable', notRun: true,
+  },
+}
+
+/**
+ * The one owner rule of every approvals route. `id`: the route's approval, or undefined for a
+ * route with none (a new ask, the list). `own`: this server's store serves it (`led`: as a box
+ * that keeps led asks); else the refusal to answer with.
+ */
+export async function approvalOwnerRule(id: string | undefined): Promise<{ own: true; led: boolean } | { own: false; refusal: OwnerRefusal }> {
+  const owner = id === undefined ? undefined : ownerOfApprovalId(id)
+  // The leader: with led asks off no such ask exists for it, so the id is unknown to its store (404), as before led asks.
+  if (!isFollower()) return owner === 'companion' && await ledAsksSwitchOn() ? { own: false, refusal: OWNER_UNREACHABLE } : { own: true, led: false }
+  if (owner === 'mac' || !(await takesLedAsks())) return { own: false, refusal: LEADER_ONLY }
+  return { own: true, led: true }
+}
+
+/** What the daemon's proof says of the asker (caller-proof-v1), written on the requester. */
+export async function identityFromProof(out: ApprovalRequester, proof: CallerProof): Promise<void> {
+  out.identity = proof.verified ? 'verified' : 'unverified'
+  if (!proof.verified) out.check = proof.pid && !proof.unchecked ? 'outside' : 'unchecked'
+  if (proof.process) out.process = proof.process
+  if (proof.ranBy) {
+    const { redactSensitiveText } = await import('../../logging/redact.js')
+    out.ranBy = redactSensitiveText(proof.ranBy)
+  }
+}
+
+/**
+ * The asker of a led ask, or null when the request is not the backup gateway's own relay of a
+ * host's call (then nobody asks here). The host is the link's alias and the epoch the gateway's;
+ * the session and its task are this box's copy of the sessions (the same copy the gateway reads),
+ * counted only when the copy places the session on that host; the task's title is this box's own
+ * and stays here (led-asks.ts hostViewOf).
+ */
+export async function ledAsker(req: Request, body: Record<string, unknown>): Promise<{ requester: ApprovalRequester; led: { host: string; epoch: number } } | null> {
+  const sid = header(req, 'x-walnut-caller-sid')
+  const { relayProofOf, CALLER_PROOF_HEADER } = await import('../../core/approvals/relay-proof.js')
+  const held = relayProofOf(header(req, CALLER_PROOF_HEADER))
+  const origin = requestOrigin(req)
+  // The hold names the link the gateway took the call from, which is its own call's origin by construction.
+  if (!held?.led || !sid || held.sid !== sid || origin !== hostOrigin(held.host)) return null
+  const requester: ApprovalRequester = { host: held.host }
+  const [{ readSessionProjection }, { LIVE_STATUSES }, { fromHost }] = await Promise.all([
+    import('../../core/session-projection.js'), import('../../core/leader/backup-gateway.js'), import('../../core/hosts/session-host-origin.js'),
+  ])
+  const session = (await readSessionProjection())?.sessions.find((s) => s.id === sid)
+  let live = false
+  // A session id is a name, not a proof: it counts only from the host this box's copy places the session on.
+  if (session?.task_id && await fromHost(session.host, origin)) {
+    requester.sessionId = sid
+    requester.taskId = session.task_id
+    live = LIVE_STATUSES.has(session.process_status)
+    try {
+      const { getTask } = await import('../../core/task-manager.js')
+      requester.taskTitle = (await getTask(session.task_id)).title
+    } catch { /* a task this box's copy lacks: the id is enough */ }
+  }
+  const cwd = str(body.cwd, 400)
+  const command = str(body.command, 200)
+  if (cwd) requester.cwd = cwd
+  if (command) requester.command = command
+  if (!requester.sessionId) requester.identity = 'none'
+  // A stopped session's process may be anything by now: its proof is not read.
+  else if (live) await identityFromProof(requester, held.proof)
+  else { requester.identity = 'unverified'; requester.check = 'unchecked' }
+  return { requester, led: { host: held.host, epoch: held.led.epoch } }
+}
+
+/**
+ * A led ask's context. This box has no model access of its own and does not read the session's
+ * history, so the card's summary is the asker's own why, else its request line, written at once
+ * (the app reads the summary again a few times after a new ask; it finds this one the first time).
+ */
+export function ledContext(body: Record<string, unknown>, what: string): AskerContext {
+  const why = str(body.why, 400)
+  return { ...(why ? { why, whyFrom: 'asker' as const } : {}), summary: why ?? what }
+}
+
+/** `macAway: true` on a led box's list while the Mac does not answer: its own asks are not in this list. */
+export function macAwayField(): { macAway?: true } {
+  return leaderAnswers() ? {} : { macAway: true }
+}

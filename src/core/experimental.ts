@@ -948,6 +948,14 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. A Cards | Plain choice in the chat\'s header switches back to the plain reply. Off: the chat draws every reply as before.',
     default: false,
   },
+  {
+    id: 'companion_owns_asks',
+    name: 'The cloud companion asks you while your Mac is away',
+    summary: 'While your Mac is away, an approval a session asks for reaches your phone through the cloud companion.',
+    description: 'While your Mac is away and the cloud companion leads a host, an approval a session on that host asks for (walnut approve, a Git push) is kept by the companion: your phone lists it, and your answer lets the command go on without waiting for your Mac. The companion then judges those asks in your Mac\'s place; it does so only when it also has the lead-approvals capability and your Mac can take the asks back. Off: such an ask waits until your Mac is back, as before. "Every experiment on" does not turn this on: it changes which machine judges an approval, so it keeps its own switch.',
+    default: false,
+    ownSwitchOnly: true,
+  },
 ] as const;
 
 /**

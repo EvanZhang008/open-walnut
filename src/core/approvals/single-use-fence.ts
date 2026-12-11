@@ -45,6 +45,13 @@ export interface FenceSubject {
   testRun?: string
   /** The request's line: the step it asks for (a denied step is never held for another try). */
   what?: string
+  /**
+   * `false`: nothing rings for this ask, so presence is not asked (store.ts sets it only for a led
+   * ask, on a box that keeps led asks and sends no push: led-asks.ts). The person finds it in the
+   * list he opens; holding it for "he is not here" would only hide it. One at a time and the retry
+   * fence stay. The leader's asks never carry it (tests/core/approvals/approval-owner-ratchet.test.ts).
+   */
+  ring?: false
 }
 
 export function fenced(rec: FenceSubject): boolean {
@@ -188,16 +195,19 @@ export function fenceRefusal(
       `Walnut just told task ${reserved.taskId ?? 'another task'} to ask again for its held approval (${reserved.heldId}): the person's devices are kept for that one first. ${tail(notHeld)}`,
       undefined, notHeld)
   }
-  if (!activity) return new FenceRefusal('presence_unknown', `Walnut could not tell whether the user is at hand, so it did not send this approval to his devices. ${tail(notHeld)}`, undefined, notHeld)
+  // Presence answers "may we ring him now": asked only of an ask that rings.
+  const rings = input.ring !== false
+  if (!activity && rings) return new FenceRefusal('presence_unknown', `Walnut could not tell whether the user is at hand, so it did not send this approval to his devices. ${tail(notHeld)}`, undefined, notHeld)
   // The newest single-use ask that ended without going through: he must have done something after it ended.
   const endedAt = endedAsks.reduce<number | null>((m, e) => (m === null || e.at > m ? e.at : m), null)
-  const last = activity.lastSeenAt
+  const last = activity?.lastSeenAt ?? null
   if (denied && !(last !== null && last > denied.at)) {
     return new FenceRefusal('unanswered_retry', `The user denied this same step and has done nothing in Walnut since. ${tail('denied')}`, undefined, 'denied')
   }
   if (endedAt !== null && !(last !== null && last > endedAt)) {
     return new FenceRefusal('unanswered_retry', `The last single-use approval ended without going through (expired, denied or withdrawn), and the user has done nothing in Walnut since. ${tail(notHeld)}`, undefined, notHeld)
   }
+  if (!rings || !activity) return null
   const present = activity.streaming || (last !== null && now - last < presentMs())
   if (!present) return new FenceRefusal('user_away', `The user has not been in any Walnut chat for ${Math.round(presentMs() / 60_000)} minutes, so nobody would answer this approval now. ${tail(notHeld)}`, undefined, notHeld)
   return null

@@ -1,0 +1,116 @@
+/**
+ * The four asker ops of an approval, as the backup gateway answers them while this box leads a
+ * host (backup-gateway.ts; the asks themselves: core/approvals/led-asks.ts).
+ *
+ * `approval_request` is taken only when all of this holds, checked before anything runs:
+ *   - the box takes led asks (its capability and the experiment);
+ *   - it leads the asking host at the frame's epoch (backup-gateway.ts leadOf);
+ *   - the Mac it stands in for drains the journal kind the hand-back uses, so a Mac that comes
+ *     back can see the ask and reach it;
+ *   - a session asks, one this box's copy places on that host, under the task its host names,
+ *     and running (a session the copy lacks is not taken yet);
+ *   - for a single-use ask: the host's link said caller-proof-v1, and its Walnut server saw the
+ *     asking process inside the session (the proof is verified).
+ * Anything missing: this box takes nothing and answers as it always did (`needsPrimary`), so the
+ * host keeps its own note of the step for the Mac (offline-host-core.ts holdAwayAsk).
+ *
+ * `approval_wait`, `approval_consume` and `approval_cancel` are answered for an id this box made
+ * (approval-owner.ts), whoever leads the host by then: an ask's owner never changes, so a call
+ * sent just before the Mac took the host back is still answered by the one store that can. An id
+ * of the Mac's is never served here.
+ *
+ * The op runs through the registry on this box's own approvals routes, with a hold only this
+ * process makes (relay-proof.ts holdLedAsk): the routes name an asker by it alone.
+ */
+import { CALLER_PROOF_CAPABILITY, isExternalCallerSid } from '../../providers/gateway-core.js'
+import { ownerOfApprovalId } from '../approvals/approval-owner.js'
+
+export const LED_ASK_OPS = ['approval_request', 'approval_wait', 'approval_consume', 'approval_cancel'] as const
+export type LedAskOp = (typeof LED_ASK_OPS)[number]
+
+export function isLedAskOp(name: unknown): name is LedAskOp {
+  return typeof name === 'string' && (LED_ASK_OPS as readonly string[]).includes(name)
+}
+
+export interface LedAskDeps {
+  /** The capability and the experiment (led-asks.ts takesLedAsks). */
+  takes: () => Promise<boolean>
+  /** The Mac said it drains the hand-back's journal kind (companion-journal.ts macDrains, led-asks.ts LED_ASK_JOURNAL_KIND). */
+  macTakesBack: () => Promise<boolean>
+  /** What the host's link said in its hello (bridge-registry.ts bridgeHasCapability). */
+  linkHas: (host: string, capability: string) => boolean
+  /** The hold the op's own calls carry (relay-proof.ts holdLedAsk), or undefined when none could be kept. */
+  hold: (proof: unknown, sid: string, host: string, epoch: number) => string | undefined
+}
+
+export interface LedAskCall {
+  host: string
+  name: LedAskOp
+  args: Record<string, unknown>
+  payload: Record<string, unknown>
+  callerSid: string
+  /** The task the host's Walnut server names for the caller, when it does (frame.caller.taskId). */
+  namedTaskId?: string
+  /** The epoch this box leads the host at, when it does and the frame names the same one. */
+  leadEpoch?: number
+  /** The frame's own epoch, for an op on an ask this box made that it answers without the lead. */
+  frameEpoch?: number
+  sessions: () => Promise<Array<{ id: string; host: string; task_id?: string; process_status: string }>>
+  aliasOf: (host: string) => string
+  live: (status: string) => boolean
+}
+
+/** Whether this box answers a wait, consume or cancel of this id whoever leads: an ask it made, while it takes led asks. */
+export async function ownsLedAskCall(deps: LedAskDeps, name: LedAskOp, args: Record<string, unknown>): Promise<boolean> {
+  return name !== 'approval_request' && ownerOfApprovalId(args.id) === 'companion' && await deps.takes()
+}
+
+/**
+ * Whether this box takes the call: the hold its op carries (`callerProof`, absent for a wait or a
+ * cancel by token from no session), or why not (logged; the caller hears `needsPrimary`).
+ */
+export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ take: true; callerProof?: string } | { take: false; why: string }> {
+  const no = (why: string) => ({ take: false as const, why })
+  if (!(await deps.takes())) return no('off')
+  const session = !!c.callerSid && !isExternalCallerSid(c.callerSid)
+  // The daemon's proof is its word only from a link that says it drops a caller's own (gateway-core.ts).
+  const vouched = deps.linkHas(c.host, CALLER_PROOF_CAPABILITY)
+  const proof = vouched ? c.payload.callerProof : undefined
+  if (c.name !== 'approval_request') {
+    if (ownerOfApprovalId(c.args.id) !== 'companion') return no('mac_id')
+    // Only a consume, and a withdrawal with no token, name an asker: a wait reads by its token alone.
+    const namesAsker = c.name === 'approval_consume' || (c.name === 'approval_cancel' && !c.args.token)
+    const epoch = c.leadEpoch ?? c.frameEpoch
+    const token = namesAsker && session && epoch !== undefined ? deps.hold(proof, c.callerSid, c.host, epoch) : undefined
+    return { take: true, ...(token ? { callerProof: token } : {}) }
+  }
+  if (c.leadEpoch === undefined) return no('no_lead')
+  if (!(await deps.macTakesBack())) return no('mac_does_not_take_back')
+  if (!session) return no('no_session')
+  const s = (await c.sessions()).find((x) => x.id === c.callerSid)
+  if (!s) return no('session_not_in_copy')
+  if (c.aliasOf(s.host) !== c.host) return no('session_on_another_host')
+  if (!s.task_id || (c.namedTaskId && c.namedTaskId !== s.task_id)) return no('session_task_differs')
+  if (!c.live(s.process_status)) return no('session_not_running')
+  if (c.args.single_use === true) {
+    if (!vouched) return no('link_without_caller_proof')
+    if (!proof || typeof proof !== 'object' || (proof as { verified?: unknown }).verified !== true) return no('proof_not_verified')
+  }
+  const token = deps.hold(proof, c.callerSid, c.host, c.leadEpoch)
+  return token ? { take: true, callerProof: token } : no('hold_full')
+}
+
+/**
+ * A refused `approval_request` that took nothing here: a cap (429), a session or a proof the route
+ * did not accept (403), led asks turned off meanwhile, or the fence's "not now" (503, the last as
+ * `led_not_now`: the Mac would hold such an ask, this box holds none). The caller hears
+ * `needsPrimary`, so its host keeps the step for the Mac.
+ *
+ * Every other refusal is the answer, final, as the Mac gives it: the asker's own bad request (400),
+ * and a fence refusal the Mac would not hold either (409: the person denied this step, it went
+ * unanswered, the same ask is already on his devices). Answered "nothing taken", such a step would
+ * be kept by its host and asked again once the Mac is back, past the person's own no.
+ */
+export function ledAskNotTaken(name: LedAskOp, r: { ok: boolean; status?: number }): boolean {
+  return name === 'approval_request' && !r.ok && r.status !== undefined && [403, 429, 503].includes(r.status)
+}

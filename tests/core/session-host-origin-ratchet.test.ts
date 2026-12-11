@@ -24,6 +24,8 @@ const ALLOWED: Record<string, string> = {
   'core/routines/check-host-policy.ts:checkHostRefusal': 'pure table, overridden by fromHost in assertCheckHostAllowed',
   // A relay's proof names the link it came over, which is the call's origin by construction.
   'web/routes/approvals-v1.ts:held.host': 'relay proof: the relay link, not the session host',
+  // A led ask's hold names the link the backup gateway took the call from; the session's host is checked by fromHost below it.
+  'web/routes/approvals-led.ts:held.host': 'led ask hold: the relay link, not the session host',
   // A relayed plugin job names the link it came over, which is its self-call's origin by construction.
   'core/plugin-jobs/job-caller.ts:held.host': 'relayed plugin job: the relay link, not a session host',
 }

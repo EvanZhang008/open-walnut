@@ -323,6 +323,63 @@ gets a 404 it ignores, and its Approve works as a tap.
 
 Ops for agents: `approval_request`, `approval_wait`, `approval_consume`, `approval_cancel`, `approval_list`.
 
+### While the Mac is away: asks the cloud companion keeps (experimental)
+
+Approvals live on the Mac, so while it was away a session on a host had nobody to ask: the phone
+got 503 from the companion, and the host could only keep a note of the step for later. With the
+experiment `companion_owns_asks` on, and on a companion that names the capability
+`lead-approvals`, the companion keeps such an ask itself while it leads the asking host
+(`src/core/approvals/led-asks.ts`). Off, or without the capability, every answer is as before.
+
+```
+phone ──/api/v1/approvals──► companion: its own store (local/led-asks.json, ids apr-C1…)
+host: walnut approve ─► its Walnut server ─► companion (leads the host) ─► the same store
+Mac, the experiment on: an id apr-C1… ─► 503 owner_unreachable, notRun (the ask lives on the companion)
+```
+
+The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
+
+- **One owner per ask, for its whole life.** The owner is fixed when the ask is made and read
+  from the id's shape by one function (`ownerOfApprovalId`, `src/core/approvals/approval-owner.ts`):
+  the Mac's ids are 16 characters, a led ask's 22 with `C1` after `apr-`. The Mac never mints the
+  second shape and never answers one: with the experiment on in its settings, 503
+  `owner_unreachable` with `notRun: true`, which the CLI waits out (a 404 would read as "the ask
+  is gone"); with it off the id is unknown to its store, 404 as any unknown id, so off is the
+  answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
+  as before). A leader keeps the leader's store whatever capability it has: only a follower keeps
+  led asks. A follower that becomes the leader with led asks still open leaves them where they
+  are (`local/led-asks.json`): nobody answers or spends them while it leads (never a second
+  spend, never a silent yes), and it serves them again once it follows again. A switch of the
+  leader to such a box should refuse while one is open.
+- **No store on the asking host.** It holds no record and decides nothing.
+- **When the companion takes an ask** (`src/core/leader/led-asks-gateway.ts`): the experiment and
+  the capability; it leads the asking host at the call's epoch; the Mac it stands in for drains
+  the journal kind that will carry the ask's state back (`approval-state`), which no Mac does
+  until the hand-back ships, so until then it takes nothing; a session asks, one its copy of the
+  sessions places on that host and running; and, for a single-use ask, the host's link said
+  `caller-proof-v1` and its Walnut server saw the asking process inside the session. Anything
+  missing, a cap, and a refusal of the fence that is only "not now" (another single-use ask is on
+  his devices; the Mac would hold such an ask, the companion holds none): it takes nothing and
+  answers as before, so the host keeps its note of the step.
+- **His no stays his no.** A refusal the Mac would not hold either (he denied this same step and
+  did nothing since, it went unanswered, the same step is already pending, or his list is full
+  and the step is one he denied) goes back to the host as a final 409. Answered "nothing taken", the host would keep a note of the step and the Mac
+  would have the session ask him again.
+- **Who answers.** A person on a paired device, by the same check the Mac's route makes. No
+  session, agent or host reaches the answer route, and no op answers.
+- **What goes back to the host** is the host view (`hostViewOf`): what its CLI reads. The task's
+  title, the asker context and the summary stay on the companion, so a task kept local on the Mac
+  never reaches its host by this way.
+- **Its own ids, whoever leads.** A wait, consume or cancel of a led ask is answered by the
+  companion also after the Mac took the host back, and the phone's read and answer of one stay on
+  the companion (`ownAskCall`, `src/web/v1-forward/policy.ts`).
+
+Nothing rings from the companion (it holds no push key): the person finds the ask in the list he
+opens, which carries `macAway: true` while the Mac does not answer. So the fence does not ask for
+presence there; one single-use ask at a time and the retry rule stay, with "he did something
+since" read as the last request a paired device made on the companion. A refused ask is never held
+on the companion. The card's summary is the asker's own `--why`, else its request line.
+
 ### Strict single-use steps
 
 `approval_request` also accepts `single_use: true`, with the operation context in `detail` and a

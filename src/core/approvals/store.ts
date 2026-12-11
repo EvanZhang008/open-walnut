@@ -1,5 +1,7 @@
 /**
- * The approvals store: WALNUT_HOME/approvals/approvals.json, on the primary only.
+ * The approvals store: WALNUT_HOME/approvals/approvals.json on the leader. A box that keeps led
+ * asks (led-asks.ts: the asks of a host it leads while the Mac is away) runs this same store on a
+ * file of its own, and only for those asks; each store answers only the ids it made (approval-owner.ts).
  *
  * Pending approvals live until they are answered, canceled by their asker or reach
  * expiresAt; decided ones are kept APPROVAL_KEEP_MS (at most APPROVAL_KEEP_MAX) as the
@@ -29,6 +31,8 @@ import { approvalDigest } from './digest.js'
 import { notAskerWhy, type WithdrawCaller } from './withdraw.js'
 import { askKeyHashOf, askedBefore, takeWaitToken, waitTokenHashes } from './ask-again.js'
 import { deviceLabel } from './device-name.js'
+import { approvalIdBytes, approvalIdFor, type ApprovalOwner } from './approval-owner.js'
+import { LEADER_ONLY_WORDS, LED_NOT_NOW, ledActivity, ledAsksBox, ledAsksFile } from './led-asks.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
   APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
@@ -41,7 +45,7 @@ export const APPROVAL_CHANGED = 'approval:changed'
 export const APPROVAL_REREAD_MS = 60_000
 
 function approvalsFile(): string {
-  return path.join(WALNUT_HOME, 'approvals', 'approvals.json')
+  return ledAsksBox() ? ledAsksFile() : path.join(WALNUT_HOME, 'approvals', 'approvals.json')
 }
 
 const EMPTY: ApprovalsFile = { version: 1, approvals: [] }
@@ -113,6 +117,8 @@ function announce(recs: ApprovalRecord[]): void {
     const view = viewOf(rec)
     bus.emit(APPROVAL_CHANGED, { id: rec.id, status: rec.status, approval: view }, ['web-ui', 'approvals'], { source: 'approvals' })
     armExpiry(rec)
+    // A led ask (led-asks.ts): this box sends nothing into a session and holds no asks; its waiting command reads the answer.
+    if (rec.owner) continue
     // The asking session hears the decision when nothing of it is waiting to read it (tell-asker.ts).
     tellAskerLater(rec)
     // A single-use ask that ended frees the person's devices for the next held one (held-asks.ts).
@@ -294,6 +300,13 @@ export interface CreateInput {
    * (tests/core/approvals/ask-again-guard.test.ts).
    */
   askKey?: string
+  /**
+   * A led ask (led-asks.ts): the host whose link carried it and the epoch this box led it at. Set
+   * only by the approvals route of a box that keeps led asks, from the backup gateway's own hold
+   * (web/routes/approvals-led.ts); the ask is then this box's own, under its id shape. On such a
+   * box nothing else is asked, and on the leader nothing is asked with it.
+   */
+  led?: { host: string; epoch: number }
 }
 
 const fenceError = (r: FenceRefusal) => new ApprovalError(r.code === 'too_many_pending' ? 429 : 409, r.code, r.message)
@@ -372,6 +385,9 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   // What a copy of the asking write must ask again to be this same ask (ask-again.ts).
   const givenDetail = detail
   if (input.unasked && input.singleUse) throw new ApprovalError(400, 'bad_request', 'A single-use approval is always asked.')
+  // One owner per ask: a box that keeps led asks makes only those, and nothing else makes one.
+  const owner: ApprovalOwner = input.led ? 'companion' : 'mac'
+  if ((owner === 'companion') !== ledAsksBox()) throw new ApprovalError(503, 'leader_only', LEADER_ONLY_WORDS)
   if (input.singleUse && detail) {
     detail = JSON.stringify({ version: 'walnut-single-use-v1', sessionId: input.requester.sessionId,
       taskId: input.requester.taskId, host: input.requester.host,
@@ -389,16 +405,17 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     throw new ApprovalError(400, 'strict_approval_required', 'Single-use approvals need a task session and detail, with at most five minutes for each wait.')
   }
   // One single-use ask per account at a time, only to a person who is there (single-use-fence.ts).
-  const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what }
+  const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what, ...(input.led ? { ring: false as const } : {}) }
   const fence = fenced(subject) && !fenceSkipped()
-  const activity: UserActivity | null = fence ? await readActivity() : null
+  // A led ask rings nowhere: presence is not asked, and "he did something since" is a paired device's request on this box.
+  const activity: UserActivity | null = !fence ? null : input.led ? await ledActivity() : await readActivity()
   const now = Date.now()
   // An ask of a task or a session stays open until the person answers, while they are away too, never
   // on a clock: it is on their devices when they come back, one tap, and the asking session is told
   // the answer (2026-11-26: a $30 payment's ask expired twice in 10 minutes while the person was away;
   // 2026-11-29: a single-use ask expired in 5 minutes while Walnut restarted, and he never saw it).
   const long = input.untilBack !== false && !input.unasked && !!(input.requester.taskId || input.requester.sessionId) && !fenceSkipped()
-  const id = 'apr-' + crypto.randomBytes(9).toString('base64url')
+  const id = approvalIdFor(owner, crypto.randomBytes(approvalIdBytes(owner)).toString('base64url'))
   const createdAt = new Date(now).toISOString()
   const waitToken = crypto.randomBytes(24).toString('base64url')
   const requester = Object.fromEntries(Object.entries({ ...input.requester, host: input.requester.host || 'unknown' })
@@ -422,6 +439,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       ...(input.outsideSwitch ? { outsideSwitch: true } : {}),
       ...(input.needsPasswords ? { needsPasswords: true } : {}),
       ...(untilBack ? { untilBack: true as const } : {}),
+      ...(input.led ? { owner: 'companion' as const, led: { host: input.led.host, epoch: input.led.epoch } } : {}),
       // Approvals off: nobody is asked; the record says the step went ahead and who took it.
       ...(input.unasked ? {
         unasked: input.unasked, status: 'approved' as const, readAt: createdAt,
@@ -431,7 +449,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   }
   const rec = build(long)
   // A held ask of another task released just now keeps the person's devices for its ask (held-asks.ts).
-  const reserved = fence ? await reservedHeld(input.testRun, now) : null
+  const reserved = fence && !input.led ? await reservedHeld(input.testRun, now) : null
   let settled: ApprovalRecord[] = []
   let replaced: ApprovalRecord[] = []
   let refused: FenceRefusal | null = null
@@ -472,6 +490,17 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     file.approvals.push(rec)
     return file
   })).catch(async (err) => {
+    // A led ask is never held: no sweep on this box could release it. A refusal the leader would
+    // hold ("not now") says so, and the backup gateway reads it as nothing taken, so the host keeps
+    // its own note of the step. One the leader would not hold either (he denied this step, it went
+    // unanswered, the same ask is pending) is final, as 409 whatever its own status (the full list's
+    // refusal of a denied step is 429, which the gateway reads as nothing taken): no note, so he is
+    // not asked again. A refusal that is not the fence's (a plain ask past a cap) goes back as it is.
+    if (input.led) {
+      const r = refused as FenceRefusal | null
+      if (!r) throw err
+      throw new ApprovalError(r.holdable ? 503 : 409, r.holdable ? LED_NOT_NOW : r.code, r.message)
+    }
     const r = refused as FenceRefusal | null
     if (!r || !r.holdable) {
       // A plain step its host kept while this leader was away, told to ask again and refused by a cap
@@ -503,7 +532,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   }
   // Every ask of a step that went through ends its held ask asked the same way: a fenced one, and one its host kept while this leader was away.
   // (One done without asking, approvals off, asked nobody: it ends none.)
-  if (!rec.unasked) await markAsked({ testRun: rec.testRun, taskId: requester.taskId, step: stepKey(what, requester), singleUse: input.singleUse === true }, id, now)
+  if (!rec.unasked && !input.led) await markAsked({ testRun: rec.testRun, taskId: requester.taskId, step: stepKey(what, requester), singleUse: input.singleUse === true }, id, now)
   log.web.info(rec.unasked ? 'approval not asked: approvals are off' : 'approval created', { approvalId: id, mode: rec.mode, host: requester.host, taskId: requester.taskId, ...(rec.unasked ? { gate: rec.unasked } : {}) })
   // One done without asking pops up nowhere and tells no one; the history lists it.
   const out = !rec.unasked

@@ -21,10 +21,14 @@
  * those headers off passes as the person, and so does a holder of a paired device's token (the
  * companion forwards with the caller headers dropped). So it guards against an agent working
  * through Walnut's tools and its own session, not against a hostile process here.
+ *
+ * Which store serves a route: every route asks approvals-led.ts approvalOwnerRule first, by the
+ * id's shape. The leader serves its own asks; a box that keeps led asks (the cloud companion while
+ * it leads a host) serves the ones it made, to the phone whole and to the asking host as a host
+ * view; every other follower answers 503 leader_only.
  */
 import os from 'node:os'
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { isFollower } from '../../core/server-role.js'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { LOCAL_ORIGIN, hostOrigin } from '../../lib/caller-origin.js'
 import { isPersonNotAutomation } from './person-caller.js'
@@ -33,16 +37,12 @@ import { ambientTestRun } from '../../core/test-run.js'
 import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
+import { LEADER_ONLY_WORDS, hostAnswer } from '../../core/approvals/led-asks.js'
+import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField, str } from './approvals-led.js'
 
 export const approvalsV1Router = Router()
 
 const HUMAN_ONLY = 'human_only'
-
-function header(req: Request, name: string): string | undefined {
-  const raw = req.headers[name]
-  const v = Array.isArray(raw) ? raw[0] : raw
-  return typeof v === 'string' && v.trim() ? v.trim() : undefined
-}
 
 /** A person: see the header. Answers the refusal itself and returns false otherwise. */
 function personOnly(req: Request, res: Response, what: string): boolean {
@@ -52,10 +52,17 @@ function personOnly(req: Request, res: Response, what: string): boolean {
   return false
 }
 
-function leaderOnly(res: Response): boolean {
-  if (!isFollower()) return false
-  res.status(503).json({ error: 'Approvals are kept on the Mac, which does not answer right now.', code: 'leader_only' })
-  return true
+/**
+ * One route: its owner rule first (approvals-led.ts: this server's store serves the ask, or the
+ * refusal), then `gate` (the person check of the answer route), then the work. `led`: served as a
+ * box that keeps led asks.
+ */
+function owned(res: Response, next: NextFunction, id: string | undefined, work: (led: boolean) => Promise<unknown>, gate?: () => boolean): void {
+  void approvalOwnerRule(id).then((rule) => {
+    if (!rule.own) { res.status(rule.refusal.status).json(rule.refusal.body); return undefined }
+    if (gate && !gate()) return undefined
+    return answer(res, next, () => work(rule.led))
+  }).catch(next)
 }
 
 function param(v: unknown): string {
@@ -73,10 +80,6 @@ async function answer(res: Response, next: NextFunction, work: () => Promise<unk
     }
     next(err)
   }
-}
-
-function str(v: unknown, max: number): string | undefined {
-  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
 }
 
 /** Who asked: the session's task when a session did, its host, and what the CLI said of itself. */
@@ -147,13 +150,7 @@ async function proveIdentity(req: Request, body: Record<string, unknown>, out: A
       const { relayProofOf } = await import('../../core/approvals/relay-proof.js')
       const held = relayProofOf(header(req, 'x-walnut-caller-proof'))
       if (held && held.sid === out.sessionId && origin === hostOrigin(held.host) && sessionLive) {
-        out.identity = held.proof.verified ? 'verified' : 'unverified'
-        if (!held.proof.verified) out.check = held.proof.pid && !held.proof.unchecked ? 'outside' : 'unchecked'
-        if (held.proof.process) out.process = held.proof.process
-        if (held.proof.ranBy) {
-          const { redactSensitiveText } = await import('../../logging/redact.js')
-          out.ranBy = redactSensitiveText(held.proof.ranBy)
-        }
+        await identityFromProof(out, held.proof)
         return
       }
       out.identity = 'unverified'; out.check = 'unchecked'; return
@@ -245,12 +242,14 @@ async function terminalShell(terminalKey: string): Promise<SessionProc | undefin
 }
 
 approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, undefined, async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { createApproval, ApprovalError } = await import('../../core/approvals/store.js')
     const singleUse = body.single_use === true
-    const requester = await requesterOf(req, body)
+    // On a box that keeps led asks, only its backup gateway's relay of a host's call asks (approvals-led.ts).
+    const asker = led ? await ledAsker(req, body) : null
+    if (led && !asker) throw new ApprovalError(503, 'leader_only', LEADER_ONLY_WORDS)
+    const requester = asker?.requester ?? await requesterOf(req, body)
     // `mode` and `signing_key_id(s)` from an older asker are ignored: every approval is answered
     // with a tap on any device the person is signed in on (core/approvals/types.ts).
     if (singleUse && (!requester.sessionId || !requester.taskId)) {
@@ -261,7 +260,7 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     if (singleUse) assertSeenInside(requester, ApprovalError)
     const timeoutMs = typeof body.timeout_ms === 'number' ? body.timeout_ms : undefined
     const { readAskerContext } = await import('../../core/approvals/asker-context.js')
-    const context = await readAskerContext({
+    const context = led ? ledContext(body, str(body.what, 300) ?? '') : await readAskerContext({
       ...(requester.sessionId ? { sessionId: requester.sessionId } : {}),
       ...(requester.taskId ? { taskId: requester.taskId } : {}),
       ...(str(body.why, 400) ? { why: str(body.why, 400) } : {}),
@@ -289,7 +288,10 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       // script's --timeout is only how long it waits itself (a rerun picks the same ask up, cli-core.ts).
       untilBack: true,
       testRun: ambientTestRun(),
+      ...(asker ? { led: asker.led } : {}),
     })
+    // A led ask goes back to its host as the host view, and no summary is written here (approvals-led.ts ledContext).
+    if (led) return hostAnswer({ approval, waitToken, ...(again ? { again: true as const } : {}) })
     // An asker that said no why gets a summary Walnut writes, in the background (summary.ts), once.
     if (again) return { approval, waitToken, again: true }
     const { scheduleApprovalSummary } = await import('../../core/approvals/summary.js')
@@ -299,21 +301,19 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
 })
 
 approvalsV1Router.get('/approvals', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, undefined, async (led) => {
     const { listApprovals } = await import('../../core/approvals/store.js')
     const status = req.query.status === 'all' ? 'all' : 'pending'
     // `askMe`: the person's Approvals switch (ask-me.ts), so a script that asks with --single-use
     // (always asked) can read it and skip its own ask while approvals are off. `keys` is always
     // empty: no device key exists any more, and an iPhone app built before that still decodes it.
     const { asksPerson } = await import('../../core/approvals/ask-me.js')
-    return { approvals: await listApprovals({ status, viewer: ambientTestRun() }), keys: [], askMe: await asksPerson() }
+    return { approvals: await listApprovals({ status, viewer: ambientTestRun() }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
   })
 })
 
 approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, param(req.params.id), async () => {
     const { getApproval, viewOf, visibleTo, ApprovalError } = await import('../../core/approvals/store.js')
     const rec = await getApproval(param(req.params.id))
     if (!rec || !visibleTo(rec, ambientTestRun())) throw new ApprovalError(404, 'not_found', 'No such approval.')
@@ -322,45 +322,46 @@ approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: Next
 })
 
 approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { waitApproval } = await import('../../core/approvals/store.js')
     const waitMs = typeof body.wait_ms === 'number' && body.wait_ms >= 0 ? Math.min(APPROVAL_WAIT_MAX_MS, body.wait_ms) : APPROVAL_WAIT_MAX_MS
     const reader = typeof body.reader === 'string' && body.reader.length >= 8 && body.reader.length <= 80 ? body.reader : undefined
-    return waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs, reader)
+    const read = await waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs, reader)
+    return led ? hostAnswer(read) : read
   })
 })
 
 approvalsV1Router.post('/approvals/:id/consume', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { consumeApproval } = await import('../../core/approvals/store.js')
     // The step is spent by the same session's own process, checked again here: a token another
     // process of this machine took cannot be spent by naming the asking session.
-    const requester = await requesterOf(req, body)
+    // A led ask: the asker the backup gateway's relay names, its proof read again (approvals-led.ts); nobody else spends one.
+    const requester = led ? (await ledAsker(req, body))?.requester ?? { host: 'unknown', identity: 'none' as const } : await requesterOf(req, body)
     const { ApprovalError } = await import('../../core/approvals/store.js')
     assertSeenInside(requester, ApprovalError)
-    return consumeApproval(param(req.params.id), {
+    const spent = await consumeApproval(param(req.params.id), {
       token: typeof body.token === 'string' ? body.token : '',
       digest: typeof body.digest === 'string' ? body.digest : '',
       detail: typeof body.detail === 'string' ? body.detail : '',
       requester,
     })
+    return led ? hostAnswer(spent) : spent
   })
 })
 
 approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  void answer(res, next, async () => {
+  owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { cancelApproval } = await import('../../core/approvals/store.js')
     const reason = str(body.reason, 200) ?? 'the asker stopped waiting'
     const token = typeof body.token === 'string' && body.token ? body.token : undefined
     // No token: the asking task's own session withdraws a step Walnut asked about for it (core/approvals/withdraw.ts).
-    const caller = token ? undefined : await requesterOf(req, body)
-    return { approval: await cancelApproval(param(req.params.id), token, reason, caller) }
+    const caller = token ? undefined : led ? (await ledAsker(req, body))?.requester : await requesterOf(req, body)
+    const approval = await cancelApproval(param(req.params.id), token, reason, caller)
+    return led ? hostAnswer({ approval }) : { approval }
   })
 })
 
@@ -377,10 +378,9 @@ async function passwordJustTypedHere(req: Request): Promise<boolean> {
 }
 
 approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, next: NextFunction) => {
-  if (leaderOnly(res)) return
-  // The one condition: a person, on any device they are signed in on (see the header).
-  if (!personOnly(req, res, 'answers an approval')) return
-  void answer(res, next, async () => {
+  // The one condition: a person, on any device they are signed in on (see the header). The same
+  // check on a box that keeps led asks: no session, agent or host reaches an answer there either.
+  owned(res, next, param(req.params.id), async () => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { answerApproval, getApproval, visibleTo, ApprovalError } = await import('../../core/approvals/store.js')
     // A test run answers only its own approvals, and the person never answers a test run's by accident.
@@ -403,5 +403,5 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
       device: { name: deviceName ?? str(device.name, 80) ?? (kind === 'web' ? 'Web console' : kind), kind },
     })
     return { approval }
-  })
+  }, () => personOnly(req, res, 'answers an approval'))
 })

@@ -206,6 +206,8 @@ const CAPABILITY_JOBS: Record<Capability, BootJob[]> = {
   // A host replica's own: it loads the plugins its leader placed on it (gated by the capability
   // itself, no row) and polls their sync there.
   'plugin-backends': ['plugin-sync-polling'],
+  // It answers a led host's approvals calls on the bridge and the phone's on /api/v1 (core/approvals/led-asks.ts): no boot row.
+  'lead-approvals': [],
 }
 
 /** What the companion still runs on its own pipeline, and the stage that decides each. */

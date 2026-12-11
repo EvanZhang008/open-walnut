@@ -25,12 +25,14 @@ export function definiteRefusal(r: PollAnswer): boolean {
  * The codes of an op failure that say Walnut could not answer NOW, never that it refused: the
  * leader is away and this host's own server cannot answer for it (`needs_leader`, the follower's
  * away answer, final or not), the op is the leader's alone (`leader_only`), the vault is not on
- * this machine (`vault_not_here`), a fault (`internal`). A loop waits these out like a lost link
+ * this machine (`vault_not_here`), a fault (`internal`), an ask kept by another server than the one
+ * that answered (`owner_unreachable`: a led ask, web/routes/approvals-led.ts; nothing was run). A
+ * loop waits these out like a lost link
  * (2026-12-11: the leader went silent while a push's ask waited; the host's own server answered
  * the wait `needs_leader`, the CLI read that as a refusal, withdrew nothing it could reach and
  * said "not approved", and the ask on the leader had nobody waiting on it).
  */
-export const NO_ANSWER_NOW_CODES: readonly string[] = ['needs_leader', 'leader_only', 'vault_not_here', 'internal']
+export const NO_ANSWER_NOW_CODES: readonly string[] = ['needs_leader', 'leader_only', 'vault_not_here', 'internal', 'owner_unreachable']
 
 /** Was `r` a "could not answer now" (noAnswerNow below marks it), so the leader is away, not unwilling? */
 export interface OpFailure { ok: false; message: string; status?: number; code?: string; noAnswerNow?: string }

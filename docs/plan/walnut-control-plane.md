@@ -72,6 +72,11 @@ sends at the old epoch is refused.
   waiver, so its own op calls carry a credential that lives only in that
   process (`src/lib/self-api-root.ts`).
 - What needs the Mac itself (starting a session, a session on the Mac) says so.
+- An approval a session asks for (experimental, `companion_owns_asks` with the `lead-approvals`
+  capability): the companion makes the ask in its own store while it leads the asking host, the
+  phone answers it there, and the host's waiting command reads and spends the answer there. One
+  owner per ask, told by the id's shape; without the experiment the call needs the Mac, as before
+  (`docs/reference/approvals.md`, "While the Mac is away"; `src/core/leader/led-asks-gateway.ts`).
 - The team Board stays the host's own: each host answers and writes its copy and
   journals the write for the Mac.
 
@@ -552,6 +557,9 @@ Auto asks for.
   `tests/e2e/leader-takeover-live-e2e.test.ts`; the companion's own op calls:
   `tests/web/self-call-auth.test.ts`.
 - The setting, both engines: `tests/e2e/browser/devices-backup-leader.spec.ts`.
+- Approvals the companion keeps while it leads: `tests/core/approvals/approval-owner-ratchet.test.ts`
+  (one owner per ask), `tests/e2e/led-asks-companion-e2e.test.ts` (a real cloud-mode server, a
+  stand-in host on its bridge, a paired device).
 - The host's copy: `tests/providers/host-replica-core.test.ts` (the daemon
   core), `tests/core/host-replica.test.ts` (the Mac's rounds against the real
   core), `tests/providers/host-replica-twins.test.ts` (both twins),

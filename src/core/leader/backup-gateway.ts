@@ -22,7 +22,9 @@
  *     that does not take kept starts it is refused with when it can run (2026-12-02: such a
  *     task read "no such task" on its host).
  *     Every other start needs the primary: the host's own refusal stands (the daemon
- *     keeps it when this box takes nothing), with its reason the caller can act on.
+ *     keeps it when this box takes nothing), with its reason the caller can act on;
+ *   - an approval a session asks for, on a box that keeps led asks (led-asks-gateway.ts): made in
+ *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here.
  * Everything else needs the primary and says so.
  */
 
@@ -37,6 +39,7 @@ import { keptStartAnswer } from './start-kept.js'
 import { relayedCallerUnproven } from '../../lib/caller-unproven.js'
 // Which calls close which task, read as the op executor reads them: one rule with the host and the primary.
 import { closesOfCall } from '../../ops/close-call.js'
+import { isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -85,7 +88,13 @@ export interface BackupGatewayDeps {
    * (capability-router.ts). `callerUnproven`: the daemon's mark on the payload, so a start the op makes
    * (task_create's) meets the same mode ceiling as through the Mac's gateway.
    */
-  executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface; callerUnproven?: boolean }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
+  executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface; callerUnproven?: boolean; callerProof?: string }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
+  /**
+   * The approvals this box keeps for a host it leads (led-asks-gateway.ts). Absent (a box without
+   * them): every approvals op needs the primary, as before. `callerProof` in executeOp's ctx is
+   * the hold its plan made, which the op's own calls carry.
+   */
+  ledAsks?: LedAskDeps
 }
 
 /** Ops the companion runs on its replica for a host while it leads. */
@@ -121,7 +130,7 @@ export function startWaitsWords(task: { id: string; title?: string }): string {
   return `Task ${named} exists but did not start: your Mac is away and the cloud companion, which leads meanwhile, runs no sessions. `
     + `Your Mac takes the task in when it is back; start it then with task_start '{"id":"${task.id}"}'. Do not create another task, and do not do its work yourself.`
 }
-const LIVE_STATUSES = new Set(['running', 'idle', 'processing', 'waiting', 'starting'])
+export const LIVE_STATUSES = new Set(['running', 'idle', 'processing', 'waiting', 'starting'])
 
 /** How the Walnut names a host in envelopes ('local' = the primary box) → its bridge alias. */
 export function bridgeAliasOf(host: string): string {
@@ -312,8 +321,11 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       ? { ...raw, callerSid: (await import('../sessions/acp-caller-sid.js')).canonicalCallerSid(raw.callerSid) }
       : raw
     const lead = leadOf(host, frame)
-    if ('ok' in lead) return lead
     const payload = asRecord(frame.payload)
+    const ledAsk = deps.ledAsks && frame.capability === 'tools.call' && typeof payload.argsFile !== 'string' && isLedAskOp(payload.name) ? payload.name : null
+    // A wait, consume or cancel of an ask this box made is answered whoever leads the host now: the
+    // ask's owner never changes (led-asks-gateway.ts). Every other call needs the lead, as before.
+    if ('ok' in lead && !(ledAsk && await ownsLedAskCall(deps.ledAsks!, ledAsk, asRecord(payload.args)))) return lead
     if (frame.capability === 'leader.deliverText') {
       const toHost = typeof payload.toHost === 'string' ? payload.toHost : ''
       if (!toHost || typeof payload.toSid !== 'string' || typeof payload.text !== 'string') {
@@ -333,12 +345,27 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     if (typeof payload.argsFile === 'string') return needsPrimary('A call whose arguments ride in a file')
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
     if (name === 'task_start') return startWhileAway(host, frame, args)
-    if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
+    const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
+    let ledProof: string | undefined
+    if (ledAsk) {
+      const named = asRecord(frame.caller).taskId
+      const plan = await planLedAsk(deps.ledAsks!, {
+        host, name: ledAsk, args, payload, callerSid,
+        ...(typeof named === 'string' && named ? { namedTaskId: named } : {}),
+        ...('ok' in lead ? {} : { leadEpoch: lead.epoch }),
+        ...(typeof frame.epoch === 'number' && Number.isInteger(frame.epoch) ? { frameEpoch: frame.epoch } : {}),
+        sessions: deps.sessions, aliasOf: bridgeAliasOf, live: (status) => LIVE_STATUSES.has(status),
+      })
+      if (!plan.take) {
+        if (plan.why !== 'off') log.leader.info('backup leader: an approvals call is not taken here', { host, op: ledAsk, why: plan.why })
+        return needsPrimary(`"${name}"`)
+      }
+      ledProof = plan.callerProof
+    } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
     if (frame.holdsOwnCloses === true) {
       const refused = await ownCloseRefusal(name, args, frame)
       if (refused) return refused
     }
-    const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     // The caller's call id (src/lib/op-call-id.ts): a resend runs it once here too.
     const callId = isCallId(payload.callId) ? payload.callId : undefined
     // A session reads a receipt or capped content, held to what its client keeps (ops/answer.ts), as
@@ -347,7 +374,15 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const r = await deps.executeOp(name, args, {
       callerSid, callerHost: host, ...(callId ? { callId } : {}), ...(forAgent ? { forAgent } : {}),
       ...(relayedCallerUnproven(payload) ? { callerUnproven: true } : {}),
+      ...(ledProof ? { callerProof: ledProof } : {}),
     })
+    // An ask this box's store did not make and the primary may still take (a cap, the fence's "not
+    // now", a session it did not accept): nothing was taken, so the host keeps the step for the
+    // primary. A refusal the primary would give too (his no) stays the answer (led-asks-gateway.ts).
+    if (ledAsk && ledAskNotTaken(ledAsk, r)) {
+      log.leader.info('backup leader: an approval request was not made here', { host, status: r.status, code: r.code })
+      return needsPrimary(`"${name}"`)
+    }
     // Its own call went out and got no answer: the caller hears the answer was lost, and names
     // the call. A refused connection ran nothing and stays `internal`.
     const lost = !r.ok && r.lost === true
@@ -407,7 +442,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
   const receivedAt = Date.now()
   const { getBackupLeader } = await import('./backup-leader.js')
   const leader = await getBackupLeader()
-  const registry = await import('../../web/ws/bridge-registry.js')
+  const [registry, relayProof] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../approvals/relay-proof.js')])
   if (!leader) return
   const gateway = createBackupGateway({
     leader,
@@ -433,6 +468,15 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
         return m ? { ambiguous: Number(m[1]) } : null
       }
     },
+    ledAsks: {
+      takes: async () => (await import('../approvals/led-asks.js')).takesLedAsks(),
+      macTakesBack: async () => {
+        const [{ macDrains }, { LED_ASK_JOURNAL_KIND }] = await Promise.all([import('../companion-journal.js'), import('../approvals/led-asks.js')])
+        return macDrains(LED_ASK_JOURNAL_KIND)
+      },
+      linkHas: (h, capability) => registry.bridgeHasCapability(h, capability),
+      hold: (proof, sid, h, epoch) => relayProof.holdLedAsk(proof, sid, h, epoch),
+    },
     executeOp: async (name, args, ctx) => {
       const [{ executeOp }, { hostOrigin }, { withAnswerBy }, { gatewayHubTimeoutMs }] = await Promise.all([
         import('../../ops/index.js'), import('../../lib/caller-origin.js'), import('../../lib/answer-by.js'), import('../../providers/gateway-core.js'),
@@ -448,6 +492,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
         callerSid: ctx.callerSid, callerHost: ctx.callerHost, origin: hostOrigin(ctx.callerHost), ...(ctx.callId ? { callId: ctx.callId } : {}),
         ...(callerWaits !== undefined ? { callerWaitsUntil: receivedAt + callerWaits } : {}),
         ...(ctx.forAgent ? { forAgent: ctx.forAgent } : {}), ...(ctx.callerUnproven ? { callerUnproven: true } : {}),
+        ...(ctx.callerProof ? { callerProof: ctx.callerProof } : {}),
       }), { fresh: true })
     },
   })

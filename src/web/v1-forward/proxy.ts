@@ -30,7 +30,7 @@ import { setLeaderPresence } from '../../core/server-role.js'
 import { LEADER_HEARTBEAT_MS } from '../../core/leader/protocol.js'
 import { picturesGoInline } from './inline-pictures.js'
 import type { RelayFailure } from '../routes/v1-control-relay.js'
-import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf } from './policy.js'
+import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, ownAskCall, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf } from './policy.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
 import { forwardOnStream, passLeaderHeaders } from './stream-forward.js'
@@ -77,6 +77,12 @@ export interface ForwardDeps {
    * Mac woke (back once the Mac drained), and a reply sent then would have reached the session first.
    */
   heldFor?: (call: HeldCall) => boolean | Promise<boolean>
+  /**
+   * This box keeps led asks now (core/approvals/led-asks.ts takesLedAsks): a read or an answer of
+   * an approval it made itself (policy.ts ownAskCall) is then answered here whoever leads, never
+   * carried to the Mac, which holds no such ask. Absent or false: forwarded as before.
+   */
+  keepsLedAsks?: () => boolean | Promise<boolean>
 }
 
 
@@ -153,7 +159,7 @@ export function createV1Forward(deps: ForwardDeps) {
     status.answeredHere[why] = (status.answeredHere[why] ?? 0) + 1
     status.lastAnsweredHere = { why, at: deps.now() }
     // Says why the Mac was not asked, once per change: a sleeping Mac would log every poll.
-    if (why !== lastLoggedWhy && !/^(stream|send|chat|identity|bytes|device-data|task-copy|paged|launch|own-call)$/.test(why)) {
+    if (why !== lastLoggedWhy && !/^(stream|send|chat|identity|bytes|device-data|task-copy|paged|launch|own-call|own-ask)$/.test(why)) {
       lastLoggedWhy = why
       log.web.info('v1 forward: the companion answers itself', { why, method: req.method, path: req.path })
     }
@@ -187,6 +193,7 @@ export function createV1Forward(deps: ForwardDeps) {
     const method = req.method.toUpperCase()
     if (!deps.enabled()) return answerHere('turned-off', req, res, next)
     if (deps.ownCall?.(req)) return answerHere('own-call', req, res, next)
+    if (deps.keepsLedAsks && ownAskCall(method, req.path) && await deps.keepsLedAsks()) return answerHere('own-ask', req, res, next)
     const kept = companionAnswers(method, req.path)
     // A kept read of a copy turned off for this box (policy.ts phoneCopyReadOf): the Mac's while it answers.
     if (kept && !(await keptReadOff(method, req.path))) return answerHere(kept, req, res, next)
@@ -460,6 +467,7 @@ export function getV1Forward(): ReturnType<typeof createV1Forward> {
       return callPrimaryControl('server.http', '__server__', params, timeoutMs)
     },
     heldFor: companionHeldFor,
+    keepsLedAsks: async () => (await import('../../core/approvals/led-asks.js')).takesLedAsks(),
     stream: {
       capable: async () => {
         if (process.env.WALNUT_COMPANION_STREAM === '0') return false

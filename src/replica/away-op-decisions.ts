@@ -56,6 +56,16 @@ const OWN_CLOSE_HELD = '; a session\'s close of its own task is held whole on th
 const NEWER_WINS = '; a whole-text replace whose target changed on the leader after the call is not applied: the newer change wins and the session is told'
 /** A write route with no away row: route-table.ts answers needs_leader. */
 const macWrite = (what: string): AwayOpDecision => leader(`${what} is the leader's to write; its route has no away row (needs_leader)`)
+/** macWrite for an approval's wait, consume and cancel: the store that made the ask answers them (LED_ASK below). */
+const ledAskWrite = (what: string): AwayOpDecision => { const d = macWrite(what); return { ...d, why: `${d.why}${LED_ASK}` } }
+
+/**
+ * What an approvals asker row adds: this server's refusal is final and unchanged, and the daemon
+ * relays it to a cloud companion that leads this host. A companion that keeps led asks
+ * (core/approvals/led-asks.ts, core/leader/led-asks-gateway.ts) makes the ask in its own store and
+ * serves its wait, consume and cancel; one that takes nothing leaves this row's answer standing.
+ */
+const LED_ASK = '; a cloud companion that leads this host and keeps led asks takes it instead (core/leader/led-asks-gateway.ts), and when it takes nothing this answer stands'
 
 /** An op only a session on the Mac may run: the follower answers it as the leader does, with the refusal. */
 const LOCAL_ONLY = 'refused for a session off the Mac, here as on the leader (the op is localHostGateway: ops/executor.ts originRefusal)'
@@ -282,10 +292,10 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   // ── secrets, approvals, vault, browser ──
   secret_list: leader('secrets are the leader\'s: secrets_need_mac'),
   approval_list: leader('approvals are kept on the leader: its route answers leader_only on every follower', 'src/web/routes/approvals-v1.ts'),
-  approval_request: held('An approval request: approvals are kept on the leader (needs_leader). One whose asking process this host\'s Walnut server saw inside its session is kept on this host as a note of the step, never as the ask (no detail, no proof); once the leader is back it tells that session to take the step again, and the approval is asked then (offline-handover.ts keepAwayAsk). Any other caller needs the leader', HELD),
-  approval_wait: { ...macWrite('Waiting on an approval'), cannotHold: 'answer_needed' },
-  approval_consume: { ...macWrite('Using an approval'), cannotHold: 'answer_needed' },
-  approval_cancel: { ...macWrite('Cancelling an approval'), cannotHold: 'acts_now' },
+  approval_request: held(`An approval request: approvals are kept on the leader (needs_leader). One whose asking process this host\'s Walnut server saw inside its session is kept on this host as a note of the step, never as the ask (no detail, no proof); once the leader is back it tells that session to take the step again, and the approval is asked then (offline-handover.ts keepAwayAsk). Any other caller needs the leader. The note is written only when nobody took the ask${LED_ASK}`, HELD),
+  approval_wait: { ...ledAskWrite('Waiting on an approval'), cannotHold: 'answer_needed' },
+  approval_consume: { ...ledAskWrite('Using an approval'), cannotHold: 'answer_needed' },
+  approval_cancel: { ...ledAskWrite('Cancelling an approval'), cannotHold: 'acts_now' },
   password_list: leader('the vault is the leader\'s: its route answers vault_not_here on every follower', 'src/web/routes/vault-agent-v1.ts'),
   password_use: macWrite('Using a password'),
   password_wait: macWrite('Waiting on a password'),
