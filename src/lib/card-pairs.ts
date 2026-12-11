@@ -11,6 +11,8 @@
  *  - an end line of a thread whose words are not taken yet takes them, wherever it stands after
  *    them: right below (the usual pair), or with the other lines at the end of the reply (open A,
  *    words, open B, words, then A's line and B's line);
+ *  - a merge line (`thread="B" merge="A"`) standing right in A's open words takes them as A's own end
+ *    line would: B joins A, and the words answer what B brought there (QA r13);
  *  - every other end line takes no words: text outside every thread's words is no card's.
  * The faults, each putting the words it bounds on no card, told once (CardFault), never the whole
  * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
@@ -45,6 +47,7 @@ const ALONE = /^<walnut-card\s+open="[^"]*"\s*\/>$/u;
 const NAMED = /\sthread="([^"]*)"/u;
 /** An end line that needs no words of its own: a merge, or a close on his words. */
 const NO_WORDS = /\s(?:merge|words)="/u;
+const MERGE_INTO = /\smerge="([^"]*)"/u;
 /** An end line that says a result: it has words for him. */
 const RESULT = /\sstate="(?:answered|done|needs)"/u;
 
@@ -211,6 +214,18 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       takenHere.add(named);
       c.justTook = named;
       parts[n] = segText(closed);
+      return;
+    }
+    // A merge line standing in its target's open words closes that pair: they are the merged thread's answer
+    // there (2026-12-11 QA r13: open the target, words, then only his thread's merge line, as sessions join a
+    // follow-up; the words went on no card and his request read "No answer yet").
+    const into = !seg && !wasBroken ? MERGE_INTO.exec(tag)?.[1] : undefined;
+    const target = into && inside === into ? c.segs.find((x) => x.thread === into && !x.taken) : undefined;
+    if (target) {
+      target.taken = true;
+      takenHere.add(target.thread);
+      c.justTook = target.thread;
+      parts[n] = segText(target);
       return;
     }
     if (!seg) {

@@ -20,6 +20,10 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-answer-once-guard'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../src/constants.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
@@ -94,6 +98,9 @@ const CASES: Case[] = [
   { name: 'two messages: open pair, then merge alone', kinds: ['open', 'answered', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`, line('merge', x, h)] },
   // QA r13: an opening line on the target (or his thread) whose pair a merge line closes, as sessions join a follow-up.
   { name: 'one message: open pair on his thread, closed by the merge', kinds: ['open', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${line('merge', x, h)}`] },
+  // QA r13 item 1, its exact shape: the target opened, his thread's merge line its only end (card-pairs.ts: the merge line closes the pair).
+  { name: 'one message: open pair on the target, closed by the merge', kinds: ['open', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`] },
+  { name: 'two messages: target opened, then his thread\'s merge line', kinds: ['open', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}`, line('merge', x, h)] },
   // His thread's own answered line and the merge, each order, the words above either or both, one message or two.
   ...pairCases('answered, then merge', ['answered', 'merge'], (x, h) => line('answered', x, h), (x, h) => line('merge', x, h), { split: [false, true], sameThread: true }),
   ...pairCases('merge, then answered', ['merge', 'answered'], (x, h) => line('merge', x, h), (x, h) => line('answered', x, h), { split: [false, true], sameThread: true }),
@@ -198,17 +205,46 @@ describe('a worded reply files its answer exactly once, whatever lines it carrie
     await runAll(CASES, home)
   }, 1_800_000)
 
-  // QA r13, open: an opening line on the TARGET whose pair only his thread's merge line ends (QA's exact shape)
-  // files nothing on his request ("No answer yet"). Its case, `${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`,
-  // fails today in every run below; it joins CASES with its fix (stage3 left-answer-once.md, round 1).
-  it.todo('one message: open pair on the target, closed by the merge')
-
   // QA r13: sessions join his follow-up by a merge line, with threads_followup_joins on.
   it('threads_followup_joins on: every case with a merge', async () => {
     await setTag(true, { ...FLAGS, threads_reply_said: true, threads_followup_joins: true })
     await vi.waitFor(() => { expect(replySaidNow()).toBe(true) }, { timeout: 5000 })
     await runAll(CASES.filter((y) => y.merges), home)
   }, 1_800_000)
+
+  // Round 1 item 3, QA r13 item 4: a worded merge line into a thread on another task of the tree (thread-tree-merge.ts
+  // mergeAcrossTree). His message goes with the thread there; the words are filed on no request of either node and the
+  // session is told once, on its next message (reply-card-merged.ts wordsAcrossTree).
+  it('a worded merge into another task\'s thread: filed nowhere, told once', async () => {
+    const sub = (await addTask({ title: 'Raised beds', project: 'Garden', parent_task_id: flow.taskId })).task.id
+    await updateTaskRaw(sub, { threads_on: true } as never, { source: 'test' })
+    const target = 'th-be0000000001'
+    const at = new Date(Date.now() - 3_600_000).toISOString()
+    await fs.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${sub}.json`), JSON.stringify({ version: 1, taskId: sub, threads: [
+      { id: target, title: 'Raised bed boards', titled: true, state: 'working', messages: [{ id: 'tm-be000000000101', at, text: 'Which boards for the raised beds?', via: 'chat' }], createdAt: at, updatedAt: at },
+    ] }))
+    const question = 'Separately: are cedar boards fine for the raised beds?'
+    const words = 'Cedar boards in the raised beds last about ten seasons untreated.'
+    await say(question)
+    const rows = await cliTakes()
+    const x = filedUnder(rows[0])
+    await questionAfter(await turnEnds(rows, `${words}\n\n<walnut-card thread="${x}" merge="${target}"/>`))
+    await new Promise((r) => setTimeout(r, 3000))
+    // Every thread he sees on either node (the record left here once it moved is history he does not see: the chat's read
+    // may still file the whole reply there, thread-answers.ts pendingBySession, left in stage3/left-answer-once.md).
+    const nowhere = async (task: string) => (await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto).flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes('ten seasons')).map((p) => `${y.id}#${r.no}/${p.name}`)))
+    expect(await nowhere(flow.taskId), 'never filed on this node').toEqual([])
+    expect(await nowhere(sub), 'never filed on the other task').toEqual([])
+    // His message went with the thread to the other task.
+    expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)
+    // Told once, on the session's next message.
+    await say('And the paths between them?')
+    const next = await cliTakes()
+    const told = next.map((r) => r.message).join('\n').split('another task\'s Threads').length - 1
+    expect(told, 'told once').toBe(1)
+    await questionAfter(await turnEnds(next, 'Bark chips for the paths.'))
+  }, 120_000)
 
   // The said state is read only with threads_reply_said on.
   it('threads_reply_said off: every case with a merge, and the reply with no line', async () => {
