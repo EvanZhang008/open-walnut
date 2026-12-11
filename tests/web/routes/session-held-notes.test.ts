@@ -13,7 +13,7 @@
  * - nothing held: an empty list; on a replica: needs_leader; a store this process never opened, or
  *   whose file could not be read, or a list past its deadline: held_notes_unavailable; never an
  *   empty list for those; the requests file is read once per list, not once per notice;
- * - a title is cut at HELD_TITLE_MAX characters;
+ * - a title is cut at HELD_TITLE_MAX characters, with no ellipsis, and carries no code or password;
  * - riding rows stay strings in the stored file (an older release reads them), their times beside;
  * - every change of what a session holds tells browsers once (session:held-notes-changed), a
  *   rewrite of the same length too; with the experiment off nothing is sent;
@@ -51,7 +51,7 @@ vi.mock('../../../src/core/session-requests.js', async (orig) => ({
 
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import { _clearHeldNotices, HOLD_MAX_MS, holdFoldedNotice, holdNotice, pendingHeldNotices } from '../../../src/core/sessions/held-notices.js'
-import { DROP_TELL_KEY, QUIET_NOTE_KEY, _resetHeldStoreForTesting, openStore } from '../../../src/core/sessions/held-notices-store.js'
+import { DROP_TELL_KEY, QUIET_NOTE_KEY, _heldChangeQueuedForTesting, _resetHeldStoreForTesting, openStore } from '../../../src/core/sessions/held-notices-store.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions/wake-policy.js'
 import { QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js'
@@ -161,12 +161,18 @@ describe('GET /api/sessions/:id/held-notes', () => {
     expect(res.body.error).toMatchObject({ code: 'held_notes_unavailable', why: 'timeout' })
   })
 
+  it('a title cut from a note\'s words carries no code or password (credential-text.ts)', async () => {
+    // Invented values: a code alone on the first line, then a named password.
+    await holdNotice(SID, 'subtask-completed:secret', notice('739204\nthe staging password is Qz7#vR2!mk\nmore'), { now: T0 })
+    const [n] = await listHeldNotes(SID, T0)
+    expect(n.title).toBe('the staging password is \u2022\u2022\u2022')
+  })
+
   it('cuts a title at HELD_TITLE_MAX characters', async () => {
     await holdQuietNote(SID, { key: 'automation: long@dev-host', label: 'automation: long' },
       { at: T0, title: 'x'.repeat(HELD_TITLE_MAX + 200), text: 'Body.', mid: 'm-long', by: 'script' })
     const [n] = await listHeldNotes(SID, T0)
-    expect(n.title).toHaveLength(HELD_TITLE_MAX)
-    expect(n.title.endsWith('\u2026')).toBe(true)
+    expect(n.title).toBe('x'.repeat(HELD_TITLE_MAX))
   })
 
   it('riding rows are stored as strings, an older release\'s shape; their times are kept beside them', async () => {
@@ -254,16 +260,15 @@ describe('GET /api/sessions/:id/held-notes', () => {
   })
 
   it('with the experiment off, a change is neither scanned nor sent', async () => {
+    // The hold asks for a round at once (persist calls heldChanged): off, none is queued, so no scan runs and nothing is sent.
     setHeldNotesVisible(false)
-    const seen: string[] = []
-    bus.subscribe('web-ui', (e) => { if (e.name === EventNames.SESSION_HELD_NOTES_CHANGED) seen.push((e.data as { sessionId: string }).sessionId) })
-    try {
-      await holdNotice(SID, 'subtask-completed:a', notice('A.'))
-      await new Promise((r) => setTimeout(r, 20))
-      expect(seen).toEqual([])
-    } finally {
-      bus.unsubscribe('web-ui')
-    }
+    const off = holdNotice(SID, 'subtask-completed:a', notice('A.'))
+    expect(_heldChangeQueuedForTesting()).toBe(false)
+    await off
+    setHeldNotesVisible(true)
+    const on = holdNotice(SID, 'subtask-completed:b', notice('B.'))
+    expect(_heldChangeQueuedForTesting()).toBe(true)
+    await on
   })
 
   it('every hold call\'s key in src/ is of a kind HELD_KINDS knows', () => {

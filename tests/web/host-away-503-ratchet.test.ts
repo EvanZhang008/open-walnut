@@ -38,6 +38,7 @@ const OWN_503_CODES: Record<string, string> = {
   server_restarting: 'this server began its own stop and cut a host call short: it says nothing about the host (host-exec-target.ts)',
   exec_grants_unreadable: "Walnut's own grants file cannot be read whole",
   not_permitted: "this machine's door refused the call before anything was sent",
+  held_notes_unavailable: "the held-notes store's own state: never opened here, its file unread, or its list past its deadline",
 }
 
 /** A 503 with no code of its own, by file and words, with why it is not a machine away. */

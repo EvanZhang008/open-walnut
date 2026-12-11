@@ -15,7 +15,8 @@
  * (held_notes_unavailable, why `timeout`) and any other failed read `'failed'` (the line offers
  * Retry), with no notes, until a read answers again.
  */
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { wsClient } from '@/api/ws';
 import { fetchHeldNotes, type HeldNote } from '@/api/held-notes';
 import { ApiError } from '@/api/api-error';
@@ -126,8 +127,8 @@ function subscribe(sessionId: string, listener: () => void): () => void {
 
 /** The held notes of `sessionId` (none for null), kept current while mounted. */
 export function useHeldNotes(sessionId: string | null): HeldNotesView {
-  const sub = useCallback((l: () => void) => (sessionId ? subscribe(sessionId, l) : () => {}), [sessionId]);
-  const snap = useCallback(() => (sessionId ? entries.get(sessionId)?.view ?? EMPTY : EMPTY), [sessionId]);
+  const sub = useLeanCallback((l: () => void) => (sessionId ? subscribe(sessionId, l) : () => {}), [sessionId]);
+  const snap = useLeanCallback(() => (sessionId ? entries.get(sessionId)?.view ?? EMPTY : EMPTY), [sessionId]);
   return useSyncExternalStore(sub, snap, snap);
 }
 

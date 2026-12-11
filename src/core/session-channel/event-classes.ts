@@ -44,6 +44,8 @@ export const SESSION_EVENT_CLASS: Readonly<Record<string, ChannelClass>> = {
   'session:batch-failed': 'fact',
   'session:delivery-held': 'fact',
   'session:message-queued': 'fact',
+  // What waits for a session's next message changed: the leader's own held store says so (held-notices-store.ts heldChanged).
+  'session:held-notes-changed': 'leader',
   'session:system-event': 'fact',
   'session:user-line': 'fact',
   'session:background-tasks': 'fact',

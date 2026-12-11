@@ -103,6 +103,7 @@
   "HealthQueryError",
   "HealthSettingsError",
   "HealthStoreUnavailable",
+  "HeldNotesUnavailable",
   "HetznerNotFound",
   "HintSettingsError",
   "HistoryReadFailedError",

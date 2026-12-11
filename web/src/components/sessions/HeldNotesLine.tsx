@@ -22,6 +22,7 @@
 import { useState } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { UnavailableState } from '@/components/common/EmptyState';
 import { requestHeldNotes, useHeldNotes, type HeldNotesView as HeldNotesState } from '@/hooks/useHeldNotes';
 import { leaderText } from '@/api/leader-presence';
 import type { HeldNote } from '@/api/held-notes';
@@ -73,10 +74,9 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
     return (
       <div className="thread-queue-note session-msg-held-note held-notes-line" data-testid="held-notes-line" data-unavailable={unavailable}>
         <div className="held-notes-head">
-          <span className="held-notes-unavailable" role="status">{heldNotesUnavailableWords(unavailable)}</span>
-          {unavailable === 'failed' && onRetry && (
-            <button type="button" className="btn btn-sm" data-testid="held-notes-retry" onClick={onRetry}>Retry</button>
-          )}
+          {/* The shared state's row form (EmptyState.tsx); a quiet live region, never an alert. */}
+          <UnavailableState size="row" role="status" className="held-notes-unavailable" title={heldNotesUnavailableWords(unavailable)}
+            action={unavailable === 'failed' && onRetry ? { label: 'Retry', onClick: () => onRetry(), testId: 'held-notes-retry' } : undefined} />
           <NoticeClose onClose={close} label={leader ? 'Hide this line in every chat' : 'Hide this line until a new held note comes'} testId="held-notes-close" className="held-notes-close" />
         </div>
       </div>
@@ -97,7 +97,7 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
             <li key={n.mid ?? `${n.key}#${i}`} className="held-notes-item">
               <span className="held-notes-title wn-title">{n.title}</span>
               <span className="held-notes-meta">
-                <span className="wn-meta" title={n.from}>{n.from}</span>
+                <span className="wn-meta">{n.from}</span>
                 <span className="wn-fixed" aria-hidden="true">·</span>
                 <time className="wn-fixed" dateTime={n.at} title={fullTime(n.at)}>{pointInTime(n.at)}</time>
               </span>

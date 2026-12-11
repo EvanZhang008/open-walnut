@@ -14,6 +14,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import fs from 'node:fs/promises'
 import { sessionPanel } from './threads-helpers'
 import { isolateUiPrefs, presetPanelView, selectSection } from './todo-panel-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
 
 const SHOTS = process.env.HELD_NOTES_SHOTS ?? 'test-results/held-notes-design'
 const SENDER = { 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'CRON - Monitor Slack', 'x-walnut-caller-host': 'dev-desktop' }
@@ -93,16 +95,23 @@ async function sharesLeftEdge(panel: Locator): Promise<void> {
   }
 }
 
-// Both describes set the same server-wide flag: never at once.
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+// The server acts on the switch too (it tells the chat when what is held changes): held for the file,
+// never set and put back by hand under another spec.
+let releaseServer: RestoreServerFlags | null = null
+test.beforeAll(async ({ request }) => {
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and sessions: run it on a test server, never production')
+  releaseServer = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { held_notes_visible: true })
+})
+test.afterAll(async ({ request }) => { await releaseServer?.(request) })
+
 test.describe.configure({ mode: 'serial' })
 
 test.describe('held notes in the session chat', () => {
   test.describe.configure({ mode: 'serial' })
   test.setTimeout(240_000)
-  test.afterEach(async ({ request }) => { await request.put('/api/config', { data: { experimental: { held_notes_visible: false } } }) })
 
   test('the folded line, opened and closed, singular for one note', async ({ page, request, baseURL }) => {
-    await request.put('/api/config', { data: { experimental: { held_notes_visible: true } } })
     const mainTitle = TASK_TITLE
     const oneTitle = 'Capacity review notes'
     const main = await taskWithSession(request, mainTitle, 'Track the plan to cut the fleet use by 12/15 and keep the list of open items.')
@@ -167,9 +176,11 @@ test.describe('held notes in the session chat', () => {
     await expect(long.locator('.held-notes-title')).toHaveText(LONG_TITLE)
     expect(await long.locator('.held-notes-title').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height > 20)).toBe(true)
     await expect(long.locator('.held-notes-meta time')).toBeVisible()
-    // The task sender's long title cuts as metadata, its whole title on hover; the time stays whole.
+    // The task sender's long title cuts as metadata, the whole title kept in it for the shared
+    // in-place peek (utils/truncation-peek.ts), no native title of its own; the time stays whole.
     const fromTask = onePanel.locator('.held-notes-item').nth(2).locator('.held-notes-meta .wn-meta')
-    await expect(fromTask).toHaveAttribute('title', LONG_TASK)
+    await expect(fromTask).toHaveText(LONG_TASK)
+    await expect(fromTask).not.toHaveAttribute('title', /./)
     expect(await fromTask.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(true)
     await expect(onePanel.locator('.held-notes-item').nth(2).locator('.held-notes-meta time')).toBeVisible()
     await sharesLeftEdge(onePanel)
@@ -190,10 +201,8 @@ test.describe('held notes in the session chat', () => {
 test.describe('held notes in the session chat on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
   test.setTimeout(240_000)
-  test.afterEach(async ({ request }) => { await request.put('/api/config', { data: { experimental: { held_notes_visible: false } } }) })
 
   test('the fold and its x have their own finger targets at 390 px', async ({ page, request, baseURL }) => {
-    await request.put('/api/config', { data: { experimental: { held_notes_visible: true } } })
     const title = TASK_TITLE
     // A project of this run's own: a retry's task never answers for this one's row.
     const project = `Held notes ${Date.now().toString(36)}`

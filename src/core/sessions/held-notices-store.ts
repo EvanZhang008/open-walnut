@@ -799,6 +799,11 @@ export function heldChanged(): void {
   (changeTimer as { unref?: () => void }).unref?.();
 }
 
+/** Test seam: a change round is queued (heldChanged asked for one and it has not run yet). */
+export function _heldChangeQueuedForTesting(): boolean {
+  return changeTimer !== null;
+}
+
 /** Server stop: resolves once every write asked for is on disk. */
 export async function closeStore(): Promise<void> {
   await writeChain;

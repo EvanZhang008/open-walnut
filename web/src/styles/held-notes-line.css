@@ -16,7 +16,8 @@
   gap: 12px;
   min-width: 0;
 }
-.held-notes-unavailable { color: var(--fg-muted); font-size: var(--font-size-sm); }
+/* Layout only: the shared row state (EmptyState) takes the line's room beside its ×. */
+.held-notes-head > .empty-state { flex: 1 1 auto; min-width: 0; }
 .held-notes-list {
   list-style: none;
   margin: 4px 0 0;

@@ -33,7 +33,7 @@ sessionHeldNotesRouter.get('/:sessionId/held-notes', async (req: Request, res: R
   } catch (err) {
     // The store cannot answer: say so (the chat shows it cannot read them), never an empty list.
     if (err instanceof HeldNotesUnavailable) {
-      res.status(503).json({ error: { code: err.code, why: err.why, message: err.message } })
+      res.status(503).json({ error: { code: 'held_notes_unavailable', why: err.why, message: err.message } })
       return
     }
     next(err)

@@ -15,6 +15,7 @@ import { log } from '../../logging/index.js';
 import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
 import { cutEnd } from '../text-cut.js';
+import { withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
 import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides, requestRowsOnce } from './held-notices.js';
 import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, partTimes, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
 
@@ -107,9 +108,9 @@ export function heldKindOf(key: string): Kind | null {
 
 const unknownLogged = new Set<string>();
 
-/** The first line of a notice's words that says something, out of its envelope and quote marks. */
+/** The first line of a notice's words that says something, out of its envelope and quote marks, with no code or password in it. */
 export function firstLine(text: string): string {
-  const body = parseWalnutMessage(text)?.body ?? text;
+  const body = withoutCredentials(parseWalnutMessage(text)?.body ?? text);
   for (const raw of body.split('\n')) {
     const line = raw.replace(/^\s*(?:>\s*)+/, '').replace(/\s+/g, ' ').trim();
     if (line) return line;
@@ -126,9 +127,9 @@ function wordsOf(part: unknown): string {
   return '';
 }
 
-/** A title past HELD_TITLE_MAX, cut on a character boundary and marked as cut. */
+/** A title past HELD_TITLE_MAX, cut on a character boundary; no ellipsis (the chat never marks text as cut). */
 function capTitle(title: string): string {
-  return title.length > HELD_TITLE_MAX ? `${title.slice(0, cutEnd(title, HELD_TITLE_MAX - 1))}\u2026` : title;
+  return title.length > HELD_TITLE_MAX ? title.slice(0, cutEnd(title, HELD_TITLE_MAX)) : title;
 }
 
 /**
@@ -174,7 +175,7 @@ export async function listHeldNotes(sessionId: string, now = Date.now()): Promis
     for (const [i, part] of parts.entries()) {
       const m = metaOf(part);
       const ms = times[i] ?? v.at;
-      const title = capTitle((typeof m.title === 'string' && m.title.replace(/\s+/g, ' ').trim())
+      const title = capTitle((typeof m.title === 'string' && writtenTitleWithoutCredentials(m.title.replace(/\s+/g, ' ').trim()))
         || firstLine(part === null ? v.text : wordsOf(part)) || firstLine(v.text) || '(no words)');
       const { from, by } = await kind.sender(key, v, part, senders);
       const mid = typeof m.mid === 'string' && m.mid ? m.mid : undefined;
