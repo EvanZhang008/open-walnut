@@ -899,8 +899,10 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(sends).toHaveLength(1);
     const [quietRow] = await getQueue(TARGET);
     expect(isHeldNotesRowId(quietRow.id)).toBe(true);
+    const info = vi.spyOn(log.session, 'info');
     endQuietTurn(TARGET, 'timeout');
-    await new Promise((r) => setTimeout(r, 300));
+    // Wait on the end listener's own decision: the task is held for the user, so the row waits.
+    await vi.waitFor(() => expect(info.mock.calls.some(([m]) => String(m).includes('the task is held for the user, so it waits for the next message'))).toBe(true));
     expect(sends).toHaveLength(1);
     // No drain takes it alone as a normal row: not past its cap, not after a restart (the queue read again).
     expect(await drain()).toEqual([]);

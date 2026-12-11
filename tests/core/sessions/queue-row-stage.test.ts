@@ -262,7 +262,7 @@ const INTERNAL_QUEUE_READS: Record<string, number> = {
   'core/sessions/undelivered-tell.ts': 1, // rowHere: whether a parked message is still in this server's queue, to word its sender's tell; nothing is listed to a person
   'core/sessions/folder-gone.ts': 3,
   'core/sessions/task-dir-bring-back.ts': 1, // a move into the task directory waits for the refused batch to park (batchSettled)
-  'core/sessions/held-notices-sweep.ts': 2, // quietCarries: is anything else in line (a quiet row must go alone); listenQuietEnds: is the quiet line still pending
+  'core/sessions/held-notices-sweep.ts': 3, // quietCarries: is anything else in line (a quiet row must go alone); listenQuietEnds: is the quiet line still pending; reopenQuietNoteTurns: is a held-notes row the only one waiting after a restart
   'core/sessions/idle-compaction.ts': 1,
   'core/sessions/prompt-refresh-respawn.ts': 1, // a session with rows waiting is not respawned now
   'core/sessions/request-reached.ts': 1, // takenBackIds: rows the queue took back void their reached stamp
