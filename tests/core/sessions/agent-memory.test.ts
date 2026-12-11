@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-agent-memory'))
@@ -25,6 +26,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 import express from 'express'
 import request from 'supertest'
 import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
+import { notesDirOf } from '../../../src/core/artifacts/paths.js'
 import { KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
@@ -35,13 +37,15 @@ import type { Task } from '../../../src/core/types.js'
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
   agentMemoryPrompt, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
-  readAgentMemoryField, splitAgentMemory,
+  LEFT_OUT_FILE, LEFT_OUT_POINTER, readAgentMemoryField, splitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { taskView } from '../../../src/ops/task-execution.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 
 const NOW = '2026-10-27T09:00:00.000Z'
+/** A replace that left lines out: they went to left-out.md, and the file names it in its last line (agent-memory.ts). */
+const withPointer = (text: string): string => `${text}\n${LEFT_OUT_POINTER}`
 
 describe('the MEMORY.md rules', () => {
   const next = (cur: string, content: string, mode: 'append' | 'replace') => fitAgentMemory(cur, content, mode, NOW).text
@@ -49,7 +53,10 @@ describe('the MEMORY.md rules', () => {
   it('append adds one dated entry; replace sets the whole file', () => {
     expect(next('', 'Call the supplier Friday', 'append')).toBe('- 2026-10-27: Call the supplier Friday')
     expect(next('- 2026-10-26: one\n', '- two', 'append')).toBe('- 2026-10-26: one\n- 2026-10-27: two')
-    expect(next('old', '  # Mine\n- a  ', 'replace')).toBe('# Mine\n- a')
+    expect(next('old', '  # Mine\n- a  ', 'replace')).toBe(withPointer('# Mine\n- a'))
+    expect(fitAgentMemory('old', '  # Mine\n- a  ', 'replace', NOW).leftOut).toEqual(['old'])
+    // A rewrite that keeps every line word for word leaves nothing out and names no file.
+    expect(next('- a\n- b', '- b\n- a', 'replace')).toBe('- b\n- a')
   })
 
   it('refuses a file past the limit whole, never cuts it', () => {
@@ -81,7 +88,7 @@ describe('the MEMORY.md rules', () => {
     expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'append', content: 'x' }, undefined, NOW))
       .toMatchObject({ outcome: 'refused', memory: { text: old } })
     expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'replace', content: '# Overview\n- two parts' }, NOW, NOW))
-      .toMatchObject({ outcome: 'written', memory: { text: '# Overview\n- two parts' } })
+      .toMatchObject({ outcome: 'written', memory: { text: withPointer('# Overview\n- two parts'), left_out: [old] } })
   })
 
   it('writes only for an explicit append: or replace:, never for a stray answer', () => {
@@ -115,11 +122,14 @@ describe('the MEMORY.md rules', () => {
   it('skips a rewrite of a file that changed since the ask, keeps an entry, and records a refusal', () => {
     const cur = { text: '- a', at: '2026-10-27T08:00:00.000Z' }
     expect(applyAgentMemoryAnswer(cur, { mode: 'replace', content: 'x' }, '2026-10-26T08:00:00.000Z', NOW)).toEqual({ memory: null, outcome: 'stale' })
-    expect(applyAgentMemoryAnswer(cur, { mode: 'replace', content: 'x' }, cur.at, NOW)).toEqual({ memory: { text: 'x', at: NOW }, outcome: 'written' })
+    expect(applyAgentMemoryAnswer(cur, { mode: 'replace', content: 'x' }, cur.at, NOW))
+      .toEqual({ memory: { text: withPointer('x'), at: NOW, dropped: { at: NOW, items: [], kept: 0, left: 1 }, left_out: ['- a'] }, outcome: 'written' })
     expect(applyAgentMemoryAnswer(cur, { mode: 'append', content: 'b' }, undefined, NOW).memory?.text).toBe('- a\n- 2026-10-27: b')
     expect(applyAgentMemoryAnswer(undefined, { mode: 'replace', content: 'first' }, undefined, NOW).memory?.text).toBe('first')
     const refused = applyAgentMemoryAnswer(cur, { mode: 'replace', content: 'r'.repeat(AGENT_MEMORY_MAX_CHARS + 1) }, cur.at, NOW)
-    expect(refused).toEqual({ memory: { ...cur, refused: { at: NOW, chars: AGENT_MEMORY_MAX_CHARS + 1 } }, outcome: 'refused' })
+    // The size it would have had holds the line naming left-out.md, which takes its room with the kept lines.
+    const pointer = LEFT_OUT_POINTER.length + 1
+    expect(refused).toEqual({ memory: { ...cur, refused: { at: NOW, chars: AGENT_MEMORY_MAX_CHARS + 1 + pointer, kept: pointer } }, outcome: 'refused' })
     // A later good write drops the refusal.
     expect(applyAgentMemoryAnswer(refused.memory!, { mode: 'append', content: 'c' }, cur.at, NOW).memory).not.toHaveProperty('refused')
     // The answer is the task's own write: an entry keeps the record of another's write (its time
@@ -128,7 +138,7 @@ describe('the MEMORY.md rules', () => {
     expect(applyAgentMemoryAnswer(stamped, { mode: 'append', content: 'd' }, undefined, NOW).memory)
       .toMatchObject({ at: NOW, by: 'task:w1', by_name: 'the task "W"', by_at: cur.at })
     const rewritten = applyAgentMemoryAnswer(stamped, { mode: 'replace', content: 'all mine' }, cur.at, NOW).memory!
-    expect(rewritten).toEqual({ text: 'all mine', at: NOW })
+    expect(rewritten).toEqual({ text: withPointer('all mine'), at: NOW, dropped: { at: NOW, items: [], kept: 0, left: 1 }, left_out: ['- a'] })
     expect(applyAgentMemoryAnswer(stamped, { mode: 'replace', content: 'r'.repeat(AGENT_MEMORY_MAX_CHARS + 1) }, cur.at, NOW).memory)
       .toMatchObject({ by: 'task:w1', by_name: 'the task "W"', by_at: cur.at, refused: { at: NOW } })
   })
@@ -263,11 +273,13 @@ describe('MEMORY.md in the turn-end self-report', () => {
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
     const after = (await readNodeMemory(lead.id))!
     expect(after.text).toBe(before.text)
-    expect(after.refused?.chars).toBe(AGENT_MEMORY_MAX_CHARS + 10)
+    // With the line naming left-out.md, which the rewrite would have left (it leaves the file's lines out).
+    const chars = AGENT_MEMORY_MAX_CHARS + 10 + LEFT_OUT_POINTER.length + 1
+    expect(after.refused?.chars).toBe(chars)
     __resetTriageRateLimiter()
     const fake = fakeSession(LEAD_SID, REPORT('unchanged', 'unchanged'))
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
-    expect(fake.askSideQuestion.mock.calls[0]![0] as string).toContain(`Your last answer (${AGENT_MEMORY_MAX_CHARS + 10} characters) was NOT written`)
+    expect(fake.askSideQuestion.mock.calls[0]![0] as string).toContain(`Your last answer (${chars} characters) was NOT written`)
     // Said once: the "unchanged" answer lets it go.
     expect((await readNodeMemory(lead.id))!).toEqual({ text: before.text, at: before.at })
     __resetTriageRateLimiter()
@@ -281,7 +293,7 @@ describe('MEMORY.md in the turn-end self-report', () => {
     fakeSession(LEAD_SID, REPORT('unchanged', `replace:\n${file}`))
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
     const after = await getTask(lead.id)
-    expect((await readNodeMemory(lead.id))?.text).toBe(file)
+    expect((await readNodeMemory(lead.id))?.text).toBe(withPointer(file))
     expect(await readNodeMemory(lead.id)).not.toHaveProperty('refused')
     expect(JSON.stringify(after.ext ?? {})).not.toContain('example.com/fence')
     expect(after.status_report?.next).toBe('They carry on.')
@@ -333,11 +345,11 @@ describe('the MEMORY.md route and the task lists', () => {
     const app = createApp()
     const put = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: '# Garden\n- one', mode: 'replace' })
     expect(put.status).toBe(200)
-    expect((await readNodeMemory(lead.id))!?.text).toBe('# Garden\n- one')
+    expect((await readNodeMemory(lead.id))!?.text).toBe(withPointer('# Garden\n- one'))
     const big = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: 'w'.repeat(AGENT_MEMORY_MAX_CHARS + 1) })
     expect(big.status).toBe(413)
     expect(big.body.error?.code ?? big.body.code).toBe('agent_memory_too_long')
-    expect((await readNodeMemory(lead.id))!?.text).toBe('# Garden\n- one')
+    expect((await readNodeMemory(lead.id))!?.text).toBe(withPointer('# Garden\n- one'))
   })
 
   it('a file written under the old limit still reads whole; an entry is refused, a rewrite under the limit lands', async () => {
@@ -357,7 +369,10 @@ describe('the MEMORY.md route and the task lists', () => {
     expect((await readNodeMemory(lead.id))!.text).toBe(old)
     const rewrite = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: '# Garden\n- one', mode: 'replace' })
     expect(rewrite.status).toBe(200)
-    expect((await readNodeMemory(lead.id))!.text).toBe('# Garden\n- one')
+    expect((await readNodeMemory(lead.id))!.text).toBe(withPointer('# Garden\n- one'))
+    // Every line the rewrite left out is on disk, word for word, and the answer says how many.
+    expect(rewrite.body.left_out).toBe(400)
+    expect(await fs.readFile(path.join(notesDirOf(lead.id), LEFT_OUT_FILE), 'utf-8')).toContain(old.split('\n').slice(1).join('\n'))
   })
 
   it('its own session writes it; append is the default; parallel appends keep both', async () => {
@@ -450,7 +465,7 @@ describe('the MEMORY.md route and the task lists', () => {
     const mine = (await readNodeMemory(lead.id))!
     // Its own lines only now; what it left out is said back once, in its next ask.
     const { dropped: left, ...rest } = mine
-    expect(rest).toEqual({ text: '# Garden\n- one', at: mine.at })
+    expect(rest).toEqual({ text: withPointer('# Garden\n- one'), at: mine.at })
     expect(left?.items.join('\n')).toContain('Order the blue paint')
     expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, mine)).not.toContain('Last written by')
     expect(agentMemoryPrompt(mine, 'Garden lead')).not.toContain('Last written by')
@@ -473,7 +488,7 @@ describe('the MEMORY.md route and the task lists', () => {
     const kept = (await readNodeMemory(lead.id))!
     expect(kept.text.startsWith(`${shorter}\n\n${KEPT_HEADING}\n`)).toBe(true)
     expect(kept.text).toContain('- His words: "never water the roses at noon".')
-    expect(kept.text).toMatch(/- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.$/)
+    expect(kept.text).toMatch(/- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.\n- Walnut keeps every line[^\n]+$/)
     expect(res.body.kept).toHaveLength(2)
     expect(res.body.dropped).toEqual(['Reports that ask nothing of him get a plain acknowledgement, never a chat line.'])
     // The next ask says it too, and that the file holds marked lines.
@@ -487,7 +502,7 @@ describe('the MEMORY.md route and the task lists', () => {
     // Confirmed: the guarded lines go, each named back.
     const ok = await own({ mode: 'replace', content: shorter, confirm_drop: true })
     expect(ok.status).toBe(200)
-    expect((await readNodeMemory(lead.id))!.text).toBe(shorter)
+    expect((await readNodeMemory(lead.id))!.text).toBe(withPointer(shorter))
     expect(ok.body.dropped.join('\n')).toContain('never water the roses at noon')
     expect(ok.body.dropped.join('\n')).toContain('One audit is one message')
     expect(ok.body).not.toHaveProperty('kept')
@@ -504,7 +519,7 @@ describe('the MEMORY.md route and the task lists', () => {
     fakeSession(LEAD_SID, REPORT('unchanged', 'replace:\n# Garden\n- one'))
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
     const after = (await readNodeMemory(lead.id))!
-    expect(after.text).toMatch(/^# Garden\n- one\n\n## Kept: [^\n]+\n- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.$/)
+    expect(after.text).toMatch(/^# Garden\n- one\n\n## Kept: [^\n]+\n- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.\n- Walnut keeps every line[^\n]+$/)
     expect(after.dropped).toMatchObject({ kept: 1, items: ['Reports that ask nothing of him get a plain acknowledgement, never a chat line.'] })
     __resetTriageRateLimiter()
     const fake = fakeSession(LEAD_SID, REPORT('unchanged', 'unchanged'))
@@ -513,6 +528,8 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(ask).toContain('Your last rewrite')
     expect(ask).toContain('- Reports that ask nothing of him get a plain acknowledgement, never a chat line.')
     expect(ask).toContain('It also dropped 1 line another session or the user wrote')
+    // And, once, where the lines it left out went, and where a standing rule among them belongs.
+    expect(ask).toMatch(/The \d+ lines? it left out (is|are) kept word for word in left-out\.md \(agent_memory_read \{"file":"left-out\.md"\}\); a standing rule among them belongs in ORG rules/)
     // Said once: the "unchanged" answer lets it go.
     expect((await readNodeMemory(lead.id))!).not.toHaveProperty('dropped')
     await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
@@ -563,12 +580,16 @@ describe('the memory folder routes', () => {
     expect(put.status).toBe(200)
     expect(put.body).toMatchObject({ name: 'fence-plan.md', removed: false, count: 1 })
     const list = await request(app).get(`/api/v1/tasks/${lead.id}/memory-files`)
-    expect(list.body.files.map((f: { name: string; walnut: boolean }) => [f.name, f.walnut])).toEqual([['fence-plan.md', false], ['fleet.0123abcd.md', true]])
+    expect(list.body.files.map((f: { name: string; walnut: boolean }) => [f.name, f.walnut])).toEqual([['fence-plan.md', false], ['fleet.0123abcd.md', true], ['left-out.md', true]])
     const read = await request(app).get(`/api/v1/tasks/${lead.id}/memory-files/fleet.0123abcd.md`)
     expect(read.status).toBe(200)
     expect(read.body.text).toContain('The rest.')
     const refused = await request(app).put(`/api/v1/tasks/${lead.id}/memory-files/fleet.md`).send({ content: 'mine' })
     expect(refused.status).toBe(409)
+    // The lines its rewrites left out are Walnut's too: a node never writes or removes them.
+    for (const content of ['mine', '']) {
+      expect((await request(app).put(`/api/v1/tasks/${lead.id}/memory-files/${LEFT_OUT_FILE}`).send({ content })).status).toBe(409)
+    }
     const bad = await request(app).get(`/api/v1/tasks/${lead.id}/memory-files/..%2Fsecret.md`)
     expect(bad.status).toBe(400)
     expect((await request(app).put(`/api/v1/tasks/${lead.id}/memory-files/fence-plan.md`).send({ content: '' })).body.removed).toBe(true)

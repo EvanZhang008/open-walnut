@@ -24,7 +24,7 @@ import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/no
 import { notesDirOf } from '../../../src/core/artifacts/paths.js'
 import * as limits from '../../../src/core/sessions/agent-memory-limits.js'
 import {
-  AgentMemoryTooLongError, FROM_THE_USER_FILE, MOVED_POINTER, applyAgentMemoryAnswer, fitAgentMemory,
+  AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, MOVED_POINTER, applyAgentMemoryAnswer, fitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
@@ -132,6 +132,8 @@ describe('the rule (fitAgentMemory): every line of the file is kept, moved or le
       }
       const leftOut = (f as { leftOut?: string[] }).leftOut ?? []
       reached.landed++
+      // The limit holds beside it: a write leaves the file over the limit only when it leaves it shorter.
+      if (f.text.length > AGENT_MEMORY_MAX_CHARS) expect(f.text.length, `seed ${seed}: over the limit`).toBeLessThan(before.trim().length)
       if (leftOut.length) reached.leftOut++
       if (f.moved.length) reached.moved++
       expect(lost(before, f.text, f.moved.join('\n'), leftOut.join('\n')), `seed ${seed} (${mode}${confirmDrop ? ', confirm_drop' : ''})`).toEqual([])

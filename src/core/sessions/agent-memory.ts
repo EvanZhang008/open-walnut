@@ -196,7 +196,8 @@ export function moveOverflow(text: string, pinned = 0): { text: string; moved: s
   const own = ownChars(text, pinned);
   // The kept side as the room rule counts it, the pointer included (agent-memory-room.ts): a file it says fits comes under.
   if (text.length <= AGENT_MEMORY_MAX_CHARS || text.length - own <= KEPT_ROOM) return { text, moved: [] };
-  const pointer = MOVED_POINTER.length + 1;
+  // Both of Walnut's lines take room beside the kept lines that stay: the one this move adds, and LEFT_OUT_POINTER when there.
+  const pointer = MOVED_POINTER.length + 1 + (lines.includes(LEFT_OUT_POINTER) ? LEFT_OUT_POINTER.length + 1 : 0);
   const room = Math.max(KEPT_ROOM, AGENT_MEMORY_MAX_CHARS - own) - pointer;
   const out = new Set<number>();
   let used = 0;
@@ -239,7 +240,8 @@ export function fitAgentMemory(
   let dropped: string[] = [];
   let leftOut: string[] = [];
   if (mode === 'replace' && before) {
-    const k = keepGuarded(before, text, opts.confirmDrop === true);
+    // Walnut's own lines are no sentence of the writer's: never weighed as left out (they come back below).
+    const k = keepGuarded(before.split('\n').filter((l) => !isPointer(l.trim())).join('\n'), text, opts.confirmDrop === true);
     const had = lineSet(before);
     // The pointer to the moved lines stays while they are there.
     text = had.has(MOVED_POINTER) && !lineSet(k.text).has(MOVED_POINTER) ? `${k.text.trimEnd()}\n${MOVED_POINTER}` : k.text;

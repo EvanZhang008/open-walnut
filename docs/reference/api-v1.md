@@ -1459,6 +1459,10 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
   own words, keeps it at the end under a "## Kept" heading unless `"confirm_drop": true`; a replace
   answers `dropped` (the other sentences it left out) and `kept` (the lines it kept that way). The
   turn-end and offline rewrites keep them the same way, and the next turn-end ask names what left.
+  Additive, 2026-12-11: no line a writer had leaves disk. Every line a `replace` leaves out (word for word,
+  `confirm_drop`'s included) is appended, in order and under the write's time, to `left-out.md` in the
+  task's memory folder (only Walnut writes it; it is not counted in the file's size), the file keeps one
+  line naming it, and the answer carries `left_out` (how many lines).
 
 ### Task board (additive, 2026-10-01): `/tasks/:id/board`
 

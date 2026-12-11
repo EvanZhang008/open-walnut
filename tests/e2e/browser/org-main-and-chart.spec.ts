@@ -436,7 +436,7 @@ test('a MEMORY.md over the limit reads with its size against 6k and one line tha
     await expect(panel).toHaveCount(0)
   } finally {
     // A rewrite shorter than the file lands even while it is over (agent-memory.ts fitAgentMemory); confirm_drop lets
-    // the kept lines go, so nothing moves to the memory folder.
+    // the kept lines go out of MEMORY.md (word for word to left-out.md), so none moves to from-the-user.md.
     expect((await request.put(`/api/v1/tasks/${main!.id}/agent-memory`, { data: { content: note, mode: 'replace', confirm_drop: true } })).ok()).toBe(true)
   }
 })
