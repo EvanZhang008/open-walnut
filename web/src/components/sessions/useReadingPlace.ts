@@ -27,7 +27,7 @@
  * initial-load bottom pin and the forced load scrolls stand down (`held`).
  */
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, type MutableRefObject, type RefObject } from 'react';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { applyPlace, flushPlaces, getPlace, placeDrift, readPlace, setPlace, type ReadingPlace } from './reading-place';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
@@ -103,9 +103,9 @@ export interface ReadingPlaceApi {
 }
 
 export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
-  const routeShown = useContext(RouteShownContext) !== false;
-  const shownRef = useRef(routeShown);
-  shownRef.current = routeShown;
+  // Home on show, read and watched without a draw: the timeline draws nothing on a move to and from Home.
+  const shownSignal = useContext(RouteShownSignalContext);
+  const shown = () => isShown(shownSignal);
   const { sessionId, pageKey, view, containerRef, isAtBottom } = a;
   const argsRef = useRef(a);
   argsRef.current = a;
@@ -132,7 +132,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     recordTimer.current = undefined;
     const el = containerRef.current;
     const key = keyRef.current;
-    if (!shownRef.current || !el || key === null || pending.current || hold.current) return;
+    if (!shown() || !el || key === null || pending.current || hold.current) return;
     const place = readPlace(el, boxId);
     if (!place || (!place.atBottom && place.rows.length === 0)) return;
     setPlace(argsRef.current.sessionId, key, place);
@@ -184,7 +184,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
         // Stop the initial bottom pin even if this hold was hidden before its first frame.
         el.dispatchEvent(new Event(READER_SCROLL_EVENT));
       }
-      if (!shownRef.current || el.clientWidth === 0) { stop(); return; }
+      if (!shown() || el.clientWidth === 0) { stop(); return; }
       isAtBottom.current = false;
       const top = Math.round(el.getBoundingClientRect().top);
       if (top !== lastTop) { lastTop = top; settling(); }
@@ -200,7 +200,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   const tryRestore = useCallback((): void => {
     const p = pending.current;
     const el = containerRef.current;
-    if (!shownRef.current || !p || !el) return;
+    if (!shown() || !p || !el) return;
     if (p.key !== keyRef.current) { pending.current = null; held.current = false; return; }
     const result = applyPlace(el, p.place, boxId);
     if (result === 'bottom') {
@@ -259,11 +259,13 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
   }
 
   // Showing a page: its place, before paint.
+  const keyView = useRef(view);
   useLayoutEffect(() => {
     clearTimeout(recordTimer.current);
     recordTimer.current = undefined;
     stopHold();
     keyRef.current = pageKey;
+    keyView.current = view;
     dirty.current = false;
     moved.current = false;
     recordOwed.current = false;
@@ -284,21 +286,31 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     tryRestore();
   }, [sessionId, pageKey, view, stopHold, tryRestore, containerRef]);
 
+  // Hidden: the hold and the write it owes stop. Shown again: a place still pending is tried, the
+  // write owed goes. In the commit that moves the page, before paint (the signal moves first).
   useLayoutEffect(() => {
-    if (!routeShown) {
-      if (hold.current) containerRef.current?.dispatchEvent(new Event(READER_SCROLL_EVENT));
-      stopHold();
-      recordOwed.current ||= recordTimer.current !== undefined && dirty.current && !moved.current;
-      clearTimeout(recordTimer.current);
-      recordTimer.current = undefined;
-    } else {
-      if (pending.current) {
-        pending.current.until = Math.max(pending.current.until, performance.now() + PENDING_MS);
-        tryRestore();
+    const flip = (now: boolean) => {
+      if (!now) {
+        if (hold.current) containerRef.current?.dispatchEvent(new Event(READER_SCROLL_EVENT));
+        stopHold();
+        recordOwed.current ||= recordTimer.current !== undefined && dirty.current && !moved.current;
+        clearTimeout(recordTimer.current);
+        recordTimer.current = undefined;
+      } else {
+        // The page shown in the same commit as another page or view of this box: the effect above
+        // runs after the signal's and takes that page's place (a write now would file the new
+        // page's rows under the old key), as it did when it ran first.
+        if (keyRef.current !== argsRef.current.pageKey || keyView.current !== argsRef.current.view) return;
+        if (pending.current) {
+          pending.current.until = Math.max(pending.current.until, performance.now() + PENDING_MS);
+          tryRestore();
+        }
+        if (recordOwed.current && dirty.current && !moved.current) record();
       }
-      if (recordOwed.current && dirty.current && !moved.current) record();
-    }
-  }, [routeShown, stopHold, tryRestore, containerRef, record]);
+    };
+    flip(isShown(shownSignal));
+    return shownSignal?.watch(flip);
+  }, [shownSignal, stopHold, tryRestore, containerRef, record]);
 
   // The rows it waits for may be drawn now.
   const { renderNonce, loaded, older } = a;
@@ -306,80 +318,82 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     if (pending.current) tryRestore();
   }, [renderNonce, loaded, older, tryRestore]);
 
-  // Recording.
+  // Recording, while the page is on show.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !routeShown) return;
-    let inputAt = -Infinity;
-    let inputWidth = -1;
-    /** The way his own run moves (1 down, -1 up), 0 when none goes on; the box's last scrollTop. */
-    let runDir = 0;
-    let lastTop = el.scrollTop;
-    let boxInputAt = -Infinity;
-    // His input: a wheel or a finger on the box, a press or a key anywhere (a
-    // jump he clicks moves the box too: the outline, a pin, the find bar), except
-    // typing into the composer. A click that shows another page in this box
-    // starts a new showing (`shownAt`), so the landing it causes is not his.
-    const onInput = (e: Event) => {
-      if (!shownRef.current) return;
-      // A press or a key anywhere ends his scroll's run, the composer's too (a send's landing
-      // that follows is not his momentum).
-      if (e.type === 'pointerdown' || e.type === 'keydown') runDir = 0;
-      if (e.type === 'keydown') {
-        const t = e.target as HTMLElement | null;
-        if (t && t.closest('textarea, [contenteditable="true"], [contenteditable=""]')) return;
-      }
-      inputAt = performance.now();
-      inputWidth = el.clientWidth;
-      // His wheel or finger on the box: the momentum window counts from it, never from a press.
-      if (e.type === 'wheel' || e.type === 'touchstart' || e.type === 'touchmove') boxInputAt = inputAt;
-    };
-    const onScroll = () => {
-      if (!shownRef.current) return;
-      // Only his scroll writes. A scroll the layout made (a list opening narrows
-      // the box and the text rewraps) is no place of his, even right after a click.
-      // A fling's momentum goes on from his own scroll, the same way (MOMENTUM_MAX_MS).
-      const t = performance.now();
-      const dir = Math.sign(el.scrollTop - lastTop);
-      lastTop = el.scrollTop;
-      const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
-        || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current);
-      if (!his || el.clientWidth !== inputWidth) {
-        runDir = 0;
-        // Moved since by something else: what the box shows is no longer his.
-        if (dirty.current && recordTimer.current === undefined) moved.current = true;
-        return;
-      }
-      if (dir !== 0) runDir = dir;
-      dirty.current = true;
-      moved.current = false;
-      clearTimeout(recordTimer.current);
-      recordTimer.current = setTimeout(record, RECORD_QUIET_MS);
-    };
-    // Capture phase: before the click's own handler opens another page.
-    const now = () => { runDir = 0; if (dirty.current && !moved.current && !hold.current) record(); };
-    // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
-    // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
-    // page's timers stop: hidden is a leave too.
-    const leave = () => { if (recordTimer.current !== undefined && !moved.current) record(); flushPlaces(); };
-    const onHidden = () => { if (document.visibilityState === 'hidden') leave(); };
-    window.addEventListener('pagehide', leave);
-    document.addEventListener('visibilitychange', onHidden);
-    el.addEventListener('scroll', onScroll, { passive: true });
-    el.addEventListener('pointerdown', now, { capture: true, passive: true });
-    el.addEventListener('keydown', now, { capture: true, passive: true });
-    for (const t of BOX_INPUTS) el.addEventListener(t, onInput, { passive: true });
-    for (const t of PAGE_INPUTS) document.addEventListener(t, onInput, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('pagehide', leave);
-      document.removeEventListener('visibilitychange', onHidden);
-      el.removeEventListener('scroll', onScroll);
-      el.removeEventListener('pointerdown', now, { capture: true });
-      el.removeEventListener('keydown', now, { capture: true });
-      for (const t of BOX_INPUTS) el.removeEventListener(t, onInput);
-      for (const t of PAGE_INPUTS) document.removeEventListener(t, onInput, { capture: true });
-    };
-  }, [containerRef, record, sessionId, routeShown]);
+    if (!el) return;
+    return whileShown(shownSignal, () => {
+      let inputAt = -Infinity;
+      let inputWidth = -1;
+      /** The way his own run moves (1 down, -1 up), 0 when none goes on; the box's last scrollTop. */
+      let runDir = 0;
+      let lastTop = el.scrollTop;
+      let boxInputAt = -Infinity;
+      // His input: a wheel or a finger on the box, a press or a key anywhere (a
+      // jump he clicks moves the box too: the outline, a pin, the find bar), except
+      // typing into the composer. A click that shows another page in this box
+      // starts a new showing (`shownAt`), so the landing it causes is not his.
+      const onInput = (e: Event) => {
+        if (!shown()) return;
+        // A press or a key anywhere ends his scroll's run, the composer's too (a send's landing
+        // that follows is not his momentum).
+        if (e.type === 'pointerdown' || e.type === 'keydown') runDir = 0;
+        if (e.type === 'keydown') {
+          const t = e.target as HTMLElement | null;
+          if (t && t.closest('textarea, [contenteditable="true"], [contenteditable=""]')) return;
+        }
+        inputAt = performance.now();
+        inputWidth = el.clientWidth;
+        // His wheel or finger on the box: the momentum window counts from it, never from a press.
+        if (e.type === 'wheel' || e.type === 'touchstart' || e.type === 'touchmove') boxInputAt = inputAt;
+      };
+      const onScroll = () => {
+        if (!shown()) return;
+        // Only his scroll writes. A scroll the layout made (a list opening narrows
+        // the box and the text rewraps) is no place of his, even right after a click.
+        // A fling's momentum goes on from his own scroll, the same way (MOMENTUM_MAX_MS).
+        const t = performance.now();
+        const dir = Math.sign(el.scrollTop - lastTop);
+        lastTop = el.scrollTop;
+        const his = (t - inputAt < INPUT_SCROLL_MS && inputAt > shownAt.current)
+          || (runDir !== 0 && dir === runDir && t - boxInputAt < MOMENTUM_MAX_MS && boxInputAt > shownAt.current);
+        if (!his || el.clientWidth !== inputWidth) {
+          runDir = 0;
+          // Moved since by something else: what the box shows is no longer his.
+          if (dirty.current && recordTimer.current === undefined) moved.current = true;
+          return;
+        }
+        if (dir !== 0) runDir = dir;
+        dirty.current = true;
+        moved.current = false;
+        clearTimeout(recordTimer.current);
+        recordTimer.current = setTimeout(record, RECORD_QUIET_MS);
+      };
+      // Capture phase: before the click's own handler opens another page.
+      const now = () => { runDir = 0; if (dirty.current && !moved.current && !hold.current) record(); };
+      // A page leaving runs no timer: his last scroll is written before it goes (flushPlaces).
+      // A phone hides a page before it throws it away and seldom says pagehide, and a hidden
+      // page's timers stop: hidden is a leave too.
+      const leave = () => { if (recordTimer.current !== undefined && !moved.current) record(); flushPlaces(); };
+      const onHidden = () => { if (document.visibilityState === 'hidden') leave(); };
+      window.addEventListener('pagehide', leave);
+      document.addEventListener('visibilitychange', onHidden);
+      el.addEventListener('scroll', onScroll, { passive: true });
+      el.addEventListener('pointerdown', now, { capture: true, passive: true });
+      el.addEventListener('keydown', now, { capture: true, passive: true });
+      for (const t of BOX_INPUTS) el.addEventListener(t, onInput, { passive: true });
+      for (const t of PAGE_INPUTS) document.addEventListener(t, onInput, { capture: true, passive: true });
+      return () => {
+        window.removeEventListener('pagehide', leave);
+        document.removeEventListener('visibilitychange', onHidden);
+        el.removeEventListener('scroll', onScroll);
+        el.removeEventListener('pointerdown', now, { capture: true });
+        el.removeEventListener('keydown', now, { capture: true });
+        for (const t of BOX_INPUTS) el.removeEventListener(t, onInput);
+        for (const t of PAGE_INPUTS) document.removeEventListener(t, onInput, { capture: true });
+      };
+    }, { afterCommit: true });
+  }, [containerRef, record, sessionId, shownSignal]);
 
   // Unmounting (Main leaving the left page, a remount): its rows are still drawn.
   useLayoutEffect(() => () => {

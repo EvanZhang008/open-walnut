@@ -19,7 +19,7 @@
  *  - a relative lookup opens only for the newest click on the mounted surface and its source (a late answer popped a viewer elsewhere)
  */
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { locatePath } from '@/api/files';
 import { log } from '@/utils/log';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -43,7 +43,7 @@ export function useEntityClickHandler(
    *  it), never to a lookup with no host or session, which would search every host. */
   relativeToOpener?: boolean,
 ) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const openTask = useOpenTask();
   // The newest click; a relative lookup answers into nothing once this moved past it.
   const seq = useRef(0);

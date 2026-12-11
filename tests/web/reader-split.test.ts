@@ -183,7 +183,7 @@ describe('reading split: ratchets', () => {
     const fn = split.slice(split.indexOf('const setOrient = useCallback'), split.indexOf('const share = clampReaderShare'))
     // A re-landing remount puts the pane back by row (a whole reply) and loses the line being read.
     expect(fn).not.toMatch(/setLand\(/)
-    expect(read('components/sessions/SessionChatHistory.tsx')).toMatch(/useLineAnchor\(\{ containerRef, isAtBottom, shown: routeShown, selectionActive, onResized: readingPlace\.resized \}\)/)
+    expect(read('components/sessions/SessionChatHistory.tsx')).toMatch(/useLineAnchor\(\{ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace\.resized \}\)/)
   })
 
   it('never offered in Tree Mode (its pages are their own split)', () => {

@@ -1,7 +1,8 @@
 /**
  * HeldRouteLocation (web/src/contexts/HeldRouteLocation.tsx): the hidden home page keeps the router
- * location it last showed, so its useNavigate()/useLocation() readers draw nothing for a move of
- * the URL elsewhere, nor for coming back to the same address; a new address on show reaches them.
+ * location it last showed, so a memoised reader right under it draws nothing for a move of the URL
+ * elsewhere, nor for coming back to the same address; a new address on show reaches it. A reader
+ * deeper below a memo is drawn by React 19 anyway (tests/web/stable-navigate.test.ts).
  *
  * Mounted with React under linkedom.
  */

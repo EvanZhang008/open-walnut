@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useCommittedRef } from './useCommittedRef';
+import { useShownSignal, whileShown, type ShownSource } from '@/contexts/RouteShownContext';
 import { fetchSessionHistory, fetchSessionHistoryBefore, HISTORY_LOADING_JOIN_BUDGET_MS, HISTORY_LOADING_JOIN_GAP_MS, HISTORY_TAIL_LIMIT } from '@/api/sessions';
 import { perf } from '@/utils/perf-logger';
 import { hasReadableOpenRows, rowsChange, noteSessionOpenSource, sessionOpenCurrentRecorder, sessionOpenStageRecorder } from '@/utils/session-open-latency';
@@ -170,12 +170,14 @@ export interface RowLinesAsk { asked: number; served: number; wide?: number }
  * remote SSH history pull that would saturate the browser's ~5 HTTP/1.1 lanes
  * during the home fan-out. Flip it true when the column becomes visible to
  * trigger the full fetch. Default true preserves existing callers unchanged.
+ * Or pass the page's RouteShownSignal: the hook watches it, and its caller draws nothing for a
+ * flip (the chat history, whose draw rebuilds every row: 108 ms a return to Home on a big chat).
  * The flip never restarts the open: the read it held back runs then, on its own
  * (a column opened from another route mounts while the route still names that
  * page, shown false, and shows a moment later: 2026-11-17, a restarted open sent
  * its first-screen read twice and its full history landed late).
  */
-export function useSessionHistory(sessionId: string | null, version = 0, enabled = true, linesAsk?: { current: RowLinesAsk }): UseSessionHistoryReturn {
+export function useSessionHistory(sessionId: string | null, version = 0, enabled: ShownSource = true, linesAsk?: { current: RowLinesAsk }): UseSessionHistoryReturn {
   const [messages, setHeldMessages] = useState<SessionHistoryMessage[]>([]);
   // Every read parses its rows anew, so a read that changed nothing (the cache's check against the
   // server, a refresh) handed every row a new object and the whole chat drew again: 2026-12-09, on
@@ -216,7 +218,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // stale closure (version-effect reads it synchronously).
   const messagesRef = useRef<SessionHistoryMessage[]>([]);
   // `enabled` as the page shows it, read by the load when it decides (not one of its deps).
-  const enabledRef = useCommittedRef(enabled);
+  const shownSignal = useShownSignal(enabled);
   /** The read the load held back while not shown; run once it is (the effect after the load). */
   const heldReadRef = useRef<(() => void) | null>(null);
   /** A held delta is the load run again, once shown: its first screen is already in. */
@@ -329,7 +331,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
     let cancelled = false;
     const controller = new AbortController();
-    const shown = () => enabledRef.current;
+    const shown = () => shownSignal.shown;
     /** Hold `read` back until the page shows this chat; dropped with this load. */
     let held: (() => void) | null = null;
     const holdUntilShown = (read: () => void) => {
@@ -892,17 +894,16 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       .catch(() => { if (choose('network')) startNetworkLoad(firstScreenRead ?? undefined); });
 
     return () => { cancelled = true; if (heldReadRef.current === held) heldReadRef.current = null; clearTimeout(graceTimer); clearTimeout(deadline); controller.abort(); };
-    // `enabled` is read through enabledRef: its flip runs the held read (below), never the open again.
+    // `enabled` is read through shownSignal: its flip runs the held read (below), never the open again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, version, heldDeltaRun]);
 
   // The page shows this chat now: the read its load held back goes, once.
-  useEffect(() => {
-    if (!enabled) return;
+  useEffect(() => whileShown(shownSignal, () => {
     const read = heldReadRef.current;
     heldReadRef.current = null;
     read?.();
-  }, [enabled]);
+  }, { afterCommit: true }), [shownSignal]);
 
   useEffect(() => {
     if (!stale) { staleSinceRef.current = 0; setStaleBanner(null); return; }
@@ -933,54 +934,56 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // keep waiting. Effect re-arms only when `stale` flips non-null → null → …,
   // so a persistent failure (e.g. bad SSH key) simply keeps polling every 10s.
   useEffect(() => {
-    if (!sessionId || !stale || !enabled) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    // 10s in prod; tests may shorten via window.__staleRetryMs to avoid a 10s wait.
-    const retryMs = (typeof window !== 'undefined' && (window as unknown as { __staleRetryMs?: number }).__staleRetryMs) || 10_000;
-    // visibleInterval: a hidden tab must not retry full history fetches every
-    // 10s for hours (stale remote sessions are exactly the expensive fetch).
-    // One retry at a time: a retry that is joining a read still arriving can
-    // outlast the interval.
-    let busy = false;
-    const tick = () => {
-      if (busy) return;
-      busy = true;
-      fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
-        (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
-        .then((result) => {
-          if (!cancelled) setLoadingFrom(null);
-          if (cancelled || result.stale) return; // still down — keep the banner, retry next tick
-          // Live read recovered → adopt the fresh parse and drop the banner.
-          setStale(null);
-          const heldLen = messagesRef.current.length;
-          const folded = foldFullPayload(heldFor(result), result, foldOpts());
-          setMessages(folded.messages);
-          setForkBoundaryIndex(foldedBoundary(result, folded));
-          adoptInitialUserText(result.initialUserText);
-          cursorRef.current = folded.cursor;
-          noteGapFold(folded, heldLen);
-          adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
-          setHistoryCache(sessionId, {
-            messages: folded.messages,
-            forkBoundaryIndex: foldedBoundary(result, folded),
-            msgCount: folded.cursor,
-            baseOffset: Math.max(0, folded.cursor - folded.messages.length),
-            initialUserText: result.initialUserText ?? initialUserTextRef.current,
-            gaps: folded.gaps,
-          });
-        })
-        .catch(() => { /* transient: keep the banner, retry next tick */ })
-        .finally(() => { busy = false; });
-    };
-    // The first seconds of a failing read are most often a server restart or a
-    // daemon swap that is about to end: ask again quickly then, so the content
-    // catches up (and the banner never shows) as soon as the host is back.
-    const early = STALE_EARLY_RETRY_MS.filter((t) => t < retryMs)
-      .map((t) => setTimeout(() => { if (!isPageHidden()) tick(); }, t));
-    const cancel = visibleInterval(tick, retryMs);
-    return () => { cancelled = true; controller.abort(); cancel(); early.forEach(clearTimeout); };
-  }, [sessionId, stale, enabled]);
+    if (!sessionId || !stale) return;
+    return whileShown(shownSignal, () => {
+      let cancelled = false;
+      const controller = new AbortController();
+      // 10s in prod; tests may shorten via window.__staleRetryMs to avoid a 10s wait.
+      const retryMs = (typeof window !== 'undefined' && (window as unknown as { __staleRetryMs?: number }).__staleRetryMs) || 10_000;
+      // visibleInterval: a hidden tab must not retry full history fetches every
+      // 10s for hours (stale remote sessions are exactly the expensive fetch).
+      // One retry at a time: a retry that is joining a read still arriving can
+      // outlast the interval.
+      let busy = false;
+      const tick = () => {
+        if (busy) return;
+        busy = true;
+        fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
+          (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
+          .then((result) => {
+            if (!cancelled) setLoadingFrom(null);
+            if (cancelled || result.stale) return; // still down — keep the banner, retry next tick
+            // Live read recovered → adopt the fresh parse and drop the banner.
+            setStale(null);
+            const heldLen = messagesRef.current.length;
+            const folded = foldFullPayload(heldFor(result), result, foldOpts());
+            setMessages(folded.messages);
+            setForkBoundaryIndex(foldedBoundary(result, folded));
+            adoptInitialUserText(result.initialUserText);
+            cursorRef.current = folded.cursor;
+            noteGapFold(folded, heldLen);
+            adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
+            setHistoryCache(sessionId, {
+              messages: folded.messages,
+              forkBoundaryIndex: foldedBoundary(result, folded),
+              msgCount: folded.cursor,
+              baseOffset: Math.max(0, folded.cursor - folded.messages.length),
+              initialUserText: result.initialUserText ?? initialUserTextRef.current,
+              gaps: folded.gaps,
+            });
+          })
+          .catch(() => { /* transient: keep the banner, retry next tick */ })
+          .finally(() => { busy = false; });
+      };
+      // The first seconds of a failing read are most often a server restart or a
+      // daemon swap that is about to end: ask again quickly then, so the content
+      // catches up (and the banner never shows) as soon as the host is back.
+      const early = STALE_EARLY_RETRY_MS.filter((t) => t < retryMs)
+        .map((t) => setTimeout(() => { if (!isPageHidden()) tick(); }, t));
+      const cancel = visibleInterval(tick, retryMs);
+      return () => { cancelled = true; controller.abort(); cancel(); early.forEach(clearTimeout); };
+    }, { afterCommit: true });
+  }, [sessionId, stale, shownSignal]);
 
   // History past the lazy tail is fetched only when the reader asks for it.
   // The one deliberately unbounded fetch — user-initiated, so pinning a browser
@@ -1150,14 +1153,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   }, [sessionId]);
 
   // A new gap fills itself once (GAP_FILL_PAGES pages); the divider offers the rest.
-  useEffect(() => {
-    if (!enabled) return;
+  useEffect(() => whileShown(shownSignal, () => {
     for (const gap of gaps) {
       if (gapAutoFilledRef.current.has(gap.afterKey)) continue;
       gapAutoFilledRef.current.add(gap.afterKey);
       fillHistoryGap(gap.afterKey);
     }
-  }, [gaps, enabled, fillHistoryGap]);
+  }, { afterCommit: true }), [gaps, shownSignal, fillHistoryGap]);
 
   // Only the gaps still inside the rows, with their sides read from them.
   const shownGaps = useMemo(() => liveGaps(messages, gaps), [messages, gaps]);

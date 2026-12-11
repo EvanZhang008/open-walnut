@@ -8,7 +8,7 @@
 
 import { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { MicPopover, ownsMicControl } from '@/components/common/MicPopover';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { useSpeechToText } from '@/hooks/useSpeechToText';
 import { SttDiffModal } from '@/components/common/SttDiffModal';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -167,7 +167,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     return () => { controlRef.current = null; };
   }, [controlRef, discardRecording, finishRecording, isBusy]);
   const sttStatus = useSttStatus();
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
 
   // Dropdown state
   const [showChevron, setShowChevron] = useState(false);

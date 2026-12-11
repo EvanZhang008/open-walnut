@@ -53,6 +53,7 @@ describe('the paths that show Home', () => {
       'web/src/popout/ExtControl.tsx': "a URL's path written as text",
       'web/src/components/layout/Sidebar.tsx': 'dispatches to a Home already at `/`, else navigates there first',
       'web/src/keyboard/KeyboardCommandsHost.tsx': 'New task navigates to `/` first when elsewhere',
+      'web/src/hooks/useStableNavigate.ts': "the router's own join of a path to its basename, not whether Home is drawn",
     };
     const root = path.join(__dirname, '../..');
     const files: string[] = [];

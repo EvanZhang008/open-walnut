@@ -118,12 +118,12 @@ describe('one owner of the reading place', () => {
 
   it('hidden timelines pause pending restores and stop initial pins before held-place gates', () => {
     const hook = read('components/sessions/useReadingPlace.ts')
-    expect(hook).toContain('if (!shownRef.current || !p || !el) return;')
+    expect(hook).toContain('if (!shown() || !p || !el) return;')
     expect(hook).toContain('pending.current.until = Math.max(pending.current.until, performance.now() + PENDING_MS);')
     expect(hook).toContain('recordOwed.current ||= recordTimer.current !== undefined && dirty.current && !moved.current;')
     expect(hook).toContain('if (recordOwed.current && dirty.current && !moved.current) record();')
     const pin = history.slice(history.indexOf('const pin = () => {'))
-    expect(pin.indexOf('!routeShownRef.current || Date.now() - started > 15_000')).toBeLessThan(pin.indexOf('readingPlace.held.current'))
+    expect(pin.indexOf('!isShown(shownSignal) || Date.now() - started > 15_000')).toBeLessThan(pin.indexOf('readingPlace.held.current'))
   })
 
   it('a landing that holds the box follows a new width itself; the line anchor stands down meanwhile', () => {
@@ -147,7 +147,7 @@ describe('one owner of the reading place', () => {
     expect(standDown, 'the resize asks the hold first').toBeGreaterThan(0)
     expect(standDown).toBeLessThan(ro.indexOf('putBack('))
     expect(ro.split('onResized?.(').length, 'the stand-down is the one call: a line put back never stops the hold').toBe(2)
-    expect(history).toContain('useLineAnchor({ containerRef, isAtBottom, shown: routeShown, selectionActive, onResized: readingPlace.resized });')
+    expect(history).toContain('useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });')
   })
 
   it('the stack landing defers to a kept place', () => {

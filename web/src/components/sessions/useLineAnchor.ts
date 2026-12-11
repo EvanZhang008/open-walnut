@@ -36,7 +36,8 @@
  * resize (fullscreen off again) puts that line back, not the end the clamp left.
  * The reader's own input, or a new row, lets go of it.
  */
-import { useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
+import { useEffect, type MutableRefObject, type RefObject } from 'react';
+import { isShown, type RouteShownSignal } from '@/contexts/RouteShownContext';
 import { applyLineAnchor, followsAtResize, lineAnchorDrift, readLineAnchor, type LineAnchor } from './line-anchor';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 import { isTimelineRow } from './timeline-rows';
@@ -50,8 +51,10 @@ export interface UseLineAnchorArgs {
   containerRef: RefObject<HTMLDivElement | null>;
   /** The box follows the end of the conversation (never for the reading pane). */
   isAtBottom: MutableRefObject<boolean>;
-  /** The box is shown: a hidden route reads nothing, and keeps its anchor for when it shows again. */
-  shown: boolean;
+  /** The page the box is on (RouteShownSignalContext; null: always shown). A hidden page reads
+   *  nothing and keeps its anchor; once it shows again the anchor is read again. Watched, never
+   *  drawn for: the timeline draws nothing on a move to and from Home. */
+  shown: RouteShownSignal | null;
   /** A text selection is open: no jump to the end under it. */
   selectionActive: () => boolean;
   /** The box's size changed: true when a kept place that just landed holds the box and
@@ -61,8 +64,6 @@ export interface UseLineAnchorArgs {
 }
 
 export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): void {
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -91,7 +92,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     };
     const read = () => {
       readRaf = 0;
-      if (held || chasing || !shownRef.current || el.clientHeight === 0) return;
+      if (held || chasing || !isShown(shown) || el.clientHeight === 0) return;
       if (el.clientWidth !== w || el.clientHeight !== h) return;
       topAtRead = el.scrollTop;
       following = isAtBottom.current;
@@ -202,7 +203,10 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     el.addEventListener('load', readSoon, true);
     for (const t of INPUTS) el.addEventListener(t, onInput, { passive: true });
     readSoon();
+    // Shown again: the anchor is read again (a read while away was skipped).
+    const unwatch = shown?.watch((now) => { if (now) readSoon(); });
     return () => {
+      unwatch?.();
       ro.disconnect();
       mo.disconnect();
       el.removeEventListener('scroll', readSoon);
@@ -211,5 +215,5 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       if (readRaf) cancelAnimationFrame(readRaf);
       stopChase();
     };
-  }, [containerRef, isAtBottom, selectionActive, onResized]);
+  }, [containerRef, isAtBottom, selectionActive, onResized, shown]);
 }

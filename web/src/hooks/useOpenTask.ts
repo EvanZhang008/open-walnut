@@ -17,7 +17,7 @@
  * the open to its own host through TaskOpenerContext; only web/src/popout/ may provide it.
  */
 import { createContext, useContext, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { openTaskHere, TASK_OPEN_EVENT, type OpenTaskOptions } from '@/utils/open-session';
 
@@ -44,7 +44,7 @@ export function useYieldsToTaskOpen(close: () => void, active = true): void {
 
 /** Stable: one identity for the component's life, so memoized children keep theirs. */
 export function useOpenTask(): OpenTask {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const host = useContext(TaskOpenerContext);
   // Lean: runs the latest render's navigate and host, holds no render alive.
   return useLeanCallback((taskId: string, opts?: OpenTaskOptions) => {

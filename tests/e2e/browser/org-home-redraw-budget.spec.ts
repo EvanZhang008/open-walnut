@@ -399,9 +399,10 @@ const ORG_ARRIVAL = { rowDrawsPerRow: 2, homePanelDraws: 6, orgPageDraws: 2, cha
 
 /** Four long chats open on Home, as the user keeps them, over the user's list; the Org page visited
  *  once (its code loaded, Main picked, as a returning user's Org opens on it) and Home shown again. */
+const HOME_SESSIONS = [NO_THREAD_SESSION, AI_SESSION, COMMENTS_SESSION, REWRITTEN_SESSION]
 async function openFourChatsThenOrg(page: Page): Promise<{ rows: number; home: ReturnType<Page['locator']> }> {
   const tasks = orgTasks()
-  await seedColumns(page, [NO_THREAD_SESSION, AI_SESSION, COMMENTS_SESSION, REWRITTEN_SESSION])
+  await seedColumns(page, HOME_SESSIONS)
   await answerPanelCount(page, '4')
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
@@ -453,11 +454,18 @@ test.describe('four chats open on Home', () => {
       expect(s.draws.TodoPanel ?? 0, JSON.stringify(s.draws)).toBeLessThanOrEqual(1)
     }
     // Coming back draws no row and not the list (before: every row and the list once). Home's chat
-    // panels still draw on show (they read RouteShownContext to start reading again), and so do
-    // their message rows: not from the location, and not guarded here.
+    // panels still draw on show (SessionPanelBody reads RouteShownContext), their message rows too.
     for (const s of toHome) {
       expect(s.draws.TaskRowBody ?? 0, JSON.stringify(s.draws)).toBe(0)
       expect(s.draws.TodoPanel ?? 0, JSON.stringify(s.draws)).toBe(0)
+    }
+    // Neither way draws the chat history of Home's own chats (2026-12-11: it read the route-shown
+    // context, so each return to Home built every row of a big chat again, 108 ms on the user's data;
+    // it watches the page's signal now, tests/web/home-away-chat-history-still.test.ts). The control:
+    // the Org node's chat history is counted by the same key, and it draws on arrival.
+    for (const s of toOrg) expect(s.draws[`SessionChatHistory@${DENSE_SESSION}`] ?? 0, `the node's chat history drew: ${JSON.stringify(s.draws)}`).toBeGreaterThan(0)
+    for (const s of [...toOrg, ...toHome]) {
+      for (const id of HOME_SESSIONS) expect(s.draws[`SessionChatHistory@${id}`] ?? 0, `${id}: ${JSON.stringify(s.draws)}`).toBe(0)
     }
   })
 

@@ -6,7 +6,7 @@
  */
 import { DisclosureChevron } from '@/components/controls';
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { StableLink } from '@/components/common/StableLink';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { fetchConfig, fetchFreshConfig, updateConfig } from '@/api/config';
 import { fetchSession } from '@/api/sessions';
@@ -167,7 +167,7 @@ export function IdleCompactSetting() {
       <div className="idle-compact-setting-help">
         For every session with a one-hour cache; the default is {DEFAULT_IDLE_COMPACT_LIMIT_PERCENT}%. The limit is where
         Claude Code would compact by itself; Walnut compacts before that, and not at all when the limit is unknown.{' '}
-        <Link to="/settings#sessions">All session settings</Link>
+        <StableLink to="/settings#sessions">All session settings</StableLink>
       </div>
       {problem && <div className="idle-compact-error" role="alert">{problem}</div>}
       {note && !problem && <div className="idle-compact-setting-help" role="status">{note}</div>}

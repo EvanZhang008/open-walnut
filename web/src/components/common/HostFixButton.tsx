@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { NotificationFixResult } from '@/api/notifications';
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { getHostFixSnapshot, hostFixTargetKey, runHostFix, subscribeHostFix, type FixTarget } from '@/utils/host-fix-store';
 import { openSessionOnHome } from '@/utils/open-session';
 import { taskPath } from '@/utils/task-path';
@@ -8,7 +8,7 @@ import { openTaskHere } from '@/utils/open-session';
 import { useLocalAgentBlocked } from '@/utils/local-agent-runnable';
 
 export function HostFixButton({ target, name, onNavigate }: { target: FixTarget; name: string; onNavigate?: (to: string) => void }) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   // A repair session runs on Claude Code here: none is offered while it cannot run.
   const agentBlocked = useLocalAgentBlocked();
   const snapshot = useSyncExternalStore(subscribeHostFix, () => getHostFixSnapshot(target), () => getHostFixSnapshot(target));

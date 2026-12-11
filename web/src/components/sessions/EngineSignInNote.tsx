@@ -6,7 +6,7 @@
  * link. The link opens Settings > Sessions at that host's sign-in row and opens its sign-in there
  * (engine-sign-in-model.ts openEngineSignIn), through the router: no page load.
  */
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { parseNotSignedIn, type NotSignedIn } from '../../../../src/core/agents/engine-sign-in-words';
 import { openEngineSignIn } from '@/components/settings/sections/engine-sign-in-model';
 import { log } from '@/utils/log';
@@ -16,7 +16,7 @@ import { useLineClose } from '@/utils/notice-dismiss';
 export { parseNotSignedIn };
 
 function useOpenSignIn(signIn: NotSignedIn, host: string | undefined, sessionId?: string) {
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   return () => {
     log.info('session', 'open engine sign-in from the chat', { sessionId, engine: signIn.engine, host: host ?? null });
     openEngineSignIn(navigate, { engine: signIn.engine, ...(host ? { host } : {}), hostName: signIn.hostName });

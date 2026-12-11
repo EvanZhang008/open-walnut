@@ -1,10 +1,10 @@
-import { countRender } from '@/utils/render-count';
+import { countRender, countRenderOf } from '@/utils/render-count';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
-import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
 import { sendFailureWords } from '@/utils/operation-error-words';
 import { useDraft } from '@/hooks/useDraft';
@@ -782,6 +782,8 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
 
 const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, publishTimeline, readTimeline, readerPane, workingText, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
+  // And by session (`SessionChatHistory@<id>`): a spec can tell Home's chats from the Org node's.
+  countRenderOf('SessionChatHistory', sessionId);
   // Dev-only render counter per session: lets a browser test prove a hot
   // interaction (the pointer over a question mark) never re-renders this tree.
   if (import.meta.env.DEV && typeof window !== 'undefined') {
@@ -969,9 +971,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // and no history past their saved copy and first screen until Home shows them (2026-11-16: two
   // columns behind the Org page pulled 4 to 16 MB each from clouddev on every load and reconnect,
   // on the link the chats on screen were reading through).
-  const routeShown = useContext(RouteShownContext) !== false;
+  // Read and watched from the signal, never the context: a context draws the whole chat on every
+  // move to and from Home, every row built again (108 ms a return on a big chat, 2026-12-11).
+  // One object for the page's life: effects and handlers read it as they would a ref.
+  const shownSignal = useContext(RouteShownSignalContext);
   const linesAsk = useRowLinesAsk();
-  const ownHistory = useSessionHistory(readTimeline ? null : sessionId, historyVersion, routeShown, linesAsk);
+  const ownHistory = useSessionHistory(readTimeline ? null : sessionId, historyVersion, shownSignal, linesAsk);
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
@@ -1093,8 +1098,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [textlessReplyIds, blocks]);
   const foregroundActive = useForegroundActive(sessionId);
   const containerRef = useRef<HTMLDivElement>(null);
-  const routeShownRef = useRef(routeShown);
-  routeShownRef.current = routeShown;
 
   const messagesRef = useRef(loadedMessages);
   messagesRef.current = loadedMessages;
@@ -1957,7 +1960,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const releasePlace = readerPane ? NOOP_RELEASE : readingPlace.release;
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
-  useLineAnchor({ containerRef, isAtBottom, shown: routeShown, selectionActive, onResized: readingPlace.resized });
+  useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });
   const placeHeldFn = useCallback(() => readingPlace.held.current, [readingPlace.held]);
   /** The page's landing is not the load's to make: a question page, or a kept place. */
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
@@ -2624,7 +2627,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
      *  drifted mirror swallows exactly the update that would have brought the
      *  arrow back. React bails out on an unchanged value by itself. */
     const syncArrow = () => {
-      if (!routeShownRef.current) return;
+      if (!isShown(shownSignal)) return;
       const height = el.scrollHeight;
       const client = el.clientHeight;
       // Rows held below the drawn end are below the box too.
@@ -2762,7 +2765,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // and expanding a tool run is a click. Keyboard activation arrives as keydown.
     el.addEventListener('click', markUserInput, { passive: true });
     const onScroll = () => {
-      if (!routeShownRef.current) return;
+      if (!isShown(shownSignal)) return;
       const rawTop = el.scrollTop;
       const rawSh = el.scrollHeight;
       const dTop = rawTop - prevTop;
@@ -2830,7 +2833,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     let resync = false;
     const pollTimer = setInterval(() => {
       // Hidden off Home: no layout read; the first look back takes a fresh baseline.
-      if (!routeShownRef.current) { resync = true; return; }
+      if (!isShown(shownSignal)) { resync = true; return; }
       if (resync) { resync = false; pollSh = el.scrollHeight; prevSh = pollSh; prevTop = el.scrollTop; syncArrow(); return; }
       const sh = el.scrollHeight;
       const dSh = sh - pollSh;
@@ -2869,7 +2872,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const el = containerRef.current;
     if (!el) return undefined;
     return watchOpenedRows(el, {
-      following: () => isAtBottom.current && routeShownRef.current && !selectionActive(),
+      following: () => isAtBottom.current && isShown(shownSignal) && !selectionActive(),
       nearEndPx: NEAR_BOTTOM_PX,
       onReveal: (by) => scrollLog('content', `OPENED-ROW by=${Math.round(by)}`, el),
     });
@@ -2923,101 +2926,103 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const followLook = useRef<{ el: HTMLElement | null; sh: number; top: number; owed: boolean }>({ el: null, sh: 0, top: 0, owed: false });
   useEffect(() => {
     const el = containerRef.current;
+    if (!el) return;
     // Hidden off Home: no follow ticks. The last look is kept, so growth while away is
     // followed on the first tick back.
-    if (!el || !routeShown) return;
-    const look = followLook.current;
-    if (look.el !== el) { look.el = el; look.sh = el.scrollHeight; look.top = el.scrollTop; look.owed = false; }
-    let prevSh = look.sh;
-    let prevTop = look.top;
-    let owed = look.owed;
-    // Aggregate log (one line per 2s at most): a per-frame line during streaming
-    // would be its own main-thread problem, and the useful signal is "how much
-    // did the follower have to close, how often".
-    let closes = 0;
-    let maxGap = 0;
-    let lastLog = 0;
-    const step = () => {
-      const sh = el.scrollHeight;
-      const top = el.scrollTop;
-      const grew = sh > prevSh + 0.5;
-      const readerMoved = top < prevTop - 0.5;
-      prevSh = sh;
-      prevTop = top;
-      look.sh = sh;
-      look.top = top;
-      if (readerMoved) owed = false;
-      if (grew && isAtBottom.current) {
-        // Who grew it: the reader's own click/key (leave it, the arrow answers) or
-        // the app writing output (follow it).
-        owed = Date.now() - lastUserInput.current >= FOLLOW_INPUT_QUIET_MS;
-      }
-      if (!owed) return;
-      // Intent lost (wheel-up, a drag away, the arrow's own hide) ends it.
-      if (!isAtBottom.current) { owed = false; return; }
-      // Mid-gesture: let the fingers finish before touching scrollTop, or the
-      // write lands inside their scroll and reads as the box fighting back.
-      if (Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS) return;
-      if (selectionActive()) { noteSuppressedScroll(); return; }
-      const gap = sh - top - el.clientHeight;
-      if (gap <= 2) { owed = false; return; }
-      el.scrollTop = sh;
-      prevTop = el.scrollTop;
-      owed = false;
-      closes++;
-      if (gap > maxGap) maxGap = gap;
-      const now = Date.now();
-      if (now - lastLog > 2000) {
-        lastLog = now;
-        console.log(`[scroll-follow:${sid8}] closed n=${closes} maxGap=${Math.round(maxGap)} sh=${Math.round(sh)} streaming=${isStreaming}`);
-        closes = 0; maxGap = 0;
-      }
-    };
-    const tick = () => { step(); look.owed = owed; look.top = el.scrollTop; };
-    // Per-frame while streaming text grows the transcript: text arrives every ~150ms, and half a
-    // second of lag behind live output is visible as the view trailing the words. Only while it
-    // grows: the frames stop once the transcript held its height for FOLLOW_STILL_FRAMES frames, and the
-    // next growth (seen by the content observer, or the 2Hz tick) starts them again. A frame loop
-    // for the whole turn read scrollHeight at every frame of a turn that wrote nothing for minutes
-    // (a tool running), forcing a style and layout of the page per frame per streaming column
-    // (2026-12-10, the Mac app's page on Org; tests/e2e/browser/idle-frame-loops.spec.ts).
-    let raf = 0;
-    let still = 0;
-    const loop = () => {
-      raf = 0;
-      const was = prevSh;
-      tick();
-      // A follow held by fresh input acts within the input-quiet window, so it keeps the frames; one
-      // held by a selection may wait for minutes, and the 2Hz tick closes it once the selection ends.
-      const actsSoon = owed && Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS;
-      if (Math.abs(prevSh - was) > 0.5 || actsSoon) still = 0; else still++;
-      if (still < FOLLOW_STILL_FRAMES) raf = requestAnimationFrame(loop);
-    };
-    const burst = () => { still = 0; if (isStreaming && !raf) raf = requestAnimationFrame(loop); };
-    // 2Hz always: the post-turn shapes (scrollbar track, font swap, decoded
-    // image) each open the gap once, and one tick closes it.
-    const timer = setInterval(() => { const was = prevSh; tick(); if (Math.abs(prevSh - was) > 0.5) burst(); }, 500);
-    // A row that grows or a row that arrives wakes the frames; only while streaming, the frames' one use.
-    const content = isStreaming && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(burst) : null;
-    let rows: MutationObserver | null = null;
-    if (content) {
-      for (const child of el.children) content.observe(child);
-      rows = new MutationObserver((records) => {
-        for (const r of records) {
-          for (const n of r.removedNodes) if (n instanceof Element) content.unobserve(n);
-          for (const n of r.addedNodes) if (n instanceof Element) content.observe(n);
+    return whileShown(shownSignal, () => {
+      const look = followLook.current;
+      if (look.el !== el) { look.el = el; look.sh = el.scrollHeight; look.top = el.scrollTop; look.owed = false; }
+      let prevSh = look.sh;
+      let prevTop = look.top;
+      let owed = look.owed;
+      // Aggregate log (one line per 2s at most): a per-frame line during streaming
+      // would be its own main-thread problem, and the useful signal is "how much
+      // did the follower have to close, how often".
+      let closes = 0;
+      let maxGap = 0;
+      let lastLog = 0;
+      const step = () => {
+        const sh = el.scrollHeight;
+        const top = el.scrollTop;
+        const grew = sh > prevSh + 0.5;
+        const readerMoved = top < prevTop - 0.5;
+        prevSh = sh;
+        prevTop = top;
+        look.sh = sh;
+        look.top = top;
+        if (readerMoved) owed = false;
+        if (grew && isAtBottom.current) {
+          // Who grew it: the reader's own click/key (leave it, the arrow answers) or
+          // the app writing output (follow it).
+          owed = Date.now() - lastUserInput.current >= FOLLOW_INPUT_QUIET_MS;
         }
-      });
-      rows.observe(el, { childList: true });
-    }
-    burst();
-    return () => {
-      clearInterval(timer);
-      if (raf) cancelAnimationFrame(raf);
-      content?.disconnect();
-      rows?.disconnect();
-    };
-  }, [sid8, isStreaming, selectionActive, noteSuppressedScroll, routeShown]);
+        if (!owed) return;
+        // Intent lost (wheel-up, a drag away, the arrow's own hide) ends it.
+        if (!isAtBottom.current) { owed = false; return; }
+        // Mid-gesture: let the fingers finish before touching scrollTop, or the
+        // write lands inside their scroll and reads as the box fighting back.
+        if (Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS) return;
+        if (selectionActive()) { noteSuppressedScroll(); return; }
+        const gap = sh - top - el.clientHeight;
+        if (gap <= 2) { owed = false; return; }
+        el.scrollTop = sh;
+        prevTop = el.scrollTop;
+        owed = false;
+        closes++;
+        if (gap > maxGap) maxGap = gap;
+        const now = Date.now();
+        if (now - lastLog > 2000) {
+          lastLog = now;
+          console.log(`[scroll-follow:${sid8}] closed n=${closes} maxGap=${Math.round(maxGap)} sh=${Math.round(sh)} streaming=${isStreaming}`);
+          closes = 0; maxGap = 0;
+        }
+      };
+      const tick = () => { step(); look.owed = owed; look.top = el.scrollTop; };
+      // Per-frame while streaming text grows the transcript: text arrives every ~150ms, and half a
+      // second of lag behind live output is visible as the view trailing the words. Only while it
+      // grows: the frames stop once the transcript held its height for FOLLOW_STILL_FRAMES frames, and the
+      // next growth (seen by the content observer, or the 2Hz tick) starts them again. A frame loop
+      // for the whole turn read scrollHeight at every frame of a turn that wrote nothing for minutes
+      // (a tool running), forcing a style and layout of the page per frame per streaming column
+      // (2026-12-10, the Mac app's page on Org; tests/e2e/browser/idle-frame-loops.spec.ts).
+      let raf = 0;
+      let still = 0;
+      const loop = () => {
+        raf = 0;
+        const was = prevSh;
+        tick();
+        // A follow held by fresh input acts within the input-quiet window, so it keeps the frames; one
+        // held by a selection may wait for minutes, and the 2Hz tick closes it once the selection ends.
+        const actsSoon = owed && Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS;
+        if (Math.abs(prevSh - was) > 0.5 || actsSoon) still = 0; else still++;
+        if (still < FOLLOW_STILL_FRAMES) raf = requestAnimationFrame(loop);
+      };
+      const burst = () => { still = 0; if (isStreaming && !raf) raf = requestAnimationFrame(loop); };
+      // 2Hz always: the post-turn shapes (scrollbar track, font swap, decoded
+      // image) each open the gap once, and one tick closes it.
+      const timer = setInterval(() => { const was = prevSh; tick(); if (Math.abs(prevSh - was) > 0.5) burst(); }, 500);
+      // A row that grows or a row that arrives wakes the frames; only while streaming, the frames' one use.
+      const content = isStreaming && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(burst) : null;
+      let rows: MutationObserver | null = null;
+      if (content) {
+        for (const child of el.children) content.observe(child);
+        rows = new MutationObserver((records) => {
+          for (const r of records) {
+            for (const n of r.removedNodes) if (n instanceof Element) content.unobserve(n);
+            for (const n of r.addedNodes) if (n instanceof Element) content.observe(n);
+          }
+        });
+        rows.observe(el, { childList: true });
+      }
+      burst();
+      return () => {
+        clearInterval(timer);
+        if (raf) cancelAnimationFrame(raf);
+        content?.disconnect();
+        rows?.disconnect();
+      };
+    });
+  }, [sid8, isStreaming, selectionActive, noteSuppressedScroll, shownSignal]);
 
   // Mark initial load done once Phase 2 completes for the first time.
   // This prevents force-scroll from firing on batch-refresh re-fetches
@@ -3191,7 +3196,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const pin = () => {
       raf = null;
       if (stopped) return;
-      if (!routeShownRef.current || Date.now() - started > 15_000) { stop(); return; }
+      if (!isShown(shownSignal) || Date.now() - started > 15_000) { stop(); return; }
       // A question page owns its landing (a reload restores it): never pin it.
       if (onQuestionPageRef.current) { stop(); return; }
       // A stack landing put the box at a passage (it can run before this effect
@@ -3353,7 +3358,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const el = containerRef.current;
     if (!el) return;
     const onLoad = (e: Event) => {
-      if (!routeShownRef.current || !isAtBottom.current) return;
+      if (!isShown(shownSignal) || !isAtBottom.current) return;
       if (selectionActive()) { noteSuppressedScroll(); return; }
       const target = e.target as HTMLElement;
       if (target.tagName !== 'IMG') return;
@@ -3374,83 +3379,86 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [sessionId]);
 
   // Path B-2: Container resize (sibling components loading) — debounced
+  // Hidden off Home: none. Shown again: a fresh baseline, after the commit that shows the page.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !routeShown) return;
-    // The room the rows are read in: the box less the chrome that lies over it.
-    // With the chat_glass_edges experiment on, the main timeline's box runs on
-    // under the composer and under a floating strip above it (--sp-composer-h,
-    // --sp-top-h, session-scroll-glass.css), so a taller composer or strip
-    // shrinks this room, not the box. Only that timeline: Tree Mode's left pages
-    // and the reader pane sit outside the panel body and inherit the composer's
-    // height without lying under it. Off, the room is the box, which the in-flow
-    // composer shrinks. Both are the same shrink here.
-    const roomOf = () => {
-      if (!el.matches('.session-panel.is-glass-chat .session-panel-body .session-history')) return el.clientHeight;
-      const cs = getComputedStyle(el);
-      const under = (name: string) => parseFloat(cs.getPropertyValue(name)) || 0;
-      return el.clientHeight - under('--sp-composer-h') - under('--sp-top-h');
-    };
-    let prevHeight = roomOf();
-    const ro = new ResizeObserver(() => {
-      if (!routeShownRef.current) return;
-      const newHeight = roomOf();
-      const delta = newHeight - prevHeight;
-      if (delta !== 0) {
-        scrollLog('resize', `delta=${delta > 0 ? '+' : ''}${Math.round(delta)}`, el);
-        prevHeight = newHeight;
-      }
-      // A SHRINK while following is closed right here, before paint. Every time
-      // the composer grows (textarea autogrow, the recap tip landing after a
-      // turn, a note opening) the room loses exactly that height off its bottom
-      // edge, and the browser keeps scrollTop where it was: the newest rows would
-      // sit under the composer for the debounce window (250ms, a visible flash on
-      // every typed newline). ResizeObserver callbacks run after layout and before
-      // paint, so a pin here is never seen. The debounced pass below stays as
-      // the net for growth that lands in several steps.
-      //
-      // Gates: only while following, never over a selection, and only for the
-      // gap the shrink itself opened (`shrinkOwed`, accumulated across shrinks
-      // that land in quick succession). A larger gap means the transcript grew
-      // at the same time, and whether to follow THAT is the geometric follower's
-      // decision above (it refuses growth the reader caused, e.g. a click that
-      // expanded a tool run); this pin never overrides it. No input-quiet gate
-      // here: a shrink is the composer's doing, never the transcript's, and
-      // "wheel to the end, start typing" must stay frame-perfect. A box that
-      // measured 0 (a column the narrow layout hides) has nothing to pin.
-      const closeShrinkGap = () => {
-        const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
-        if (gap <= 2) { shrinkOwed.current = 0; return; }
-        if (gap <= shrinkOwed.current + 2) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    return whileShown(shownSignal, () => {
+      // The room the rows are read in: the box less the chrome that lies over it.
+      // With the chat_glass_edges experiment on, the main timeline's box runs on
+      // under the composer and under a floating strip above it (--sp-composer-h,
+      // --sp-top-h, session-scroll-glass.css), so a taller composer or strip
+      // shrinks this room, not the box. Only that timeline: Tree Mode's left pages
+      // and the reader pane sit outside the panel body and inherit the composer's
+      // height without lying under it. Off, the room is the box, which the in-flow
+      // composer shrinks. Both are the same shrink here.
+      const roomOf = () => {
+        if (!el.matches('.session-panel.is-glass-chat .session-panel-body .session-history')) return el.clientHeight;
+        const cs = getComputedStyle(el);
+        const under = (name: string) => parseFloat(cs.getPropertyValue(name)) || 0;
+        return el.clientHeight - under('--sp-composer-h') - under('--sp-top-h');
       };
-      if (delta < 0 && el.clientHeight > 0 && isAtBottom.current && !selectionActive()) {
-        shrinkOwed.current += -delta;
-        closeShrinkGap();
-        // Chromium keeps that write. WebKit reads it back correctly and then
-        // REVERTS it at the frame's commit (the next scroll event carries the
-        // pre-shrink position again: async scrolling overwrites a main-thread
-        // write made in the ResizeObserver phase), while a write one frame later
-        // sticks. So chase for a few frames, the way the composer-prefill jump
-        // does, and stop the moment the reader is not following any more.
-        if (shrinkChaseRaf.current !== null) cancelAnimationFrame(shrinkChaseRaf.current);
-        let frames = 0;
-        const chase = () => {
-          shrinkChaseRaf.current = null;
-          if (!routeShownRef.current || !isAtBottom.current || selectionActive()) { shrinkOwed.current = 0; return; }
-          closeShrinkGap();
-          if (frames++ < 3) shrinkChaseRaf.current = requestAnimationFrame(chase);
-          else shrinkOwed.current = 0;
+      let prevHeight = roomOf();
+      const ro = new ResizeObserver(() => {
+        if (!isShown(shownSignal)) return;
+        const newHeight = roomOf();
+        const delta = newHeight - prevHeight;
+        if (delta !== 0) {
+          scrollLog('resize', `delta=${delta > 0 ? '+' : ''}${Math.round(delta)}`, el);
+          prevHeight = newHeight;
+        }
+        // A SHRINK while following is closed right here, before paint. Every time
+        // the composer grows (textarea autogrow, the recap tip landing after a
+        // turn, a note opening) the room loses exactly that height off its bottom
+        // edge, and the browser keeps scrollTop where it was: the newest rows would
+        // sit under the composer for the debounce window (250ms, a visible flash on
+        // every typed newline). ResizeObserver callbacks run after layout and before
+        // paint, so a pin here is never seen. The debounced pass below stays as
+        // the net for growth that lands in several steps.
+        //
+        // Gates: only while following, never over a selection, and only for the
+        // gap the shrink itself opened (`shrinkOwed`, accumulated across shrinks
+        // that land in quick succession). A larger gap means the transcript grew
+        // at the same time, and whether to follow THAT is the geometric follower's
+        // decision above (it refuses growth the reader caused, e.g. a click that
+        // expanded a tool run); this pin never overrides it. No input-quiet gate
+        // here: a shrink is the composer's doing, never the transcript's, and
+        // "wheel to the end, start typing" must stay frame-perfect. A box that
+        // measured 0 (a column the narrow layout hides) has nothing to pin.
+        const closeShrinkGap = () => {
+          const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+          if (gap <= 2) { shrinkOwed.current = 0; return; }
+          if (gap <= shrinkOwed.current + 2) el.scrollTop = el.scrollHeight;
         };
-        shrinkChaseRaf.current = requestAnimationFrame(chase);
-      }
-      debouncedScroll('resize');
-    });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      if (shrinkChaseRaf.current !== null) cancelAnimationFrame(shrinkChaseRaf.current);
-    };
-  }, [debouncedScroll, scrollLog, selectionActive, routeShown]);
+        if (delta < 0 && el.clientHeight > 0 && isAtBottom.current && !selectionActive()) {
+          shrinkOwed.current += -delta;
+          closeShrinkGap();
+          // Chromium keeps that write. WebKit reads it back correctly and then
+          // REVERTS it at the frame's commit (the next scroll event carries the
+          // pre-shrink position again: async scrolling overwrites a main-thread
+          // write made in the ResizeObserver phase), while a write one frame later
+          // sticks. So chase for a few frames, the way the composer-prefill jump
+          // does, and stop the moment the reader is not following any more.
+          if (shrinkChaseRaf.current !== null) cancelAnimationFrame(shrinkChaseRaf.current);
+          let frames = 0;
+          const chase = () => {
+            shrinkChaseRaf.current = null;
+            if (!isShown(shownSignal) || !isAtBottom.current || selectionActive()) { shrinkOwed.current = 0; return; }
+            closeShrinkGap();
+            if (frames++ < 3) shrinkChaseRaf.current = requestAnimationFrame(chase);
+            else shrinkOwed.current = 0;
+          };
+          shrinkChaseRaf.current = requestAnimationFrame(chase);
+        }
+        debouncedScroll('resize');
+      });
+      ro.observe(el);
+      return () => {
+        ro.disconnect();
+        if (shrinkChaseRaf.current !== null) cancelAnimationFrame(shrinkChaseRaf.current);
+      };
+    }, { afterCommit: true });
+  }, [debouncedScroll, scrollLog, selectionActive, shownSignal]);
 
   // Click handler for the scroll-to-bottom arrow
   const handleScrollToBottom = useCallback(() => {
@@ -3878,23 +3886,25 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // reads the box, which there lays the whole of Home out again.
   // Back on show it goes on where it stopped.
   useEffect(() => {
-    if (heldRows <= 0 || !routeShown) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const key = `${sessionId}:${windowGrowth}`;
-    const step = (): boolean => {
-      const since = Date.now() - lastScrollAt.current;
-      if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) {
-        timer = setTimeout(() => { release = takeGrowthTurn(growthOwner, key, step, { first: true }); }, STEP_SCROLL_QUIET_MS);
-        return false;
-      }
-      const el = containerRef.current;
-      if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
-      startTransition(() => setWindowGrowth((n) => n + 1));
-      return true;
-    };
-    let release = takeGrowthTurn(growthOwner, key, step);
-    return () => { if (timer) clearTimeout(timer); release(); };
-  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, routeShown, growthOwner]);
+    if (heldRows <= 0) return;
+    return whileShown(shownSignal, () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const key = `${sessionId}:${windowGrowth}`;
+      const step = (): boolean => {
+        const since = Date.now() - lastScrollAt.current;
+        if (pendingJump.current || since < STEP_SCROLL_QUIET_MS) {
+          timer = setTimeout(() => { release = takeGrowthTurn(growthOwner, key, step, { first: true }); }, STEP_SCROLL_QUIET_MS);
+          return false;
+        }
+        const el = containerRef.current;
+        if (el) stepPlace.current = { sid: sessionId, ...takePlace(el, windowBoundOn), step: windowGrowth + 1, growth: true };
+        startTransition(() => setWindowGrowth((n) => n + 1));
+        return true;
+      };
+      let release = takeGrowthTurn(growthOwner, key, step);
+      return () => { if (timer) clearTimeout(timer); release(); };
+    });
+  }, [historyParts, heldRows, sessionId, windowGrowth, windowBoundOn, shownSignal, growthOwner]);
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;

@@ -3,7 +3,7 @@
  * their node of the Org page, any other task's in its Threads view beside its chat. One way for every
  * link to a thread: a chat message's thread line (sessions/reply-thread-line.tsx).
  */
-import { useNavigate } from 'react-router-dom';
+import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -14,7 +14,7 @@ import { askThreadFocus, type FocusAt } from './thread-focus';
 
 export function useOpenThread(): (node: string, thread?: string, here?: string, where?: FocusAt) => void {
   const store = useTaskStoreActions();
-  const navigate = useNavigate();
+  const navigate = useStableNavigate();
   const openTask = useOpenTask();
   // No thread: the node's Threads list itself, none of its cards marked. `here`: the Threads view on
   // screen that lists this thread (its node's own, or one of a task below it, ThreadsViewSearch.tsx):
