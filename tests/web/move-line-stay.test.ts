@@ -1,8 +1,12 @@
 /**
  * The older "Moved to" line (thread-moves.ts) is dropped only for a card that gets a stay saying where
  * it went (leave-motion-stay.ts staysForMove; 2026-12-08 review R5). Before, with the stays and the
- * motion on, the list dropped every line: a move that got no stay (his own leave, the release of his
- * stay, nowhere to name) then said nothing at all. Invented garden data.
+ * motion on, the list dropped every line: a move that got no stay (his own leave, nowhere to name) then
+ * said nothing at all. The release of his own stay (its clock, his Clear all) no longer keeps its line
+ * (2026-12-11, measured on the deployed build: the line went 6 s after his Clear all and every card below
+ * moved up 38 px per line, a second move of the list); the greyed card already said what he did, so the
+ * moves model leaves it out (thread-moves.ts releasedBetween; tests/web/move-line-stay-kinds.test.ts).
+ * Invented garden data.
  */
 import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'

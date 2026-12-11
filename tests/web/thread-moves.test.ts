@@ -145,6 +145,34 @@ describe('the line a moved card leaves', () => {
     expect(stepMoves(b, acked, lines)).toEqual([])
   })
 
+  it('a card his own press held greyed in its place leaves no line when its stay lets it go; the same card not held does', () => {
+    // 2026-12-11, measured on the deployed build: Clear all on two greyed cards whose real group was
+    // another left two lines, and 6 s later the cards below moved up 76 px, a second move of the list.
+    const held = (id: string) => (id === 'b' ? 'his' as const : undefined)
+    const before = placesOf(groups({ needs: [c('a'), c('b'), c('n')] }), held)
+    const after = placesOf(groups({ needs: [c('a')], read: [c('b'), c('n')] }))
+    // b stood as a stay and went to For your information (a group on screen): no line; n, never pressed, keeps its line.
+    expect(movesBetween(before, after, on()).map((m) => [m.id, m.to])).toEqual([['n', 'read']])
+    // The same move with b not a stay: its line, as before.
+    expect(movesBetween(placesOf(groups({ needs: [c('a'), c('b'), c('n')] })), after, on()).map((m) => m.id)).toEqual(['b', 'n'])
+    // Into a folded group too.
+    expect(movesBetween(before, placesOf(groups({ needs: [c('a'), c('n')], working: [c('b')] })), on()).map((m) => m.id)).toEqual([])
+    // A stay that stays, and one whose card comes back live in its own group (news ended its grey): no move, no line.
+    expect(movesBetween(before, placesOf(groups({ needs: [c('a'), c('b'), c('n')] }), held), on())).toEqual([])
+    expect(movesBetween(before, placesOf(groups({ needs: [c('b'), c('a'), c('n')] })), on())).toEqual([])
+    // News (or his Undo) ended its grey, its place still held, and the card moved then: not his release, its line.
+    expect(movesBetween(before, placesOf(groups({ needs: [c('a'), c('n')], read: [c('b')] }), () => 'held'), on()).map((m) => m.id)).toEqual(['b'])
+    // A stay that is not his press (its node closed it, a card only holding its place) let go: its line, as before.
+    const other = placesOf(groups({ needs: [c('a'), c('b'), c('n')] }), (id) => (id === 'b' ? 'held' : undefined))
+    expect(movesBetween(other, after, on()).map((m) => m.id)).toEqual(['b', 'n'])
+    // Through stepMoves too: the release adds no line and leaves the lines on show as they were.
+    const line = { id: 'z', title: 'Card z', from: 'needs' as const, to: 'working' as const, index: 3 }
+    const z = (p: Partial<G>) => groups({ ...p, working: [...(p.working ?? []), c('z')] })
+    const was = { places: placesOf(z({ needs: [c('a'), c('b')] }), held), shown: on(), epoch: 0 }
+    const now = { places: placesOf(z({ needs: [c('a')], read: [c('b')] })), shown: on(), epoch: 0 }
+    expect(stepMoves(was, now, [line])).toEqual([line])
+  })
+
   it('the lines are stepped in a layout effect, so a line is on the page in the frame its card leaves', () => {
     const src = readFileSync(join(__dirname, '../../web/src/components/org/thread-moves.ts'), 'utf8')
     const hook = src.slice(src.indexOf('export function useThreadMoves('))

@@ -10,7 +10,14 @@
  * label: the label and every key in it inside its card, overlapping no other visible thing on the
  * card, and nothing on the card pushed past the card's edge. A place where Clear all does not fit
  * draws none (tests/web/ack-clear-guard.test.ts EXEMPT says why), and the card-level label of the
- * same list still offers it. Stills of each, light theme, in test-results/ackclear-fit. Never production.
+ * same list still offers it. Stills of each, light theme, in test-results/ackclear-fit.
+ *
+ * And his Clear all on a card his choice greyed in Needs you, whose real group is now another (the
+ * groups it may go to opened, so it lands on screen): the card goes with no "Moved to" line where it
+ * stood, and nothing below it moves once it has gone (thread-moves.ts releasedBetween; 2026-12-11,
+ * measured on the deployed build: the line went 6 s after his press and every card below moved up 38 px
+ * per line). The spec has no page clock, so the list is watched for one line's time (MOVE_NOTE_MS, read
+ * from the source) and the tops are read again after it. Never production.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
@@ -39,6 +46,11 @@ const KINDS: readonly Kind[] = ['card', 'box', 'choice', 'node-closed', 'approva
 /** Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. */
 const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box', 'node-closed'])
 const leads = new Map<string, { project: string; lead: string; below: string; sid: string; ids: Record<Kind, string> }>()
+// How long a "Moved to" line stands (thread-moves.ts; that module is not loaded here).
+const MOVE_NOTE_MS = Number(/export const MOVE_NOTE_MS = ([\d_]+);/.exec(fs.readFileSync('web/src/components/org/thread-moves.ts', 'utf8'))![1]!.replace(/_/g, ''))
+/** The lead whose greyed choice Clear all lets go: the card he presses, the cards beside it, and a card in each folded group it may go to. */
+const CLEAR = { name: 'clear', window: 1280 } as const
+const cleared = { project: '', lead: '', sid: '', pressed: '', beside: [] as string[] }
 const made: string[] = []
 let walnutHome = ''
 let restore: RestoreServerFlags | null = null
@@ -91,6 +103,29 @@ test.beforeAll(async ({ request }) => {
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixture.fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead })
     leads.set(w.name, { project, lead, below, sid: '', ids: { card: id(0), box: id(1), choice: id(2), 'node-closed': id(3), approval: id(4) } })
   }
+  {
+    const project = `Allotment clear ${STAMP}`
+    cleared.project = project
+    // A project with work in it gets a lead.
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Bed work ${STAMP}`, project, source: 'local' })).task.id)
+    cleared.lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(cleared.lead)
+    const id = (k: number) => `th-${`0c9a${k}`.padStart(12, '0')}`
+    const ask = (k: number, topic: string) => ({
+      id: id(k), title: `The ${topic} ${STAMP}`, titled: true, state: 'needs', createdAt: at(80 - k), updatedAt: at(10 - k), needsAt: at(10 - k),
+      reply: `Plant the ${topic} this week or next?`, ask: `Plant the ${topic} this week or next?`,
+      options: [{ id: 'o-now', label: 'This week', recommended: true }, { id: 'o-later', label: 'Next week' }],
+      messages: [{ id: `tm-${`0c9b${k}`.padStart(12, '0')}`, at: at(60 - k), text: `When should the ${topic} go in?`, via: 'chat' }],
+    })
+    const plain = (k: number, topic: string, state: string) => ({ id: id(k), title: `The ${topic} ${STAMP}`, titled: true, state, createdAt: at(90 - k), updatedAt: at(20 - k),
+      messages: [{ id: `tm-${`0c9b${k}`.padStart(12, '0')}`, at: at(50 - k), text: `Please see to the ${topic}.`, via: 'chat' }] })
+    const threads = [ask(0, 'bean rows'), ask(1, 'pea sticks'), ask(2, 'leek bed'), ask(3, 'onion sets'), plain(4, 'mulch run', 'working'), plain(5, 'hose reel', 'pending')]
+    fs.writeFileSync(`${walnutHome}/org/threads/${cleared.lead}.json`, JSON.stringify({ version: 1, taskId: cleared.lead, threads }))
+    await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixture.fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: cleared.lead })
+    cleared.pressed = id(0)
+    cleared.beside = [id(1), id(2), id(3)]
+    await expect.poll(async () => (cleared.sid = (await (await request.get(`/api/tasks/${cleared.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  }
   for (const l of leads.values()) {
     await expect.poll(async () => (l.sid = (await (await request.get(`/api/tasks/${l.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   }
@@ -125,8 +160,7 @@ async function fit(slot: Locator): Promise<{ label: number; card: number; inside
   })
 }
 
-async function open(page: Page, w: (typeof WIDTHS)[number]): Promise<{ rail: Locator; l: NonNullable<ReturnType<typeof leads.get>> }> {
-  const l = leads.get(w.name)!
+async function open(page: Page, w: { name: string; window: number }, l: { project: string; ids: { card: string } } = leads.get(w.name)!): Promise<{ rail: Locator }> {
   await page.setViewportSize({ width: w.window, height: 900 })
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
@@ -145,7 +179,7 @@ async function open(page: Page, w: (typeof WIDTHS)[number]): Promise<{ rail: Loc
   await expect(rail.getByTestId('org-thread-groups')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator(cardSel(l.ids.card))).toBeVisible({ timeout: 30_000 })
   await resting(page, rail)
-  return { rail, l }
+  return { rail }
 }
 
 for (const w of WIDTHS) {
@@ -235,3 +269,57 @@ for (const w of WIDTHS) {
     expect(errors).toEqual([])
   })
 }
+
+test('Clear all on his greyed choice: the card goes to its group with no line, and nothing below it moves after', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { rail } = await open(page, CLEAR, { project: cleared.project, ids: { card: cleared.pressed } })
+  const group = (g: string) => rail.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
+  // The folded groups his choice may send the card to, opened where the list draws them: where it goes is on screen.
+  const opened: string[] = []
+  for (const g of ['working', 'waiting']) {
+    if (!(await group(g).count())) continue
+    if ((await group(g).getAttribute('data-open')) !== 'true') await group(g).getByTestId('org-thread-group-head').click()
+    await expect(group(g)).toHaveAttribute('data-open', 'true')
+    opened.push(g)
+  }
+  console.log('ackclear clear opened', JSON.stringify(opened))
+  const inNeeds = group('needs').locator(`[data-testid="org-thread"][data-thread-id="${cleared.pressed}"]:not([data-copy])`)
+  const card = await openCard(page, cleared.pressed)
+  await card.getByTestId('org-answer-option').filter({ hasText: 'This week' }).click()
+  await expect(page.locator(`${cardSel(cleared.pressed)}[data-ack-stay]`)).toHaveCount(1, { timeout: 15_000 })
+  // Greyed in Needs you, where he pressed; the server has filed his choice, so its own group is another.
+  await expect(inNeeds).toHaveCount(1)
+  await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${cleared.lead}/threads`)).json()) as { threads: Array<{ id: string; state: string }> }).threads.find((t) => t.id === cleared.pressed)?.state, { timeout: 30_000 }).not.toBe('needs')
+  await page.mouse.move(0, 0)
+  const topOf = (id: string) => rail.evaluate((el, x) => Math.round(el.querySelector(`[data-testid="org-thread"][data-thread-id="${x}"]:not([data-copy])`)!.getBoundingClientRect().top), id)
+  const at = await topOf(cleared.pressed)
+  const below: string[] = []
+  for (const id of cleared.beside) if ((await topOf(id)) > at) below.push(id)
+  expect(below.length, 'cards stand below the one he pressed').toBeGreaterThan(0)
+  const notes = rail.getByTestId('org-thread-move-note')
+  await expect(notes).toHaveCount(0)
+
+  await card.getByTestId('thread-ack-stay-clear').click()
+  await expect(inNeeds).toHaveCount(0, { timeout: 15_000 })
+  // The line would be drawn in the commit the card leaves: none.
+  expect(await notes.count(), 'no "Moved to" line where the greyed card stood').toBe(0)
+  // It landed in the group the server put it in, when that group is opened.
+  const state = ((await (await page.request.get(`/api/v1/tasks/${cleared.lead}/threads`)).json()) as { threads: Array<{ id: string; state: string }> }).threads.find((t) => t.id === cleared.pressed)?.state
+  const landed = opened.map((g) => `section[data-group="${g}"] [data-testid="org-thread"][data-thread-id="${cleared.pressed}"]:not([data-copy])`).join(', ')
+  console.log('ackclear clear landed', state, landed ? await rail.locator(landed).count() : 'no fold opened')
+  if (opened.length === 2) await expect(rail.locator(landed)).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.locator(`[data-testid="thread-leaving"][data-leaving-id="${cleared.pressed}"]`)).toHaveCount(0, { timeout: 15_000 })
+  await resting(page, rail)
+  const tops = () => Promise.all(below.map(topOf))
+  const gone = await tops()
+  // Watched for one line's time and a second more: no line comes, and the cards beside it stay where they were.
+  const until = Date.now() + MOVE_NOTE_MS + 1_000
+  while (Date.now() < until) {
+    expect(await notes.count(), 'no "Moved to" line while it would have stood').toBe(0)
+    await page.waitForTimeout(200)
+  }
+  expect(await tops(), 'the cards beside it keep their tops once it has gone').toEqual(gone)
+  console.log('ackclear clear tops', JSON.stringify({ below, gone }))
+  expect(errors).toEqual([])
+})

@@ -13,7 +13,12 @@
  * himself, so the card just goes. Read from the card (its `ackedAt` newer, or closed acked by him),
  * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
  * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
- * thread-left.ts: the card's `left`).
+ * thread-left.ts: the card's `left`). So does a card his own press held greyed in its place when that
+ * stay lets it go, by its clock or his Clear all (2026-12-11, measured on the deployed build: Clear all
+ * on two cards left two lines, and when they went 6 s later every card below moved up 76 px, a second
+ * move of the list): the greyed card said what he did while it stood. Read from the place (`stay`: the
+ * list's stays, ack-stay-draw.ts stayHold), so every kind of stay of his is covered. News or his Undo
+ * ending its grey keeps the card held (only its place), so a move then still leaves its line.
  *
  * Many closes at once fold to one line (2026-12-10, threads_node_closes_finished: a node may close a
  * batch of its finished cards in one go, and twenty lines in For your information then went together
@@ -27,8 +32,14 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 
-/** Where a card stood: its group and its place in that group's list, and his last Acknowledge of it. */
-export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string; left?: string; finished?: true }
+/** Where a card stood: its group and its place in that group's list, and his last Acknowledge of it. `stay`: the list held it there, by his press (`his`) or else (StayHold). */
+export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string; left?: string; finished?: true; stay?: StayHold }
+
+/** How the list holds a card in its place in one read (ack-stay-draw.ts stayHold): `his`, his press greys it there; `held`, any other stay. */
+export type StayHold = 'his' | 'held';
+
+/** His stay of the card let it go between two reads (held by his press, then by nothing): the move is his. Pure. */
+export const releasedBetween = (was: ThreadPlace, now: ThreadPlace): boolean => was.stay === 'his' && !now.stay;
 
 /** A card as the groups hold it: what a place reads of it. */
 export interface PlacedCard { id: string; title: string; ackedAt?: string; closed?: { how?: string; by?: string; at?: string; why?: string }; choice?: unknown; letter?: unknown; left?: { at: string } }
@@ -90,15 +101,16 @@ export function shownGroups(opened: ReadonlySet<ThreadGroup>): ReadonlySet<Threa
   return new Set([...FOR_HIM_GROUPS, ...FOLDED_GROUPS.filter((g) => opened.has(g))]);
 }
 
-/** Every card's place, read from the groups as drawn. Pure. */
-export function placesOf(groups: Readonly<Record<ThreadGroup, ReadonlyArray<PlacedCard>>>): Map<string, ThreadPlace> {
+/** Every card's place, read from the groups as drawn; `stayOf`: how the list holds each card in this read (StayHold). Pure. */
+export function placesOf(groups: Readonly<Record<ThreadGroup, ReadonlyArray<PlacedCard>>>, stayOf?: (id: string) => StayHold | undefined): Map<string, ThreadPlace> {
   const out = new Map<string, ThreadPlace>();
   for (const g of Object.keys(groups) as ThreadGroup[]) {
     groups[g].forEach((t, index) => {
       const acked = ackMark(t);
+      const stay = stayOf?.(t.id);
       // Its node closed it as finished, saying why (src/core/org/thread-node-close.ts): such moves fold (foldMoves).
       const finished = !!t.closed?.why && t.closed.by !== 'human';
-      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}), ...(t.left ? { left: t.left.at } : {}), ...(finished ? { finished: true as const } : {}) });
+      out.set(t.id, { group: g, index, title: t.title, ...(acked ? { acked } : {}), ...(t.left ? { left: t.left.at } : {}), ...(finished ? { finished: true as const } : {}), ...(stay ? { stay } : {}) });
     });
   }
   return out;
@@ -106,14 +118,14 @@ export function placesOf(groups: Readonly<Record<ThreadGroup, ReadonlyArray<Plac
 
 /**
  * The cards that left a group on screen (`shown`), between two reads of the groups. A card new to
- * the list, one gone from it (deleted), one moved between two groups he was not looking at, and one
- * his own Acknowledge moved leave no line. Pure.
+ * the list, one gone from it (deleted), one moved between two groups he was not looking at, one
+ * his own Acknowledge moved, and one his stay let go (releasedBetween) leave no line. Pure.
  */
 export function movesBetween(prev: ThreadPlaces, next: ThreadPlaces, shown: ReadonlySet<ThreadGroup>): ThreadMove[] {
   const out: ThreadMove[] = [];
   for (const [id, was] of prev) {
     const now = next.get(id);
-    if (!now || now.group === was.group || !shown.has(was.group) || ackedBetween(was, now)) continue;
+    if (!now || now.group === was.group || !shown.has(was.group) || releasedBetween(was, now) || ackedBetween(was, now)) continue;
     out.push({ id, title: now.title, from: was.group, to: now.group, index: was.index });
   }
   return out;
@@ -184,18 +196,21 @@ export function foldStanding(lines: readonly ThreadMove[], places: ThreadPlaces)
  * Nor while `epoch` (useThreadsCatchUp) moves: a read that caught the pane up after it was away
  * (its first read on opening, a reconnect) brings changes he never saw happen, so it only sets
  * where each card stands (a review: reopening Threads showed a burst of lines for old moves).
+ * `stayOf` (placesOf) is read as the groups are: a stay's end is read only with the groups it changes.
  */
-export function useThreadMoves(groups: Readonly<Record<ThreadGroup, ReadonlyArray<PlacedCard>>>, shown: ReadonlySet<ThreadGroup>, epoch = 0): {
+export function useThreadMoves(groups: Readonly<Record<ThreadGroup, ReadonlyArray<PlacedCard>>>, shown: ReadonlySet<ThreadGroup>, epoch = 0, stayOf?: (id: string) => StayHold | undefined): {
   moves: ThreadMove[]; dismiss: (id: string) => void;
 } {
   const prev = useRef<MoveBase | null>(null);
   const [moves, setMoves] = useState<ThreadMove[]>([]);
+  const stayNow = useRef(stayOf);
+  useLayoutEffect(() => { stayNow.current = stayOf; });
   // A layout effect: the line is drawn in the frame its card leaves. A passive one drew it a commit
   // later, so a frame could show neither, and the focus the card held was handed on before its line
   // was there to take it (OrgThreadsByState keepFocusHome; 2026-11-25, a group's head got it).
   useLayoutEffect(() => {
     const was = prev.current;
-    const now: MoveBase = { places: placesOf(groups), shown, epoch };
+    const now: MoveBase = { places: placesOf(groups, stayNow.current), shown, epoch };
     prev.current = now;
     setMoves((xs) => stepMoves(was, now, xs));
   }, [groups, shown, epoch]);

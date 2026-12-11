@@ -7,6 +7,7 @@
  */
 import { summaryAt } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
+import type { StayHold } from './thread-moves';
 import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeOf, placeOnly, readBase, type AckStays, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
@@ -142,6 +143,19 @@ export function stayedIn(list: readonly { id: string }[], m: AckStays): number {
 
 /** The cards that leave their place when the timer runs out (greyed whole, or kept by his words), in the set's order. Pure. */
 export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => s.whole || s.kept).map(([id]) => id);
+
+/**
+ * How the list holds the card `id` in its place (thread-moves.ts placesOf): `his`, his own press holds
+ * it, greyed whole or by the boxes he pressed (`kept`), so when the stay lets it go to its real group
+ * the move is his and leaves no "Moved to" line; `held`, any other stay: one that only holds its place
+ * (news or his Undo ended its grey, drawn live), one with greyed boxes drawn live, one its node closed
+ * (`closer`: the node's move keeps its "Moved to Done" line, node-close-stay.ts). Pure.
+ */
+export function stayHold(m: AckStays, id: string): StayHold | undefined {
+  const s = m.stays.get(id);
+  if (!s) return undefined;
+  return !s.closer && !placeOnly(s) && (s.whole || !!s.kept) ? 'his' : 'held';
+}
 
 /** The boxes that leave then, of cards that stay: `[thread id, ack id]`. Pure. */
 export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stays].filter(([, s]) => !s.whole).flatMap(([id, s]) => [...s.boxes].map((b) => [id, b] as [string, string]));

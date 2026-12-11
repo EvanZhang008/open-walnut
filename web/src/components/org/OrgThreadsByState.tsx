@@ -25,12 +25,14 @@
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { focusUnlessTyping, isTypingField } from '@/utils/focus-unless-typing';
-import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
+import { AckStayContext } from './useAckStay';
+import { stayHold } from './ack-stay-draw';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
 import { FOLD_ORDER } from './thread-group-folds';
 import { feedItems } from './FeedDots';
@@ -159,7 +161,9 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
   /** A move whose card stays in its place, greyed, saying where it went (leave-motion-stay.ts staysForMove): no line of its own then. */
   movesStay?: ((m: ThreadMove) => boolean) | undefined;
 }) {
-  const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
+  // A card his press holds greyed leaves no line when its stay lets it go (thread-moves.ts `stay`).
+  const stays = useContext(AckStayContext);
+  const { moves, dismiss } = useThreadMoves(groups, shown, epoch, (id) => stayHold(stays, id));
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
   // when the card it was on leaves, the focus would drop to the page (keepFocusHome).
