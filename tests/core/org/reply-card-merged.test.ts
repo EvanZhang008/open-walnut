@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { CardTag } from '../../../src/lib/card-tag.js'
-import { linesAfterMerges, mergeWordsLand, onTarget, withDoneMerges, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
+import { linesAfterMerges, mergeWordsLand, onTarget, turnPlaces, withDoneMerges, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
 import type { ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const HEAP = 'th-aaaaaaaaaaaa'
@@ -154,12 +154,46 @@ describe('mergeWordsLand: where a merge line\'s words land', () => {
   it('a merge done before the turn\'s end: its words join the target\'s line, or a line of their own (withDoneMerges)', () => {
     const told: unknown[] = []
     const own: CardTag = { thread: HEAP, state: 'answered' }
-    expect(withDoneMerges(after, [own], [said], (...r) => told.push(...r))).toEqual([{ ...own, part: words }])
-    expect(withDoneMerges(after, [], [said], (...r) => told.push(...r))).toEqual([{ thread: HEAP, part: words }])
+    expect(withDoneMerges(after, [own], [{ cards: [said] }], (...r) => told.push(...r))).toEqual([{ ...own, part: words }])
+    expect(withDoneMerges(after, [], [{ cards: [said] }], (...r) => told.push(...r))).toEqual([{ thread: HEAP, part: words }])
     // A decision kept on the target: named, told once.
     const needs: CardTag = { thread: HEAP, state: 'needs', ask: 'Cover it?', options: ['Yes', 'No'] }
-    expect(withDoneMerges(after, [needs], [said], (...r) => told.push(...r))).toEqual([needs])
+    expect(withDoneMerges(after, [needs], [{ cards: [said] }], (...r) => told.push(...r))).toEqual([needs])
     expect(told).toHaveLength(1)
+  })
+})
+
+// Review answer-once r3, M1: the lines of a turn are not listed in turn order everywhere (a Stop check's held lines, the merges
+// done before the turn's end), so words joined into one line are ordered by their place in the turn (turnPlaces), not the list.
+describe('words joined into one line keep the order of the turn, however the lines are listed', () => {
+  // The threads before the turn's merges: WINTER is its own thread.
+  const before = { version: 1, taskId: 'lead-1', threads: [thread(HEAP), thread(WINTER), thread(SEEDS)] } as unknown as ThreadsFile
+  const said: CardTag = { thread: WINTER, merge: HEAP, part: words }
+  const own: CardTag = { thread: HEAP, state: 'answered', part: 'Its own words.' }
+  it('a merge line\'s words in an earlier message join above the target\'s words of a later one, listed last message first', () => {
+    const place = turnPlaces(before, [{ cards: [said] }, { cards: [own] }])
+    expect(linesAfterMerges(after, [own, said], merged, place).cards).toEqual([{ ...own, part: `${words}\n\nIts own words.` }, said])
+    // Listed the other way, the same card: the place decides, not the list.
+    expect(linesAfterMerges(after, [said, own], merged, place).cards).toEqual([said, { ...own, part: `${words}\n\nIts own words.` }])
+  })
+  it('interim words a reopening gave the merge line are replaced by the later answer on the card, listed last message first', () => {
+    const held: CardTag = { ...said, part: 'Looking into it now.', partHeld: true }
+    const place = turnPlaces(before, [{ cards: [held] }, { cards: [own] }])
+    expect(linesAfterMerges(after, [own, held], merged, place).cards[0]).toEqual(own)
+  })
+  it('a merge done before the turn\'s end joins at its place in the turn, not after every line', () => {
+    const told: unknown[] = []
+    expect(withDoneMerges(after, [own], [{ cards: [said] }, { cards: [own] }], (...r) => told.push(...r))).toEqual([{ ...own, part: `${words}\n\nIts own words.` }])
+    expect(withDoneMerges(after, [own], [{ cards: [own] }, { cards: [said] }], (...r) => told.push(...r))).toEqual([{ ...own, part: `Its own words.\n\n${words}` }])
+    expect(told).toEqual([])
+  })
+  it('interim words meeting the reopened target\'s decision or close line are dropped in silence; a merge line\'s own words are told', () => {
+    const held: CardTag = { ...said, part: 'Looking into it now.', partHeld: true }
+    for (const end of [{ thread: HEAP, state: 'needs', ask: 'Cover it?', options: ['Yes', 'No'] }, { thread: HEAP, state: 'done', part: 'Closed.' }] as CardTag[]) {
+      const place = turnPlaces(before, [{ cards: [held] }, { cards: [end] }])
+      expect(linesAfterMerges(after, [end, held], merged, place)).toEqual({ cards: [end, held], dropped: [] })
+      expect(linesAfterMerges(after, [end, said], merged, place).dropped).toEqual([{ thread: WINTER, under: HEAP }])
+    }
   })
 })
 

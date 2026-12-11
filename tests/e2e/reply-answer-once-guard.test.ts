@@ -55,8 +55,12 @@ interface Case {
   ownHome?: true
   /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
   told?: string
-  /** Interim words of the turn (before the tool calls) that the target's later answer replaces: never in his reply. */
+  /** Interim words of the turn (before the tool calls) that the target's later answer replaces: never in his reply, nor on the target's card. */
   interim?: string
+  /** The card's description holds the words in the order the turn wrote them: `w` (the earlier message) above `w2`. */
+  inOrder?: true
+  /** Text the session's next message must not hold (a notice about words the turn rightly drops). */
+  notTold?: string
 }
 
 const tag = (attrs: string) => `<walnut-card ${attrs}/>`
@@ -140,6 +144,12 @@ const CASES: Case[] = [
   // Review answer-once r2, M2: interim words with the merge line before the tool calls, then the target opened again with its
   // answer: the interim words are replaced, as without the merge line (card-pairs.ts held).
   { name: 'two messages: target opened, interim words, merge; then target opened again, words, its answered line', kinds: ['open', 'merge', 'answered'], merges: true, interim: 'Looking into it now.', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${h}" state="answered"`)}`] },
+  // Review answer-once r3, minor: the same, the reopened target ending with its decision or close line: the interim words are
+  // dropped as on main, and no notice says they were lost (they were interim).
+  ...(['needs', 'done'] as Kind[]).map((k): Case => ({ name: `two messages: target opened, interim words, merge; then target opened again, words, its ${k} line`, kinds: ['open', 'merge', k], merges: true, ownHome: true, interim: 'Looking into it now.', notTold: 'one line per thread', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${line(k, h, h)}`] })),
+  // Review answer-once r3, M1: a merge line's words in an earlier message and the target's own words in a later one: one answer,
+  // on the card in the order written (reply-card-merged.ts withCarriers, by place in the turn), merged now or before the turn's end.
+  ...[false, true].map((pre): Case => ({ name: `two messages: words and merge${pre ? ' (merged mid-turn)' : ''}; then more words and the target's answered line`, kinds: ['merge', 'answered'], merges: true, both: true, inOrder: true, ...(pre ? { pre: mergeNow } : {}), msgs: (x, h, w, w2) => [`${w}\n\n${line('merge', x, h)}`, `${w2}\n\n${line('answered', h, h)}`] })),
   // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
   { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
 ]
@@ -205,6 +215,11 @@ async function runCase(c: Case, home: string): Promise<void> {
   const needs = c.kinds.includes('needs')
   if (!needs) for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
   if (c.interim) expect(req!.replies[0].text, `${c.name}: the interim words were replaced`).not.toContain(c.interim)
+  // The card he reads (its description, the thread's reply): the answer, never the interim words, the words in turn order.
+  if (c.interim) expect(t.reply ?? '', `${c.name}: the card's description holds no interim words`).not.toContain(c.interim)
+  if (c.interim && !needs) expect(t.reply ?? '', `${c.name}: the card's description holds the answer`).toContain(marks[0])
+  if (c.inOrder) expect((t.reply ?? '').indexOf(marks[0]), `${c.name}: the card's description in turn order, got ${JSON.stringify(t.reply)}`).toBeLessThan((t.reply ?? '').indexOf(marks[1]!))
+  if (c.inOrder) expect((t.reply ?? '').indexOf(marks[0]), `${c.name}: the card's description holds the first words`).toBeGreaterThanOrEqual(0)
   // Anywhere on the node (every thread, every request, merged away or not): each of the turn's words in exactly one reply, never zero,
   // never two; a decision's words at most once (its reply is its ask: reviewer B m2).
   for (const mark of marks) {
@@ -212,6 +227,15 @@ async function runCase(c: Case, home: string): Promise<void> {
     if (needs) expect(where.length, `${c.name}: "${mark}" filed at most once on the node`).toBeLessThanOrEqual(1)
     else expect(where, `${c.name}: "${mark}" filed once on the node`).toHaveLength(1)
   }
+  if (c.notTold) await notToldNext(c)
+}
+
+/** The session's next message holds no `notTold` notice. */
+async function notToldNext(c: Case): Promise<void> {
+  await say(`And the ${c.name.length % 2 ? 'hedges' : 'paths'} next, round ${round}?`)
+  const next = await cliTakes()
+  expect(next.map((r) => r.message).join('\n'), `${c.name}: no notice about words rightly dropped`).not.toContain(c.notTold!)
+  await questionAfter(await turnEnds(next, `Round ${round}: later.`))
 }
 
 /** Every reply on the node holding `mark`, every thread, every request, merged away or not. */
