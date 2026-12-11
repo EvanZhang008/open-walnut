@@ -371,8 +371,7 @@ const UPDATE_INPUT = {
   watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
   watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
   merge_into: THREAD_ID.optional().describe('Put this thread under that open one (same subject); alone in its call'),
-  // His message's thread under a thread he may join joins it unless separate_reason names a separate piece of work (core/org/thread-followup-joins.ts).
-  branch_of: z.string().max(40).optional().describe('A separate piece of work of th-... or named parent tp-..., with separate_reason; "" takes it out; refused while threads_layers is off'),
+  branch_of: BRANCH_OF_ARG,
   branch_name: z.string().max(120).optional().describe('With branch_of a tp- id no thread carries now: its name'),
   task: TASK_ARG,
 }

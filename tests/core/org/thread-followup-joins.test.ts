@@ -19,14 +19,14 @@ import { setExperimentConfigReader } from '../../../src/core/experimental-cache.
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { mergeThread, patchThread, readThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
-import { settleForNow } from '../../../src/core/org/thread-for-now.js'
+import { apartOf, settleForNow } from '../../../src/core/org/thread-for-now.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { fileUnderOpen, resetLayersAutoForTests } from '../../../src/core/org/thread-layers-auto.js'
-import { FOLLOW_UP_JOINED_LOG, followUpJoinTarget, followUpThread, joinLines, sessionBranchJoins } from '../../../src/core/org/thread-followup-joins.js'
+import { FOLLOW_UP_JOINED_LOG, followUpJoinTarget, followUpThread, joinLines, namesSeparateWork, sessionBranchJoins } from '../../../src/core/org/thread-followup-joins.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { ridingLine } from '../../../src/core/sessions/status-riding.js'
 import { log } from '../../../src/logging/index.js'
@@ -76,6 +76,23 @@ describe('which threads join (pure)', () => {
     expect(followUpThread(opened, opened.threads.find((t) => t.id === fresh))).toBe(false)
     const parent = { ...file, threads: [...file.threads, { ...file.threads.find((t) => t.id === hedge)!, id: 'th-0a1b2c3d4e5f', branchOf: { id: fresh, by: BY(taskId), at: at(41), via: 'said' as const } }] }
     expect(followUpJoinTarget(parent, fresh, hedge)).toBeNull()
+  })
+})
+
+describe('a card split out is its own matter; one rule for a separate piece of work on both doors (pure)', () => {
+  it('a thread split out never joins; separate_reason and apart= keep a branch on the same words', async () => {
+    const { taskId, hedge, fresh } = await node()
+    const file = await readThreads(taskId)
+    const split = { ...file, threads: file.threads.map((t) => (t.id === fresh ? { ...t, splitOut: at(41) } : t)) }
+    expect(followUpJoinTarget(split, fresh, hedge)).toBeNull()
+    for (const why of ['another separate thing', 'a different subject', '<why> of it all', 'short']) {
+      expect(namesSeparateWork(why), why).toBe(false)
+      expect(apartOf({ apart: why }), why).toBeNull()
+    }
+    for (const why of ['ordering new beech whips for the gap', 'the compost bin rebuild']) {
+      expect(namesSeparateWork(why), why).toBe(true)
+      expect(apartOf({ apart: why }), why).toBe(why)
+    }
   })
 })
 
@@ -147,6 +164,50 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
     expect(vi.mocked(log.task.info).mock.calls.filter(([m]) => m === FOLLOW_UP_JOINED_LOG)).toEqual([])
   })
 
+  it('a decision or a close line with under= keeps today\'s path: never joined, the decision is not refused as gone', async () => {
+    const { taskId, hedge, fresh } = await node()
+    const needs = `<walnut-card thread="${fresh}" under="${hedge}" state="needs" ask="Cut the beech to a foot?" options="Cut to a foot;Cut to two feet"/>`
+    const done = `<walnut-card thread="${fresh}" under="${hedge}" state="done"/>`
+    for (const text of [needs, done]) {
+      expect([...await joinLines(taskId, lines(text), turn, SID, () => {})], text).toEqual([])
+      expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
+    }
+    expect(joinedRows(taskId)).toEqual([])
+  })
+
+  it('a thread the reply also merges with a merge line keeps the session\'s own merge: its under= joins nothing', async () => {
+    const { taskId, hedge, fresh } = await node()
+    const other = fileMessage(await readThreads(taskId), { text: 'Is the yew hedge done yet?', via: 'chat', sid: SID, at: at(20) })
+    await writeThreadsFor(taskId, () => ({ file: { ...other.file, threads: other.file.threads.map((t) => (t.id === other.thread.id ? { ...t, state: 'answered' as const, forNow: undefined } : t)) }, out: undefined }))
+    const cards = [...readCardTags(`<walnut-card thread="${fresh}" merge="${other.thread.id}"/>`).cards, ...lines(line(fresh, hedge))]
+    expect(cards.map((c) => c.merge ?? c.under)).toEqual([other.thread.id, hedge])
+    expect([...await joinLines(taskId, cards, turn, SID, () => {})]).toEqual([])
+    expect((await threadOf(taskId, fresh)).mergedInto).toBeUndefined()
+    expect(joinedRows(taskId)).toEqual([])
+  })
+
+  it('a line with words when the reply gives the parent its own words: kept under (his answer is not dropped), and told why; a wordless parent line still joins', async () => {
+    const reply = (id: string, hedge: string, parentWords: boolean) => readCardTags(
+      `A foot above the ground is fine for beech.\n\n<walnut-card thread="${id}" state="answered" under="${hedge}"/>\n\n`
+      + `${parentWords ? 'The hedge trim itself is booked for May.\n\n' : ''}<walnut-card thread="${hedge}" state="working"/>`,
+      { under: true, reply: true },
+    ).cards
+    const kept = await node()
+    const both = reply(kept.fresh, kept.hedge, true)
+    expect(both.map((c) => !!c.part?.trim())).toEqual([true, true])
+    expect([...await joinLines(kept.taskId, both, turn, SID, () => {})]).toEqual([])
+    expect((await threadOf(kept.taskId, kept.fresh)).mergedInto).toBeUndefined()
+    expect(ridingLine(SID, `thread-followup-joins:${kept.fresh}`)).toContain(`left ${kept.fresh} under ${kept.hedge}`)
+    expect(joinedRows(kept.taskId)).toEqual([])
+
+    // His follow-up's line has words (its summary), the parent's line none: nothing is dropped, so it joins.
+    const joins = await node()
+    const one = lines(`<walnut-card thread="${joins.fresh}" state="answered" summary="A foot above the ground is fine" under="${joins.hedge}"/>`)
+    one.push(...readCardTags(`<walnut-card thread="${joins.hedge}" state="working"/>`).cards)
+    expect([...await joinLines(joins.taskId, one, turn, SID, () => {})]).toEqual([joins.fresh])
+    expect((await threadOf(joins.taskId, joins.fresh)).mergedInto?.id).toBe(joins.hedge)
+  })
+
   it('a line given while an earlier end\'s judge still reads the thread: the line joins nothing, the judge\'s verdict is the one join', async () => {
     let answer!: (text: string) => void
     setAuditReadOverride('join', () => new Promise<string>((r) => { answer = r }))
@@ -165,12 +226,31 @@ describe('door 1: a card line\'s under= in the turn answering him', () => {
 
 describe('door 2: the turn end\'s judge reading BRANCH', () => {
   const plain = (id: string) => `A foot above the ground.\n\n<walnut-card thread="${id}" state="answered" title="Beech height"/>`
+  it('the thread it would go under was merged while the judge read: his message joins the thread it went into', async () => {
+    let answer!: (text: string) => void
+    let asked = ''
+    setAuditReadOverride('join', (input) => { asked = input; return new Promise<string>((r) => { answer = r }) })
+    const { taskId, hedge, fresh } = await node()
+    const yew = fileMessage(await readThreads(taskId), { text: 'Where does the yew compost go?', via: 'chat', sid: SID, at: at(10) })
+    await writeThreadsFor(taskId, () => ({ file: { ...yew.file, threads: yew.file.threads.map((t) => (t.id === yew.thread.id ? { ...t, state: 'answered' as const, forNow: undefined } : t)) }, out: undefined }))
+    await settleForNow({ taskId, sessionId: SID, reply: plain(fresh), stopRan: true, after: at(30), turn, judge: true })
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    // He combines the hedge thread into the yew one while the judge reads.
+    await mergeThread(taskId, hedge, yew.thread.id, 'human')
+    const hedgeFirst = asked.indexOf('beech hedge') < asked.indexOf('yew compost')
+    expect(asked.indexOf('beech hedge')).toBeGreaterThan(-1)
+    answer(hedgeFirst ? '1. BRANCH: another question of the hedge work\n2. DIFFERENT: compost' : '1. DIFFERENT: compost\n2. BRANCH: another question of the hedge work')
+    await vi.waitFor(async () => expect((await threadOf(taskId, fresh)).mergedInto?.id).toBe(yew.thread.id))
+    await vi.waitFor(() => expect(joinedRows(taskId)).toEqual([expect.objectContaining({ door: 'judge', into: yew.thread.id })]))
+  })
+
   it('on: another question of the hedge thread\'s matter joins it; off: it stays its own card', async () => {
     setAuditReadOverride('join', async () => '1. BRANCH: another question of the hedge work')
     const on = await node()
     await settleForNow({ taskId: on.taskId, sessionId: SID, reply: plain(on.fresh), stopRan: true, after: at(30), turn, judge: true })
     await vi.waitFor(async () => expect((await threadOf(on.taskId, on.fresh)).mergedInto?.id).toBe(on.hedge))
-    expect(joinedRows(on.taskId)).toEqual([expect.objectContaining({ door: 'judge' })])
+    // The row is written once the merge returns: waited for, never read in the same tick (a loaded run read it too early).
+    await vi.waitFor(() => expect(joinedRows(on.taskId)).toEqual([expect.objectContaining({ door: 'judge' })]))
 
     switches = { threads_layers: true, threads_followup_joins: false }
     const off = await node()

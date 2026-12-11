@@ -13,9 +13,14 @@
  *   thread instead: one more request on that card. A branch stays only for (a) a parent waiting on
  *   his decision (a join would read his words as his answer), (b) a separate piece of work the
  *   session names (thread_update branch_of with separate_reason, or a line's under= with
- *   apart="<why>", 10+ characters each), (c) a placement on a later turn than the one his message
+ *   apart="<why>": one check for both, thread-for-now.ts apartOf), (c) a placement on a later turn than the one his message
  *   opened it in, by him, or by another node (moving his existing cards is not a follow-up), (d) a
- *   join the store refuses: then the branch is written as asked, so nothing is lost.
+ *   join the store refuses: then the branch is written as asked, so nothing is lost. On a card line
+ *   (door 1) also (e) a line that is no plain state line (a decision or a close: the line keeps its
+ *   own id, so a join would refuse it as gone and his decision card would not be written this turn),
+ *   (f) a thread the reply also merges with a merge line (the session's own merge stands), and (g) a
+ *   line with words when the reply gives the parent words of its own (one line per thread: the join
+ *   would drop his follow-up's answer, reply-card-merged.ts linesAfterMerges); (g) is told.
  *
  * Each door reads the branch as the merge it means, where the session's merge goes (so every check a
  * merge meets holds: the Stop check, the turn end's settle, the judge, a restart), only while the
@@ -29,6 +34,7 @@
  * that undoes it. Each join writes one log row FOLLOW_UP_JOINED_LOG (node, thread, into, door).
  */
 import { log } from '../../logging/index.js';
+import { plainStateLine, worded } from './reply-card-merged.js';
 import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { apartOf, joinCandidates } from './thread-for-now.js';
@@ -47,9 +53,6 @@ export async function followUpJoinsOn(): Promise<boolean> {
 /** The row each join of this rule writes (real use is counted by it). */
 export const FOLLOW_UP_JOINED_LOG = 'follow-up joins: his message\'s thread joined the card it is about';
 
-/** The shortest separate_reason that keeps a session's branch of his message's thread. */
-export const SEPARATE_WORK_MIN = 10;
-
 /** Which door asked for the branch the join replaced. */
 export type JoinDoor = 'session' | 'judge' | 'walnut';
 
@@ -59,7 +62,8 @@ export type JoinDoor = 'session' | 'judge' | 'walnut';
  * his decision. Pure.
  */
 export function followUpThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread | undefined): t is OrgThread {
-  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || !t.messages.length) return false;
+  // A card split out (splitOut) is its own matter by someone's word: the told undo (thread_split) rests on it never joining again.
+  if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || !t.messages.length) return false;
   if (t.messages.some((m) => m.chose) || waitsOnHisDecision(t)) return false;
   return !file.threads.some((x) => x.branchOf?.id === t.id && !x.mergedInto && !x.closed);
 }
@@ -77,8 +81,26 @@ export function followUpJoinTarget(file: Pick<ThreadsFile, 'threads'>, threadId:
   return joinCandidates(file.threads, t).find((x) => x.id === want) ?? null;
 }
 
-/** A separate_reason that names the separate piece of work: the branch stands. Pure. */
-export const namesSeparateWork = (reason: unknown): boolean => typeof reason === 'string' && reason.trim().length >= SEPARATE_WORK_MIN;
+/** A separate_reason that names the separate piece of work: the branch stands. The same check as a line's apart= (apartOf), so both doors read one rule. Pure. */
+export const namesSeparateWork = (reason: unknown): boolean => typeof reason === 'string' && !!apartOf({ apart: reason });
+
+/**
+ * Door 1, (g): the reply has its own line with words for `target` (or one a join moved there first,
+ * `movedWords`), while `c` has words too: joined, c's words would be dropped (linesAfterMerges keeps
+ * one line per thread). A target line that is no plain state line (a decision, a close) keeps its own
+ * words alone, so it counts too. Pure.
+ */
+export function targetHasOwnWords(file: Pick<ThreadsFile, 'threads'>, lines: readonly CardTag[], c: CardTag, target: string, movedWords: ReadonlySet<string>): boolean {
+  if (!worded(c)) return false;
+  if (movedWords.has(target)) return true;
+  return lines.some((y) => y !== c && !y.merge && threadIdNow(file, y.thread) === target && (worded(y) || !plainStateLine(y)));
+}
+
+/** What the session reads when (g) kept its branch, once. Pure. */
+export function keptUnderWords(threadId: string, target: string): string {
+  return `Walnut left ${threadId} under ${target} as your line asked, not joined into it: your reply also gives ${target} its own words, and one line per thread would drop the answer on the ${threadId} line. `
+    + `If it is his follow-up on ${target}'s matter, merge it next turn (thread_update merge_into); its answer stays filed on ${threadId}.`;
+}
 
 /**
  * Doors 1 and 2: the thread a session's branch of `threadId` under `under` joins instead, or null.
@@ -137,20 +159,31 @@ export async function joinFollowUp(x: { taskId: string; threadId: string; into: 
  */
 export async function joinLines(taskId: string, lines: readonly CardTag[], turn: ReplyTurn | undefined, sid: string, onJoined: (id: string) => void): Promise<Set<string>> {
   const joined = new Set<string>();
-  const unders = lines.filter((c) => c.under && !c.merge);
+  // (e) only a plain state line moves to the target; (f) a thread the reply merges itself keeps that merge.
+  const merging = new Set(lines.filter((c) => c.merge).map((c) => c.thread));
+  const unders = lines.filter((c) => c.under && plainStateLine(c) && !merging.has(c.thread));
   if (!unders.length || !turn) return joined;
   try {
     if (!(await followUpJoinsOn())) return joined;
     const store = await import('./threads-store.js');
     const file = await store.readThreads(taskId);
     const by = `task:${taskId}` as const;
+    const movedWords = new Set<string>(); // targets a joined line with words already went to
     for (const c of unders) {
       const ask = { taskId, threadId: c.thread, under: c.under!, by, after: turn.after, separate: !!apartOf(c) };
       const into = joined.has(c.thread) ? null : sessionBranchJoins(file, ask);
       if (!into) continue;
+      if (targetHasOwnWords(file, lines, c, into.id, movedWords)) {
+        // (g): the branch is written as asked, and the session told why it was not joined.
+        const { rideLine } = await import('../sessions/status-riding.js');
+        rideLine(sid, `thread-followup-joins:${c.thread}`, keptUnderWords(c.thread, into.id));
+        log.task.info('follow-up joins: kept under, the reply gives the parent its own words', { taskId, threadId: c.thread, into: into.id });
+        continue;
+      }
       try {
         await joinFollowUp({ taskId, threadId: c.thread, into: into.id, by, door: 'session', turn, sid, when: (cur) => sessionBranchJoins(cur, ask)?.id === into.id });
         joined.add(c.thread);
+        if (worded(c)) movedWords.add(into.id);
         onJoined(c.thread);
       } catch (err) {
         log.task.info('follow-up joins: the join was refused, the line\'s under is written as asked', { taskId, threadId: c.thread, into: into.id, error: err instanceof Error ? err.message : String(err) });

@@ -335,7 +335,8 @@ async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<
       // A reason a later end of the session gave while the judge read it: the session's word, written in the verdict's place.
       const handed = judging.get(key)?.apart;
       // threads_followup_joins: BRANCH, another question of a thread his words may join, is his follow-up on it: it joins it (thread-followup-joins.ts).
-      const followUp = v.kind === 'branch' && !handed && await followUps.followUpJoinsOn() && followUps.followUpJoinTarget(await store.readThreads(input.taskId), t.id, v.of.id) ? v.of : null;
+      // The target as it is now (a merged candidate names the thread it went into), never the judge's stale read.
+      const followUp = v.kind === 'branch' && !handed && await followUps.followUpJoinsOn() ? followUps.followUpJoinTarget(await store.readThreads(input.taskId), t.id, v.of.id) : null;
       if (handed) {
         const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, handed]]), (x) => !!x.forNow);
         log.task.info('one matter: placed', { ...base, by: 'session', verdict: v.kind, how: wrote.length ? 'apart' : 'changed', kept: t.id });

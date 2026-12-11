@@ -56,6 +56,7 @@ const PERFORMERS: Record<string, string> = {
 const RULE_BESIDE = 'an always-loaded rule: with threads_layers on, session-context.ts withLayers swaps in the one-matter rule\'s twin that names the third way (ONE_MATTER_*_RULE_UNDER), or adds the branch sentence in the other modes'
 
 const WORDS: Record<string, string> = {
+  'src/core/org/thread-followup-joins.ts keptUnderWords': 'told after a line\'s under= was written as a branch (threads_followup_joins kept it under because the reply gives the parent its own words): it names the branch it left and offers merge_into as the next step, never another under',
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.forNow': KNOWS,
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.merge': KNOWS,
   'src/core/org/reply-card-stop.ts CARD_STOP_LINES.nothing': KNOWS,

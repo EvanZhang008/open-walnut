@@ -22,7 +22,7 @@ const PLAIN: ReadonlySet<string> = new Set(['working', 'waiting', 'answered']);
 export const plainStateLine = (c: Pick<CardTag, 'state' | 'merge'>): boolean => !c.merge && !!c.state && PLAIN.has(c.state);
 
 /** The line has words of its own: the reply's part, or its summary (the card a separate summary). Pure. */
-const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
+export const worded = (c: CardTag): boolean => !!replyPartText(c.part) || !!c.summary?.trim();
 
 /**
  * The line as written on `target`. What it says of its own thread stays behind (CardTag): its subject
