@@ -35,6 +35,11 @@ describe('the chat\'s thread cards read a reply with the shared readers only', (
     expect(src).toContain('`<${CARD_TAG_NAME}`')
   })
 
+  it('only the web client imports the splitter: it reads with every switched attribute, as the live card', () => {
+    const importers = [...walk('src'), ...WEB].filter((f) => f !== 'src/lib/card-chat-pieces.ts' && /card-chat-pieces/.test(codeOf(f).join('\n')))
+    expect(importers.every((f) => f.startsWith('web/src/')), importers.join(', ')).toBe(true)
+  })
+
   it('the web client cuts a reply for its cards in one place, and draws it in the chat\'s message row', () => {
     const callers = WEB.filter((f) => codeOf(f).some((l) => /\bchatCardPieces\(/.test(l)))
     expect(callers).toEqual(['web/src/components/sessions/chat-cards.tsx'])

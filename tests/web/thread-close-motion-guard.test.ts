@@ -280,9 +280,12 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // The new Threads screen (threads_request_view) plays no close motion: a request written before numbers
     // sends its one answer's read built here, and its card greys in place for the screen's stay
     // (useRequestStay.ts). Checked: the model draws no row, and the screen runs no motion.
-    const GREYS_IN_PLACE = ['web/src/components/org/request-view-model.ts']
+    // The chat's thread cards (threads_chat_cards, chat-thread-card.tsx) grey in place too: a card in the
+    // chat is never taken away, so it draws no thread row and plays no motion.
+    const GREYS_IN_PLACE = ['web/src/components/org/request-view-model.ts', 'web/src/components/sessions/chat-thread-card.tsx']
     for (const f of GREYS_IN_PLACE) expect(threadElements(codeOf(f)), f).toEqual([])
     expect(codeOf('web/src/components/org/OrgRequestView.tsx')).not.toMatch(/\buseLeaveMotion\(/)
+    expect(codeOf('web/src/components/sessions/chat-thread-card.tsx')).not.toMatch(/\buseLeaveMotion\(/)
     const listed = /\backAnswersPatch\(\[/
     const files = FILES.filter((f) => listed.test(codeOf(f)) && !PREDICT_ONLY.includes(f) && !GREYS_IN_PLACE.includes(f))
     expect(FILES.filter((f) => PREDICT_ONLY.includes(f) && listed.test(codeOf(f)))).toEqual(PREDICT_ONLY)

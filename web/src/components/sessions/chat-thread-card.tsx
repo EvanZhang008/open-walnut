@@ -110,7 +110,7 @@ export function ChatThreadCard({ piece, rowAt, scope, streaming, md }: {
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
       <div className="chat-thread-card-head" data-testid="chat-thread-card-head">
-        {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="org-thread-state">{elsewhere}</span>}
+        {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
           <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-title" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>

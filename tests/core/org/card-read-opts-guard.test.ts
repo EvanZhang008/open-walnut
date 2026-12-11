@@ -26,11 +26,17 @@ export function sharedOpts(file: string, opts: string): boolean {
   const o = opts.trim().replace(/,$/, '').trim()
   // cardReadNow(...) as the whole argument: its own "(" closes at the very end.
   if (o.startsWith('cardReadNow(') && o.endsWith(')') && argsAt(o, 'cardReadNow'.length).length === o.length - 'cardReadNow()'.length) return true
-  if (o === 'CARD_STREAM_READ') return file === STREAM_FILE
+  if (o === 'CARD_STREAM_READ') return PAGE_READERS.includes(file)
   return o === 'CARD_SHOW_READ' && file.startsWith('web/src/')
 }
 /** The live card's module: shared with the web client, never read by the server. */
 const STREAM_FILE = 'src/lib/card-stream.ts'
+/**
+ * The modules that read as the live card does: it, and the chat's thread cards (threads_chat_cards,
+ * src/lib/card-chat-pieces.ts), which cut a reply into the parts the live card would show: only web/src
+ * imports either (tests/web/chat-cards-reader-guard.test.ts for the second).
+ */
+const PAGE_READERS = [STREAM_FILE, 'src/lib/card-chat-pieces.ts']
 /** Calls that read no attribute a switch allows, or pass their caller's options on, and why. Keyed by file and the call's text. */
 const EXEMPT: Readonly<Record<string, string>> = {
   'src/lib/card-tag.ts readCardTags(text).tagged': 'hasCardLine: only whether a tag is there, read or not',

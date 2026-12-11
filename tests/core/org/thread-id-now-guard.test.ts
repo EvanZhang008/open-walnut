@@ -50,7 +50,7 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   })
 
   // Each reader of a reply's card lines, and what it does with them.
-  const CARD_READERS: Record<string, 'writes threads' | 'shows them' | 'asks only whether'> = {
+  const CARD_READERS: Record<string, 'writes threads' | 'shows them' | 'asks only whether' | 'cuts them for the chat'> = {
     // A transcript row's hidden lines: does its turn hold an opening line? No id is read from them
     // (threads_card_stream: such a reply is never filed whole, whatever thread it names).
     'src/core/org/thread-answer-rows.ts': 'asks only whether',
@@ -65,7 +65,12 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     // The developer fold under a reply draws its card lines: it writes nothing, and finds the thread
     // a merged id is under now from the chat's own threads (threadNow, their `was`).
     'web/src/components/sessions/hidden-card-lines-model.ts': 'shows them',
+    // The chat's thread cards (threads_chat_cards): the reply cut into its threads' parts, by the id
+    // each line wrote; the card that draws a part finds the thread that id is under now (threadNow).
+    'src/lib/card-chat-pieces.ts': 'cuts them for the chat',
   }
+  /** Where a reader that only cuts the lines finds a merged id's thread now. */
+  const DRAWN_BY: Record<string, string> = { 'src/lib/card-chat-pieces.ts': 'web/src/components/sessions/chat-thread-card.tsx' }
 
   it('every reader of a reply\'s card lines is listed, and finds a merged id\'s thread (cardsNow where it writes, threadNow where it shows)', () => {
     const readers = [...tsFiles('src'), ...tsFiles('web/src')]
@@ -74,7 +79,12 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
       .sort()
     expect(readers).toEqual(Object.keys(CARD_READERS).sort())
     // A writer names lines as threads are now with cardsNow, or per message of a turn with turnLinesNow (cardsNow on each).
-    for (const f of readers) if (CARD_READERS[f] !== 'asks only whether') expect(read(f), f).toMatch(CARD_READERS[f] === 'writes threads' ? /\b(?:cardsNow|turnLinesNow)\(/ : /\bthreadNow\(/)
+    for (const f of readers) {
+      const kind = CARD_READERS[f]
+      if (kind === 'asks only whether') continue
+      if (kind === 'cuts them for the chat') { expect(read(DRAWN_BY[f]!), f).toMatch(/\bthreadNow\(/); continue }
+      expect(read(f), f).toMatch(kind === 'writes threads' ? /\b(?:cardsNow|turnLinesNow)\(/ : /\bthreadNow\(/)
+    }
   })
 
   // The functions a thread id from outside reaches below the routes.

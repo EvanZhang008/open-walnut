@@ -68,6 +68,9 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/quickbar/QuickBarAsk.tsx': 'renderer', // a quick answer, drawn through AgentText (no session wrote it)
   'components/sessions/SessionMessage.tsx': 'hook',
   'components/sessions/StreamingBlockView.tsx': 'hook',
+  // A reply's thread cards in the chat (threads_chat_cards): drawn inside SessionMessage's content, whose handler opens their paths.
+  'components/sessions/chat-cards.tsx': 'renderer',
+  'components/sessions/chat-thread-card.tsx': 'renderer',
   'components/org/OrgThreads.tsx': 'hook',
   'components/org/thread-card-text.tsx': 'hook',
   'components/org/request-view-decision.tsx': 'renderer', // the new Threads screen's decision card: its words through AgentText and Answer, mounted in OrgThreads

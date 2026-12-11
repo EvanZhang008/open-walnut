@@ -319,6 +319,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/lib/card-pairs.ts': 'which words each opening line\'s pair holds, and what is told when one goes wrong (after the turn, with the switch on or a session that kept its rule)',
     'src/lib/card-stream.ts': 'the live card\'s reader of a reply as it streams; asks for nothing',
     'src/lib/card-open-inline.ts': 'puts an opening written inline on a line of its own before every reader reads it; asks for nothing',
+    'src/lib/card-chat-pieces.ts': 'the chat\'s thread cards cut a reply where its card tags stand, through the shared readers; asks for nothing',
     'src/lib/walnut-control-text.ts': 'takes the line out of words read for a person; asks for nothing',
     'src/providers/stop-unanswered-hook.ts': 'the Stop hook keeps the line whole in the shape it sends; asks for nothing',
     'src/core/peers/envelope-kit.ts': 'takes the line off the last message a notice quotes (inlined: the kit references nothing outside); asks for nothing',
