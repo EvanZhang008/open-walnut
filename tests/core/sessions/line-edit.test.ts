@@ -71,15 +71,16 @@ describe('lineEdit', () => {
     expect(applied(was, lineEdit(was, now)!)).toBe(now);
   });
 
-  it('a line that repeats one clause hundreds of times answers at once: exact, or told whole (review: 2.3 s)', () => {
+  it('a line that repeats one clause hundreds of times is told whole after a few words of widening (review: 2.3 s)', () => {
+    // The 300th of 600 identical clauses changed: no few words around it name one place.
+    const rep = Array.from({ length: 600 }, (_, i) => (i === 299 ? 'keep it plain, ' : 'keep it short, ')).join('');
     const was = `${BASE} ${'keep it short, '.repeat(600)}and send it.`;
-    const now = was.replace('keep it short, keep it short, and send', 'keep it short, keep it plain, and send');
-    const started = performance.now();
-    const parts = lineEdit(was, now);
-    const ms = performance.now() - started;
-    if (parts) expect(applied(was, parts)).toBe(now);
-    // Bounded work, not a time bound: UNIQUE_STEPS words each side at most, then the line goes whole.
-    expect(ms).toBeLessThan(1_000);
+    const now = `${BASE} ${rep}and send it.`;
+    // The widening stops at UNIQUE_STEPS words each side instead of walking the whole line: told whole.
+    expect(lineEdit(was, now)).toBeNull();
+    // Near an end a few words do name one place: exact.
+    const late = was.replace('keep it short, keep it short, and send', 'keep it short, keep it plain, and send');
+    expect(applied(was, lineEdit(was, late)!)).toBe(late);
   });
 
   it('a long old part whose start the line holds twice is quoted whole, never as "start ... end"', () => {
