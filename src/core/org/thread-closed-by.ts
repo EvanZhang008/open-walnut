@@ -15,18 +15,25 @@
  *            something to read: a state line or a thread_update with words, a needs line with its
  *            question and options. A bare or short progress line (working, waiting with holding words
  *            only) never opens it: its words go on as the card's latest line only, the answer he read
- *            kept. A thread under it never opens it (each thread is its own card, with its Parent: link).
- *   him      he closed it himself (`by` human), or a node's close rests on his word (`onHisWord`):
- *            no session opens it again, and no session writes on it: a card line and a thread_update
- *            are refused alike, and the session is told once per thread (reply-card-told.ts `standing`).
+ *            kept. A thread_update follows the same rule (settledUpdate), and past the window it is
+ *            refused as the line is. A thread under it never opens it (each thread is its own card,
+ *            with its Parent: link).
+ *   him      he closed it himself (`by` human, not `reacted`), or a node's close rests on his word
+ *            (`onHisWord`): no session opens it again, and no session writes on it: a card line, an
+ *            under= naming it and a thread_update (with `reopen` too) are refused alike, and the
+ *            session is told once per thread (reply-card-told.ts `standing`).
  *   session  any other close (a node's own close, dropped, Walnut's close for another reason):
- *            stays closed; its line is refused and told after each turn, as before.
+ *            stays closed; its line is refused and told after each turn, as before. A close written
+ *            for him without his own act on it (`reacted`: the source of a split he made, a choice or
+ *            letter he answered) is one too: a node's real news on it opens it again
+ *            (threads-model.ts updateThread, the `reacted` rule), as the model always said.
  *   gone     moved to another node or merged into another thread: written there, never here.
  *
  * Every card line kind (lib/card-tag.ts) has a case for each of these in
  * tests/e2e/thread-closed-lines.test.ts. Pure.
  */
-import type { OrgThread } from './threads-model.js';
+import { HIDDEN_STATES, type OrgThread, type ThreadPatch } from './threads-model.js';
+import { bareHold } from './thread-answer-facts.js';
 
 export type ClosedBy = 'walnut' | 'him' | 'session' | 'gone';
 export const CLOSED_BY: readonly ClosedBy[] = ['walnut', 'him', 'session', 'gone'];
@@ -45,7 +52,8 @@ export function closedBy(t: Closable): ClosedBy | null {
   if (!t.closed) return null;
   if (t.movedTo || t.mergedInto) return 'gone';
   if (t.closed.by === 'agent' && t.closed.settled) return 'walnut';
-  if (t.closed.by === 'human' || t.closed.onHisWord) return 'him';
+  // `reacted`: closed for him by a reaction he made elsewhere, never his own close of it (ThreadClosed.reacted).
+  if ((t.closed.by === 'human' && !t.closed.reacted) || t.closed.onHisWord) return 'him';
   return 'session';
 }
 
@@ -67,7 +75,7 @@ type Reopened = Pick<OrgThread, 'closed' | 'doneAt' | 'lineState' | 'state' | 'u
 
 /** A reopened thread's state: one out of his sight comes back as answered, unless the write names a state (`named`). Pure. */
 export function reopenedState<S extends OrgThread['state']>(state: S, named: boolean): S | 'answered' {
-  return !named && (state === 'new' || state === 'working' || state === 'pending') ? 'answered' : state;
+  return !named && HIDDEN_STATES.has(state) ? 'answered' : state;
 }
 
 /**
@@ -79,4 +87,28 @@ export function reopenedState<S extends OrgThread['state']>(state: S, named: boo
 export function reopened<T extends Reopened>(t: T, at: string, named = false): T {
   const { closed: _c, doneAt: _d, lineState: _l, ...open } = t;
   return { ...open, updatedAt: at, state: reopenedState(open.state, named) } as T;
+}
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** The states a short progress update holds the work in (the card line's working and waiting). */
+const HOLDING: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pending']);
+
+/**
+ * A node's thread_update on a thread Walnut closed by itself, by the card line's rule (R2: one rule
+ * for every door; sessions/status-thread-line.ts lineOutcome and reply-card.ts cardLines): within
+ * REOPEN_WINDOW_MS, a decision (needs), an explicit `reopen` or words he has not read open it again;
+ * a state alone, the card's own words again, or a short progress update (bareHold, in a holding
+ * state) leave it closed, their words its latest line only, the answer he read kept. Past the
+ * window it is refused (`refused`, the reason after the thread id), as its card line is told. Null:
+ * not this rule's (another closer, a close, or nothing written on the card). Pure.
+ */
+export function settledUpdate(t: Closable & Pick<OrgThread, 'reply'>, patch: ThreadPatch, now: number): { patch: ThreadPatch } | { refused: string } | null {
+  if (!settledByWalnut(t) || patch.close) return null;
+  const reply = typeof patch.reply === 'string' ? patch.reply : undefined;
+  const words = reply !== undefined && flat(reply) !== '' && flat(reply) !== flat(t.reply ?? '');
+  if (!(patch.reopen || patch.state !== undefined || words || typeof patch.latest === 'string' || patch.ask !== undefined || patch.options !== undefined)) return null;
+  if (!opensForLine(t, now)) return { refused: 'is closed: Walnut closed it as settled over a day ago, so nothing more is written on it. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.' };
+  if (patch.reopen || patch.state === 'needs' || (words && !(patch.state !== undefined && HOLDING.has(patch.state) && bareHold(reply)))) return { patch: { ...patch, reopen: true } };
+  const { state: _s, reply: _r, reply_is: _i, ...kept } = patch;
+  return { patch: words && kept.latest === undefined ? { ...kept, latest: reply } : kept };
 }

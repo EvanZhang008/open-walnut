@@ -43,7 +43,7 @@ import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
-import { reopened, settledByWalnut } from './thread-closed-by.js';
+import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -312,6 +312,6 @@ export { settledByWalnut } from './thread-closed-by.js';
  * closed or acknowledged, one dropped, moved or merged stays closed. Pure.
  */
 export function reopenSettled(t: OrgThread, at: string): OrgThread {
-  if (!settledByWalnut(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed${t.closed?.by === 'human' ? ': the user closed it himself' : ''}: only a thread Walnut closed as settled opens again for his words.`);
+  if (!settledByWalnut(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed${closedByHim(t) ? ': the user closed it himself' : ''}: only a thread Walnut closed as settled opens again for his words.`);
   return reopened(t, at);
 }

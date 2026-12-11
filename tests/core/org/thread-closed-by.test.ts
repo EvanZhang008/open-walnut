@@ -6,12 +6,13 @@
  * waitsOnHim). Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { closedBy, closedByHim, CLOSED_BY, opensForLine, reopened, REOPEN_WINDOW_MS, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
+import { closedBy, closedByHim, CLOSED_BY, opensForLine, reopened, reopenedState, REOPEN_WINDOW_MS, settledByWalnut, settledUpdate } from '../../../src/core/org/thread-closed-by.js'
 import { ARCHIVE_AFTER_MS } from '../../../src/core/org/thread-groups.js'
 import { settledByWalnut as settleReexport, waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { branchFor, withBranch } from '../../../src/core/org/thread-layers.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
-import type { OrgThread, ThreadClosed, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { HIDDEN_STATES, THREAD_STATES, ThreadError, updateThread, type OrgThread, type ThreadClosed, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { underHisClose } from '../../../src/core/org/thread-under.js'
 
 const AT = '2026-12-11T08:00:00.000Z'
 function bed(id: string, closed?: ThreadClosed, more: Partial<OrgThread> = {}): OrgThread {
@@ -35,6 +36,9 @@ describe('who closed a thread', () => {
     expect(closedBy(bed('th-a6', SESSION))).toBe('session')
     expect(closedBy(bed('th-a7', { how: 'dropped', at: AT, by: 'agent' }))).toBe('session')
     expect(closedBy(bed('th-a8', WALNUT, { mergedInto: { id: 'th-a1', title: 'Bed a1', at: AT, by: 'task:garden' } }))).toBe('gone')
+    // Closed for him by a reaction elsewhere (his split, a choice he answered): not his own close of it.
+    expect(closedBy(bed('th-a9', { ...HIM, reacted: true }))).toBe('session')
+    expect(closedByHim(bed('th-a9', { ...HIM, reacted: true }))).toBe(false)
     expect(new Set(CLOSED_BY)).toEqual(new Set(['walnut', 'him', 'session', 'gone']))
   })
 
@@ -61,6 +65,8 @@ describe('who closed a thread', () => {
     expect(open.updatedAt).toBe('2026-12-11T09:00:00.000Z')
     expect(open.messages).toEqual(t.messages)
     expect(reopened(t, AT, true).state).toBe('working')
+    // The hidden states are the view's own (threads-model.ts HIDDEN_STATES), never a copy.
+    for (const st of THREAD_STATES) expect(reopenedState(st, false) === 'answered' && st !== 'answered', st).toBe(HIDDEN_STATES.has(st))
   })
 
   it('a branch under a thread Walnut closed is let through and leaves it closed; under one he or a session closed it is refused', () => {
@@ -81,5 +87,57 @@ describe('who closed a thread', () => {
     })
     const alone = waitsOnHim(parent, { taskId: 'garden', threads: [parent] } as ThreadsFile, { now: Date.parse(AT) })
     expect(waitsOnHim(parent, { taskId: 'garden', threads: [parent, row] } as ThreadsFile, { now: Date.parse(AT) })).toBe(alone)
+  })
+
+  it('an under= naming a thread he closed, or a branch of one, is his close; one Walnut or a session closed is not', () => {
+    const file = (closed: ThreadClosed): ThreadsFile => ({ taskId: 'garden', threads: [bed('th-f1f1f1', closed), bed('th-f2f2f2', undefined, { branchOf: { id: 'th-f1f1f1', name: 'Bed f1', by: 'task:garden', at: AT, via: 'said' } })] } as ThreadsFile)
+    expect(underHisClose(file(HIM), 'th-f1f1f1')).toBe(true)
+    expect(underHisClose(file(HIM), 'th-f2f2f2')).toBe(true)
+    for (const c of [WALNUT, SESSION, { ...HIM, reacted: true }]) expect(underHisClose(file(c), 'th-f1f1f1')).toBe(false)
+    expect(underHisClose(file(HIM), 'th-nonenone')).toBe(false)
+  })
+})
+
+describe("a node's thread_update on a card Walnut closed: the card line's rule (R2)", () => {
+  const at = Date.parse(AT)
+  const t = bed('th-g1g1g1', WALNUT, { reply: 'Two spades.' })
+  const file = (): ThreadsFile => ({ version: 1, taskId: 'garden', threads: [bed('th-g1g1g1', WALNUT, { reply: 'Two spades.' })] } as ThreadsFile)
+  const later = new Date(at + 60_000).toISOString()
+  const codeOf = (f: () => unknown): string | undefined => { try { f(); return undefined } catch (e) { return e instanceof ThreadError ? e.code : String(e) } }
+
+  it('news, a decision or an explicit reopen within the day opens it', () => {
+    expect(settledUpdate(t, { reply: 'The lab says the bed needs a bucket of lime per square metre.' }, at + 60_000)).toEqual({ patch: { reply: 'The lab says the bed needs a bucket of lime per square metre.', reopen: true } })
+    expect(settledUpdate(t, { state: 'needs', ask: 'Which mix?' }, at + 60_000)).toMatchObject({ patch: { reopen: true } })
+    expect(settledUpdate(t, { reopen: true, state: 'working' }, at + 60_000)).toMatchObject({ patch: { reopen: true } })
+    const long = 'The soil test came back from the lab this morning: the bed needs a bucket of lime per square metre, dug in two weeks before sowing.'
+    expect(settledUpdate(t, { state: 'working', reply: long }, at + 60_000)).toMatchObject({ patch: { reopen: true, reply: long } })
+    const opened = updateThread(file(), 'th-g1g1g1', { reply: 'The lab says the bed needs lime.' }, 'task:garden', later)
+    expect(opened.thread.closed).toBeUndefined()
+    expect(opened.thread.reply).toBe('The lab says the bed needs lime.')
+  })
+
+  it('a state alone, or a short progress update, keeps it closed and the answer he read; its words are the latest line', () => {
+    expect(settledUpdate(t, { state: 'working' }, at + 60_000)).toEqual({ patch: {} })
+    expect(settledUpdate(t, { state: 'working', reply: 'Sowing a test row.' }, at + 60_000)).toEqual({ patch: { latest: 'Sowing a test row.' } })
+    expect(settledUpdate(t, { state: 'answered', reply: 'Two spades.' }, at + 60_000)).toEqual({ patch: {} })
+    const f = file()
+    const still = updateThread(f, 'th-g1g1g1', { state: 'working' }, 'task:garden', later)
+    expect(still.thread).toMatchObject({ closed: WALNUT, state: 'answered', reply: 'Two spades.', updatedAt: AT })
+    expect(still.thread.latest).toBeUndefined()
+    const short = updateThread(f, 'th-g1g1g1', { state: 'working', reply: 'Sowing a test row to see what comes up.' }, 'task:garden', later)
+    expect(short.thread.closed).toEqual(WALNUT)
+    expect(short.thread.state).toBe('answered')
+    expect(short.thread.reply).toBe('Two spades.')
+    expect(short.thread.latest).toBe('Sowing a test row to see what comes up.')
+  })
+
+  it('past the window it is refused as the card line is; a close, his own write and Walnut\'s own are not this rule\'s', () => {
+    const old = at + REOPEN_WINDOW_MS + 60_000
+    expect(settledUpdate(t, { reply: 'Later news.' }, old)).toMatchObject({ refused: expect.stringMatching(/over a day ago/) })
+    expect(settledUpdate(t, { reopen: true }, old)).toMatchObject({ refused: expect.any(String) })
+    expect(codeOf(() => updateThread(file(), 'th-g1g1g1', { reply: 'Later news.' }, 'task:garden', new Date(old).toISOString()))).toBe('thread_closed')
+    expect(settledUpdate(t, { close: 'dropped', reply: 'Gone.' }, old)).toBeNull()
+    expect(settledUpdate(t, { title: 'Bed g1 rows' }, old)).toBeNull()
+    for (const c of [HIM, SESSION]) expect(settledUpdate(bed('th-g2', c), { reply: 'Later news.' }, at + 60_000)).toBeNull()
   })
 })

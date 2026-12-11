@@ -3,6 +3,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import * as model from '../../../src/core/org/threads-model.js';
 import { shownToHim, cardView } from '../../../src/core/org/thread-view.js';
+import { settleHeldThread } from '../../../src/core/org/held-thread-model.js';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 14, 6, n)).toISOString();
 const by = 'task:lead' as const;
@@ -11,6 +12,8 @@ const base = (): model.ThreadsFile => ({ version: 1, taskId: 'lead', threads: [{
   createdAt: at(0), updatedAt: at(2), by,
   messages: [{ id: 'tm-aaaaaa', at: at(0), text: 'Explain threads?', via: 'chat', answer: { text: 'The explanation.', at: at(2) } }],
 }] });
+/** The ThreadError code a write is refused with, or undefined when it is written. */
+const codeOf = (f: () => unknown): string | undefined => { try { f(); return undefined; } catch (e) { return e instanceof model.ThreadError ? e.code : String(e); } };
 const reacted = () => model.fileMessage(base(), { threadId: 'th-aaaaaa', text: 'Another subject?', via: 'follow-up', at: at(3), messageId: 'tm-bbbbbb' });
 
 describe('a reaction is durable news provenance, not a state', () => {
@@ -156,8 +159,37 @@ describe('a reaction is durable news provenance, not a state', () => {
     const acked = model.updateThread(split.file, split.from.id, { close: 'acked' }, 'human', at(5));
     expect(acked.thread.closed?.reacted).toBeUndefined();
     // A node's later news on a thread he closed himself is refused outright (thread-closed-by.ts closedByHim): it never opens, nor changes his card.
-    expect(() => model.updateThread(acked.file, acked.thread.id, { reply: 'Later news.' }, by, at(6))).toThrow(/closed it himself/);
-    expect(shownToHim(acked.thread)).toBe(false);
+    expect(codeOf(() => model.updateThread(acked.file, acked.thread.id, { reply: 'Later news.' }, by, at(6)))).toBe('thread_closed');
+    // Nor does an explicit reopen get past it.
+    expect(codeOf(() => model.updateThread(acked.file, acked.thread.id, { reopen: true, reply: 'Later news.' }, by, at(6)))).toBe('thread_closed');
+  });
+
+  it('a split he made himself closes its source for him, and the node\'s later news opens it again', () => {
+    const r = reacted();
+    const split = model.splitThreadMessage(r.file, r.thread.id, r.message.id, 'human', at(4));
+    expect(split.from.closed).toMatchObject({ how: 'acked', by: 'human', reacted: true });
+    const news = model.updateThread(split.file, split.from.id, { reply: 'A new result.' }, by, at(6));
+    expect(news.thread.closed).toBeUndefined();
+    expect(shownToHim(news.thread)).toBe(true);
+  });
+
+  it('a choice he answered closes its thread for him, and the node\'s result on it opens it again', () => {
+    const asked = base();
+    asked.threads[0] = { ...asked.threads[0], state: 'needs', letter: {} } as model.OrgThread;
+    const answered = settleHeldThread(asked, 'th-aaaaaa', 'letter', { kind: 'his', words: 'Take the early mix.' }, at(4))!;
+    expect(answered.thread.closed).toMatchObject({ how: 'acked', by: 'human', reacted: true });
+    const result = model.updateThread(answered.file, 'th-aaaaaa', { reply: 'The early mix is sown in both beds.' }, by, at(6));
+    expect(result.thread.closed).toBeUndefined();
+    expect(shownToHim(result.thread)).toBe(true);
+  });
+
+  it('a thread he dropped, or closed on his word, takes no reopen from a node', () => {
+    for (const closed of [{ how: 'dropped', at: at(3), by: 'human' }, { how: 'acked', at: at(3), by, onHisWord: true }] as const) {
+      const f = base();
+      f.threads[0] = { ...f.threads[0], closed: { ...closed } };
+      expect(codeOf(() => model.updateThread(f, 'th-aaaaaa', { reopen: true, reply: 'Later news.' }, by, at(6))), closed.how).toBe('thread_closed');
+      expect(codeOf(() => model.updateThread(f, 'th-aaaaaa', { reopen: true }, by, at(6))), closed.how).toBe('thread_closed');
+    }
   });
 
   it('move catch-up carries a reaction even when no message was added', () => {
@@ -172,9 +204,7 @@ describe('a reaction is durable news provenance, not a state', () => {
   it('an explicit acknowledgement never opens automatically on later words', () => {
     const closed = model.updateThread(base(), 'th-aaaaaa', { close: 'acked' }, 'human', at(3));
     // Refused outright (thread-closed-by.ts closedByHim): the card stays closed by him, as he left it.
-    expect(() => model.updateThread(closed.file, closed.thread.id, { reply: 'Later answer.' }, by, at(4))).toThrow(/closed it himself/);
-    expect(closed.thread.closed?.by).toBe('human');
-    expect(shownToHim(closed.thread)).toBe(false);
+    expect(codeOf(() => model.updateThread(closed.file, closed.thread.id, { reply: 'Later answer.' }, by, at(4)))).toBe('thread_closed');
   });
 
   it('silence never lets an agent hide answers with known or close', () => {

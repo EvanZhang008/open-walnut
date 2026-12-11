@@ -4,7 +4,8 @@
  * the Stop hook reads the reply, the turn ends, and the node's own ops reach the routes.
  *
  * Every card line kind (src/lib/card-tag.ts: each state and each attribute that is a kind; the
- * opening line alone and paired; the thread_update and thread_create doors) x {closed by Walnut's
+ * opening line alone and paired; the thread_update door with news, short progress and a state alone, and
+ * the thread_create door) x {closed by Walnut's
  * settle, closed by him, closed by a session, gone into another thread} x threads_followup_joins on
  * and off, one test each, with the production switches:
  *   - closed by Walnut (today): a line with something for him to read opens it again (a join of his
@@ -148,7 +149,11 @@ const CASES: Record<string, Case> = {
   // The opening line alone: it pairs with no line, so it writes nothing anywhere and is told.
   open: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.`, walnut: () => ({ opens: 'shut' }) },
   open_answered: { reply: (p, f) => `${own(f)}\n<walnut-card open="${p}"/>\nThe seed shop answered: the stock is back next week.\n<walnut-card thread="${p}" state="answered"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /stock is back/ }) },
-  thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'open', view: { state: 'working' }, words: /test row/ }) },
+  // The op meets the card line's rule (thread-closed-by.ts settledUpdate): short progress words are the latest line only,
+  // a state alone changes nothing he sees, and news opens it, as the same words in a line would.
+  thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'latest', words: /test row/ }) },
+  thread_update_state: { door: (p) => asSession('thread_update', { id: p, state: 'working' }), walnut: () => ({ opens: 'shut' }) },
+  thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'working' }, words: /bucket of lime/ }) },
   thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: () => ({ opens: 'shut' }) },
 }
 /** The attributes that only ride on a kind above (a title, words, a decision's parts): no case of their own. */
@@ -204,6 +209,45 @@ describe('a line aimed at a closed thread', () => {
     expect(toldOf(second.told, p), 'not told again').toEqual([])
     expect(toldOf(second.told, p, undefined, 'before').length, 'its refusal still logged').toBe(1)
     expect(seen(await thread(p))).toEqual(SHUT)
+  }, 120_000)
+
+  it('an under= naming a thread he closed: the same line on a second turn is not told again', async () => {
+    await switches(false)
+    const { id: p } = await closedThread('him', 'Bed of chives')
+    const first = await turn(p, (f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${p}"/>`)
+    const told = (since: number, how = 'now') => toldOf(since, p, first.f, how).filter((r) => r.kind === 'under')
+    expect(told(first.told).length, 'told on the first turn').toBe(1)
+    expect(first.stop.reason ?? '', 'it holds no turn').not.toContain(`${first.f} was not put under`)
+    const second = await turn(p, (f) => `${own(f)}\nA bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${first.f}" state="answered" under="${p}"/>`)
+    expect(told(second.told), 'not told again').toEqual([])
+    expect(told(second.told, 'before').length, 'its refusal still logged').toBe(1)
+    expect(seen(await thread(p))).toEqual(SHUT)
+    expect((await thread(first.f)).branchOf).toBeUndefined()
+  }, 120_000)
+
+  it('closed for him by a split he made: the session\'s thread_update with news opens it again', async () => {
+    await switches(false)
+    const { id: p } = await closedThread('him', 'Bed of radish')
+    // His split closes its source for him (threads-model.ts ackReaction): reacted, not his own close of it.
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === p ? { ...t, closed: { ...t.closed!, reacted: true } } : t)) }, out: null }))
+    expect(closedBy(await thread(p))).toBe('session')
+    const { op } = await turn(p, own, () => asSession('thread_update', { id: p, reply: NEWS }))
+    expect(op!.ok, op!.message).toBe(true)
+    const P = await thread(p)
+    expect(seen(P)).toMatchObject({ closed: false, news: true })
+    expect(P.reply ?? '').toMatch(/bucket of lime/)
+  }, 120_000)
+
+  it('closed by Walnut longer ago than the window: a thread_update with news is refused as its line is', async () => {
+    await switches(false)
+    const { id: p } = await closedThread('walnut', 'Bed of kale', Math.ceil(REOPEN_WINDOW_MS / 60_000) + 60)
+    const before = await thread(p)
+    const { op } = await turn(p, own, () => asSession('thread_update', { id: p, reply: NEWS }))
+    expect(op!.ok).toBe(false)
+    expect(op!.message ?? '').toMatch(/closed/)
+    const P = await thread(p)
+    expect(seen(P)).toMatchObject({ closed: true, news: false })
+    expect(P.reply ?? '').toBe(before.reply ?? '')
   }, 120_000)
 
   it('closed by Walnut longer ago than the window: a state line is told, his follow-up joined to it still opens it', async () => {
@@ -289,7 +333,7 @@ describe('a line aimed at a closed thread', () => {
           // Closed by him, by a session, or gone: it stays closed, and as it was (but a session's own thread_update, below).
           expect(P.closed, 'stays closed').toBeDefined()
           expect(closedBy(P)).toBe(who)
-          const ownDoor = who === 'session' && kind === 'thread_update'
+          const ownDoor = who === 'session' && kind.startsWith('thread_update')
           if (who !== 'gone' && !ownDoor) expect(seen(P)).toEqual(SHUT)
           if (kind === 'done') return
           if (op && who === 'gone' && kind === 'thread_update') {
@@ -304,7 +348,9 @@ describe('a line aimed at a closed thread', () => {
               // As before: a node's own closed thread takes its words, the outcome naming the close.
               expect(op.ok, op.message).toBe(true)
               expect(op.result?.outcome ?? '').toMatch(/: closed \(/)
-              expect(P.reply ?? '').toContain('test row')
+              const wrote = c.walnut(joins).words
+              if (wrote) expect(P.reply ?? '').toMatch(wrote)
+              else expect(P.reply ?? '').toBe(before.reply ?? '')
             } else {
               expect(op.ok).toBe(false)
               expect(op.message ?? '').toMatch(/closed|merged|moved/i)

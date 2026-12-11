@@ -59,7 +59,7 @@ import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { underAlready } from './thread-under.js';
+import { underAlready, underHisClose } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { TurnOwn } from './thread-answer-write.js';
@@ -342,7 +342,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
         try {
           await store.patchThread(task.id, c.thread, { branch_of: under }, by, undefined, saidLines ? { said: saidLines, saidOut } : {});
           applied.push(c.thread);
-        } catch (err) { refuse(refusal.under(c, err)); }
+        } catch (err) { refuse(refusal.under(c, err, underHisClose(before, c.under!))); }
       }
     }
     const needs = cards.filter((y) => y.state === 'needs');

@@ -64,7 +64,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardReadNow } from './card-read-now.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
-import { candidateWords, underNow, underRefusal } from './thread-under.js';
+import { candidateWords, underHisClose, underNow, underRefusal } from './thread-under.js';
 import { followUpJoinsNow } from './thread-layers-switch.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -317,6 +317,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     }
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
     const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
+    // One he closed himself holds no turn: the turn's end tells it once (thread-under.ts underHisClose), as a line aimed at it.
+    if (underWhy && underHisClose(file, c.under!)) continue;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
     if (placeHeld(c)) { good.push(c); continue; }
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the

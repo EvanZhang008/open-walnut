@@ -99,7 +99,8 @@ export const refusal = {
     ...(standing ? { standing: true as const } : {}),
   }),
   merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
-  under: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err) }),
+  /** `standing`: the thread it names is closed by him (thread-under.ts underHisClose): told once, not every turn the line comes again. */
+  under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   close: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err) }),
   needs: (c: CardTag, err: unknown): LineRefusal => (err instanceof CardLineLacks
     ? { kind: 'returned', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }

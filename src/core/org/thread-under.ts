@@ -23,6 +23,7 @@
 import { branchFor, LayerRefusal, rootOf, THREADS_LAYERS_OFF, threadsLayersNow, type BranchVia } from './thread-layers.js';
 import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
+import { closedByHim } from './thread-closed-by.js';
 
 /** The third word is offered (threads_layers on): off, every door knows merge and apart only, as before. */
 export const underNow = (): boolean => threadsLayersNow();
@@ -59,6 +60,20 @@ export function underRefusal(file: Pick<ThreadsFile, 'threads'>, threadId: strin
     if (err instanceof LayerRefusal) return err.message;
     throw err;
   }
+}
+
+/**
+ * The thread a line's under="..." names (read as it is now, its parent when it is a branch) is one he
+ * closed himself (thread-closed-by.ts closedByHim): the refusal stands whatever the turn, so it is told
+ * once (reply-card-told.ts `standing`), and the Stop check does not hold the turn for it, as a line
+ * aimed at it is not. Pure.
+ */
+export function underHisClose(file: Pick<ThreadsFile, 'threads'>, under: string): boolean {
+  const byId = new Map(file.threads.map((x) => [x.id, x] as const));
+  const named = byId.get(threadIdNow(file, under));
+  if (!named) return false;
+  const root = byId.get(rootOf(named, byId)?.id ?? named.id) ?? named;
+  return closedByHim(root);
 }
 
 /** The matter a thread is in as the layers read it: its parent's id, its own when it is a parent, else null. Pure. */
