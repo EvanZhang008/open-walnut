@@ -1,0 +1,142 @@
+import XCTest
+import UIKit
+
+/// A LONG SESSION, READ ON THE PHONE WHILE THE MAC IS AWAY: SCROLLING UP REACHES ITS START.
+///
+/// Field report (2026-12-11, the owner's phone, a 355 MB session on a dev host): scrolling up
+/// went a little way and the conversation ended. There was no Load earlier row, and scrolling
+/// up loaded nothing. The companion answered the newest page from a fixed 512 KB tail that
+/// said it was neither cut nor pageable, and older history loaded only on a tap.
+///
+/// The box is `tests/ui/mid-turn-stub-server.mjs` in its session-replica mode with `&whale=1`
+/// (a session whose transcript pages as the route does; WALNUT_STUB_WHALE_ROWS points it at a
+/// local copy of a real session's rows) and the leader away, so every page says what the
+/// companion reading the session's host says: `rich: false, pageable: true`. The test only
+/// scrolls: it never taps the Load earlier row. What it checks is what a person sees and what
+/// the server was asked: older pages are asked for while scrolling, each once, and the page
+/// reaches the session's start, where the row goes away.
+///
+/// RUN IT with the stub running and WALNUT_UITEST_SERVER pointed at it (see
+/// `MidTurnQueueUITests` for why a bare `xcodebuild` skips every case here).
+final class SessionLongScrollUITests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    private struct State: Decodable {
+        let pageReads: [String]
+        let transcriptRows: Int
+    }
+
+    @MainActor
+    func testScrollingUpALongSessionWithTheMacAwayLoadsItAllTheWayBack() async throws {
+        let stub = try await stubUnderTest()
+        try await stub.reset()
+        try await stub.call("POST", "__stub/work-session?on=1")
+        try await stub.call("POST", "__stub/session-replica?on=1&whale=1")
+        try await stub.call("POST", "__stub/session-leader?away=1")
+        let app = try launchPaired()
+        try openSessionPage(app)
+        try await Task.sleep(for: .seconds(3))
+        attach(app, "long-scroll-01-opened")
+
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 20), "no timeline on the session page")
+        let loadEarlier = element(app, "timeline.loadEarlier")
+        var reads: [String] = []
+        var still = 0
+        for swipe in 0..<120 {
+            list.swipeDown(velocity: .fast)
+            usleep(400_000)
+            let now = try await state(stub).pageReads
+            if now.count == reads.count && !loadEarlier.exists { still += 1 } else { still = 0 }
+            reads = now
+            if swipe % 10 == 9 { print("[evidence] swipe \(swipe + 1): \(reads.count) older pages asked") }
+            if still >= 4 { break }
+        }
+        attach(app, "long-scroll-02-at-the-start")
+        print("[evidence] older pages asked: \(reads)")
+        XCTAssertGreaterThanOrEqual(reads.count, 3, "scrolling up asked for \(reads.count) older pages")
+        XCTAssertEqual(Set(reads).count, reads.count, "an older page was asked for twice: \(reads)")
+        XCTAssertEqual(reads, reads.sorted(by: >), "each older page is older than the one before it")
+        XCTAssertFalse(loadEarlier.exists, "the Load earlier row is still there at the session's start")
+    }
+
+    // MARK: - Helpers (as SessionLeaderAwayUITests drives the app)
+
+    private func state(_ stub: StormStub) async throws -> State {
+        try JSONDecoder().decode(State.self, from: try await stub.call("GET", "__stub/session-state"))
+    }
+
+    @MainActor
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Tasks tab → the work task's row → its session page, waiting for the composer.
+    @MainActor
+    private func openSessionPage(_ app: XCUIApplication) throws {
+        let tasksTab = app.tab(.tasks)
+        XCTAssertTrue(tasksTab.waitForExistence(timeout: 60), "the tab bar never appeared")
+        tasksTab.tap()
+        let scrim = element(app, "tasks.drawer.scrim")
+        if !scrim.waitForExistence(timeout: 3) {
+            let menu = app.buttons["tasks.menu"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 10))
+            menu.tap()
+        }
+        XCTAssertTrue(scrim.waitForExistence(timeout: 10), "the board drawer did not open")
+        let row = element(app, "board.row.task-stub-work")
+        XCTAssertTrue(row.waitForExistence(timeout: 45), "the board never showed the work task")
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "the task row never became hittable")
+        row.tap()
+        XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 30), "the task did not open its session")
+        XCTAssertTrue(element(app, "chat.composer").waitForExistence(timeout: 30), "no composer on the session page")
+    }
+
+    @MainActor
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == %@", identifier))
+            .firstMatch
+    }
+
+    private func launchPaired() throws -> XCUIApplication {
+        let (server, token) = try pairing()
+        return UITestLaunch.launch([
+            "-walnut.serverUrl", UITestLaunch.pairedServer(server), "-walnut.deviceToken", token,
+            "-walnut.sessionStreamResumeIDs", "",
+        ])
+    }
+
+    private func pairing() throws -> (server: String, token: String) {
+        guard
+            let server = ProcessInfo.processInfo.environment["WALNUT_UITEST_SERVER"],
+            let token = ProcessInfo.processInfo.environment["WALNUT_UITEST_TOKEN"],
+            !server.isEmpty, !token.isEmpty
+        else {
+            throw XCTSkip(
+                "no pairing reached the test runner: run this through ios-native/tests/ui/run-ui-tests.sh "
+                    + "with WALNUT_UITEST_SERVER pointed at a running tests/ui/mid-turn-stub-server.mjs"
+            )
+        }
+        return (server, token)
+    }
+
+    private func stubUnderTest() async throws -> StormStub {
+        let (server, _) = try pairing()
+        guard let base = URL(string: server) else { throw XCTSkip("unusable server URL \(server)") }
+        let stub = StormStub(base: base)
+        do {
+            _ = try await stub.call("GET", "__stub/state")
+        } catch {
+            throw XCTSkip("\(server) is not the UI stub (no /__stub/state: \(error)); this test never runs against a real Walnut")
+        }
+        return stub
+    }
+}

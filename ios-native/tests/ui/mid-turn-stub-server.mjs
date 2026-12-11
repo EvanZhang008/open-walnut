@@ -198,6 +198,10 @@
 //   POST /__stub/session-bridge?up=0|1 → the Mac's bridge drops / returns
 //                               (bridge-offline / bridge-online frames; the return
 //                               delivers banked sends into the transcript).
+//                               `&whale=1`: a long session whose transcript pages as the route
+//                               does (before / visible / since, `truncated`, `pageable`), from
+//                               WALNUT_STUB_WHALE_ROWS (a JSON array of rows) or 3,000 generated
+//                               rows; its older-page reads are listed in /__stub/state pageReads.
 //   POST /__stub/session-leader?away=1|0 → the computer that leads (the Mac) goes
 //                               away / returns while the session's own host stays
 //                               linked (SessionLeaderAwayUITests; 2026-12-08, the
@@ -824,6 +828,7 @@ function answerSessionReplica(p, req, res, raw) {
   const r = sessionReplica
   const base = `/api/v1/sessions/${LANE_SESSION_ID}`
   if (p === `${base}/stream` && req.method === 'GET') return replicaAttach(req, res), true
+  if (p === `${base}/transcript` && req.method === 'GET' && r.whale) return json(res, 200, whalePage(r, new URL(req.url, 'http://stub').searchParams)), true
   if (p === `${base}/transcript` && req.method === 'GET') {
     // A rich request says who built the page (api-v1.ts `send`): the leader's own build is
     // `rich: true`, the replica's fallback to its synced copy `rich: false`.
@@ -889,6 +894,54 @@ function answerSessionReplica(p, req, res, raw) {
   return false
 }
 
+/**
+ * A long session's page, as the route answers one (core/sessions/transcript-tail-window.ts on the
+ * companion with the Mac away, session-projection.ts on the Mac): the newest 100 rows reaching back
+ * to `visible` text rows and to `since`, only rows strictly older than `before`, `truncated` when
+ * rows exist above it. With the leader away it says `rich: false, pageable: true`, as the companion
+ * reading the session's host does. Each `before` read is recorded for the test.
+ */
+function whalePage(r, q) {
+  const rows = r.transcript
+  const before = q.get('before')
+  const since = q.get('since')
+  const visible = Math.min(Number(q.get('visible') || 0) || 0, 200)
+  let end = rows.length
+  if (before) {
+    r.pageReads.push(before)
+    while (end > 0 && rows[end - 1].timestamp >= before) end -= 1
+  }
+  const floor = Math.max(0, end - 600)
+  let start = before ? Math.max(floor, end - 100) : Math.max(0, end - 100)
+  if (visible > 0) {
+    let seen = 0
+    let i = end - 1
+    for (; i >= floor; i -= 1) {
+      if (!rows[i].kind) seen += 1
+      if (seen >= visible) break
+    }
+    start = Math.min(start, Math.max(i, floor))
+  }
+  if (since) while (start > floor && rows[start - 1].timestamp >= since) start -= 1
+  const away = !!r.leaderAway
+  return {
+    sessionId: LANE_SESSION_ID, exportedAt: nowISO(), truncated: start > 0,
+    messages: rows.slice(start, end),
+    ...(q.get('rich') === '1' ? { rich: !away, pageable: true } : {}),
+  }
+}
+
+/** The rows of `&whale=1`: WALNUT_STUB_WHALE_ROWS (a JSON array of transcript rows, a local copy of a real session) or 3,000 generated ones. */
+function whaleRows() {
+  const file = process.env.WALNUT_STUB_WHALE_ROWS
+  if (file) {
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8'))
+    console.log(`[stub] whale rows from ${file}: ${rows.length}`)
+    return rows
+  }
+  return replicaTranscriptRows(3000)
+}
+
 function replicaRingFrames(n) {
   const kinds = [
     ['status', { processStatus: 'running' }],
@@ -918,9 +971,11 @@ function answerSessionReplicaControl(p, req, res, url) {
       // A replica that has been up for a while: its ids are far from zero.
       seq: 40_000 + generation * 10_000, ring: [], attaches: [], posts: [], banked: [], delivered: [],
       blipOnAttachMs: null,
-      transcript: replicaTranscriptRows(rows),
+      transcript: url.searchParams.get('whale') === '1' ? whaleRows() : replicaTranscriptRows(rows),
+      // `&whale=1`: a long session whose transcript pages (whalePage).
+      whale: url.searchParams.get('whale') === '1', pageReads: [],
     }
-    console.log(`[stub] session replica on (honor=${sessionReplica.honor}, rows=${rows})`)
+    console.log(`[stub] session replica on (honor=${sessionReplica.honor}, rows=${sessionReplica.transcript.length}, whale=${sessionReplica.whale})`)
     return json(res, 200, { ok: true, on: true, rows })
   }
   if (!replicaOn()) return json(res, 409, { ok: false, message: 'session replica mode is off' })
@@ -994,6 +1049,8 @@ function answerSessionReplicaControl(p, req, res, url) {
       honor: r.honor, bridgeUp: r.bridgeUp, ring: r.ring.length, lastId: r.seq,
       attaches: r.attaches, posts: r.posts, banked: r.banked, delivered: r.delivered,
       transcriptRows: r.transcript.length,
+      pageReads: r.pageReads ?? [],
+      firstText: r.transcript.find((m) => !m.kind && m.text)?.text ?? null,
       transcriptTexts: r.transcript.filter((m) => m.role === 'user').map((m) => m.text),
       openStreams: replicaConns().length,
     })
