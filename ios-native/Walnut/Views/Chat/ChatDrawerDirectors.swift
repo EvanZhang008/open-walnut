@@ -42,6 +42,10 @@ struct ChatDirectorFold: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 guard !actions.suppressed() else { return }
+                #if DEBUG && targetEnvironment(simulator)
+                // A UI test's cold symbol reads start when he opens the fold: what the app drew is warm.
+                UITestColdSymbols.arm()
+                #endif
                 withAnimation(.easeInOut(duration: 0.2)) { isOpen.toggle() }
             } label: {
                 HStack(spacing: 6) {

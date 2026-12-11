@@ -46,6 +46,12 @@ struct WalnutApp: App {
         // Cache device identity while the main thread is definitely alive —
         // frozen-main-thread uploads depend on it (see AppLog).
         AppLog.shared.captureDeviceIdentity()
+        #if DEBUG && targetEnvironment(simulator)
+        // Before any symbol is drawn: a UI test's cold symbol reads (`UITestColdSymbols`).
+        UITestColdSymbols.installIfAsked()
+        #endif
+        // A long-press menu's symbols, read before any finger lands on one (`MenuSymbols`).
+        MenuSymbols.warm()
         // Live freeze detector — reports an unresponsive main thread FROM a
         // background thread, while the freeze is still happening. Self-gated:
         // it starts disarmed and arms on didBecomeActive.

@@ -32,9 +32,9 @@ final class DirectorsUITests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
-    private func launchPaired() throws -> XCUIApplication {
+    private func launchPaired(_ extra: [String] = []) throws -> XCUIApplication {
         let token = "chat-place-fixture"
-        let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token])
+        let app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token] + extra)
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
@@ -74,10 +74,10 @@ final class DirectorsUITests: XCTestCase {
 
     /// Where a long press that brought no menu left the app: still on the drawer (the press was
     /// lost, or the menu torn down), or on the row's chat (the press acted as a tap), and what the
-    /// app asked the server from 2 s before the press on. Why a 1 s press ends as a tap is not
-    /// known yet (CI run 46105099856: the first press, before any write, opened the row's chat);
-    /// a read answered during the press (a list redrawn under the finger) shows here, and no
-    /// request at all points at the app itself.
+    /// app asked the server from 2 s before the press on. A read answered during the press (a list
+    /// redrawn under the finger) shows here; no request at all points at the app itself, as when the
+    /// menu's symbols were read cold under the finger (run 48765042525, a freeze sample in CoreUI's
+    /// asset lookup from the press on; `testALongPressBringsTheMenuWhenSymbolsAreColdToRead`).
     private func afterPress(_ app: XCUIApplication, _ id: String) -> String {
         let drawer = app.segmentedControls["chat.drawer.viewSwitch"].exists
         let row = element(app, "chat.drawer.director.\(id)").exists
@@ -153,6 +153,28 @@ final class DirectorsUITests: XCTestCase {
         XCTAssertEqual(made["project"] as? String, "Walnut")
         XCTAssertEqual(made["director"] as? String, "yes")
         attach(app, "ios-directors-new-first-message")
+    }
+
+    /// A long press on a row whose menu symbols are slow to read the first time brings the menu,
+    /// never the row's chat. On CI the press on "Spring planting plan" opened its chat (run
+    /// 48765042525): the menu's items are built when the finger lands, SwiftUI read their symbols
+    /// from the system catalog right then, and that first read held the main thread about five
+    /// seconds, past the 2.5 s press, so the long press's timer ran only after the finger lifted.
+    /// The app reads its menu symbols at launch (`MenuSymbols`); here every symbol the app reads
+    /// first after the fold opens costs a second (`UITestColdSymbols`, debug builds only).
+    func testALongPressBringsTheMenuWhenSymbolsAreColdToRead() throws {
+        let app = try launchPaired(["-walnut.uiTestColdSymbolLookups"])
+        openOrgDrawer(app)
+        let fold = element(app, "chat.drawer.directors.fold.project:walnut")
+        XCTAssertTrue(fold.waitForExistence(timeout: 20), "no Directors fold under the Walnut VP")
+        fold.tap()
+        let row = element(app, "chat.drawer.director.d3")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the fold did not open")
+        XCTAssertTrue(waitFor { [org] in org.appLogged("cold symbol lookups: armed") }, "the cold symbol reads never started")
+        pressRow(row)
+        let remove = app.buttons["Remove from Directors"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "no Remove from Directors on a long press; \(afterPress(app, "d3"))")
+        XCTAssertTrue(element(app, "chat.drawer.director.d3").exists, "the row left the drawer under its menu")
     }
 
     func testSettingsSwitchTheLayoutToSections() throws {
@@ -245,6 +267,12 @@ final class DirectorsFixture: @unchecked Sendable {
         let list = appLines.filter { $0.at >= from }
             .map { "[\(String(format: "%+.2f", $0.at.timeIntervalSince(start))) \($0.text)]" }
         return list.isEmpty ? "none" : list.prefix(12).joined(separator: " ")
+    }
+
+    /// True once a log line the app uploaded holds `text`.
+    func appLogged(_ text: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return appLines.contains { $0.text.contains(text) }
     }
 
     /// True once the app read the org tree after the last write it sent (its reload after a Remove).

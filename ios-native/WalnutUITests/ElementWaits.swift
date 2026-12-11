@@ -168,11 +168,13 @@ func waitStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
 /// timed by a loaded simulator. A 1.0 s press on a row that had held still for seconds still lost
 /// its menu on CI: it opened the row's chat, opened its session, or did nothing (2026-12-03, runs
 /// 46927952175 and 46885800347), with the runner's own timing normal (the event took 1.2 to 1.4 s
-/// for a 1.0 s press in three of four failures). The likely cause, not observed directly: a busy
-/// spell of the app's main thread about as long as the hold (a layout, a list diff, a menu host
-/// built for the first time) delivers the touch's begin and end together, so the press is a tap, or
-/// the menu host is torn down while it is being built. The app's freeze watchdog samples a stall
-/// only past 1.5 s at a 2 s tick, so a shorter spell leaves no line in the log. Holding the finger
+/// for a 1.0 s press in three of four failures). A busy spell of the app's main thread about as long
+/// as the hold delivers the touch's begin and end together, so the press is a tap, or the menu host
+/// is torn down while it is being built. One such spell was seen (2026-12-11, run 48765042525): the
+/// menu's items are built when the finger lands, and their symbols' first read from the system
+/// catalog held the main thread about five seconds; the app now reads them at launch
+/// (`MenuSymbols`). The app's freeze watchdog samples a stall only past 1.5 s at a 2 s tick, so a
+/// shorter spell leaves no line in the log. Holding the finger
 /// down longer than such a spell gives the recognizer its half second once the thread is free; a
 /// menu that is up stays up when the finger lifts, so a longer hold costs time and changes nothing
 /// a test asserts.
