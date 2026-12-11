@@ -191,11 +191,12 @@ export interface DispatchDeps {
    */
   localHere?(req: IncomingMessage, decision: RouteDecision): boolean | Promise<boolean>
   /**
-   * This host's own `walnut` call, run by this replica itself (local-calls.ts, the
-   * `host-local-calls` capability): it carries the replica's in-process credential, so it is
-   * answered here under the row's `localAway` (else its `away`), never forwarded, and a daemon
-   * that says the Mac answers gets `needs_leader` back (the daemon then relays the call to the
-   * Mac itself). Absent: no request is one.
+   * A request with this replica's in-process credential: this host's own `walnut` call, run by
+   * this replica itself (local-calls.ts), whoever it names (a session, a plugin job, or neither: a
+   * trigger check, a script), or any other call this process makes to its own API. No other
+   * server knows the credential, so it is answered here under the row's `localAway` (else its
+   * `away`), never forwarded, and a daemon that says the Mac answers gets `needs_leader` back (the
+   * daemon then relays the call to the Mac itself). Absent: no request is one.
    */
   selfCall?(req: IncomingMessage): boolean
   /**
@@ -642,7 +643,8 @@ export function createDispatcher(deps: DispatchDeps): Dispatcher {
   /** An upgrade to where the route says now; a handshake has the write budget. */
   function upgradeTo(req: IncomingMessage, socket: Duplex, head: Buffer): void {
     const route = deps.route()
-    if (route.kind === 'alone') return deps.ownUpgrade(req, socket, head)
+    // This process's own credential never leaves it, on a socket either (see selfCall).
+    if (route.kind === 'alone' || deps.selfCall?.(req) || deps.helperCall?.(req)) return deps.ownUpgrade(req, socket, head)
     let h: Handshake | null = null
     const fwd = forwardUpgrade(req, socket, head, target(route), (err) => {
       if (h) handshakes.delete(h)

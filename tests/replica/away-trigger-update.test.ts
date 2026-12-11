@@ -36,7 +36,7 @@ interface Sent { op: string; args: Record<string, unknown> }
 function harness(here: HereTrigger[] = [{ id: ROW.id, state: 'armed', def: DEF, status: { nextRunAtMs: 9_000 } }], reply?: ReplicaWriteResult) {
   const sent: Sent[] = []
   const h = awayTriggers({
-    actorOf: () => SESSION, hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
+    actorOf: () => SESSION, ownCall: () => true, hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
     request: async (cmd, params) => {
       if (cmd !== 'follower.triggers') throw new Error(`unexpected ${cmd}`)
       return { ok: true, host: 'devbox', triggers: typeof params.triggerId === 'string' ? here.filter((t) => t.id === params.triggerId) : here }

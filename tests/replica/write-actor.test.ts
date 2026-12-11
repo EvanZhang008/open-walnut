@@ -7,7 +7,7 @@
 import type { IncomingMessage } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getSelfCallToken, setSelfApiRoot } from '../../src/lib/self-api-root.js'
-import { isSelfCall, localCallerOf, writeActorOf } from '../../src/replica/write-actor.js'
+import { isSelfCall, localCallerOf, noActorAnswer, writeActorOf } from '../../src/replica/write-actor.js'
 
 const req = (headers: Record<string, string>) => ({ headers }) as unknown as IncomingMessage
 const devices = { verifyDevice: (t: string) => (t === 'dev-token' ? { id: 'dev-1', name: 'marina-phone' } : t === 'old-token' ? { id: null, name: 'old' } : null) }
@@ -35,6 +35,13 @@ describe('write actor', () => {
     // Neither named: no actor (the replica's own internal calls).
     expect(actorOf(req({ authorization: bearer, 'x-walnut-caller-sid': 'external' }))).toBeNull()
     expect(actorOf(req({ authorization: bearer, 'x-walnut-plugin-id': 'acme' }))).toBeNull()
+  })
+
+  it('a write with no actor: this host\'s own call needs the Mac, an unknown device is told so', () => {
+    const own = noActorAnswer(req({ authorization: `Bearer ${self}`, 'x-walnut-caller-sid': 'external', 'x-walnut-caller-trigger': 'tc' }))
+    expect(own).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'needs_mac' } } })
+    const device = noActorAnswer(req({ authorization: 'Bearer old-token' }))
+    expect(device).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'device_changes_need_mac' } } })
   })
 
   it('without the capability the in-process credential is nobody\'s write', () => {

@@ -42,6 +42,7 @@ import type { SessionRecord, Task } from '../core/types.js'
 import { askProjectFor } from '../core/sessions/ask-list.js'
 import { migrateFocusTier } from '../core/types.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type WriteActor, type WritePort } from './write-port.js'
+import { noActorAnswer } from './write-actor.js'
 import { awayStartCaller, capAwayStart, type StartCallerDeps } from './start-ceiling.js'
 import { callerUnprovenOf } from '../lib/caller-unproven.js'
 
@@ -380,7 +381,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
     if (b.host !== undefined && b.host !== null && b.host !== '') return refusalAnswer('bad_request', 'Quick questions run where Walnut runs; they take no host.')
     if (deps.capabilities()?.includes(REPLICA_START_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut server cannot start an ask yet; it updates on your Mac\'s next connect.')
     const actor = deps.actorOf(req)
-    if (!actor) return needsLeaderAnswer('device_changes_need_mac', 'This device is not known to this host by its id yet; it needs your Mac.')
+    if (!actor) return noActorAnswer(req)
     const { frameStartText } = await import('../core/sessions/send-frame.js')
     const { startRouteSource } = await import('../core/sessions/send-sent-by.js')
     const message = frameStartText(typeof b.message === 'string' ? b.message : '', {

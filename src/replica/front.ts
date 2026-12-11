@@ -74,7 +74,7 @@ import { readsWithoutCopy } from './copyless-reads.js'
 import { createDispatcher, PRESENCE_BOOT_HEADER, PRESENCE_SEQ_HEADER, type Dispatcher, type OfflineWhy } from './dispatch.js'
 import { rpcAway } from './ws-rpc-table.js'
 import { replicaRefusal, verifyReplicaToken } from './auth.js'
-import { isHelperCall, localCallerOf } from './write-actor.js'
+import { replicaCallers } from './write-actor.js'
 import { copiesAsOf } from '../core/replication/kind-follower.js'
 import { leaderOnMac } from '../core/replication/needs-leader.js'
 import { createHostCallEntry, listenHostCallEntry, type HostCallEntry, type HostCallListener } from './host-call-entry.js'
@@ -375,16 +375,7 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
       socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     },
     log: (level, msg, data) => log.web[level](msg, { host: env.label, ...data }),
-    // The front runs before the auth middleware: an away write's body is read only for a known
-    // device, or for this host's own call (its in-process credential, write-actor.ts).
-    authorized: (req) => {
-      if (opts.localCalls && localCallerOf(req)) return true
-      const h = req.headers.authorization
-      return typeof h === 'string' && h.startsWith('Bearer ') && verifyReplicaToken(h.slice(7)) !== null
-    },
-    ...(opts.localCalls ? { selfCall: (req: IncomingMessage) => localCallerOf(req) !== null } : {}),
-    // A model helper this server spawned: its reads answered here, anything else 403 (dispatch.ts).
-    helperCall: isHelperCall,
+    ...replicaCallers((token) => verifyReplicaToken(token) !== null),
     // A service that keeps no copy answers only the reads of its slice (copyless-reads.ts).
     ...(keepsNoCopy() ? { awayReadHere: (req: IncomingMessage) => readsWithoutCopy(req.url ?? '', sliceHolds) } : {}),
     // The same answer as the /api auth: a wrong token counts toward the shared limit.

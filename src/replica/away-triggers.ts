@@ -60,6 +60,12 @@ type Job = Record<string, unknown>
 
 export interface AwayTriggersDeps {
   actorOf(req: Request): WriteActor | null
+  /**
+   * Whether the request is this host's own call by its in-process credential (write-actor.ts
+   * isSelfCall), naming a session or not: a trigger check's `trigger_list` names none. A read
+   * needs no actor.
+   */
+  ownCall(req: Request): boolean
   hostKey: string | null
   capabilities(): readonly string[] | null
   request(cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>>
@@ -323,8 +329,9 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
     const actor = deps.actorOf(req)
     const local = !!actor && actor.kind !== 'device'
     if (method === 'GET') {
-      // Only a read this replica answers away (dispatch.ts set its offline header), for this host's own call.
-      if (!local || !res.getHeader(OFFLINE_HEADER) || !hasCap() || (path !== '/v1/routines' && !id)) { next(); return }
+      // Only a read this replica answers away (dispatch.ts set its offline header), for this host's own
+      // call, with an actor or without one (a trigger check's list, 2026-12-11).
+      if (!deps.ownCall(req) || !res.getHeader(OFFLINE_HEADER) || !hasCap() || (path !== '/v1/routines' && !id)) { next(); return }
       ;(id ? one(id) : list(req)).then((a) => (a ? writeAnswer(res, a) : next()), fail)
       return
     }
@@ -349,8 +356,10 @@ export async function wireAwayTriggers(o: {
 }): Promise<RequestHandler> {
   const { createTriggerLabel } = await import('../core/routines/trigger-label.js')
   const labels = createTriggerLabel()
+  const { isSelfCall } = await import('./write-actor.js')
   return awayTriggers({
     actorOf: (req) => o.away.actorOf(req),
+    ownCall: (req) => isSelfCall(req),
     hostKey: o.hostKey,
     capabilities: o.capabilities,
     request: o.request,

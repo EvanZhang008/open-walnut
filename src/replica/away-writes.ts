@@ -31,6 +31,7 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
+import { noActorAnswer } from './write-actor.js'
 import type { TierBody } from './away-reads.js'
 import { applyVoiceReply } from '../core/sessions/voice-reply.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
@@ -273,8 +274,8 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     }
     const actor = deps.actorOf(req)
     if (!actor) {
-      // A device copy row with no stable id (an older Mac sent none): the Mac could not check it later.
-      answer(needsLeaderAnswer('device_changes_need_mac', 'This device is not known to this host by its id yet; it needs your Mac.'))
+      // This host's own call naming nobody, or a device copy row with no stable id (the Mac could not check it later).
+      answer(noActorAnswer(req))
       return
     }
     hit.row.handle(req, w, actor, hit.params).then(answer, (err: unknown) => {

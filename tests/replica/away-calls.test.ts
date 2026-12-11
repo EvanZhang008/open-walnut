@@ -202,10 +202,11 @@ describe('triggers here', () => {
     { id: 'mcopy-other-1', name: 'Another host\'s', enabled: true, check: { run: 'bash d.sh', host: 'other-box' } },
   ]
 
-  function triggers(over: Partial<AwayTriggersDeps> = {}, actor: WriteActor = SESSION) {
+  function triggers(over: Partial<AwayTriggersDeps> = {}, actor: WriteActor | null = SESSION) {
     const requests: Array<{ cmd: string; params: Record<string, unknown> }> = []
     const h = awayTriggers({
-      actorOf: () => actor, hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
+      // In these cases a session or plugin job actor comes only with the in-process credential (write-actor.ts).
+      actorOf: () => actor, ownCall: () => actor !== null && actor.kind !== 'device', hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
       request: async (cmd, params) => {
         requests.push({ cmd, params })
         if (cmd === 'follower.triggers') return { ok: true, host: 'devbox', triggers: typeof params.id === 'string' ? HERE.filter((t) => t.id === params.id) : HERE }
@@ -249,6 +250,26 @@ describe('triggers here', () => {
     expect(await run(h, { method: 'GET', path: '/v1/routines' })).toBe('next')
     expect(await run(triggers({ capabilities: () => [] }).h, { method: 'GET', path: '/v1/routines' }, away)).toBe('next')
     expect(await run(triggers({}, { kind: 'device', deviceId: 'dev-1' }).h, { method: 'GET', path: '/v1/routines' }, away)).toBe('next')
+  })
+
+  // 2026-12-11: a trigger check's `walnut tools call trigger_list` names no session and no plugin
+  // job, so it has no actor; its list went to the companion and came back 401 while the Mac was away.
+  it('this host\'s own call with no actor (a trigger check, a script) reads the merged list too; a write still needs an actor', async () => {
+    const own = triggers({ ownCall: () => true }, null)
+    const away = { [OFFLINE_HEADER]: '1' }
+    const list = await run(own.h, { method: 'GET', path: '/v1/routines', query: { includeDisabled: 'true' } }, away)
+    expect(list !== 'next' && list.body.jobs.map((j: { id: string }) => j.id)).toEqual(['mcopy-paused-1', 'mcopy-other-1', 'mhere-made-01'])
+    expect(await run(own.h, { method: 'GET', path: '/v1/routines/mhere-made-01' }, away)).toMatchObject({ status: 200, body: { job: { id: 'mhere-made-01' } } })
+    // Not routed away, or not this host's own call: the route as before.
+    expect(await run(own.h, { method: 'GET', path: '/v1/routines' })).toBe('next')
+    expect(await run(triggers({ ownCall: () => false }, null).h, { method: 'GET', path: '/v1/routines' }, away)).toBe('next')
+    expect(await run(triggers({}, null).h, { method: 'GET', path: '/v1/routines' }, away)).toBe('next')
+    // A write with no actor is the Mac's, nothing sent.
+    const sent: Sent[] = []
+    const r = await run(own.h, { method: 'DELETE', path: '/v1/routines/mhere-made-01', replicaWrite: write('op-own-del-1', sent) }, away)
+    expect(r).toMatchObject({ status: 503, body: { error: { code: 'needs_leader' } } })
+    expect(sent).toEqual([])
+    expect(own.requests.filter((q) => q.cmd !== 'follower.triggers')).toEqual([])
   })
 
   it('a create is decided here (target, folder, label, park) and sent whole', async () => {
@@ -309,7 +330,7 @@ describe('triggers here', () => {
     const kept = (over: Partial<AwayTriggersDeps> = {}) => {
       const requests: Array<{ cmd: string; params: Record<string, unknown> }> = []
       const h = awayTriggers({
-        actorOf: () => SESSION, hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
+        actorOf: () => SESSION, ownCall: () => true, hostKey: 'devbox', capabilities: () => ['follower-triggers-v1'],
         request: async (cmd, params) => {
           requests.push({ cmd, params })
           if (cmd === 'follower.triggers') return { ok: true, host: 'devbox', triggers: typeof params.triggerId === 'string' ? OWN.filter((t) => t.id === params.triggerId) : OWN }

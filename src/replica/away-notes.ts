@@ -15,6 +15,7 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { isNotesExtrasPath } from '../core/notes/note-paths.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type WriteActor } from './write-port.js'
+import { noActorAnswer } from './write-actor.js'
 
 export interface AwayNotesDeps {
   actorOf(req: Request): WriteActor | null
@@ -105,7 +106,7 @@ export function awayNotes(deps: AwayNotesDeps): RequestHandler {
     }
     const actor = deps.actorOf(req)
     if (!actor) {
-      answer(needsLeaderAnswer('device_changes_need_mac', 'This device is not known to this host by its id yet; it needs your Mac.'))
+      answer(noActorAnswer(req))
       return
     }
     const b = body(req)

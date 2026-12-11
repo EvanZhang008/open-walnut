@@ -10,13 +10,14 @@
  *                              and x-walnut-plugin-job name the plugin job
  *
  * The self-call token lives in this process's memory only (lib/self-api-root.ts): it never
- * leaves the process, the dispatcher never forwards a request that carries it, and nothing
- * outside this process can show it. A request with it that names neither is no actor.
+ * leaves the process, the dispatcher never forwards a request that carries it (replicaCallers
+ * below, whoever the request names), and nothing outside this process can show it. A request
+ * with it that names neither is no actor.
  */
 import type { IncomingMessage } from 'node:http'
 import { isHelperCallToken, isSelfCallToken } from '../lib/self-api-root.js'
 import { CALLER_PLUGIN_HEADER, CALLER_PLUGIN_JOB_HEADER } from '../ops/executor.js'
-import type { WriteActor } from './write-port.js'
+import { needsLeaderAnswer, type PortAnswer, type WriteActor } from './write-port.js'
 
 const SID_HEADER = 'x-walnut-caller-sid'
 const EXTERNAL = 'external'
@@ -74,4 +75,45 @@ export function writeActorOf(deps: ActorDeps): (req: IncomingMessage) => WriteAc
     const d = token ? deps.verifyDevice(token) : null
     return d && d.id ? { kind: 'device', deviceId: d.id, ...(d.name !== undefined ? { name: d.name } : {}) } : null
   }
+}
+
+/**
+ * Who a request to this replica is, for the dispatcher (dispatch.ts, wired in front.ts), the one
+ * place these rules live:
+ *
+ *   selfCall    every call with this process's in-process credential, whoever it names: a session,
+ *               a plugin job, or neither (a trigger check's `walnut`, a script on this host). No other
+ *               server knows the credential, so forwarded it is refused (2026-12-11: every trigger
+ *               check's trigger_list on a dev host got the companion's 401 "Invalid or revoked token"
+ *               while the Mac was away). Which writes such a call may make here stays the away
+ *               routes' word (writeActorOf above).
+ *   helperCall  a model helper this server spawned: its reads answered here, anything else 403.
+ *   authorized  the front runs before the auth middleware: an away write's body is read only for a
+ *               known device (`knownDevice`, the device copy), or for this process's own call.
+ */
+export function replicaCallers(knownDevice: (token: string) => boolean): {
+  selfCall(req: IncomingMessage): boolean
+  helperCall(req: IncomingMessage): boolean
+  authorized(req: IncomingMessage): boolean
+} {
+  return {
+    selfCall: (req) => isSelfCall(req),
+    helperCall: (req) => isHelperCall(req),
+    authorized: (req) => {
+      if (isSelfCall(req)) return true
+      const token = bearer(req)
+      return !!token && knownDevice(token)
+    },
+  }
+}
+
+/**
+ * An away write with no actor: this host's own call that names no session and no plugin job (a
+ * trigger check, a script) needs the Mac like any outside caller's; anything else is a device this
+ * host does not know by its id yet (a device copy row from an older Mac, which sent none).
+ */
+export function noActorAnswer(req: IncomingMessage): PortAnswer {
+  return isSelfCall(req)
+    ? needsLeaderAnswer('needs_mac', 'This needs your Mac, which is not answering right now.')
+    : needsLeaderAnswer('device_changes_need_mac', 'This device is not known to this host by its id yet; it needs your Mac.')
 }
