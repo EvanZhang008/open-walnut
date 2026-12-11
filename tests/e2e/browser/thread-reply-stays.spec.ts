@@ -54,9 +54,16 @@ const mid = (k: string, i: number) => `tm-e9${k}${i}`.padEnd(15, '0')
 const FILLER = 'a1'
 const REPLY_LIGHT = 'b1'
 const REPLY_DARK = 'd1'
+/** A card whose reply is one short line (the field never grew). */
+const REPLY_LINE = 'e1'
 const CHOICE = 'c1'
+/** Cards the guard walks the other kinds of stay on: two answers unread (each its own box), one answer unread (ids are hex). */
+const TWO_BOXES = 'f2'
+const ONE_BOX = 'f3'
 const SUMMARY = 'The south bed gets sun from ten until five and the soil there holds water after rain. The roses were pruned in March and the new canes are about a hand high. Mulch keeps the roots cool in summer and stops the weeds coming back between the plants. '.repeat(8).trim()
 const ANSWER1 = 'Yes: a handful of rose feed around each plant first, watered in, and then the mulch two fingers deep, kept off the stems so they do not rot. '.repeat(11).trim()
+/** One line in the field. */
+const TYPED_LINE = 'Pine bark, please.'
 const TYPED = 'Go with the pine bark, but keep it a hand away from the stems. And please check the two roses by the gate first: their leaves were spotted last week, and I would rather treat them before anything goes on top. If the spots are back, leave those two bare for now and tell me.'
 const ANSWER2 = 'Done: the pine bark is down on the south bed, a hand away from every stem. The two roses by the gate had black spot again, so they are bare for now; I picked off the spotted leaves and will spray them on Thursday. '.repeat(18).trim()
 const OPTIONS = [
@@ -80,6 +87,15 @@ function decisionCard(k: string) {
   }
 }
 
+/** A result of the task below for him to read: `n` questions of his, each answered and unread, each its own box. */
+function resultCard(k: string, n: number) {
+  const qs = ['Are the rose canes tied in?', 'Is the bed by the gate weeded?']
+  return {
+    id: tid(k), title: `Rose bed checks ${k} ${STAMP}`, titled: true, state: 'answered', createdAt: at(120), updatedAt: at(5),
+    messages: qs.slice(0, n).map((q, i) => ({ id: mid(k, i + 1), at: at(30 - i * 5), text: q, via: 'follow-up', answer: { text: `${ANSWER1.slice(0, 300)} (${i + 1})`, at: at(20 - i * 5), part: true } })),
+  }
+}
+
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
@@ -97,7 +113,7 @@ test.beforeAll(async ({ request }) => {
   ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mulch the beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
-  const below = [REPLY_LIGHT, REPLY_DARK, CHOICE].map(decisionCard)
+  const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE].map(decisionCard), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: below }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: unknown[] }).threads?.length ?? 0, { timeout: 30_000 }).toBe(below.length)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
@@ -136,7 +152,7 @@ async function readsAsProduction(page: Page, id: string): Promise<{ gone: () => 
 }
 
 /** The lead's Threads on the Org page, the card `id` drawn whole and resting. */
-async function openCard(page: Page, view: View, id: string): Promise<Locator> {
+async function openCard(page: Page, view: View, id: string, decision = true): Promise<Locator> {
   await page.setViewportSize({ width: view.width, height: view.height })
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
@@ -149,7 +165,8 @@ async function openCard(page: Page, view: View, id: string): Promise<Locator> {
   const card = page.locator(cardSel(id))
   await expect(card).toHaveCount(1, { timeout: 30_000 })
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
-  await expect(decisionOf(card).getByTestId('org-answer-option')).toHaveCount(OPTIONS.length, { timeout: 30_000 })
+  if (decision) await expect(decisionOf(card).getByTestId('org-answer-option')).toHaveCount(OPTIONS.length, { timeout: 30_000 })
+  else await expect(card.getByTestId('org-thread-entry-ack').first()).toBeVisible({ timeout: 30_000 })
   await resting(page, page.getByTestId('org-rail'))
   return card
 }
@@ -177,15 +194,20 @@ async function heldWell(page: Page, card: Locator, before: number, when: string)
   expect(blank.run, `${when}: the tallest blank in the greyed card (at ${blank.at} px from its top, over ${blank.where})`).toBeLessThanOrEqual(row)
   expect(await deadControls(card), `${when}: no key that looks live and takes no pointer`).toEqual([])
   const height = (await card.boundingBox())!.height
-  expect(height, `${when}: never shorter than at his press`).toBeGreaterThanOrEqual(before - 1)
+  // "No change, just grey out": the card has the height it had at his press, to the pixel.
+  expect(Math.abs(height - before), `${when}: the card's height as at his press (${before} px, now ${height} px)`).toBeLessThanOrEqual(1)
   return { blank: blank.run, height }
 }
 
 const numbers: Record<string, unknown> = {}
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`${STAY_KINDS.reply!.walk} (${theme}): his words at once, no blank, no dead key, the answer when it comes`, async ({ page, request }) => {
-    const k = theme === 'light' ? REPLY_LIGHT : REPLY_DARK
+const REPLY_WALKS = [
+  { theme: 'light', k: REPLY_LIGHT, words: TYPED, lines: 'three lines' },
+  { theme: 'dark', k: REPLY_DARK, words: TYPED, lines: 'three lines' },
+  { theme: 'light', k: REPLY_LINE, words: TYPED_LINE, lines: 'one line' },
+] as const
+for (const { theme, k, words, lines } of REPLY_WALKS) {
+  test(`${STAY_KINDS.reply!.walk} (${theme}, ${lines}): his words at once in the field as he left it, the height to the pixel, no dead key, the answer when it comes`, async ({ page, request }) => {
     const id = tid(k)
     const view: View = { width: 1280, height: 1400, theme }
     await preparePage(page, view, PAGE_FLAGS)
@@ -196,10 +218,16 @@ for (const theme of ['light', 'dark'] as const) {
     const first = boxOf(card, mid(k, 1))
     await expect(first.getByTestId('org-thread-entry-ack'), 'his follow-up\'s answer waits for him').toBeVisible()
     await decision.getByTestId('org-thread-popped-input').click()
-    await page.keyboard.type(TYPED, { delay: 2 })
+    await page.keyboard.type(words, { delay: 2 })
     await framesDrawn(page, 4)
     const before = (await card.boundingBox())!
-    await shot(card, `${theme}-1-before`)
+    // The field as he left it: three lines or more of words grew it, one line did not.
+    const field = decision.getByTestId('org-thread-popped-input')
+    const fieldLines = await field.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+    if (lines === 'one line') expect(fieldLines, 'one line in the field').toBeLessThanOrEqual(2)
+    else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
+    const shotName = lines === 'one line' ? `${theme}-line` : theme
+    await shot(card, `${shotName}-1-before`)
     // Production: once his reply reached the task, the lead's list held the thread no more.
     reads.gone()
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
@@ -209,7 +237,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
     const said = card.getByTestId('thread-stay-said')
     await expect(said, 'his words on the card').toBeVisible()
-    await expect(said).toContainText('keep it a hand away from the stems')
+    await expect(said, 'his own words, whole').toHaveText(words)
+    await expect(card.getByTestId('thread-stay-box').getByTestId('thread-stay-said'), 'in the field\'s own box').toHaveCount(1)
+    await expect(card.getByTestId('thread-stay-box').getByTestId('thread-ack-stay-label'), 'the stay word where the send key was').toHaveText(REPLIED_WORD)
     await expect(card.getByTestId('thread-stay-sent')).toHaveText(SENT_WORD)
     await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
     // D: the options drawn, greyed and inert, none marked after typed words.
@@ -224,7 +254,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(first.getByTestId('org-thread-entry-ack'), 'no live Acknowledge above it').not.toBeVisible()
     await framesDrawn(page, 4)
     const reply = await heldWell(page, card, before.height, 'right after his reply')
-    await shot(card, `${theme}-2-after-reply`)
+    await shot(card, `${shotName}-2-after-reply`)
     // The page reads the list again (the thread not in it) and the thread on its own: still held, his words still there.
     await touchLead(request)
     await page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads/${id}` && r.ok(), { timeout: 30_000 })
@@ -237,14 +267,14 @@ for (const theme of ['light', 'dark'] as const) {
     await touchLead(request)
     await expect(card, 'the grey ends with the answer').not.toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
     await expect(card, 'the answer to his reply is on the card').toContainText('the pine bark is down on the south bed')
-    await expect(card, 'his own words are on the card').toContainText('keep it a hand away from the stems')
+    await expect(card, 'his own words are on the card').toContainText(words)
     await framesDrawn(page, 4)
     const after = (await card.boundingBox())!
     expect(Math.abs(after.y - top), 'the card keeps its place').toBeLessThanOrEqual(1)
-    await shot(card, `${theme}-3-after-answer`)
-    numbers[theme] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height) }
+    await shot(card, `${shotName}-3-after-answer`)
+    numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height) }
     fs.mkdirSync(SHOTS, { recursive: true })
-    fs.writeFileSync(`${SHOTS}/numbers-${theme}.json`, JSON.stringify(numbers[theme], null, 2))
+    fs.writeFileSync(`${SHOTS}/numbers-${shotName}.json`, JSON.stringify(numbers[shotName], null, 2))
   })
 }
 
@@ -263,8 +293,58 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   await expect(card).toHaveAttribute('data-ack-stay', '')
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(choseWord('Leaf compost'))
   await expect(decisionOf(card).locator('[data-testid="org-answer-option"][data-chosen="true"]'), 'the one he clicked marked').toHaveText(/Leaf compost/)
-  await expect(card.getByTestId('thread-stay-said'), 'no bubble for a click').toHaveCount(0)
+  await expect(card.getByTestId('thread-stay-said'), 'no words of his for a click').toHaveCount(0)
   await framesDrawn(page, 4)
   await heldWell(page, card, before.height, 'right after his choice')
   await shot(card, 'choice-after')
 })
+
+/**
+ * The guard over the other kinds of stay (stay-kinds.ts `walk`): on a card of several boxes, each press
+ * greys in place with the card's height to the pixel, no blank taller than one row of small controls,
+ * no key that looks live and takes no pointer; its Undo puts the card back as it was (its Acknowledge
+ * back, the height as before the press).
+ */
+async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Locator, back: Locator, when: string): Promise<void> {
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await framesDrawn(page, 4)
+  const before = (await card.boundingBox())!
+  const id = (await card.getAttribute('data-thread-id'))!
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await pressKey.click()
+  expect((await answered).status(), `${when}: the server took the press`).toBe(200)
+  await expect(greyed, `${when}: greyed in place`).toHaveCount(1)
+  await framesDrawn(page, 4)
+  await heldWell(page, card, before.height, `${when}, after the press`)
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/kind-${when.replace(/[^a-z]+/gi, '-').toLowerCase()}.png` })
+  const undo = card.getByTestId('thread-ack-stay-undo').first()
+  const undone = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await undo.click()
+  expect((await undone).status(), `${when}: the server took the Undo`).toBe(200)
+  await expect(back, `${when}: its Acknowledge back after the Undo`).toBeVisible()
+  await expect(card, `${when}: not greyed after the Undo`).not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]'), `${when}: no box greyed after the Undo`).toHaveCount(0)
+  await framesDrawn(page, 4)
+  const after = (await card.boundingBox())!
+  expect(Math.abs(after.height - before.height), `${when}: the card as it was after the Undo`).toBeLessThanOrEqual(1)
+}
+
+test(`${STAY_KINDS.ackBox!.walk}, ${STAY_KINDS.ackAll!.walk}, ${STAY_KINDS.ackCard!.walk}: each greys in place to the pixel, no dead key, Undo puts it back`, async ({ page }) => {
+  const view: View = { width: 1280, height: 1400, theme: 'light' }
+  await preparePage(page, view, PAGE_FLAGS)
+  const two = await openCard(page, view, tid(TWO_BOXES), false)
+  const firstAck = boxOf(two, mid(TWO_BOXES, 1)).getByTestId('org-thread-entry-ack')
+  await expect(firstAck).toBeVisible({ timeout: 30_000 })
+  // One box of two: that box greys, the card stays live.
+  await walkKind(page, two, firstAck, two.locator(`[data-ack-stay-box][data-ack-id="${mid(TWO_BOXES, 1)}"]`), firstAck, 'one box')
+  // Acknowledge all: the card greys whole.
+  await walkKind(page, two, two.getByTestId('org-thread-ack-all'), page.locator(`${cardSel(tid(TWO_BOXES))}[data-ack-stay]`), firstAck, 'Acknowledge all')
+  // The card's one box: his Acknowledge of the card.
+  const one = page.locator(cardSel(tid(ONE_BOX)))
+  if (await one.getByTestId('org-thread-folded').count()) await one.getByTestId('org-thread-show').click()
+  const onlyAck = boxOf(one, mid(ONE_BOX, 1)).getByTestId('org-thread-entry-ack')
+  await expect(onlyAck).toBeVisible({ timeout: 30_000 })
+  await walkKind(page, one, onlyAck, page.locator(`${cardSel(tid(ONE_BOX))}[data-ack-stay]`), onlyAck, 'the card\'s Acknowledge')
+})
+
