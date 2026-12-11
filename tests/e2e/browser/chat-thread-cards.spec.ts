@@ -115,6 +115,12 @@ async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<stri
   return { hist, errors, panel: page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`) }
 }
 
+/** Cards picked in the header: the choice is kept per user, so an earlier test's Plain may still be saved while its write lands. */
+async function pickCards(panel: Locator): Promise<void> {
+  await panel.getByTestId('chat-cards-cards').click()
+  await expect(panel.getByTestId('chat-cards-cards')).toHaveAttribute('aria-checked', 'true')
+}
+
 const reply = (hist: Locator, words: string) => hist.locator('.session-msg', { hasText: words })
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 
@@ -232,7 +238,8 @@ test('plain: the reply as today; the choice survives a reload; off: no choice an
 
 test('streaming: the card is there from its opening line, and its end line moves nothing above the words', async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
-  const { hist, errors } = await openChat(page)
+  const { hist, errors, panel } = await openChat(page)
+  await pickCards(panel)
   await expect(cardOf(hist, T.tomato)).toBeVisible({ timeout: 30_000 })
   await waitForStream(page)
   const delta = (d: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: d, msgId: 'cc-live' })
@@ -260,7 +267,8 @@ test('streaming: the card is there from its opening line, and its end line moves
 
 test('a press the server refuses: the grey comes off with the shared line beside the key; a refused Undo keeps the grey and says so; the title stays live', async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
-  const { hist } = await openChat(page)
+  const { hist, panel } = await openChat(page)
+  await pickCards(panel)
   const tomato = cardOf(hist, T.tomato)
   const ack = tomato.getByTestId('chat-thread-card-ack')
   await expect(ack).toBeVisible({ timeout: 30_000 })
