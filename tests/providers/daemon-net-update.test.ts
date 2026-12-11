@@ -18,7 +18,7 @@ import {
 } from '../../src/providers/daemon-net-update.js'
 import { hostUpdateGap, MAX_FORCED_TRIES } from '../../src/providers/daemon-update-gap.js'
 import { OVER_BUSY_GOES_OVER } from '../../src/providers/daemon-over-busy.js'
-import { NetUpdateHeldError } from '../../src/providers/daemon-net-update-io.js'
+import { NetUpdateHeldError, runDetachedUpdate } from '../../src/providers/daemon-net-update-io.js'
 import { claimDaemonUpdate, daemonUpdateUnderWay, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 import { ACP_UPGRADE_HOLD_MAX_MS, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
@@ -910,6 +910,26 @@ describe('NetDaemonUpdater', () => {
     expect(update).toHaveBeenCalledTimes(LINK_CUTS_BEFORE_FAILURE)
     expect(u.state.phase).toBe('failed')
     expect(failedLines()).toHaveLength(1)
+    u.stop()
+  })
+
+  // 2026-12-11 (Walnut Health "Background errors keep happening"): a deploy restarted this server
+  // while a dev host's update wrote its runner script (after the upload), and that write's plain
+  // Error was logged as "update failed" though nothing had changed there. The real runner step here.
+  it('a link that drops while the runner script is written is postponed, not an error', async () => {
+    const error = vi.spyOn(log.session, 'error')
+    const conn = link()
+    const update = vi.fn(async () => {
+      await runDetachedUpdate({
+        run: async () => '', readText: async () => null,
+        writeFile: async () => { ;(conn as { connected: boolean }).connected = false; return false },
+      }, { command: '/x walnut daemon update --yes', directory: '/tmp/open-walnut-update.abc123', executable: '/x', scope: 'cron' })
+    })
+    const { u } = updater({ update: update as unknown as NetUpdaterDeps['update'] }, conn)
+    u.schedule(0)
+    await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
+    expect(u.state.message).toContain('the link dropped')
+    expect(error.mock.calls.filter(([m]) => String(m).startsWith('DaemonConnection: host network daemon update failed'))).toHaveLength(0)
     u.stop()
   })
 

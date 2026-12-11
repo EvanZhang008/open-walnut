@@ -40,7 +40,7 @@ import type { RemoteDaemonUpdateIo } from './daemon-service-update.js'
 import { installRootLine, laterLines, latestMarkerWord, RUNNER_BEAT_SECONDS, servicePreamble } from './daemon-update-shell.js'
 import { PROBATION_FAILED_NAME, PROBATION_REFUSE_SECONDS, probationRecordLines, SNAPSHOT_DIR } from './daemon-update-probation.js'
 import { parseUpdateTail, TAIL_FILE, tailSteppedIn, updateSnapshotLines, updateTailLines, type UpdateTail, type UpdateTailOptions } from './daemon-update-tail.js'
-import { STAGING } from './daemon-update-staging.js'
+import { DaemonUpdateStageError, STAGING } from './daemon-update-staging.js'
 import { PIECE_WINDOW } from './daemon-update-pieces.js'
 
 export interface NetUpdateConn {
@@ -366,12 +366,17 @@ export async function runDetachedUpdate(
   // Monotonic: the waits below are this process's own; the host's runner keeps its own clock.
   const now = opts.now ?? (() => performance.now())
   const { run, writeFile, readText } = host
-  if (!directory || !STAGING.test(directory)) throw new Error('the update runs from a staging dir of its own')
+  // Every end before the launcher runs changed nothing on the host: a stage failure, so a link that
+  // drops here (a deploy restarting this server mid-update) is postponed, not an "update failed".
+  // 2026-12-11: a restart cut the update.sh write and kept Walnut Health's sessions alarm on.
+  if (!directory || !STAGING.test(directory)) throw new DaemonUpdateStageError('the update runs from a staging dir of its own')
   const script = runnerScript({
     directory, command, executable, tries: opts.tries, pauseSeconds: opts.pauseSeconds, settleSeconds: opts.settleSeconds, latest: opts.latestMarker,
     tail: { scope, ...(set ? { set } : {}), ...opts.tail }, build,
   })
-  if (!(await writeFile(`${directory}/update.sh`, Buffer.from(script)))) throw new Error('the update script could not be put on the host')
+  if (!(await writeFile(`${directory}/update.sh`, Buffer.from(script)).catch(() => false))) {
+    throw new DaemonUpdateStageError('the update script could not be put on the host, so nothing was changed')
+  }
   // The upload is on the host: a short hold (a file write, a dropped link) is waited out, not paid for with another upload.
   const holdWait = opts.holdWaitMs ?? HOLD_WAIT_MS
   const holdUntil = now() + holdWait

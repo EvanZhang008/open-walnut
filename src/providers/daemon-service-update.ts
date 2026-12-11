@@ -11,7 +11,7 @@ import type { UpdateTail } from './daemon-update-tail.js'
 import { runDetachedUpdate, shq, type NetUpdateIoOptions } from './daemon-net-update-io.js'
 import { judgeServiceUpdate, sshUpdateHost } from './daemon-update-readback.js'
 import { log } from '../logging/index.js'
-import { MKTEMP_STAGING, STAGING } from './daemon-update-staging.js'
+import { DaemonUpdateStageError, MKTEMP_STAGING, STAGING } from './daemon-update-staging.js'
 import { DELTA_BLOCK_BYTES, deltaAssemblyLines, planDeltaAgainst } from './walnut-file-delta.js'
 import { remoteSha256Command } from './upload-resume.js'
 import { serviceLauncherWanted } from './service-launcher-flag.js'
@@ -325,12 +325,7 @@ export async function withServiceExecutable<T>(
 }
 
 /** The new daemon did not get onto the host: the installed service and the running daemon are untouched. */
-export class DaemonUpdateStageError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'DaemonUpdateStageError'
-  }
-}
+export { DaemonUpdateStageError }
 
 /**
  * Update the host's daemon service to `expectedVersion`: the executable onto
@@ -415,7 +410,7 @@ async function updateOverSsh(
 ): Promise<{ output: string; tail: UpdateTail | null; head?: string }> {
   const own = !update.directory
   const directory = update.directory ?? (await io.run(MKTEMP_STAGING).catch(() => '')).trim()
-  if (!STAGING.test(directory)) throw new Error('the update could not make a dir of its own on the host, so nothing was changed')
+  if (!STAGING.test(directory)) throw new DaemonUpdateStageError('the update could not make a dir of its own on the host, so nothing was changed')
   let keep = false
   try {
     // One try: a busy daemon is asked again from here, on the server's clock.
