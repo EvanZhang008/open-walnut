@@ -99,6 +99,9 @@ function buildDaemon(initial: Pending | null = pending(), owner = '') {
     gatewayClientHomes: new WeakMap(),
     // host_exec runs: handleCommand asks whether an exec.read is a resumable run's; none here.
     hostExec: { resumableJob: () => false },
+    // A shutdown's cut reads (cutReply, wasCut): none is cut in this run, so a cut here is a failure.
+    wasCut: () => false,
+    cutReply: () => { throw new Error('no read is cut in this run') },
     // The commands answered by function (commandAnswers): session.permission is a case of the dispatcher.
     commandAnswers: Object.create(null) as Record<string, unknown>,
     fail,

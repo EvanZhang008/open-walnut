@@ -106,6 +106,8 @@ function budgetStopSink() {
   const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
   return vm.runInNewContext(compiled, {
     JSON, SEND_QUEUE_MAX_BYTES: 1024, logMsg: () => {}, wsId: () => 'budget-sink',
+    // sendFrame drops a cut read's own answer (cutReply); a stop is never one.
+    wasCut: () => false,
   }) as { sink: { data: Record<string, unknown>; readyState: number; send(raw: string): number }; sendOk(ws: unknown, id: number, data: Record<string, unknown>): void; sendError(ws: unknown, id: number, error: string): void; reply(): Record<string, unknown> | undefined }
 }
 
