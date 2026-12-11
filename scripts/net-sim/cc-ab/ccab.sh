@@ -19,7 +19,7 @@ BINS="${CCAB_BINS:-$HERE/bin}"
 L=$P-leader F=$P-follower R=$P-relay NA=$P-a NB=$P-b
 mx() { docker exec "$@"; }
 # Any walnut-net build in a machine (they all read and write the same key file).
-first_bin() { basename "$(ls "$D/$1"/bin/walnut-net-* | head -1)"; }
+first_bin() { basename "$(ls "$D/$1"/bin/walnut-net-* | sed -n 1p)"; }
 shape() { # container ip-on-net args
   local c="$1" ip="$2" args="$3" i
   i=$(docker exec "$c" ip -o -4 addr show | awk -v ip="$ip" '{split($4,a,"/"); if (a[1]==ip) print $2}' | sed 's/@.*//')
