@@ -3,6 +3,7 @@ import { useEvent } from './useWebSocket';
 import { fetchWorkflowProgress, type WorkflowProgressSnapshot } from '@/api/sessions';
 import { log } from '@/utils/log';
 import { runWhenVisible } from '@/utils/page-visibility';
+import { keptJson } from '@/utils/same-json';
 
 /** One background task / dynamic-workflow subagent. Mirrors the backend
  *  SessionBackgroundTasksPayload.tasks[] shape (web defines its own copy — no
@@ -172,7 +173,8 @@ export function useBackgroundTasks(sessionId: string | undefined): BackgroundTas
     runWhenVisible(`bg-tasks:reconnect:${sessionId}`, () => fetchWorkflowProgress(sessionId).then((snap) => {
       if (!snap || sawLiveRef.current) return;
       log.info('workflow', `reconnect: restored workflow snapshot: tasks=${snap.tasks?.length ?? 0} agents=${snap.agents?.length ?? 0}`, { sessionId });
-      setState(snapshotToState(snap));
+      // The same progress as on screen keeps it: a reconnect that brought nothing new draws nothing.
+      setState((prev) => keptJson(prev, snapshotToState(snap)));
     }).catch(() => {}));
   });
 

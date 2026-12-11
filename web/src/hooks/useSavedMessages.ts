@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useEvent } from '@/hooks/useWebSocket';
 import { log } from '@/utils/log';
+import { keptEmpty, keptJson } from '@/utils/same-json';
 import type { ImageAttachment } from '@/api/chat';
 import { draftKey, draftOriginOf, type DraftOrigin } from '@/utils/drafts';
 import {
@@ -59,11 +60,12 @@ export function useSavedMessages(sessionId: string | null | undefined, enabled: 
 
   const refresh = useLeanCallback(() => {
     const sid = sidRef.current;
-    if (!sid || !enabled) { setItems([]); return; }
+    if (!sid || !enabled) { setItems(keptEmpty); return; }
     const mine = ++seq.current;
     listSavedMessages(sid).then((list) => {
       // An answer for another session, or overtaken by a newer read, is dropped.
-      if (mine === seq.current && sidRef.current === sid) setItems(list);
+      // A reread that brought nothing new (every reconnect asks again) keeps the list: the panel does not draw.
+      if (mine === seq.current && sidRef.current === sid) setItems((prev) => keptJson(prev, list));
     }).catch((e) => log.warn('saved', 'could not read saved messages', { sessionId: sid, error: (e as Error).message }));
   }, [enabled]);
 

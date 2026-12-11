@@ -37,6 +37,8 @@ import { useSessionStatusOf } from './useSessionStatus';
 import { seedSessionStatus, sessionStatusStore, type StoredSessionStatus } from '@/stores/session-status-store';
 import { readSessionRecord, type SessionRecordAnswer } from '@/api/session-record-read';
 import { ApiError } from '@/api/api-error';
+import { restoredBlocks } from './stream-restore';
+import { keptEmpty } from '@/utils/same-json';
 
 // Block types + accumulation semantics live in stream-reducer — the SINGLE copy
 // shared with session-cache (formerly three divergent mirrors). Re-exported so
@@ -291,7 +293,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
 
     if (!sessionId || !wsConnected) {
       if (!sessionId) {
-        setBlocks([]);
+        setBlocks(keptEmpty);
         setIsStreaming(false);
         streamBuffer.current = '';
         currentTextMsgId.current = undefined;
@@ -309,14 +311,19 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const cached = getStreamState(sessionId);
     if (cached) {
       log.info('stream', `cache hit: blocks=${cached.blocks.length} isStreaming=${cached.isStreaming}`, { sessionId });
-      setBlocks([...cached.blocks]);
+      // The blocks on screen when the cache holds the same ones and the same turn boundary (a
+      // reconnect's restore): nothing draws. Read now, not in the updater: the cache's listeners
+      // go on replacing its blocks, and an event the hook also queued would land twice.
+      const cachedBlocks = cached.blocks;
+      const sameBoundary = completedLen.current === cached.completedLen;
+      setBlocks((prev) => restoredBlocks(prev, cachedBlocks, sameBoundary));
       setIsStreaming(cached.isStreaming);
       const cachedText = lastMainLaneText(cached.blocks, cached.completedLen);
       streamBuffer.current = cachedText ? cached.textBuffer : '';
       currentTextMsgId.current = cachedText?.msgId;
       completedLen.current = cached.completedLen;
     } else {
-      setBlocks([]);
+      setBlocks(keptEmpty);
       setIsStreaming(false);
       streamBuffer.current = '';
       currentTextMsgId.current = undefined;
@@ -379,9 +386,11 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
           if (snapshot.seq != null) lastAdoptedSeq.current = snapshot.seq;
           // Server-authoritative boundary when present (see StreamSnapshot doc);
           // legacy fallback: finished turn → all completed, live turn → none.
+          const sameBoundary = completedLen.current === snapCompletedLen;
           completedLen.current = snapCompletedLen;
           seed();
-          return foldCarriedThinking(snapshot.blocks, carried, snapCompletedLen) as StreamingBlock[];
+          // The same blocks as on screen (an idle chat's empty answer on every reconnect) keep them.
+          return restoredBlocks(prev, foldCarriedThinking(snapshot.blocks, carried, snapCompletedLen) as StreamingBlock[], sameBoundary);
         });
         setIsStreaming((prev) => (snapshot.isStreaming && !prev) ? true : prev);
       })
@@ -419,12 +428,14 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
           const seed = seedOnAdopt({ buffer: streamBuffer, msgId: currentTextMsgId, cut: textCut }, snapshot, snapCompletedLen);
           setBlocks((prev) => {
             if (prev.length > 0) return carried ? appendMainThinking(prev, carried.text, carried.msgId, completedLen.current) : prev;
+            const sameBoundary = completedLen.current === snapCompletedLen;
             completedLen.current = snapCompletedLen;
             if (snapshot.seq != null) lastAdoptedSeq.current = snapshot.seq;
             // Skipped when the snapshot is NOT adopted: local blocks (and their accumulator) are
             // newer, so overwriting the buffer would drop in-flight text.
             seed();
-            return foldCarriedThinking(snapshot.blocks, carried, snapCompletedLen) as StreamingBlock[];
+            // The same blocks as on screen (an idle chat's empty answer on every reconnect) keep them.
+            return restoredBlocks(prev, foldCarriedThinking(snapshot.blocks, carried, snapCompletedLen) as StreamingBlock[], sameBoundary);
           });
           // Non-regressive sync: snapshot only allowed to promote isStreaming false→true.
           // Rationale: a stale server-side buffer (cleared 2s after previous session:result)
