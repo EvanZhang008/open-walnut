@@ -7,13 +7,14 @@
  *     set are sent beside it; the compaction row lists what is sent again; screenshots;
  *  2. flag on: the Director's own session menu has Memory & instructions, which shows its MEMORY.md;
  *  3. flag off: neither row is in the menus.
- * The fixture is shared: this file makes its own project and tasks, and puts the flag back.
+ * The fixture is shared: this file makes its own project and tasks, and pins the flag on its page only.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { openKebabGroup } from './kebab-group-helpers'
 import { removeTask, send, startSession } from './lead-threads-helpers'
+import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -27,9 +28,9 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
-async function flag(request: APIRequestContext, on: boolean): Promise<void> {
-  const res = await request.put('/api/config', { data: { experimental: { session_context_layers: on } } })
-  expect(res.ok(), await res.text()).toBe(true)
+/** The flag only chooses what the page draws: pinned on the page, never set on the shared server (page-flags.ts). */
+async function flag(page: Page, on: boolean): Promise<void> {
+  await pinPageFlags(page, on ? ['session_context_layers'] : [], on ? [] : ['session_context_layers'])
 }
 
 /** Home with these sessions as its columns, and the panel of `sid`. */
@@ -57,7 +58,6 @@ async function shot(target: Locator, name: string): Promise<void> {
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(200_000)
-  await flag(request, true)
   ids.director = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Seed library ${STAMP}`, project: PROJECT, source: 'local' })).task.id
   ids.worker = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Sort the seed list ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.director })).task.id
   // The Director's own ORG rule and memory reach the session of the task below it.
@@ -71,13 +71,13 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await flag(request, false)
   for (const id of [ids.worker, ids.director]) if (id) await removeTask(request, id)
 })
 
 test('flag on: What it reads lists each layer with its size and words', async ({ page, request }) => {
   // The spawn stored its prompt: the route splits it (what the dialog draws).
   await expect.poll(async () => ((await (await request.get(`/api/context/layers?sessionId=${ids.workerSid}`)).json()) as { stored?: boolean }).stored, { timeout: 60_000 }).toBe(true)
+  await flag(page, true)
   const panel = await openColumns(page, ids.workerSid)
   const menu = await openMenu(panel)
   await openKebabGroup(menu, 'session-kebab-session')
@@ -117,6 +117,7 @@ test('flag on: What it reads lists each layer with its size and words', async ({
 })
 
 test('flag on: a Director\'s Memory & instructions shows its own MEMORY.md', async ({ page }) => {
+  await flag(page, true)
   const panel = await openColumns(page, ids.directorSid)
   const menu = await openMenu(panel)
   const row = menu.getByTestId('kebab-memory-instructions')
@@ -130,8 +131,8 @@ test('flag on: a Director\'s Memory & instructions shows its own MEMORY.md', asy
   await expect(dlg).toHaveCount(0)
 })
 
-test('flag off: neither row is in the menus', async ({ page, request }) => {
-  await flag(request, false)
+test('flag off: neither row is in the menus', async ({ page }) => {
+  await flag(page, false)
   const worker = await openColumns(page, ids.workerSid)
   let menu = await openMenu(worker)
   await openKebabGroup(menu, 'session-kebab-session')
