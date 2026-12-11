@@ -10,6 +10,14 @@
  * (cron/run-log.ts routineOwnerChain); only a routine with none of them (a Walnut whose org was
  * never used) goes on the user's notifications. Either way the Routines page shows it.
  * The notice says how to run the missed one now and how to set it aside.
+ *
+ * A routine whose clock a host holds (clock-handover.ts) runs there and is reported here: while this
+ * machine slept or the host's link was down, its runs could not be reported yet, and the host sends
+ * them when the link is back. Its slots are judged only once the link has been up a while with no
+ * wake on this machine (hostReportsIn). 2026-12-11: a lid-shut Mac's dark wake at 04:21Z judged the
+ * daily reflection's 04:00Z slot missed; clouddev had run it at 04:00:35Z and its report came at
+ * 04:49:18Z, after the real wake, so the owner was told of a run that happened and its dismiss was
+ * refused (409). Ratchet: tests/core/routines/missed-runs-host-clock.test.ts.
  */
 
 import { log } from '../../logging/index.js';
@@ -17,9 +25,28 @@ import type { CronJob } from '../cron/types.js';
 import { missedRuns, routineOwnerChain, type MissedRun } from '../cron/run-log.js';
 import { pointInTime } from '../time-words.js';
 import { slotWords } from '../cron/trigger-timing.js';
+import { linkUpThroughout } from '../../providers/host-link-ledger.js';
+import { lastHostSignalAt, ownWakeExplains } from '../../providers/daemon-reconnect-cause.js';
 
 export const MISSED_SWEEP_MS = 5 * 60_000;
 const FIRST_SWEEP_MS = 90_000;
+/**
+ * How long a host's link stays up, with no wake or network change on this machine, before what its
+ * clock ran is taken as reported: a host sends its unsent runs within seconds of a link coming back
+ * (2026-12-11: 6 s, and again 31 s later after a lost ack).
+ */
+export const HOST_REPORTS_SETTLE_MS = 3 * 60_000;
+
+/**
+ * Whether the runs of a clock `host` holds have all reached this server by `now`: its link has been
+ * up the last HOST_REPORTS_SETTLE_MS as this process saw it, and this machine did not wake or change
+ * network in that time. Unknown (no link seen yet) is false: the next sweep looks again.
+ */
+export function hostReportsIn(host: string, now: number): boolean {
+  const from = now - HOST_REPORTS_SETTLE_MS;
+  if (ownWakeExplains(now) || lastHostSignalAt() >= from) return false;
+  return linkUpThroughout(host, from, now, now);
+}
 
 /**
  * The slot's time as Walnut writes a point in time ("Nov 8, 8:00 AM"; a notice is kept, so never
@@ -63,6 +90,8 @@ export interface MissedRunDeps {
   bell(input: { job: CronJob; missed: MissedRun[] }): Promise<void>;
   /** The org's Main now, the owner of a routine that has none and delivers into no task. */
   mainTaskId(): Promise<string | undefined>;
+  /** Whether a host's reports are in (hostReportsIn); absent, every host's are. */
+  hostReportsIn?(host: string, now: number): boolean;
   now(): number;
 }
 
@@ -77,6 +106,9 @@ export async function noticeMissedRunsOnce(deps: MissedRunDeps = defaultDeps()):
     const known = new Set(job.state.missedToldMs ?? []);
     const fresh = missedRuns(job, now).filter((m) => !known.has(m.slotMs));
     if (!fresh.length) continue;
+    // Its clock is on a host whose runs may not have been reported yet: judged at a later sweep, never told now.
+    const clockHost = job.state.clockHost;
+    if (clockHost && deps.hostReportsIn && !deps.hostReportsIn(clockHost, now)) continue;
     // Recorded first: a notice that fails is not retried every five minutes into a session.
     await service.markMissed(job.id, { told: fresh.map((m) => m.slotMs) });
     const chain = routineOwnerChain(job, main);
@@ -127,6 +159,7 @@ function defaultDeps(): MissedRunDeps {
       const { currentMainTaskId } = await import('./routine-owner.js');
       return currentMainTaskId();
     },
+    hostReportsIn,
     now: () => Date.now(),
   };
 }
