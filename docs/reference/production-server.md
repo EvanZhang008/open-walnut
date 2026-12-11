@@ -345,6 +345,33 @@ everything including the mirror's own `index.html`. Ratchets:
 Note when testing: the Playwright fixture serves the SPA through Vite in DEV mode, so it has NO
 hashed chunks: the hashed half can only be pinned against a real `startServer({dev:false})`.
 
+## A restart closes page sockets with a reason, and can hand over
+
+**Every restart closes the page sockets with code 1012** (service restart, `closeWss` in
+`src/web/ws/handler.ts`), and a socket still open 200 ms later is cut. On 1012 the web client
+(`web/src/api/ws.ts`) connects again at once and then every 250 ms for up to 20 s, after which its
+plain backoff resumes. Before 2026-12-11 a restart cut them with no close frame (1006), and the
+page's 1, 2, 4 s backoff kept its socket down a median 7.1 s for a port dark about 5 s.
+
+**Restart by handover** (experiment `restart_handover`, default off; `src/web/handover/`): the new
+version starts beside the old one and no connection is refused. With the experiment on, a leader
+serves through a port front (`front.ts`: a `node:net` listener with SO_REUSEPORT feeding the
+`node:http` server, since Bun's own `node:http` ignores the flag on macOS) and opens a door
+(`door.ts`, a unix socket and a token in `<home>/local/handover/`); its launcher ready mark then says
+`handover=1`. A deploy that finds that mark and the experiment on in `/api/config` asks the launcher
+for `mode=handover`, and the launcher starts the new version with `WALNUT_HANDOVER_FROM` while the
+old one runs on. The new server boots to just before the instance lock (it writes nothing of the home
+before that: `tests/e2e/restart-handover-e2e.test.ts`), says hello, binds the port beside the old one
+with its gate closed (connections wait there, a 503 after 30 s), and says go. The old one then closes
+its listener, turns away what still arrives on its open connections (503, `x-walnut-handover: 1`,
+which the web client asks again once at once), closes the page sockets with 4003 (the client
+reconnects at once and waits at the gate), runs the restart's stop, and says `released`; the new one
+takes the lock and the owners and opens the gate. A new server that dies before go changes nothing;
+one that dies after go but before the old one let go leaves the old one serving (the launcher keeps
+it as current); one that dies after is a put-back as before. An old server that cannot co-bind gets a
+new one that binds once it let go; one with no door makes the new one fail at once, and the deploy
+stops and starts as before. `WALNUT_DEVPROD_HANDOVER=0` never asks for a handover.
+
 ## Launch dev:prod from a non-niced shell
 
 **⚠️ Launch dev:prod from a non-niced shell.** A server started from a niced parent (e.g. a

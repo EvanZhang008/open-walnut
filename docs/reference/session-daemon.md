@@ -1017,6 +1017,19 @@ uses machinery that already exists:
   build restarts as daemon plus follower;
 - an older leader or binary: it never reads the file, so the host runs two programs again.
 
+**A switch by handover** (request `mode=handover`, written only by the Mac's deploy,
+`scripts/lib/devprod-launcher.sh`, when the running server's ready mark says `handover=1` and the
+experiment `restart_handover` is on): the launcher starts the new version beside the running one
+(`WALNUT_HANDOVER_FROM`), keeps the old one as its previous service (`launcher/handover.prev`, which the
+deploy's listener checks read as the launcher's), and lets it end by itself once it let go (its
+leaving mark); one still running `K_STOP` s after that is KILLed with its process group. The new
+version is a trial as before. When it ends, or is not ready in time, before the old one let go, the
+old one serves on as current (result `failed`, no refusal for a day); after, it is today's put-back.
+The in-process process manager hands over as on any restart: the old server's stop saves its registry
+and releases its dir lock before it says `released`, and the new one adopts the sessions
+(`docs/reference/production-server.md`, "Restart by handover"). Tests:
+`tests/providers/service-launcher-handover.test.ts`, `tests/e2e/restart-handover-e2e.test.ts`.
+
 **The machine id.** The service's hello carries the same `machineId` as the daemon it replaces
 (`~/.local/state/open-walnut/machine-id`, above), so the leader sees one machine before and after
 the switch, and the host keeps each Walnut's state by its Walnut id, as a daemon program does.
