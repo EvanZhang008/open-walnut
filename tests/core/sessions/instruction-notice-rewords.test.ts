@@ -14,8 +14,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-instructi
 const charter = vi.hoisted(() => ({ text: '' }));
 vi.mock('../../../src/core/team-charter.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/team-charter.js')>();
-  if (!charter.text) charter.text = real.TEAM_CHARTER;
-  return { ...real, get TEAM_CHARTER() { return charter.text; } };
+  // A worker's session reads TEAM_CHARTER_WORKER (team-charter.ts): the charter it hears reworded.
+  if (!charter.text) charter.text = real.TEAM_CHARTER_WORKER;
+  return { ...real, get TEAM_CHARTER_WORKER() { return charter.text; } };
 });
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask } from '../../../src/core/task-manager.js';

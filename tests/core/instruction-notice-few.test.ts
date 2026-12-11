@@ -21,7 +21,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { addTask, getTask, updateTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { NOTICE_GAP_MS, instructionNoticeForHost, isWalnutNotesOnly, noteInstructionNoticeStatedByHook } from '../../src/core/sessions/instruction-notice.js';
-import { TEAM_CHARTER } from '../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import { WALNUT_PROMPT_MARK, buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js';
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../src/core/session-message-queue.js';
 import { HOOK_CONTEXT_MAX, collectOpenItems, fitHookContext } from '../../src/core/sessions/open-items.js';
@@ -37,11 +37,11 @@ beforeEach(async () => {
   resetCache();
 });
 
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 const NOTICE = 'Walnut changed your default instructions';
 
 /** A lead's session spawned before `drop` was added to its instructions. */
-async function seed(drop: string[] = [RELAY]) {
+async function seed(drop: string[] = [FORWARD]) {
   const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' });
   const sid = randomUUID();
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
@@ -57,8 +57,8 @@ async function line(sid: string, ...texts: string[]): Promise<string> {
   await removeProcessed(sid, batch.map((r) => r.id));
   return batch.map((r) => r.message).join('\n\n');
 }
-/** A charter line other than RELAY. */
-const CHARTER_LINE = TEAM_CHARTER.split('\n').find((l) => l.startsWith('- ') && l !== RELAY && l.length > 40)!;
+/** A charter line other than FORWARD. */
+const CHARTER_LINE = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
 /** The record forgets it was told `text`: as a deploy that rewords that rule looks to the session. */
 async function forget(sid: string, text: string) {
   const noted = (await getSessionByClaudeId(sid))!.taskRoutingNoted!;
@@ -75,10 +75,10 @@ const stopped = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnu
 
 describe('changes close together are one notice', () => {
   it('a change of Walnut\'s wording within the gap waits; after it, one notice holds every change since', async () => {
-    const { sid } = await seed([RELAY, CHARTER_LINE]);
-    expect(await line(sid, 'First')).toContain(RELAY);
+    const { sid } = await seed([FORWARD, CHARTER_LINE]);
+    expect(await line(sid, 'First')).toContain(FORWARD);
     // Two deploys reword two rules soon after (here: the session's record forgets it was told them).
-    await forget(sid, RELAY);
+    await forget(sid, FORWARD);
     expect(await line(sid, 'Soon after')).toBe('Soon after');
     await forget(sid, CHARTER_LINE);
     await shiftTold(sid, NOTICE_GAP_MS - 60_000);
@@ -86,14 +86,14 @@ describe('changes close together are one notice', () => {
     await shiftTold(sid, 2 * 60_000);
     const merged = await line(sid, 'After the gap');
     expect(merged.split(NOTICE).length - 1).toBe(1);
-    expect(merged).toContain(RELAY);
+    expect(merged).toContain(FORWARD);
     expect(merged).toContain(CHARTER_LINE);
     expect(await line(sid, 'Next')).toBe('Next');
   });
 
   it('what the old version tags were waits out the gap too, then goes with the rest (2026-11-20)', async () => {
     const { sid } = await seed();
-    expect(await line(sid, 'First')).toContain(RELAY);
+    expect(await line(sid, 'First')).toContain(FORWARD);
     // The session's prompt turns out to be in the old tagged form, inside the gap.
     const rec = (await getSessionByClaudeId(sid))!;
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: legacyForm(rec.appliedAppendSystemPrompt!) });
@@ -102,7 +102,7 @@ describe('changes close together are one notice', () => {
     await shiftTold(sid, NOTICE_GAP_MS + 60_000);
     const out = await line(sid, 'After the gap');
     expect(out).toContain(LEGACY_TAGS_NOTE);
-    expect(out).not.toContain(RELAY);
+    expect(out).not.toContain(FORWARD);
     expect(await line(sid, 'Next')).toBe('Next');
   });
 
@@ -111,8 +111,8 @@ describe('changes close together are one notice', () => {
     // gave sessions a second notice 0.4 to 2.7 hours after the first, 65 in a night. The user's own
     // words wait a short gap since 2026-12-10 (tests/core/sessions/user-words-gap.test.ts).
     const { sid, task } = await seed();
-    expect(await line(sid, 'First')).toContain(RELAY);
-    await forget(sid, RELAY);
+    expect(await line(sid, 'First')).toContain(FORWARD);
+    await forget(sid, FORWARD);
     expect(await line(sid, 'Soon after')).toBe('Soon after');
     await editOrgNode(task.id, { instructions: 'Ship weekly.' });
     expect(await line(sid, 'Right after the edit')).toBe('Right after the edit');
@@ -120,14 +120,14 @@ describe('changes close together are one notice', () => {
     const out = await line(sid, 'After the gap');
     expect(out.split(NOTICE).length - 1).toBe(1);
     expect(out).toContain('Ship weekly.');
-    expect(out).toContain(RELAY);
+    expect(out).toContain(FORWARD);
   });
 
   it('a compaction starts over: what it dropped is told at once, gap or not', async () => {
     const { sid } = await seed();
-    expect(await line(sid, 'First')).toContain(RELAY);
+    expect(await line(sid, 'First')).toContain(FORWARD);
     await notePlaceCompaction(sid, 'c-new');
-    expect(await line(sid, 'After the compaction')).toContain(RELAY);
+    expect(await line(sid, 'After the compaction')).toContain(FORWARD);
   });
 });
 
@@ -136,7 +136,7 @@ describe('a notice rides a real message', () => {
     const { sid } = await seed();
     expect(await line(sid, status)).toBe(status);
     expect(await line(sid, `${status}\n\n${stopped}`)).toBe(`${status}\n\n${stopped}`);
-    expect(await line(sid, 'Hello')).toContain(RELAY);
+    expect(await line(sid, 'Hello')).toContain(FORWARD);
   });
 
   it('notes and a message in one line: the line carries it', async () => {
@@ -166,11 +166,11 @@ describe('a notice rides a real message', () => {
 describe('a fork\'s compaction leaves what the conversation was told', () => {
   it('the next message tells nothing it already holds', async () => {
     const { sid } = await seed();
-    expect(await line(sid, 'First')).toContain(RELAY);
+    expect(await line(sid, 'First')).toContain(FORWARD);
     await shiftTold(sid, NOTICE_GAP_MS + 60_000);
     // A side question compacts: its hook restates everything, and no boundary of this conversation comes.
     const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
-    expect(hook.text).toContain(RELAY);
+    expect(hook.text).toContain(FORWARD);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted!.prior).toBeTruthy();
     expect(await line(sid, 'After the fork')).toBe('After the fork');
   });
@@ -183,7 +183,7 @@ describe('a fork\'s compaction leaves what the conversation was told', () => {
     await editOrgNode(task.id, { instructions: 'Ship weekly.' });
     const out = await line(sid, 'Later');
     expect(out).toContain('Ship weekly.');
-    expect(out).not.toContain(RELAY);
+    expect(out).not.toContain(FORWARD);
   });
 });
 
@@ -191,7 +191,7 @@ describe('a fork after a real compaction', () => {
   it('keeps the real compaction\'s statement, which still counts', async () => {
     const { sid } = await seed();
     // The conversation compacts: the hook restates, the boundary is read 2 s later.
-    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).toContain(RELAY);
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).toContain(FORWARD);
     await notePlaceCompaction(sid, 'c1');
     expect(await line(sid, 'After')).toBe('After');
     // 15 minutes later its side question compacts; no boundary of this conversation comes.
@@ -222,11 +222,11 @@ describe('the host\'s copy follows the gap', () => {
   it('a session told within the gap gets no notice from its host for Walnut\'s wording', async () => {
     const { sid, task } = await seed();
     await line(sid, 'First');
-    await forget(sid, RELAY);
+    await forget(sid, FORWARD);
     const rec = (await getSessionByClaudeId(sid))!;
     const t = (await getTask(task.id))!;
     expect(instructionNoticeForHost({ ...rec, process_status: 'running' }, t)).toBeNull();
-    expect(instructionNoticeForHost({ ...rec, process_status: 'running' }, t, Date.now() + NOTICE_GAP_MS + 60_000)?.policy).toContain(RELAY);
+    expect(instructionNoticeForHost({ ...rec, process_status: 'running' }, t, Date.now() + NOTICE_GAP_MS + 60_000)?.policy).toContain(FORWARD);
   });
 });
 
@@ -264,13 +264,13 @@ describe('the compaction hook stays within what Claude Code shows the model', ()
     await notePlaceCompaction(sid, 'c1');
     const next = await line(sid, 'After the compaction');
     expect(next.length).toBeGreaterThan(HOOK_CONTEXT_MAX);
-    expect(next).toContain(RELAY);
+    expect(next).toContain(FORWARD);
   });
 
   it('changes that fit are stated by the hook and told', async () => {
     const { sid } = await seed();
     const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
-    expect(hook.text).toContain(RELAY);
+    expect(hook.text).toContain(FORWARD);
     await notePlaceCompaction(sid, 'c1');
     expect(await line(sid, 'After')).toBe('After');
   });

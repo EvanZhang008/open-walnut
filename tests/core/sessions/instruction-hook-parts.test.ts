@@ -13,7 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-instructi
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask } from '../../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../../src/core/session-tracker.js';
-import { TEAM_CHARTER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 import { WALNUT_PROMPT_MARK, defaultInstructions } from '../../../src/core/sessions/session-context.js';
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js';
 import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
@@ -30,7 +30,7 @@ beforeEach(async () => {
   _resetPartsServed();
 });
 
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 const NOTICE = 'Walnut changed your default instructions';
 
 /** A worker's session from long ago: its prompt holds only Walnut's identity line, so every rule is due. */
@@ -186,7 +186,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     const { sid } = await oldSession();
     const main = await collectOpenItems(sid, Date.now(), { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS });
     expect(main.text).not.toContain(NOTICE);
-    expect(main.text).not.toContain(RELAY);
+    expect(main.text).not.toContain(FORWARD);
     expect(main.text).toMatch(/restates your changed default instructions right beside this, in \d parts? of their own/);
     expect(main.text).not.toContain('front of your next message');
     const parts = await Promise.all(Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => part(sid, i + 1)));
@@ -203,7 +203,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     // A part past the restatement's own count gives nothing.
     expect(parts.slice(n).every((p) => !p.text)).toBe(true);
     const all = given.map((p) => bodyOf(p.text)).join('\n');
-    expect(all).toContain(RELAY);
+    expect(all).toContain(FORWARD);
     // The rules it holds are the ones the next message would have carried, none left out.
     const before = await line((await oldSession()).sid, 'probe');
     for (const rule of before.split('\n').filter((l) => l.startsWith('- ') && l.length > 30)) expect(all).toContain(rule);
@@ -228,7 +228,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     for (let i = 2; i < n; i++) await part(sid, i);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted).toBeUndefined();
     await notePlaceCompaction(sid, 'c1');
-    expect(await line(sid, 'After')).toContain(RELAY);
+    expect(await line(sid, 'After')).toContain(FORWARD);
   });
 
   it('longer than all the hooks together: the hooks give what they hold, and the next message carries it whole', async () => {
@@ -239,7 +239,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     expect((await part(sid, 2, 1)).text).toBe('');
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted).toBeUndefined();
     await notePlaceCompaction(sid, 'c1');
-    expect(await line(sid, 'After')).toContain(RELAY);
+    expect(await line(sid, 'After')).toContain(FORWARD);
   });
 
   it('a lead\'s core instructions still lead the main hook; the changed rules go to the parts', async () => {
@@ -247,7 +247,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     const main = await collectOpenItems(sid, Date.now(), { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS });
     // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
         expect(main.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
-    expect(main.text).not.toContain(RELAY);
+    expect(main.text).not.toContain(FORWARD);
     expect(main.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
   });
 

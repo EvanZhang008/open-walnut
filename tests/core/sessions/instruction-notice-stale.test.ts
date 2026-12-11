@@ -23,10 +23,10 @@ import { NOTICE_GAP_MS, instructionNoticeFor } from '../../../src/core/sessions/
 import { dropStaleNotices } from '../../../src/core/sessions/stale-notice.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
 import { editOrgNode } from '../../../src/core/org/org-node-edit.js';
-import { TEAM_CHARTER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 
 const NOTICE = 'Walnut changed your default instructions';
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -34,13 +34,13 @@ beforeEach(async () => {
   resetCache();
 });
 
-/** A lead's session spawned before RELAY was in its instructions; `current` is what a rebuild gives it. */
+/** A lead's session spawned before FORWARD was in its instructions; `current` is what a rebuild gives it. */
 async function seed() {
   const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' });
   const sid = randomUUID();
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
   const current = (await buildSessionContext(task.id)).systemPrompt;
-  const old = current.split('\n').filter((l) => l.trim() !== RELAY.trim()).join('\n');
+  const old = current.split('\n').filter((l) => l.trim() !== FORWARD.trim()).join('\n');
   await updateSessionRecord(sid, { appliedAppendSystemPrompt: old });
   return { sid, task, old, current };
 }
@@ -80,12 +80,12 @@ describe('a notice looked up against a prompt the CLI no longer runs on', () => 
     const { sid, task, old, current } = await seed();
     const record = (await getSessionByClaudeId(sid))!;
     const hostNotice = instructionNoticeFor(record, task)!;
-    expect(hostNotice).toContain(RELAY);
+    expect(hostNotice).toContain(FORWARD);
     const queued = () => [{ message: `${hostNotice}\n\nA note from a teammate.` }];
     // The CLI still runs on the old prompt: the host's notice is what it needs.
     const live = queued();
     expect(await dropStaleNotices(sid, live, old)).toBe(false);
-    expect(live[0].message).toContain(RELAY);
+    expect(live[0].message).toContain(FORWARD);
     // Resumed on the rebuilt prompt: it holds every word of it.
     const resumed = queued();
     expect(await dropStaleNotices(sid, resumed, current)).toBe(true);
@@ -97,7 +97,7 @@ describe('a notice looked up against a prompt the CLI no longer runs on', () => 
     const batch = await freeze(sid, 'Hello');
     expect(await dropStaleNotices(sid, batch, undefined)).toBe(false);
     await removeProcessed(sid, batch.map((r) => r.id));
-    expect(batch[0].message).toContain(RELAY);
+    expect(batch[0].message).toContain(FORWARD);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted?.toldAt).toBeTruthy();
   });
 
@@ -118,7 +118,7 @@ describe('a notice looked up against a prompt the CLI no longer runs on', () => 
   it('a notice looked up against the prompt the CLI runs on reaches it, and is recorded', async () => {
     const { sid, old } = await seed();
     const out = await write(sid, await freeze(sid, 'Hello'), old);
-    expect(out).toContain(RELAY);
+    expect(out).toContain(FORWARD);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted?.toldAt).toBeTruthy();
   });
 });
@@ -126,7 +126,7 @@ describe('a notice looked up against a prompt the CLI no longer runs on', () => 
 describe('the gap goes on across a rebuilt prompt', () => {
   it('told, then resumed on the rebuilt prompt: a change within the gap waits, and goes after it', async () => {
     const { sid, task, old, current } = await seed();
-    expect(await write(sid, await freeze(sid, 'First'), old)).toContain(RELAY);
+    expect(await write(sid, await freeze(sid, 'First'), old)).toContain(FORWARD);
     // 40 minutes later the CLI is resumed on the current prompt; 10 minutes after that the role's instructions change.
     await shiftTold(sid, 40 * 60_000);
     await rebuilt(sid, current);
@@ -137,8 +137,8 @@ describe('the gap goes on across a rebuilt prompt', () => {
     const after = await write(sid, await freeze(sid, 'After the gap'), current);
     expect(after.split(NOTICE).length - 1).toBe(1);
     expect(after).toContain('Ship weekly.');
-    // The rebuilt prompt holds RELAY: never told again.
-    expect(after).not.toContain(RELAY);
+    // The rebuilt prompt holds FORWARD: never told again.
+    expect(after).not.toContain(FORWARD);
   });
 
   it('a rule it was told and a deploy reworded since does not break the gap across the rebuild (review R2-1)', async () => {
@@ -155,13 +155,13 @@ describe('the gap goes on across a rebuilt prompt', () => {
 
   it('a record backfilled with an older prompt, lacking what was told, does not hold the gap (review F3)', async () => {
     const { sid, old } = await seed();
-    expect(await write(sid, await freeze(sid, 'First'), old)).toContain(RELAY);
-    // A live process's argv put back a still older prompt (spawn-prefix.ts): it lacks RELAY and one more rule.
-    const OTHER = TEAM_CHARTER.split('\n').find((l) => l.startsWith('- ') && l !== RELAY && l.length > 40)!;
+    expect(await write(sid, await freeze(sid, 'First'), old)).toContain(FORWARD);
+    // A live process's argv put back a still older prompt (spawn-prefix.ts): it lacks FORWARD and one more rule.
+    const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
     const older = old.split('\n').filter((l) => l.trim() !== OTHER.trim()).join('\n');
     await rebuilt(sid, older);
     const out = await write(sid, await freeze(sid, 'Next'), older);
-    expect(out).toContain(RELAY);
+    expect(out).toContain(FORWARD);
     expect(out).toContain(OTHER);
   });
 
@@ -170,7 +170,7 @@ describe('the gap goes on across a rebuilt prompt', () => {
     await write(sid, await freeze(sid, 'First'), old);
     const { notePlaceCompaction } = await import('../../../src/core/sessions/place-notice.js');
     await notePlaceCompaction(sid, 'c-new');
-    expect(await write(sid, await freeze(sid, 'After the compaction'), old)).toContain(RELAY);
+    expect(await write(sid, await freeze(sid, 'After the compaction'), old)).toContain(FORWARD);
   });
 });
 

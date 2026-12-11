@@ -15,7 +15,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-team-charter'))
 
-import { MESSAGE_TEXT_HINT, TEAM_CHARTER } from '../../src/core/team-charter.js'
+import { MESSAGE_TEXT_HINT, TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
 import { renderSelfKnowledgeContract, SELF_KNOWLEDGE_PROMPT_MAX_CHARS } from '../../src/core/self-knowledge-contract.js'
 import { buildRoleSection } from '../../src/core/sessions/persona-sections.js'
@@ -89,10 +89,13 @@ describe('task session prompt (buildSessionContext: Claude Code, Codex non-lane,
     // Main is ask-like (org-store.ts ensureMainTask).
     ['main agent', 'mt-rule-1', task({ org_role: 'main', project: 'Ask Walnut', walnut_agent: true } as Partial<Task>)],
   ]
+  // A plain worker reads the charter without its bullets for a task that leads others (CHARTER_BULLETS).
+  const whole = new Set(['ask', 'project lead', 'main agent'])
   for (const [label, id, t] of cases) {
     it(`carries the charter once for a ${label}`, async () => {
       const { systemPrompt } = await buildSessionContext(id, '/x', 'h', t ? { task: t } : undefined)
-      expect(count(systemPrompt, TEAM_CHARTER)).toBe(1)
+      expect(count(systemPrompt, whole.has(label) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)).toBe(1)
+      if (!whole.has(label)) expect(count(systemPrompt, TEAM_CHARTER)).toBe(0)
     })
   }
 

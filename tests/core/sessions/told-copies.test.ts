@@ -24,7 +24,7 @@ import { hash } from '../../../src/core/sessions/instruction-diff.js';
 import { instructionNoticeFor } from '../../../src/core/sessions/instruction-notice.js';
 import { promptHash as createPromptHash, toldPlaceOf } from '../../../src/core/sessions/place-notice.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
-import { TEAM_CHARTER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../../../src/core/types.js';
 
 beforeEach(async () => {
@@ -50,7 +50,7 @@ describe('every told record a host owns has a leader copy', () => {
 });
 
 type Rec = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine' | 'lastCompactUuid' | 'lastCompactAt' | 'taskRoutingNoted' | 'taskRoutingNotedByLeader' | 'judge'>;
-const RULE = TEAM_CHARTER.split('\n').find((l) => l.startsWith('- ') && l.length > 60)!;
+const RULE = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l.length > 60)!;
 
 /** A host's session spawned before RULE was in its instructions. */
 async function before(): Promise<{ task: Awaited<ReturnType<typeof addTask>>['task']; record: Rec }> {

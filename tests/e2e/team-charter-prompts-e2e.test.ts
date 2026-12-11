@@ -31,7 +31,7 @@ import { addTask } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId, getSessionsForTask, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
-import { TEAM_CHARTER } from '../../src/core/team-charter.js'
+import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgRole } from '../../src/core/types.js'
 import { acpWorkerBundle } from '../helpers/acp-worker-bundle.js'
@@ -130,7 +130,9 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
   it('a worker', async () => {
     worker = await startOn(undefined, 'Fix the flaky auth test')
     const { append } = promptsOf(worker.args)
-    expect(append).toContain(TEAM_CHARTER)
+    // A plain worker reads the charter without its bullets for a task that leads others (team-charter.ts).
+    expect(append).toContain(TEAM_CHARTER_WORKER)
+    expect(append).not.toContain(TEAM_CHARTER)
     keep('claude-worker-new.txt', append!)
   }, 60_000)
 
@@ -172,9 +174,9 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
     // One rule, not the whole charter: past MIN_REFRESH_DEBT_BYTES (4 KB; the charter outgrew 8 KB
     // on 2026-11-21) a warm resume may run on the current prompt by design (prompt-refresh.ts).
     const full = promptsOf(worker.args).append!
-    const lastRule = TEAM_CHARTER.slice(TEAM_CHARTER.lastIndexOf('\n- '))
+    const lastRule = TEAM_CHARTER_WORKER.slice(TEAM_CHARTER_WORKER.lastIndexOf('\n- '))
     const old = full.replace(lastRule, '')
-    expect(old).not.toContain(TEAM_CHARTER)
+    expect(old).not.toContain(TEAM_CHARTER_WORKER)
     expect(old).not.toBe(full)
     // The runner stores the spawn prompt in the background: wait for it, so the
     // stand-in below is not overwritten by that write.
@@ -196,7 +198,7 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
     // A session of its own: the last test's resumed turn would end late and rewrite the facts below.
     const own = await startOn(undefined, 'Tidy the release notes')
     const full = promptsOf(own.args).append!
-    const old = full.replace(`\n\n${TEAM_CHARTER}`, '')
+    const old = full.replace(`\n\n${TEAM_CHARTER_WORKER}`, '')
     // Its first turn ended (it stored its cache facts), then the CLI dies.
     await waitFor(async () => (await getSessionByClaudeId(own.sid))?.promptCache, 'first turn facts', 30_000)
     await waitFor(async () => (await getSessionByClaudeId(own.sid))?.appliedAppendSystemPrompt === full, 'stored spawn prompt')
@@ -210,7 +212,7 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
     await sendMessageToSession(own.sid, 'continue')
     const resumed = await waitFor(() => startsFor(own.sid).find((s) => s.resume), 'resume start command', 30_000)
     const { append } = promptsOf(resumed.args)
-    expect(append).toContain(TEAM_CHARTER)
+    expect(append).toContain(TEAM_CHARTER_WORKER)
     expect(append).not.toBe(old)
     // The line was frozen against the old prompt, with a notice of the charter; the new CLI holds it
     // all, so the line reaches it without (2026-11-21: 43 of 78 notices in 12 hours were that).
@@ -238,7 +240,7 @@ describe('ACP engines', () => {
   it('Codex gets the session context, charter included, as developer_instructions', async () => {
     const env = await acpStartFor('codex')
     const config = JSON.parse(env.CODEX_CONFIG ?? '{}') as { developer_instructions?: string }
-    expect(config.developer_instructions).toContain(TEAM_CHARTER)
+    expect(config.developer_instructions).toContain(TEAM_CHARTER_WORKER)
     keep('codex-worker-developer-instructions.txt', config.developer_instructions!)
   }, 60_000)
 
@@ -252,7 +254,7 @@ describe('ACP engines', () => {
     const send = await waitFor(() => daemon.getCommandHistoryFor('acpSend').find((c) => c.payload.sid === lastStartSid), 'opencode acpSend')
     const text = String((send.payload as { text?: unknown }).text ?? '')
     expect(text).toMatch(/^<system-reminder>\nWalnut \(session-context\): /)
-    expect(text).toContain(TEAM_CHARTER)
+    expect(text).toContain(TEAM_CHARTER_WORKER)
     expect(parseHinted(text).text).toBe('hello')
     keep('opencode-first-prompt.txt', text)
   }, 60_000)

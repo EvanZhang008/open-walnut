@@ -30,7 +30,7 @@ import { buildSessionContext, defaultInstructions, type InstructionTask } from '
 import { refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js';
 import { editOrgNode } from '../../../src/core/org/org-node-edit.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
-import { TEAM_CHARTER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 
 const NOTICE = 'Walnut changed your default instructions';
 const OLD_SENTENCE = 'This older sentence said the rule another way and is gone from it now.';
@@ -175,15 +175,15 @@ describe('a long rule told in full, then reworded again', () => {
 });
 
 describe('one notice per session in the gap, whatever changed', () => {
-  const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
-  const OTHER = TEAM_CHARTER.split('\n').find((l) => l.startsWith('- ') && l !== RELAY && l.length > 40)!;
+  const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
+  const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
 
-  /** A session spawned before RELAY and OTHER were in its instructions. */
+  /** A session spawned before FORWARD and OTHER were in its instructions. */
   async function seed(task: Awaited<ReturnType<typeof addTask>>['task']) {
     const sid = randomUUID();
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
     const current = (await buildSessionContext(task.id)).systemPrompt;
-    const gone = new Set([RELAY.trim(), OTHER.trim()]);
+    const gone = new Set([FORWARD.trim(), OTHER.trim()]);
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: current.split('\n').filter((l) => !gone.has(l.trim())).join('\n') });
     return sid;
   }
@@ -246,7 +246,7 @@ describe('one notice per session in the gap, whatever changed', () => {
   });
 
   it('the record keeps the full words of a long rule it told, for the next rewording of it', async () => {
-    const LONG = TEAM_CHARTER.split('\n').find((l) => l.length >= LONG_LINE_CHARS && sentencesOf(l).length >= 3)!;
+    const LONG = TEAM_CHARTER_WORKER.split('\n').find((l) => l.length >= LONG_LINE_CHARS && sentencesOf(l).length >= 3)!;
     const { task } = await addTask({ title: 'Worker', project: 'marina' });
     const sid = randomUUID();
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
@@ -286,9 +286,9 @@ describe('a notice never starts a turn of its own', () => {
     const { task } = await addTask({ title: 'Worker', project: 'marina' });
     const sid = randomUUID();
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
-    const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+    const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
     const current = (await buildSessionContext(task.id)).systemPrompt;
-    await updateSessionRecord(sid, { appliedAppendSystemPrompt: current.split('\n').filter((l) => l.trim() !== RELAY.trim()).join('\n') });
+    await updateSessionRecord(sid, { appliedAppendSystemPrompt: current.split('\n').filter((l) => l.trim() !== FORWARD.trim()).join('\n') });
     const status = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'status', note: 'status changes of tasks you follow, not a work request' }, body: 'A task you follow moved.' });
     for (const outcome of ['status', 'stopped', 'waiting', 'org-update']) {
       const note = outcome === 'status' ? status : buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome }, body: `A ${outcome} note.` });

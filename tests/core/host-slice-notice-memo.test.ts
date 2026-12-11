@@ -25,12 +25,12 @@ import { NOTICE_GAP_MS, _hostPlansComputedForTesting, instructionNoticeForHost, 
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { buildSessionContext } from '../../src/core/sessions/session-context.js';
 import { refreshUserProfile } from '../../src/core/sessions/user-profile-context.js';
-import { TEAM_CHARTER } from '../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import type { Config } from '../../src/core/types.js';
 
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 const current = async (taskId: string) => (await buildSessionContext(taskId)).systemPrompt;
-const withoutRelay = async (taskId: string) => (await current(taskId)).split('\n').filter((l) => l !== RELAY).join('\n');
+const withoutRelay = async (taskId: string) => (await current(taskId)).split('\n').filter((l) => l !== FORWARD).join('\n');
 
 beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
@@ -74,7 +74,7 @@ describe('an unchanged build', () => {
     expect(_hostPlansComputedForTesting()).toBe(plans);
     expect(second.hash).toBe(first.hash);
     expect(third.hash).toBe(first.hash);
-    expect(second.sessions.find((s) => s.sid === list[0]!.sid)?.taskRoutingPolicy).toContain(RELAY);
+    expect(second.sessions.find((s) => s.sid === list[0]!.sid)?.taskRoutingPolicy).toContain(FORWARD);
   });
 });
 
@@ -192,7 +192,7 @@ describe('rows trusted as read only are checked', () => {
     const { task } = await addTask({ title: 'Row edited in place', project: 'Mobile' });
     const record = live(await withoutRelay(task.id));
     const ask = () => instructionNoticeForHost(record, task, Date.now(), { rowsAreReadOnly: true });
-    expect(ask()?.policy).toContain(RELAY);
+    expect(ask()?.policy).toContain(FORWARD);
     record.appliedAppendSystemPrompt = await current(task.id);
     expect(ask()).toBeNull();
   });

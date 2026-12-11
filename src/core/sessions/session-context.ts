@@ -111,7 +111,7 @@ import { eachQuestionNow } from '../org/thread-question.js'
 import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
 import { withDoneKinds } from '../org/thread-done-kind.js'
-import { TEAM_CHARTER } from '../team-charter.js'
+import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../team-charter.js'
 import { WORK_PLACE_RULE, taskDirLine } from '../work-place.js'
 import { PRIVATE_TASK_RULE } from '../private-tasks/rule.js'
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js'
@@ -734,6 +734,7 @@ export async function composeSessionContext(
 ): Promise<{ composed: PromptComposer; task: import('../types.js').Task | undefined }> {
   let taskLine = ''
   let found: import('../types.js').Task | undefined
+  let leads = false
   if (taskId) {
     try {
       const { getTask } = await import('../task-manager.js')
@@ -796,6 +797,8 @@ export async function composeSessionContext(
       const { getChildTasks } = await import('../task-manager.js')
       const open = (await getChildTasks(task.id).catch(() => []))
         .filter((c) => c.phase !== 'COMPLETE').length
+      // It leads others: the charter's bullets for a leader too (team-charter.ts CHARTER_BULLETS).
+      leads = open > 0 || task.director === 'yes'
       if (open > 0) {
         taskLine += `Your task leads ${open} open worker task${open === 1 ? '' : 's'} (its subtasks). `
           + 'The user follows that work on your Board (the Board tab beside this chat), not here: '
@@ -815,20 +818,26 @@ export async function composeSessionContext(
   ])
   // The copy composePrompt reads: as on disk now, not as at the last read.
   await refreshPromptInputs()
-  const composed = composeInstructions(found, { taskLine, taskDir, fleet, ownNotes })
+  const composed = composeInstructions(found && leads ? { ...found, leads } : found, { taskLine, taskDir, fleet, ownNotes })
   // The shared Demo only (its own block, last): how its API is reached across a reset.
   composed.add('demo', IS_DEMO ? DEMO_CONTEXT_LINE : '')
   return { composed, task: found }
 }
 
-/** The task fields the default instructions depend on (role, project, ask, its standing instructions). */
+/**
+ * The task fields the default instructions depend on (role, project, ask, its standing instructions).
+ * `leads`: the task leads others (an open subtask, or the user made it a Director), so its prompt
+ * carries the charter's bullets for a leader too. Set only at spawn (composeSessionContext); a task
+ * row has no such field, so a compare against the current instructions reads the worker's charter,
+ * which tells a leader nothing (a plain line its prompt holds beyond them is never told as removed).
+ */
 export type InstructionTask = {
   id?: string; org_role?: string; project?: string; org_leads?: readonly string[]; walnut_agent?: boolean;
   org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
-  threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean;
+  threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean; leads?: boolean;
 }
 /** Every field of InstructionTask (a test keeps the list whole): what a memo of a prompt checks has not been edited in place (current-instructions.ts). */
-export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only', 'pure_leader'] as const satisfies readonly (keyof InstructionTask)[]
+export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only', 'pure_leader', 'leads'] as const satisfies readonly (keyof InstructionTask)[]
 
 /**
  * The core instructions for Main or a lead, after its role line: Walnut's default for the role
@@ -1021,8 +1030,9 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   c.add('task-dir', state.taskDir)
   c.add('where-work-lives', WORK_PLACE_RULE + '\n\n')
   c.add('fleet', state.fleet)
-  // The team charter (see 8 above).
-  c.add('how-we-work', TEAM_CHARTER)
+  // The team charter (see 8 above): whole for a task that leads others and for an ask (the Personal AI
+  // passes on the user's requests), else a worker's bullets only.
+  c.add('how-we-work', mainAgent || projectLead || ask || task?.leads ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
   // Pure leader (org/pure-leader.ts): the user's switch for this task, a versioned block after every
   // rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names
   // them all; a running session hears it turned on, and gone when turned off.

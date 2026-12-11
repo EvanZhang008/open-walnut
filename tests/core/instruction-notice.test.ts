@@ -9,7 +9,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { stripInstructionNotice, instructionNoticeForSession } from '../../src/core/sessions/instruction-notice.js';
 import { parkMessages } from '../../src/core/session-queue-park.js';
 import { TASK_ROUTING_CONTRACT } from '../../src/core/task-routing-contract.js';
-import { TEAM_CHARTER } from '../../src/core/team-charter.js';
+import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import { buildSessionContext } from '../../src/core/sessions/session-context.js';
 import { renderSelfKnowledgeContract } from '../../src/core/self-knowledge-contract.js';
 import { sendMessageToSession, getQueue, enqueueMessage, resetCache, editMessage, deleteMessage,
@@ -27,9 +27,9 @@ beforeEach(async () => {
   resetCache();
 });
 /** The charter's relay rule (2026-10-27): the first change this notice carried. */
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 /** Today's prompt for the task without `drop`'s lines: a session spawned before they were added. */
-async function oldPrompt(taskId: string, drop: string[] = [RELAY]) {
+async function oldPrompt(taskId: string, drop: string[] = [FORWARD]) {
   const current = (await buildSessionContext(taskId)).systemPrompt;
   const gone = new Set(drop.flatMap((d) => d.split('\n')).map((l) => l.trim()).filter(Boolean));
   return current.split('\n').filter((l) => !gone.has(l.trim())).join('\n');
@@ -46,7 +46,7 @@ async function seed(role?: Role, prompt: string | null | 'old' | 'current' = 'ol
   if (text !== null) await updateSessionRecord(sid, { appliedAppendSystemPrompt: text });
   return { sid, task };
 }
-const copies = (text: string) => text.split(RELAY).length - 1;
+const copies = (text: string) => text.split(FORWARD).length - 1;
 /** The notice told last is past NOTICE_GAP_MS: a later change is told at once. */
 async function pastGap(sid: string) {
   const noted = (await getSessionByClaudeId(sid))?.taskRoutingNoted;
@@ -84,7 +84,7 @@ describe('changed default instructions for a session spawned before them', () =>
   it('is told once on its first frozen line, again after a compaction or on another prompt', async () => {
     const { sid } = await seed('main');
     const queued = await sendMessageToSession(sid, 'Independent sorting goal', { source: 'ui' });
-    expect(queued.message).not.toContain(RELAY);
+    expect(queued.message).not.toContain(FORWARD);
     const [first] = await markProcessing(sid);
     // His words lead, the notice after them (sessions/person-words-first.ts).
     expect(first.message.startsWith('Independent sorting goal\n\n<walnut-message kind="notification"')).toBe(true);
@@ -125,7 +125,7 @@ describe('changed default instructions for a session spawned before them', () =>
       for (const t of ['Two', 'Three', 'Four', 'Five']) await sendMessageToSession(sid, t, { source: 'ui' });
       const batch = await markProcessing(sid);
       expect(batch).toHaveLength(4);
-      expect(batch.map((r) => r.message).join('\n')).not.toContain(RELAY);
+      expect(batch.map((r) => r.message).join('\n')).not.toContain(FORWARD);
       // The resume delivers the first line, then the batch goes to the new CLI.
       await removeProcessed(sid, [first.id]);
       await removeProcessed(sid, batch.map((r) => r.id));
@@ -375,7 +375,7 @@ describe('changed default instructions for a session spawned before them', () =>
     expect(await instructionNoticeForSession(gone.sid)).toBeNull();
     // A repaired persona on the record is not what the live CLI runs on.
     const old = await seed('main');
-    await updateSessionRecord(old.sid, { profile: { systemPrompt: RELAY } });
+    await updateSessionRecord(old.sid, { profile: { systemPrompt: FORWARD } });
     expect(await instructionNoticeForSession(old.sid)).not.toBeNull();
   });
   it.each([undefined, 'ask', 'main', 'lead'] as const)('tells a %s session only the lines that changed, under their heading', async (role) => {
@@ -390,7 +390,7 @@ describe('changed default instructions for a session spawned before them', () =>
     expect(notice.length).toBeLessThan(1200);
   });
   it('an older Main lacking the routing rules and the relay rule gets both; Main gets no worker rule', async () => {
-    const { sid } = await seed('main', 'old', [RELAY, TASK_ROUTING_CONTRACT]);
+    const { sid } = await seed('main', 'old', [FORWARD, TASK_ROUTING_CONTRACT]);
     const notice = (await instructionNoticeForSession(sid))!.text;
     expect(notice).toContain('## Task routing');
     for (const line of TASK_ROUTING_CONTRACT.split('\n').filter((l) => l.startsWith('- '))) expect(notice).toContain(line);
@@ -399,15 +399,15 @@ describe('changed default instructions for a session spawned before them', () =>
   });
   it('a later change sends only its own lines; a compaction sends them all again', async () => {
     const LATER = TASK_ROUTING_CONTRACT.split('\n').find((l) => l.startsWith('- A COMPLETE task'))!;
-    const { sid } = await seed('lead', 'old', [RELAY, LATER]);
-    // Told RELAY earlier, against this prompt: as if LATER had been added after.
+    const { sid } = await seed('lead', 'old', [FORWARD, LATER]);
+    // Told FORWARD earlier, against this prompt: as if LATER had been added after.
     const hash = (t: string) => createHash('sha256').update(t).digest('hex').slice(0, 16);
     const prompt = (await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt!;
-    await updateSessionRecord(sid, { taskRoutingNoted: { version: 'v', promptHash: hash(prompt), lines: [hash(RELAY)] } });
+    await updateSessionRecord(sid, { taskRoutingNoted: { version: 'v', promptHash: hash(prompt), lines: [hash(FORWARD)] } });
     const [first] = await deliver(sid, 'Next');
     expect(first.message).toContain(LATER);
     expect(copies(first.message)).toBe(0);
-    expect((await getSessionByClaudeId(sid))?.taskRoutingNoted?.lines).toEqual(expect.arrayContaining([hash(RELAY), hash(LATER)]));
+    expect((await getSessionByClaudeId(sid))?.taskRoutingNoted?.lines).toEqual(expect.arrayContaining([hash(FORWARD), hash(LATER)]));
     expect((await deliver(sid, 'Quiet'))[0].message).toBe('Quiet');
     await notePlaceCompaction(sid, 'boundary-x');
     const [again] = await deliver(sid, 'After compaction');

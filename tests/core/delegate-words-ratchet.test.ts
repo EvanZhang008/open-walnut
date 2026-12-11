@@ -62,12 +62,15 @@ describe('every way a session learns it', () => {
     expect(TEAM_CHARTER).toContain(`\n- ${DELEGATE_WORDS_RULE}\n`)
   })
 
-  for (const [label, over] of [
-    ['worker', {}], ['subtask of a leader', { parent_task_id: 'mt-relay-0' }],
-    ['project lead', { org_role: 'lead' }], ['main agent', { org_role: 'main', project: 'Ask Walnut', walnut_agent: true }],
-  ] as Array<[string, Partial<Task>]>) {
+  // A bullet for a task that leads others (team-charter.ts CHARTER_BULLETS, 2026-12-11): a plain worker reads its
+  // short form in the help of every op that hands work on (below), not in its prompt.
+  for (const [label, over, carries] of [
+    ['worker', {}, false], ['subtask of a leader', { parent_task_id: 'mt-relay-0' }, false],
+    ['project lead', { org_role: 'lead' }, true], ['main agent', { org_role: 'main', project: 'Ask Walnut', walnut_agent: true }, true],
+    ['ask', { project: 'Ask Walnut', walnut_agent: true }, true],
+  ] as Array<[string, Partial<Task>, boolean]>) {
     it(`a ${label}'s session prompt`, async () => {
-      expect((await buildSessionContext('mt-relay-1', '/x', 'h', { task: task(over) })).systemPrompt).toContain(DELEGATE_WORDS_RULE)
+      expect((await buildSessionContext('mt-relay-1', '/x', 'h', { task: task(over) })).systemPrompt.includes(DELEGATE_WORDS_RULE)).toBe(carries)
     })
   }
 
@@ -100,7 +103,8 @@ describe('every way a session learns it', () => {
 
 describe('a session spawned before it hears only this line', () => {
   it('the notice carries the reworded relay bullet and no other line', () => {
-    const now = defaultInstructions(task({}))
+    // A lead's prompt: the relay bullet is the charter's for a task that leads others.
+    const now = defaultInstructions(task({ org_role: 'lead' }))
     const old = now.replace(DELEGATE_WORDS_RULE, 'When you pass on the user\'s request to another task, quote their own words first, exactly, '
       + 'with every screenshot they gave (its path or link), then your summary. A summary can narrow what they asked; their words cannot.')
     expect(old).not.toBe(now)

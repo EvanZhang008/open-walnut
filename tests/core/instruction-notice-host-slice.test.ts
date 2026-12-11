@@ -12,12 +12,12 @@ import { markNextProcessing, markProcessing, removeProcessed, sendMessageToSessi
 import { refreshUserProfile } from '../../src/core/sessions/user-profile-context.js';
 import { NOTICE_GAP_MS, _dueComputedForTesting, instructionNoticeForHost, noteInstructionNoticeToldByHost } from '../../src/core/sessions/instruction-notice.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
-import { TEAM_CHARTER } from '../../src/core/team-charter.js';
+import { TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import { buildSessionContext } from '../../src/core/sessions/session-context.js';
 
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!;
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
 const current = async (taskId: string) => (await buildSessionContext(taskId)).systemPrompt;
-const withoutRelay = async (taskId: string) => (await current(taskId)).split('\n').filter((l) => l !== RELAY).join('\n');
+const withoutRelay = async (taskId: string) => (await current(taskId)).split('\n').filter((l) => l !== FORWARD).join('\n');
 
 beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 describe('server supplies changed instructions to old host-local sessions', () => {
@@ -28,7 +28,7 @@ describe('server supplies changed instructions to old host-local sessions', () =
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: await withoutRelay(task.id) });
     const row = async () => (await buildHostSlice('__local__')).sessions.find((r) => r.sid === sid);
     const due = await row();
-    expect(due?.taskRoutingPolicy).toContain(RELAY);
+    expect(due?.taskRoutingPolicy).toContain(FORWARD);
     expect(due?.taskRoutingDue).toBeTruthy();
     // A stale key (the prompt or compaction moved on) records nothing.
     await noteInstructionNoticeToldByHost(sid, 'not-the-current-key');
@@ -38,7 +38,7 @@ describe('server supplies changed instructions to old host-local sessions', () =
     // The server's own queue now leaves it out too.
     await sendMessageToSession(sid, 'Next notice');
     const [line] = await markProcessing(sid);
-    expect(line.message).not.toContain(RELAY);
+    expect(line.message).not.toContain(FORWARD);
     await removeProcessed(sid, [line.id]);
     // A compaction makes it due again, under a new key.
     await notePlaceCompaction(sid, 'boundary-1');
@@ -48,7 +48,7 @@ describe('server supplies changed instructions to old host-local sessions', () =
     // A line the server delivers itself also makes it told.
     await sendMessageToSession(sid, 'After compaction');
     const [led] = await markProcessing(sid);
-    expect(led.message).toContain(RELAY);
+    expect(led.message).toContain(FORWARD);
     await removeProcessed(sid, [led.id]);
     expect(await row()).not.toHaveProperty('taskRoutingPolicy');
   });
@@ -60,10 +60,10 @@ describe('server supplies changed instructions to old host-local sessions', () =
     const record = (await getSessionByClaudeId(sid))!;
     const later = Date.parse(record.lastActiveAt) + 2 * 24 * 60 * 60_000;
     expect(instructionNoticeForHost(record, task, later)).toBeNull();
-    expect(instructionNoticeForHost({ ...record, process_status: 'running' }, task, later)?.policy).toContain(RELAY);
+    expect(instructionNoticeForHost({ ...record, process_status: 'running' }, task, later)?.policy).toContain(FORWARD);
     await sendMessageToSession(sid, 'Wake up');
     const [line] = await markProcessing(sid);
-    expect(line.message).toContain(RELAY);
+    expect(line.message).toContain(FORWARD);
     await removeProcessed(sid, [line.id]);
   });
   it('a notice the server has on its way keeps the host from adding a second', async () => {
@@ -72,10 +72,10 @@ describe('server supplies changed instructions to old host-local sessions', () =
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: await withoutRelay(task.id) });
     const row = async () => (await buildHostSlice('__local__')).sessions.find((r) => r.sid === sid);
-    expect((await row())?.taskRoutingPolicy).toContain(RELAY);
+    expect((await row())?.taskRoutingPolicy).toContain(FORWARD);
     await sendMessageToSession(sid, 'Server line');
     const [line] = await markProcessing(sid);
-    expect(line.message).toContain(RELAY);
+    expect(line.message).toContain(FORWARD);
     expect(await row()).not.toHaveProperty('taskRoutingPolicy');
     await removeProcessed(sid, [line.id]);
     expect(await row()).not.toHaveProperty('taskRoutingPolicy');
@@ -103,7 +103,7 @@ describe('server supplies changed instructions to old host-local sessions', () =
     }));
     const push = () => records.map((r) => instructionNoticeForHost(r, task, now));
     const first = push();
-    expect(first.every((n) => n?.policy.includes(RELAY))).toBe(true);
+    expect(first.every((n) => n?.policy.includes(FORWARD))).toBe(true);
     const computed = _dueComputedForTesting();
     const second = push();
     expect(_dueComputedForTesting()).toBe(computed);

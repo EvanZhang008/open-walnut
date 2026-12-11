@@ -22,13 +22,13 @@ import { BLOCK_KIND_IDS } from '../../../src/core/sessions/instruction-diff.js'
 import { refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { editOrgNode } from '../../../src/core/org/org-node-edit.js'
-import { TEAM_CHARTER } from '../../../src/core/team-charter.js'
+import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js'
 
 const PREAMBLE = '---\nname: User Profile\ndescription: Who the user is.\n---\n'
 const doc = (...parts: string[]) => `${PREAMBLE}\n${parts.join('\n\n')}\n`
 const KEPT = `## Habits\n\n${Array.from({ length: 12 }, (_, i) => `- Habit ${i + 1}, the same in every version of the file.`).join('\n')}`
 const NEW_RULE = '- Send each Walnut pain or improvement idea to the Walnut lead.'
-const RELAY = TEAM_CHARTER.split('\n').find((l) => l.startsWith("- When you pass on the user's request"))!
+const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!
 const NOTICE = 'Walnut changed your default instructions'
 
 let savedAt = Date.parse('2026-12-10T08:00:00.000Z')
@@ -47,15 +47,15 @@ beforeEach(async () => {
   await refreshUserProfile()
 })
 
-/** A lead spawned on the current profile but before RELAY joined its rules: its first line is told RELAY, which starts the gap. */
+/** A lead spawned on the current profile but before FORWARD joined its rules: its first line is told FORWARD, which starts the gap. */
 async function seedTold() {
   await writeUser(doc(KEPT))
   const { task } = await addTask({ title: 'Lead', project: 'marina', org_role: 'lead' })
   const sid = randomUUID()
   await createSessionRecord(sid, task.id, task.project, WALNUT_HOME)
   const current = (await buildSessionContext(task.id)).systemPrompt
-  await updateSessionRecord(sid, { appliedAppendSystemPrompt: current.split('\n').filter((l) => l.trim() !== RELAY.trim()).join('\n') })
-  expect(await line(sid, 'First')).toContain(RELAY)
+  await updateSessionRecord(sid, { appliedAppendSystemPrompt: current.split('\n').filter((l) => l.trim() !== FORWARD.trim()).join('\n') })
+  expect(await line(sid, 'First')).toContain(FORWARD)
   return { sid, task }
 }
 async function line(sid: string, text: string): Promise<string> {
