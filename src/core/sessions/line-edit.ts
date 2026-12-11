@@ -121,6 +121,8 @@ function clauseEnd(a: string[], j: number, ceil: number): number {
   return Math.min(t, ceil);
 }
 
+/** Words added on each side, at most, to make a part name one place in its line. */
+const UNIQUE_STEPS = 16;
 /** Words of context kept on each side of a change inside a long clause. */
 const CONTEXT_WORDS = 4;
 /** Back from token `i` past `n` words (not below `floor`), to the start of a word. */
@@ -183,24 +185,60 @@ function clauseParts(a: string[], b: string[], hunks: Hunk[]): Hunk[] {
     const p = out[i];
     const floor = i ? out[i - 1].a1 : 0;
     const ceil = i + 1 < out.length ? out[i + 1].a0 : a.length;
-    while (!(p.a1 > p.a0 && count(a.slice(p.a0, p.a1).join('')) === 1)) {
+    // A word each side in turn, at most UNIQUE_STEPS times: a line that repeats itself that much is told whole
+    // (review: 600 repeats of one clause took 2.3 s one side first, counting the whole line at every word).
+    for (let step = 0; !(p.a1 > p.a0 && count(a.slice(p.a0, p.a1).join('')) === 1); step++) {
+      if (step >= UNIQUE_STEPS) return [];
       const left = p.a0 > floor ? wordsBack(a, p.a0, 1, floor) : p.a0;
-      if (left < p.a0) { p.b0 -= p.a0 - left; p.a0 = left; continue; }
       const right = p.a1 < ceil ? wordsOn(a, p.a1, 1, ceil) : p.a1;
-      if (right > p.a1) { p.b1 += right - p.a1; p.a1 = right; continue; }
-      return [];
+      if (left === p.a0 && right === p.a1) return [];
+      p.b0 -= p.a0 - left;
+      p.a0 = left;
+      p.b1 += right - p.a1;
+      p.a1 = right;
     }
   }
   return out;
 }
 
 const shortStart = (line: string) => (line.length > START_CHARS ? `${line.slice(0, START_CHARS - 3)}...` : line);
-/** An old part as quoted: whole, or its start and end when long. */
-const oldName = (old: string) => (old.length > OLD_NAME_MAX ? `${old.slice(0, 50).trimEnd()} ... ${old.slice(-40).trimStart()}` : old);
+/**
+ * An old part as quoted: whole, or its start and end when long and its start names one place in the
+ * line (else whole: "start ... end" could be read as a wider span). Cut by code points, never inside one.
+ */
+function oldName(old: string, was: string): string {
+  const cps = Array.from(old);
+  if (cps.length <= OLD_NAME_MAX) return old;
+  const start = cps.slice(0, 50).join('').trimEnd();
+  return was.indexOf(start) === was.lastIndexOf(start) ? `${start} ... ${cps.slice(-40).join('').trimStart()}` : old;
+}
+
+type Edit = Array<{ old: string; now: string }>;
+/**
+ * The last edits made, by their two wordings: one change of the instructions is asked for by every live
+ * session at each push, and twice per render (review: up to 18 ms a line on a 6 KB rewrite). Bounded
+ * (MEMO_MAX pairs of instruction lines, a few KB each), so it stays off the memory ledger.
+ */
+const MEMO_MAX = 64;
+const memo = new Map<string, Edit | null>();
 
 /** The parts of `was` that `now` changes, each with its new words, or null when they cannot be told apart. */
-export function lineEdit(was: string, now: string): Array<{ old: string; now: string }> | null {
+export function lineEdit(was: string, now: string): Edit | null {
   if (was === now || now.length < EDIT_MIN_CHARS) return null;
+  const key = `${was}\u0000${now}`;
+  if (memo.has(key)) {
+    const hit = memo.get(key)!;
+    memo.delete(key);
+    memo.set(key, hit);
+    return hit;
+  }
+  const out = editOf(was, now);
+  memo.set(key, out);
+  if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
+  return out;
+}
+
+function editOf(was: string, now: string): Edit | null {
   const a = tokensOf(was);
   const b = tokensOf(now);
   const hunks = diffTokens(a, b, MAX_EDIT_DISTANCE);
@@ -221,6 +259,6 @@ export function lineEditText(was: string, now: string): string | null {
   const parts = lineEdit(was, now);
   if (!parts) return null;
   const text = [`${EDIT_LEAD}"${shortStart(was)}", these parts changed (old → new):`,
-    ...parts.map((p) => `"${oldName(p.old)}" → ${p.now.trim() ? `"${p.now}"` : '(taken out)'}`)].join('\n');
+    ...parts.map((p) => `"${oldName(p.old, was)}" → ${p.now.trim() ? `"${p.now}"` : '(taken out)'}`)].join('\n');
   return text.length < now.length ? text : null;
 }

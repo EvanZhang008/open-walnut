@@ -199,6 +199,8 @@ export interface Line { word: string; author?: string; section?: string; reworde
 /** One block's change for a session: whole (it never had it, or it changed form), or the new and removed lines. */
 export interface BlockChange {
   block: Block; whole: boolean; from?: string; added: Line[]; removed: Line[];
+  /** Told as changes against a version known to have the same head (its form): the head's description is held. */
+  sameForm?: true;
   /** Told whole after the session was told it is gone: what it says applies (again). */
   restored?: { same: boolean };
 }
@@ -257,13 +259,14 @@ export function dueChanges(
       blocks.push({ block, whole: true, added: block.words.map((word) => ({ word })), removed: [], ...(toldGone ? { restored: { same: told!.version === block.version } } : {}) });
       continue;
     }
-    const changes = wordChanges(view.words, block.words);
-    // The truncation note is not a rule, and a line the budget cut is still in force.
+    // A line the budget cut is still in force: never paired as reworded into a new line, nor told removed.
+    const changes = wordChanges(view.words, block.words, beyond[block.id]);
+    // The truncation note is not a rule.
     const added = changes.added.filter((l) => !TRUNCATED_RE.test(l.word));
-    const removed = changes.removed.filter((l) => !TRUNCATED_RE.test(l.word) && !beyond[block.id]?.has(l.word));
+    const removed = changes.removed.filter((l) => !TRUNCATED_RE.test(l.word));
     // A save that kept every word (a new time stamp alone) changes nothing the session reads.
     if (!added.length && !removed.length) continue;
-    blocks.push({ block, whole: false, from: view.version, added, removed });
+    blocks.push({ block, whole: false, from: view.version, added, removed, ...(view.form ? { sameForm: true as const } : {}) });
   }
   const gone: BlockGone[] = [];
   const ids = new Set([...prompt.blocks.keys(), ...Object.keys(views)]);
@@ -411,7 +414,7 @@ function underRenamedHeadings(had: Keyed[], now: Keyed[]): { had: Keyed[]; renam
  * Only when the pair is clear: no line kept in the same part reads as close to the new one, else
  * the old line is named as removed, so a kept one is never taken for the one replaced.
  */
-function wordChanges(had: string[], now: string[]): { added: Line[]; removed: Line[] } {
+function wordChanges(had: string[], now: string[], inForce?: ReadonlySet<string>): { added: Line[]; removed: Line[] } {
   const take = (from: Keyed[], against: Keyed[]): { lines: Line[]; kept: Line[] } => {
     const left = new Map<string, number>();
     for (const w of against) left.set(w.key, (left.get(w.key) ?? 0) + 1);
@@ -426,7 +429,7 @@ function wordChanges(had: string[], now: string[]): { added: Line[]; removed: Li
   const b = keyed(now);
   const { had: a, renamed } = underRenamedHeadings(keyed(had), b);
   const { lines: added, kept } = take(b, a);
-  const { lines: removed } = take(a, b);
+  const { lines: removed } = take(inForce?.size ? a.filter((l) => !inForce.has(l.word)) : a, b);
   const words = new Map<string, Set<string>>();
   const tok = (w: string) => words.get(w) ?? words.set(w, tokens(w)).get(w)!;
   const samePart = (x: Line, y: Line) => x.author === y.author && x.section === y.section;
@@ -638,7 +641,7 @@ function deltaHead(c: BlockChange): string {
  */
 const LABEL_ONLY_KINDS = new Set(['user-profile', 'task-threads', 'reply-language', 'outward-language', 'pure-leader']);
 function labelOnly(c: BlockChange): string | null {
-  if (!LABEL_ONLY_KINDS.has(c.block.id.split('#')[0])) return null;
+  if (!c.sameForm || !LABEL_ONLY_KINDS.has(c.block.id.split('#')[0])) return null;
   const at = c.block.head.indexOf(`(${c.block.version}`);
   const end = at < 0 ? -1 : c.block.head.indexOf(')', at);
   return end < 0 ? null : `${c.block.head.slice(0, end + 1)}:`;

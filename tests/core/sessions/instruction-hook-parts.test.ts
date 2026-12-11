@@ -110,6 +110,19 @@ describe('a part opens with the headings and labels its lines sit under', () => 
     expect(given).toEqual(removed);
   });
 
+  it('an edit cut in two repeats the line it changes over its old → new lines (review 2026-12-11)', () => {
+    const edits = Array.from({ length: 40 }, (_, i) => `"the old words of part number ${i} of this long rule," → "the new words of part number ${i} of it,"`);
+    const lead = 'In your line that starts "- A very long rule of the profile that changed in many places...", these parts changed (old → new):';
+    const text = ['Your user\'s profile (v2): Only what changed since the version you hold (v1) is below.', 'Reworded:', '## Standing rules', lead, ...edits].join('\n');
+    const chunks = splitAtLines(text, 1_200);
+    expect(chunks.length).toBeGreaterThan(2);
+    for (const c of chunks.slice(1)) {
+      const lines = c.split('\n');
+      const first = lines.findIndex((l) => l.startsWith('"the old words'));
+      expect(lines[first - 1]).toBe(lead);
+    }
+  });
+
   // renderDue keeps a block or a gone part apart from the plain rule before it by a blank line, so a
   // cut inside it repeats its own head and label over the rest of its lines, never the plain rule.
   it('a block or a gone part right after a plain rule, as renderDue writes it, keeps its head and its Removed label', () => {

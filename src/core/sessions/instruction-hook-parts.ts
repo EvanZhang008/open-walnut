@@ -20,6 +20,7 @@
  */
 
 import { CHANGE_LABELS, hash, opensAuthor } from './instruction-diff.js';
+import { EDIT_LEAD } from './line-edit.js';
 
 /** How many compaction hooks carry the instructions: about 37 KB, past the longest seen (31 KB). */
 export const INSTRUCTION_HOOK_PARTS = 4;
@@ -55,12 +56,16 @@ function scopeAt(before: string, next: string): string[] {
     let label: string | undefined;
     let author: string | undefined;
     let sub: string | undefined;
+    // An edit's "In your line that starts ..." line: its `"old" → "new"` lines after a cut still say which line they change.
+    let edit: string | undefined;
     for (const line of inside) {
-      if ((CHANGE_LABELS as readonly string[]).includes(line)) { label = line; author = undefined; sub = undefined; }
-      else if (opensAuthor(line)) { author = line; sub = undefined; }
-      else if (line.startsWith('#')) sub = line;
+      if ((CHANGE_LABELS as readonly string[]).includes(line)) { label = line; author = undefined; sub = undefined; edit = undefined; }
+      else if (opensAuthor(line)) { author = line; sub = undefined; edit = undefined; }
+      else if (line.startsWith('#')) { sub = line; edit = undefined; }
+      else if (line.startsWith(EDIT_LEAD)) edit = line;
+      else if (!line.startsWith('"')) edit = undefined;
     }
-    out.push(`(Continued from the part before) ${head}`, ...[label, author, sub].filter((l): l is string => !!l));
+    out.push(`(Continued from the part before) ${head}`, ...[label, author, sub, edit].filter((l): l is string => !!l));
   }
   return out;
 }

@@ -187,10 +187,10 @@ describe('a session spawned before these rules hears only them', () => {
     expect(old).not.toBe(now)
     const due = dueChanges(parseInstructions(now), parseInstructions(old), new Set(), {}, {})
     const text = due ? renderDue(due) : ''
+    // The reworded done line as the clause that changed, old → new (2026-12-11); the new bullet whole.
     const bullets = text.split('\n').filter((l) => l.startsWith('- '))
-    expect(bullets).toHaveLength(2)
-    expect(bullets[0]).toContain(NOT_DONE_BY_NAME)
-    expect(bullets[1]).toBe(`- ${SCOPE_KEPT_RULE}`)
+    expect(bullets).toEqual([`- ${SCOPE_KEPT_RULE}`])
+    expect(text).toMatch(/In your line that starts "- Before you report done[^\n]*\n"[^\n]*" → "[^\n]*each phase or part left by name, never only in the text of your report\."/)
     expect(Buffer.byteLength(text)).toBeLessThan(1_500)
   })
 })

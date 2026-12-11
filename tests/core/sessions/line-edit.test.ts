@@ -10,6 +10,7 @@ import { vi } from 'vitest';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-line-edit'));
 import { EDIT_MIN_CHARS, lineEdit, lineEditText } from '../../../src/core/sessions/line-edit.js';
 import { defaultInstructions, type InstructionTask } from '../../../src/core/sessions/session-context.js';
+import { dueChanges, parseInstructions, renderDue } from '../../../src/core/sessions/instruction-diff.js';
 
 /** The session's wording with each edit made: each old part must occur once, and in order. */
 function applied(was: string, parts: Array<{ old: string; now: string }>): string {
@@ -70,6 +71,25 @@ describe('lineEdit', () => {
     expect(applied(was, lineEdit(was, now)!)).toBe(now);
   });
 
+  it('a line that repeats one clause hundreds of times answers at once: exact, or told whole (review: 2.3 s)', () => {
+    const was = `${BASE} ${'keep it short, '.repeat(600)}and send it.`;
+    const now = was.replace('keep it short, keep it short, and send', 'keep it short, keep it plain, and send');
+    const started = performance.now();
+    const parts = lineEdit(was, now);
+    const ms = performance.now() - started;
+    if (parts) expect(applied(was, parts)).toBe(now);
+    // Bounded work, not a time bound: UNIQUE_STEPS words each side at most, then the line goes whole.
+    expect(ms).toBeLessThan(1_000);
+  });
+
+  it('a long old part whose start the line holds twice is quoted whole, never as "start ... end"', () => {
+    const head = 'When a rule with a long common opening phrase is quoted in the notice it must name one place';
+    const was = `${head} only. ${head} and then a second, different, long clause follows with words that change here at the end.`;
+    const now = was.replace('words that change here at the end.', 'other words entirely, and a tail.');
+    const text = lineEditText(was, now);
+    if (text) expect(text).not.toMatch(/ \.\.\. /);
+  });
+
   it('a short line, or a rewrite of most of it, is told whole (null)', () => {
     expect(lineEditText('Keep the notes short and send them on Friday.', 'Keep the notes short and send them on Monday.')).toBeNull();
     const rewrite = 'An entirely different rule about something else that shares no clause with the first one at all, written for this test. '
@@ -101,5 +121,29 @@ describe('every rule line of every role: an edit gives back the new line exactly
       if (!parts) continue;
       expect(applied(was, parts)).toBe(line);
     }
+  });
+});
+
+describe('pairing a reworded block line (review 2026-12-11)', () => {
+  const block = (v: string, lines: string[]) => `Your user's profile and standing rules, from memory/USER.md (${v}): who they are. `
+    + `This version (${v}) is the lines below, up to the next blank line:\n${lines.join('\n')}\n\n`;
+  const stem = '- When you report to the user about a long piece of work that spans days, ';
+  const cut = `${stem}name the task and say what changed since the last report, with the time you checked it and the link.`;
+  const fresh = `${stem}give the link to the board and the time you checked it, kept short, in one plain line for him to read.`;
+
+  it('a line the budget cut is still in force: a new line with its opening words is new, never its edit', () => {
+    const prompt = parseInstructions(block('v11111111', ['- Rule one.', cut]));
+    const current = parseInstructions(block('v22222222', ['- Rule one.', fresh]));
+    const body = renderDue(dueChanges(current, prompt, new Set(), {}, { 'user-profile': new Set([cut]) })!);
+    expect(body).toContain(`New:\n${fresh}`);
+    expect(body).not.toContain(' → ');
+    expect(body).not.toContain('Removed');
+  });
+
+  it('the same lines with nothing cut: told as the edit', () => {
+    const prompt = parseInstructions(block('v11111111', ['- Rule one.', cut]));
+    const current = parseInstructions(block('v22222222', ['- Rule one.', fresh]));
+    const body = renderDue(dueChanges(current, prompt, new Set(), {})!);
+    expect(body).toContain('Reworded:');
   });
 });
