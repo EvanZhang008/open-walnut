@@ -60,14 +60,28 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
 /**
  * His messages the live answer is filed under: the store's own rule, called (reply-part.ts
  * partMessageIds, which partAnswers calls at the turn's end), with the turn's start as near as a page
- * knows it, and a message the session's queue still holds never one the reply saw. Pure.
+ * knows it, and a message the session's queue still holds never one the reply saw. `since`: when the
+ * live words began (LiveFor.at). A message of his filed after that, with no answer, behind an earlier
+ * one of his the turn may answer (none answered since), is not one the reply saw either, whether or
+ * not the page has read its queue row yet (2026-12-11, thread-card-live-box.spec.ts: held one read
+ * before its row, it took the words from the first question's box for a frame). The queue's list
+ * names only the messages that wait, so the page cannot tell such a one the turn took from one whose
+ * row it has not read: it draws the earlier state, and at the turn's end the stored card files what
+ * the reply saw. His only open message is the turn's even when filed after the words began (a chat
+ * send is filed as its turn runs: card-stream-onscreen.spec.ts). Pure.
  */
-export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued' | 'state'>, sid: string | undefined): OrgThreadMessage[] {
+export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued' | 'state'>, sid: string | undefined, since?: string): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
   // What the last ended turn saw, as near as a page knows it (the store reads the session's read mark):
   // his newest message with any answer, holding words included. None: the store's own rule for a turn
   // with no start known.
   const read = t.messages.filter((m) => m.via !== 'letter' && m.answer).reduce((a, m) => (m.at > a ? m.at : a), '');
+  let open = false;
+  for (const m of t.messages) {
+    if (m.via === 'letter' || m.answer || m.at <= read || waiting.has(m.id)) continue;
+    if (since && open && m.at > since) waiting.add(m.id);
+    else open = true;
+  }
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
   const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)));
   return t.messages.filter((m) => ids.has(m.id));
@@ -82,7 +96,7 @@ export interface LiveRowsThread { t: OrgThread }
  */
 export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at'>, sid?: string): LiveRowsThread {
   const at = afterAll(t, live.at);
-  const on = new Set(liveAnswers(t, sid).map((m) => m.id));
+  const on = new Set(liveAnswers(t, sid, live.at || undefined).map((m) => m.id));
   const answer: NonNullable<OrgThreadMessage['answer']> = { text: FILL, at, part: true, ...(sid ? { sid } : {}) };
   if (on.size) return { t: { ...t, messages: t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) } };
   const next: OrgThread = { ...t, reply: FILL, replyIs: 'reply', replyAt: at };

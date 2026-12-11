@@ -268,6 +268,27 @@ describe('his message the words answer: the store\'s own rule, called (reply-par
     expect(stored(t, at(1))).toEqual(['tm-2'])
     expect(ids(t, SID)).toEqual(stored(t, at(1)))
   })
+  // 2026-12-11 (thread-card-live-box.spec.ts case 1): his second question came while the words of the
+  // first were written, and the page held it one read before its queue row. With no answer on the
+  // thread the rule takes his newest message, so for one frame the words sat in the second's box. A
+  // message filed after the live words began, with no answer, is still waiting for the page (the
+  // reply never saw it), whatever the queue read has said so far: the same ids as the store's.
+  it('(c) his second question held before its queue row: the words stay under the first, on both sides', () => {
+    const t = thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 6)] })
+    // The store at the turn's end: the reply saw his first only (the second waited in the queue).
+    const file = { version: 1, threads: [t] } as unknown as Parameters<typeof partAnswers>[0]
+    const store = partAnswers(file, [{ thread: A, part: 'Forty centimetres, edged with oak.', state: 'answered' }], (_t, m) => m.id === 'tm-1', { upTo: at(30) }, at(30)).flatMap((p) => p.messages)
+    expect(store).toEqual(['tm-1'])
+    const page = (x: ReturnType<typeof thread>) => liveAnswers(x, SID, at(4)).map((m) => m.id)
+    // Held, its queue row not read yet.
+    expect(page(t)).toEqual(store)
+    // Its queue row read: the same.
+    expect(page({ ...t, queued: { [SID]: ['tm-2'] } })).toEqual(store)
+    // Filed before the words began (the message the turn was started for): it is the one.
+    expect(liveAnswers(thread(A, { messages: [ask('tm-1', 1), ask('tm-2', 3)] }), SID, at(4)).map((m) => m.id)).toEqual(['tm-2'])
+    // His only open message, filed after the words began (a chat send is filed as its turn runs): the turn's.
+    expect(liveAnswers(thread(A, { messages: [ask('tm-0', 0, true), ask('tm-1', 6)] }), SID, at(4)).map((m) => m.id)).toEqual(['tm-1'])
+  })
 })
 
 describe('the switch', () => {
