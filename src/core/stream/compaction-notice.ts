@@ -219,7 +219,7 @@ export function placeSystemRow(
  * auto-compaction with nothing under them, and he asked "isn't the reply immediate?". The CLI reads
  * a queued line only after the compaction, so the wait itself stays.
  */
-export const COMPACTION_WAIT_NOTE = 'The session is compacting its context, which usually takes 1 to 3 minutes. It reads this message as soon as that ends.'
+export const COMPACTION_WAIT_NOTE = 'The session is compacting its context, which usually takes 1 to 3 minutes. It reads this message after that.'
 
 /** A compaction's progress row is open in the stream (the CLI's `status: compacting`, until its outcome row replaces it). */
 export function compactionInProgress(blocks: ReadonlyArray<{ type?: string; variant?: string; progress?: boolean }>): boolean {

@@ -1007,6 +1007,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // (stream/step-translate.ts), and left out until then (heldReplies, withoutSentBackRows).
   const stepVersion = useStepTranslations();
   const blocks = useMemo(() => withTranslatedSteps(streamBlocks, holdScript), [streamBlocks, holdScript, stepVersion]);
+  // A compaction's progress row is open in this stream: the working line and the bubbles' note read it.
+  const streamCompacting = useMemo(() => compactionInProgress(blocks), [blocks]);
   useEffect(() => { askStepTranslations(stepLinesToAsk([], loadedMessages, holdScript)); }, [loadedMessages, holdScript]);
   useEffect(() => { askStepTranslations(stepLinesToAsk(streamBlocks, [], holdScript)); }, [streamBlocks, holdScript]);
   const held = useMemo(() => heldReplies(blocks, isStreaming, holdScript), [blocks, isStreaming, holdScript]);
@@ -6490,7 +6492,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   // The session compacts now (Walnut's own compaction, or the CLI's progress row in this turn): a
   // message not read yet waits for all of it, and says so (COMPACTION_WAIT_NOTE).
-  const compactingNow = compactionNoteOn && (!!walnutCompacting || (isStreaming && compactionInProgress(blocks)));
+  const compactingNow = compactionNoteOn && (!!walnutCompacting || (isStreaming && streamCompacting));
   // A queued or delivered row, as this tab shows it until history takes it in.
   const renderQueuedRow = (m: OptimisticMessage): React.ReactNode => {
     if (m.status === 'received' && editingId === m.queueId) {
@@ -6519,6 +6521,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const optimisticRowId = m.msgId ?? m.userUuid ?? m.walnutMessageId;
     const queuedBehind = stackMode && isStreaming && (m.status === 'pending' || m.status === 'received')
       && optimisticThreadKey(m) !== liveStreamKey;
+    // It waits for the compaction: a row the server took (a temp- one may not have reached it), with
+    // no other reason of its own (held, changing, behind another question) and no queue read failing,
+    // whose error must stay in view.
+    const compactionWait = compactingNow && !queueSync?.error && !m.queueId.startsWith('temp-')
+      && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && !queuedBehind
+      && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered');
 
     return (
       <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)}>
@@ -6548,13 +6556,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             </QueueNote>
           );
         })()}
-        {compactingNow && !heldIds.has(m.queueId) && !m.heldReason && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered') && (
+        {compactionWait && (
           <QueueNote className="session-msg-compaction-note" closeKey={`${m.queueId}|compaction`}>{COMPACTION_WAIT_NOTE}</QueueNote>
         )}
         {/* A bubble that has waited past the bound with no reason from the server says why
             in plain words, never a bare QUEUED for minutes (queued-wait.ts). While the session
             compacts, the compaction note says why instead: Send now cannot help then. */}
-        {!compactingNow && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && (m.status === 'pending' || m.status === 'received') && (
+        {!compactionWait && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && (m.status === 'pending' || m.status === 'received') && (
           <QueuedWaitNote
             m={m}
             turnRunning={isStreaming}
@@ -6874,7 +6882,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           ...(walnutCompacting
             ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
             // A compaction's progress row is open: the line says the same, not "is working".
-            : compactionInProgress(blocks)
+            : streamCompacting
               ? { text: `${assistantLabel} is compacting the context\u2026` }
               : {}),
           waiting: blocks.some(isPendingPermissionBlock),

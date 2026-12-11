@@ -45,7 +45,7 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 }
 
 test('a message written while the session compacts says it waits for the compaction, until it ends', async ({ page, request }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(240_000)
   await fs.mkdir(SHOTS, { recursive: true })
   // Held, so no other worker turns it off meanwhile.
   const restoreFlags = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { compaction_hold_note: true })
@@ -86,7 +86,9 @@ test('a message written while the session compacts says it waits for the compact
   await panel.screenshot({ path: `${SHOTS}/note-while-compacting.png` })
 
   // The compaction ends: the note goes, and the message is read.
-  await expect(panel.locator('.session-history')).toContainText('Context compacted', { timeout: 40_000 })
+  const endsAt = Date.now()
+  await expect(panel.locator('.session-history')).toContainText('Context compacted', { timeout: 90_000 })
+  console.log(`compaction outcome row shown ${Date.now() - endsAt} ms after the note was checked`)
   await expect(note).toHaveCount(0, { timeout: 10_000 })
   await panel.screenshot({ path: `${SHOTS}/after-compaction.png` })
   } finally { await restoreFlags(request) }

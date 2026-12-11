@@ -21,6 +21,7 @@ describe('compactionInProgress', () => {
   it('the note says why and how long, in words of its own', () => {
     expect(COMPACTION_WAIT_NOTE).toMatch(/compacting its context/)
     expect(COMPACTION_WAIT_NOTE).toMatch(/1 to 3 minutes/)
+    expect(COMPACTION_WAIT_NOTE).not.toMatch(/as soon as/)
     expect(COMPACTION_WAIT_NOTE).not.toBe(COMPACTING_MESSAGE)
   })
 })
@@ -28,14 +29,15 @@ describe('compactionInProgress', () => {
 describe('the chat reads a running compaction by one rule (ratchet)', () => {
   const web = readFileSync(join(ROOT, 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
 
-  it('the working line and the note both ask compactionInProgress; no copy of the rule is written by hand', () => {
-    expect(web.match(/compactionInProgress\(blocks\)/g)).toHaveLength(2)
+  it('the working line and the note both read one compactionInProgress of the stream; no copy of the rule by hand', () => {
+    expect(web.match(/compactionInProgress\(/g)).toHaveLength(1)
     expect(web).not.toMatch(/variant === 'compact' && b\.progress === true/)
+    expect(web.match(/streamCompacting/g)!.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('every unread bubble gets the note while it compacts, and the Send now note stays away', () => {
-    expect(web).toContain("compactingNow && !heldIds.has(m.queueId) && !m.heldReason && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered')")
-    expect(web).toContain("{!compactingNow && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && (m.status === 'pending' || m.status === 'received') && (")
-    expect(web).toContain("const compactingNow = compactionNoteOn && (!!walnutCompacting || (isStreaming && compactionInProgress(blocks)))")
+  it('the note and the Send now note are never on one bubble, and a failing queue read keeps its error', () => {
+    expect(web).toMatch(/\{compactionWait && \(/)
+    expect(web).toMatch(/\{!compactionWait && !heldIds\.has\(m\.queueId\)/)
+    expect(web).toMatch(/const compactionWait = compactingNow && !queueSync\?\.error/)
   })
 })
