@@ -59,10 +59,12 @@ const q = (s: string) => JSON.stringify(s);
  * caller's turn end decides whether it goes on as if named (thread-hand-quote-settle.ts).
  * `quoted`: those threads as the check before the send found them (sameIdLineBeforeSend), so both
  * read one answer; absent, they are read here. `atMs`: when the work was handed on, if earlier than
- * now (a host's delivery drained later): the time a quoted thread's mark keeps. Null when nothing was
- * asked of a thread. Never throws.
+ * now (a host's delivery drained later): the time a quoted thread's mark keeps. `quietIfThere` (the
+ * drain's own): a named thread that already sits on the target's Threads is no refusal but null, since
+ * the hand-off's purpose is met (a named send repeated, or a drain run again after a stop between its
+ * move and its ledger row). Null when nothing was asked of a thread. Never throws.
  */
-export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean; requestId?: string; text?: string; quoted?: ReadonlyArray<{ thread: string; messages: string[] }>; atMs?: number }): Promise<HandOffResult | null> {
+export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean; requestId?: string; text?: string; quoted?: ReadonlyArray<{ thread: string; messages: string[] }>; atMs?: number; quietIfThere?: boolean }): Promise<HandOffResult | null> {
   if (!input.threadId && !input.handsOn && !input.asks) return null;
   try {
     const refuse = (why: string): HandOffResult | null => (input.threadId ? { moved: [], linked: [], refused: why } : null);
@@ -80,6 +82,10 @@ export async function handOffThread(input: { callerSid?: string; target: string;
       ? open.filter((t) => t.id === named)
       : input.handsOn ? open.filter((t) => (t.tasks ?? []).includes(target.id)) : [];
     const gone = named && !picked.length ? mine.find((t) => t.id === named)?.movedTo : undefined;
+    if (gone && input.quietIfThere && gone.task === target.id) {
+      log.task.info('org threads: a drained hand-off named a thread already on its target: nothing to do', { from: from.id, target: target.id, threadId: named });
+      return null;
+    }
     if (input.threadId && !picked.length) return refuse(gone ? `Thread ${input.threadId} is on ${gone.title}'s Threads already (${gone.task}): it was handed on before, so it stays there.` : `No open thread ${input.threadId} on your Threads: none was handed on.`);
     const to = handOffTo(from, target, p);
     const writer: ThreadWriter = `task:${from.id}`;
@@ -108,8 +114,13 @@ export async function handOffThread(input: { callerSid?: string; target: string;
  * A send its host delivered by itself (HOST_HANDOFF_PATHS) hands the caller's thread on when this
  * server drains its `delivery` record, as the send route would have: once per message (the drain keeps
  * `handoff:<messageId>` in its ledger, offline-handover.ts handOffOfDelivery). The message itself never
- * waited for it. A named thread refused here (closed, moved, not on the caller's Threads) is told to
- * the caller's session once (tellRefusedAtDrain), as the send route's answer tells it. `ageMs`: how
+ * waited for it. A named thread already on the target's Threads is no refusal (quietIfThere): the
+ * thread is where the send meant it to be, which is also what a drain run again after a stop between
+ * the move and its ledger row finds. A named thread refused here (closed, moved elsewhere, not on the
+ * caller's Threads) is told to the caller's session once, as a note on its next turn that wakes
+ * nothing (tellRefusedAtDrain), and only while the send is fresh: drained past HOST_HANDOFF_GUESS_MS
+ * (a backlog the Mac drained hours later) it is logged only, since a notice then would ask for a new
+ * send against threads that moved on. `ageMs`: how
  * long ago the host delivered it; drained later than HOST_HANDOFF_GUESS_MS (the Mac was away), a named
  * thread and a request handed on still go, but nothing is guessed from his waiting words or quoted
  * ones, which have moved on since. No `told`: the move tells the target itself (handOne's line).
@@ -139,13 +150,14 @@ export async function handOffOfHostDelivery(record: { fromSessionId: string; toS
     asks: fresh && (!!record.requestId || h.asks === true), ...(record.requestId ? { requestId: record.requestId } : {}),
     ...(fresh && typeof h.text === 'string' && h.text ? { text: h.text } : {}),
     ...(typeof sentAtMs === 'number' && Number.isFinite(sentAtMs) ? { atMs: Math.min(sentAtMs, Date.now()) } : {}),
+    quietIfThere: true,
   });
   // One row per drained hand-off that did something or was refused: ids only, never the words.
   if (r) log.task.info('org threads: a hand-off its host delivered ran at the drain', {
     from: caller, target, threadId, requestId: record.requestId, fresh,
     moved: r.moved.map((x) => x.id), linked: r.linked.map((x) => x.id), ...(r.refused ? { refused: r.refused } : {}),
   });
-  if (r?.refused && threadId) await tellRefusedAtDrain(caller, target, threadId, r.refused);
+  if (r?.refused && threadId && fresh) await tellRefusedAtDrain(caller, target, threadId, r.refused);
   if (r?.linked.some((x) => x.quoted)) await settleQuotedIfTurnEnded(caller);
   return r;
 }
@@ -153,16 +165,18 @@ export async function handOffOfHostDelivery(record: { fromSessionId: string; toS
 /**
  * The send's answer said nothing of the thread it named (its host delivered it, and the hand-off ran
  * at the drain): its refusal goes to the caller's session as a notice, the one place it can read it.
+ * It asks nothing (outcome `handoff-refused`, sessions/wake-policy.ts NOTICE_RIDES): it rides the
+ * session's next turn and never starts one, like the send route's answer, which carries it with no wake.
  */
 async function tellRefusedAtDrain(callerSid: string, target: string, threadId: string, why: string): Promise<void> {
   try {
     const [{ tellCallers }, { buildWalnutMessage }] = await Promise.all([import('../sessions/caller-notice.js'), import('../peers/walnut-message-tag.js')]);
     await tellCallers([{ callerSid, op: 'task_send', taskId: target, reason: why }], () => buildWalnutMessage({
       kind: 'notification',
-      attrs: { from: 'Walnut', note: 'automated Walnut status notice' },
+      attrs: { from: 'Walnut', outcome: 'handoff-refused', note: 'automated Walnut status notice' },
       body: [
         `Your message to ${target} was delivered, but thread ${threadId} it named was not handed on: ${why}`,
-        'Check your Threads (walnut tools call thread_list) and name the right one, or leave the thread where it is.',
+        'Nothing more is needed. If that work is for another of your threads (walnut tools call thread_list), name it the next time you write to them.',
       ].join('\n'),
     }), 'a thread hand-off refused at the drain');
   } catch (err) {

@@ -7,7 +7,10 @@
  * or a delivery that carries none, hands nothing on. Drained late (the Mac was away), a named
  * thread still goes but nothing is guessed (thread-handoff-run.ts HOST_HANDOFF_GUESS_MS). Once per
  * message: a record drained again at another rev (the host dropped its words) runs no second hand-off
- * (review r1 C M2). A named thread refused at the drain is told to the caller once (A M1). The named
+ * (review r1 C M2). A named thread refused at the drain is told to the caller once (A M1), as a note
+ * that rides its next turn and wakes nothing, and only while the send is fresh; a named thread that
+ * already sits on the target (a repeated send, or a drain run again after a stop between the move and
+ * its ledger row) is no refusal and tells nothing (review r2 A M1, B m1, A m3). The named
  * thread is really tagged: the caller's thread lists the target, and only his messages written before
  * the send are held as handed on, at the send's time (B M1, M2).
  *
@@ -50,6 +53,7 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting } from '../../src/c
 import { HOST_HANDOFF_GUESS_MS, handOffOfHostDelivery } from '../../src/core/org/thread-handoff-run.js'
 import { adoptOnInput } from '../../src/core/phase.js'
 import { handedOnFor } from '../../src/core/org/thread-handed-on.js'
+import { noticeWakes, rowRides } from '../../src/core/sessions/wake-policy.js'
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111'
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -125,7 +129,7 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect(handOffParties).toHaveBeenCalledTimes(1)
   })
 
-  it('a named thread refused at the drain is told to the caller\'s session, once', async () => {
+  it('a named thread refused at the drain is told to the caller\'s session, once, as a note that wakes nothing', async () => {
     const h = host([delivery(10, { messageId: 'qm-host-garden-no', handOff: { thread: 'th-0f0f0f0f0f0f' } })], { failAcks: 1 })
     await runOfflineHandover(h.conn).catch(() => undefined)
     const [r] = h.kept()
@@ -135,6 +139,40 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect((tellCallers.mock.calls[0] as unknown[])[0]).toEqual([{ callerSid: A, op: 'task_send', taskId: TASK_B, reason: 'You keep no Threads.' }])
     const words = ((tellCallers.mock.calls[0] as unknown[])[1] as (i: unknown[]) => string)([])
     expect(words).toContain('thread th-0f0f0f0f0f0f it named was not handed on: You keep no Threads.')
+    // It rides the caller's next turn (sessions/wake-policy.ts): never a turn of its own, never a call for a new send.
+    expect(rowRides(words)).toBe(true)
+    expect(noticeWakes('handoff-refused')).toBe(false)
+    expect(words).not.toMatch(/name the right one/)
+  })
+
+  it('a refusal drained past the hand-off window (a backlog the Mac drained hours later) tells nothing', async () => {
+    const late = Date.now() - 3 * 3600_000
+    const h = host([delivery(12, { at: late, messageId: 'qm-host-garden-late', handOff: { thread: 'th-0f0f0f0f0f0f' } })])
+    await runOfflineHandover(h.conn)
+    expect(handOffParties).toHaveBeenCalledTimes(1)
+    expect(tellCallers).not.toHaveBeenCalled()
+    expect(h.kept()).toEqual([])
+  })
+
+  it('a named thread already on the target\'s Threads (the same thread named to the same task again) is no refusal: nothing told', async () => {
+    const moved = { ...THREAD, closed: true, movedTo: { task: TASK_B, title: 'Seed sorter', thread: 'th-1a1a1a1a1a1a' } }
+    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
+    store.readThreads.mockResolvedValueOnce({ threads: [moved] })
+    const h = host([delivery(13, { messageId: 'qm-host-garden-again', handOff: { thread: THREAD.id } })])
+    await runOfflineHandover(h.conn)
+    expect(handOffParties).toHaveBeenCalledTimes(1)
+    expect(tellCallers).not.toHaveBeenCalled()
+    expect(store.patchThread).not.toHaveBeenCalled()
+  })
+
+  it('moved to another task than the one the send went to: a real refusal, told', async () => {
+    const elsewhere = { ...THREAD, closed: true, movedTo: { task: 'mtaskccc-0003', title: 'Bed planner', thread: 'th-2b2b2b2b2b2b' } }
+    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
+    store.readThreads.mockResolvedValueOnce({ threads: [elsewhere] })
+    const h = host([delivery(14, { messageId: 'qm-host-garden-else', handOff: { thread: THREAD.id } })])
+    await runOfflineHandover(h.conn)
+    expect(tellCallers).toHaveBeenCalledTimes(1)
+    expect(((tellCallers.mock.calls[0] as unknown[])[0] as Array<{ reason: string }>)[0].reason).toContain('is on Bed planner\'s Threads already (mtaskccc-0003)')
   })
 
   it('the handed words the host kept apart are the hand-off\'s, where his quoted words are looked for', async () => {
@@ -163,7 +201,23 @@ describe('the drain hands the thread on from a send its host delivered', () => {
 })
 
 describe('handOffOfHostDelivery: drained late, nothing is guessed', () => {
-  beforeEach(() => handOffParties.mockClear())
+  beforeEach(() => { handOffParties.mockClear(); tellCallers.mockClear(); store.patchThread.mockClear() })
+
+  it('the crash window (the move ran, its ledger row did not): the run again finds the thread on the target and stays silent', async () => {
+    const parties = { from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } }
+    const sent = { fromSessionId: A, toSessionId: B, toTaskId: TASK_B, handOff: { thread: THREAD.id } }
+    // The first run moves it (the drain stopped before it wrote `handoff:<messageId>`).
+    handOffParties.mockResolvedValueOnce(parties)
+    store.readThreads.mockResolvedValueOnce({ threads: [THREAD] })
+    const first = await handOffOfHostDelivery(sent, TASK_B, 1_000)
+    expect(first?.refused).toBeUndefined()
+    expect(store.patchThread).toHaveBeenCalledWith(NODE, THREAD.id, { add_tasks: [TASK_B] }, `task:${NODE}`)
+    // The drain after the restart runs it again: the thread now sits with B.
+    handOffParties.mockResolvedValueOnce(parties)
+    store.readThreads.mockResolvedValueOnce({ threads: [{ ...THREAD, closed: true, movedTo: { task: TASK_B, title: 'Seed sorter', thread: 'th-1a1a1a1a1a1a' } }] })
+    expect(await handOffOfHostDelivery(sent, TASK_B, 2_000)).toBeNull()
+    expect(tellCallers).not.toHaveBeenCalled()
+  })
 
   it('a reply asked with no thread named guesses only while fresh; a named thread goes either way', async () => {
     const asked = { fromSessionId: A, toSessionId: B, toTaskId: TASK_B, requestId: 'rq-0b0b0b0b0b0b', handOff: { text: 'net the berries' } }

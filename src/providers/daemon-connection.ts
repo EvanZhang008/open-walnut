@@ -9829,7 +9829,7 @@ export class DaemonConnection {
         // A '__local__' instance the pool let go of while the import ran (a reset or a
         // replacement) marks nothing and pushes nothing, on either path: the key is its newer owner's.
         return import('../core/offline-handover.js')
-          .then(({ noteHandoverDue }) => { if (!this.localDialAbandoned()) noteHandoverDue(this.journalName()) })
+          .then(({ noteHandoverDue }) => { if (!this.localDialAbandoned()) noteHandoverDue(this.journalName(), [this.hostKey]) })
           .catch(() => {})
           .finally(() => { if (!this.localDialAbandoned()) this.pushHostSlice() })
       }

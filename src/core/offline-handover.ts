@@ -36,6 +36,8 @@ import { isCallId, journalCallId } from '../lib/op-call-id.js';
 import { mergeJournalFill, noteJournalFill, readJournalFill, type JournalFill } from './offline-merge/journal-fill.js';
 import { drainRecoveryKey, noteDrainErrorRaised, noteDrainSettled } from './offline-merge/drain-recovery.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
+import { registerHostHandOffWait } from './host-handoff-wait.js';
+import { getSessionByClaudeIdSync } from './session-tracker.js';
 import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 
@@ -129,14 +131,19 @@ function retryNameOf(conn: HandoverConnection): string {
  * when the asker's turn-end hook asks "did anyone answer?": that hook waits for
  * the drain, as it waits for a running one.
  */
-const due = new Map<string, { at: number; done: Promise<void>; resolve: () => void }>();
+const due = new Map<string, { at: number; done: Promise<void>; resolve: () => void; names: readonly string[] }>();
 
-/** A daemon nudged that its journal has records: `journal` is its journalKey (or the host key). */
-export function noteHandoverDue(journal: string): void {
-  if (due.has(journal)) return;
+/**
+ * A daemon nudged that its journal has records: `journal` is its journalKey (or the host key);
+ * `names`: the host names of the link that heard it (its hostKey), so a turn end finds the nudge
+ * of its own host when the journal goes by its process name (`instance:<id>`).
+ */
+export function noteHandoverDue(journal: string, names: readonly string[] = []): void {
+  const d = due.get(journal);
+  if (d) { d.names = [...new Set([...d.names, ...names])]; return; }
   let resolve!: () => void;
   const done = new Promise<void>((r) => { resolve = r; });
-  due.set(journal, { at: Date.now(), done, resolve });
+  due.set(journal, { at: Date.now(), done, resolve, names: [...names] });
 }
 
 /** A nudge nobody drained this long ago (the host went away first) is dropped: its records wait for the next connect. */
@@ -177,23 +184,45 @@ export async function waitForOfflineHandovers(maxMs = HANDOVER_WAIT_MS): Promise
   ]).finally(() => clearTimeout(timer));
 }
 
+/** The drains, running or due by a nudge, of the journal the host `host` reaches, under any of its names. Sync. */
+function drainsOfHost(host: string): Promise<unknown>[] {
+  const names = new Set(journalNamesOf(host));
+  const out: Promise<unknown>[] = [];
+  for (const [journal, { conn, job }] of running) {
+    if (names.has(journal) || names.has(conn.hostKey) || (conn.aliases ?? []).some((a) => names.has(a))) out.push(job);
+  }
+  for (const [journal, d] of due) if (names.has(journal) || d.names.some((n) => names.has(n))) out.push(d.done);
+  return out;
+}
+
 /**
- * A turn end of a session a host runs waits for the drain due or running (at most HANDOVER_WAIT_MS,
- * free when none is): a send it made there was delivered by the host, and the thread it named is
+ * A turn end of a session a host runs waits for that host's drain due or running (at most
+ * HANDOVER_WAIT_MS): a send it made there was delivered by the host, and the thread it named is
  * handed on only when this server drains that record (org/thread-handoff-run.ts handOffOfHostDelivery).
  * The turn's filing reads that hand-off (thread-handed-on.ts), so his message is held, never answered
- * by "I handed it on". Never waits for a session of this machine. Never throws.
+ * by "I handed it on". Undefined, synchronously, when no drain of the session's own host is due or
+ * running (the common turn end costs no step: review r2 B M1), and for a session of this machine.
+ * Never another host's drain (r2 B M2): a night backlog drained from one host never holds the turn
+ * ends of another. Asked through host-handoff-wait.ts. Never throws.
  */
-export async function waitForHostHandOffs(sessionId: string, maxMs = HANDOVER_WAIT_MS): Promise<void> {
+export function hostHandOffWait(sessionId: string, maxMs = HANDOVER_WAIT_MS): Promise<void> | undefined {
   pruneDue();
-  if (running.size === 0 && due.size === 0) return;
+  if (running.size === 0 && due.size === 0) return undefined;
   try {
-    const { getSessionByClaudeId } = await import('./session-tracker.js');
-    const host = (await getSessionByClaudeId(sessionId))?.host;
-    if (!host || host === '__local__') return;
-    await waitForOfflineHandovers(maxMs);
-  } catch { /* the filing goes on as before */ }
+    const host = getSessionByClaudeIdSync(sessionId)?.host;
+    if (!host || host === '__local__') return undefined;
+    const drains = drainsOfHost(host);
+    if (!drains.length) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      Promise.allSettled(drains).then(() => undefined),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, maxMs); timer.unref?.(); }),
+    ]).finally(() => clearTimeout(timer));
+  } catch {
+    return undefined; // the filing goes on as before
+  }
 }
+registerHostHandOffWait((sid) => hostHandOffWait(sid));
 
 /**
  * One handover per host at a time; a call while one runs joins it. Not one that rides a

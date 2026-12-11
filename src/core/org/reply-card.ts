@@ -28,6 +28,7 @@
  */
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
+import { hostHandOffWait } from '../host-handoff-wait.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
@@ -485,8 +486,10 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     try { unpaired = turn ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
     noted(turn && unpaired !== undefined ? { ...turn, unpaired } : turn);
     try {
-      // A send this turn made on its host hands its thread on at the drain: the filing waits for it (bounded).
-      if (cards && !input.settledOnly) await import('../offline-handover.js').then((m) => m.waitForHostHandOffs(sessionId), () => {});
+      // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded).
+      // Asked synchronously: with no drain of its host due or running, the filing takes no step more.
+      const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;
+      if (handOffs) await handOffs;
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), questionWentOn });
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));

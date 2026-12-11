@@ -66,6 +66,9 @@ export const NOTICE_RIDES: readonly string[] = [
   // The task's removed workspace was made again (workspaces/remake.ts): told once, in front of the
   // messages that waited on the folder, never on its own.
   'workspace-remade',
+  // A thread a send named was not handed on when the Mac drained the send its host delivered
+  // (org/thread-handoff-run.ts): the send itself went; the send route's answer says so with no wake.
+  'handoff-refused',
 ];
 
 /** Notices that start a turn, each with why its reader must act now. */
