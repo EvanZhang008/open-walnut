@@ -18,6 +18,7 @@ vi.mock('../../../src/core/org/threads-store.js', () => ({
 import { MARK_SLACK_MS, wideReach, type TurnRow } from '../../../src/core/org/turn-wrote.js'
 import { placeReplyThreads, _resetReplyThreadIndexForTesting, type ReplyRow } from '../../../src/core/org/reply-thread-index.js'
 import { LINE_REACH_ROWS } from '../../../src/web/routes/reply-threads-json.js'
+import { rowLinesOf } from '../../../src/core/org/row-lines.js'
 
 const SID = 'sid-wide-read'
 const T0 = Date.UTC(2026, 0, 1, 9, 0, 0)
@@ -82,7 +83,9 @@ describe('the work of the wide read', () => {
     expect(placed.find((r) => r.msgId === 'row-reply-70')?.wrote?.map((t) => t.id)).toEqual([ids[0]])
     expect(placed.find((r) => r.msgId === 'row-reply-140')?.wrote?.map((t) => ({ id: t.id, node: t.node }))).toEqual([{ id: ids[2], node: 'node-shed' }])
     expect(Object.fromEntries(ctl.reads)).toEqual({ 'node-garden': 1, 'node-shed': 1 })
-    // Measured, not bounded: the report says it.
-    console.log(`wide read: ${rows.length} rows, 200 marks, ${ms.toFixed(1)} ms`)
+    // Measured, not bounded: the report says it. The bytes: `rowLines` as the wide read sends them
+    // for every row in reach (reply-threads-json.ts linedDelta), short titles as here.
+    const bytes = Buffer.byteLength(JSON.stringify(rowLinesOf(placed)))
+    console.log(`wide read: ${rows.length} rows, 200 marks, ${ms.toFixed(1)} ms, rowLines ${bytes} bytes`)
   })
 })
