@@ -275,7 +275,8 @@ for (const where of WHERES) {
       await expect(all).toHaveText(ackRepliesLabel(2))
       sameLayout(before, await layoutOf(card), 'one box greyed')
       await press(msgs[1]!)
-      await expect(all).toHaveCount(0)
+      // One left: it says that one and stays live (2026-12-11 picture review).
+      await expect(all).toHaveText(ackRepliesLabel(1))
       await expect(ownAck(card, msgs[2]!)).toBeVisible()
       sameLayout(before, await layoutOf(card), 'two boxes greyed')
       await press(msgs[2]!)
@@ -377,12 +378,12 @@ for (const where of WHERES) {
       expect(shown.y + shown.height, 'the focused Acknowledge is above the stuck row').toBeLessThanOrEqual(after.rowTop + 0.5)
       expect(shown.y, 'and inside the list').toBeGreaterThanOrEqual(after.listTop)
     }
-    // From the card's end up: the last box, then the second; the count goes, its room stays, the row stays sticky.
+    // From the card's end up: the last box, then the second; the count follows to the one left, the row stays sticky.
     await press(msgs[2]!)
     await expect(all).toHaveText(ackRepliesLabel(2))
     await press(msgs[1]!)
-    await expect(all).toHaveCount(0)
-    expect((await rowPlace(card)).position, 'the row keeps its sticky place while the button only keeps its room').toBe('sticky')
+    await expect(all).toHaveText(ackRepliesLabel(1))
+    expect((await rowPlace(card)).position, 'the row keeps its sticky place with one left').toBe('sticky')
     // The first box's Acknowledge in sight above the stuck row: his last press greys the card whole, the row where it was.
     await scrollCard(card, { at: `[data-testid="org-thread-entry"][data-ack-id="${msgs[0]}"] [data-testid="org-thread-entry-ack"]`, px: 200 })
     await expect.poll(async () => stuck(await rowPlace(card)), { timeout: 5_000 }).toBe(true)

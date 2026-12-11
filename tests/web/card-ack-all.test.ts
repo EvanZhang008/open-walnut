@@ -41,7 +41,18 @@ describe('the count and the gate of "Acknowledge n replies"', () => {
 
   it('the label comes from one function, with the count', () => {
     expect(ackRepliesLabel(3)).toBe('Acknowledge 3 replies')
+    expect(ackRepliesLabel(1), 'one left after his presses one by one').toBe('Acknowledge 1 reply')
     expect(ACK_ALL_MIN).toBe(2)
+  })
+
+  it('on a card that has the button, the count follows his presses down to one (`min: 1`), none at nothing left', () => {
+    const t = thread({ messages: unread(2) })
+    const b = boxesOf(t)
+    const [first, second] = b.open.flatMap((x) => (x.ack ? [x.ack] : []))
+    const left = boxesAckAll(t, b, { min: 1, greyed: (a) => a.id === first!.id })!
+    expect(left.n).toBe(1)
+    expect(left.patch).toEqual(ackAnswersPatch([second!]))
+    expect(boxesAckAll(t, b, { min: 1, greyed: () => true })).toBeNull()
   })
 
   it('its patch names exactly the open boxes drawn with an Acknowledge, each { id, at } as drawn, in one write', () => {

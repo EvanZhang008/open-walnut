@@ -57,8 +57,8 @@ export function cardAckPatch<M extends ViewMessage>(card: CardView<M>, g: Pick<C
 /** The fewest open boxes with an Acknowledge of their own for which a card drawn as boxes adds its own button (one: that box's is the card's only one). */
 export const ACK_ALL_MIN = 2;
 
-/** The words of that button, for `n` replies: the one place they are written. */
-export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} replies`;
+/** The words of that button, for `n` replies: the one place they are written (one left, as his presses one by one leave it). */
+export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} ${n === 1 ? 'reply' : 'replies'}`;
 
 /**
  * The card's own button on a card drawn as boxes (2026-12-08, his yes: each box's own Acknowledge AND one
@@ -67,12 +67,13 @@ export const ackRepliesLabel = (n: number): string => `Acknowledge ${n} replies`
  * least ACK_ALL_MIN. Its press reads exactly those, each as drawn, in one write (ackAnswersPatch). A box
  * behind Earlier is neither counted nor read. None on the compact card (it draws only its newest box, so
  * the button would read boxes he cannot see there), on a card waiting on his decision (its decision
- * answers it; its row is the decision's), or on a closed card. Pure.
+ * answers it; its row is the decision's), or on a closed card. `min`: the fewest it counts (ACK_ALL_MIN;
+ * 1 for a card that has the button already, whose count follows his presses down to one: CardAckAll.tsx). Pure.
  */
-export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean } = {}): { n: number; patch: OrgThreadPatch } | null {
+export function boxesAckAll(t: { closed?: unknown }, boxes: Pick<CardBoxes, 'decision' | 'open'>, opts: { compact?: boolean; decides?: boolean; greyed?: (ack: { id: string; at: string }) => boolean; min?: number } = {}): { n: number; patch: OrgThreadPatch } | null {
   if (opts.compact || opts.decides || t.closed) return null;
   const acks = [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].flatMap((b) => (b.ack && !opts.greyed?.(b.ack) ? [b.ack] : []));
-  return acks.length >= ACK_ALL_MIN ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
+  return acks.length >= (opts.min ?? ACK_ALL_MIN) && acks.length > 0 ? { n: acks.length, patch: ackAnswersPatch(acks) } : null;
 }
 
 /** The card draws its own Acknowledge (the actions row): its result is in, nothing else answers it, and its press sends something. */

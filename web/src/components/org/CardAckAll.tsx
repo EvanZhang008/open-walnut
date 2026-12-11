@@ -4,9 +4,10 @@
  * primary button in its actions row, where a card without boxes draws its Acknowledge. Its press is the
  * card's own (no box): one write reading every open box drawn with an Acknowledge, so a list greys the
  * card whole in place for the stay (useAckStay.tsx `whole`). The count follows the boxes he greyed one by
- * one; at one left it is off, drawn in its place in the family's off look (buttons.css), so the card and
- * the rows below never move and no blank is left where it was (2026-12-11: a 57 px gap above his greyed
- * box, "why such a large gap?"); that box's own Acknowledge is the last. A reply written into one of its boxes is counted, its room kept
+ * one, saying how many are still unread, and the key stays live while one is (2026-12-11 picture review:
+ * one box of two greyed, it still read "Acknowledge 2 replies", off). With none left it is off, drawn in
+ * its place in the family's off look (buttons.css), so the card and the rows below never move and no blank
+ * is left where it was (2026-12-11: a 57 px gap above his greyed box, "why such a large gap?"). A reply written into one of its boxes is counted, its room kept
  * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
@@ -31,17 +32,16 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
   const opts = { compact, decides };
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button.
   const liveAck = (a: { id: string }) => [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].some((b) => b.ack?.id === a.id && !!b.live);
-  const all = boxesAckAll(t, boxes, { ...opts, greyed: (a) => liveAck(a) || boxGreyed(m, t.id, a.id, a.at) });
-  if (!all) {
-    const had = boxesAckAll(t, boxes, opts);
-    if (!had) return null;
-    // Only the answer being written brings the button: its room, which is not the sticky row's key
-    // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
-    if (!boxesAckAll(t, boxes, { ...opts, greyed: liveAck })) return <LiveRoom primary all>{ackRepliesLabel(had.n)}</LiveRoom>;
-    // Boxes of a card that had the button are greyed (his presses one by one) and fewer than two are left:
-    // the button is off in its place, its words as he saw them.
-    return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{ackRepliesLabel(had.n)}</button>;
-  }
+  // The card has the button: two or more boxes with their own Acknowledge, before his presses.
+  if (!boxesAckAll(t, boxes, opts)) return null;
+  // Those he has not greyed: the count follows his presses one by one, down to one.
+  const left = boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => boxGreyed(m, t.id, a.id, a.at) });
+  // Every box greyed by his presses: the button is off in its place, saying the last one he read.
+  if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{ackRepliesLabel(1)}</button>;
+  const all = boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => liveAck(a) || boxGreyed(m, t.id, a.id, a.at) });
+  // Only answers still written are left: the button's room, counted, not the sticky row's key
+  // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
+  if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={all.n} onClick={() => onAck(all.patch)}>
       {ackRepliesLabel(all.n)}
