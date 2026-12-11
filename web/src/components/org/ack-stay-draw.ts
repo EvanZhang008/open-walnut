@@ -117,8 +117,8 @@ export function heldLive(t: OrgThread, s: Stay): OrgThread {
   return inPlace(asAtPress(kept, s.row), s.row, HELD_FIELDS);
 }
 
-/** What says where a card held by his choice is drawn and that it waits on his decision, as at his press. */
-const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'needsAt', 'ask', 'askId', 'ask_id'] as const satisfies readonly (keyof OrgThread)[];
+/** What says where a card held by his choice is drawn (its group, its order: updatedAt), that it waits on his decision, and what he had read (known), as at his press. */
+const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'needsAt', 'ask', 'askId', 'ask_id', 'updatedAt', 'known', 'reactedAt'] as const satisfies readonly (keyof OrgThread)[];
 
 /**
  * The rows the list draws: a card drawn as at his press (pictureOf) so, one with greyed boxes as

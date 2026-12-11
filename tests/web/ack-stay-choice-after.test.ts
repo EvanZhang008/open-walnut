@@ -173,22 +173,18 @@ afterEach(async () => {
 })
 
 describe('the list after his choice', () => {
-  it('M1: his press on the other box after his choice, the server\'s answer landed and his words filed, leaves the card drawn as at his choice', async () => {
+  it('M1 (amended 2026-12-11): his choice greys the card whole, its other box too, and the live row is drawn as at his choice: his filed words left out, the reads undone', async () => {
     const t = decision('th-basil0000111')
     await draw([t])
     await act(async () => { out!.state.hold!(t.id, 'choice', NOW) })
-    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX)).toBe(true)
-    // His words filed, the other box not read yet; then his press on it, and the server answers with
-    // the thread read whole, so the card leaves its group (boxPressMoved: his Acknowledge of the card).
-    const words = filedRead(t, NOW)
-    const read = { ...words, closed: { how: 'acked', at: iso(2), by: 'human' } } as unknown as Thread
-    await draw([{ ...words, messages: words.messages.map((m, i) => (i === 1 ? t.messages[1]! : m)) } as Thread], read)
-    await act(async () => { await out!.state.update(t.id, { ack_answers: [boxOf(t)] }, 'card-1', { box: boxOf(t).id }) })
+    // His choice reads the whole card: no live Acknowledge is left beside the greyed decision.
+    expect(cardGreyed(out!.greyed, t.id)).toBe(true)
+    expect(boxGreyed(out!.greyed, t.id, boxOf(t).id), 'no box greyed apart: the card is').toBe(false)
     await draw([filedRead(t, NOW)])
     const s = out!.state.threads!.find((x) => x.id === t.id)
     expect(out!.greyed.stays.has(t.id), 'the stay goes on').toBe(true)
-    expect(choseWordOf(out!.greyed, t.id) ?? choseWordOf(out!.greyed, t.id, DECISION_BOX), 'the decision keeps its word').toBe(WORD)
-    expect(s, 'drawn as at his choice').toEqual(t)
+    expect(choseWordOf(out!.greyed, t.id), 'the card keeps his word').toBe(WORD)
+    expect(s, 'drawn as at his choice, from the live row').toEqual(t)
   })
 
   it('M3: a refused choice after a box press leaves that box greyed and nothing saying "Chose"', async () => {
