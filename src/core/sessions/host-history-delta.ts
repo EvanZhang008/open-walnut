@@ -24,6 +24,13 @@ export const ONE_OFF_READS: ReadonlySet<string> = new Set([
   'readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody',
 ])
 
+/**
+ * The largest answer of rows a host sends (the legacy whole read's ceiling, DaemonFileReader 32 MiB):
+ * past it the host answers a tail window (host-history-answer.ts `size`), and up to it the leader
+ * keeps a copy on its disk (host-history-kept-disk.ts KEPT_DISK_MAX_CHARS).
+ */
+export const HOST_ANSWER_MAX_CHARS = 32 * 1024 * 1024
+
 // ── The version of an answer ─────────────────────────────────────────────────
 
 /** Each row's hash: the first 64 bits of the sha1 of its JSON, as two 32-bit words (no string kept per row). */

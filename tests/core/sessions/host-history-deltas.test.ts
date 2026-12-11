@@ -521,6 +521,81 @@ describe('slow lines are throttled per session and reader', () => {
   })
 })
 
+// 2026-12-11, the Mac's log for two hours after a deploy: 19 of 27 slow host reads were whole answers of
+// 7 to 10.6 MB (2.6 to 4.4 s each, 181 MB on a link of about 2 MB/s), in pairs for one session: its whole
+// history, then its tail 18 to 50 s later with the same size. Two causes, each guarded here.
+describe('a whole history the leader already pulled never crosses again', () => {
+  /** The tail a page polls, with a window smaller than these transcripts (the default is 4 MiB). */
+  const tailOf = () => readSessionHistoryTail(SID, CWD, HOST, undefined, 40_000, { poll: true })
+
+  // Cause 1: the host's tail reader served its own whole parse in the window's place (zero I/O there),
+  // which as a delta of the window the leader held could not go (its first rows are in no window).
+  it('a tail poll after the whole history was read moves no more than its window, never the whole parse the host holds', async () => {
+    await writeTurns(60, 2_000)
+    const w1 = (await tailOf())!
+    const all = await whole()
+    const w2 = (await tailOf())!
+    const [a, b, c] = reads()
+    expect([a!.member, a!.kind, b!.member, b!.kind]).toEqual(['readSessionHistoryTail', 'full', 'readSessionHistory', 'full'])
+    expect(w1.length).toBeLessThan(all.length)
+    // The window is unchanged: a few bytes, not the whole history the host just parsed.
+    expect(c!.kind).toBe('same')
+    expect(c!.chars).toBeLessThan(200)
+    expect(w2).toEqual(w1)
+    // After a turn the tail's change is a delta of its window, whatever the host's parse cache holds.
+    await append(turn(60, 2_000))
+    const all2 = await whole()
+    const w3 = (await tailOf())!
+    const d = reads()[4]!
+    expect(d.kind).toBe('delta')
+    expect(d.chars).toBeLessThan(b!.chars * 0.1)
+    expect(w3.at(-1)).toEqual(all2.at(-1))
+    expect(w3.length).toBeLessThan(all2.length)
+    expect(lineParsesOf(SID)).toBe(0)
+  })
+
+  it('the reader itself: a caller on the machine that holds the whole parse still gets it for the tail; windowOnly gets the window', async () => {
+    await writeTurns(60, 2_000)
+    const all = await readSessionHistory(SID, CWD, undefined, undefined, { skipSubagents: true })
+    expect(await readSessionHistoryTail(SID, CWD, undefined, undefined, 40_000)).toBe(all)
+    const win = (await readSessionHistoryTail(SID, CWD, undefined, undefined, 40_000, { windowOnly: true }))!
+    expect(win.length).toBeGreaterThan(0)
+    expect(win.length).toBeLessThan(all.length)
+    expect(win.at(-1)).toEqual(all.at(-1))
+    // A transcript within the window is read whole either way (no window to take).
+    expect((await readSessionHistoryTail(SID, CWD, undefined, undefined, 4 * 1024 * 1024, { windowOnly: true }))!.length).toBe(all.length)
+  })
+
+  it('an older leader\'s tail read (its arguments as they were) gets the window from this host too', async () => {
+    await writeTurns(60, 2_000)
+    const all = await whole()
+    const old = await answerHistoryRead(SID, 'readSessionHistoryTail', [40_000, null], { id: 'older-leader' })
+    expect(old.ok && old.value.k).toBe('full')
+    const rows = old.ok && old.value.k === 'full' && old.value.wire.k === 'rows' ? old.value.wire.rows : []
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.length).toBeLessThan(all.length)
+  })
+
+  // Cause 2: a whole history past 8 MiB was never kept on the leader's disk, so after the shared budget let
+  // go of it, or a restart, its next read asked with no version (2bab15be: 7 times in 55 minutes, 10.4 to 10.6 MB).
+  it('a whole history past 8 MiB is kept on the leader\'s disk: after a restart its read sends its version and moves a delta', async () => {
+    await writeTurns(300, 16_000)
+    const first = await whole()
+    const [a] = reads()
+    expect(a!.kind).toBe('paged')
+    expect(JSON.stringify(first).length).toBeGreaterThan(8 * 1024 * 1024)
+    await restartLeader()
+    await append(turn(300, 16_000))
+    const grown = await whole()
+    const b = reads()[1]!
+    expect(b.read?.known).toBe(a!.version)
+    expect(b.kind).toBe('delta')
+    expect(b.chars).toBeLessThan(200_000)
+    expect(grown.length).toBe(first.length + 2)
+    expect(grown.at(-1)!.text).toContain('answer 300')
+  }, 60_000)
+})
+
 describe('findRowDelta', () => {
   const chars = (n: number) => new Array(n).fill(10)
   /** Row hashes for rows named by single letters (two words a row). */

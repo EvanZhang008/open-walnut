@@ -41,6 +41,14 @@
  *             ('host history answer slow': the read, the encoding, the link's wait before it began).
  *   cancel    a leader that gave up sends `cancelRead`: an answer still being made is dropped (the
  *             reply is `cancelled`, a few bytes), and its parked pages go.
+ *   tail      the tail read answers its kept window, not a parse this host's cache holds in its
+ *             place (session-history.ts readSessionHistoryTail `windowOnly`; a session with in-place
+ *             rewinds, or a window that cannot be read, is still read whole). That shortcut costs
+ *             nothing on the machine that holds the parse; here it put the whole history on the link,
+ *             and as a delta of the window the leader held it could not go (the whole's first rows
+ *             are not in a window): 2026-12-11, each read of a session's whole history warmed this
+ *             host's parse and the leader's tail poll 18 to 50 s later pulled the same 7 to 10.6 MB
+ *             again, 2.6 to 4.4 s on the link each, every other read behind it.
  *   asides    a row's `asides` (the transcript's lines no chat draws: lib/raw-reply.ts) cross only
  *             when the read asks for them (`read.asides`: the leader draws hidden parts). A leader
  *             that does not ask, an older one included, gets rows without them: it has no filter
@@ -55,7 +63,7 @@ import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { withoutRowAsides } from '../../lib/raw-reply.js'
 import { log } from '../../logging/index.js'
-import { ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
+import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS, findRowDelta, putRowHash, slowLineDue, versionHash, versionOf, versionOfValueJson } from './host-history-delta.js'
 import { _forgetAnswerBasesForTesting, answeredRowsOf, baseOwnerOf, noteAnswered } from './host-history-bases.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
@@ -120,7 +128,7 @@ function withoutAsidesIn(value: unknown): unknown {
   return value
 }
 
-const DEFAULTS = { pageChars: 4 * 1024 * 1024, maxChars: 32 * 1024 * 1024, maxAnswers: 8 }
+const DEFAULTS = { pageChars: 4 * 1024 * 1024, maxChars: HOST_ANSWER_MAX_CHARS, maxAnswers: 8 }
 let PAGE_CHARS = DEFAULTS.pageChars
 let MAX_CHARS = DEFAULTS.maxChars
 let PARK_MAX_ANSWERS = DEFAULTS.maxAnswers
@@ -152,8 +160,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 /** Each read as the host runs it: on its own row, with the leader's extra arguments. */
 const READS: Record<HostHistoryRead, (row: SessionRecord, extra: unknown[]) => Promise<unknown>> = {
   readSessionHistory: async (r, [options]) => (await sh()).readSessionHistory(r.claudeSessionId, r.cwd, r.host, r.outputFile, options as never),
+  // Always the window, never this host's whole parse in its place (header: tail).
   readSessionHistoryTail: async (r, [maxTailBytes, opts]) =>
-    (await sh()).readSessionHistoryTail(r.claudeSessionId, r.cwd, r.host, r.outputFile, num(maxTailBytes), opts as never),
+    (await sh()).readSessionHistoryTail(r.claudeSessionId, r.cwd, r.host, r.outputFile, num(maxTailBytes), { ...(opts && typeof opts === 'object' ? opts : {}), windowOnly: true }),
   readSessionHistoryTailWindow: async (r, [maxTailBytes, parseOpts]) =>
     (await sh()).readSessionHistoryTailWindow(r.claudeSessionId, r.cwd, r.host, num(maxTailBytes), parseOpts as never),
   readSessionHistoryRange: async (r, [start, end]) => (await sh()).readSessionHistoryRange(r.claudeSessionId, r.cwd, r.host, Number(start) || 0, Number(end) || 0),

@@ -43,12 +43,21 @@ import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-write
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
-import { ONE_OFF_READS, ROW_HASH_WORDS } from './host-history-delta.js'
+import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS } from './host-history-delta.js'
 import { decodeKept, encodeKept, type KeptFileRows, type KeptOnDisk } from './host-history-kept-file.js'
 
 export { KEPT_DISK_FORMAT, type KeptOnDisk } from './host-history-kept-file.js'
-/** An answer of rows larger than this (characters of its JSON) is not written: loading it back would cost more than it saves. */
-export const KEPT_DISK_MAX_CHARS = 8 * 1024 * 1024
+/**
+ * An answer of rows larger than this (characters of its JSON) is not written: the host's own ceiling
+ * for an answer of rows (HOST_ANSWER_MAX_CHARS; past it the host answers a 4 MiB window),
+ * so every answer of rows the leader keeps has its copy here. Loading one back is cheap next to its
+ * link: a 10 MB copy decodes and checks its version in about 0.2 s on a host at load 130, where the
+ * same answer took 2.6 to 4.4 s to cross (2026-12-11). At the 8 MiB this was, a session's whole
+ * history past it (10.4 to 10.6 MB) was never on disk: each time the shared budget let go of it
+ * (every few minutes, the polled tails stay newer) and after every leader restart, its next read
+ * asked with no version and pulled it whole, 7 times in 55 minutes for one session.
+ */
+export const KEPT_DISK_MAX_CHARS = HOST_ANSWER_MAX_CHARS
 /** A value that is not rows is parsed in one piece: only one this small is written. */
 export const KEPT_DISK_MAX_VALUE_CHARS = 256 * 1024
 /** The first write of a file waits this long (answers that come in a burst write once). */
@@ -146,7 +155,9 @@ function noteVersionOnDisk(file: string, version: string, rows?: KeptFileRows & 
   versionOnDisk.delete(file)
   versionOnDisk.set(file, version)
   forgetRows(file)
-  if (rows && rows.hashes.length <= KEPT_FILE_ROWS_MAX * ROW_HASH_WORDS) {
+  // One file holds at most a quarter of them: a whole history of tens of thousands of rows would push
+  // out the polled tails' rows, and each of those files would then be written whole, not as a step.
+  if (rows && rows.hashes.length <= (KEPT_FILE_ROWS_MAX / 4) * ROW_HASH_WORDS) {
     rowsOnDisk.set(file, rows)
     rowsOnDiskWords += rows.hashes.length
     // The files written longest ago go first: forgetting one's rows costs one whole write of it.

@@ -1693,8 +1693,13 @@ export function readSessionHistoryTail(
   host?: string,
   outputFile?: string,
   maxTailBytes = 4 * 1024 * 1024,
-  /** The caller reads the same session again soon (the transcript sweep): keep its window. */
-  opts?: { poll?: boolean },
+  /**
+   * `poll`: the caller reads the same session again soon (the transcript sweep): keep its window.
+   * `windowOnly`: the kept window, never a parse the shared cache holds in its place (a host
+   * answering its leader, sessions/host-history-answer.ts: what it answers crosses the link). A
+   * session with in-place rewinds, or a window that cannot be read, is still read whole.
+   */
+  opts?: { poll?: boolean; windowOnly?: boolean },
 ): Promise<SessionHistoryMessage[] | null> {
   return viaJudgingHost(sessionId, host, 'readSessionHistoryTail', [maxTailBytes, opts],
     () => readSessionHistoryTailHere(sessionId, cwd, host, outputFile, maxTailBytes, opts));
@@ -1706,7 +1711,7 @@ async function readSessionHistoryTailHere(
   host: string | undefined,
   outputFile: string | undefined,
   maxTailBytes: number,
-  opts?: { poll?: boolean },
+  opts?: { poll?: boolean; windowOnly?: boolean },
 ): Promise<SessionHistoryMessage[] | null> {
   const daemonHost = host ?? '__local__';
   {
@@ -1715,8 +1720,10 @@ async function readSessionHistoryTailHere(
       const reader = new DaemonFileReader(daemonHost);
       const st = await locateTranscript(reader, sessionId, cwd, daemonHost);
       if (st && st.size > maxTailBytes) {
-        // Serve from the shared cache when fresh — same data, zero I/O.
-        const cached = cacheGet(sessionId, host);
+        // Serve from the shared cache when fresh — same data, zero I/O. Not when the answer crosses a
+        // link (windowOnly): its whole parse would be the whole history in the tail's place, which is no
+        // delta of the window last sent; the kept window below is the one answer such a caller gets.
+        const cached = opts?.windowOnly ? undefined : cacheGet(sessionId, host);
         if (cached && isFresh(cached, st.mtimeMs, st.size)
             && (!cached.windowed || cached.approxChars >= Math.min(maxTailBytes, DaemonFileReader.maxReadBytes()))
             && (cached.windowCutsKey === undefined || cached.windowCutsKey === rewindCutsKey(await getInPlaceRewinds(sessionId)))) return cached.messages;

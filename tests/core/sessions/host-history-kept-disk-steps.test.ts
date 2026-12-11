@@ -20,7 +20,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-kept-disk
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  _resetKeptAnswersForTesting, flushKeptAnswers, loadKeptAnswer, saveKeptAnswer, type KeptOnDisk,
+  KEPT_FILE_ROWS_MAX, _resetKeptAnswersForTesting, flushKeptAnswers, loadKeptAnswer, saveKeptAnswer, type KeptOnDisk,
 } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { KEPT_FILE_MAX_RATIO, decodeKept, encodeKept } from '../../../src/core/sessions/host-history-kept-file.js'
 import { versionOfRows, versionOfValueJson } from '../../../src/core/sessions/host-history-delta.js'
@@ -326,6 +326,20 @@ describe('a kept host answer that changed is appended to its file', () => {
     await restart()
     expect(holder().entries).toBe(0)
     expect(holder().bytes).toBe(0)
+  })
+
+  // A whole history is kept on disk up to the host's 32 MiB ceiling: tens of thousands of rows.
+  it('a file of more rows than a quarter of the ledger is not kept for appending, so the polled tails\' rows stay', async () => {
+    const holder = () => readMemoryHolders().find((h) => h.name === 'host-history.kept-file-rows')!
+    await write(await tail(0, 100))
+    expect(holder().entries).toBe(1)
+    const head = { k: 'rows' as const }
+    const rows = Array.from({ length: KEPT_FILE_ROWS_MAX / 4 + 1 }, (_, i) => ({ role: 'user', text: `r${i}`, timestamp: `t${i}` }))
+    saveKeptAnswer(HOST, 'sid-2\u0000readSessionHistory\u0000[null]', { version: await versionOfRows(head, rows as never), chars: JSON.stringify(rows).length, wire: { ...head, rows } as never })
+    await flushKeptAnswers()
+    expect(fs.readdirSync(dir()).filter((n) => n.endsWith('.jsonl')).length).toBe(2)
+    expect(holder().entries).toBe(1)
+    expect(holder().bytes).toBe(100 * 8)
   })
 
   it('a file with no step is the text an older build wrote and reads: a header naming its rows, then one row a line', async () => {
