@@ -119,7 +119,7 @@ describe('a part opens with the headings and labels its lines sit under', () => 
     const block = { id: 'user-profile', heading, head, form: '', version: 'v2', words: ['- A new rule that holds now.'], tagged: [] };
     const cases: Array<[string, Due]> = [
       ['A part of your instructions (v1) is gone', { plain: [{ line: '- A changed plain rule.', heading }], blocks: [], gone: [{ id: 'user-profile', heading, from: 'v1', removed: lines }] }],
-      ['Your user\'s profile (v2).', { plain: [{ line: '- A changed plain rule.', heading }], blocks: [{ block, whole: false, from: 'v1', added: [{ word: '- A new rule that holds now.' }], removed: lines }], gone: [] }],
+      ['Your user\'s profile (v2)', { plain: [{ line: '- A changed plain rule.', heading }], blocks: [{ block, whole: false, from: 'v1', added: [{ word: '- A new rule that holds now.' }], removed: lines }], gone: [] }],
     ];
     for (const [opening, due] of cases) {
       const shaped = renderDue(due);

@@ -64,20 +64,21 @@ async function gap(sid: string) {
 }
 
 describe('a long rule reworded deploy after deploy', () => {
-  it('each notice is told against the wording the session was told last, by its sentences', async () => {
+  it('each notice is told against the wording the session was told last, as the parts that changed', async () => {
     const [RULE] = longRules();
     const sid = await session();
     const v2 = wording(RULE, 'The second wording of this sentence, from a first deploy.');
     const v3 = wording(RULE, 'The third wording of this sentence, from a second deploy.');
     deploy(RULE, v2);
     const first = await line(sid, 'After the first deploy');
-    expect(first).toContain('Added or reworded: The second wording of this sentence, from a first deploy.');
+    expect(first).toMatch(/ → "[^\n]*The second wording of this sentence, from a first deploy\./);
     expect(first).not.toContain(v2);
     await gap(sid);
     deploy(v2, v3);
     const second = await line(sid, 'After the second deploy');
-    expect(second).toContain('Added or reworded: The third wording of this sentence, from a second deploy.');
-    expect(second).toContain('Taken out: "The second wording of this sentence, from a first deploy."');
+    // Only the words that changed since the wording it was told, old → new.
+    expect(second).toContain('"The second wording of this sentence," → "The third wording of this sentence,"');
+    expect(second).toContain('"from a first deploy." → "from a second deploy."');
     expect(second).not.toContain(v3);
   });
 
@@ -96,11 +97,11 @@ describe('a long rule reworded deploy after deploy', () => {
     deploy(v3, v2);
     const back = await line(sid, 'After the rollback');
     expect(back.split(NOTICE).length - 1).toBe(1);
-    expect(back).toContain('Added or reworded: The second wording of this sentence, from a first deploy.');
-    expect(back).toContain('Taken out: "The third wording of this sentence, from a second deploy."');
+    expect(back).toContain('"The third wording of this sentence," → "The second wording of this sentence,"');
+    expect(back).toContain('"from a second deploy." → "from a first deploy."');
   });
 
-  it('a rule reworded twice leaves every other long rule told by its sentences (review G1)', async () => {
+  it('a rule reworded twice leaves every other long rule told as the parts that changed (review G1)', async () => {
     const [RULE, OTHER] = longRules();
     const sid = await session();
     const v2 = wording(RULE, 'The second wording of this sentence, from a first deploy.');
@@ -114,7 +115,7 @@ describe('a long rule reworded deploy after deploy', () => {
     const other = wording(OTHER, 'Another rule\'s sentence in new words, from a third deploy.');
     deploy(OTHER, other);
     const out = await line(sid, 'After the third deploy');
-    expect(out).toContain('Added or reworded: Another rule\'s sentence in new words, from a third deploy.');
+    expect(out).toMatch(/ → "[^\n]*Another rule's sentence in new words, from a third deploy\./);
     expect(out).not.toContain(other);
   });
 });

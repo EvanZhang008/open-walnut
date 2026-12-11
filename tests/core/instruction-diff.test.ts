@@ -205,6 +205,20 @@ describe('review cases (2026-10-30)', () => {
     const before = defaultInstructions(task)
     await writeUser(USER([long.replace('Friday', 'Monday'), 'Another rule.', ...FILLER]))
     const text = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!)
+    // Told as the clause that changed, old → new (2026-12-11), never the line again.
+    expect(text).toMatch(/Reworded:\n## Standing rules\nIn your line that starts "- Always keep[^\n]+\n"and send them on Friday\." → "and send them on Monday\."/)
+    expect(text).not.toContain('A reworded line takes the place of your line in the same part')
+    expect(text).not.toContain('Removed, no longer in force')
+    expect(text).not.toContain(long.replace('Friday', 'Monday'))
+  })
+
+  it('a short rule reworded is told whole, once, as the line it replaces', async () => {
+    const task: InstructionTask = { id: 'w', project: 'marina' }
+    const rule = 'Always keep the release notes short and plain, and send them on Friday.'
+    await writeUser(USER([rule, 'Another rule.', ...FILLER]))
+    const before = defaultInstructions(task)
+    await writeUser(USER([rule.replace('Friday', 'Monday'), 'Another rule.', ...FILLER]))
+    const text = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!)
     expect(text).toMatch(/Reworded:\n## Standing rules\n- Always keep[^\n]+Monday\./)
     expect(text).toContain('A reworded line takes the place of your line in the same part')
     expect(text).not.toContain('Removed, no longer in force')
@@ -497,7 +511,7 @@ describe('a reworded line is told once, as its new wording (2026-11-11)', () => 
     await writeUser(profile({ standing: 'Standing rules', lines: [...LINES, now] }))
     const block = dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!.blocks[0]
     expect(block.removed).toEqual([])
-    expect(block.added).toEqual([{ word: `- ${now}`, section: '## Standing rules', reworded: true }])
+    expect(block.added).toEqual([{ word: `- ${now}`, section: '## Standing rules', reworded: true, was: `- ${old}` }])
   })
 
   it('a session that missed several saves gets one net change against the version it holds', async () => {

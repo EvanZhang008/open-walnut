@@ -24,7 +24,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { markProcessing, removeProcessed, resetCache, sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { NOTICE_GAP_MS } from '../../../src/core/sessions/instruction-notice.js';
 import {
-  CHANGE_LABELS, LONG_LINE_CHARS, dueChanges, parseInstructions, renderDue, sentencesOf,
+  CHANGE_LABELS, EDIT_MIN_CHARS, LONG_LINE_CHARS, dueChanges, parseInstructions, renderDue, sentencesOf,
 } from '../../../src/core/sessions/instruction-diff.js';
 import { buildSessionContext, defaultInstructions, type InstructionTask } from '../../../src/core/sessions/session-context.js';
 import { refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js';
@@ -52,7 +52,7 @@ beforeEach(async () => {
 /**
  * How much of a notice's rules the session already holds in `held`, by characters: every sentence
  * of a rule line counts, Walnut's framing (headings, labels, a block's head, the line naming which
- * line changed, a removed line's name) does not, since it says what changed rather than restating it.
+ * line changed, a removed line's name, an edit's old part) does not, since it says what changed rather than restating it.
  */
 export function heldShare(body: string, held: string): { held: number; total: number } {
   const framing = (l: string) => !l.trim() || l.startsWith('#') || (CHANGE_LABELS as readonly string[]).includes(l)
@@ -62,7 +62,9 @@ export function heldShare(body: string, held: string): { held: number; total: nu
   let kept = 0;
   for (const raw of body.split('\n')) {
     if (framing(raw)) continue;
-    const line = raw.replace(/^Added or reworded: /, '');
+    // An edit, "old" → "new": the old part names what the session holds, only the new one is told.
+    const edit = /^".*" → (?:"(.*)"|\(taken out\))$/.exec(raw);
+    const line = edit ? edit[1] ?? '' : raw;
     for (const s of sentencesOf(line)) {
       total += s.length;
       if (held.includes(s)) kept += s.length;
@@ -79,14 +81,22 @@ const ROLES: Array<[string, InstructionTask]> = [
   ['main', { id: 'm', project: 'Ask Walnut', walnut_agent: true, org_role: 'main' }],
 ];
 
-/** Every line of `text` long enough to be told by its sentences, with at least three of them. */
-const longLines = (text: string) => [...new Set(text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length >= LONG_LINE_CHARS && sentencesOf(l).length >= 3))];
+/** Every rule line of `text` long enough to be told as an edit (EDIT_MIN_CHARS): a new one is covered the day it is added. */
+const editLines = (text: string) => [...new Set(text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length >= EDIT_MIN_CHARS && !l.trim().startsWith('#')
+  && !/This version \(v[0-9a-f]{8}\) is the lines below/.test(l)))];
+/** The lines long enough to be told by their sentences, with at least three of them. */
+const longLines = (text: string) => editLines(text).filter((l) => l.trim().length >= LONG_LINE_CHARS && sentencesOf(l).length >= 3);
 
-/** The prompt a session would hold had `line` said its middle sentence the old way, in an older version of its block. */
-function olderPrompt(text: string, line: string): { prompt: string; changed: string } {
-  const sentences = sentencesOf(line);
-  const mid = Math.floor(sentences.length / 2);
-  const old = line.replace(sentences[mid], OLD_SENTENCE);
+/**
+ * What a notice may add to the words that changed (2026-12-11: "only the sentence or clause that
+ * changed, plus a small fixed overhead"): the block's head and version line (a lead's core
+ * instructions' is the longest, about 330 characters), the line naming which rule changed, the old
+ * part's name (at most about 100 characters), labels and quotes. Was 1,000 for a sentence.
+ */
+const EDIT_OVERHEAD = 600;
+
+/** The prompt a session would hold had `line` read `old` instead, in an older version of its block. */
+function olderPromptWith(text: string, line: string, old: string): string {
   // A block's version changes with its words: every head naming the block's version names an older one.
   const lines = text.split('\n');
   const at = lines.findIndex((l) => l.trimEnd() === line);
@@ -97,7 +107,26 @@ function olderPrompt(text: string, line: string): { prompt: string; changed: str
     lines[head] = lines[head].split(version).join('v0000aaaa');
   }
   lines[at] = old;
-  return { prompt: lines.join('\n'), changed: sentences[mid] };
+  return lines.join('\n');
+}
+
+/** The prompt a session would hold had `line` said its middle sentence the old way. */
+function olderPrompt(text: string, line: string): { prompt: string; changed: string } {
+  const sentences = sentencesOf(line);
+  const mid = Math.floor(sentences.length / 2);
+  return { prompt: olderPromptWith(text, line, line.replace(sentences[mid], OLD_SENTENCE)), changed: sentences[mid] };
+}
+
+/** The prompt a session would hold had one word in the middle of `line` been another: one clause changed. */
+function olderClause(text: string, line: string): { prompt: string; sentence: string; word: string } | null {
+  const sentences = sentencesOf(line);
+  const sentence = sentences[Math.floor(sentences.length / 2)];
+  const words = [...sentence.matchAll(/[A-Za-z]{4,}/g)];
+  const word = words[Math.floor(words.length / 2)];
+  if (!word) return null;
+  // The session held the line with this word as "Zebrafish"; the current wording has the real word.
+  const old = sentence.slice(0, word.index) + 'Zebrafish' + sentence.slice(word.index! + word[0].length);
+  return { prompt: olderPromptWith(text, line, line.replace(sentence, old)), sentence, word: word[0] };
 }
 
 describe('a notice is never mostly what the session already holds', () => {
@@ -115,11 +144,51 @@ describe('a notice is never mostly what the session already holds', () => {
       const body = renderDue(due!);
       expect(body).toContain(changed);
       // The changed sentence, plus Walnut's framing of it (a block's head, the line it sits in, the old sentence's name).
-      expect(body.length).toBeLessThanOrEqual(changed.length + 1_000);
+      expect(body.length).toBeLessThanOrEqual(changed.length + EDIT_OVERHEAD);
       const share = heldShare(body, prompt);
       expect(share.held * 2, `${share.held} of ${share.total} characters already held`).toBeLessThan(share.total);
     });
   }
+});
+
+describe('one clause changed in any rule line is told as that clause, old → new (2026-12-11)', () => {
+  for (const [label, task] of ROLES) {
+    const text = defaultInstructions(task);
+    const lines = editLines(text);
+    it(`${label}: its instructions have rule lines to check`, () => {
+      expect(lines.length).toBeGreaterThan(5);
+    });
+    it.each(lines.map((l) => [l.slice(0, 70), l]))(`${label}: a word changed in "%s..." costs at most its sentence and a fixed overhead`, (_name, line) => {
+      const older = olderClause(text, line);
+      if (!older) return;
+      const due = dueChanges(parseInstructions(text), parseInstructions(older.prompt), new Set(), {});
+      expect(due).not.toBeNull();
+      const body = renderDue(due!);
+      expect(body).toContain(older.word);
+      expect(body.length, body).toBeLessThanOrEqual(older.sentence.length + EDIT_OVERHEAD);
+      // A line longer than that is told as the clause, old → new.
+      if (line.trim().length > older.sentence.length + EDIT_OVERHEAD) {
+        expect(body).toContain('Zebrafish');
+        expect(body).toContain(' → ');
+      }
+    });
+  }
+
+  it('a line of the user\'s profile reworded in one clause: the clause, never the line', async () => {
+    // As long as the real line of 2026-12-11 (about 400 characters).
+    const rule = 'Bring Evan only his own decisions (spending, cloud deletes, credentials, anything touching others or their time, his name, or no undo: '
+      + 'sign-ups, meetings, invites, posts, replies, applications, public releases): one sentence on what and why. '
+      + 'They need his explicit yes; a relay of a lead is not it; tell him the turn you decide for him (11-17). Decide the rest and say what you did (11-01).';
+    await writeUser([rule, ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
+    const task: InstructionTask = { id: 'w', project: 'marina' };
+    const before = defaultInstructions(task);
+    await writeUser([rule.replace('; tell him the turn you decide for him (11-17)', ' (11-17)'), ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
+    const body = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!);
+    expect(body).toContain('"a relay of a lead is not it; tell him the turn you decide for him (11-17)." → "a relay of a lead is not it (11-17)."');
+    expect(body).not.toContain('Decide the rest');
+    expect(body).not.toContain('who they are');
+    expect(body.length).toBeLessThanOrEqual('a relay of a lead is not it; tell him the turn you decide for him (11-17).'.length + EDIT_OVERHEAD);
+  });
 });
 
 describe('a long rule told in full, then reworded again', () => {
@@ -135,9 +204,11 @@ describe('a long rule told in full, then reworded again', () => {
   it('is told against the wording the session was told, not its prompt\'s: only what changed since, and what it no longer says', () => {
     const due = dueChanges(parseInstructions(text), parseInstructions(prompt), new Set(), {}, {}, [v2])!;
     const body = renderDue(due);
-    expect(body).toContain(`Added or reworded: ${s[1]}`);
-    expect(body).toContain('Taken out: "The second wording of this sentence, which a notice told in full."');
-    expect(body).toContain('Taken out: "A sentence only the second version had."');
+    // Old → new against v2: its sentence in place of the second wording, and the sentence only v2 had taken out.
+    expect(body).toContain(s[1]);
+    expect(body).toContain(' → ');
+    expect(body).toContain('The second wording of this sentence');
+    expect(body).toContain('only the second version had.');
     expect(body).not.toContain('first wording');
     expect(body.length).toBeLessThan(line.length);
   });
@@ -163,14 +234,18 @@ describe('a long rule told in full, then reworded again', () => {
     const due = dueChanges(parseInstructions(now), parseInstructions(prompt), new Set(), {}, {}, [v2])!;
     expect(due).not.toBeNull();
     const body = renderDue(due);
-    expect(body).toContain('Added or reworded: The first wording of this sentence, long since changed.');
-    expect(body).toContain('Taken out: "A sentence only the second version had."');
+    expect(body).toContain('The first wording of this sentence');
+    expect(body).toContain('long since changed.');
+    expect(body).toContain('only the second version had.');
+    expect(body).toContain(' → ');
   });
 
   it('with no told wording it is told against the prompt\'s', () => {
     const body = renderDue(dueChanges(parseInstructions(text), parseInstructions(prompt), new Set(), {})!);
-    expect(body).toContain(`Added or reworded: ${s[1]}`);
-    expect(body).toContain('Taken out: "The first wording of this sentence, long since changed."');
+    expect(body).toContain(s[1]);
+    expect(body).toContain('first wording of this sentence');
+    expect(body).toContain('long since changed.');
+    expect(body).not.toContain(line);
   });
 });
 
@@ -262,7 +337,7 @@ describe('one notice per session in the gap, whatever changed', () => {
     await updateSessionRecord(sid, { taskRoutingNoted: { ...noted, texts: [older], lines: (noted.lines ?? []).filter((l) => l !== h) } });
     await later(sid, NOTICE_GAP_MS + 60_000);
     const out = await line(sid, 'After the gap');
-    expect(out).toContain(`Added or reworded: ${sentence}`);
+    expect(out).toContain(`→ "${sentence}"`);
     expect(out).not.toContain(LONG);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted!.texts).toEqual([LONG]);
   });

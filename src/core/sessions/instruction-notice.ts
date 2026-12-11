@@ -151,8 +151,8 @@ function textsAfterOf(texts: readonly string[], due: Due): { texts: string[]; dr
 function noticeIntro(part?: { i: number; n: number }): string {
   const lead = part
     ? `Walnut restates your default instructions that changed after this session started, part ${part.i} of ${part.n}: your `
-      + 'context was just compacted, so earlier notices of them may be gone. Below is the current wording of each rule that changed'
-    : 'Walnut changed your default instructions after this session started. Below is the current wording of each rule that changed';
+      + 'context was just compacted, so earlier notices of them may be gone. Below is each rule that changed, in its current wording or as its changed parts (old → new)'
+    : 'Walnut changed your default instructions after this session started. Below is each rule that changed, in its current wording or as its changed parts (old → new)';
   return `${lead}; where your system prompt or an earlier summary says otherwise, these win. Follow them from now on. `
     + 'This notice itself starts no work.\n\n';
 }
