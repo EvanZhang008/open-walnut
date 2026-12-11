@@ -70,7 +70,8 @@ describe('router location readers', () => {
  *  under Home every one of them may read the location, whatever name it is imported by. */
 const ROUTER_VALUE = /import\s+(?!type\b)[^;]*?from\s+['"]react-router(?:-dom)?['"]/
 const importsRouter = (rel: string) => ROUTER_VALUE.test(fs.readFileSync(path.join(WEB, rel), 'utf-8'))
-const IMPORT = /(?:(?:import|export)\s[^'"]*?from\s+|import\(\s*)['"]([^'"]+)['"]/g
+// `import type` is left out: it is erased when the page is built, so the file it names is never loaded by it.
+const IMPORT = /(?:(?:import|export)\s(?!type\s)[^'"]*?from\s+|import\(\s*)['"]([^'"]+)['"]/g
 function resolveImport(from: string, spec: string): string | null {
   const base = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)) : null
   if (base === null) return null
