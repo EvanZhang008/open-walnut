@@ -389,6 +389,7 @@ Open before the experiment may be turned on (it lands off):
 - SO_REUSEPORT stays on after a cold start: open it only for the handover's window, and test that a second user cannot co-bind on macOS.
 - A new version that dies in its trial after a hand-back is not recorded as bad.
 - An e2e through the real launcher and `walnut web`, with the in-process process manager and a mocked session, proving one owner of the home throughout.
+- Stop work started outside a shutdown step (fire-and-forget, such as the instance lock's release) is not seen by the "no released while a step runs" check: bring it into steps.
 
 ## Launch dev:prod from a non-niced shell
 
