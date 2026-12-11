@@ -34,6 +34,12 @@ import type { TriggerCheckedEvent } from '../../../src/providers/trigger-check-c
 import { _resetJsonIoForTesting, jsonIoTop } from '../../../src/core/observability/json-io.js'
 import { setCronService } from '../../../src/web/routes/cron.js'
 import { setRoutinesEnabled } from '../../../src/core/routines/routines-core.js'
+// The push after a batch runs off the call, behind two dynamic imports: daemon-connection.js (the
+// session stack, about 300 modules) and config-manager.js (asLocalIfOwnRow). Loaded cold inside the
+// case, on a loaded test host they took longer than the case's wait for the push (2026-12-11, load
+// 150 on 48 cores: no push in 5 s). Loaded here, the wait times the push, not the first transform.
+import '../../../src/providers/daemon-connection.js'
+import '../../../src/core/config-manager.js'
 
 const MIN = 60_000
 const now = { value: Date.UTC(2026, 10, 30, 1, 0, 0) }
