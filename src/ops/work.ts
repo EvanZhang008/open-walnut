@@ -85,7 +85,7 @@ defineOp({
       'One-line TL;DR of the message (about 10 words): the reader sees only this line until they open the message. Always give one; put the detail in `text`.'),
     text: z.string().min(1).optional().describe(`Message text: the detail behind the title. Required, except on an answer (in_reply_to) that gives \`result\`. ${MESSAGE_TEXT_HINT}`),
     expect_reply: z.boolean().optional().describe('Ask the receiver to reply; Walnut notifies you if it finishes without replying. DEFAULT true when a session sends down or across; false when it reports up (to its own leader, its VP, or Main). Pass true to ask a question up, false for fire-and-forget'),
-    wake: z.boolean().optional().describe('false: a note that asks nothing (an FYI). It starts no turn: it rides the target\'s next message, however late (a stopped session\'s: its next run), folded with your other such notes. Not with expect_reply=true or hands_on. A script\'s note that ends "No reply needed" is held the same way. Default: a note up the org (a report to your own leader, your VP or Main) that asks for no reply, to a session idle past its prompt cache, waits for that session\'s next wake (at most 60 min); a note down or across, or one that reopens a completed task, goes now; true sends it now'),
+    wake: z.boolean().optional().describe('false: a note that asks nothing (an FYI). It starts no turn at once: it rides the target\'s next message, folded with your other such notes, or goes on its own (starting a stopped session) once the oldest note held for that target waited 15 minutes or 10 wait. Not with expect_reply=true or hands_on. A script\'s note that ends "No reply needed" is held the same way. Default: a note up the org (a report to your own leader, your VP or Main) that asks for no reply, to a session idle past its prompt cache, waits for that session\'s next wake (at most 15 min, or until 10 wait); a note down or across, or one that reopens a completed task, goes now; true sends it now'),
     reply_timeout: z.number().int().min(60).max(86_400).optional().describe('Seconds before the no-reply notification (default 1h when you ask for a reply, 6h otherwise; 2h and 12h to a lead or Main)'),
     in_reply_to: z.union([z.string().regex(/^rq-[a-f0-9]{6,}$/), z.array(z.string().regex(/^rq-[a-f0-9]{6,}$/)).min(1).max(20)]).optional().describe(
       'Request id you are answering — routes to the asker. Several open requests that one answer covers (often from the same asker): '
@@ -143,7 +143,7 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
   if (delivery === 'held') {
     return withOutcome(
       { ...b },
-      `Note held for ${b.targetTaskId || target}: it asks for no reply, so it starts no turn and rides that task's next message (folded with your other such notes). Do NOT resend.`,
+      `Note held for ${b.targetTaskId || target}: it asks for no reply, so it starts no turn at once; it rides that task's next message (folded with your other such notes), or goes on its own within 15 minutes. Do NOT resend.`,
       'Nothing to wait for: no reply comes back.',
     );
   }
@@ -514,7 +514,7 @@ function heldNoteLine(raw: unknown): string {
   if (!n) return '';
   const at = typeof n.at === 'string' ? ` (${n.at})` : '';
   const told = typeof n.sender_told === 'string' ? ` Its sender: ${n.sender_told}.` : '';
-  if (n.state === 'waiting') return `Its note waits to ride its target's next message${at}: it starts no turn, and no reply comes${typeof n.why === 'string' ? ` (${n.why})` : ''}.${told}`;
+  if (n.state === 'waiting') return `Its note waits to ride its target's next message, or to go on its own within 15 minutes${at}: it starts no turn at once, and no reply comes${typeof n.why === 'string' ? ` (${n.why})` : ''}.${told}`;
   if (n.state === 'delivered') return `Its note rode its target's next message${typeof n.row === 'string' ? `, queued message ${n.row}` : ''}${at}.`;
   if (n.state === 'dropped') return `Its note was dropped before reaching its target${at}: ${String(n.why ?? 'no reason recorded')}. Send it again if it still matters.${told}`;
   return `This server holds no record of where its note (${String(n.message_id ?? '')}) went: it was held more than 7 days ago, or by an older Walnut that kept such notes in memory only.`;

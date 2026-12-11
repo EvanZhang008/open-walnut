@@ -154,7 +154,8 @@ export interface SessionSendInput {
   /** The plugin job a caller `external` is, as its host's daemon vouched (plugin-jobs/job-caller.ts, read by
    *  sessions/request-caller.ts): only who the envelope names (its App's job), never a gate (appSenderOf). */
   callerJob?: import('../plugin-jobs/job-caller.js').VouchedJob;
-  /** false: the note asks nothing, so it starts no turn; it rides the target's next message
+  /** false: the note asks nothing, so it starts no turn at once; it rides the target's next message,
+   *  or goes on its own once the oldest held for that target waited 15 minutes or 10 wait
    *  (sessions/quiet-notes.ts). A script's note that ends "No reply needed" is read so too.
    *  true: it goes now, also to a session whose prompt cache expired, where a note that asks for
    *  no reply otherwise waits for that session's next wake (sessions/cold-hold.ts). */
@@ -1115,8 +1116,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     }
   }
 
-  // A note that asks nothing starts no turn: it waits for the target's next message, folded with
-  // the same sender's other such notes (sessions/quiet-notes.ts, 2026-11-12).
+  // A note that asks nothing starts no turn at once: it waits for the target's next message, folded
+  // with the same sender's other such notes, at most 15 minutes or until 10 wait (sessions/quiet-notes.ts).
   const conflict = wakeFalseConflict(input);
   if (conflict) throw sendErrorOf(conflict);
   const appSender = appSenderOf(caller, input.callerJob);
@@ -1136,8 +1137,8 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       label: caller.kind === 'session' ? label : `${label} (on ${host}, not your user)`,
     }, {
       at: Date.now(), ...(input.title ? { title: input.title } : {}), text: body, mid: noteId,
-      // Who sent it: a session's or a script's note tells its sender past the max hold, Walnut's own
-      // never; none goes out on its own (held-notices-sweep.ts deliverDueQuietNotes).
+      // Who sent it: a session's or a script's note goes on its own by its rule (15 minutes or 10) and
+      // tells its sender when it cannot; Walnut's own never goes alone (held-notices-sweep.ts deliverDueQuietNotes).
       // In the order its label is picked: an App's or a named automation's note is a script's.
       by: caller.kind === 'session' ? 'session'
         : (caller.kind === 'external' && caller.app) || input.callerLabel ? 'script' : walnutSends ? 'walnut' : 'script',

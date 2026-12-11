@@ -6,7 +6,9 @@
  *    a reminder, a timeout) and every watch of what a task waits on goes now, and a new producer of
  *    a message that waits fails until it is listed with why it has no clock;
  *  - a message that someone waits on is never held, cold session or not;
- *  - held messages go in ONE line, in front of the message that releases them, or by their max hold;
+ *  - held messages go in ONE line, in front of the message that releases them, or by their max hold
+ *    (15 minutes) or once 10 are held, whichever comes first (2026-12-11, the user: at most 15
+ *    minutes, or 10 messages; it was 60 minutes with no count);
  *  - a warm session gets everything at once; one that warms up gets its held rows;
  *  - nothing is lost across a restart; a Stop sets held rows aside like any other.
  *
@@ -37,8 +39,9 @@ import { migrateSessionQueue, setAsideHeld } from '../../../src/core/session-que
 import { STOP_PARKED_REASON } from '../../../src/core/relay-fates.js';
 import { sendQueuedNow } from '../../../src/core/sessions/send-now.js';
 import {
-  COLD_HOLD_MAX_MS, COLD_HOLD_REASON, isColdHold, startColdHold, stopColdHold, sweepColdHolds,
+  COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, COLD_HOLD_REASON, isColdHold, startColdHold, stopColdHold, sweepColdHolds,
 } from '../../../src/core/sessions/cold-hold.js';
+import { mutateStore } from '../../../src/core/session-queue-store.js';
 import { COLD_HOLD_SOURCES, NOTICE_WAITS_COLD, NOTICE_WAKES, waitsWhenCold } from '../../../src/core/sessions/wake-policy.js';
 import { buildScheduledMessage, buildTriggerMessage } from '../../../src/providers/trigger-envelope-core.js';
 import { WAIT_WAKE_FROM } from '../../../src/core/task-wait-until.js';
@@ -316,6 +319,53 @@ describe('a cold session', () => {
     await sweepColdHolds(Date.parse(a.parkedAt!) + COLD_HOLD_MAX_MS);
     expect(sends).toEqual([{ sessionId: SID, source: 'walnut-notify' }]);
     expect((await getQueue(SID)).map((m) => m.status)).toEqual(['pending']);
+  });
+
+  it('holds at most 15 minutes or 10 messages: the numbers the user set on 12-11', () => {
+    expect(COLD_HOLD_MAX_MS).toBe(15 * 60_000);
+    expect(COLD_HOLD_MAX_COUNT).toBe(10);
+  });
+
+  it('the 10th message that could wait is not held: it goes at once, the 9 held ones in front of it, in ONE line', async () => {
+    for (let i = 1; i < COLD_HOLD_MAX_COUNT; i++) {
+      const row = await sendMessageToSession(SID, fyi(`FYI number ${i}`), { source: 'peer' });
+      expect(isColdHold(row), `note ${i} is held`).toBe(true);
+    }
+    expect(sends).toEqual([]);
+    const tenth = await sendMessageToSession(SID, fyi(`FYI number ${COLD_HOLD_MAX_COUNT}`), { source: 'peer' });
+    expect(isColdHold(tenth)).toBe(false);
+    expect(sends).toEqual([{ sessionId: SID, source: 'peer' }]);
+    const rows = await getQueue(SID);
+    expect(rows.map((m) => m.status)).toEqual(Array(COLD_HOLD_MAX_COUNT).fill('pending'));
+    const line = await markProcessing(SID);
+    expect(line).toHaveLength(COLD_HOLD_MAX_COUNT);
+    expect(new Set(line.map((m) => m.lineUuid)).size).toBe(1);
+  });
+
+  it('the sweep releases a session holding 10 rows before the max hold (rows held another way: a restart, a hand back)', async () => {
+    const a = await sendMessageToSession(SID, trouble(), TROUBLE);
+    // Nine more held rows written straight to the queue, as a handed-back hold or an older build leaves them.
+    await mutateStore((st) => {
+      const q = st.queues[SID]!;
+      for (let i = 2; i <= COLD_HOLD_MAX_COUNT; i++) q.push({ ...q[0]!, id: `held-${i}`, message: trouble(`build ${i} failed`) });
+    });
+    expect((await getQueue(SID)).filter(isColdHold)).toHaveLength(COLD_HOLD_MAX_COUNT);
+    startColdHold();
+    await sweepColdHolds(Date.parse(a.parkedAt!) + 60_000);
+    expect(sends).toEqual([{ sessionId: SID, source: 'walnut-notify' }]);
+    expect((await getQueue(SID)).some(isColdHold)).toBe(false);
+  });
+
+  it('nine held rows wait for their max hold', async () => {
+    const a = await sendMessageToSession(SID, trouble(), TROUBLE);
+    await mutateStore((st) => {
+      const q = st.queues[SID]!;
+      for (let i = 2; i < COLD_HOLD_MAX_COUNT; i++) q.push({ ...q[0]!, id: `held-${i}`, message: trouble(`build ${i} failed`) });
+    });
+    startColdHold();
+    await sweepColdHolds(Date.parse(a.parkedAt!) + 60_000);
+    expect(sends).toEqual([]);
+    expect((await getQueue(SID)).filter(isColdHold)).toHaveLength(COLD_HOLD_MAX_COUNT - 1);
   });
 
   it('a held row of a session another server judges is left to that one\'s hold: the sweep sends nothing for it here', async () => {

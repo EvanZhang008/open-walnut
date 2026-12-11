@@ -20,8 +20,10 @@
  *    back in line in front of it, in the same send (session-message-queue.ts sendMessageToSession);
  *  - any send while the session is warm or running, and the sweep finding it so (a turn it started by
  *    itself, a background job's notice): the cache is warm, so the rows cost a warm read;
- *  - the oldest held row reaching COLD_HOLD_MAX_MS (the sweep; the same lap delivers quiet notes
- *    held for a session's next message once the oldest waited as long: held-notices-sweep.ts);
+ *  - the oldest held row reaching COLD_HOLD_MAX_MS, or COLD_HOLD_MAX_COUNT rows held (15 minutes or 10
+ *    messages, whichever first: the user's words of 2026-12-11, hold-limits.ts): the sweep, and a send
+ *    that would be the 10th held goes at once with the others (holdIsFull); the same lap delivers the
+ *    quiet notes held for a session's next message by the same rule (held-notices-sweep.ts);
  *  - a person's Send now on one of them, or an agent's (send-now.ts): every held row goes with it.
  * A Stop sets them aside like every row it stops (session-queue-park.ts setAsideHeld).
  */
@@ -32,19 +34,16 @@ import { COLD_HOLD_REASON } from '../relay-fates.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS } from './hold-limits.js';
 
 export { COLD_HOLD_REASON };
 
 /**
- * The longest a message waits for a cold session's next wake. Picked from the 11-08..15 week
- * (report/sim_buffer.py over both hosts' wakes): held messages reach their max hold far more often
- * than something else wakes the session first, so the saving grows with the hold: about $165 a
- * week at 30 min, $290 at 60, $430 at 2 h. The Walnut VP's range was 30 to 60 min; news on a
- * linked change (a CI result, a review) waits at most this long. A task's own trigger fire or wait
- * clock is never held (2026-11-18: a 20:00 timer reached its session an hour late); those savings
- * counted them as held, so they are lower now (they were most of the holds: 175 of 237 on 11-17/18).
+ * The longest a message waits for a cold session's next wake (15 minutes), and how many held rows
+ * send them all at once (10): hold-limits.ts, the same numbers as the quiet notes' (the user's words
+ * of 2026-12-11; the cost numbers it was first picked by are kept there).
  */
-export const COLD_HOLD_MAX_MS = 60 * 60_000;
+export { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS };
 /** The sweep's lap while any session holds a row. */
 const SWEEP_MS = 60_000;
 
@@ -111,6 +110,15 @@ export async function sessionIsCold(sessionId: string, now = Date.now()): Promis
   return !(await turnRunning(sessionId, rec.process_status));
 }
 
+/**
+ * Does the session hold COLD_HOLD_MAX_COUNT - 1 rows already, so a new one would be the last the hold
+ * takes: that send is not held, and puts the others back in line in front of it (one line, one turn).
+ */
+export async function holdIsFull(sessionId: string): Promise<boolean> {
+  const { getQueue } = await import('../session-message-queue.js');
+  return (await getQueue(sessionId)).filter(isColdHold).length >= COLD_HOLD_MAX_COUNT - 1;
+}
+
 /** What a release put back in line: how many rows, and the send that delivers them. */
 export interface ColdRelease {
   count: number;
@@ -173,7 +181,8 @@ export function noteColdHold(_sessionId: string): void {
 
 /**
  * A quiet note was held (quiet-notes.ts), or a restart kept some: the same lap delivers every quiet
- * note held for a target once the oldest waited COLD_HOLD_MAX_MS (held-notices-sweep.ts
+ * note held for a target once the oldest waited COLD_HOLD_MAX_MS or COLD_HOLD_MAX_COUNT wait
+ * (hold-limits.ts QUIET_NOTE_BATCH; held-notices-sweep.ts
  * deliverDueQuietNotes), and runs while any is held. It reads the queue file only while that holds a row.
  */
 export function noteQuietHold(): void {
@@ -189,14 +198,14 @@ function armSweep(): void {
 /**
  * One look at every session whose queue holds a row (read from the store each lap, so a queue an
  * engine switch or a move carried to a new session id is seen there): those whose oldest row
- * reached its max hold, those holding a row the classifier no longer holds, and those no longer
+ * reached its max hold or that hold COLD_HOLD_MAX_COUNT rows, those holding a row the classifier no longer holds, and those no longer
  * cold (a turn runs, or one ran and the cache is warm), send them now. One lap at a time; the sweep stops when no row is held.
  */
 export async function sweepColdHolds(now = Date.now()): Promise<void> {
   if (lap) await lap.catch(() => {});
   lap = (async () => {
     let holding = 0;
-    // Quiet notes held past the max hold go out the same way (held-notices-sweep.ts).
+    // Quiet notes held past the same rule go out the same way (held-notices-sweep.ts).
     try {
       const { deliverDueQuietNotes } = await import('./held-notices-sweep.js');
       holding += await deliverDueQuietNotes(now);
@@ -220,6 +229,7 @@ export async function sweepColdHolds(now = Date.now()): Promise<void> {
       try {
         const due = held.some((r) => coldHoldReleaseAt(r) <= now);
         if (due) await releaseAndSend(sid, 'the oldest held message reached its max hold');
+        else if (held.length >= COLD_HOLD_MAX_COUNT) await releaseAndSend(sid, `${COLD_HOLD_MAX_COUNT} messages are held`);
         // Held under an older rule that no longer holds it (a restart onto a build where a clock's
         // message goes at once, 2026-11-18): it goes now.
         else if (held.some((r) => !waitsWhenCold(r.message, r.coldSend?.source))) await releaseAndSend(sid, 'a held message no longer waits');

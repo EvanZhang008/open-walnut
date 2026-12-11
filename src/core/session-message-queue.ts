@@ -583,7 +583,8 @@ export async function sendMessageToSession(
     const mayWait = !opts?.wakeReason && !opts?.interrupt && !opts?.closesPrompt && !heldForMove && !heldForTurn && !scopedArea
       && !slashCommand && !personWords
       && !opts?.messageId?.startsWith('qm-inbox-') && !opts?.messageId?.startsWith('qm-route-') && waitsWhenCold(framedBody, opts?.source);
-    const heldCold = mayWait && await coldHold.sessionIsCold(sessionId) ? coldHold.COLD_HOLD_REASON : undefined;
+    // The hold takes at most COLD_HOLD_MAX_COUNT rows: the one that would be the last goes now, the others in front of it.
+    const heldCold = mayWait && await coldHold.sessionIsCold(sessionId) && !(await coldHold.holdIsFull(sessionId)) ? coldHold.COLD_HOLD_REASON : undefined;
     // Not in front of a slash command (it must start its line), nor for a move or a running turn's
     // hold: those rows wait for the next line that goes, or the sweep sends them.
     const released = heldCold || heldForMove || heldForTurn || bare ? null : await coldHold.releaseColdHolds(sessionId, 'a message that goes now');
@@ -669,9 +670,9 @@ export async function sendMessageToSession(
       log.session.info('cold hold: message held for the session\'s next wake', { sessionId, messageId: msg.id, source });
     }
     // A row held here is a step of its own in the delivery ledger (sessions/delivery-ledger.ts), so a wait
-    // of up to an hour reads as held, and why, not as queued (2026-11-23 audit).
+    // of up to the hold's max (15 minutes) reads as held, and why, not as queued (2026-11-23 audit).
     if (holdsCold || holdsRow) {
-      const why = holdsCold ? `held for the session's next wake (it is cold), at the latest ${heldShown?.heldRetryAt ?? 'within the hour'}` : 'held for the end of the running turn';
+      const why = holdsCold ? `held for the session's next wake (it is cold), at the latest ${heldShown?.heldRetryAt ?? 'within 15 minutes'}` : 'held for the end of the running turn';
       void import('./sessions/delivery-ledger.js').then((l) => l.recordDelivery({ step: 'parked', id: msg.id, sessionId, why, via: 'wait' })).catch(() => {});
     }
 

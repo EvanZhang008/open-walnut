@@ -30,9 +30,9 @@ describe('a sender told its words did not reach their reader is asked to choose'
     }
   }
 
-  it('the per-note line says nobody reads it until then, and offers no other way out', () => {
-    const line = stillWaitingWords('its target is idle, and Walnut starts no turn for a note that asked for no reply', 'task t-target');
-    expect(line).toContain('nobody reads it until then');
+  it('the per-note line says nobody reads it until it goes, and offers no other way out', () => {
+    const line = stillWaitingWords('its task is snoozed', 'task t-target');
+    expect(line).toContain('It stays held for task t-target, and nobody reads it until it goes');
     expect(line).not.toMatch(/without wake=false|task_start/);
   });
 });

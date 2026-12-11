@@ -84,7 +84,7 @@ export function createSendRules() {
     return { code: 'bad_request', message: 'wake=false is a note that asks nothing: it cannot also ask for a reply or hand on a request', status: 400 }
   }
 
-  /** A note that asks nothing and is not forced starts no turn: it waits for the target's next message (quiet-notes.ts). */
+  /** A note that asks nothing and is not forced starts no turn at once: it waits for the target's next message, at most 15 minutes or until 10 wait (quiet-notes.ts). */
   function holdsQuietly(input: SendRuleInput): boolean {
     return input.wake === false && !input.force
   }

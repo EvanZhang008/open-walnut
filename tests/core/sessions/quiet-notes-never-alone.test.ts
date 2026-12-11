@@ -2,15 +2,22 @@
  * The class guard (2026-12-08, the CEO node: "seven turns tonight, 01:59Z to 04:46Z, each a batch
  * of notes that asked for no reply, each answerable only with agent-ack"; the VP's rule: a batch
  * holding only notes that ask for no reply that wakes a session on its own fails). The task's root
- * rule: notices carry only news and wake nothing.
+ * rule then: notices carry only news and wake nothing.
  *
- * src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes (the cold hold's lap) makes no send
- * for a target that holds only such parts, whatever they are, however old (1 h, 6 h, 3 days), for an
- * idle target (with a quiet turn open to it or not), a stopped one and one whose task waits on the
- * user, nor for their senders (each time point also holds the tells and runs the cold hold's whole
- * lap). They ride its next message. The one held part that may go alone is a batched notice
- * (PartMeta.batch), by its own clock only, each listed below by name and owner, so a new one fails
- * here until it is.
+ * 2026-12-11, the user, after eight wake=false notes from a watcher session to an idle task waited up
+ * to 21 hours (one said "offsite tomorrow 9am"): "can we make it fifteen minutes ... or ten messages".
+ * The rule now, by class (src/core/sessions/held-notices-sweep.ts deliverDueQuietNotes, the cold
+ * hold's lap; held-notices-store.ts goesAlone / batchDue; hold-limits.ts QUIET_NOTE_BATCH):
+ *  - a quiet note a session or a script sent (QUIET) never goes before its rule (under 15 minutes
+ *    and under 10 held for the target, every sender together) and always goes once it is due (15
+ *    minutes, or the 10th), in ONE message with everything held for the target: to an idle target
+ *    (with a quiet turn open to it or not), a stopped one (that message starts it) and one whose task
+ *    waits on the user; never to a snoozed one before its snooze ends (no quiet turn open to it);
+ *  - every other held part (RIDERS: Walnut's own notices, a sender's tells, a subtask's completion, a
+ *    request's notices, a status notice, a topic's posts) never goes on its own, however old (1 h,
+ *    6 h, 3 days), for any target, nor wakes its sender: it rides the next message;
+ *  - a batched notice (PartMeta.batch, BATCHED below, each by name and owner) goes by its own rule only.
+ * Each time point also holds the tells and runs the cold hold's whole lap.
  *
  * Real queue file, session store, held-notices file and bus; only the runner's "is a turn running"
  * and "is it alive" answers and the target task's phase are scripted.
@@ -27,12 +34,17 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 });
 
 const phases = new Map<string, string>();
+/** Tasks snoozed until a date (their start_date, src/core/snooze.ts). */
+const snoozed = new Map<string, string>();
 vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/task-manager.js')>();
   return {
     ...actual,
-    getTask: async (id: string) => (phases.has(id)
-      ? { id, phase: phases.get(id), ...(phases.get(id) === 'NEED_ACTION' ? { user_status: { state: 'needs' } } : {}) }
+    getTask: async (id: string) => (phases.has(id) || snoozed.has(id)
+      ? {
+        id, phase: phases.get(id) ?? 'IN_PROGRESS', ...(phases.get(id) === 'NEED_ACTION' ? { user_status: { state: 'needs' } } : {}),
+        ...(snoozed.has(id) ? { start_date: snoozed.get(id) } : {}),
+      }
       : actual.getTask(id)),
   };
 });
@@ -42,13 +54,14 @@ import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { getQueue, resetCache, sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
-import { resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
+import { isQuietRowId, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js';
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js';
 import { stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { holdRidingNotice } from '../../../src/core/sessions/wake-policy.js';
 import { _clearHeldNotices, heldNoticeKeys, holdFoldedNotice, holdNotice } from '../../../src/core/sessions/held-notices.js';
-import { QUIET_NOTE_KEY, _resetHeldStoreForTesting, goesAlone, held } from '../../../src/core/sessions/held-notices-store.js';
+import { QUIET_NOTE_KEY, _resetHeldStoreForTesting, batchDue, goesAlone, held } from '../../../src/core/sessions/held-notices-store.js';
+import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js';
 import { DROP_TELL_KEY, _resetQuietDelivery, deliverDueQuietNotes, flushDropTells, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
 
@@ -60,7 +73,7 @@ const SENDER = 'eeeeeeee-2222-4222-8333-555555555555';
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-/** Every kind of held part that asks for no reply, as its source holds it; `words` is what the next message must carry. */
+/** Every kind of held part that asks for no reply, as its source holds it; `words` is what the message that carries it must hold. */
 const KINDS: Record<string, { words: string; hold: (sid: string, at: number) => Promise<unknown> }> = {
   'a session\'s wake=false note': {
     words: 'FYI from the VP.',
@@ -117,16 +130,21 @@ const KINDS: Record<string, { words: string; hold: (sid: string, at: number) => 
     hold: (sid, at) => holdNotice(sid, 'topic-not-taken:tp-2', 'The topic was not taken.', { now: at }),
   },
 };
-const EACH_KIND = Object.values(KINDS);
-KINDS['all of them at once'] = {
-  words: 'FYI from the VP.',
-  hold: async (sid, at) => { for (const k of EACH_KIND) await k.hold(sid, at); },
+/** The kinds that go on their own by QUIET_NOTE_BATCH: a quiet note a session or a script sent. */
+const QUIET = ['a session\'s wake=false note', 'a script\'s no-reply note'];
+/** Every other kind: it never goes on its own, it rides. */
+const RIDERS = Object.keys(KINDS).filter((k) => !QUIET.includes(k));
+const EACH_RIDER = RIDERS.map((k) => KINDS[k]!);
+KINDS['every rider at once'] = {
+  words: 'Your title moved.',
+  hold: async (sid, at) => { for (const k of EACH_RIDER) await k.hold(sid, at); },
 };
+RIDERS.push('every rider at once');
 
 /**
  * Every place in src that holds a notice (how many hold calls it makes), and the KINDS entries that
- * prove what it holds never goes alone. A new place, or a new call, fails the source check below:
- * add its kind to KINDS (or, if it is a batch, to BATCHED).
+ * prove what it holds goes by its class (QUIET by its rule, RIDERS never alone). A new place, or a new
+ * call, fails the source check below: add its kind to KINDS (or, if it is a batch, to BATCHED).
  */
 const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
   'src/core/sessions/quiet-notes.ts': { calls: 1, kinds: ['a session\'s wake=false note', 'a script\'s no-reply note', 'Walnut\'s own wake=false notice', 'Walnut\'s own, held before `by` was kept'] },
@@ -143,13 +161,14 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
 };
 
 /**
- * The batched notices: the only held parts that may go on their own (held-notices-store.ts goesAlone),
- * with their owner. The one exception to "a notice wakes nothing", by the user's own words (12-08,
+ * The batched notices: held parts that go on their own by their OWN rule (held-notices-store.ts
+ * goesAlone, PartMeta.batch), with their owner. The one exception to "a notice wakes nothing", by the user's own words (12-08,
  * passed on in request rq-924af4a49517): "leader also get a notification, but can batch them only
  * sned after x min or x messagef ... so far I think it make sense to be 15min and 5message. we can
  * adjust later". 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
  * hours, each turn answered only with agent-ack); 12-11: 4 hours or 20 messages (one such notice keeps
- * 20). A new member fails here until it is listed.
+ * 20). 12-11, the user, for the quiet notes: 15 minutes or 10 (QUIET_NOTE_BATCH, not a batch rule
+ * of a part: it is tested by class above). A new member fails here until it is listed.
  */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
   'src/core/org/thread-below-notice.ts': {
@@ -159,7 +178,9 @@ const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
   },
 };
 
-/** The targets a no-reply note must never wake on its own. */
+const snoozeDay = () => new Date(Date.now() + 5 * 24 * HOUR).toISOString().slice(0, 10);
+
+/** The targets a quiet note goes to once due, and a rider never wakes. */
 const TARGETS: Record<string, () => Promise<void>> = {
   'idle, a quiet turn open to it': async () => {
     await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
@@ -178,6 +199,24 @@ const TARGETS: Record<string, () => Promise<void>> = {
     alive.add(TARGET);
     phases.set('t-target', 'NEED_ACTION');
   },
+  'NEED_ACTION, no quiet turn': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
+    await updateSessionRecord(TARGET, { pendingPermission: { requestId: 'perm-2', toolName: 'Bash' } });
+    alive.add(TARGET);
+    phases.set('t-target', 'NEED_ACTION');
+  },
+};
+
+/** Snoozed targets no quiet turn can reach: a quiet note waits for the snooze to end. */
+const SNOOZED: Record<string, () => Promise<void>> = {
+  'snoozed, idle, no quiet turn': async () => {
+    await TARGETS['idle, no quiet turn (a prompt open)']!();
+    snoozed.set('t-target', snoozeDay());
+  },
+  'snoozed, stopped': async () => {
+    await TARGETS['stopped']!();
+    snoozed.set('t-target', snoozeDay());
+  },
 };
 
 const AGES: Record<string, number> = { '1 h': HOUR, '6 h': 6 * HOUR, '3 days': 3 * 24 * HOUR };
@@ -193,6 +232,7 @@ beforeEach(async () => {
   _resetQuietDelivery();
   _resetSessionTrackerForTesting();
   phases.clear();
+  snoozed.clear();
   alive.clear();
   resetQuietTurnsForTest();
   _resetOrgEnabledForTesting(true);
@@ -230,10 +270,15 @@ async function lap(at: number): Promise<void> {
   await flushDropTells();
 }
 
-describe('a slot holding only parts that ask for no reply never wakes a session on its own', () => {
-  const cases = Object.keys(KINDS).flatMap((kind) => Object.keys(TARGETS).map((t) => [kind, t] as const));
+/** Only TARGET was sent to, once, under the held notes' source: never the sender. */
+function sentOnce(): void {
+  expect(sends, 'one wake, of the target only').toEqual([TARGET]);
+}
+
+describe('a rider never goes on its own, for any target', () => {
+  const cases = RIDERS.flatMap((kind) => [...Object.keys(TARGETS), ...Object.keys(SNOOZED)].map((t) => [kind, t] as const));
   it.each(cases)('%s, for a target %s: no send at 1 h, 6 h or 3 days; its next message carries it', async (kind, targetKind) => {
-    await TARGETS[targetKind]!();
+    await (TARGETS[targetKind] ?? SNOOZED[targetKind])!();
     const t0 = Date.now();
     await KINDS[kind]!.hold(TARGET, t0);
     for (const [key, v] of held.get(TARGET) ?? []) {
@@ -258,8 +303,97 @@ describe('a slot holding only parts that ask for no reply never wakes a session 
   });
 });
 
-describe('the only held part that goes on its own is a listed batch', () => {
-  it('goesAlone is true only for a part with a sane batch rule under a quiet note key, whatever else the part says', () => {
+describe('a quiet note goes by its rule: never before 15 minutes or the 10th, always once due', () => {
+  it('the rule is one named pair, the cold hold\'s numbers: 15 minutes or 10 notes', () => {
+    expect(QUIET_NOTE_BATCH).toEqual({ afterMs: COLD_HOLD_MAX_MS, count: COLD_HOLD_MAX_COUNT });
+    expect(QUIET_NOTE_BATCH).toEqual({ afterMs: 15 * MIN, count: 10 });
+  });
+
+  const cases = QUIET.flatMap((kind) => Object.keys(TARGETS).map((t) => [kind, t] as const));
+  it.each(cases)('%s, for a target %s: nothing a moment before 15 minutes, then ONE message with everything held', async (kind, targetKind) => {
+    await TARGETS[targetKind]!();
+    const t0 = Date.now() - MIN;
+    await KINDS[kind]!.hold(TARGET, t0);
+    // A rider held with it goes with it.
+    await KINDS['a request\'s timeout notice']!.hold(TARGET, t0);
+    for (const [key, v] of held.get(TARGET) ?? []) {
+      for (const p of v.parts ?? []) expect(goesAlone(key, p), key).toBe(key.startsWith(QUIET_NOTE_KEY));
+    }
+    for (const at of [t0, t0 + 5 * MIN, t0 + QUIET_NOTE_BATCH.afterMs - 1000]) {
+      await lap(at);
+      expect(sends, `${kind}, ${targetKind}: not before its rule`).toEqual([]);
+    }
+    await lap(t0 + QUIET_NOTE_BATCH.afterMs);
+    sentOnce();
+    const rows = await getQueue(TARGET);
+    expect(rows).toHaveLength(1);
+    for (const words of [KINDS[kind]!.words, 'Your request timed out.']) expect(rows[0]!.message).toContain(words);
+    expect(heldNoticeKeys(TARGET)).toEqual([]);
+    expect(await getQueue(SENDER)).toEqual([]);
+    // Delivered once.
+    await lap(t0 + 2 * QUIET_NOTE_BATCH.afterMs);
+    sentOnce();
+  });
+
+  it.each(Object.keys(TARGETS))('10 notes from 3 senders go at the 10th, for a target %s; 9 wait', async (targetKind) => {
+    await TARGETS[targetKind]!();
+    const t0 = Date.now() - MIN;
+    const senders = [
+      { key: SENDER, label: 'Walnut VP [eeeeeeee]', by: 'session' as const, from: SENDER },
+      { key: 'ffffffff-2222-4222-8333-555555555555', label: 'Other task [ffffffff]', by: 'session' as const, from: 'ffffffff-2222-4222-8333-555555555555' },
+      { key: 'automation: watchdog@local', label: 'automation: watchdog (on local, not your user)', by: 'script' as const },
+    ];
+    for (let i = 0; i < QUIET_NOTE_BATCH.count; i++) {
+      const s = senders[i % senders.length]!;
+      await holdQuietNote(TARGET, { key: s.key, label: s.label }, {
+        at: t0 + i * 1000, mid: `qm-count-${i}`, text: `Count note ${i}.`, task: 't-target', by: s.by,
+        ...(s.from ? { from: s.from, whole: true } : {}),
+      });
+      if (i === QUIET_NOTE_BATCH.count - 2) {
+        await lap(t0 + 30_000);
+        expect(sends, `${QUIET_NOTE_BATCH.count - 1} held: none goes`).toEqual([]);
+      }
+    }
+    expect(batchDue(TARGET, 'notes')).toMatchObject({ at: -Infinity, why: 'batch-count', parts: QUIET_NOTE_BATCH.count, notes: true });
+    await lap(t0 + 40_000);
+    sentOnce();
+    const rows = await getQueue(TARGET);
+    expect(rows).toHaveLength(1);
+    for (let i = 0; i < QUIET_NOTE_BATCH.count; i++) expect(rows[0]!.message).toContain(`Count note ${i}.`);
+    expect(rows[0]!.message).toContain('reached its number of messages');
+  });
+
+  it('a stopped target is started with them: one normal message (no quiet row) on the normal send path', async () => {
+    await TARGETS['stopped']!();
+    const t0 = Date.now() - MIN;
+    await KINDS['a session\'s wake=false note']!.hold(TARGET, t0);
+    await lap(t0 + QUIET_NOTE_BATCH.afterMs);
+    sentOnce();
+    const [row] = await getQueue(TARGET);
+    expect(isQuietRowId(row!.id)).toBe(false);
+    expect(row!.status).toBe('pending');
+    expect(row!.message).toContain('FYI from the VP.');
+  });
+
+  const snoozedCases = QUIET.flatMap((kind) => Object.keys(SNOOZED).map((t) => [kind, t] as const));
+  it.each(snoozedCases)('%s, for a target %s: no send at 15 minutes, 1 h, 6 h or 3 days; it goes once the snooze ends', async (kind, targetKind) => {
+    await SNOOZED[targetKind]!();
+    const t0 = Date.now() - MIN;
+    await KINDS[kind]!.hold(TARGET, t0);
+    for (const at of [t0 + QUIET_NOTE_BATCH.afterMs, ...Object.values(AGES).map((ms) => t0 + ms)]) {
+      await lap(at);
+      expect(sends, `${kind}, ${targetKind}: snoozed`).toEqual([]);
+      expect(await getQueue(TARGET)).toEqual([]);
+    }
+    snoozed.delete('t-target');
+    await lap(t0 + 3 * 24 * HOUR + MIN);
+    sentOnce();
+    expect((await getQueue(TARGET))[0]!.message).toContain(KINDS[kind]!.words);
+  });
+});
+
+describe('the held parts that go on their own are the quiet notes and the listed batches', () => {
+  it('goesAlone: a quiet note a session or a script sent, or a part with a sane batch rule, under a quiet note key; nothing else', () => {
     const keys = [`${QUIET_NOTE_KEY}${SENDER}`, `${QUIET_NOTE_KEY}automation: x@local`, `${QUIET_NOTE_KEY}Walnut (t)@local`, BELOW_NOTICE_KEY,
       DROP_TELL_KEY, 'riding-notices', 'topic:tp', 'topic-not-taken:tp', 'subtask-completed:t', 'request-timeout:r', 'overdue:r'];
     const metas: Array<Record<string, unknown>> = [
@@ -274,29 +408,31 @@ describe('the only held part that goes on its own is a listed batch', () => {
       for (const meta of metas) {
         for (const [batch, sane] of batches) {
           const part = { at: 1, text: 't', ...meta, ...(batch === undefined ? {} : { batch }) };
-          expect(goesAlone(key, part), `${key} ${JSON.stringify(part)}`).toBe(sane && key.startsWith(QUIET_NOTE_KEY));
+          const by = meta.by;
+          const fromSomeone = by === undefined ? !key.startsWith(`${QUIET_NOTE_KEY}Walnut (`) : by !== 'walnut';
+          expect(goesAlone(key, part), `${key} ${JSON.stringify(part)}`).toBe(key.startsWith(QUIET_NOTE_KEY) && (sane || fromSomeone));
         }
       }
     }
   });
 
-  it('a batch held with every no-reply kind goes by its own clock only: nothing at 1 h, 6 h or 3 days, then ONE message with all of them', async () => {
+  it('a batch held with every rider goes by its own clock only: nothing at 15 minutes, 1 h, 6 h or 3 days, then ONE message with all of them', async () => {
     await TARGETS['idle, a quiet turn open to it']!();
     const t0 = Date.now();
-    await KINDS['all of them at once']!.hold(TARGET, t0);
+    await KINDS['every rider at once']!.hold(TARGET, t0);
     await holdBelowNotice(TARGET, {
       messageId: 'tm-own-clock', at: t0, taskId: 't-below', taskTitle: 'Bed', threadId: 'th-1', threadTitle: 'Beds', words: 'His words.',
       rule: { afterMs: 5 * 24 * HOUR, count: 12 },
     });
-    for (const [age, ms] of Object.entries(AGES)) {
+    for (const [age, ms] of Object.entries({ '15 min': QUIET_NOTE_BATCH.afterMs, ...AGES })) {
       await lap(t0 + ms);
       expect(sends, `a batch not due yet, at ${age}`).toEqual([]);
     }
     await lap(t0 + 5 * 24 * HOUR);
-    expect(sends).toEqual([TARGET]);
+    sentOnce();
     const rows = await getQueue(TARGET);
     expect(rows).toHaveLength(1);
-    for (const k of EACH_KIND) expect(rows[0]!.message).toContain(k.words);
+    for (const k of EACH_RIDER) expect(rows[0]!.message).toContain(k.words);
     expect(rows[0]!.message).toContain('His words.');
   });
 

@@ -2,8 +2,10 @@
  * The class rule (2026-11-24, the user: never a message lost, and its sender always told): a quiet
  * note that waits past its max hold tells its sender it is not delivered yet, unless its wait
  * clears by itself soon. Two notes waited 6 h and 16 h for stopped sessions and their senders never
- * heard. Since 2026-12-08 a quiet note never goes on its own (quiet-notes-never-alone.test.ts), so
- * an idle target is a wait too.
+ * heard. From 2026-12-08 to 12-11 a quiet note never went on its own, so an idle target was a wait
+ * too; since 12-11 (the user: at most 15 minutes, or until 10 wait) the notes go on their own by that
+ * rule (quiet-notes-never-alone.test.ts), and what still holds them past it (a running turn, a
+ * switch, a snooze, the org off) tells their senders.
  *
  * src/core/sessions/held-notices-sweep.ts: every reason the quiet lap leaves a note waiting is a
  * QUIET_WAITS entry (the 'wait' verdict, an idle target, the refusals of a normal turn and a look or
@@ -23,7 +25,7 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   // A turn ends on its own (its next message, or the first lap after it, carries them); one of hours,
   // or a status left reading running, is told after three max holds.
   running: { tellsAfter: 3 },
-  // Idle, nothing to wake it for: the note rides its next message, however late; its sender is told.
+  // Idle, its notes not due yet (under 15 minutes and under 10): they go by their rule; a sender is told past a max hold.
   idle: { tellsAfter: 1 },
   // Retried every lap, never given up.
   failing: { tellsAfter: 1 },
@@ -32,9 +34,10 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   stopped: { tellsAfter: 1 },
   orgOff: { tellsAfter: 1 },
   router: { tellsAfter: 1 },
-  // Only a due batch waits for these (no sender); the notes held with it are told the idle cause.
-  needAction: { noOneToTell: 'only a batch waits for it; the notes held with it wait as for an idle target' },
-  snoozed: { noOneToTell: 'only a batch waits for it; the notes held with it wait as for an idle target' },
+  // Only a due batch waits for this (no sender); quiet notes that fell due go to such a task all the same.
+  needAction: { noOneToTell: 'only a batch waits for it; the notes held with it go by their own rule' },
+  // A snooze holds the due notes too, until it ends: their senders are told.
+  snoozed: { tellsAfter: 1 },
 };
 
 describe('every reason a quiet note waits past its max hold tells its sender, or clears by itself', () => {
@@ -69,9 +72,9 @@ describe('every reason a quiet note waits past its max hold tells its sender, or
     for (const arg of calls) {
       const lit = arg.match(/^'(\w+)'$/)?.[1];
       if (lit) expect(Object.keys(QUIET_WAITS)).toContain(lit);
-      else expect(['v.wait', 'holdFor'], `waitOn(sid, ${arg}, ...)`).toContain(arg);
+      else expect(['v.wait', 'holdFor', 'notesWait'], `waitOn(sid, ${arg}, ...)`).toContain(arg);
     }
-    for (const m of SRC.matchAll(/const holdFor: QuietWaitKind \| undefined = (.+);/g)) {
+    for (const m of SRC.matchAll(/const (?:holdFor: QuietWaitKind \| undefined|notesWait: QuietWaitKind) = (.+);/g)) {
       for (const k of m[1].matchAll(/'(\w+)'/g)) expect(Object.keys(QUIET_WAITS)).toContain(k[1]);
     }
     // A look or a delivery that throws waits too: its catch names the failing reason.

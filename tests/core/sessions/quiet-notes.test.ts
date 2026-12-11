@@ -74,7 +74,7 @@ describe('a burst reads as one notice', () => {
     expect((await pendingHeldNotices('sid-1'))!.text.match(/<walnut-message /g)).toHaveLength(2);
     for (let i = 0; i < FOLD_PARTS_MAX + 3; i++) holdQuietNote('sid-2', { key: 'a', label: 'automation: a' }, { at: now + i * 60_000, text: `note ${i}.` });
     const text = (await pendingHeldNotices('sid-2'))!.text;
-    expect(text).toContain(`${FOLD_PARTS_MAX} notes from automation: a asked for no reply, so they waited for this message instead of starting a turn (3 older ones from it dropped).`);
+    expect(text).toContain(`${FOLD_PARTS_MAX} notes from automation: a asked for no reply, so they were held instead of starting a turn each (3 older ones from it dropped).`);
     expect(text).not.toContain('note 0.');
     expect(text).toContain(`note ${FOLD_PARTS_MAX + 2}.`);
   });

@@ -91,7 +91,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         force: b.force === true,
         reason: str(b.reason),
         messageId: str(b.messageId),
-        // A note that asks nothing starts no turn (sessions/quiet-notes.ts): wake=false, or a
+        // A note that asks nothing starts no turn at once (sessions/quiet-notes.ts): wake=false, or a
         // script's note that ends "No reply needed".
         ...(asksNothing({ wake: typeof b.wake === 'boolean' ? b.wake : undefined, text: str(b.text) ?? '', automation: automationCaller })
           && !b.in_reply_to && b.expect_reply !== true && !b.hands_on && b.force !== true && b.answers_ask !== true
