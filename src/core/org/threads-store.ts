@@ -72,6 +72,7 @@ import { lineWordsCurrentNow } from './thread-words-over.js';
 import { settledByWalnut } from './thread-settle.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
+import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
 import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
@@ -284,6 +285,12 @@ interface WriteOpts {
    * search index told (noteThreadsWritten), which reads no mark.
    */
   marksOnly?: { moved: boolean };
+  /**
+   * The door tells a merge, a move or a split of this write itself (its own `merged`, `moved` or
+   * `split` event; a function: asked once the write is down). Otherwise a write that changed a
+   * thread's identity is told as its own event (thread-identity-change.ts): a chat's lines follow it.
+   */
+  identityTold?: boolean | (() => boolean);
 }
 
 async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { file: ThreadsFile; out: R }, opts: WriteOpts = {}): Promise<R> {
@@ -343,9 +350,12 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const hear = (below || readable) && opts.heard !== false && !opts.move;
   let heard: HeardWords[] = [];
   const marks = opts.marksOnly;
+  // What the write did to its threads' identity, from the step's last run (told below unless the door tells it).
+  let identity = null as IdentityChange | null;
   const step = (read: ThreadsFile): ThreadsFile => {
     const made = stepAll(read);
     if (marks) marks.moved = !onlyMarksMoved(read, made);
+    identity = opts.identityTold === true ? null : identityChange(read, made);
     return made;
   };
   const stepAll = (read: ThreadsFile): ThreadsFile => {
@@ -401,6 +411,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     }
   }
   if (!marks || marks.moved) noteThreadsWritten(taskId);
+  const told = typeof opts.identityTold === 'function' ? opts.identityTold() : opts.identityTold === true;
+  if (identity && !told) emit({ taskId, ...identity });
   if (saidRefused.length) opts.saidOut?.push(...saidRefused);
   const left = keptMarks ? numberMarksNow(taskId) : null;
   if (keptMarks && left && (left.req > keptMarks.req || left.thread > keptMarks.thread)) {
@@ -451,11 +463,11 @@ function enteredStamped(cur: ThreadsFile, file: ThreadsFile, inputs: EntryInputs
   }
 }
 
-/** One info row per join made and per join given up, and the change event of each join, once the write is down. */
+/** One info row per join made and per join given up, once the write is down (the write tells its merges: thread-identity-change.ts). */
 function reportJoinsDue(taskId: string, due: DueJoins): void {
   for (const j of due.made) {
+    // Its change event: the write's own identity change (mutateThreads).
     log.task.info('thread join made after his decision', { taskId, from: j.from, into: j.into, waitedMs: j.waitedMs });
-    emit({ taskId, kind: 'merged', threadId: j.into });
   }
   for (const j of due.dropped) log.task.info('thread join given up', { taskId, from: j.from, into: j.into, reason: j.reason, waitedMs: j.waitedMs, ...(j.detail ? { detail: j.detail } : {}) });
 }
@@ -490,7 +502,7 @@ export async function writeThreadsFor<R>(taskId: string, mutate: (cur: ThreadsFi
     const r = mutate(cur);
     changed = r.changed;
     return r;
-  }, marks ? { marksOnly: marks } : {});
+  }, { ...(marks ? { marksOnly: marks } : {}), identityTold: () => changed?.kind === 'merged' });
   if (changed) emit({ taskId, ...(changed.kind === THREADS_MARKED && (!marks || marks.moved) ? { ...changed, kind: 'updated' as const } : changed) });
   return out;
 }
@@ -1291,7 +1303,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
-  }, { move: {} });
+  }, { move: {}, identityTold: true });
   emit({ taskId, kind: 'merged', threadId: intoId });
   if (joined) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: fromId, by: placerOf(by), writer: by, how: 'joined', kept: thread.id });
   return thread;
@@ -1358,7 +1370,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const out = await mutateThreads(taskId, (cur) => {
       const r = withLayerErrors(() => branchOutRequest(cur, threadId, messageId, by, at, { hang: true, lang }));
       return { file: r.file, out: { thread: r.thread, from: r.from, closedFrom: false } };
-    }, { move: {} });
+    }, { move: {}, identityTold: true });
     emit({ taskId, kind: 'split', threadId: out.thread.id });
     return out;
   }
@@ -1374,7 +1386,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const file = into || ('undo' in r && r.undo) ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
     const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
     return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
-  }, { move: {} });
+  }, { move: {}, identityTold: true });
   emit(into ? { taskId, kind: 'merged', threadId: into } : { taskId, kind: 'split', threadId: res.thread.id });
   return res;
 }
@@ -1427,7 +1439,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
     const r = moveThreadIn(f, cur, from, by, at, why, kind, owners);
     prior = r.prior;
     return { file: r.file, out: r.thread };
-  }, { move: { from: from.task } });
+  }, { move: { from: from.task }, identityTold: true });
   let left: OrgThread;
   // threads_pop_up: the move changes the owner; only a pointer stays behind (threadHolder follows it).
   const relocate = threadsPopUpNow();
@@ -1440,7 +1452,7 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       const r = (relocate ? relocateThreadOut : moveThreadOut)(f, threadId, to, by, at, why, kind);
       leaving = r.thread;
       return { file: r.file, out: r.thread };
-    }, { move: {} });
+    }, { move: {}, identityTold: true });
     left = leaving!;
   } catch (err) {
     // He closed it in between (a move of another server's is not possible: only the primary moves):
@@ -1453,14 +1465,14 @@ async function moveThreadNow(input: MoveThreadInput): Promise<OrgThread> {
       if (!now || mark(now) !== came) return { file: f, out: undefined };
       const rest = f.threads.filter((t) => t.id !== threadId);
       return { file: { ...f, threads: prior ? [...rest, prior] : rest }, out: undefined };
-    }, { move: {} });
+    }, { move: {}, identityTold: true });
     throw err;
   }
   if (left.messages.length !== cur.messages.length || left.messages.some((m, i) => m.id !== cur.messages[i]?.id)) {
     moved = await mutateThreads(to.task, (f) => {
       const next = addMovedMessages(f, left, at);
       return { file: next, out: next.threads.find((t) => t.id === threadId) ?? moved };
-    }, { move: { from: from.task } });
+    }, { move: { from: from.task }, identityTold: true });
   }
   // His replies on their way go with it, to the session that owns it now (thread-reply-follow.ts).
   await (await import('./thread-reply-follow.js')).repliesFollowMove(from.task, to.task, threadId, left);
@@ -1547,11 +1559,10 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
   return changed.length;
 }
 
-/** Cards made one because they said one reply (thread-one-reply.ts): the log row, with the write that brought them together, and one change per kept thread. */
+/** Cards made one because they said one reply (thread-one-reply.ts): the log row, with the write that brought them together. The write tells the merge (thread-identity-change.ts). */
 function saidOneReply(taskId: string, merged: readonly OneReplyMerge[], on: 'answers' | 'lines' | 'check'): void {
   if (!merged.length) return;
   log.task.info('org threads: one reply, one card', { taskId, on, merged });
-  for (const m of merged) emit({ taskId, kind: 'merged', threadId: m.into });
 }
 
 /**

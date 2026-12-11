@@ -15,8 +15,8 @@
  * its last words). Work of one read: the rows behind the slice, at most LINE_REACH_ROWS, walked once
  * by role to find the opening, then placed as a full read places them.
  *
- * The wide read (`?lines=wide`, asked when a change moved where lines point: a merge, a move, a split,
- * a sweep, a close or a reopen, lib/threads-change.ts LINE_KINDS): the lines are placed over the
+ * The wide read (`?lines=wide`, asked when a change moved where lines point: a merge, a move or a
+ * split, lib/threads-change.ts LINE_KINDS; a close or a reopen is not followed live): the lines are placed over the
  * LINE_REACH_ROWS rows behind the slice, so a reply of any earlier turn that listed the merged thread
  * names the one it went into. Rows of the turns whole in that span (turn-wrote.ts wideReach) go back
  * in `rowLines` too; a row before them, or one the placing gave no line, keeps what it has: the read

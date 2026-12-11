@@ -11,8 +11,10 @@
  *      holding every row: the wide delta read (`lines=wide`, the read such a change asks) gives the
  *      earlier replies C, as a reload does; the narrow read still reaches only the turn the client is in;
  *   c. a reply listed a thread; it is merged into a thread of a task below: the wide read names that
- *      thread there;
- *   d. a reply listed a thread; he closes it: the wide read gives the line closed.
+ *      thread there; merged again there, the event is heard as the chat's own (a held line points at
+ *      that node) and the wide read names the kept one;
+ *   d. a reply listed a thread; he closes it: the wide read gives the line closed (a close asks no
+ *      wide read of its own: the line follows it at the next one or a reload).
  *
  * The ends run through the real applyReplyCards, the merges through the thread route, on a real
  * server; the rows are read through the history route the page reads. Only the Claude CLI is mocked
@@ -37,6 +39,8 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { answeredLine, chat, deltaRows, folded, hisThread, mergeThread, peerNote, setChatFlags, threads, typeIntoChat, webRows, writeChat, type Row } from '../helpers/reply-turn-chat.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { turnWroteAsk } from '../../src/lib/threads-change.js'
 import type { Task } from '../../src/core/types.js'
 
 const SID = '77777777-6666-4777-8888-dddddddddddd'
@@ -162,6 +166,21 @@ describe('a merge reaches every line that pointed at the merged thread', () => {
     const wide = folded(held, await deltaRows(held, { lines: 'wide' }))
     expect(wroteOn(wide, reply)?.map((t) => ({ id: t.id, node: t.node, closed: t.closed }))).toEqual([{ id: there, node: below, closed: undefined }])
     expect(wroteOn(wide, reply)).toEqual(wroteOn(await webRows(), reply))
+
+    // On the task below, that thread is merged again there: the event is heard as the chat's own
+    // (a held line points at that node: turnWroteAsk, the page's rule), and the wide read gives the kept one.
+    const kept = (await fileThreadMessage(below, { text: 'the shed roof felt is torn', via: 'chat', at: new Date().toISOString() })).thread.id
+    expect(kept).not.toBe(there)
+    const heard: unknown[] = []
+    bus.subscribe('test-merge-below', (e) => { heard.push(e.data) }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] })
+    try {
+      const res = await fetch(`${chat.base}/api/v1/tasks/${below}/threads/${there}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merge_into: kept }) })
+      expect(res.status, await res.clone().text()).toBe(200)
+    } finally { bus.unsubscribe('test-merge-below') }
+    expect(heard.map((e) => turnWroteAsk(e, SID, chat.leadId, wide)), JSON.stringify(heard)).toContain('wide')
+    const again = folded(wide, await deltaRows(wide, { lines: 'wide' }))
+    expect(wroteOn(again, reply)?.map((t) => ({ id: t.id, node: t.node, closed: t.closed }))).toEqual([{ id: kept, node: below, closed: undefined }])
+    expect(wroteOn(again, reply)).toEqual(wroteOn(await webRows(), reply))
   })
 
   it('d. a listed thread is closed by him: the wide read gives the line closed', async () => {
