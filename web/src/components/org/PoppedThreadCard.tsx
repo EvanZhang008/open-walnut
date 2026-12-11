@@ -45,6 +45,7 @@ import { ThreadIdMark } from './ThreadIdMark';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
+import { useSeenAtPress } from './stay-seen';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import type { FoldPlace } from './thread-fold-default';
@@ -132,13 +133,15 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // the server never answers it with the earlier message. A failed upload sends nothing and keeps both.
   // Every control here that takes the card out of his sight goes through this one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
-  const reply = (how: 'reply' | 'choice') => (text: string, images?: ImageAttachment[]): Promise<boolean> => leave.words(how, text, async () => {
+  // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
+  const seenNow = useSeenAtPress(t.id);
+  const reply = (how: 'reply' | 'choice') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
     setFailed(null);
     try {
       const what = `${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
       if (key.current?.text !== what) key.current = { text: what, key: `pr-${randomId().replace(/-/g, '').slice(0, 24)}` };
       const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-      const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures);
+      const back = await replyOnOrgThread(node, t.id, text, t.ask_id, key.current.key, pictures, seen);
       key.current = null;
       if (back.message) setSent(back.message);
       return { ok: true, saved: back.thread };
@@ -148,7 +151,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       setFailed(why);
       return { ok: false, why };
     }
-  }, images?.length ?? 0);
+  }, images?.length ?? 0); };
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
   const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).

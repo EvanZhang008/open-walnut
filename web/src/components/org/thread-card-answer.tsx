@@ -20,10 +20,12 @@ import { useLeaveCard } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
+import { useSeenAtPress } from './stay-seen';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
+import type { AckSeen } from './thread-left';
 export type { OnFollowUp };
 
 /** The box to follow a thread up in, always on its card: no click opens it (2026-11-20, the user:
@@ -140,6 +142,8 @@ export interface ThreadChoice {
   sent: boolean;
   markSent: () => void;
   leave: ReturnType<typeof useLeaveCard>;
+  /** What his card shows now, read at his press (stay-seen.ts). */
+  seenNow: () => AckSeen[] | undefined;
 }
 
 /** The choices' send, one for the card's answer row and the decision box of a boxed card (thread-card-boxes.tsx). */
@@ -149,14 +153,17 @@ export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: Org
   // His reply takes the card away (at once with threads_leave_at_once, else once it went): useLeaveCard.ts.
   const leave = useLeaveCard(state, t.id);
   const held = useChoiceHeld(t.id);
+  // What his card showed at his press: the server reads it with his choice or reply (stay-seen.ts).
+  const seenNow = useSeenAtPress(t.id);
   const answer = async (label: string): Promise<boolean> => {
     if (!onFollowUp) return false;
     setFailed(false);
-    const ok = await leave.words('choice', label, () => onFollowUp(t.id, label));
+    const seen = seenNow();
+    const ok = await leave.words('choice', label, () => onFollowUp(t.id, label, undefined, undefined, undefined, seen));
     if (!ok) setFailed(true); else setSentFor(t.updatedAt);
     return ok;
   };
-  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, markSent: () => setSentFor(t.updatedAt), leave };
+  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt && !held, markSent: () => setSentFor(t.updatedAt), leave, seenNow };
 }
 
 /** Whether the choices went, in the words every card uses for it. */
@@ -191,7 +198,8 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
         {field && <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
-          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images), images?.length ?? 0);
+          const seen = choice.seenNow();
+          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
           if (ok) choice.markSent();
           return ok;
         }} />}
@@ -222,7 +230,8 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
       {field && (
         <HeldField threadId={t.id} field={
           <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={async (text, images) => {
-            const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images), images?.length ?? 0);
+            const seen = choice.seenNow();
+          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images, undefined, undefined, seen), images?.length ?? 0);
             if (ok) choice.markSent();
             return ok;
           }} />
