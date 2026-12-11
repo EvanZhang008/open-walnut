@@ -56,6 +56,17 @@ describe('the code of a failed call, from what the agent read', () => {
     expect(toolErrorCode('Something else went wrong')).toBe('other')
   })
 
+  it('a route refusal under its HTTP status alone is http_<status>, never the gateway\'s catch-all internal', () => {
+    // 2026-12-11: a dismiss refused with a 409 after a wake ("has no missed run at") counted as an internal failure.
+    const refused = 'Walnut API error (409): Routine r1 has no missed run at 2026-12-11T04:00:00.000Z'
+    expect(toolErrorCode(`walnut: internal: ${refused}`)).toBe('http_409')
+    expect(toolErrorCode(`walnut: bad_request: Walnut API error (404): Not found: GET /api/approvals/a1`)).toBe('http_404')
+    expect(toolErrorCode(`walnut: http_409: ${refused}`)).toBe('http_409')
+    // A gateway's own code wins over the status it carries; the API's own code wins over both.
+    expect(toolErrorCode('walnut: needs_leader: Walnut API error (503): This needs your Mac')).toBe('needs_leader')
+    expect(toolErrorCode('walnut: internal: Walnut API error (approval_used): already used')).toBe('approval_used')
+  })
+
   it('a code is a short token, never the text', () => {
     expect(toolErrorCode('{"code": "Not A Code with spaces"}')).toBe('other')
     expect(toolErrorCode('x'.repeat(5000))).toBe('other')

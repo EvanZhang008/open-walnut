@@ -234,9 +234,13 @@ function clip(s: string, max: number): string {
   return s.length <= max ? s : s.slice(0, max - 1) + '…'
 }
 
-/** `walnut: <code>: <message>` + a candidates table for ambiguous_peer. */
+/**
+ * `walnut: <code>: <message>` + a candidates table for ambiguous_peer. The code is the one the CLI's
+ * failure JSON names (gatewayFailureCode): a route's refusal behind the gateway's catch-all reads
+ * `http_409`, never `internal` (2026-12-11: an agent read a refused dismiss as Walnut failing).
+ */
 export function formatErrorLines(error: GatewayError): string[] {
-  const lines = [`walnut: ${error.code}: ${error.message}`]
+  const lines = [`walnut: ${gatewayFailureCode(error.code, error.message)}: ${error.message}`]
   if (error.code === 'ambiguous_peer' && error.detail && typeof error.detail === 'object') {
     const candidates = (error.detail as { candidates?: PeerRow[] }).candidates
     if (Array.isArray(candidates) && candidates.length > 0) {

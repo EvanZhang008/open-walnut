@@ -383,6 +383,11 @@ export function toolErrorCode(result: string): string {
   const cli = word(/"code"\s*:\s*"([a-z][a-z0-9_]{1,40})"/.exec(head))
   if (cli) return cli
   const mcp = word(/(?:^|\n)\s*walnut: ([a-z][a-z0-9_]{1,40}):/.exec(head))
+  // A route's refusal under its HTTP status alone ("Walnut API error (409)") behind a gateway's
+  // catch-all: named as the CLI names it (tool-call-output.ts gatewayFailureCode), never `internal`.
+  // 2026-12-11: a dismiss refused with a 409 counted as an internal failure after a wake.
+  const status = /Walnut API error \((\d{3})\)/.exec(head)?.[1]
+  if (status && (!mcp || mcp === 'internal' || mcp === 'bad_request')) return `http_${status}`
   if (mcp) return mcp
   // No server answered (2026-11-23 audit: these fell to 'other' and a CLI's 'other' is not counted).
   // An older host says "the Walnut daemon", a newer one "this host's Walnut server".

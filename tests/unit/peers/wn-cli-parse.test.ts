@@ -280,6 +280,14 @@ describe('formatErrorLines', () => {
     expect(lines).toEqual(['walnut: unknown_peer: no such peer']);
   });
 
+  it('names a route refusal behind the catch-all by its status, as the CLI\'s failure JSON does', () => {
+    // 2026-12-11: an MCP caller read "walnut: internal:" for a 409 refusal of a dismiss.
+    const message = 'Walnut API error (409): Routine r1 has no missed run at 2026-12-11T04:00:00.000Z';
+    expect(formatErrorLines({ code: 'internal', message })).toEqual([`walnut: http_409: ${message}`]);
+    expect(formatErrorLines({ code: 'internal', message: 'boom' })).toEqual(['walnut: internal: boom']);
+    expect(formatErrorLines({ code: 'needs_leader', message: 'Walnut API error (needs_leader): away' })).toEqual(['walnut: needs_leader: Walnut API error (needs_leader): away']);
+  });
+
   it('appends a candidates table for ambiguous_peer', () => {
     const lines = formatErrorLines({
       code: 'ambiguous_peer',
