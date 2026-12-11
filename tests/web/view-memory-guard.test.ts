@@ -309,7 +309,8 @@ describe('every page keeps its view choices (utils/view-memory.ts)', () => {
 
   it('the view choices the user named are kept with usePageView', () => {
     for (const k of KEPT) {
-      const decl = new RegExp(`const \\[${k.state}, set\\w+\\] = (\\w+)`).exec(src(k.file));
+      // A kept view may take its clear too (a third name): it is still kept.
+      const decl = new RegExp(`const \\[${k.state}, set\\w+(?:, \\w+)?\\] = (\\w+)`).exec(src(k.file));
       expect(decl?.[1], `${k.file}: ${k.what}`).toMatch(/^usePageView(?:Of)?$/);
       expect(src(k.file), `${k.file}: ${k.what} under its key`).toMatch(k.key);
     }

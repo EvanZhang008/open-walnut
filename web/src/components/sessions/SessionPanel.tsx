@@ -1934,20 +1934,23 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const openThreadsOnOn = useRef(false);
   // "On, as cards" (threads_chat_cards): Threads On plus this task's chat choice, kept per task (chat-cards-mode.ts).
   const chatCardsOffered = useExperimental('threads_chat_cards');
-  const [chatCardsView, setChatCardsView] = useChatCardsView(sessionTask?.id ?? '');
+  const [chatCardsView, pickChatCards] = useChatCardsView(sessionTask?.id ?? '');
+  // With Threads modes off the row still holds the chat's two readings where the task keeps Threads.
+  const cardsRow = !threadsChoice && chatCardsOffered && !inset && taskSlot === 'live' && !!sessionTask && threadsMode === 'on';
   const pickThreadsMode = useLeanCallback(async (pick: ThreadsPick) => {
     const taskId = sessionTask?.id;
     if (!taskId || modeSaving.current) return;
     const { save: mode, cards } = threadsPickEffect(threadsMode, pick);
-    if (cards !== undefined) setChatCardsView(cards ? 'cards' : 'plain');
-    if (!mode) return;
+    if (!mode) { if (cards !== undefined) pickChatCards(cards); return; }
     modeSaving.current = true;
     setThreadsSaving(true);
     const saved = await setTaskThreadsMode(taskId, mode, taskStore);
     setThreadsSaving(false);
     modeSaving.current = false;
+    // The chat's choice goes with the mode it was picked with: a save that did not go keeps the old one.
+    if (saved && cards !== undefined) pickChatCards(cards);
     openThreadsOnOn.current = saved && mode === 'on' && !leaderNode;
-  }, [sessionTask?.id, taskStore, leaderNode, threadsMode, setChatCardsView]);
+  }, [sessionTask?.id, taskStore, leaderNode, threadsMode, pickChatCards]);
   useEffect(() => {
     if (!openThreadsOnOn.current || threadsMode !== 'on' || threadsSaving) return;
     openThreadsOnOn.current = false;
@@ -1963,11 +1966,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   }, [sessionTask?.id, taskStore]);
   const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => {
     const rows = [
-      ...(threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode, chatCardsOffered ? chatCardsView : null)] : []),
+      ...(threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode, chatCardsOffered ? chatCardsView : null)]
+        : cardsRow ? [threadsModeChoice('on', pickThreadsMode, chatCardsView, false)] : []),
       ...(pureLeaderRow ? [pureLeaderChoice(pureLeaderPicked, pickPureLeader)] : []),
     ];
     return rows.length ? rows : undefined;
-  }, [threadsChoice, threadsMode, pickThreadsMode, chatCardsOffered, chatCardsView, pureLeaderRow, pureLeaderPicked, pickPureLeader]);
+  }, [threadsChoice, cardsRow, threadsMode, pickThreadsMode, chatCardsOffered, chatCardsView, pureLeaderRow, pureLeaderPicked, pickPureLeader]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.

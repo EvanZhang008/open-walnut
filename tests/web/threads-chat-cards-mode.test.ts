@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { threadsModeChoice, threadsPickEffect, type ThreadsMode, type ThreadsPick } from '../../web/src/components/sessions/session-threads-model'
-import { CHAT_CARDS_NAME, CHAT_CARDS_PAGE, chatCardsOn, type ChatCardsView } from '../../web/src/components/sessions/chat-cards-mode'
+import { CHAT_CARDS_NAME, CHAT_CARDS_PAGE, chatCardsKept, chatCardsOn, type ChatCardsView } from '../../web/src/components/sessions/chat-cards-mode'
 import { storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
 
 const MODES: readonly ThreadsMode[] = ['off', 'on', 'only']
@@ -40,6 +40,16 @@ describe('the + menu\'s Threads row', () => {
     expect(picked('off', 'cards')).toEqual(['off'])
     // The experiment off: a kept cards choice reads as plain On.
     expect(picked('on', null)).toEqual(['on'])
+  })
+
+  it('with Threads modes off holds only the chat\'s two readings, so the cards choice needs no other experiment', () => {
+    const row = (cards: ChatCardsView) => threadsModeChoice('on', () => {}, cards, false)
+    expect(row('plain').options.map((o) => o.id)).toEqual(['on', 'cards'])
+    expect(row('plain').options.filter((o) => o.picked).map((o) => o.id)).toEqual(['on'])
+    expect(row('cards').options.filter((o) => o.picked).map((o) => o.id)).toEqual(['cards'])
+    expect([row('plain').valueLabel, row('cards').valueLabel]).toEqual(['On', 'Cards'])
+    // Both picks leave the task's stored mode alone: only the chat's choice moves.
+    expect([threadsPickEffect('on', 'on'), threadsPickEffect('on', 'cards')]).toEqual([{ save: null, cards: false }, { save: null, cards: true }])
   })
 
   it('hands the pick on by its id', () => {
@@ -86,9 +96,22 @@ describe('whether a chat draws cards', () => {
     // No thread host (the task keeps no Threads), or the experiment off: never.
     expect(chatCardsOn(true, null, viewOf('task-roses'))).toBe(false)
     expect(chatCardsOn(false, 'task-roses', viewOf('task-roses'))).toBe(false)
-    // On again: the task's choice is plain.
-    writeView(key, 'task-roses', 'plain')
+    // On again: the task's entry is taken out, which reads plain.
+    writeView(key, 'task-roses', chatCardsKept(false))
     expect(chatCardsOn(true, 'task-roses', viewOf('task-roses'))).toBe(false)
+  })
+
+  it('keeps nothing for plain: On takes the task\'s entry out, so defaults never push real choices out of the list', () => {
+    expect(chatCardsKept(true)).toBe('cards')
+    expect(chatCardsKept(false)).toBeUndefined()
+    writeView(key, 'task-roses', chatCardsKept(true))
+    writeView(key, 'task-tulips', chatCardsKept(true))
+    writeView(key, 'task-roses', chatCardsKept(false))
+    const kept = JSON.parse(store.get(key) ?? '[]') as unknown
+    expect(JSON.stringify(kept)).not.toContain('task-roses')
+    expect(JSON.stringify(kept)).not.toContain('plain')
+    expect(viewOf('task-roses')).toBe('plain')
+    expect(viewOf('task-tulips')).toBe('cards')
   })
 
   it('ignores the old choice kept for every chat (Cards by default then)', () => {

@@ -8,6 +8,7 @@
  */
 import { useContext } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { usePageViewOf } from '@/utils/view-memory';
 import { ReplyThreadContext } from './reply-thread-line';
 
@@ -18,10 +19,23 @@ const isChatCardsView = (v: unknown): v is ChatCardsView => v === 'cards' || v =
 export const CHAT_CARDS_PAGE = 'session';
 export const CHAT_CARDS_NAME = 'chat.cardsByTask';
 
-/** A task's choice (plain until "On, as cards" is picked) and its setter. */
-export function useChatCardsView(taskId: string): [ChatCardsView, (v: ChatCardsView) => void] {
-  const [view, setView] = usePageViewOf<ChatCardsView>(CHAT_CARDS_PAGE, CHAT_CARDS_NAME, taskId, 'plain', isChatCardsView);
-  return [view, setView];
+/**
+ * What a pick keeps for the task: cards, or nothing at all. Plain is the default, so it is never
+ * written: a list of per-task views holds a bounded number of ids (view-memory.ts VIEW_IDS_MAX),
+ * and a "plain" written for every task that picks On would push the real choices out (review 2026-12-11).
+ */
+export function chatCardsKept(cards: boolean): ChatCardsView | undefined {
+  return cards ? 'cards' : undefined;
+}
+
+/** A task's choice (plain until "On, as cards" is picked) and its pick: true keeps cards, false takes the task's entry out. */
+export function useChatCardsView(taskId: string): [ChatCardsView, (cards: boolean) => void] {
+  const [view, setView, clearView] = usePageViewOf<ChatCardsView>(CHAT_CARDS_PAGE, CHAT_CARDS_NAME, taskId, 'plain', isChatCardsView);
+  const pick = useLeanCallback((cards: boolean) => {
+    const kept = chatCardsKept(cards);
+    if (kept) setView(kept); else clearView();
+  }, [setView, clearView]);
+  return [view, pick];
 }
 
 /** The rule: the experiment is on, the chat has a thread host, and its task's choice is cards. */

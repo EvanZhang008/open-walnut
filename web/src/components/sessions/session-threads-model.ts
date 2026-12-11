@@ -34,17 +34,19 @@ export type ThreadsPick = ThreadsMode | 'cards';
  * The + menu's Threads row (PlusMenuChoiceRow): its value now and the modes, each with what it does.
  * `cards`: the task's chat choice (chat-cards-mode.ts), or null where "On, as cards" is not offered
  * (experiment threads_chat_cards off); it is offered between On and Threads only.
+ * `modes` false (experiment threads_modes off, the task keeps Threads): the row holds only the chat's
+ * two readings, On and "On, as cards", so the cards choice is reachable without the other experiment.
  */
-export function threadsModeChoice(mode: ThreadsMode, onPick: (pick: ThreadsPick) => void, cards: ChatCardsView | null = null): PlusMenuChoice {
+export function threadsModeChoice(mode: ThreadsMode, onPick: (pick: ThreadsPick) => void, cards: ChatCardsView | null = null, modes = true): PlusMenuChoice {
   const asCards = mode === 'on' && cards === 'cards';
   return {
     id: 'threads', label: 'Threads', icon: THREADS_ICON,
     valueLabel: mode === 'off' ? 'Off' : asCards ? 'Cards' : mode === 'on' ? 'On' : 'Only',
     options: [
-      { id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: mode === 'off' },
+      ...(modes ? [{ id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: mode === 'off' }] : []),
       { id: 'on', label: 'On', hint: 'Chat and threads. The chat reads as before.', picked: mode === 'on' && !asCards },
       ...(cards ? [{ id: 'cards', label: 'On, as cards', hint: 'Chat and threads. A reply\'s part for a thread is drawn as that thread\'s card.', picked: asCards }] : []),
-      { id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: mode === 'only' },
+      ...(modes ? [{ id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: mode === 'only' }] : []),
     ],
     onPick: (id) => onPick(id as ThreadsPick),
   };
