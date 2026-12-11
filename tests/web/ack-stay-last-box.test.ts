@@ -16,7 +16,7 @@ import fs from 'node:fs'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, refusePress, stayBoxes, stayFollowed, stayLastBox } from '../../web/src/components/org/ack-stay'
+import { NO_STAYS, boxGreyed, boxPressAnswered, cardGreyed, cardLabelBox, refusePress, stayAcked, stayBoxes, stayFollowed, stayLastBox } from '../../web/src/components/org/ack-stay'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { blankComments } from '../helpers/source-literals'
@@ -70,6 +70,19 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     expect(cardGreyed(m, before.id)).toBe(true)
     expect(m.stays.get(before.id)!.row).toBe(before)
     expect(m.deadline).toBeGreaterThan(T0)
+  })
+
+  // 2026-12-11: a card greyed whole by its only box's Acknowledge hid its reply field and Snooze with
+  // their room kept (a 36 px blank); its "Acknowledged" now stands where the key he pressed was.
+  it('greyed whole by a box\'s press: that box holds the card\'s label; never while the press is out, nor for the card\'s own key, nor after its Undo', () => {
+    let m = stayLastBox(NO_STAYS, before, 'description', T0, seen)
+    expect(cardLabelBox(m, before.id), 'the write is out').toBeUndefined()
+    m = boxPressAnswered(m, before.id, true, T0 + 200)
+    expect(cardLabelBox(m, before.id)).toBe('description')
+    expect(cardLabelBox(refusePress(m, before.id), before.id), 'its Undo puts the card back').toBeUndefined()
+    expect(cardLabelBox(stayAcked(NO_STAYS, before, T0), before.id), 'the card\'s own Acknowledge').toBeUndefined()
+    const unread = boxPressAnswered(stayLastBox(NO_STAYS, before, 'description', T0, seen), before.id, false, T0 + 200)
+    expect(cardLabelBox(unread, before.id), 'the server read nothing: the box alone greyed').toBeUndefined()
   })
 
   it('a card with a box greyed before: drawn and greyed whole as it stood at this press, never at the first one', () => {

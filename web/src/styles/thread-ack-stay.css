@@ -168,3 +168,8 @@
 /* Its Undo there is the label's own key, not one of the row's keys: none of their 4 px above and below
    (actions/ask-card.css), so the label is one key tall, the height of the key it stands over. */
 .ask-card-answer:has(> .org-thread-ack-all) > .thread-ack-stay-label.is-slot > .thread-ack-stay-key { margin-block: 0; }
+/* A card greyed whole by the Acknowledge of a box (ack-stay.ts cardLabelBox): its "Acknowledged" stands in
+   that box's foot where the key he pressed was, so the card's row keeps its reply field and Snooze drawn
+   greyed in place, taking no pointer, never hidden with their room left (2026-12-11: a 36 px blank). */
+.org-thread[data-ack-stay]:has(.org-thread-box-end > .thread-ack-stay-label) .ask-card-answer > .org-answer-words,
+.org-thread[data-ack-stay]:has(.org-thread-box-end > .thread-ack-stay-label) .ask-card-answer > .ask-card-tools { visibility: visible; }

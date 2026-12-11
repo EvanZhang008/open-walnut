@@ -42,8 +42,12 @@ const SHOTS = process.env.ACKCLEAR_FIT_SHOTS ?? 'test-results/ackclear-fit'
 const WIDTHS = [{ name: 'rail', window: 1280 }, { name: 'pane', window: 1000 }] as const
 type Kind = 'card' | 'box' | 'choice' | 'node-closed' | 'approval'
 const KINDS: readonly Kind[] = ['card', 'box', 'choice', 'node-closed', 'approval']
-/** Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. */
-const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box', 'node-closed'])
+/**
+ * Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. `card` is pressed
+ * on its only box's Acknowledge, so its label stands in that box's foot (ack-stay.ts cardLabelBox), the
+ * place a box's label goes without Clear all.
+ */
+const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['card', 'box', 'node-closed'])
 const leads = new Map<string, { project: string; lead: string; below: string; sid: string; ids: Record<Kind, string> }>()
 /** The lead whose greyed choice Clear all lets go: the card he presses, the cards beside it, and a card in each folded group it may go to. */
 const CLEAR = { name: 'clear', window: 1280 } as const

@@ -41,6 +41,10 @@
   position: static;
   transform: none;
 }
+/* Its keys there (Undo, Clear all) are the label's own, not the answer row's: none of the row's 4 px above
+   and below (actions/ask-card.css), so the label is one key tall and stays inside the field's box (2026-12-11:
+   at the side rail's narrowest it stood 8 px taller than the box and lay over the option above it). */
+.thread-stay-field .thread-stay-foot .thread-ack-stay-label .btn { margin-block: 0; }
 .thread-stay-sent { font-size: var(--font-size-sm); white-space: nowrap; }
 /* The option he clicked: marked in the stay's own words colour, its outline drawn. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-answer-options [data-chosen] {

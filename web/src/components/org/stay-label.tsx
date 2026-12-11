@@ -6,7 +6,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, CLEAR_ALL_WORD, FOLLOWED_WORD, REOPEN_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, choseWordOf, snoozeHeld, undoOf, type AckStays } from './ack-stay';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckStayContext, AckUndoContext, useStayClear } from './useAckStay';
 import type { StayClear } from './ack-stay-release';
@@ -16,7 +16,8 @@ import type { Writers } from './closed-reason';
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
  * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
- * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole.
+ * where its Acknowledge was. Nothing for any other box, nor for a box of a card greyed whole, but the
+ * box whose Acknowledge greyed it (cardLabelBox): the card's label, with the card's Undo, stands there.
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: { 'data-ack-stay-box'?: ''; 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
   const m = useContext(AckStayContext);
@@ -25,6 +26,10 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
+  if (!!ackId && cardLabelBox(m, threadId) === ackId) {
+    const card = !!undo && !!undoOf(m, threadId);
+    return { attrs: {}, label: <StayLabel on scope={CARD_ROWS} place="end" clear={null} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
+  }
   return {
     attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
     // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
@@ -82,6 +87,8 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
   const closer = m.stays.get(threadId)?.closer;
   if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
+  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), not here.
+  if (cardLabelBox(m, threadId)) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }

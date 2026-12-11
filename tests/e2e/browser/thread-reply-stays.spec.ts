@@ -409,13 +409,37 @@ test(`${STAY_KINDS.ackAll!.walk}: the card greys in place to the pixel, "Acknowl
   await walkKind(page, two, two.getByTestId('org-thread-ack-all'), page.locator(`${cardSel(tid(TWO_BOXES))}[data-ack-stay]`), firstAck, 'Acknowledge all', () => ackAllHeld(two))
 })
 
-test(`${STAY_KINDS.ackCard!.walk}: the card greys in place to the pixel, no dead key, Undo puts it back`, async ({ page }) => {
-  const view: View = { width: 1280, height: 1400, theme: 'light' }
-  await preparePage(page, view, PAGE_FLAGS)
-  // The card's one box: his Acknowledge of the card.
-  const one = await openCard(page, view, tid(ONE_BOX), false)
-  if (await one.getByTestId('org-thread-folded').count()) await one.getByTestId('org-thread-show').click()
-  const onlyAck = boxOf(one, mid(ONE_BOX, 1)).getByTestId('org-thread-entry-ack')
-  await expect(onlyAck).toBeVisible({ timeout: 30_000 })
-  await walkKind(page, one, onlyAck, page.locator(`${cardSel(tid(ONE_BOX))}[data-ack-stay]`), onlyAck, 'the card\'s Acknowledge')
-})
+/**
+ * The card greyed whole by its only box's Acknowledge: "Acknowledged" stands in that box's foot where the
+ * key he pressed was (ack-stay.ts cardLabelBox), and the card's reply field and Snooze are drawn greyed in
+ * place, never hidden with their room left (2026-12-11: a 36 px blank where they were).
+ */
+async function oneBoxCardHeld(card: Locator, box: Locator): Promise<void> {
+  const place = await card.evaluate((el, boxId) => {
+    const b = el.querySelector(`[data-ack-id="${boxId}"]`)!
+    const end = b.querySelector('.org-thread-box-end')!.getBoundingClientRect()
+    const label = el.querySelectorAll('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]:not([data-testid="thread-ack-stay-slot"] *)')
+    const r = label[0]!.getBoundingClientRect()
+    const shown = (s: string) => { const e = el.querySelector(s); return !!e && getComputedStyle(e).visibility === 'visible' }
+    return { labels: label.length, inBox: b.contains(label[0]!), endRight: end.right, labelRight: r.right, field: shown('[data-testid="org-thread-popped-input"]'), snooze: shown('[data-testid="org-thread-snooze"]') }
+  }, (await box.getAttribute('data-ack-id'))!)
+  expect(place.labels, 'one "Acknowledged" on the card').toBe(1)
+  expect(place.inBox, '"Acknowledged" in the box whose Acknowledge he pressed').toBe(true)
+  expect(Math.abs(place.labelRight - place.endRight), '"Acknowledged" ends where the box\'s keys ended').toBeLessThanOrEqual(1)
+  expect(place.field, 'the reply field is drawn greyed').toBe(true)
+  expect(place.snooze, 'Snooze is drawn greyed').toBe(true)
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${STAY_KINDS.ackCard!.walk} (${theme}): the card greys in place to the pixel, "Acknowledged" where the key was, its field and Snooze drawn greyed, Undo puts it back`, async ({ page }) => {
+    const view: View = { width: 1280, height: 1400, theme }
+    await preparePage(page, view, PAGE_FLAGS)
+    // The card's one box: his Acknowledge of the card.
+    const one = await openCard(page, view, tid(ONE_BOX), false)
+    if (await one.getByTestId('org-thread-folded').count()) await one.getByTestId('org-thread-show').click()
+    const box = boxOf(one, mid(ONE_BOX, 1))
+    const onlyAck = box.getByTestId('org-thread-entry-ack')
+    await expect(onlyAck).toBeVisible({ timeout: 30_000 })
+    await walkKind(page, one, onlyAck, page.locator(`${cardSel(tid(ONE_BOX))}[data-ack-stay]`), onlyAck, `the card's Acknowledge ${theme}`, () => oneBoxCardHeld(one, box))
+  })
+}
