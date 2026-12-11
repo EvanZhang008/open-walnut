@@ -24,8 +24,9 @@
 .thread-stay-live { display: contents; }
 .thread-stay-under .org-answer-words { margin-block: 0; }
 /* The field's own box (styles/input-box.css .wn-input.is-line): his words where he typed them, the stay's
-   word and "Sent" where the keys were; words longer than the kept room are cut at its edge. */
-.thread-stay-over { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; overflow: hidden; visibility: visible; }
+   word and "Sent" where the keys were; words longer than the kept room are cut at its edge. Its size is
+   the room it lies over and the standard box's own (never under the composer it covers, which is one). */
+.thread-stay-over { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; visibility: visible; }
 .thread-stay-said {
   flex: 1 1 auto; align-self: stretch; min-width: 0; overflow: hidden;
   padding-top: var(--input-pad); padding-bottom: var(--input-pad); line-height: 20px;

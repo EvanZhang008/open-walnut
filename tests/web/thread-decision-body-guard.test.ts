@@ -314,8 +314,9 @@ describe('every decision is one box: its question, description, choices and own 
     const choices = fnBody(answer, 'DecisionChoices')
     expect(choices).toMatch(/placeholder=\{DECISION_FIELD\}/)
     expect(choices).toMatch(/draft=\{decisionDraftKey\(t\.id\)\}/)
-    // Its pictures counted for the stay's picture of what he sent (stay-said.tsx).
-    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp\(t\.id, text, images\), images\?\.length \?\? 0\)/)
+    // Its pictures counted for the stay's picture of what he sent (stay-said.tsx), and what his card showed
+    // at his press sent with it (stay-seen.ts), so the server reads that, not the card as it is when the send lands.
+    expect(choices).toMatch(/leave\.words\('reply', text, \(\) => onFollowUp\(t\.id, text, images, undefined, undefined, seen\), images\?\.length \?\? 0\)/)
     expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
   })
 })

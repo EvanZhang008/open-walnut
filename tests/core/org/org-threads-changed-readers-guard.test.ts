@@ -87,6 +87,7 @@ const WEB_READERS: Record<string, { marked: boolean; why: string }> = {
   'web/src/components/sessions/useTurnWroteRefresh.ts': { marked: true, why: 'the session\'s open chat reads its rows again (wroteBy)' },
   'web/src/components/org/useOrgThreads.ts': { marked: false, why: 'the Threads page shows cards, not marks' },
   'web/src/components/board/kanban/useTeamThreadStates.ts': { marked: false, why: 'a mark moves no thread state' },
+  'web/src/components/org/stay-row-read.ts': { marked: false, why: 'a held card the list dropped is read again for news on it, and a mark is no news' },
 }
 
 /**
