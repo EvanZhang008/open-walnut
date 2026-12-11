@@ -22,6 +22,7 @@
  * Mocked: constants, the daemon (MockDaemon), the CLI.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -35,7 +36,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
@@ -122,7 +122,7 @@ beforeAll(async () => {
   ids.worker = (await addTask({ title: 'Tunnel tab copy', project: 'Orchard', parent_task_id: ids.director })).task.id
   for (const id of [ids.director, ids.owner]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   ids.ownerSid = (await sessionRunner.startSession({ taskId: ids.owner, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(ids.ownerSid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(ids.ownerSid)
 }, 150_000)
 
 afterAll(async () => {

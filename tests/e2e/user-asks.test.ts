@@ -16,6 +16,7 @@
  * Only the Claude CLI is mocked (no CLI runs: messages wait in the queue).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -63,10 +64,9 @@ const ago = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 /** The mock CLI runs each queued message, and its turn-end status question moves the phase about
  *  STATUS_SETTLE_MS later: wait until both settled, then set the phase. */
 async function settledAs(phase: string): Promise<void> {
-  await vi.waitFor(async () => {
-    expect(await getQueue(WORKER_SID)).toHaveLength(0)
-    expect((await getSessionByClaudeId(WORKER_SID))?.process_status).not.toBe('running')
-  }, { timeout: 15_000, interval: 200 })
+  await untilSessionSettled(WORKER_SID, { timeout: 15_000, interval: 200 })
+  // Nothing parked either: every message the test typed ran.
+  expect(await getQueue(WORKER_SID)).toHaveLength(0)
   await new Promise((r) => setTimeout(r, STATUS_SETTLE_MS + 2_000))
   await updateTaskRaw(workerId, { phase: phase as never }, { leaveHeld: true })
 }

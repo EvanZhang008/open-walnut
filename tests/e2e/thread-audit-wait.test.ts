@@ -6,6 +6,7 @@
  * again with the same wait_until. Mocked: constants, the daemon (MockDaemon), the CLI, the judge.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -19,7 +20,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { fileThreadMessage, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { setAuditJudgeOverride } from '../../src/core/org/thread-audit.js'
@@ -70,7 +70,7 @@ beforeAll(async () => {
   taskId = (await addTask({ title: 'Orchard upkeep', project: 'Orchard' })).task.id
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(sid)
   setAuditJudgeOverride(async () => '1 SAME: one irrigation timer, told twice')
 }, 150_000)
 

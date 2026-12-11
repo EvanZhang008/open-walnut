@@ -11,6 +11,7 @@
  * behind a mock daemon. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -24,7 +25,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
@@ -60,7 +60,7 @@ beforeAll(async () => {
   taskId = (await addTask({ title: 'Plant the spring bulbs', project: 'Garden' })).task.id
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/) }, { timeout: 30_000 })
+  await untilSessionSettled(sid, { timeout: 30_000 })
 }, 120_000)
 
 afterAll(async () => {

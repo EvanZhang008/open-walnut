@@ -17,6 +17,7 @@
  * the CLI (mock-claude.mjs, and a wrapper that dies while resuming).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -48,9 +49,7 @@ const SESSION_LIVE = { errorKind: 'session_live', reason: 'session_live', code: 
 async function startOn(title: string): Promise<{ taskId: string; sid: string }> {
   const taskId = (await addTask({ title, project: 'Test' })).task.id
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return { taskId, sid }
 }
 

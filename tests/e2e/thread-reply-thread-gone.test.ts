@@ -17,6 +17,7 @@
  * runner. Mocked: constants, the daemon (MockDaemon), the CLI.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -47,7 +48,7 @@ let trays: Node
 
 async function startSessionFor(taskId: string, project: string): Promise<string> {
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project, preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return sid
 }
 

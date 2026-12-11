@@ -13,6 +13,7 @@
  * constants, the daemon's CLI side (mock-claude.mjs).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -69,7 +70,7 @@ async function taskInWorkspace(title: string, anchor = repo): Promise<{ taskId: 
   }, { timeout: 30_000 })
   const cwd = ws!.cwd!
   const sid = (await sessionRunner.startSession({ taskId, cwd, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(sid)
   daemon.simulateDeath(sid, 0)
   await updateSessionRecord(sid, { process_status: 'stopped' })
   const dir = path.join(localClaudeProjectsDir(), encodeProjectPath(cwd))

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -6,7 +7,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('request-still-worki
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { createSessionRequest, getSessionRequest } from '../../src/core/session-requests.js'
 import { notifyRequesterFallback } from '../../src/core/sessions/session-request-notify.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -29,9 +30,7 @@ afterAll(async () => {
 async function startOn(title: string): Promise<{ taskId: string; sid: string }> {
   const taskId = (await addTask({ title, project: 'Orchard' })).task.id
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return { taskId, sid }
 }
 
@@ -46,6 +45,9 @@ describe('a real request stays open when its target carries on', () => {
   it('sends no fallback at turn end while Working or parked on its own land, then settles at a real stop', async () => {
     const asker = await startOn('Release lead')
     const target = await startOn('Release build')
+    // The two starts' turn ends queue a status pass on a debounce: let it run now, or it rewrites the
+    // status set next (a loaded host: it fired after the write, and the fallback read the task done).
+    await settleUserStatusSync()
     await updateTaskRaw(target.taskId, { phase: 'NEED_ACTION', user_status: { state: 'working', carriesOn: 'watch' } })
     const r = await createSessionRequest({ fromSessionId: asker.sid, toTaskId: target.taskId, toSessionId: target.sid, text: 'Build and report when landed.' })
     expect(await notifyRequesterFallback(r, 'completed')).toBe(false)

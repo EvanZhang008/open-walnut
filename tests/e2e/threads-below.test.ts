@@ -17,6 +17,7 @@
  * Mocked: constants, the daemon (MockDaemon), the CLI.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -30,7 +31,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { openNodeThread, patchThread, readThreads } from '../../src/core/org/threads-store.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
@@ -57,9 +57,7 @@ const queuedCount = (sids: string[]) => sids.reduce((n, sid) => n + (queued.get(
 
 async function startSessionFor(taskId: string, project: string): Promise<string> {
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project, preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return sid
 }
 

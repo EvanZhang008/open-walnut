@@ -20,6 +20,7 @@
  * constants, the daemon (MockDaemon) and the CLI (mock-claude.mjs).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -32,7 +33,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { getSessionByClaudeId, getSessionsForTask } from '../../src/core/session-tracker.js'
+import { getSessionsForTask, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { addTask } from '../../src/core/task-manager.js'
 import { handleGatewayCapability } from '../../src/core/peers/capability-router.js'
 import { _heldRelayJobsForTesting } from '../../src/core/plugin-jobs/job-caller.js'
@@ -82,9 +83,7 @@ async function envelopeWith(sid: string, marker: string) {
 }
 
 async function idle(sid: string) {
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
 }
 
 async function startOn(title: string): Promise<{ taskId: string; sid: string }> {
@@ -130,6 +129,12 @@ describe('a vouched plugin job sends as its App\'s job', () => {
   }, 60_000)
 
   it('its task_start of a task with a conversation continues it with the same sender', async () => {
+    // A task_start continues a conversation with no live session (a live one is refused with
+    // session_exists: send to it instead). The mock CLI exits after each turn, and its row then reads
+    // stopped or idle by which of its exit and its result was handled first: put it where a session
+    // whose process is gone ends up, as the health monitor's idle reap writes it.
+    await untilSessionSettled(target.sid)
+    await updateSessionRecord(target.sid, { process_status: 'stopped', status_reason: 'idle_timeout' })
     const r = await relay('task_start', { id: target.taskId, message: 'Run the learning pass (m-continue)' }, VOUCHED)
     expect(r.ok, textOf(r)).toBe(true)
     expect((await envelopeWith(target.sid, 'm-continue')).attrs).toMatchObject({ from: APP_JOB, app: 'true' })

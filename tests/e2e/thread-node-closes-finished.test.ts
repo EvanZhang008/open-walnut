@@ -13,6 +13,7 @@
  * daemon (MockDaemon), the CLI.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -25,7 +26,6 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { nodeClosesNow } from '../../src/core/org/thread-node-close.js'
@@ -75,7 +75,7 @@ beforeAll(async () => {
   await ensureMainTask()
   const lead = await ensureProjectLead('Herbs')
   const sid = (await sessionRunner.startSession({ taskId: lead.id, cwd: WALNUT_HOME, message: 'Ready', project: 'Herbs', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/) }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
   vp = { taskId: lead.id, sid }
 }, 150_000)
 

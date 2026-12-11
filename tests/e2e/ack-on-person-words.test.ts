@@ -9,6 +9,7 @@
  * daemon (MockDaemon), the CLI (it runs no Stop hook, so the turn end is the brake that acts).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -22,7 +23,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { rideLine } from '../../src/core/sessions/status-riding.js'
 import { ANSWERED_KEY } from '../../src/core/org/thread-answered-notes.js'
@@ -46,7 +46,7 @@ beforeAll(async () => {
   taskId = (await addTask({ title: 'Lead the orchard rebuild', project: 'Orchard' })).task.id
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(sid)
   bus.subscribe('ack-on-person-words-test', (e) => {
     const d = e.data as { sessionId?: string; result?: string; message?: string }
     if (e.name === EventNames.SESSION_RESULT && d.sessionId) results.push({ sid: d.sessionId, result: String(d.result ?? '') })

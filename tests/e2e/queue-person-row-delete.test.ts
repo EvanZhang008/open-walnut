@@ -9,6 +9,7 @@
  * delivery ledger's events. Mocked: constants, the daemon (MockDaemon), the CLI.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -37,7 +38,7 @@ const exits = new Map<string, { step: string; why?: string; via?: string }>()
 
 async function startSessionFor(taskId: string): Promise<string> {
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return sid
 }
 

@@ -27,6 +27,7 @@
  * push path up to Apple's service. Mocked: constants, the daemon (MockDaemon), the CLI, Apple's service.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -45,7 +46,6 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
@@ -136,9 +136,7 @@ beforeAll(async () => {
   await updateTaskRaw(oven, { phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   await updateTaskRaw(flour, { phase: 'COMPLETE' } as never, { emitEvent: true })
   sid = (await sessionRunner.startSession({ taskId: lead, cwd: WALNUT_HOME, message: 'Ready', project: 'Bakery', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
 }, 120_000)
 
 afterAll(async () => {
@@ -168,6 +166,11 @@ describe('his Acknowledge means he knows', () => {
   it('on: the card goes to Acknowledged at once, out of his view; the node hears it once with Walnut\'s reading', async () => {
     await flag(true)
     const proof = await newTask('Prove the oven holds 180', 'Run the oven for an hour and log the temperature every minute.')
+    // It reads as working on the subject. Its own status is written on the sync's debounce, and with
+    // no session the sync reads it as not started: let that pass run now, then say it works, or the
+    // reading below depends on whether the debounce fired first (a quiet host: it did).
+    await settleUserStatusSync()
+    await updateTaskRaw(proof, { user_status: { state: 'working' } } as never)
     const id = await runningThread('Keep the oven at 180 degrees', [proof])
     const before = await shownCount()
     const r = await ack(id)

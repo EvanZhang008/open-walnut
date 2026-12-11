@@ -11,6 +11,7 @@
  * `stream-partial-say:` turn) behind a mock daemon. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -24,7 +25,6 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
@@ -70,16 +70,15 @@ async function idleSession(title: string): Promise<{ taskId: string; sid: string
   const taskId = (await addTask({ title, project: 'Garden' })).task.id
   await updateTaskRaw(taskId, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/) }, { timeout: 30_000 })
+  await untilSessionSettled(sid, { timeout: 30_000 })
   return { taskId, sid }
 }
 
 /** The turn is over: the session idle and its queue empty (the next question goes after it, never during it). */
 async function turnOver(sid: string): Promise<void> {
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-    expect(await getQueue(sid)).toEqual([])
-  }, { timeout: 30_000, interval: 100 })
+  await untilSessionSettled(sid, { timeout: 30_000, interval: 100 })
+  // Nothing parked either: every question this test asks is answered.
+  expect(await getQueue(sid)).toEqual([])
 }
 
 const QUESTIONS = [

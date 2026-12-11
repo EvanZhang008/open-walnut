@@ -15,6 +15,7 @@
  * the CLI (mock-claude.mjs).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -31,7 +32,7 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { parkMessages } from '../../src/core/session-queue-park.js'
 import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
-import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getOp } from '../../src/ops/index.js'
 
 let server: Server
@@ -45,9 +46,7 @@ const START_TIMEOUT = 'daemon command timeout: start (30000ms) [traceId=d324a031
 async function startOn(title: string): Promise<{ taskId: string; sid: string }> {
   const taskId = (await addTask({ title, project: 'Test' })).task.id
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
-  await vi.waitFor(async () => {
-    expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-  }, { timeout: 20_000 })
+  await untilSessionSettled(sid)
   return { taskId, sid }
 }
 
