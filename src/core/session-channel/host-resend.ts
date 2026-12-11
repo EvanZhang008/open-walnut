@@ -22,6 +22,11 @@
  *                          (session-auto-recover.ts): the stale repair below and every death site of
  *                          the session classes offer it the death; its hand-back of work it does not
  *                          resume goes to the leader as a retry-over fact (the task side is the leader's)
+ *   idle exit              the health monitor's idle exit and live limit for own rows (its 'reaps'
+ *                          phases: the same rules and the same stop through this host's own session
+ *                          manager); the monitor itself runs on no replica, and the leader leaves a
+ *                          host-judged session's reaps to its host (2026-12-10: clouddev kept 93 live
+ *                          CLIs, 74 of them idle, since nobody stopped any)
  *
  * The leader starts the same members for the sessions it judges itself, its own machine's among them
  * (web/server.ts); tests/core/session-channel/resend-family-both-sides.test.ts keeps the two lists one.
@@ -181,6 +186,8 @@ export function _noteRefusedForWordForTesting(sid: string): void {
 }
 
 export interface HostResendFamily {
+  /** Stop the idle exit alone, before the rest of the session side goes (host-boot.ts stopHostSessions). */
+  stopReaps?(): void
   /** The bus subscribers the family registered (a replay goes to these only). */
   readonly names: readonly string[]
   /** Hand these events to the family's subscribers only, as if said now (stand-down-held.ts). */
@@ -189,7 +196,7 @@ export interface HostResendFamily {
 }
 
 /** Start every member here, for this host's own rows. A member that fails to start is logged; the rest run. */
-export async function startHostResendFamily(o: { say?: Say } = {}): Promise<HostResendFamily> {
+export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('../session-health-monitor.js').ReapsGate } = {}): Promise<HostResendFamily> {
   const say: Say = o.say ?? (() => {})
   const stops: Array<() => void> = []
   const { bus } = await import('../event-bus.js')
@@ -293,6 +300,16 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
     timer.unref?.()
     return () => clearInterval(timer)
   })
+  // The health monitor's idle exit and live limit, for this host's own rows: the monitor in its 'reaps'
+  // mode runs those two phases only, over the sessions this server judges (judgedHereRecords).
+  let stopReaps: () => void = () => {}
+  await step('idle-exit', async () => {
+    const { SessionHealthMonitor } = await import('../session-health-monitor.js')
+    const reaps = new SessionHealthMonitor({ phases: 'reaps', ...(o.reapsGate ? { gate: o.reapsGate } : {}) })
+    reaps.start()
+    stopReaps = () => reaps.stop()
+    return () => reaps.stop()
+  })
   // The health monitor's stale-process repair, for this host's own rows (the monitor runs on no replica).
   await step('stale-repair', async () => {
     const [{ createHostStaleRepair }, { listSessions, updateSessionRecord }, { rowOwnedHere, thisHostKey }, { engineCaps }] = await Promise.all([
@@ -322,6 +339,7 @@ export async function startHostResendFamily(o: { say?: Say } = {}): Promise<Host
   say('info', 'host sessions: the resend family runs here for this host\'s own sessions', { members: stops.length })
   return {
     names,
+    stopReaps() { stopReaps() },
     replay(events) {
       for (const e of events) bus.deliverTo(names, e.name, e.data, { ...(e.source ? { source: e.source } : {}), ...(typeof e.timestamp === 'number' ? { timestamp: e.timestamp } : {}) })
     },

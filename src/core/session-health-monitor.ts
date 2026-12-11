@@ -323,7 +323,67 @@ export async function probeWithTimeout<T>(
   }
 }
 
+/**
+ * Which of the monitor's phases run. 'all': every one (the leader's monitor, web/server.ts).
+ * 'reaps': the idle exit and the live limit alone (REAP_PHASES), over the sessions this server
+ * judges, with the same rules, exemptions and stop: a host's own Walnut server runs that for its own
+ * rows (session-channel/host-resend.ts 'idle-exit'), since the monitor runs on no replica
+ * (boot-policy.ts) and the leader leaves a host-judged session's reaps to its host. None of the
+ * other phases (repairs, the hung kill, the orphan sweep, snapshot pulls) runs in 'reaps'.
+ */
+export type HealthMonitorPhases = 'all' | 'reaps'
+/** The phases a 'reaps' monitor runs: every phase whose work ends in an idle stop (reapIdleSession). */
+export const REAP_PHASES = ['idleTimeout', 'liveLimit'] as const
+
+/** Per-cycle liveness memo, keyed beyond the session id (see checkInner). */
+function livenessMemo(): (s: SessionRecord) => Promise<boolean> {
+  const cache = new Map<string, Promise<boolean>>()
+  return (s) => {
+    const key = `${s.claudeSessionId}|${s.archived ? 'a' : 'l'}|${s.pid ?? 'n'}|${s.host ?? 'local'}`
+    let p = cache.get(key)
+    if (!p) {
+      p = isSessionProcessAlive(s)
+      cache.set(key, p)
+    }
+    return p
+  }
+}
+
+/** The tasks the scan set names (a failure leaves the map empty: an unread task counts as an org node). */
+async function loadTaskMap(sessions: readonly SessionRecord[]): Promise<Map<string, Task>> {
+  const taskMap = new Map<string, Task>()
+  try {
+    const taskIds = [...new Set(sessions.map(s => s.taskId).filter((id): id is string => !!id))]
+    const { listTasksByIds, listTasks } = await import('./task-manager.js')
+    const tasks = HEALTH_V2 ? await listTasksByIds(taskIds) : await listTasks()
+    for (const t of tasks) taskMap.set(t.id, t)
+  } catch (err) {
+    log.session.warn('health monitor: failed to load tasks for phase lookup', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+  return taskMap
+}
+
+/**
+ * A 'reaps' monitor's gate on a host (session-channel/host-boot.ts): `ready` is false until the
+ * boot's attach of its own sessions had the leader's word on them and its passes ran (before that a
+ * row with no manager yet would be judged by its transcript's age while the attach still takes it),
+ * and `excluded` names the rows the leader took back, which are no longer this host's to stop.
+ */
+export interface ReapsGate {
+  ready(): boolean
+  excluded(): ReadonlySet<string>
+}
+
 export class SessionHealthMonitor {
+  private readonly phases: HealthMonitorPhases
+  private readonly reapsGate: ReapsGate | null
+  constructor(opts: { phases?: HealthMonitorPhases; gate?: ReapsGate } = {}) {
+    this.phases = opts.phases ?? 'all'
+    this.reapsGate = opts.gate ?? null
+  }
+
   private handle: PeriodicHandle | null = null
   private tickCount = 0
   /** Phases that overran their deadline and still run (name → where it started): a later
@@ -361,12 +421,18 @@ export class SessionHealthMonitor {
 
   start(): void {
     if (this.handle) return
+    const reaps = this.phases === 'reaps'
     this.handle = runPeriodic(
-      'health-monitor.check',
+      reaps ? 'health-monitor.reaps' : 'health-monitor.check',
       HEALTH_CHECK_INTERVAL_MS,
       HEALTH_CHECK_BUDGET_MS,
       (ctx) => this.runTick(ctx),
     )
+    // Only the full tick slows down on an empty set, so only it needs the snap back.
+    if (reaps) {
+      log.session.info('session health monitor started (idle exit and live limit only)', { intervalMs: HEALTH_CHECK_INTERVAL_MS, budgetMs: HEALTH_CHECK_BUDGET_MS })
+      return
+    }
     // Adaptive interval: any session activity snaps the cadence back to 30s.
     // (Slow-down to 5min happens in checkInner when the active set stays empty.)
     // Global subscriber gated by an interest prefix — the interest set keeps
@@ -384,7 +450,7 @@ export class SessionHealthMonitor {
     if (this.handle) {
       this.handle.stop()
       this.handle = null
-      bus.unsubscribe('health-monitor-adaptive')
+      if (this.phases !== 'reaps') bus.unsubscribe('health-monitor-adaptive')
       log.session.info('session health monitor stopped')
     }
   }
@@ -465,7 +531,36 @@ export class SessionHealthMonitor {
 
   /** One tick, metered for the time it waits on other machines (remote-wait.ts). */
   private runTick(ctx: TickContext): Promise<void> {
-    return withRemoteWaitMeter(() => this.checkInner(ctx))
+    return withRemoteWaitMeter(() => (this.phases === 'reaps' ? this.reapsInner(ctx) : this.checkInner(ctx)))
+  }
+
+  /**
+   * A 'reaps' tick: REAP_PHASES over the sessions this server judges (judgedHereRecords: on a host,
+   * its own rows; nothing while it stands down for an older leader), as checkInner runs them, under
+   * the same deadlines. The scan set is checkInner's working set: non-terminal and not archived.
+   */
+  private async reapsInner(ctx: TickContext): Promise<void> {
+    this.tickCount++
+    if (this.reapsGate && !this.reapsGate.ready()) return
+    const { listSessionsWhere, listSessionsForHealthScan, isTerminalSession, updateSessionRecord } = await import('./session-tracker.js')
+    let sessions: SessionRecord[]
+    try {
+      const excluded = this.reapsGate?.excluded() ?? new Set<string>()
+      const keep = (s: Readonly<SessionRecord>): boolean => !isTerminalSession(s) && !s.archived && !excluded.has(s.claudeSessionId)
+      // Only the rows it keeps are copied (tests/core/session-store-copy-callers.test.ts).
+      sessions = judgedHereRecords(HEALTH_V2 ? (await listSessionsForHealthScan()).filter(keep) : await listSessionsWhere(keep))
+    } catch (err) {
+      log.session.warn('health monitor: failed to list sessions', { error: err instanceof Error ? err.message : String(err) })
+      return
+    }
+    if (sessions.length === 0) return
+    const taskMap = await loadTaskMap(sessions)
+    const cachedIsAlive = livenessMemo()
+    const halt = (): boolean => ctx.overBudget() || this.dependentPhaseInFlight()
+    if (halt()) return
+    const stopped = await this.phase('idleTimeout', ctx, new Set<string>(), () => this.checkIdleTimeout(sessions, updateSessionRecord, taskMap, cachedIsAlive, ctx))
+    if (halt()) return
+    await this.phase('liveLimit', ctx, new Set<string>(), () => this.enforceLiveLimit(sessions, updateSessionRecord, taskMap, cachedIsAlive, stopped, ctx))
   }
 
   private async checkInner(ctx: TickContext): Promise<void> {
@@ -528,16 +623,7 @@ export class SessionHealthMonitor {
     // iterates ALL sessions (including archived). Per commit 1a93276, an archived
     // record can share its claudeSessionId with a new live record — but they have
     // different pid/host/process_status and must not share a cached liveness result.
-    const livenessCache = new Map<string, Promise<boolean>>()
-    const cachedIsAlive = (s: SessionRecord): Promise<boolean> => {
-      const key = `${s.claudeSessionId}|${s.archived ? 'a' : 'l'}|${s.pid ?? 'n'}|${s.host ?? 'local'}`
-      let p = livenessCache.get(key)
-      if (!p) {
-        p = isSessionProcessAlive(s)
-        livenessCache.set(key, p)
-      }
-      return p
-    }
+    const cachedIsAlive = livenessMemo()
 
     // Ask the owning daemons to end orphaned CLIs (leaked processes). Slow
     // cadence: a leaked process doesn't need 30s precision, and the sweep's
@@ -638,17 +724,7 @@ export class SessionHealthMonitor {
       phaseMark = now
     }
 
-    let taskMap = new Map<string, Task>()
-    try {
-      const taskIds = [...new Set(sessions.map(s => s.taskId).filter((id): id is string => !!id))]
-      const { listTasksByIds, listTasks } = await import('./task-manager.js')
-      const tasks = HEALTH_V2 ? await listTasksByIds(taskIds) : await listTasks()
-      for (const t of tasks) taskMap.set(t.id, t)
-    } catch (err) {
-      log.session.warn('health monitor: failed to load tasks for phase lookup', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-    }
+    const taskMap = await loadTaskMap(sessions)
     endPhase('loadTasks')
 
     // Detect stale handed-back sessions (stuck sub-agents)

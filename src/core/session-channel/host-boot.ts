@@ -215,8 +215,17 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     log: say,
   })
   setLeaderDisownNotice(() => stranded.poke())
+  // The idle exit waits for the boot's attach of the own sessions: the leader's word on them, then its
+  // passes (OWN_ATTACH_PASSES_MS, plus a tick's margin); the rows the leader took back are not its to stop.
+  const { OWN_ATTACH_PASSES_MS } = await import('./host-judged-lines.js')
+  let ownPassesFrom: number | null = null
+  const reapsGate = {
+    ready: (): boolean => ownPassesFrom != null && Date.now() - ownPassesFrom >= OWN_ATTACH_PASSES_MS[OWN_ATTACH_PASSES_MS.length - 1] + 30_000
+      && !(wordAwaited() && !roundHeard()),
+    excluded: (): ReadonlySet<string> => new Set(ownRowsTheLeaderDisowns().map((c) => c.row.claudeSessionId)),
+  }
   // Before the emitter subscribes: at a turn end each retrier takes it first, then the emitter stamps it.
-  const resend = await startHostResendFamily({ say })
+  const resend = await startHostResendFamily({ say, reapsGate })
   const [{ hostRunsSessionsAnyNow, onServiceWordChanged }, { bus }, { readMachineId }] = await Promise.all([import('./switch.js'), import('../event-bus.js'), import('../machine-id.js')])
   const [{ leaderPresence }, { setHostStandsDown, hostStandsDown }, { getConfig }] = await Promise.all([import('../server-role.js'), import('../sessions/judge-of.js'), import('../config-manager.js')])
   // The turn ends the family skipped while standing down, for its stand-up; on the bus before the
@@ -344,6 +353,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
       })
       if (!heard) say('info', 'host sessions: no copy round of the leader\'s sessions while it was away; the own sessions are attached again without it', {})
       await stranded.run().catch(() => {})
+      ownPassesFrom = Date.now()
     },
     leaderWordPending: () => wordAwaited() && !roundHeard() && leaderPresence().answers,
     disowned: () => new Set(ownRowsTheLeaderDisowns().map((c) => c.row.claudeSessionId)),
@@ -367,6 +377,8 @@ export async function stopHostSessions(): Promise<void> {
   const c = current
   current = null
   if (!c) return
+  // The idle exit first: a stop it makes while the rest goes would find its row write refused.
+  c.resend.stopReaps?.()
   c.ownAttach()
   ;(await import('../../providers/daemon-connection.js')).setOwnSessionsLink(false)
   c.oldLeader.stop()

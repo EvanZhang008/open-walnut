@@ -28,7 +28,10 @@
  * live limit hold for a host's sessions too, the limit sized by that host's memory as its own
  * Walnut server reports it (hosts/host-loads.ts), 64 at most. Memory pressure shortens the exit
  * only on this machine (the pressure read is this machine's). A host session's quiet clock starts
- * when this server attached it, never earlier: its transcript lives on the host.
+ * when this server attached it, never earlier: its transcript lives on the host. A host whose own
+ * Walnut server runs and judges its sessions (`judge: 'host'`) applies both rules to them itself, as
+ * this machine's sessions, sized by its own memory (session-channel/host-resend.ts 'idle-exit'); the
+ * leader leaves those sessions alone.
  *
  * Why these defaults for any install: a cold resume costs a few seconds once; an idle CLI costs
  * 0.3 to 1.1 GB for as long as it lives. 30 minutes keeps a session alive across a short break in
@@ -39,7 +42,8 @@ import os from 'node:os';
 import type { SessionRecord, Task } from '../types.js';
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js';
 import { semanticLaneDecision } from '../search/semantic-default.js';
-import { execHostOf } from './session-row-owner.js';
+import { execHostOf, rowOwnedHere, thisHostKey } from './session-row-owner.js';
+import { isHostReplica } from '../server-role.js';
 
 export const DEFAULT_IDLE_EXIT_MINUTES = 30;
 /** A just-ended turn keeps its process this long before the live limit may stop it: the status
@@ -71,9 +75,31 @@ let isolatedCache: boolean | undefined;
  *  session of tests/e2e/engine-split.test.ts). An explicit setting still applies there. */
 export function isolatedServer(): boolean {
   if (isolatedCache === undefined) {
-    isolatedCache = !semanticLaneDecision({ env: { ...process.env, WALNUT_SEARCH_V2_SEMANTIC: undefined }, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME }).on;
+    isolatedCache = isolatedServerOf({ hostReplica: isHostReplica(), env: process.env, isEphemeral: IS_EPHEMERAL, walnutHome: WALNUT_HOME });
   }
   return isolatedCache;
+}
+
+/**
+ * isolatedServer's rule. On a host's own Walnut server (server-role.ts isHostReplica) only the test
+ * runner, an ephemeral child and a temp data home count: that server is a real install by how it
+ * comes to be (its leader installs it in a data dir of its own under the host root and the host's
+ * process manager starts it, with whatever HOME and task-dir variables that manager was started
+ * with), and its idle exit and live limit are the only ones its sessions get (the leader leaves a
+ * host-judged session's reaps to it, and `local_*` settings are the leader machine's, never copied:
+ * replication/config-allowlist.ts). Read as isolated there, a host kept every CLI it started.
+ */
+export function isolatedServerOf(i: { hostReplica: boolean; env: NodeJS.ProcessEnv; isEphemeral: boolean; walnutHome: string; accountHome?: string }): boolean {
+  const env = { ...i.env, WALNUT_SEARCH_V2_SEMANTIC: undefined, ...(i.hostReplica ? { HOME: undefined } : {}) };
+  return !semanticLaneDecision({
+    env, isEphemeral: i.isEphemeral, walnutHome: i.walnutHome,
+    ...(i.hostReplica ? { taskDirRoots: [] } : {}), ...(i.accountHome ? { accountHome: i.accountHome } : {}),
+  }).on;
+}
+
+/** Tests: read the server as isolated (true), as a real install (false), or by its rule again (undefined). */
+export function _setIsolatedServerForTesting(v: boolean | undefined): void {
+  isolatedCache = v;
 }
 
 /** The idle exit on this machine, in ms; null when off (setting 0; no setting on an isolated server). */
@@ -118,9 +144,11 @@ export function isHostLiveProcess(s: Pick<SessionRecord, 'host' | 'judge' | 'arc
 }
 
 /** A record of this machine whose CLI process is alive (as the record says; the health monitor
- *  corrects a dead one within a tick). SDK and embedded sessions have no process of their own. */
-export function isLocalLiveProcess(s: Pick<SessionRecord, 'host' | 'archived' | 'process_status' | 'pid' | 'provider'>): boolean {
-  if (s.host || s.archived) return false;
+ *  corrects a dead one within a tick). SDK and embedded sessions have no process of their own. On a
+ *  host's own Walnut server its own rows (they name its host key: session-row-owner.ts rowOwnedHere)
+ *  are this machine's; on the leader a row naming any host is not. */
+export function isLocalLiveProcess(s: Pick<SessionRecord, 'host' | 'judge' | 'archived' | 'process_status' | 'pid' | 'provider'>): boolean {
+  if ((s.host && !rowOwnedHere(s, thisHostKey())) || s.archived) return false;
   if (s.process_status !== 'running' && s.process_status !== 'idle') return false;
   if (s.pid == null) return false;
   return s.provider !== 'sdk' && s.provider !== 'embedded';
