@@ -151,7 +151,7 @@ export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, m
           <span className="org-thread-box-end">
             {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
             <CardWriteFailure failure={failed} box={failed?.box} />
-            <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
+            <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
             {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
           </span>
         </div>
