@@ -11,6 +11,7 @@ import type { TaskStoreActions } from '@/contexts/TasksContext';
 import { log } from '@/utils/log';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { THREADS_ICON } from './SessionMenuRow';
+import type { ChatCardsView } from './chat-cards-mode';
 
 /** A session menu's Threads rows (the desktop Open group, the phone's rows): off, the row turns them on and opens them; on, it opens or closes them, and a second row turns them off.
  *  `only`: the task keeps Threads only (threadsModeOf): the first row shows or hides its chat instead. */
@@ -26,18 +27,37 @@ export function threadsModeOf(task: Pick<Task, 'org_role' | 'threads_on' | 'thre
   return modes && task?.threads_only === true ? 'only' : 'on';
 }
 
-/** The + menu's Threads row (PlusMenuChoiceRow): its value now and the three, each with what it does. */
-export function threadsModeChoice(mode: ThreadsMode, onPick: (mode: ThreadsMode) => void): PlusMenuChoice {
+/** A pick of the + menu's Threads row: a mode, or "On, as cards" (`cards`: Threads On, the chat drawing thread cards). */
+export type ThreadsPick = ThreadsMode | 'cards';
+
+/**
+ * The + menu's Threads row (PlusMenuChoiceRow): its value now and the modes, each with what it does.
+ * `cards`: the task's chat choice (chat-cards-mode.ts), or null where "On, as cards" is not offered
+ * (experiment threads_chat_cards off); it is offered between On and Threads only.
+ */
+export function threadsModeChoice(mode: ThreadsMode, onPick: (pick: ThreadsPick) => void, cards: ChatCardsView | null = null): PlusMenuChoice {
+  const asCards = mode === 'on' && cards === 'cards';
   return {
     id: 'threads', label: 'Threads', icon: THREADS_ICON,
-    valueLabel: mode === 'off' ? 'Off' : mode === 'on' ? 'On' : 'Only',
+    valueLabel: mode === 'off' ? 'Off' : asCards ? 'Cards' : mode === 'on' ? 'On' : 'Only',
     options: [
       { id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: mode === 'off' },
-      { id: 'on', label: 'On', hint: 'Chat and threads.', picked: mode === 'on' },
+      { id: 'on', label: 'On', hint: 'Chat and threads. The chat reads as before.', picked: mode === 'on' && !asCards },
+      ...(cards ? [{ id: 'cards', label: 'On, as cards', hint: 'Chat and threads. A reply\'s part for a thread is drawn as that thread\'s card.', picked: asCards }] : []),
       { id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: mode === 'only' },
     ],
-    onPick: (id) => onPick(id as ThreadsMode),
+    onPick: (id) => onPick(id as ThreadsPick),
   };
+}
+
+/**
+ * What a pick does: the Threads mode to save on the task (null: it is that already), and the task's
+ * chat choice (`cards` true sets cards, false sets plain, undefined leaves it). On sets plain, "On,
+ * as cards" sets cards and turns Threads on where they are not; Off and Threads only leave the choice.
+ */
+export function threadsPickEffect(mode: ThreadsMode, pick: ThreadsPick): { save: ThreadsMode | null; cards: boolean | undefined } {
+  if (pick === 'cards' || pick === 'on') return { save: mode === 'on' ? null : 'on', cards: pick === 'cards' };
+  return { save: pick, cards: undefined };
 }
 
 /** Set a task's Threads mode: Off and On clear Threads only, Only keeps Threads on. True when it saved. */

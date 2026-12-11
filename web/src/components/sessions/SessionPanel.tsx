@@ -45,7 +45,7 @@ import { showChatRow } from '@/utils/chat-row-jump';
 import { ThreadToastProvider } from './ThreadPanelToast';
 import { ThreadToastBridge } from './ThreadStackFrame';
 import { ThreadModePill } from './ThreadModePill';
-import { ChatCardsChoice } from './chat-cards';
+import { useChatCardsView } from './chat-cards-mode';
 import { ThreadTreeDrawer } from './ThreadTreeDrawer';
 import { SessionRewindContext, type SessionRewindApi } from '@/contexts/SessionRewindContext';
 import { SessionRewindDialog } from './SessionRewindDialog';
@@ -251,7 +251,7 @@ import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { pureLeaderChoice, pureLeaderOffered, setTaskPureLeader } from './pure-leader-choice';
-import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
+import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, threadsPickEffect, useThreadsViewAskTick, type ThreadsPick } from './session-threads-model';
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { orgThreadsNow } from '@/components/org/useOrgThreads';
@@ -1932,16 +1932,22 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // (a save outside the task list shows only with the task's next event); Off and Only close it
   // (the effects that follow the task's switch).
   const openThreadsOnOn = useRef(false);
-  const pickThreadsMode = useLeanCallback(async (mode: ThreadsMode) => {
+  // "On, as cards" (threads_chat_cards): Threads On plus this task's chat choice, kept per task (chat-cards-mode.ts).
+  const chatCardsOffered = useExperimental('threads_chat_cards');
+  const [chatCardsView, setChatCardsView] = useChatCardsView(sessionTask?.id ?? '');
+  const pickThreadsMode = useLeanCallback(async (pick: ThreadsPick) => {
     const taskId = sessionTask?.id;
     if (!taskId || modeSaving.current) return;
+    const { save: mode, cards } = threadsPickEffect(threadsMode, pick);
+    if (cards !== undefined) setChatCardsView(cards ? 'cards' : 'plain');
+    if (!mode) return;
     modeSaving.current = true;
     setThreadsSaving(true);
     const saved = await setTaskThreadsMode(taskId, mode, taskStore);
     setThreadsSaving(false);
     modeSaving.current = false;
     openThreadsOnOn.current = saved && mode === 'on' && !leaderNode;
-  }, [sessionTask?.id, taskStore, leaderNode]);
+  }, [sessionTask?.id, taskStore, leaderNode, threadsMode, setChatCardsView]);
   useEffect(() => {
     if (!openThreadsOnOn.current || threadsMode !== 'on' || threadsSaving) return;
     openThreadsOnOn.current = false;
@@ -1957,11 +1963,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   }, [sessionTask?.id, taskStore]);
   const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => {
     const rows = [
-      ...(threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode)] : []),
+      ...(threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode, chatCardsOffered ? chatCardsView : null)] : []),
       ...(pureLeaderRow ? [pureLeaderChoice(pureLeaderPicked, pickPureLeader)] : []),
     ];
     return rows.length ? rows : undefined;
-  }, [threadsChoice, threadsMode, pickThreadsMode, pureLeaderRow, pureLeaderPicked, pickPureLeader]);
+  }, [threadsChoice, threadsMode, pickThreadsMode, chatCardsOffered, chatCardsView, pureLeaderRow, pureLeaderPicked, pickPureLeader]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.
@@ -3595,8 +3601,6 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 )}
               </>
             )}
-            {/* Thread cards in the chat (threads_chat_cards): Cards or Plain, for every chat. */}
-            <ChatCardsChoice hidden={hid('cards')} />
             {/* Threads only: the view's search key (ThreadsOnlyView fills this slot while its list is
                 drawn and the experiment is on), a tool of the page the threads are. */}
             {threadsOnly && !(onlyChatShown && onlyNarrow) && (

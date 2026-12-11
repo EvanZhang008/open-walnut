@@ -2,7 +2,7 @@
  * A reply drawn with its threads' parts as their cards (experiment threads_chat_cards): the pieces
  * (src/lib/card-chat-pieces.ts, the store's own readers) of the reply as written, each words piece
  * drawn as the chat draws a reply's words, each part as its card (chat-thread-card.tsx), in order.
- * And the chat header's Cards | Plain choice (chat-cards-mode.ts).
+ * Whether a chat draws them: chat-cards-mode.ts (the + menu's Threads row, "On, as cards").
  *
  * The reply as written is the row's own while it streams (`rawText`), else the chat's read of the
  * replies as written (written-replies.tsx, which reads for this mode too); a row it holds no text
@@ -10,13 +10,12 @@
  */
 import { useContext, useEffect, useMemo } from 'react';
 import { chatCardPieces, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
-import { SegmentedControl } from '@/components/controls';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
-import { CHAT_CARDS_VIEWS, useChatCardsOffered, useChatCardsOn, useChatCardsView, type ChatCardsView } from './chat-cards-mode';
+import { useChatCardsOn } from './chat-cards-mode';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { ReplyThreadsContext } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
@@ -68,19 +67,5 @@ export function ChatCardPieces({ pieces, msgId, rowAt, rowThreads, streaming, md
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}
     </>
-  );
-}
-
-const OPTIONS = CHAT_CARDS_VIEWS.map((v) => ({ value: v, label: v === 'cards' ? 'Cards' : 'Plain', testId: `chat-cards-${v}`, title: v === 'cards' ? 'Draw the part of a reply that answers a thread as that thread\'s card' : 'Draw every reply as plain words' }));
-
-/** The chat header's choice (a tool-row item of its own: `hidden` is the row fit's say). Nothing where the mode is not offered. */
-export function ChatCardsChoice({ hidden }: { hidden: 'true' | 'false' }) {
-  const offered = useChatCardsOffered();
-  const [view, setView] = useChatCardsView();
-  if (!offered) return null;
-  return (
-    <span className="session-header-item chat-cards-choice" data-header-id="cards" data-hidden={hidden} data-testid="chat-cards-choice">
-      <SegmentedControl<ChatCardsView> value={view} options={OPTIONS} onChange={setView} aria-label="Thread cards in the chat" horizontalKeys />
-    </span>
   );
 }

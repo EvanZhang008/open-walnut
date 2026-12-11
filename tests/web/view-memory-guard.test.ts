@@ -245,6 +245,7 @@ const KEPT: ReadonlyArray<{ file: string; state: string; key: RegExp; what: stri
   { file: 'components/board/BoardStatusView.tsx', state: 'kept', key: /usePageViewOf<KeptStatusFilter \| null>\('board', 'statusFilter2', ownerId,/, what: 'a board\'s status filter, per board' },
   { file: 'components/sessions/SessionFileExplorer.tsx', state: 'showHidden', key: /usePageView\('files', 'showHidden'/, what: 'hidden files shown in the explorer' },
   { file: 'components/sessions/SessionDiffView.tsx', state: 'treeCollapsed', key: /usePageView\('diff', 'treeCollapsed'/, what: 'the diff\'s file tree hidden' },
+  { file: 'components/sessions/chat-cards-mode.ts', state: 'view', key: /usePageViewOf<ChatCardsView>\(CHAT_CARDS_PAGE, CHAT_CARDS_NAME, taskId, 'plain',/, what: 'a chat drawing thread cards ("On, as cards" in the + menu\'s Threads row), per task, plain until picked' },
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
