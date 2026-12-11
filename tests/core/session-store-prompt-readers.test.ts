@@ -342,6 +342,20 @@ describe('ratchet (d): one writer of the sessions table', () => {
       'src/core/session-db.ts:refreshPromptStubsIn:1',
       'src/core/session-tracker.ts:scrubInheritedSessionPids:1',
     ]);
+    // An UPDATE that names its columns at run time may set the payload too, and the pattern above
+    // cannot see it. Each is listed: putSessionRow's (the row's writer, which decides the payload it
+    // binds), the stubs column's fill, and the stub refresh named above.
+    const atRunTime: string[] = [];
+    for (const { rel, text } of sources()) {
+      for (const [fn, body] of functionsOf(text)) {
+        if (/UPDATE\s+sessions\s+SET\s+\$\{/.test(body)) atRunTime.push(`${rel}:${fn}`);
+      }
+    }
+    expect(atRunTime.sort()).toEqual([
+      'src/core/session-db.ts:fillTextRefsBatch',
+      'src/core/session-db.ts:putSessionRow',
+      'src/core/session-db.ts:refreshPromptStubsIn',
+    ]);
   });
 });
 

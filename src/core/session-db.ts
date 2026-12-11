@@ -362,8 +362,15 @@ export function readChannelCursor(handle: DatabaseType, hostId: string): { logId
   return row ? { logId: row.log_id, seq: Number(row.seq) || 0 } : null;
 }
 
-/** Inside the caller's write transaction: keep `cursor` as the host's position. */
+/**
+ * Inside the caller's write transaction: keep `cursor` as the host's position. Its row is changed
+ * where it is: a REPLACE deletes the row and inserts it again, which writes the table's page and
+ * the primary key's (2026-12-10, the live server: about 110 of these a minute, two pages each, 41%
+ * of the frames of the sessions database's WAL).
+ */
 export function writeChannelCursor(handle: DatabaseType, hostId: string, cursor: { logId: string; seq: number }): void {
+  const moved = prepared(handle, 'UPDATE session_channel_cursor SET log_id = ?, seq = ? WHERE host_id = ?').run(cursor.logId, cursor.seq, hostId);
+  if (Number(moved.changes ?? 0) > 0) return;
   prepared(handle, 'INSERT OR REPLACE INTO session_channel_cursor (host_id, log_id, seq) VALUES (?, ?, ?)').run(hostId, cursor.logId, cursor.seq);
 }
 
@@ -427,7 +434,7 @@ export function sessionIdentitiesInStore(): string[] {
 
 /**
  * The sessions copy's one write (replication/kinds/sessions.ts): rows in as
- * they came (INSERT OR REPLACE, every column), removed ids out, one
+ * they came (putSessionRow: every column of a new row, the columns that differ of a stored one), removed ids out, one
  * transaction. On a host replica it runs on the follower apply connection, the
  * only handle that may write the copy; session-tracker's read cache sees the
  * commit through `PRAGMA data_version`. Off a host replica (tests) it uses the
@@ -898,7 +905,8 @@ function ownRowWriter(): DatabaseType | null {
   if (ownRows.handle) return ownRows.handle;
   getDb();
   const h = openApplyConnection(SESSION_DB_PATH, 'sessions (own rows)');
-  // A REPLACE deletes the row it replaces: the delete trigger must see that too.
+  // A REPLACE deletes the row it replaces: the delete trigger must see that too. (A stored row of
+  // this host is updated where it is, putSessionRow: the update trigger reads the row as stored.)
   h.pragma('recursive_triggers = ON');
   h.exec('CREATE TEMP TABLE IF NOT EXISTS own_host (k TEXT NOT NULL); DELETE FROM temp.own_host;');
   h.prepare('INSERT INTO temp.own_host (k) VALUES (?)').run(ownRows.hostKey);
@@ -1473,17 +1481,18 @@ export function readSessionPrompts(handle: DatabaseType, sid: string): SessionPr
 }
 
 /** What the writes of this process cost since it started (the `memory sample` line's sessionStore note). */
-const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0 };
+const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0, rowsUpdated: 0 };
 export function sessionRowWriteStats(): Readonly<typeof writeStats> { return { ...writeStats }; }
 export function _resetSessionRowWriteStatsForTesting(): void { for (const k of Object.keys(writeStats) as (keyof typeof writeStats)[]) writeStats[k] = 0; }
 
 /**
- * The one writer of a session row (every INSERT OR REPLACE of `sessions` is this one), and of its
- * prompt rows, in the caller's transaction on `handle`. `changes` names the prompts the caller sets
- * or clears; every other prompt stays as stored (`from`: the row to read it from, a rename's or a
- * copy's old id). A prompt row is written only when its text differs from the stored one. A
- * persona needs a profile: a record without one has none. A row stored as this write would leave
- * it is not written again (rowStoredAs).
+ * The one writer of a session row (every INSERT, REPLACE and whole-row UPDATE of `sessions` is this
+ * one), and of its prompt rows, in the caller's transaction on `handle`. `changes` names the
+ * prompts the caller sets or clears; every other prompt stays as stored (`from`: the row to read it
+ * from, a rename's or a copy's old id). A prompt row is written only when its text differs from the
+ * stored one. A persona needs a profile: a record without one has none. A row stored as this write
+ * would leave it is not written again, and a stored row that differs is changed where it is, in the
+ * columns that differ (columnsThatDiffer): only a row not stored yet is inserted.
  */
 export function putSessionRow(
   handle: DatabaseType, session: SessionRecord, changes: PromptChanges = {},
@@ -1542,9 +1551,29 @@ export function putSessionRow(
   for (const c of cols) bound[c] = row[c] === undefined ? null : row[c];
   const names = cols.join(', ');
   const values = cols.map((c) => '@' + c).join(', ');
-  // A row stored as this write would leave it is left alone (rowStoredAs).
-  const same = !opts.insert && rowStoredAs(handle, cols, bound, session);
-  if (!same) handle.prepare(opts.insert ? `INSERT INTO sessions (${names}) VALUES (${values})` : `INSERT OR REPLACE INTO sessions (${names}) VALUES (${values})`).run(bound);
+  // A row stored as this write would leave it is left alone; one that differs is updated in the
+  // columns that differ; one not stored (or one this writer may not compare) takes the whole row.
+  const differ = opts.insert ? null : columnsThatDiffer(handle, cols, bound, session);
+  const same = differ?.length === 0;
+  let updated = false;
+  if (differ?.length) {
+    // One statement per set of columns that differ, the least lately used let go (a Map keeps the order its keys were set in).
+    let kept = updateStatements.get(handle);
+    if (!kept) updateStatements.set(handle, kept = new Map());
+    const key = differ.join(',');
+    let stmt = kept.get(key);
+    if (stmt) kept.delete(key);
+    else {
+      stmt = handle.prepare(`UPDATE sessions SET ${differ.map((c) => `${c} = @${c}`).join(', ')} WHERE claude_session_id = @claude_session_id`);
+      if (kept.size >= UPDATE_STATEMENTS_MAX) kept.delete(kept.keys().next().value as string);
+    }
+    kept.set(key, stmt);
+    const changedValues: Record<string, unknown> = { claude_session_id: bound.claude_session_id };
+    for (const c of differ) changedValues[c] = bound[c];
+    // No row took it (it cannot be: the compare just read it): the whole row is written below.
+    updated = Number(stmt.run(changedValues).changes ?? 0) > 0;
+  }
+  if (!same && !updated) handle.prepare(opts.insert ? `INSERT INTO sessions (${names}) VALUES (${values})` : `INSERT OR REPLACE INTO sessions (${names}) VALUES (${values})`).run(bound);
   // After the row: a host's own-row triggers on the prompt table ask that the row is its own.
   let promptRows = 0;
   for (const k of clears) {
@@ -1564,39 +1593,58 @@ export function putSessionRow(
   writeStats.writes += 1;
   writeStats.writeMs += ms;
   if (ms > writeStats.writeMaxMs) writeStats.writeMaxMs = ms;
-  if (!same) writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
+  if (updated) writeStats.rowsUpdated += 1;
+  // The payload's bytes count only when the statement wrote it: an update of other columns leaves it where it is.
+  if (!same && (!updated || differ!.includes('payload'))) writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
 }
 
 /**
- * Is `sid`'s row stored with exactly the values this write binds (every explicit column, the
- * payload's text, the stubs column)? Then the write would put the same row back.
+ * The columns in which `sid`'s stored row differs from the values this write binds (every explicit
+ * column, the payload's text, the stubs column): none when the write would put the same row back.
+ * Null: no row is stored, or this writer may not compare it (below): the whole row is written.
  *
  * Why (2026-12-09): the live server wrote 89 GiB to disk in a day, its files no larger.
  * sessions.sqlite took 50 MiB of it in ten minutes: 2,087 row writes of a 27 KB payload each, most
  * of them a host's facts merged into a row they did not change (1,430 facts in those ten minutes).
  * A REPLACE deletes the row and inserts it again, so each one rewrote the payload's overflow
- * pages and every index entry of the row for nothing.
+ * pages and every index entry of the row for nothing. 2026-12-10: the writes that did change the
+ * row were still REPLACEs, 16 pages each for a 24 KB payload; an UPDATE of the columns that differ
+ * keeps the row's place, leaves the index entries of the other columns alone, leaves the payload's
+ * pages alone when it is not one of them, and when it is and keeps its length writes only the
+ * pages whose bytes changed (2 to 9 pages a write).
  *
  * One primary-key seek that compares inside SQLite (the stored payload never becomes a JS string:
  * the store's reads are bounded, tests/core/session-store-prompt-readers.test.ts), against the row
  * as it is NOW on `handle`, never a row the caller read earlier: two writes of one id in a
  * transaction (A to B, then back to A) must both be made. On a host's own-row writer only a row of
- * that host is left alone: a write of any other row still reaches the statement, whose triggers
- * refuse it as before.
+ * that host is compared: a write of any other row still reaches the REPLACE, whose triggers refuse
+ * it as before (and a row of another owner written as this host's is refused by the UPDATE's own
+ * trigger, on the row as stored).
+ *
+ * What an UPDATE leaves that a REPLACE did not: the row's rowid; a column of an older table that
+ * no build names any more (a REPLACE set it NULL, nothing reads it); and the one-session-per-task
+ * triggers run only when `task_id` or `archive_reason` is one of the columns written, which are
+ * the two columns their rule reads (sessions/one-session-per-task.ts).
  */
-function rowStoredAs(handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord): boolean {
-  if (ownRows?.handle === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return false;
+function columnsThatDiffer(handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord): string[] | null {
+  if (ownRows?.handle === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return null;
   const key = cols.join(',');
-  let sql = sameRowSql.get(key);
+  let sql = differSql.get(key);
   if (!sql) {
     // `IS`: a NULL equals a NULL. The id by `=`, so the seek is the primary key's.
-    sql = `SELECT 1 FROM sessions WHERE claude_session_id = @claude_session_id AND ${cols.filter((c) => c !== 'claude_session_id').map((c) => `${c} IS @${c}`).join(' AND ')}`;
-    sameRowSql.set(key, sql);
+    sql = `SELECT ${cols.filter((c) => c !== 'claude_session_id').map((c) => `${c} IS @${c} AS ${c}`).join(', ')} FROM sessions WHERE claude_session_id = @claude_session_id`;
+    differSql.set(key, sql);
   }
-  return prepared(handle, sql, 'pluck').get(bound) === 1;
+  const equal = prepared(handle, sql).get(bound) as Record<string, unknown> | undefined;
+  if (!equal) return null;
+  return Object.keys(equal).filter((c) => Number(equal[c]) !== 1);
 }
-/** rowStoredAs's statement text per column list (two at most: with the stubs column, and a fixture's table without it). */
-const sameRowSql = new Map<string, string>();
+/** columnsThatDiffer's statement text per column list (two at most: with the stubs column, and a fixture's table without it). */
+const differSql = new Map<string, string>();
+
+/** The most UPDATE statements putSessionRow keeps per connection, one per set of columns that differ (a turn's, a status change's, a title's: a few dozen in practice). */
+const UPDATE_STATEMENTS_MAX = 64;
+const updateStatements = new WeakMap<DatabaseType, Map<string, ReturnType<DatabaseType['prepare']>>>();
 
 /** Keep `text` as `sid`'s prompt `k`, unless the table holds it already (its hash). True: written. */
 function writePromptRow(handle: DatabaseType, sid: string, k: PromptKey, text: string): boolean {

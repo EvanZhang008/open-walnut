@@ -142,7 +142,7 @@ describe('held whole records of the one-row session lookups', () => {
   it('the order of a task\'s sessions is the statement\'s, as before', async () => {
     await seed();
     await warm();
-    // INSERT OR REPLACE gives a written row a new rowid, which moves it in `WHERE task_id = ?`.
+    // A written row keeps its rowid (it is updated where it is), so its place in `WHERE task_id = ?` stays.
     await updateSessionRecord('w-1', { title: 'moved' });
     expect((await getSessionsForTask('task-a')).map((s) => s.claudeSessionId)).toEqual(freshForTask('task-a').map((s) => s.claudeSessionId));
   });

@@ -211,7 +211,7 @@ registerSampleNote('sessionStore', () => {
   const sc = sessionScanStats();
   const h = wholeRecordStats();
   return  `scans=${sessionStoreStats.fullScans} plainScans=${sc.plain} external=${sessionStoreStats.externalScans} scanMs=${Math.round(sessionStoreStats.scanMs)} clonedRows=${sessionStoreStats.clonedRows} drops=unnamed:${sessionStoreStats.dropUnnamed},openTx:${sessionStoreStats.dropOpenTx},foreign:${sessionStoreStats.dropForeign} unlocked=${sessionStoreStats.unlockedWrites}`
-    + ` writes=${w.writes} sameRows=${w.rowsSame} writeMs=${Math.round(w.writeMs)} writeMaxMs=${Math.round(w.writeMaxMs)} payloadBytesWritten=${w.payloadBytesWritten} promptRowsWritten=${w.promptRowsWritten} promptShadowMismatches=${w.shadowMismatches}`
+    + ` writes=${w.writes} updatedRows=${w.rowsUpdated} sameRows=${w.rowsSame} writeMs=${Math.round(w.writeMs)} writeMaxMs=${Math.round(w.writeMaxMs)} payloadBytesWritten=${w.payloadBytesWritten} promptRowsWritten=${w.promptRowsWritten} promptShadowMismatches=${w.shadowMismatches}`
     + ` wholeHeld=${h.entries} wholeHits=${h.hits} wholeMisses=${h.misses} wholeForgotten=${h.forgotten} wholeCleared=${h.cleared}`;
 });
 registerBurstContext('sessionStore', () => ({ ...sessionStoreStats, scanMs: Math.round(sessionStoreStats.scanMs) }));

@@ -10,7 +10,7 @@
  * The rule lives on the session store, the source of truth: every write that
  * would give a task a second row is refused in code, and SQLite triggers
  * (armed once the legacy data is split) refuse it too. Triggers, not a unique
- * index: the store writes with INSERT OR REPLACE, which settles a unique
+ * index: the store writes a row it does not hold with INSERT OR REPLACE, which settles a unique
  * conflict by DELETING the other row, so an index would turn any write that
  * slips past the guard into a silent loss of the task's conversation. A trigger
  * aborts the write instead. Task-side fields (`session_id`, the legacy

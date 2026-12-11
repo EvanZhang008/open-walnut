@@ -58,6 +58,7 @@ describe('applyHostChannelBatch', () => {
       const apply = [
         'SELECT * FROM sessions WHERE claude_session_id = ?',
         'SELECT log_id, seq FROM session_channel_cursor WHERE host_id = ?',
+        'UPDATE session_channel_cursor SET log_id = ?, seq = ? WHERE host_id = ?',
         'INSERT OR REPLACE INTO session_channel_cursor (host_id, log_id, seq) VALUES (?, ?, ?)',
         'SELECT 1 FROM session_leader_drops WHERE claude_session_id = ?',
         'SELECT total_changes() AS n',
@@ -65,6 +66,10 @@ describe('applyHostChannelBatch', () => {
         'DELETE FROM temp.session_rows_changed',
       ]
       expect(texts.filter((t) => apply.includes(t))).toEqual([])
+      // The row's own UPDATE is kept per set of columns that differ: the same change again prepares nothing.
+      const updates = texts.filter((t) => t.startsWith('UPDATE sessions SET '))
+      expect(updates.length).toBeGreaterThan(0)
+      expect(new Set(updates).size).toBe(updates.length)
     } finally {
       spy.mockRestore()
     }

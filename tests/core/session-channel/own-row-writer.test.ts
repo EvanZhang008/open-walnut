@@ -81,6 +81,9 @@ describe('the own-row writer of a host replica', () => {
     expect(await tracker.createSessionRecord('born-own', '', 'p', '/tmp', { host: KEY })).toMatchObject({ judge: 'host' })
     await tracker.createSessionRecord('h-3', '', 'p', '/tmp', own('h-3') as never)
     await expect(tracker.updateSessionRecord('h-3', { host: 'elsewhere' })).rejects.toThrow(sessionDb.NOT_OWN_ROW)
+    // The leader's row written as this host's: its stored row is not this host's, whatever the new one says.
+    await expect(tracker.updateSessionRecord('leader-row', { host: KEY, judge: 'host' } as never)).rejects.toThrow(sessionDb.NOT_OWN_ROW)
+    expect(await tracker.getSessionByClaudeId('leader-row')).not.toMatchObject({ host: KEY })
     expect(await tracker.deleteSessionRecords(['leader-row'], 'test').catch((e: Error) => e.message)).toMatch(sessionDb.NOT_OWN_ROW)
     expect(await tracker.getSessionByClaudeId('leader-row')).not.toBeNull()
   })
