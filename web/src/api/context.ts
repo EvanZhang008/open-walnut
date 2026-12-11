@@ -72,20 +72,30 @@ export interface SessionContextPart {
   text: string;
 }
 
+/** Why a session's first request size is not shown (src/core/sessions/session-context-layers.ts FirstRequestUnread). */
+export type FirstRequestUnread = 'remote' | 'no-path' | 'missing' | 'archived' | 'not-yet' | 'bounded' | 'timeout';
+
 /** GET /api/context/layers (src/core/sessions/session-context-layers.ts). */
 export interface SessionContextLayers {
   sessionId: string;
   taskId?: string;
   engine: string;
-  /** At its start: a record. */
-  start: { stored: boolean; promptChars: number; split: 'recorded' | 'matched' | 'whole'; layers: SessionPromptLayer[] };
-  /** With its messages: a preview of now, and when each hint was last told. */
-  messages: { parts: SessionContextPart[]; told: Array<{ kind: string; name: string; at: string }> };
-  /** After a compaction: a preview of now. */
-  compaction: { lastAt?: string; parts: SessionContextPart[] };
+  /** At its start: a record, with which start stored it and when (absent when not recorded). */
+  start: {
+    stored: boolean; promptChars: number; split: 'recorded' | 'matched' | 'whole'; layers: SessionPromptLayer[];
+    by?: 'launch' | 'restart'; at?: string;
+    /** The engine took Walnut's start text another way, kept nowhere. */
+    notRecorded?: string;
+    /** What the startup hook would read back if it started now (no copy of a past start is kept). */
+    startup?: SessionContextPart;
+  };
+  /** With its messages: a preview of the next message, when each hint was last told, and what only a message calls for. */
+  messages: { parts: SessionContextPart[]; told: Array<{ kind: string; name: string; at: string }>; conditional: string[] };
+  /** After a compaction: a preview of now; `hooked` false when the engine gets no note after one. */
+  compaction: { lastAt?: string; hooked: boolean; parts: SessionContextPart[] };
   /** Its first request's input tokens, measured. */
   firstRequest?: { tokens: number };
-  firstRequestWhy?: string;
+  firstRequestUnread?: FirstRequestUnread;
 }
 
 /** What a task session reads, part by part. */

@@ -213,6 +213,7 @@ const PASSING: Record<string, string> = {
   'components/org/OrgChartSheet.tsx#panel': 'a panel inside the org chart sheet, itself passing',
   'components/sessions/SessionRewindDialog.tsx#guardStep': 'a step of the rewind dialog',
   'components/sessions/SessionUsageDialog.tsx#panel': 'a panel of the usage dialog',
+  'components/org/AgentMemoryPanel.tsx#panel': 'the Director dialog\'s own element, for its focus handling (useDialogFocus)',
   'components/org/OrgRulesDialog.tsx#panel': 'the element of the ORG rules dialog, for its focus trap',
   'components/tasks/FilterMenu.tsx#page': 'a level of the filter menu',
   'hooks/useReviewSidebar.ts#fullscreen': 'the question review blown up over the chat, an overlay',

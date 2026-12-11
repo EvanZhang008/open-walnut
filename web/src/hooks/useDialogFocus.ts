@@ -8,12 +8,36 @@
  */
 import { useEffect, useRef } from 'react';
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/**
+ * Every control the browser puts in the Tab order. The trap moves focus on every Tab (below), so a
+ * kind left out here can never be reached by keyboard inside a dialog: a fold's native `<summary>`
+ * was (2026-12-11 design review: What it reads and Memory & instructions could not open a layer).
+ * A summary is a stop only as its details' first summary, as the browser has it.
+ */
+const FOCUSABLE = [
+  'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])',
+  'textarea:not([disabled])', 'iframe', 'audio[controls]', 'video[controls]', '[contenteditable]:not([contenteditable="false"])',
+  'details > summary:first-of-type', '[tabindex]',
+].join(', ');
+
+/**
+ * Inside a closed fold, past its summary: not reachable. Chromium hides a closed details' body with
+ * content-visibility, which still gives it boxes (getClientRects), and a focus() there does nothing,
+ * so the trap stood still on the fold's summary (2026-12-11: Tab never left the first fold).
+ */
+function inClosedFold(el: HTMLElement): boolean {
+  for (let d = el.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])') ?? null) {
+    const summary = d.querySelector(':scope > summary');
+    if (!summary || !summary.contains(el)) return true;
+  }
+  return false;
+}
 
 /** The panel's Tab stops in DOM order, visible ones only (`selector`: what counts as one). */
 export function tabStops(root: ParentNode, selector = FOCUSABLE): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(selector))
-    .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
+    .filter((el) => el.tabIndex >= 0 && !el.closest('fieldset:disabled') && !inClosedFold(el)
+      && el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
 }
 
 /**

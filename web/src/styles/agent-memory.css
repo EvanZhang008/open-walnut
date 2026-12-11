@@ -48,9 +48,6 @@
   padding: 8px 12px; font-size: var(--font-size-md); font-weight: 600; color: var(--fg);
 }
 .am-fold[open] > summary { border-bottom: 1px solid var(--border); }
-/* The size after a fold's name: its own room, since a phone lays a summary out as a flex line, which
-   drops a plain space between its name and the size (choice-controls.css). */
-.am-fold > summary > .am-count { margin-inline-start: 0.35em; }
 .am-fold-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .am-text {
   margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;
@@ -59,9 +56,10 @@
 }
 /* A text to read in a box of its own (MemoryFold.tsx ReadingArea): at most 12 whole lines tall with no
    bottom inset, so its edge never slices a line in half and its last line reads whole at the end; the
-   side with more to scroll fades, as under the panel's pinned head and footer. */
+   side with more to scroll fades, as under the panel's pinned head and footer. A wheel or a swipe that
+   reaches its end goes on scrolling the dialog (the browser's own scroll chaining, never contained). */
 .am-read { position: relative; }
-.am-read > .am-read-text { max-height: calc(12 * 1.5em + 8px); padding-bottom: 0; overscroll-behavior: contain; }
+.am-read > .am-read-text { max-height: calc(12 * 1.5em + 8px); padding-bottom: 0; }
 .am-read::before, .am-read::after {
   content: ''; position: absolute; left: 0; right: 0; height: 24px; pointer-events: none; z-index: 1; display: none;
 }

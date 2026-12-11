@@ -36,6 +36,7 @@ import { Fold, kChars } from './MemoryFold';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useScrollEdges } from '@/hooks/useScrollEdges';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/agent-memory.css';
 import { ICON_CLOSE } from '../common/Icons';
@@ -57,7 +58,7 @@ function OwnMemory({ load, open }: { load: Load<AgentMemory>; open?: boolean }) 
   const { memory, chars, limit, own_chars: own = chars, kept_chars: kept = 0 } = load.value;
   const over = chars > limit;
   return (
-    <Fold testId="am-own-memory" open={open} summary={<>Its own MEMORY.md<span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
+    <Fold testId="am-own-memory" open={open} summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
       {over && (
         // Over only by the lines Walnut keeps, entries still land: said quietly, not as an error.
         <p className={ROOM.fits(own, kept) ? 'am-hint' : 'am-hint am-error'} data-testid="am-own-memory-over">{ROOM.overShort(own, kept)}</p>
@@ -126,7 +127,11 @@ function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
   const [own, setOwn] = useState<Load<AgentMemory>>({ state: 'loading' });
   const name = orgDisplayTitle(task);
   const [scrollBox, edges] = useScrollEdges();
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   useModalOverlay(onClose);
+  // Focus moves in, Tab stays inside (its fold's summary too), and goes back to the menu's button on close.
+  useDialogFocus(panel, `Memory: ${name}`);
+  useEffect(() => { scrollBox(panel); }, [panel, scrollBox]);
   useEffect(() => {
     let live = true;
     fetchAgentMemory(task.id)
@@ -138,7 +143,7 @@ function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
     <div className="app-modal-overlay wn-scrim" onMouseDown={onClose}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={keepKeysInside}>
       <div className="app-modal am-modal wn-dialog" role="dialog" aria-modal="true" aria-label={`Memory: ${name}`}
-        data-testid="agent-memory-panel" data-director="true" ref={scrollBox}
+        data-testid="agent-memory-panel" data-director="true" tabIndex={-1} ref={setPanel}
         data-more-above={edges.above || undefined} data-more-below={edges.below || undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
           <div className="am-head-text">

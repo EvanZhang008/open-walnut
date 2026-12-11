@@ -4,10 +4,14 @@
  * part, its name and size; a click shows its words. The parts are the server's
  * (GET /api/context/layers, src/core/sessions/session-context-layers.ts), named in one place
  * (src/core/sessions/prompt-layers.ts), in three groups named by when they reach the session:
- *  - At its start: the layers of its start prompt, as the session holds them (a record);
- *  - With its messages: what its next message would carry now (a preview), and when each was told;
- *  - After a compaction: what Walnut would add if it compacted now (a preview).
- * Its first request's size, measured, is the pinned foot.
+ *  - At its start: the layers of the prompt of its latest start (a record, with which start and
+ *    when), and for Main or a VP what its startup hook would read back now (a preview);
+ *  - With its messages: a preview of the next message, what only a message calls for (named), and
+ *    when each hint was told;
+ *  - After a compaction: what Walnut would add if it compacted now (a preview), or that its engine
+ *    gets nothing then.
+ * The pinned foot is one line, its first request's measured size or why it is not shown; what it
+ * counts opens under it. Every size has its unit (size()).
  *
  * The rows are Memory & instructions' folds (org/MemoryFold.tsx); a long text scrolls in its own box.
  * Opened from the session menu (desktop and phone) through a tiny store and drawn by one host in App
@@ -16,14 +20,14 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchSessionContextLayers, type SessionContextLayers, type SessionContextPart, type SessionPromptLayer } from '@/api/context';
+import { fetchSessionContextLayers, type FirstRequestUnread, type SessionContextLayers, type SessionContextPart, type SessionPromptLayer } from '@/api/context';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useScrollEdges } from '@/hooks/useScrollEdges';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useExperimental } from '@/hooks/useExperimental';
 import { LoadingState, UnavailableState, EmptyState } from '@/components/common/EmptyState';
-import { Fold, ReadingArea, kChars } from '@/components/org/MemoryFold';
+import { Fold, ReadingArea } from '@/components/org/MemoryFold';
 import { log } from '@/utils/log';
 import { pointInTime } from '@/utils/time';
 import { ICON_CLOSE } from '../common/Icons';
@@ -46,53 +50,91 @@ function closeSessionContextLayers(): void {
 
 const LABEL = 'What this session reads';
 const total = (parts: ReadonlyArray<{ chars: number }>) => parts.reduce((n, p) => n + p.chars, 0);
-const characters = (n: number) => `${n.toLocaleString('en-US')} characters`;
+/**
+ * Every size in this view, rows and group totals alike, in one format with its unit: under a
+ * thousand as it is, else thousands with one decimal ("418 characters", "6.0k characters"), so the
+ * numbers line up as the eye reads down a list; the open row's detail line says the exact count.
+ */
+const size = (n: number): string => (n < 1000 ? `${n} character${n === 1 ? '' : 's'}` : `${(n / 1000).toFixed(1)}k characters`);
+const exact = (n: number): string => `${n.toLocaleString('en-US')} character${n === 1 ? '' : 's'}`;
+
+/** The footer's one line when the first request's size is not shown: its reason, from the server. */
+const UNREAD: Record<FirstRequestUnread, string> = {
+  remote: 'First request: not read, its transcript is on another machine.',
+  'no-path': 'First request: not read, where its transcript is is not known.',
+  missing: 'First request: not read, its transcript file is missing.',
+  archived: 'First request: not read, its transcript is archived.',
+  'not-yet': 'First request: not in its transcript yet.',
+  bounded: 'First request: no usage found in the part of its transcript read.',
+  timeout: 'First request: the read of its transcript timed out.',
+};
 
 function Row({ part, testId }: { part: SessionPromptLayer | SessionContextPart; testId: string }) {
   return (
-    <Fold testId={testId} summary={<>{part.name}<span className="am-count">· {kChars(part.chars)}</span></>}>
-      <p className="am-hint">{part.source}.</p>
+    <Fold testId={testId} summary={<>{part.name}<span className="am-count">· {size(part.chars)}</span></>}>
+      <p className="am-hint" data-testid="scl-detail">{part.source}. {exact(part.chars)}.</p>
       <ReadingArea text={part.text} testId="scl-text" label={part.name} />
     </Fold>
   );
 }
 
-function Group({ title, size, testId, children }: { title: string; size: number; testId: string; children: ReactNode }) {
+function Group({ title, size: chars, testId, children }: { title: string; size?: number; testId: string; children: ReactNode }) {
   return (
     <section className="scl-group" data-testid={testId} aria-label={title}>
       <div className="scl-group-head">
         <span className="am-label">{title}</span>
-        <span className="am-count">{characters(size)}</span>
+        {chars !== undefined && <span className="am-count">{size(chars)}</span>}
       </div>
       {children}
     </section>
   );
 }
 
+/** Which start the prompt is from, and when, as its record says. */
+function startLine(start: SessionContextLayers['start']): string {
+  const when = start.at ? `, ${pointInTime(start.at)}` : '';
+  const which = start.by === 'launch'
+    ? `The prompt of its latest start: its first launch${when}. A restart that replays this prompt keeps it.`
+    : start.by === 'restart'
+      ? `The prompt of its latest start: a restart that rebuilt it${when}.`
+      : 'The prompt it runs on, as stored. Which start stored it, and when, is not recorded.';
+  const split = start.split === 'recorded'
+    ? ' Split where Walnut built each part.'
+    : start.split === 'matched'
+      ? ' Its start did not record where each part begins, so only parts that read word for word as today\'s are named.'
+      : ' Walnut could not read today\'s parts in time, so it shows as one row.';
+  return which + split;
+}
+
 function Body({ data }: { data: SessionContextLayers }) {
   const { start, messages, compaction } = data;
   return (
     <>
-      <Group title="At its start" size={start.promptChars} testId="scl-start">
-        {!start.stored
-          ? <EmptyState size="row" title="No start prompt stored" hint="A session started before Walnut stored its prompt has none to show." />
-          : (
-            <p className="am-hint">
-              {start.split === 'recorded' && 'The prompt it started with, as stored, split where Walnut built each part.'}
-              {start.split === 'matched' && 'The prompt it started with, as stored. It started before Walnut recorded where each part begins, so only parts that read word for word as today\'s are named.'}
-              {start.split === 'whole' && 'The prompt it started with, as stored. Walnut could not read today\'s parts in time, so it shows as one row.'}
-            </p>
-          )}
-        <div className="scl-list">
-          {start.layers.map((l) => <Row key={l.id} part={l} testId={`scl-layer-${l.id}`} />)}
-        </div>
+      <Group title="At its start" size={start.stored ? start.promptChars : undefined} testId="scl-start">
+        {start.stored && <p className="am-hint" data-testid="scl-start-when">{startLine(start)}</p>}
+        {!start.stored && start.notRecorded && <EmptyState size="row" title="Its start text is not recorded" hint={start.notRecorded} testId="scl-not-recorded" />}
+        {!start.stored && !start.notRecorded && <EmptyState size="row" title="No start prompt stored" hint="A session started before Walnut stored its prompt has none to show." />}
+        {start.layers.length > 0 && (
+          <div className="scl-list">
+            {start.layers.map((l) => <Row key={l.id} part={l} testId={`scl-layer-${l.id}`} />)}
+          </div>
+        )}
+        {start.startup && (
+          <>
+            <p className="am-hint scl-sub" data-testid="scl-startup-label">If it started now: what its startup hook would read back. Walnut keeps no copy of what its last start got.</p>
+            <div className="scl-list"><Row part={start.startup} testId="scl-startup" /></div>
+          </>
+        )}
       </Group>
 
       <Group title="With its messages" size={total(messages.parts)} testId="scl-messages">
-        <p className="am-hint" data-testid="scl-messages-preview">Sent with messages now: a preview of what its next message would carry, not a record of what it was sent.</p>
+        <p className="am-hint" data-testid="scl-messages-preview">Preview of the next message: what Walnut would add to any message it is sent now, not a record of what it was sent.</p>
         {messages.parts.length > 0
           ? <div className="scl-list">{messages.parts.map((p) => <Row key={p.id} part={p} testId={`scl-msg-${p.id}`} />)}</div>
-          : <EmptyState size="row" title="Nothing beside its words now" />}
+          : <EmptyState size="row" title="Nothing Walnut would add to its next message now" />}
+        {messages.conditional.length > 0 && (
+          <p className="am-hint" data-testid="scl-conditional">Added only when a message calls for it: {messages.conditional.join('; ')}.</p>
+        )}
         {messages.told.length > 0 && (
           <p className="am-hint" data-testid="scl-told">
             Told before, and not due again now: {messages.told.map((t) => `${t.name} (${pointInTime(t.at)})`).join(', ')}.
@@ -100,16 +142,37 @@ function Body({ data }: { data: SessionContextLayers }) {
         )}
       </Group>
 
-      <Group title="After a compaction" size={total(compaction.parts)} testId="scl-compaction">
+      <Group title="After a compaction" size={compaction.hooked ? total(compaction.parts) : undefined} testId="scl-compaction">
         <p className="am-hint" data-testid="scl-compaction-preview">
           {compaction.lastAt ? `Last compacted ${pointInTime(compaction.lastAt)}. ` : 'It has not compacted yet. '}
-          If it compacted now: a preview of what Walnut would add, not a record of a past compaction.
+          {compaction.hooked
+            ? 'If it compacted now: a preview of what Walnut would add, not a record of a past compaction.'
+            : 'This engine gets no note from Walnut after a compaction.'}
         </p>
-        {compaction.parts.length > 0
+        {compaction.hooked && (compaction.parts.length > 0
           ? <div className="scl-list">{compaction.parts.map((p) => <Row key={p.id} part={p} testId={`scl-compact-${p.id}`} />)}</div>
-          : <EmptyState size="row" title="Nothing Walnut would add now" />}
+          : <EmptyState size="row" title="Nothing Walnut would add now" />)}
       </Group>
     </>
+  );
+}
+
+/** The pinned foot: one short line (the measured first request, or why it is not shown); the rest opens under it. */
+function Foot({ data }: { data: SessionContextLayers }) {
+  const line = data.firstRequest
+    ? `First request: ${data.firstRequest.tokens.toLocaleString('en-US')} tokens, measured.`
+    : UNREAD[data.firstRequestUnread ?? 'not-yet'];
+  return (
+    <div className="wn-dialog-foot scl-foot" data-testid="scl-not-walnut">
+      <details className="scl-foot-more">
+        <summary data-testid="scl-first-request">{line}</summary>
+        <p className="am-hint">
+          {data.firstRequest
+            ? 'Measured from its transcript: its start prompt, its first message with what Walnut added to it, and the parts Walnut does not write: the engine\'s own prompt and tools, the skill list and the repository\'s instruction files. Those are not shown here.'
+            : 'Walnut does not write the engine\'s own prompt and tools, the skill list or the repository\'s instruction files, so they are not shown here. Its first request\'s size, when its transcript has it, counts them too.'}
+        </p>
+      </details>
+    </div>
   );
 }
 
@@ -164,13 +227,7 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
         {state.error && <UnavailableState size="section" title="Could not read what it reads" detail={state.error} />}
         {!state.error && !data && <LoadingState size="section" title="Reading its parts…" />}
         {data && <Body data={data} />}
-        {data && (
-          <p className="am-hint wn-dialog-foot scl-foot" data-testid="scl-not-walnut">
-            {data.firstRequest
-              ? `Its first request read ${data.firstRequest.tokens.toLocaleString('en-US')} tokens in all, measured: its start prompt, its first message with what Walnut added to it, and what Walnut does not write (the engine's own prompt and tools, the skill list, the repository's instruction files).`
-              : `Walnut does not write the engine's own prompt and tools, the skill list or the repository's instruction files; they are not shown here. ${data.firstRequestWhy ?? ''}`}
-          </p>
-        )}
+        {data && <Foot data={data} />}
       </div>
     </div>,
     document.body,

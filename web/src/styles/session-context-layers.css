@@ -8,3 +8,11 @@
 .scl-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .scl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .scl-list > .am-fold { margin-top: 0; }
+/* The size after a row's name: its own room, since a phone lays a summary out as a flex line, which
+   drops a plain space between its name and the size (choice-controls.css). Here only: Memory &
+   instructions keeps its own look. */
+.scl-modal .am-fold > summary > .am-count { margin-inline-start: 0.35em; }
+.scl-sub { margin-top: 8px; }
+/* The pinned foot is one short line; what the number counts opens under it (a phone gave it four lines). */
+.scl-foot-more > summary { font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); cursor: pointer; }
+.scl-foot-more > .am-hint { margin-top: 4px; }
