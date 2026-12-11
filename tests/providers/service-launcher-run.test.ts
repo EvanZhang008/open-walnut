@@ -50,10 +50,16 @@ function stub(name: string, mode = 'good'): string {
     '  m=$(cat "$d/$n.mode"); now=$(date +%s); [ "$m" = hangterm ] && trap "" TERM',
     '  case $m in hang|hangterm) ;; *) b=$(cat "$d/$n.busy" 2>/dev/null || echo 0); echo "$now $b $$" > "$WALNUT_LAUNCHER_DIR/hb.$$" && mv -f "$WALNUT_LAUNCHER_DIR/hb.$$" "$WALNUT_LAUNCHER_DIR/heartbeat";; esac',
     // <name>.adopts: the version says what it takes over (detached/adopts) before it is ready.
-    '  if [ $r = 0 ] && [ "$m" != noready ]; then [ -f "$d/$n.adopts" ] && echo host-exec > "$WALNUT_LAUNCHER_DIR/../detached/adopts"; printf "pid=%s\\n" $$ > "$WALNUT_LAUNCHER_DIR/ready"; r=1; tr=$now; fi',
+    '  if [ $r = 0 ] && [ "$m" != noready ]; then [ -f "$d/$n.adopts" ] && echo host-exec > "$WALNUT_LAUNCHER_DIR/../detached/adopts"; printf "pid=%s\\n" $$ > "$WALNUT_LAUNCHER_DIR/ready"; r=1; fi',
+    // crash:N, quit:N and leave:N count from the launcher's commit (its state leaves trial), not from
+    // ready: on a loaded host the launcher may see ready after more than N s, which made an exit meant
+    // for the probation a trial's exit (2026-12-11, a land's guard run).
+    '  if [ $r = 1 ] && [ $tr = 0 ] && ! grep -q "^phase=trial" "$WALNUT_LAUNCHER_DIR/state" 2>/dev/null; then tr=$now; fi',
+    '  if [ $tr != 0 ]; then',
     '  case $m in crash:*) [ $((now - tr)) -ge ${m#crash:} ] && exit 3;; quit:*) [ $((now - tr)) -ge ${m#quit:} ] && exit 0;; esac',
-    // leave:N: a planned exit N s after ready (it prepared for an update an older Walnut runs), said first.
+    // leave:N: a planned exit N s after the commit (it prepared for an update an older Walnut runs), said first.
     '  case $m in leave:*) if [ $((now - tr)) -ge ${m#leave:} ]; then printf "pid=%s\\nreason=update\\n" $$ > "$WALNUT_LAUNCHER_DIR/leaving"; exit 1; fi;; esac',
+    '  fi',
     '  case $m in beat:*) /bin/sleep ${m#beat:};; *) /bin/sleep 0.2;; esac',
     'done',
     '',
@@ -124,6 +130,8 @@ const alive = (pid: number): boolean => {
 }
 /** The stub processes running now, by name. */
 const live = (name?: string) => runs(name).filter((r) => alive(r.pid))
+/** The launcher recorded `pid` as its service (service.pid, written a moment after the start). */
+const recorded = (pid: number) => read(path.join(L, 'service.pid')).split('\n')[0] === String(pid)
 /** A live process's environment (Linux /proc; these tests run on Linux). */
 const envOf = (pid: number): Record<string, string> => Object.fromEntries(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]))
 
@@ -333,8 +341,8 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // so a later start of the same version (a crash, a kill) is a plain one and checks nothing again.
     const pid = live('v1')[0]!.pid
     expect(envOf(pid).WALNUT_LAUNCHER_PUTBACK).toBe('1')
-    await until(() => !fs.existsSync(path.join(L, 'putback')), 'the put-back mark cleared at ready')
-    expect(read(path.join(L, 'launcher.log'))).toMatch(/the put-back version .*v1 is ready/)
+    // The launcher removes the mark, then logs it: the wait is for both.
+    await until(() => !fs.existsSync(path.join(L, 'putback')) && /the put-back version .*v1 is ready/.test(read(path.join(L, 'launcher.log'))), 'the put-back mark cleared at ready')
     process.kill(pid, 'SIGKILL')
     await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 'v1 started again')
     expect(envOf(live('v1')[0]!.pid).WALNUT_LAUNCHER_PUTBACK).toBeUndefined()
@@ -583,6 +591,8 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const first = launch(script)
     await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
+    // Killed before it wrote service.pid, it would leave a service no launcher knows (a ps shim slows that write).
+    await until(() => recorded(pid), 'service.pid names it')
     process.kill(first.pid!, 'SIGKILL')
     await sleep(1_000)
     expect(alive(pid)).toBe(true)
@@ -605,6 +615,8 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const first = launch(script)
     await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
+    // Killed before it wrote service.pid, it would leave a service no launcher knows (a ps shim slows that write).
+    await until(() => recorded(pid), 'service.pid names it')
     process.kill(first.pid!, 'SIGKILL')
     await sleep(500)
     launch(script)
