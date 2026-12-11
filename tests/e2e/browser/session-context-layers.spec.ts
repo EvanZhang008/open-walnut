@@ -108,18 +108,19 @@ test.describe('desktop', () => {
     await menu.getByTestId('session-kebab-context-layers').click()
     const dialog = page.getByTestId('session-context-layers')
     await expect(dialog.getByTestId('scl-start')).toBeVisible({ timeout: 20_000 })
-    // The focus moved in, and Tab stays inside.
+    // The focus moved in.
     const focusInside = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="session-context-layers"]'))
     await expect.poll(focusInside).toBe(true)
-    for (let i = 0; i < 12; i++) {
-      await page.keyboard.press('Tab')
-      expect(await focusInside(), `Tab ${i + 1}`).toBe(true)
-    }
     const start = dialog.getByTestId('scl-start')
     for (const id of ['opening', 'place', 'charter']) await expect(start.getByTestId(`scl-layer-${id}`)).toContainText(/· [\d.]+k?/)
     await expect(start).toContainText('split where Walnut built each part')
     await expect(start.locator('[data-testid^="scl-layer-unmatched-"]')).toHaveCount(0)
     await shot(dialog, '1-what-it-reads')
+    // Tab stays inside.
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab')
+      expect(await focusInside(), `Tab ${i + 1}`).toBe(true)
+    }
 
     // A long layer reads in its own box; the dialog keeps its height.
     const height = async () => (await dialog.boundingBox())!.height
@@ -162,6 +163,7 @@ test.describe('desktop', () => {
     await rules.scrollIntoViewIfNeeded()
     await rules.locator('summary').click()
     await expect(rules.getByTestId('scl-text')).toContainText(LATE_RULE)
+    await rules.getByTestId('scl-text').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await shot(dialog, '4-with-its-messages')
     await rules.locator('summary').click()
 
@@ -187,6 +189,7 @@ test.describe('desktop', () => {
     await note.scrollIntoViewIfNeeded()
     await note.locator('summary').click()
     await expect(note.getByTestId('scl-text')).toContainText(RULE)
+    await note.getByTestId('scl-text').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await shot(dialog, '5-after-a-compaction')
     await dialog.getByRole('button', { name: 'Close' }).click()
     await expect(dialog).toHaveCount(0)

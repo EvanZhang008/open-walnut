@@ -14,7 +14,7 @@
  * (the menu closes at once), as the raw view is. It takes the focus, keeps Tab inside, and gives the
  * focus back on close (useDialogFocus).
  */
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { fetchSessionContextLayers, type SessionContextLayers, type SessionContextPart, type SessionPromptLayer } from '@/api/context';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
@@ -131,6 +131,18 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
   }, [sessionId]);
   useModalOverlay(closeSessionContextLayers);
   useDialogFocus(panel, LABEL);
+  // The menu row that opened it is gone with its menu: the focus goes back to the menu's button, the
+  // session panel's on a desktop, the top bar's on a phone.
+  const opener = useRef<HTMLElement | null>(null);
+  if (!opener.current) {
+    opener.current = document.querySelector<HTMLElement>(`.session-panel[data-session-id="${CSS.escape(sessionId)}"] .session-panel-header .task-kebab-btn`)
+      ?? document.querySelector<HTMLElement>('.phone-topbar .task-kebab-btn');
+  }
+  useEffect(() => () => {
+    const back = opener.current;
+    const at = document.activeElement;
+    if (back?.isConnected && (!at || at === document.body || !at.isConnected)) back.focus({ preventScroll: true });
+  }, []);
   // One stable ref for both: the focus trap's panel and the scroll cue's box.
   const boxRef = useCallback((el: HTMLDivElement | null) => { setPanel(el); scrollBox(el); }, [scrollBox]);
   const phone = usePhoneLayout();
