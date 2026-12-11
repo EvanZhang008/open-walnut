@@ -143,10 +143,16 @@ older quiet report. Only the newest check is replayed, not a backlog of quiet ch
 
 The server ignores duplicate and older reports, so reconnects cannot add failed checks, audit
 rows or notices twice. A latest error replay updates the check status, not the failure budget or
-stop policy: the outage may have caused it. The returning host retries within one interval instead
-of waiting out its failure backoff. A deliberate re-arm starts its error budget over. A daemon restart
-re-arms checks within one polling interval, including the minimum ten-second interval, without
-resetting the script's cursor, seen ids, fire budget or pending fires.
+stop policy: the outage may have caused it. A returning host whose latest check failed while no
+server took its report retries within one interval instead of waiting out its failure backoff; a
+failure a server already read waits for its slot. A deliberate re-arm (a resume, a set that held the
+trigger again) starts its error budget over and checks within seconds. A restart never checks
+early: the same trigger, armed again from the set on disk or from the server's push after a reboot
+emptied the runtime dir, keeps the slot its last run set (last run plus its cadence); a slot that
+passed while nothing ran is caught up once, within one polling interval (the minimum ten-second
+interval too), and a trigger that never ran runs within seconds. Nothing resets the script's
+cursor, seen ids, fire budget or pending fires. (2026-12-11: every deploy armed checks 15 s out, so
+a 2 h check on the Mac ran six times in 2.5 h.)
 
 ### Who delivers a fire: the daemon decides
 

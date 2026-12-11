@@ -466,6 +466,7 @@ export const DAEMON_SOURCE_FILES = [
   // The gzipped manifest lists of replica.sync, and the trigger checks no server took yet: same rule.
   'src/providers/replica-sync-gz.ts',
   'src/providers/trigger-unsent-checks.ts',
+  'src/providers/trigger-kept-slot.ts',
   // The claude argv frame of a resume whose spawn record is lost (bridgeResume).
   'src/providers/claude-session-argv.ts',
   // Per-turn snapshots and the rewind guard: same import-or-inline rule.
@@ -639,6 +640,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/replica-sync-gz.ts',
   'src/providers/tool-call-output.ts',
   'src/providers/trigger-unsent-checks.ts',
+  'src/providers/trigger-kept-slot.ts',
   // The places macOS guards (follower reads, host_exec cwds, uploads never touch them on the loop).
   'src/core/hosts/mac-places.ts',
   // A call that needs the leader waits out its restart (leader-stop-notice-v1).

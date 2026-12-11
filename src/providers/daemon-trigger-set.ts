@@ -44,6 +44,15 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
   // is still reconciling sessions.
   const TRIGGER_FIRST_RUN_DELAY_MS = 5_000
   const TRIGGER_BOOT_RUN_DELAY_MS = 15_000
+  /**
+   * The Walnuts whose set this server holds: read from triggers.json at boot, or armed from a push
+   * since. A trigger of one of them that is not armed now was left out of that set (paused, deleted)
+   * or is new, so arming it is on purpose. Only a Walnut's first push after a boot that found no file
+   * of its set (a reboot emptied the runtime dir) arms the triggers coming back from before it.
+   */
+  const knownSets = new Set<string>()
+  /** Triggers this server disarmed (a pause, a delete, a set that left them out): arming one again is on purpose. */
+  const disarmedHere = new Set<string>()
 
   /**
    * One Walnut's triggers.json read at boot; `home` is '' for the legacy file. `skip`:
@@ -69,11 +78,13 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     const scope = triggerScopeOf(home)
     scope.configured = defs
     if (!home && parsedFile.scoped !== 1) scope.inherited = true
+    knownSets.add(home)
     // A pause made here while the server was away holds across a restart too.
     for (const def of effectiveTriggerDefs(home, defs)) {
       // Leave a tick's headroom: even the minimum cadence checks within one interval at boot.
       const delay = def.check ? Math.min(TRIGGER_BOOT_RUN_DELAY_MS, def.everyMs - TRIGGER_TICK_MS) : TRIGGER_BOOT_RUN_DELAY_MS
-      armedTriggers.set(triggerKey(home, def.id), newArmedTrigger(home, def, readTriggerState(home, def.id, now), now + delay, now))
+      // The same trigger after a restart: it keeps the slot its last run set (a deploy is no reason to check early).
+      armedTriggers.set(triggerKey(home, def.id), newArmedTrigger(home, def, readTriggerState(home, def.id, now), now, delay, { keepSlot: true }))
     }
     // Released clocks with fires still unacked go on replaying them.
     for (const rawDef of Array.isArray(parsedFile.draining) ? parsedFile.draining : []) {
@@ -183,6 +194,7 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
     for (const [key, entry] of [...armedTriggers]) {
       if (entry.home !== home || ids.has(entry.def.id)) continue
       armedTriggers.delete(key)
+      disarmedHere.add(key)
       if (entry.def.clock) released.push(releaseClock(entry.def.id, entry))
     }
     let drainingChanged = drainingTriggers.size !== drainingBefore
@@ -201,11 +213,18 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
       const draining = drainingTriggers.get(key)
       if (draining) { drainingTriggers.delete(key); drainingChanged = true }
       const state = draining ? draining.state : readTriggerState(home, def.id, now)
+      // A trigger of a Walnut whose set this server does not hold yet (the first push after a reboot
+      // emptied the runtime dir) comes back from before the restart: it keeps its slot. One it
+      // disarmed itself, or that the set it holds left out, is re-armed on purpose (a resume: "the
+      // first check runs within seconds", ops/triggers.ts) or is new.
+      const keepSlot = !draining && !disarmedHere.has(key) && !knownSets.has(home)
+      disarmedHere.delete(key)
       // A deliberate re-arm gets a fresh error budget, as the server's resume does. Boot preserves it.
-      state.consecutiveErrors = 0
-      armedTriggers.set(key, newArmedTrigger(home, def, state, now + TRIGGER_FIRST_RUN_DELAY_MS, now, !!draining))
+      if (!keepSlot) state.consecutiveErrors = 0
+      armedTriggers.set(key, newArmedTrigger(home, def, state, now, TRIGGER_FIRST_RUN_DELAY_MS, { keepSlot, keepFires: !!draining }))
     }
     if (drainingChanged) void persistTriggersFile(home)
+    knownSets.add(home)
     return released
   }
 
@@ -412,13 +431,17 @@ export function createDaemonTriggerSet<W extends TriggerSocket>(deps: DaemonTrig
         // and takes only what is newer than what it holds. Each stays kept until this socket is heard a
         // beat later (trigger-unsent-checks.ts): a Mac that sleeps again right after it connected read none.
         const checked = entry.state.lastCheck
+        // Failed while no server took its report (the host was away): read before the replay below.
+        const failedAway = checked?.outcome === 'error' && (entry.state.unsentChecks ?? []).some((c) => c.id === entry.def.id && c.atMs === checked.atMs)
         const sentAt = Date.now()
         for (const c of entry.state.unsentChecks ?? []) {
           if (c.id === entry.def.id && c.atMs !== checked?.atMs) sendCheck(entry, { ...c, replay: true }, sentAt, ws)
         }
         if (entry.def.check && checked?.id === entry.def.id) {
           // A failed offline check gets another chance within this interval, not the outage's backoff.
-          if (checked.outcome === 'error' && !entry.running) {
+          // Only one no server took: a failure the server already read (it ran while a server was
+          // there) waits for its slot, or every restart of the server would run a failing check early.
+          if (failedAway && !entry.running) {
             entry.nextRunAtMs = Math.min(entry.nextRunAtMs, now + Math.min(TRIGGER_FIRST_RUN_DELAY_MS, entry.def.everyMs - TRIGGER_TICK_MS))
           }
           sendCheck(entry, { ...checked, nextRunAtMs: entry.nextRunAtMs, replay: true }, sentAt, ws)

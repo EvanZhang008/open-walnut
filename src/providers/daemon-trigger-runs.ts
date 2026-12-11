@@ -9,6 +9,7 @@
  * as it was; deps carry the runtime's own names.
  */
 import type { CheckCallers, PendingFire, TriggerDef, TriggerHostState } from './trigger-check-core.js'
+import { firstCheckAtMs, keptSlotMs } from './trigger-kept-slot.js'
 import { keepUnsentCheck } from './trigger-unsent-checks.js'
 import { otherWalnutDataRefusal } from './own-walnut-first.js'
 import type { ClockHostStart } from './clock-host-start-core.js'
@@ -148,9 +149,19 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     return Number.isFinite(raw) && raw > 0 ? Math.max(500, raw) : HOST_DELIVERY_GRACE_MS
   }
 
-  function newArmedTrigger(home: string, def: TriggerDef, state: TriggerHostState, nextRunAtMs: number, now: number, keepFires = false): ArmedTrigger {
-    const entry: ArmedTrigger = { home, def, state, nextRunAtMs, running: false, fireSentAt: new Map(), armedAtMs: now }
-    if (def.clock) armClock(entry, now, nextRunAtMs - now, keepFires)
+  /**
+   * Arm `def` over `state`, its first run `delayMs` out at the soonest. `keepSlot`: the same trigger
+   * coming back (a restart of this server, a reboot that lost its set), so a check keeps the slot its
+   * last run set (firstCheckAtMs); without it (new, resumed, handed back) it runs after `delayMs`.
+   * A clock keeps its own slot either way (armClock). `keepFires`: as armClock's.
+   */
+  function newArmedTrigger(home: string, def: TriggerDef, state: TriggerHostState, now: number, delayMs: number, opts: { keepSlot: boolean; keepFires?: boolean }): ArmedTrigger {
+    const entry: ArmedTrigger = { home, def, state, nextRunAtMs: now + delayMs, running: false, fireSentAt: new Map(), armedAtMs: now }
+    if (def.clock) armClock(entry, now, delayMs, opts.keepFires === true)
+    else if (def.check && opts.keepSlot) {
+      const cadence = triggerCadenceMs(entry)
+      entry.nextRunAtMs = firstCheckAtMs(keptSlotMs(state, cadence), cadence, now, delayMs)
+    }
     // Armed as it is (a trigger that runs keeps running), but said: its script sits in the other Walnut's data.
     if (def.check && otherWalnutDataOf(def.check)) logMsg('warn', 'trigger check names ~/.open-walnut, another Walnut\'s data on this host', { id: def.id })
     return entry

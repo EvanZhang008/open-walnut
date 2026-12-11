@@ -30,9 +30,8 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import * as ops from '../../src/core/cron/ops.js'
 import { applyTriggerFired } from '../../src/core/cron/trigger-apply.js'
 import type { CronServiceState } from '../../src/core/cron/types.js'
-import { fireMessageId, hostBatch, markHostBatch, triggerStateFileName, type PendingFire, type TriggerFiredEvent, type TriggerHostState } from '../../src/providers/trigger-check-core.js'
-import { guardedPath } from '../setup/exec-guard.js'
-import { TRIGGER_BUN as BUN, TriggerDaemon, killTriggerDaemons, sleep, waitFor, type Twin } from '../helpers/trigger-daemon.js'
+import { fireMessageId, hostBatch, markHostBatch, type PendingFire, type TriggerFiredEvent, type TriggerHostState } from '../../src/providers/trigger-check-core.js'
+import { TRIGGER_BUN as BUN, TriggerDaemon, killTriggerDaemons, sleep, triggerHost, waitFor, type Twin } from '../helpers/trigger-daemon.js'
 
 describe('hostBatch: a host delivery cut by a restart goes again as the same batch, by the same id', () => {
   const fire = (seq: number): PendingFire => ({ seq, atMs: 1_000 + seq, items: [], durationMs: 1, arbitrated: true })
@@ -87,36 +86,7 @@ afterEach(() => {
   orphans.clear()
 })
 
-/** One host's dirs, kept across its daemon's restarts. */
-function host(twin: Twin, name: string, extraEnv: Record<string, string> = {}) {
-  const t = fs.mkdtempSync(path.join(base, `${twin}-${name}-`))
-  const dir = (n: string) => path.join(t, n)
-  for (const n of ['h', 'tmp']) fs.mkdirSync(dir(n))
-  const HOME = dir('h')
-  const env: Record<string, string> = {
-    HOME, PATH: guardedPath([], '/usr/bin:/bin'), TMPDIR: dir('tmp'), LANG: 'C', SHELL: '/bin/sh',
-    WALNUT_DAEMON_DIR: dir('run'), WALNUT_TRIGGER_STATE_DIR: dir('durable'),
-    WALNUT_STREAMS_DIR: dir('st'), WALNUT_LEGACY_STREAMS_DIR: dir('ls'), WALNUT_SPAWN_JOURNAL: dir('sj.jsonl'),
-    WALNUT_JOURNAL_DIR: dir('j'), WALNUT_TASK_DIR_ROOT: dir('tasks'), WALNUT_TRIGGER_REPLAY_MS: '1500',
-    // The daemon ends with this test process, whatever happens to the test.
-    WALNUT_DAEMON_PARENT_PID: String(process.pid),
-    XDG_STATE_HOME: path.join(HOME, '.local', 'state'), XDG_CONFIG_HOME: path.join(HOME, '.config'),
-    XDG_CACHE_HOME: path.join(HOME, '.cache'), XDG_DATA_HOME: path.join(HOME, '.local', 'share'),
-    ...extraEnv,
-  }
-  return {
-    dir, env,
-    /** Start this host's daemon (again), and say hello as a server does. */
-    async start(): Promise<TriggerDaemon> {
-      const d = await TriggerDaemon.start(twin, { mode: '--start', env, runDir: dir('run'), cwd: HOME })
-      const hello = await d.rpc({ cmd: 'hello' })
-      expect(hello.capabilities as string[]).toContain('triggers-v1')
-      return d
-    },
-    statePath: (id: string) => path.join(dir('durable'), triggerStateFileName(id)),
-    state(id: string): TriggerHostState { return JSON.parse(fs.readFileSync(this.statePath(id), 'utf8')) as TriggerHostState },
-  }
-}
+const host = (twin: Twin, name: string, extraEnv: Record<string, string> = {}) => triggerHost(base, twin, name, extraEnv)
 
 const itemIds = (fire: Record<string, unknown>) => (fire.items as Array<{ id: string }>).map((i) => i.id)
 const node = (script: string, ...args: string[]) => [process.execPath, script, ...args].map((a) => JSON.stringify(a)).join(' ')
@@ -212,6 +182,9 @@ describe.skipIf(!BUN)('a trigger across a daemon restart (standalone daemon)', (
     expect(after).toMatchObject({ epoch: before.epoch, seq: before.seq, state: { cursor: 2 }, pendingFires: [] })
     expect(after.seen).not.toHaveProperty('c')
 
+    // The killed run was the one its slot started: the finished run before it is a cadence old.
+    // (A restart before the slot keeps the slot: trigger-restart-keeps-slot.test.ts.)
+    fs.writeFileSync(h.statePath(ID), JSON.stringify({ ...after, lastRunAtMs: Date.now() - w.def.everyMs - 1_000 }))
     // The next daemon runs it by itself on its first cycle (no triggers.run), from cursor 2.
     fs.rmSync(w.hold)
     const b = await h.start()
@@ -391,6 +364,9 @@ describe.skipIf(!BUN)('a trigger across a daemon restart (standalone daemon)', (
     fs.writeFileSync(drop, '{}')
     fs.appendFileSync(w.log, 'drop-1\n')
     fs.rmSync(drop)
+    // And it stays down past the log watch's slot (a restart before the slot keeps the slot:
+    // trigger-restart-keeps-slot.test.ts), so the next daemon's first cycle is that check's.
+    fs.writeFileSync(h.statePath(LOG_ID), JSON.stringify({ ...h.state(LOG_ID), lastRunAtMs: Date.now() - w.def.everyMs - 1_000 }))
 
     const b = await h.start()
     expect(await configure(b, [w.def, nowDef])).toMatchObject({ ok: true, count: 2 })

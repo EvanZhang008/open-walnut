@@ -10,7 +10,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket } from 'ws'
+import { expect } from 'vitest'
 import { testBun } from './bun-runtime.js'
+import { guardedPath } from '../setup/exec-guard.js'
+import { triggerStateFileName, type TriggerHostState } from '../../src/providers/trigger-check-core.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 export const TRIGGER_BUN = process.env.BUN_PATH && fs.existsSync(process.env.BUN_PATH) ? process.env.BUN_PATH : testBun() ?? null
@@ -173,5 +176,36 @@ export class TriggerDaemon {
     try { this.ws.close() } catch { /* already gone */ }
     process.kill(this.pid, 'SIGKILL')
     await this.exited()
+  }
+}
+
+/** One host's dirs under `base` (a temp dir), kept across its daemon's restarts. */
+export function triggerHost(base: string, twin: Twin, name: string, extraEnv: Record<string, string> = {}) {
+  const t = fs.mkdtempSync(path.join(base, `${twin}-${name}-`))
+  const dir = (n: string) => path.join(t, n)
+  for (const n of ['h', 'tmp']) fs.mkdirSync(dir(n))
+  const HOME = dir('h')
+  const env: Record<string, string> = {
+    HOME, PATH: guardedPath([], '/usr/bin:/bin'), TMPDIR: dir('tmp'), LANG: 'C', SHELL: '/bin/sh',
+    WALNUT_DAEMON_DIR: dir('run'), WALNUT_TRIGGER_STATE_DIR: dir('durable'),
+    WALNUT_STREAMS_DIR: dir('st'), WALNUT_LEGACY_STREAMS_DIR: dir('ls'), WALNUT_SPAWN_JOURNAL: dir('sj.jsonl'),
+    WALNUT_JOURNAL_DIR: dir('j'), WALNUT_TASK_DIR_ROOT: dir('tasks'), WALNUT_TRIGGER_REPLAY_MS: '1500',
+    // The daemon ends with this test process, whatever happens to the test.
+    WALNUT_DAEMON_PARENT_PID: String(process.pid),
+    XDG_STATE_HOME: path.join(HOME, '.local', 'state'), XDG_CONFIG_HOME: path.join(HOME, '.config'),
+    XDG_CACHE_HOME: path.join(HOME, '.cache'), XDG_DATA_HOME: path.join(HOME, '.local', 'share'),
+    ...extraEnv,
+  }
+  return {
+    dir, env,
+    /** Start this host's daemon (again), and say hello as a server does. */
+    async start(): Promise<TriggerDaemon> {
+      const d = await TriggerDaemon.start(twin, { mode: '--start', env, runDir: dir('run'), cwd: HOME })
+      const hello = await d.rpc({ cmd: 'hello' })
+      expect(hello.capabilities as string[]).toContain('triggers-v1')
+      return d
+    },
+    statePath: (id: string) => path.join(dir('durable'), triggerStateFileName(id)),
+    state(id: string): TriggerHostState { return JSON.parse(fs.readFileSync(this.statePath(id), 'utf8')) as TriggerHostState },
   }
 }

@@ -344,6 +344,7 @@ SOURCES=(
   src/providers/credential-files-core.ts
   src/providers/replica-sync-gz.ts
   src/providers/trigger-unsent-checks.ts
+  src/providers/trigger-kept-slot.ts
   src/providers/claude-session-argv.ts
   src/providers/turn-snapshot-core.ts
   src/lib/leader-home-gate.ts
@@ -459,6 +460,7 @@ SOURCES=(
   src/providers/replica-sync-gz.ts
   src/providers/tool-call-output.ts
   src/providers/trigger-unsent-checks.ts
+  src/providers/trigger-kept-slot.ts
   src/core/hosts/mac-places.ts
   src/providers/leader-restart-hold.ts
   src/providers/service-log-trim.ts

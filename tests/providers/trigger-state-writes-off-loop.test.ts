@@ -83,7 +83,7 @@ function rig() {
 function dueClock(r: ReturnType<typeof rig>, id: string) {
   const now = Date.now()
   const def: TriggerDef = { id, name: 'Due clock', everyMs: 60_000, clock: { fromMs: now - 120_000, schedule: { kind: 'every', everyMs: 60_000, anchorMs: now - 120_000 } } } as TriggerDef
-  const entry = r.runs.newArmedTrigger(HOME, def, judge.emptyHostState(now), now, now)
+  const entry = r.runs.newArmedTrigger(HOME, def, judge.emptyHostState(now), now, 0, { keepSlot: false })
   entry.nextRunAtMs = now - 1
   r.store.armedTriggers.set(r.store.triggerKey(HOME, id), entry)
   r.store.triggerScopeOf(HOME).configured = [def]
@@ -128,7 +128,7 @@ describe('the trigger tick writes no file on the event loop', () => {
     // A push that briefly dropped the trigger and brought it back: a new entry, armed from the unsaved state.
     const key = r.store.triggerKey(HOME, 'clock-rearm')
     r.store.armedTriggers.delete(key)
-    const again = r.runs.newArmedTrigger(HOME, old.def, r.store.readTriggerState(HOME, 'clock-rearm', Date.now()), Number.POSITIVE_INFINITY, Date.now())
+    const again = r.runs.newArmedTrigger(HOME, old.def, r.store.readTriggerState(HOME, 'clock-rearm', Date.now()), Date.now(), Number.POSITIVE_INFINITY, { keepSlot: false })
     again.nextRunAtMs = Number.POSITIVE_INFINITY
     r.store.armedTriggers.set(key, again)
     expect(again.state.pendingFires.map((f) => f.seq)).toEqual([seq])
@@ -148,7 +148,7 @@ describe('the trigger tick writes no file on the event loop', () => {
     const ids = Array.from({ length: 11 }, (_, i) => `settle-${i}`)
     const atMs = Date.now() - 5_000
     for (const id of ids) {
-      const entry = r.runs.newArmedTrigger(HOME, { id, name: id, everyMs: 600_000, check: { run: 'true', timeoutSeconds: 10 } } as TriggerDef, judge.emptyHostState(Date.now()), Number.POSITIVE_INFINITY, Date.now())
+      const entry = r.runs.newArmedTrigger(HOME, { id, name: id, everyMs: 600_000, check: { run: 'true', timeoutSeconds: 10 } } as TriggerDef, judge.emptyHostState(Date.now()), Date.now(), Number.POSITIVE_INFINITY, { keepSlot: false })
       entry.state.unsentChecks = [{ type: 'trigger.checked', id, atMs, outcome: 'quiet', durationMs: 1 } as never]
       entry.checksOnWire = new Map([[atMs, { sentAt: atMs, to: [r.ws] }]])
       r.store.armedTriggers.set(r.store.triggerKey(HOME, id), entry)
