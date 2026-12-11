@@ -77,9 +77,11 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   const undo = useContext(AckUndoContext);
   const reopen = useContext(AckReopenContext);
   const clear = useStayClear();
-  // Its node closed it: who and why, where it went, and Reopen (node-close-stay.ts).
+  // Its node closed it: who and why, where it went, and Reopen (node-close-stay.ts). No Clear all
+  // here: beside Reopen it cut the note to a few words at the side rail's narrowest (2026-12-11
+  // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
   const closer = m.stays.get(threadId)?.closer;
-  if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={clear} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
+  if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }

@@ -37,7 +37,7 @@ const WIDTHS = [{ name: 'rail', window: 1280 }, { name: 'pane', window: 1000 }] 
 type Kind = 'card' | 'box' | 'choice' | 'node-closed' | 'approval'
 const KINDS: readonly Kind[] = ['card', 'box', 'choice', 'node-closed', 'approval']
 /** Where Clear all is not drawn, as tests/web/ack-clear-guard.test.ts EXEMPT lists them. */
-const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box'])
+const NO_CLEAR: ReadonlySet<Kind> = new Set<Kind>(['box', 'node-closed'])
 const leads = new Map<string, { project: string; lead: string; below: string; sid: string; ids: Record<Kind, string> }>()
 const made: string[] = []
 let walnutHome = ''
