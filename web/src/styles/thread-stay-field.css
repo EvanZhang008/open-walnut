@@ -12,21 +12,29 @@
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > :is(.org-answer-options, .thread-stay-field) {
   visibility: visible;
 }
-/* Where the field it holds sat in the answer row's order (actions/ask-card.css .org-answer-words). */
-.thread-stay-field { display: grid; min-width: 0; flex: 1 1 100%; order: 3; }
-.thread-stay-field > * { grid-area: 1 / 1; min-width: 0; }
+/* Where the field it holds sat in the answer row's order (actions/ask-card.css .org-answer-words). The
+   field keeps its room under the box (its height at his send: ReplyComposer holdHeight); the box is laid
+   over that room exactly, never in the flow, so it can neither grow nor shrink the card. */
+/* The field's own room in the answer row, the composer's (ask-card.css: 4 px above and below) and no more:
+   its margins on the holder, none inside it (2026-12-11: they stacked, and a click grew the card 8 px). */
+.thread-stay-field { position: relative; min-width: 0; flex: 1 1 100%; order: 3; margin-block: 4px; }
 .thread-stay-under { visibility: hidden; }
-.thread-stay-over { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
-/* His words: the bubble every box draws his words in (thread-card-boxes.css), on the right. */
-.thread-stay-said .org-thread-bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
-.thread-stay-said-pictures { display: block; margin-top: 4px; font-size: var(--font-size-sm); }
-/* The stay's word and "Sent" in one row, in the flow (never laid over the options). */
-.thread-stay-foot { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.thread-stay-field > .thread-stay-over > .thread-stay-foot > .thread-ack-stay-label {
+.thread-stay-under .org-answer-words { margin-block: 0; }
+/* The field's own box (styles/input-box.css .wn-input.is-line): his words where he typed them, the stay's
+   word and "Sent" where the keys were; words longer than the kept room are cut at its edge. */
+.thread-stay-over { position: absolute; inset: 0; box-sizing: border-box; min-height: 0; overflow: hidden; visibility: visible; }
+.thread-stay-said {
+  flex: 1 1 auto; align-self: stretch; min-width: 0; overflow: hidden;
+  padding-top: var(--input-pad); padding-bottom: var(--input-pad); line-height: 20px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.thread-stay-said-pictures { display: block; font-size: var(--font-size-sm); }
+.thread-stay-foot { display: flex; flex: none; align-items: center; gap: 8px; margin-bottom: var(--input-key-inset); }
+.thread-stay-field .thread-stay-foot > .thread-ack-stay-label {
   position: static;
   transform: none;
 }
-.thread-stay-sent { font-size: var(--font-size-sm); }
+.thread-stay-sent { font-size: var(--font-size-sm); white-space: nowrap; }
 /* The option he clicked: marked in the stay's own words colour, its outline drawn. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-answer-options [data-chosen] {
   border-color: var(--ack-stay-words) !important;
