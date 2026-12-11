@@ -73,6 +73,25 @@ function computedReplacements(file: string, text: string): Array<{ line: number;
   return out
 }
 
+/*
+ * Parsing every file that calls .replace was the whole cost of this guard: about 1,600 files and
+ * 33 MB of source, 19 s of CPU on a loaded test host, past its 15 s (2026-12-11). Most of those
+ * files pass a plain literal at every call, so a file is parsed only when one of its calls is not
+ * textually `.replace(<regex, string or name>, <string or plain template>)`. The screen only ever
+ * sends a file on to the parser: each match of SAFE_CALL holds at least one `.replace(`, so equal
+ * counts mean every call opens a match whose second argument is a literal.
+ */
+const STRING = String.raw`'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|` + '`[^`\\\\$]*`'
+const REGEX = String.raw`/(?![*/])(?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*`
+const SAFE_CALL = new RegExp(String.raw`\.replace(?:All)?\(\s*(?:${REGEX}|${STRING}|[\w$.]+)\s*,\s*(?:${STRING})\s*\)`, 'g')
+const ANY_CALL = /\.replace(?:All)?\(/g
+
+/** Whether `text` may hold a call with a computed replacement: false only when every call is plainly literal. */
+function mayPassComputedReplacement(text: string): boolean {
+  const calls = text.match(ANY_CALL)?.length ?? 0
+  return calls > 0 && (text.match(SAFE_CALL)?.length ?? 0) !== calls
+}
+
 /** Every tracked JS/TS file except tests (a test may build a pattern on purpose) and vendored code. */
 function sourceFiles(): string[] {
   const out = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf-8', maxBuffer: 64 << 20 })
@@ -81,8 +100,26 @@ function sourceFiles(): string[] {
     && !f.endsWith('.d.ts')
     && !/^tests\//.test(f)
     && !/(?:^|\/)(?:node_modules|dist|vendor|__tests__)\//.test(f)
-    && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f)
-    && fs.existsSync(path.join(ROOT, f)))
+    && !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f))
+}
+
+/** The text of each source file that may pass a computed replacement, read in parallel (a tracked file gone from the tree is skipped). */
+async function filesToParse(): Promise<Array<{ file: string; text: string }>> {
+  const files = sourceFiles()
+  const out: Array<{ file: string; text: string }> = []
+  let next = 0
+  // At most 64 files open at once: a box whose open-file limit is 256 never sees EMFILE.
+  await Promise.all(Array.from({ length: Math.min(64, files.length) }, async () => {
+    while (next < files.length) {
+      const file = files[next++]!
+      const text = await fs.promises.readFile(path.join(ROOT, file), 'utf-8').catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null
+        throw err
+      })
+      if (text !== null && mayPassComputedReplacement(text)) out.push({ file, text })
+    }
+  }))
+  return out.sort((a, b) => a.file.localeCompare(b.file))
 }
 
 describe('replacement strings are literal or a function', () => {
@@ -105,12 +142,34 @@ describe('replacement strings are literal or a function', () => {
     ])
   })
 
-  it('no replace call in the source passes a computed replacement string', () => {
+  it('the screen parses every file a computed replacement could be in, and skips only plainly literal calls', () => {
+    const literalOnly = [
+      "a.replace(/[\\]/,]+/g, '')",
+      "b.replaceAll('it\\'s', \"$&\")",
+      'c.replace(x, `plain`)',
+      "d?.replace(e.pattern, '$1-')",
+    ].join('\n')
+    expect(mayPassComputedReplacement(literalOnly)).toBe(false)
+    expect(mayPassComputedReplacement('a.trim()')).toBe(false)
+    for (const src of [
+      'a.replace(x, newStr)',
+      'a.replaceAll(x, `${y}!`)',
+      "a.replace(x, 'a' + y)",
+      "a.replace(x, 'a'\n  + y)",
+      'a.replace(x, () => newStr)',
+      "a.replace(x, cond ? '' : '$&')",
+      "a.replace(f(x, 'y'), z)",
+      "a.replace('.replace(', z)",
+      "a.replace(/x/g, '')\nb.replace(x, y)",
+    ]) {
+      expect(mayPassComputedReplacement(src), src).toBe(true)
+    }
+  })
+
+  it('no replace call in the source passes a computed replacement string', async () => {
     const offenders: string[] = []
     const seen = ALLOWED.map(() => 0)
-    for (const file of sourceFiles()) {
-      const text = fs.readFileSync(path.join(ROOT, file), 'utf-8')
-      if (!/\.replace(?:All)?\(/.test(text)) continue
+    for (const { file, text } of await filesToParse()) {
       for (const hit of computedReplacements(file, text)) {
         const i = ALLOWED.findIndex((a) => a.file === file && a.arg === hit.arg)
         if (i >= 0) seen[i]! += 1
