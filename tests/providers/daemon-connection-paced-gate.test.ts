@@ -18,7 +18,13 @@
  *     that does not);
  *   - P7: the class guard: no socket write that can reach the bulk socket exists outside
  *     sendOnce, after the gate (a source scan, with a sample that proves it catches a miss);
- *   - P8: the bulk socket closing while uploads wait fails them at once as "no link", unsent.
+ *   - P8: the bulk socket closing while uploads wait fails them at once as "no link", unsent;
+ *   - P11: a relay answer sent while a big upload is going up reaches the host before it, with its
+ *     real result: the upload goes as chunks (frame-chunks-v1, paced-chunk-send.ts) and the answer
+ *     goes between two (2026-12-10 19:57Z: a 1.15 MB picture manifest in one frame took 54 s, and
+ *     the tool lists of two new sessions behind it were answered with an error);
+ *   - P12: to a daemon without chunks the upload goes in one frame, as before, and an answer that
+ *     cannot get past it in time is still answered at once with the small error.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -32,6 +38,7 @@ import { linkFailureKind } from '../../src/providers/link-failure.js'
 import { AHEAD_MAX_SECS, PacedFrameTooSlowError } from '../../src/providers/paced-send-gate.js'
 import { UPLOAD_FRAME_MAX_SECS } from '../../src/providers/ssh-upload-budget.js'
 import { REPLICA_SYNC_GZ_CAPABILITY } from '../../src/providers/replica-sync-gz.js'
+import { FRAME_CHUNKS_CAPABILITY } from '../../src/providers/frame-chunks.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { proxyForward } from '../helpers/proxy-forward.js'
 import { waitFor } from '../helpers/poll-wait.js'
@@ -68,7 +75,7 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     statics.BULK_REDIAL_DELAY_MS = 300
     daemon = await createMockDaemon()
     daemon.omitCapabilities(QUIET_LINK)
-    for (const cmd of ['fs.writePart', 'gateway-result', 'replica.sync']) daemon.answerWith(cmd, { ok: true })
+    for (const cmd of ['fs.writePart', 'gateway-result', 'replica.sync', 'attachments.sync']) daemon.answerWith(cmd, { ok: true })
     forwards = []
   })
 
@@ -302,6 +309,81 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     expect(results.every((r) => r.err !== null || arrived.includes(r.i))).toBe(true)
     expect(inner().pacedGate.waiting).toBe(0)
   }, 30_000)
+})
+
+describe('DaemonConnection: an answer goes ahead of a big upload already going up', () => {
+  let daemon: MockDaemon
+  let conn: DaemonConnection
+  let forwards: Array<Awaited<ReturnType<typeof proxyForward>>>
+
+  beforeEach(async () => {
+    daemon = await createMockDaemon()
+    daemon.omitCapabilities(QUIET_LINK)
+    for (const cmd of ['gateway-result', 'attachments.sync']) daemon.answerWith(cmd, { ok: true })
+    forwards = []
+  })
+  afterEach(async () => {
+    _setBulkForwardForTesting(null)
+    try { conn.disconnect() } catch { /* best effort */ }
+    for (const f of forwards) f.stop()
+    await daemon.stop()
+  })
+
+  const pace = 32 * KB
+  /** A picture manifest of about 400 KB (the real one was 1.15 MB): about 13 s at the pace, in one frame. */
+  const entries = Array.from({ length: 3300 }, (_, i) => ({ k: `pictures/2026/shot-${i}-${crypto.randomBytes(6).toString('hex')}.png`, h: crypto.randomBytes(32).toString('hex'), n: 100_000 + i }))
+  /** The tool list a new session waits for: random, so gzipped it stays about 73 KB, over the 64 KB that send it down the bulk channel. */
+  const answer = (relayId: number) => ({ relayId, result: { blob: crypto.randomBytes(54 * KB).toString('base64') } })
+
+  async function race(): Promise<{ sent: boolean; small: Record<string, unknown> | null; manifest: Promise<unknown> }> {
+    _setBulkForwardForTesting(async () => {
+      const f = await proxyForward(daemon.port)
+      forwards.push(f)
+      return pacedForward(f, { bytesPerSec: pace, burstBytes: 8 * KB })
+    })
+    conn = new DaemonConnection('answer-first-host', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    await waitFor(() => conn.bulkChannelActive, 5_000, 'bulk channel up')
+    daemon.clearCommandHistory()
+    expect(JSON.stringify(entries).length).toBeGreaterThan(12 * pace)
+    const manifest = conn.send('attachments.sync', { home: '/h', entries, asOf: Date.now() }, 60_000)
+    // The manifest is going up when the session asks.
+    await waitFor(() => (conn as unknown as Inner).bulkQueuedUp() > 0, 5_000, 'the manifest going up')
+    await new Promise((r) => setTimeout(r, 1_000))
+    const kept = { reply: Promise.resolve({}) as Promise<Record<string, unknown>> }
+    // Its caller waits 10 s: behind the whole manifest the answer would need about 14 s.
+    const sent = await (conn as unknown as Inner).sendGatewayResult(answer(21), 21, kept, { answerBy: Date.now() + 10_000 })
+    const got = await kept.reply
+    return { sent, small: Object.keys(got).length > 0 ? got : null, manifest }
+  }
+
+  it('P11: the answer reaches the host before the manifest, with its real result; the manifest comes whole after', async () => {
+    const { sent, small, manifest } = await race()
+    expect(sent).toBe(true)
+    expect(small).toBeNull()
+    const at = () => daemon.getCommandHistory().map((c) => c.cmd)
+    // Arrived while the manifest still goes up: ahead of it, not behind it all.
+    expect(at()).toContain('gateway-result')
+    expect(at()).not.toContain('attachments.sync')
+    const ans = daemon.getCommandHistoryFor('gateway-result')[0]!
+    expect(ans.payload.detail).toBeUndefined()
+    expect(ans.payload.resultGz !== undefined || ans.payload.result !== undefined).toBe(true)
+    await manifest
+    expect(at().indexOf('gateway-result')).toBeLessThan(at().indexOf('attachments.sync'))
+    expect(daemon.getCommandHistoryFor('attachments.sync')[0]!.payload.entries).toEqual(entries)
+    // It went as chunks, each a frame of its own on the same socket.
+    expect(daemon.getFramesFor('attachments.sync')[0]!.chunks).toBeGreaterThan(5)
+    expect(forwards).toHaveLength(1)
+  }, 45_000)
+
+  it('P12: to a daemon without chunks the manifest goes in one frame, and the answer is the small error at once', async () => {
+    daemon.omitCapabilities([FRAME_CHUNKS_CAPABILITY, ...QUIET_LINK])
+    const { sent, small, manifest } = await race()
+    expect(sent).toBe(true)
+    expect(small).toMatchObject({ relayId: 21, errorCode: 'bad_request', detail: { tooSlow: true } })
+    await manifest
+    expect(daemon.getFramesFor('attachments.sync')[0]!.chunks).toBeUndefined()
+  }, 45_000)
 })
 
 // ── P7: the class guard ──────────────────────────────────────────────────────

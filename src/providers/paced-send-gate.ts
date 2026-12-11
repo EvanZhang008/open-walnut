@@ -15,7 +15,14 @@
  *     whether it can arrive in time (relayAnswerSecs) and answers a small error when not;
  *   - any other upload is written only once what is still going up ahead of it is a few seconds
  *     of the pace (AHEAD_MAX_SECS), so an answer written later waits behind one frame at most;
- *     it waits in order, as long as the bytes ahead keep moving.
+ *     it waits in order, as long as the bytes ahead keep moving. A big upload goes as chunks
+ *     (frame-chunks.ts, paced-chunk-send.ts), each one such a frame, so that one frame is short.
+ *
+ * Bulk still moves while answers keep coming (2026-12-11): once the upload at the head of the line
+ * has been there YIELD_MAX_SECS, an answer no longer skips it; it goes right after it instead, so
+ * an upload waits behind answers for a bounded time, and an answer then waits one more frame. Only
+ * a short head is yielded to (a chunk, at most YIELD_HEAD_MAX_SECS of the pace): a whole big frame
+ * to a daemon without chunks never holds an answer back, as before.
  *
  * tests/providers/paced-send-gate.test.ts holds the rules; tests/providers/daemon-connection-paced-gate.test.ts
  * holds DaemonConnection to them on a real paced forward.
@@ -42,6 +49,12 @@ export const FRAME_ALONE_MAX_SECS = UPLOAD_FRAME_MAX_SECS + 10
 
 /** Uploads wait while more than this many seconds of the pace are still ahead of them. */
 export const AHEAD_MAX_SECS = 3
+/** The longest an upload at the head waits while answers go ahead of it; then the next answer goes behind it. */
+export const YIELD_MAX_SECS = 8
+/** The longest head an answer may be made to wait for: a chunk (paced-chunk-send.ts CHUNK_SECS) with room. */
+export const YIELD_HEAD_MAX_SECS = 2
+/** ...or this many bytes, the smallest chunk (paced-chunk-send.ts CHUNK_MIN_BYTES, held equal by a test). */
+export const YIELD_HEAD_MIN_BYTES = 16 * 1024
 /** How often waiting frames look again. */
 export const GATE_TICK_MS = 200
 
@@ -80,9 +93,9 @@ export function fitsAlone(bytes: number, bytesPerSec: number | null): boolean {
  * Seconds a relay answer of `bytes` written now needs to reach the host, behind what is ahead;
  * null when the link is unpaced (it goes at once).
  */
-export function relayAnswerSecs(link: PacedLink, bytes: number): number | null {
+export function relayAnswerSecs(link: PacedLink, bytes: number, waitsBehind = 0): number | null {
   const pace = link.bytesPerSec()
-  return pace === null ? null : upSecs(link.aheadBytes() + bytes, pace)
+  return pace === null ? null : upSecs(link.aheadBytes() + waitsBehind + bytes, pace)
 }
 
 /** How late an answer would be: its size, what is ahead of it, the pace, the time it needs and the time left. */
@@ -99,16 +112,20 @@ interface Waiter {
   upMark: number
   stallMs: number
   deadline: number
+  /** A relay's answer that waits only for the head upload it yielded to (YIELD_MAX_SECS). */
+  first?: boolean
 }
 
 export class PacedSendGate {
   private waiters: Waiter[] = []
+  /** The waiter at the head of the line and since when it is there (its yield clock). */
+  private head: { w: Waiter; at: number } | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     private readonly host: string,
     private readonly link: PacedLink,
-    private readonly opts: { aheadMaxSecs?: number; tickMs?: number; now?: () => number } = {},
+    private readonly opts: { aheadMaxSecs?: number; yieldMaxSecs?: number; tickMs?: number; now?: () => number } = {},
   ) {}
 
   private now(): number { return this.opts.now?.() ?? Date.now() }
@@ -116,6 +133,27 @@ export class PacedSendGate {
 
   /** Frames waiting now. */
   get waiting(): number { return this.waiters.length }
+
+  /** The head upload has waited its turn behind answers long enough: the next answer goes after it. */
+  private headYielded(now = this.now()): boolean {
+    const head = this.waiters[0]
+    if (!head || head.first) return false
+    if (this.head?.w !== head) this.head = { w: head, at: now }
+    const pace = this.link.bytesPerSec()
+    if (pace === null || head.bytes > Math.max(YIELD_HEAD_MIN_BYTES, pace * YIELD_HEAD_MAX_SECS)) return false
+    return now - this.head.at >= (this.opts.yieldMaxSecs ?? YIELD_MAX_SECS) * 1000
+  }
+
+  /**
+   * Bytes a relay answer written now waits behind besides what is already on the connection: none,
+   * unless the head upload has yielded long enough, then it and the answers already queued after it.
+   */
+  answerWaitsBehind(): number {
+    if (!this.headYielded()) return 0
+    let n = 0
+    for (const [i, w] of this.waiters.entries()) { if (i > 0 && !w.first) break; n += w.bytes }
+    return n
+  }
 
   /**
    * May a frame of `bytes` be written now? null: write it now, in this same tick. A promise: write
@@ -127,11 +165,18 @@ export class PacedSendGate {
     const pace = this.link.bytesPerSec()
     if (pace === null) return null
     if (!fitsAlone(bytes, pace)) throw new PacedFrameTooSlowError(o.what, this.host, bytes, pace)
-    if (o.first) return null
-    if (this.waiters.length === 0 && this.link.aheadBytes() <= this.aheadMax(pace)) return null
     const now = this.now()
+    if (o.first && !this.headYielded(now)) return null
+    if (!o.first && this.waiters.length === 0 && this.link.aheadBytes() <= this.aheadMax(pace)) return null
     return new Promise<void>((resolve, reject) => {
-      this.waiters.push({ bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs })
+      const w: Waiter = { bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs, ...(o.first ? { first: true } : {}) }
+      // An answer goes right after the head it yielded to (and the answers already there), before every other upload.
+      if (o.first) {
+        let at = 1
+        while (at < this.waiters.length && this.waiters[at]!.first) at++
+        this.waiters.splice(at, 0, w)
+      } else this.waiters.push(w)
+      this.headYielded(now)
       this.schedule()
     })
   }
@@ -157,7 +202,8 @@ export class PacedSendGate {
     let extra = 0
     while (this.waiters.length > 0) {
       const head = this.waiters[0]!
-      if (pace === null || this.link.aheadBytes() + extra <= this.aheadMax(pace)) {
+      // An answer behind the head goes as soon as the head went, whatever is ahead (its sender judged its time).
+      if (pace === null || head.first || this.link.aheadBytes() + extra <= this.aheadMax(pace)) {
         this.waiters.shift()
         extra += head.bytes
         head.resolve()
@@ -171,6 +217,8 @@ export class PacedSendGate {
       this.waiters = this.waiters.filter((x) => x !== w)
       w.reject(new PacedGateWaitError(w.what, this.host, now - w.since, this.link.aheadBytes(), pace ?? 0))
     }
+    // The new head's yield clock starts now.
+    this.headYielded(now)
     this.schedule()
   }
 }

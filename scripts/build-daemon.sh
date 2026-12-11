@@ -422,6 +422,7 @@ SOURCES=(
   src/providers/replica-logs-core.ts
   src/providers/transfer-core.ts
   src/providers/write-part-frame.ts
+  src/providers/frame-chunks.ts
   src/providers/transfer-pack-core.ts
   src/providers/host-facts-core.ts
   src/providers/host-vitals-core.ts

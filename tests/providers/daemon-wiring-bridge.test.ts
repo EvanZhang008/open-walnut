@@ -325,9 +325,14 @@ describe('cloud bridge', () => {
       expect(standaloneSrc).toMatch(h)
     }
     const doorSrc = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-door.ts'), 'utf-8')
-    for (const h of [/ping: \(ws\) => handlers\.heard\(ws\)/, /pong: \(ws, data\) => handlers\.heard\(ws, data\)/, /message: \(ws, msg\) => \{\s*\n\s*if \(typeof msg !== 'string' && handlers\.binary && isWritePartFrame\(msg\)\) \{ handlers\.binary\(ws, msg\); return \}\s*\n\s*handlers\.message\(/]) {
+    // A frame goes through takeFrame: a chunk that does not end its message is heard at once, a refused
+    // one is answered by a handler that hears first, and a whole message reaches message or binary above.
+    for (const h of [/ping: \(ws\) => handlers\.heard\(ws\)/, /pong: \(ws, data\) => handlers\.heard\(ws, data\)/, /message: \(ws, msg\) => takeFrame\(handlers, chunks, ws, msg\)/,
+      /if \(got\.kind === 'partial' \|\| got\.kind === 'dropped'\) \{ handlers\.heard\(ws\); return \}/,
+      /if \(typeof msg !== 'string' && handlers\.binary && isWritePartFrame\(msg\)\) \{ handlers\.binary\(ws, msg\); return \}\s*\n\s*handlers\.message\(/]) {
       expect(doorSrc).toMatch(h)
     }
+    expect(standaloneSrc).toMatch(/chunkRefused: \(ws, id, error\) => \{ heardFrom\(ws\)/)
     for (const h of [/wss\.on\('connection', \(ws\) => \{\s*\n\s*heardFrom\(ws\);/, /ws\.on\('pong', \(\) => heardFrom\(ws\)\);/, /ws\.on\('ping', \(\) => heardFrom\(ws\)\);/, /ws\.on\('message', \(msg\) => \{\s*\n\s*heardFrom\(ws\);/, /\/\/ pong\s*\n\s*ws\.emit\('ping'\);/]) {
     }
   })

@@ -22,6 +22,7 @@ import { writeFifoLine } from './mock-fifo-write.mjs'
 import { createAcpDaemon, type AcpStartParams } from '../../src/providers/acp-daemon.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from '../../src/providers/daemon-capabilities.js'
 import { decodeWritePartFrame, isWritePartFrame, WRITE_PART_RAW_CAPABILITY } from '../../src/providers/write-part-frame.js'
+import { FRAME_CHUNKS_CAPABILITY, FrameChunkAssembler, isChunkFrame } from '../../src/providers/frame-chunks.js'
 import { unpackReplicaSyncLists } from '../../src/providers/replica-sync-gz.js'
 import { ARG_REF_TOKEN, ARG_REF_MIN_CHARS, argRefHash } from '../../src/providers/start-arg-refs.js'
 import { createCliArgvFiles } from '../../src/providers/cli-argv-files-core.js'
@@ -215,8 +216,8 @@ export class MockDaemon {
   private _omitCapabilities = new Set<string>()
   omitCapabilities(caps: string[]): void { this._omitCapabilities = new Set(caps) }
   /** Every frame a client sent, as it came: binary (a write-part frame) or text, the command it named, its bytes (an fs.writePart text frame's own text). */
-  private _frames: Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string }> = []
-  getFramesFor(cmd: string): Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string }> {
+  private _frames: Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string; chunks?: number }> = []
+  getFramesFor(cmd: string): Array<{ kind: 'binary' | 'text'; cmd: string | null; bytes: number; text?: string; chunks?: number }> {
     return this._frames.filter((f) => f.cmd === cmd)
   }
   /** User lines cmdSend actually wrote to a live FIFO. A `send` in the command
@@ -329,27 +330,54 @@ export class MockDaemon {
     this._connIndices.set(ws, this._connSeq++)
     ws.on('close', () => this._wsClients.delete(ws))
     ws.on('error', () => this._wsClients.delete(ws))
+    // A message that came in chunks (frame-chunks-v1), put back together as the real daemon's door does.
+    const chunks = new FrameChunkAssembler()
+    const counts = new Map<number, number>()
     ws.on('message', (data, isBinary) => {
+      // Binary bytes, or null for a text frame (`text` then holds it).
+      let bytes: Buffer | null = isBinary ? (Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)) : null
+      let text: string | null = bytes ? null : typeof data === 'string' ? data : data.toString()
+      let chunkCount: number | undefined
+      if (bytes && isChunkFrame(bytes) && !this._omitCapabilities.has(FRAME_CHUNKS_CAPABILITY)) {
+        const got = chunks.take(bytes)
+        this._chunkFrames++
+        if (got.kind === 'refused') { ws.send(JSON.stringify({ id: got.key, ok: false, error: got.error, code: 'bad_request' })); return }
+        if (got.kind === 'dropped') { this._chunkAborts++; return }
+        const key = bytes.readUInt32BE(4)
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+        if (got.kind === 'partial') return
+        chunkCount = counts.get(key)
+        counts.delete(key)
+        if (got.binary) bytes = got.bytes
+        else { bytes = null; text = got.bytes.toString('utf8') }
+      }
+      const chunked = chunkCount ? { chunks: chunkCount } : {}
       // A binary write-part frame (fs-write-part-raw-v1), read as the real daemon reads it; a daemon
       // that does not advertise it (omitCapabilities) reads every frame as text, as an older one does.
-      if (isBinary && !this._omitCapabilities.has(WRITE_PART_RAW_CAPABILITY)) {
-        const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer)
+      if (bytes && !this._omitCapabilities.has(WRITE_PART_RAW_CAPABILITY)) {
         if (isWritePartFrame(bytes)) {
           const got = decodeWritePartFrame(bytes)
-          this._frames.push({ kind: 'binary', cmd: 'error' in got ? null : String(got.frame.cmd), bytes: bytes.length })
+          this._frames.push({ kind: 'binary', cmd: 'error' in got ? null : String(got.frame.cmd), bytes: bytes.length, ...chunked })
           if ('error' in got) { ws.send(JSON.stringify({ id: got.id, ok: false, error: got.error, code: 'bad_request' })); return }
           const part = got.frame.data as Buffer
           this.handleMessage(ws, JSON.stringify({ ...got.frame, data: part.toString('base64') }))
           return
         }
       }
-      const raw = typeof data === 'string' ? data : data.toString()
+      const raw = text ?? bytes!.toString()
       let named: string | null = null
       try { named = String((JSON.parse(raw) as { cmd?: unknown }).cmd ?? '') } catch { /* not JSON: handleMessage answers */ }
-      this._frames.push({ kind: 'text', cmd: named, bytes: Buffer.byteLength(raw), ...(named === 'fs.writePart' ? { text: raw } : {}) })
+      this._frames.push({ kind: 'text', cmd: named, bytes: Buffer.byteLength(raw), ...(named === 'fs.writePart' ? { text: raw } : {}), ...chunked })
       this.handleMessage(ws, raw)
     })
   }
+
+  /** Chunk frames (frame-chunks-v1) every client sent so far. */
+  private _chunkFrames = 0
+  get chunkFrames(): number { return this._chunkFrames }
+  /** Aborts (and dropped chunks of refused messages) every client sent so far. */
+  private _chunkAborts = 0
+  get chunkAborts(): number { return this._chunkAborts }
 
   async stop(): Promise<void> {
     // Kill all session processes

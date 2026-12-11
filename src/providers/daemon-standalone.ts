@@ -7354,6 +7354,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       if ('error' in got) return sendError(ws, got.id, got.error, { code: 'bad_request' })
       handleCommandFrame(ws, got.frame)
     },
+    // A message that came in chunks ('frame-chunks-v1', frame-chunks.ts) and does not go back
+    // together: answered by its command id, nothing of it run.
+    chunkRefused: (ws, id, error) => { heardFrom(ws); sendError(ws, id, error, { code: 'bad_request' }) },
     heard: (ws, pong) => heardFrom(ws, pong && pong.length ? Number(Buffer.from(pong).toString()) : undefined),
     // Socket buffer drained: flush what Bun dropped (send() === 0) while saturated (safeSend/enqueueForDrain).
     drain: (ws) => flushSendQueue(ws),

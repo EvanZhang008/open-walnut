@@ -1095,6 +1095,13 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // fewer bytes on the link); the same command, gates and reply (JSON, by id) as the text frame,
   // which still works as before. Optional: without it the sender sends base64 text.
   'fs-write-part-raw-v1',
+  // 'frame-chunks-v1' (frame-chunks.ts, daemon-door.ts): a big message may come as a run of binary
+  // chunk frames ('FC01', keyed by its command id, in order on one socket); the door puts it back
+  // together and runs it as if it came in one frame (each chunk counts as heard), and answers a
+  // message that does not go back together by its id. So a relay answer written behind a big upload
+  // on the bulk channel's paced connection waits behind one chunk, not the whole upload. Optional:
+  // without it every message goes in one frame, as before.
+  'frame-chunks-v1',
   // 'upload-part-v1' (transfer-core.ts uploadPart): `upload.part {uploadId, name, size,
   // offset, data, sha256?, sessionId?, taskId?}`, a file a person attached to a
   // session from a phone, in chunks of at most 4 MB, the same staging rules as

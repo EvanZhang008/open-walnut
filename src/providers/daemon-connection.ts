@@ -142,7 +142,9 @@ import { diffHostSlice, sliceKeys, type HostSliceDelta, type SliceKeys } from '.
 import type { HostSlice } from './offline-host-core.js'
 import { pacedForward } from './paced-forward.js'
 import { uploadPaceFor } from './upload-pace.js'
-import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
+import { fitsAlone, kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
+import { ANSWERS_FIRST, ChunkTurns, chunkPlan, writeChunks } from './paced-chunk-send.js'
+import { FRAME_CHUNKS_CAPABILITY } from './frame-chunks.js'
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
 import { chunkListScript, parseChunkList, parseUploadPrecheck, remoteSha256Command, resumeFailureCap, sha256Hex, uploadPrecheckScript } from './upload-resume.js'
 import { sharedUploadYield, startUploadYield, type LinkAnswer, type LinkLook, type UploadYield } from './upload-yield.js'
@@ -1229,6 +1231,8 @@ export class DaemonConnection {
   }
   /** What may go up the own paced connection, and when (paced-send-gate.ts). */
   private _pacedGate: PacedSendGate | null = null
+  /** Big uploads on the own paced connection go as chunks one message at a time (paced-chunk-send.ts). */
+  private readonly chunkTurns = new ChunkTurns()
   private get pacedGate(): PacedSendGate { return (this._pacedGate ??= new PacedSendGate(this.hostKey, this.pacedLink())) }
   /** Bytes written to the own bulk connection that its pacer has not let go up yet: what a new request waits behind. */
   private bulkQueuedUp(): number {
@@ -4067,8 +4071,17 @@ export class DaemonConnection {
     // minutes there, with every answer behind it).
     // What the pacer counts: bytes, not characters.
     const wireBytes = ownUp ? messageBytes() : message.length
+    // A big upload to a daemon that takes chunks goes as chunks, each admitted below like a frame of
+    // its own, so an answer written meanwhile waits behind one chunk, not all of it (paced-chunk-send.ts).
+    const chunkBytes = ownUp && upload && !inProcess
+      ? chunkPlan({ cmd, bytes: wireBytes, pace: this.pacedLink().bytesPerSec(), takesChunks: this.hasCapability(FRAME_CHUNKS_CAPABILITY) })
+      : null
+    const gateOpts = { what: cmd, first: ANSWERS_FIRST.has(cmd), stallMs: timeoutMs, maxMs: DaemonConnection.UPLOAD_PROGRESS_CEILING_MS }
     if (ownUp && upload && !inProcess) {
-      const turn = this.pacedGate.admit(wireBytes, { what: cmd, first: cmd === 'gateway-result', stallMs: timeoutMs, maxMs: DaemonConnection.UPLOAD_PROGRESS_CEILING_MS })
+      // Chunked, the whole still has to fit the host's time alone (the gate's rule, judged here at once).
+      const pace = this.pacedLink().bytesPerSec()
+      if (chunkBytes !== null && pace !== null && !fitsAlone(wireBytes, pace)) throw new PacedFrameTooSlowError(cmd, this.hostKey, wireBytes, pace)
+      const turn = chunkBytes !== null ? null : this.pacedGate.admit(wireBytes, gateOpts)
       if (turn) {
         await turn
         if (this.bulkWs !== bulkSocket || bulkSocket.readyState !== WebSocket.OPEN) {
@@ -4099,8 +4112,10 @@ export class DaemonConnection {
     // 1 MB parts at 20 KB/s timed out, ended the channel and cut the part going up, again and
     // again, and a whole move to a dev host failed.
     let upMark = this.bulkUpBytes()
-    const upEnd = upMark + (ownBulk ? this.bulkQueuedUp() : 0) + (bulkSocket?.bufferedAmount ?? 0)
+    // Moves on as each chunk of a chunked upload is written (its later chunks go behind what came meanwhile).
+    let upEnd = upMark + (ownBulk ? this.bulkQueuedUp() : 0) + (bulkSocket?.bufferedAmount ?? 0)
       + message.length + DaemonConnection.UPLOAD_BUFFERS_BYTES
+    let chunksLeft = chunkBytes !== null
     // A main-socket reply on a link it shares with a bulk reply waits behind
     // that reply's bytes (one ssh stream): what the link brings is its line moving.
     let linkMark = this._heardBytes
@@ -4141,7 +4156,7 @@ export class DaemonConnection {
         // A paced upload still going up is no timeout either (2026-11-12: a 1 MB part at the
         // relay's 20 KB/s needs about 70 s, over its 60 s window).
         const upNow = this.bulkUpBytes()
-        const sending = ownBulk && upNow - upMark >= DaemonConnection.PROGRESS_MIN_BYTES && upMark < upEnd
+        const sending = ownBulk && upNow - upMark >= DaemonConnection.PROGRESS_MIN_BYTES && (upMark < upEnd || chunksLeft)
           && Date.now() - startedAt < DaemonConnection.UPLOAD_PROGRESS_CEILING_MS
         if (isBulk && open && ((arriving && underCeiling) || sending)) {
           // Its bytes are still moving: not a timeout, a slow link. Wait one more window.
@@ -4192,6 +4207,33 @@ export class DaemonConnection {
         noteWireText('daemon-out', `${this.hostKey} ${cmd}`, message.length)
         entry.backlogMark = this.backlogs.of(sentOn).hand(message.length)
       } else noteWireText('daemon-out', `${this.hostKey} bulk ${cmd}`, message.length)
+      if (chunkBytes !== null && bulkSocket) {
+        // Each chunk counts as written once it is (what an answer then waits behind).
+        const socketOpen = () => this.bulkWs === bulkSocket && bulkSocket.readyState === WebSocket.OPEN
+        void writeChunks({
+          message, key: id, chunkBytes, what: cmd, turns: this.chunkTurns,
+          admit: (bytes) => this.pacedGate.admit(bytes, gateOpts),
+          socketOpen,
+          // A binary part goes only to the daemon instance it was built for, as a whole one does (rawFor
+          // above); once its first chunk went, the rest goes on the same socket, to the same daemon.
+          stopped: (i) => !socketOpen() ? `the upload channel to ${this.hostKey} dropped`
+            : i === 0 && rawFor && rawFor.instance !== this._daemonInstanceId ? `the Walnut server on ${this.hostKey} changed`
+            : !this.pendingCommands.has(id) ? 'its command ended' : null,
+          write: (chunk) => {
+            this.bulkOwnWritten += chunk.length
+            bulkSocket.send(chunk)
+            upEnd = Math.max(upEnd, this.bulkUpBytes() + this.bulkQueuedUp() + DaemonConnection.UPLOAD_BUFFERS_BYTES)
+          },
+        }).then(() => { chunksLeft = false }, (err: Error) => {
+          chunksLeft = false
+          const pending = this.pendingCommands.get(id)
+          if (!pending) return
+          clearTimeout(pending.timer)
+          this.pendingCommands.delete(id)
+          reject(err)
+        })
+        return
+      }
       if (ownBulk) this.bulkOwnWritten += wireBytes
       if (!isInProcessDaemonSocket(sentOn)) { sentOn.send(message); return }
       // A daemon in this process answers most commands by function: the reply is the call's result,
@@ -4906,11 +4948,12 @@ export class DaemonConnection {
     let json = ''
     try { json = JSON.stringify(packed) } catch { return null }
     const bytes = Buffer.byteLength(json) + 128
-    const need = relayAnswerSecs(link, bytes)
+    const behind = this.pacedGate.answerWaitsBehind()
+    const need = relayAnswerSecs(link, bytes, behind)
     if (pace === null || need === null) return null
     const left = (answerBy - Date.now()) / 1000 - DaemonConnection.RELAY_ANSWER_SPARE_SECS
     if (need <= left) return null
-    return { bytes, aheadKB: Math.round(link.aheadBytes() / 1024), paceKBps: kbps(pace), needSecs: Math.round(need), leftSecs: Math.max(0, Math.round(left)) }
+    return { bytes, aheadKB: Math.round((link.aheadBytes() + behind) / 1024), paceKBps: kbps(pace), needSecs: Math.round(need), leftSecs: Math.max(0, Math.round(left)) }
   }
   /** What an answer keeps of its relay's time for the host to take it and hand it on. */
   static RELAY_ANSWER_SPARE_SECS = 1

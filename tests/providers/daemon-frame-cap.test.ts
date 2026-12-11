@@ -136,6 +136,8 @@ const WRITERS: Record<string, Record<string, string>> = {
     // More than the window above away from its check since the paced send gate (paced-send-gate.ts)
     // sits between them; `message` is a const, made once, right before assertFrameFits.
     'if (!isInProcessDaemonSocket(sentOn)) { sentOn.send(message); return }': 'sendOnce\'s frame: assertFrameFits(message) right where it is made, a const never reassigned',
+    // A chunk is at most CHUNK_MAX_BYTES (paced-chunk-send.ts) of that same checked `message`.
+    'bulkSocket.send(chunk)': 'one chunk of sendOnce\'s checked frame: at most CHUNK_MAX_BYTES (paced-chunk-send.ts)',
   },
   'src/web/ws/bridge-registry.ts': {
     'send: (frame) => { ws.send(JSON.stringify(frame)) },': 'stream frames: link-stream.ts cuts data into 48 KB pieces',

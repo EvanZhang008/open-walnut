@@ -9,6 +9,7 @@
  * everyone else with the same handlers, so the legacy protocol and its commands stay one code path.
  */
 import { isWritePartFrame } from './write-part-frame.js'
+import { FrameChunkAssembler, isChunkFrame } from './frame-chunks.js'
 
 /** What the door hands each socket event to: the runtime's own handlers. `W` is the runtime's socket type. */
 export interface DoorHandlers<W> {
@@ -16,6 +17,11 @@ export interface DoorHandlers<W> {
   message(ws: W, text: string): void
   /** One fs.writePart part as a binary frame ('fs-write-part-raw-v1', write-part-frame.ts), its bytes as they came. */
   binary?(ws: W, bytes: Uint8Array): void
+  /**
+   * A message that came in chunks ('frame-chunks-v1', frame-chunks.ts) and was refused: answer `id` with `error`.
+   * Without it the door takes no chunks (they are read as text, as an older daemon reads them).
+   */
+  chunkRefused?(ws: W, id: number | null, error: string): void
   /** Any frame back (ping, pong) is proof of life; a pong carries back the payload of the ping it answers. */
   heard(ws: W, pong?: Uint8Array): void
   /** The socket's buffer drained: send what waited. */
@@ -50,6 +56,7 @@ type BunServe = <W>(options: BunServeOptions<W>) => DaemonDoor
 
 /** Opens the door on 127.0.0.1, a port the OS picks. Throws when Bun cannot listen (or this is no Bun). */
 export function openDaemonDoor<W>(handlers: DoorHandlers<W>, data: () => unknown): DaemonDoor {
+  const chunks = new WeakMap<object, FrameChunkAssembler>()
   const serve = (globalThis as { Bun?: { serve: BunServe } }).Bun?.serve
   if (!serve) throw new Error('the Walnut server\'s door needs Bun')
   return serve<W>({
@@ -61,16 +68,33 @@ export function openDaemonDoor<W>(handlers: DoorHandlers<W>, data: () => unknown
     },
     websocket: {
       open: (ws) => handlers.open(ws),
-      message: (ws, msg) => {
-        if (typeof msg !== 'string' && handlers.binary && isWritePartFrame(msg)) { handlers.binary(ws, msg); return }
-        handlers.message(ws, typeof msg === 'string' ? msg : Buffer.from(msg).toString())
-      },
+      message: (ws, msg) => takeFrame(handlers, chunks, ws, msg),
       ping: (ws) => handlers.heard(ws),
       pong: (ws, data) => handlers.heard(ws, data),
       drain: (ws) => handlers.drain(ws),
-      close: (ws) => handlers.close(ws),
+      close: (ws) => { chunks.delete(ws as object); handlers.close(ws) },
     },
   })
+}
+
+/**
+ * One frame as it came off a socket, handed to the runtime as a whole message: a chunk
+ * ('frame-chunks-v1') is held until its message is whole (each chunk still counts as heard, so a
+ * long message keeps its socket alive), then that message goes on as if it had come in one frame.
+ * Exported for tests: the door itself needs Bun.
+ */
+export function takeFrame<W>(handlers: DoorHandlers<W>, chunks: WeakMap<object, FrameChunkAssembler>, ws: W, msg: string | Uint8Array): void {
+  if (typeof msg !== 'string' && handlers.chunkRefused && isChunkFrame(msg)) {
+    let a = chunks.get(ws as object)
+    if (!a) { a = new FrameChunkAssembler(); chunks.set(ws as object, a) }
+    const got = a.take(msg)
+    for (const key of a.evicted.splice(0)) handlers.chunkRefused(ws, key, 'chunk refused: more messages came in chunks at once than a socket may hold open; send it again')
+    if (got.kind === 'refused') { handlers.chunkRefused(ws, got.key, got.error); return }
+    if (got.kind === 'partial' || got.kind === 'dropped') { handlers.heard(ws); return }
+    msg = got.binary ? got.bytes : got.bytes.toString('utf8')
+  }
+  if (typeof msg !== 'string' && handlers.binary && isWritePartFrame(msg)) { handlers.binary(ws, msg); return }
+  handlers.message(ws, typeof msg === 'string' ? msg : Buffer.from(msg).toString())
 }
 
 /** `<pid> <start time>` of the process daemon.pid names, beside it (stampDoor writes it, daemon-live-sh.ts reads it). */

@@ -293,6 +293,8 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
       const part = 'A'.repeat(1024 * 1024)
       // The mock answers a part it has no handler for with ok:false; what counts is that each is answered.
       const parts = [0, 1, 2].map((i) => conn.send('fs.writePart', { path: '/tmp/q', offset: i * part.length, data: part }, 60_000))
+      // The parts going up (a big one goes as chunks, written as the gate lets them: frame-chunks.ts).
+      await waitFor(() => (conn as unknown as { bulkQueuedUp(): number }).bulkQueuedUp() > 64 * 1024, loadScaled(5_000), 'the parts going up')
       const read = await conn.send('fs.readRange', { path: file, start: 0, length: 4096 })
       expect(read.ok).toBe(true)
       // It went on the session link (socket 0), not behind the parts on the bulk channel (socket 1).
