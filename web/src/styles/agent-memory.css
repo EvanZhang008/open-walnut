@@ -48,6 +48,9 @@
   padding: 8px 12px; font-size: var(--font-size-md); font-weight: 600; color: var(--fg);
 }
 .am-fold[open] > summary { border-bottom: 1px solid var(--border); }
+/* The size after a fold's name: its own room, since a phone lays a summary out as a flex line, which
+   drops a plain space between its name and the size (choice-controls.css). */
+.am-fold > summary > .am-count { margin-inline-start: 0.35em; }
 .am-fold-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .am-text {
   margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;

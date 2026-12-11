@@ -50,7 +50,7 @@ const characters = (n: number) => `${n.toLocaleString('en-US')} characters`;
 
 function Row({ part, testId }: { part: SessionPromptLayer | SessionContextPart; testId: string }) {
   return (
-    <Fold testId={testId} summary={<>{part.name} <span className="am-count">· {kChars(part.chars)}</span></>}>
+    <Fold testId={testId} summary={<>{part.name}<span className="am-count">· {kChars(part.chars)}</span></>}>
       <p className="am-hint">{part.source}.</p>
       <ReadingArea text={part.text} testId="scl-text" label={part.name} />
     </Fold>

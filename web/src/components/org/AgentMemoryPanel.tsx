@@ -57,7 +57,7 @@ function OwnMemory({ load, open }: { load: Load<AgentMemory>; open?: boolean }) 
   const { memory, chars, limit, own_chars: own = chars, kept_chars: kept = 0 } = load.value;
   const over = chars > limit;
   return (
-    <Fold testId="am-own-memory" open={open} summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
+    <Fold testId="am-own-memory" open={open} summary={<>Its own MEMORY.md<span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
       {over && (
         // Over only by the lines Walnut keeps, entries still land: said quietly, not as an error.
         <p className={ROOM.fits(own, kept) ? 'am-hint' : 'am-hint am-error'} data-testid="am-own-memory-over">{ROOM.overShort(own, kept)}</p>
