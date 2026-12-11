@@ -9,7 +9,7 @@ test('a long label at the bottom right stays inside the exported drawing', async
   await page.setViewportSize({ width: 1280, height: 900 });
   const sid = await startSessionAt(page.request, path.join(await fixtureRoot(), 'projects'), 'claude');
   await seedColumns(page, [sid]);
-  await page.evaluate(() => { location.href = 'http://localhost:3457/'; });
+  await page.evaluate((url) => { location.href = url; }, `http://localhost:${process.env.PW_TEST_PORT ?? 3457}/`);
   const panel = panelFor(page, sid);
   await expect(panel.locator('.chat-plus-btn')).toBeVisible({ timeout: 60_000 });
   const menu = await openPlusMenu(panel);

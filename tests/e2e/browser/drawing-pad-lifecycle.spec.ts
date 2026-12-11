@@ -30,7 +30,7 @@ test('draft switching preserves each sketch and an old attachment cannot close t
   // The bundle carries raw non-ASCII regex ranges (the dictation's CJK test); without a charset
   // the browser reads it as Latin-1 and the script dies on an invalid character class.
   await page.route('**/__drawing-lifecycle.js', r => r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script }));
-  await page.evaluate(() => { location.href = 'http://localhost:3457/__drawing-lifecycle'; });
+  await page.evaluate((url) => { location.href = url; }, `http://localhost:${process.env.PW_TEST_PORT ?? 3457}/__drawing-lifecycle`);
   await page.getByRole('button', { name: 'Draw', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Drawing', exact: true });
   const canvas = dialog.getByLabel('Drawing canvas');

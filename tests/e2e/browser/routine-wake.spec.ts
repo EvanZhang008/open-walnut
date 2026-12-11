@@ -13,7 +13,7 @@
  */
 import { test, expect } from './shortcut-test-fixture'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const ITEMS_EVENT = 'plugin:walnuttest:items-received'
 
 async function createWakeRoutine(name: string): Promise<string> {

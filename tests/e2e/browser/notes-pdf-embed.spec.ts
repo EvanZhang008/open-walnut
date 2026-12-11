@@ -13,7 +13,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 const FOLDER = 'PdfEmbedTest'
 const NOTE_PATH = `${FOLDER}/Pdf Note.md`

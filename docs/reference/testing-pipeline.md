@@ -297,6 +297,17 @@ scripts/pw-cleanup.sh status   # browsers / fixture server / isolated daemons / 
 scripts/pw-cleanup.sh clean    # reap orphans + stale leases (skips live runs, never :3456)
 ```
 
+**Each worker slot has its own fixture server** (`tests/e2e/browser/pw-fixture-servers.ts`): a run of N workers
+starts N fixture servers, on `PW_TEST_PORT` and the ports after it, and each worker's specs talk only to their slot's.
+With one server for every worker, a spec changed what another worker's spec was reading (a task list, a Needs you
+count, a flag, ui prefs): about 50 tests failed both tries in each full CI run and passed alone, a different 50 each
+run (2026-12-11). The slots share one Vite (`tests/e2e/browser/fixture-front.ts`): it listens on every slot's port,
+sends that port's `/api` and `/ws` to the slot's backend (a `test-server.ts` on the ports after the slots', no Vite of
+its own) and serves the one compiled SPA for the rest, so the run compiles the SPA once (14 to 23 s of a 4 core runner)
+instead of once per slot. A spec reaches the server through `PW_TEST_PORT` or `baseURL`, never a port number of its
+own (`tests/scripts/fixture-port-guard.test.ts`). `--workers=1` (the baseline's recheck) or `PW_FIXTURE_SERVERS=1`
+starts one server with its own Vite, as before. The holds, leases and locks below still order the specs of one slot.
+
 **Experiment switches on the shared fixture server are held, not set** (`tests/e2e/browser/server-flags.ts`
 `holdServerFlags`): a spec that wants a switch another running spec holds the other way waits for that hold to end
 (it says `[server-holds] waiting since ...` once), then takes all of its switches at once or none, in order of

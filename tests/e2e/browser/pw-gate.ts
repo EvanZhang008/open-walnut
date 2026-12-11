@@ -61,7 +61,11 @@ function markRun(): void {
   }
 }
 
-export function engageGate(port: number): void {
+/**
+ * `more`: the run's other fixture servers' ports (one per worker slot, pw-fixture-servers.ts), each
+ * leased and cleared of debris like `port`, in ascending order, so two runs never wait on each other.
+ */
+export function engageGate(port: number, more: number[] = []): void {
   if (engaged || isWorkerProcess() || !isRealRun()) return
   engaged = true
   // A machine on hold, or in its quiet night, starts no Playwright run (src/lib/machine-hold.ts).
@@ -70,13 +74,15 @@ export function engageGate(port: number): void {
   if (process.env.PW_NO_GATE === '1') return
 
   const started = Date.now()
-  const lease = acquireSync(port)
-  const waited = Math.round((Date.now() - started) / 1000)
-  console.log(`[pw-concurrency] holding :${port}${waited > 1 ? ` after ${waited}s in queue` : ''}`)
-
-  // Now that no other run may own the port, any listener still on it is debris
-  // from a killed run. Reap before webServer's reuseExistingServer sees it.
-  reapOrphanFixtureServer(port)
+  const leases = [port, ...more].map((p) => {
+    const lease = acquireSync(p)
+    const waited = Math.round((Date.now() - started) / 1000)
+    console.log(`[pw-concurrency] holding :${p}${waited > 1 ? ` after ${waited}s in queue` : ''}`)
+    // Now that no other run may own the port, any listener still on it is debris
+    // from a killed run. Reap before webServer's reuseExistingServer sees it.
+    reapOrphanFixtureServer(p)
+    return lease
+  })
 
   // Hold off if something ELSE is already saturating the machine (a concurrent
   // vitest suite, Xcode, simulators). Done while holding the lease so we don't
@@ -86,13 +92,13 @@ export function engageGate(port: number): void {
   try {
     waitForCapacitySync()
   } catch (err) {
-    release(lease)
+    for (const lease of leases) release(lease)
     throw err
   }
 
   // The full suite (245 tests) can outlive the lease TTL; heartbeat so no other
   // run mistakes a live holder for a dead one and seizes the port mid-run.
-  startLeaseHeartbeat(lease)
+  for (const lease of leases) startLeaseHeartbeat(lease)
 
   // Release on normal exit only — deliberately NO SIGINT/SIGTERM handlers.
   //
@@ -105,5 +111,5 @@ export function engageGate(port: number): void {
   // Letting the default kill happen is strictly better — the lease carries our
   // PID, and the next run reclaims any lease whose holder is gone (reapStaleLease),
   // so an abruptly killed run frees the port immediately rather than after the TTL.
-  process.once('exit', () => release(lease))
+  process.once('exit', () => { for (const lease of leases) release(lease) })
 }

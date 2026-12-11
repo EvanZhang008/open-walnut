@@ -23,7 +23,7 @@ import { test, expect } from '@playwright/test'
 import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 import { expectTaskInTier } from './draft-outcome-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 test('fix walnut inherits the launcher tier instead of carrying its own', async ({ page }) => {
   // Nothing to seed: the launcher tier is no longer sticky, so the value the

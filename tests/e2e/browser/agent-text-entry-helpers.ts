@@ -10,7 +10,7 @@ import { DRAFT_PANEL, closeModelPicker, pinLocalHostTab, serverHome, shownHomePa
 import { openSessionBoard as openBoardBy, showCustomBoard as showPageBy } from './board-view-helpers'
 import { FIXTURE_ASK } from './fixture-ask'
 
-export const AGENT_TEXT_BASE = process.env.AGENT_TEXT_URL ?? 'http://localhost:3457'
+export const AGENT_TEXT_BASE = process.env.AGENT_TEXT_URL ?? `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 /** A neutral picture of the repo's own (192px) when the run names no real screenshot. */
 const STAND_IN_PICTURE = fileURLToPath(new URL('../../../web/public/icon-192.png', import.meta.url))
 

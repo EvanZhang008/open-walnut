@@ -76,9 +76,10 @@ per-tier configs, known pre-existing failures, live test pattern, Playwright mod
   flapped its cloud bridge for an hour. Gate a new live test on its own `WALNUT_LIVE_<NAME>`
   variable, name the file `*.live.test.ts`, and run it with `--config vitest.live.config.ts`.
 - **Browser tier is serialized machine-wide.** One Chromium per worker (~385 MB), `workers`
-  capped at 4, and an exclusive lease on :3457 so a second `bun x playwright test` queues instead
-  of colliding (specs hardcode that port; `reuseExistingServer` would otherwise let two runs
-  share one fixture server). `[pw-concurrency] … Queuing` = working as designed. Debris from a
+  capped at 4, one fixture server per worker (`PW_TEST_PORT` and the ports after it,
+  `tests/e2e/browser/pw-fixture-servers.ts`, one Vite for all of them: `fixture-front.ts`), and an exclusive lease on each of those ports so a
+  second `bun x playwright test` queues instead of colliding (`reuseExistingServer` would otherwise
+  let two runs share a fixture server). `[pw-concurrency] … Queuing` = working as designed. Debris from a
   killed run: `scripts/pw-cleanup.sh status|clean`. Details in `docs/reference/testing-pipeline.md`.
 - **The browser suite has a known-failures list** (`tests/setup/known-failures-browser.json`), judged
   on CI by the `Browser baseline` job: it fails only on a failure the list does not name.

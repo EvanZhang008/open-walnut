@@ -13,7 +13,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { openManualRoutineForm, openRoutineComposer } from './routines-page-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 async function call(method: string, path: string, body?: unknown): Promise<any> {
   const res = await fetch(`${API}${path}`, {

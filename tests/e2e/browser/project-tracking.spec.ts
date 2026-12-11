@@ -26,7 +26,7 @@
 import { devices, test, expect, type APIRequestContext } from '@playwright/test'
 import { isolateUiPrefs, openProjectDetails, presetPanelView } from './todo-panel-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 /**
  * A tracking note that has been FILLED IN (a real workstream row), plus content

@@ -122,7 +122,7 @@ function imageMarkup(src: string): string {
     `<input type="image" src="${src}">`,
     `<table background="${src}"><tr><td>Background</td></tr></table>`,
     `<div style="background-image:url('${src}')">CSS background</div>`,
-    `<img src="http://127.0.0.1:3457/api/local-image?path=${encodeURIComponent(src)}&amp;host=local" alt="Alias design">`,
+    `<img src="http://127.0.0.1:${process.env.PW_TEST_PORT ?? 3457}/api/local-image?path=${encodeURIComponent(src)}&amp;host=local" alt="Alias design">`,
     `<svg><use href="/api/file-history/version?path=${encodeURIComponent(src)}&amp;host=local&amp;id=fixture"/></svg>`,
     `<video src="/api/v1/file-raw/local${src}"></video>`,
     `<div style="background-image:url('/api/files/list?path=${encodeURIComponent(src)}&amp;host=local')">File list</div>`,

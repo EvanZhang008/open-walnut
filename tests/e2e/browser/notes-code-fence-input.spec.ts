@@ -7,7 +7,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { clickCaretInto } from './prosemirror-caret'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // One note PER TEST — parallel workers share the fixture server.
 let NOTE = ''

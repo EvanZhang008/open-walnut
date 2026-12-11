@@ -1,3 +1,6 @@
+// First: in a worker it points PW_TEST_PORT at its own slot's fixture server, before any module
+// below or any spec reads the port (pw-fixture-servers.ts).
+import { apiPort, fixtureServerPorts, frontRoutesSpec } from './tests/e2e/browser/pw-fixture-servers.js'
 import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 import { perRunWorkers } from './tests/e2e/browser/pw-concurrency.js'
@@ -15,11 +18,22 @@ import { bunCommand } from './tests/helpers/bun-runtime.js'
 
 const testPort = Number(process.env.PW_TEST_PORT ?? 3457)
 
+const workers = perRunWorkers()
+// One fixture server per worker slot, from testPort up (pw-fixture-servers.ts); in a worker,
+// testPort is already its own slot's.
+const serverPorts = fixtureServerPorts(workers)
+// With more than one slot the slots share one Vite (tests/e2e/browser/fixture-front.ts) on their
+// ports, and each slot's backend listens after them. A built SPA has no Vite: each slot's server
+// serves it on its own port.
+const builtSpa = process.env.PW_BUILT_SPA === '1'
+const oneFront = serverPorts.length > 1 && !builtSpa
+const backendPorts = oneFront ? serverPorts.map((_, slot) => apiPort(serverPorts[0]!, serverPorts.length, slot)) : []
+
 // Machine-wide admission control. MUST run here, at config load: Playwright boots
 // the webServer plugin before globalSetup, so this is the only hook early enough
 // to queue behind a concurrent run and to reap an orphaned fixture server before
 // `reuseExistingServer` silently attaches to it. See tests/e2e/browser/pw-gate.ts.
-engageGate(testPort)
+engageGate(serverPorts[0]!, [...serverPorts.slice(1), ...backendPorts])
 
 // Specs that change something the fixture server has only one of race each other when
 // two workers run them at once (tests/e2e/browser/one-at-a-time-specs.ts): the specs that
@@ -40,6 +54,32 @@ const signInSpecs = [...new Set([...specsCalling(browserDir, SIGN_IN_CALL), ...s
 const localSpecs = process.env.CI ? ['**/*.local.spec.ts'] : []
 const sideSpecs = [...sideConfigSpecs(browserDir), ...localSpecs]
 
+/** A process of the fixture: a slot's server (test-server.ts) or the slots' one front. */
+function fixtureProcess(script: string, at: { url: string; env: Record<string, string> }) {
+  return {
+    // The fixture runs on bun (tests/helpers/bun-runtime.ts), which runs
+    // its TypeScript as it is; only this runner stays on Node. Never `npx`: its
+    // registry resolution alone once took 88s here, past the whole boot budget.
+    command: `${bunCommand()} ${script}`,
+    url: at.url,
+    env: at.env,
+    reuseExistingServer: !process.env.CI,
+    // Cold boot of the fixture (real server + vite + isolated daemon) measured at
+    // ~20s on an idle Mac; under load it blew past the old 30s ceiling and the run
+    // died with "Timed out waiting 30000ms from config.webServer" — which reads
+    // like an app bug but is just a starved machine. 120s absorbs that.
+    timeout: 120_000,
+    stdout: 'pipe' as const,
+    stderr: 'pipe' as const,
+    // Without this Playwright ends EVERY run with SIGKILL on the fixture's process
+    // group (playwright-core processLauncher), so test-server.ts's SIGTERM handler
+    // — the only thing that stops its isolated daemon and removes its tmpdir —
+    // never ran, and each run left a `walnut-pw-<ts>` dir behind (401 of them on
+    // 2026-09-13). SIGTERM first; SIGKILL still follows if the handler hangs.
+    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 15_000 },
+  }
+}
+
 export default defineConfig({
   testDir: 'tests/e2e/browser',
   // Their own fixture and config (tests/e2e/browser/side-config-specs.ts); the main
@@ -51,7 +91,7 @@ export default defineConfig({
   // `undefined` here used to mean "half the cores" (7 on this Mac) — 28 chromium
   // processes and ~2.7 GB per run, with nothing coordinating concurrent runs.
   // Overrides: PW_WORKERS (per run), PW_NO_GATE=1 (skip the port lease).
-  workers: perRunWorkers(),
+  workers,
   reporter: withVideoReporter('list'),
   // A CI runner has 4 cores and runs 4 workers: one cold load of the dev mode fixture
   // (about 1,700 module requests) took 12 to 14 s there, so a test that loads the app
@@ -121,25 +161,14 @@ export default defineConfig({
     ] : []),
   ],
 
-  webServer: {
-    // The fixture server runs on bun (tests/helpers/bun-runtime.ts), which runs
-    // its TypeScript as it is; only this runner stays on Node. Never `npx`: its
-    // registry resolution alone once took 88s here, past the whole boot budget.
-    command: `${bunCommand()} tests/e2e/browser/test-server.ts`,
-    url: `http://localhost:${testPort}/api/dashboard`,
-    reuseExistingServer: !process.env.CI,
-    // Cold boot of the fixture (real server + vite + isolated daemon) measured at
-    // ~20s on an idle Mac; under load it blew past the old 30s ceiling and the run
-    // died with "Timed out waiting 30000ms from config.webServer" — which reads
-    // like an app bug but is just a starved machine. 120s absorbs that.
-    timeout: 120_000,
-    stdout: 'pipe',
-    stderr: 'pipe',
-    // Without this Playwright ends EVERY run with SIGKILL on the fixture's process
-    // group (playwright-core processLauncher), so test-server.ts's SIGTERM handler
-    // — the only thing that stops its isolated daemon and removes its tmpdir —
-    // never ran, and each run left a `walnut-pw-<ts>` dir behind (401 of them on
-    // 2026-09-13). SIGTERM first; SIGKILL still follows if the handler hangs.
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
-  },
+  webServer: [
+    ...serverPorts.map((port, slot) => fixtureProcess('tests/e2e/browser/test-server.ts', oneFront
+      ? { url: `http://127.0.0.1:${backendPorts[slot]}/api/dashboard`, env: { PW_TEST_PORT: String(port), PW_API_PORT: String(backendPorts[slot]) } }
+      : { url: `http://localhost:${port}/api/dashboard`, env: { PW_TEST_PORT: String(port) } })),
+    // Ready once the SPA is compiled: Vite answers 503 until then (fixture-warm.ts).
+    ...(oneFront ? [fixtureProcess('tests/e2e/browser/fixture-front.ts', {
+      url: `http://localhost:${serverPorts[0]}/`,
+      env: { PW_FRONT_ROUTES: frontRoutesSpec(serverPorts.map((port, slot) => ({ port, backend: backendPorts[slot]! }))) },
+    })] : []),
+  ],
 })

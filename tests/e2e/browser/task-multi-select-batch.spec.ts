@@ -17,7 +17,7 @@ import { isolateUiPrefs, showEverything } from './todo-panel-helpers'
 import { setShowCompleted } from './home-navigation-helpers'
 import { setStatus } from './filter-bar-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // Serial: every test here mutates the ONE shared fixture task list (and the Reopen
 // test flips the panel's "Show completed" pref, which round-trips through

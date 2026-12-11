@@ -6,7 +6,7 @@ import { expect, type Page } from '@playwright/test'
 import zlib from 'node:zlib'
 import { EDITOR_IMG } from './prosemirror-caret'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 /** A solid-colour PNG of w×h (real bytes, so naturalWidth is real). */
 export function pngOf(w: number, h: number, [r, g, b]: [number, number, number]): string {

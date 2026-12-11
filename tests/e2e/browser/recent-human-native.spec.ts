@@ -21,7 +21,7 @@ test('Recent accepts native human input and ignores automatic opens in the Mac a
     }
     const run = await new Promise<{ code: number | null; log: string }>((resolve, reject) => {
       const child = spawn(process.env.WALNUT_RECENT_NATIVE_BINARY!, [], { env: {
-        ...process.env, WALNUT_TEST_PORT: '3457', WALNUT_RECENT_IDS: ids.join(','), WALNUT_SILENCE_FILE: silence,
+        ...process.env, WALNUT_TEST_PORT: process.env.PW_TEST_PORT ?? '3457', WALNUT_RECENT_IDS: ids.join(','), WALNUT_SILENCE_FILE: silence,
         WALNUT_DESKTOP_E2E_BACKGROUND: '1', WALNUT_DESKTOP_E2E_SNAPSHOTS: out,
       } });
       let log = '';

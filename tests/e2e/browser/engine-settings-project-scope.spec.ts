@@ -14,7 +14,7 @@ import path from 'node:path'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { fixtureHome, readClaudeSettings } from './engine-settings-helpers'
 
-const TEST_PORT = 3457
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(90_000)

@@ -45,7 +45,9 @@ import { completeCloseSessionRecord, completeCloseTask, writeCompleteCloseTransc
 // Pushing the flag onto argv keeps the leaked-tmpdir safety check from overriding
 // OPEN_WALNUT_HOME back to ~/.open-walnut, without anything for children to inherit.
 // Its own home for real: Bun reads HOME only at startup (fixture-home.ts).
-const tmpBase = await fixtureHome(path.join(os.tmpdir(), `walnut-pw-${Date.now()}`))
+// A run starts one fixture server per worker slot at once (pw-fixture-servers.ts): its port keeps
+// their homes apart when two start in the same millisecond (still all digits: client-budgets-log.spec).
+const tmpBase = await fixtureHome(path.join(os.tmpdir(), `walnut-pw-${Date.now()}${process.env.PW_TEST_PORT ?? 3457}`))
 process.env.OPEN_WALNUT_HOME = tmpBase
 process.env.WALNUT_DAEMON_DIR = path.join(tmpBase, 'daemon')
 // Mock CLIs leave no transcript in ~/.claude; keep their spawn-journal lines here.
@@ -5859,7 +5861,10 @@ const builtSpa = process.env.PW_BUILT_SPA === '1'
 if (builtSpa && !process.env.WALNUT_WEB_STATIC_DIR) {
   throw new Error('PW_BUILT_SPA requires WALNUT_WEB_STATIC_DIR')
 }
-const apiServer = await startServer({ port: builtSpa ? testPort : 0, dev: !builtSpa })
+// A slot's backend behind the run's one front (fixture-front.ts, pw-fixture-servers.ts): the
+// front serves the SPA on testPort and sends this slot's /api and /ws here, so no Vite of its own.
+const apiPort = process.env.PW_API_PORT ? Number(process.env.PW_API_PORT) : undefined
+const apiServer = await startServer({ port: builtSpa ? testPort : apiPort ?? 0, dev: !builtSpa })
 // The inbox item specs' mail provider (fixture-* accounts only). It was behind
 // PW_INBOX_ITEMS_FIXTURE=1, which neither playwright.config.ts nor CI ever set, so
 // every human-inbox-items spec met "the exact source is not in the mail cache"
@@ -5933,7 +5938,7 @@ if (process.env.PW_INBOX_ITEMS_FIXTURE !== '0') {
 }
 
 let viteServer: import('vite').ViteDevServer | undefined
-if (!builtSpa) {
+if (!builtSpa && apiPort === undefined) {
   const apiAddress = apiServer.address()
   if (!apiAddress || typeof apiAddress === 'string') {
     throw new Error('Playwright API server did not bind a TCP port')
@@ -5967,7 +5972,9 @@ if (!builtSpa) {
   await viteServer.listen()
   await warm.warm(viteServer)
 }
-console.log(`Playwright test server ready on http://localhost:${testPort}`)
+console.log(apiPort === undefined
+  ? `Playwright test server ready on http://localhost:${testPort}`
+  : `Playwright test server ready on :${apiPort}, the backend of http://localhost:${testPort}`)
 
 // Graceful shutdown
 let shuttingDown = false

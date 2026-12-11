@@ -14,7 +14,7 @@ import { test, expect, type Page } from '@playwright/test'
 
 test.setTimeout(90_000)
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 // Unique per run: the e2e home is shared by every spec and retries.
 const ROOT = `FolderNote${Date.now().toString(36)}`
 const NOTES: Array<[string, string]> = [

@@ -7,6 +7,8 @@
  * machine-wide gate and the silent browser are the browser suite's own
  * (playwright.config.ts).
  */
+// First: one fixture server for this one-worker run (pw-one-fixture-server.ts).
+import '../../tests/e2e/browser/pw-one-fixture-server.js'
 import path from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 import base from '../../playwright.config'
@@ -30,5 +32,5 @@ export default defineConfig({
   retries: 0,
   timeout: 120_000,
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { args: CHROMIUM_SILENT } } }],
-  webServer: { ...(base.webServer as object), cwd: repoRoot } as typeof base.webServer,
+  webServer: { ...[base.webServer].flat()[0], cwd: repoRoot } as typeof base.webServer,
 })

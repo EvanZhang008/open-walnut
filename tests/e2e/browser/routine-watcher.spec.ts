@@ -9,7 +9,7 @@
 import { test, expect } from './shortcut-test-fixture'
 import { openManualRoutineForm, openRoutineRow } from './routines-page-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 async function deleteRoutine(id: string): Promise<void> {
   await fetch(`${API}/api/routines/${id}`, { method: 'DELETE' }).catch(() => {})

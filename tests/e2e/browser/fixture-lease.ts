@@ -20,7 +20,8 @@ import { test as base } from '@playwright/test'
 import { waitOutsideBudget } from './wait-budget'
 import { takeInOrder, type HeldLease, type LeaseOps } from './fixture-lease-order'
 
-const DIR = path.join(os.tmpdir(), 'walnut-pw-fixture-leases')
+// One fixture server's records: a run has one server per worker slot (pw-fixture-servers.ts).
+const DIR = path.join(os.tmpdir(), `walnut-pw-fixture-leases-${process.env.PW_TEST_PORT ?? 3457}`)
 /** Longer than any test may run (the longest set timeout is 300 s, plus retries of hooks). */
 const STALE_MS = 15 * 60_000
 const WAIT_LIMIT_MS = 10 * 60_000

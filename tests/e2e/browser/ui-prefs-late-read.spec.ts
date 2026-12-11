@@ -78,7 +78,7 @@ test('a slow first read: the page renders at once, then takes the saved layout, 
   // tree's web code (playwright.config.ts reuseExistingServer): say so instead of failing later.
   const own = await page.request.get('/src/utils/ui-prefs-retry.ts')
   // (An SPA fallback answers 200 with HTML for a path it lacks: the module's own text is the proof.)
-  expect(own.ok() && (await own.text()).includes('settledRefusal'), 'the fixture server on :3457 serves a checkout without this change (scripts/pw-cleanup.sh status)').toBe(true)
+  expect(own.ok() && (await own.text()).includes('settledRefusal'), `the fixture server on :${process.env.PW_TEST_PORT ?? 3457} serves a checkout without this change (scripts/pw-cleanup.sh status)`).toBe(true)
 
   await page.goto('/')
   // Rendered on the defaults before any answer: the chat spot is open.

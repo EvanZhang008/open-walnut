@@ -14,7 +14,7 @@
 import { test, expect } from '@playwright/test'
 import { isolateUiPrefs, openProjectDetails, presetPanelView } from './todo-panel-helpers'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // Seed first, then load Home ONCE with the panel preset (the stacked view, no
 // project chip) and this tab's prefs kept off the shared fixture. Loading, showing

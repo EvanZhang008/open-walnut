@@ -23,7 +23,7 @@ import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 // last session closes" assertion racy if the tests overlapped.
 test.describe.configure({ mode: 'serial' })
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 const NOTE = 'CCTest/Session Note.md'
 
 async function seedNote() {

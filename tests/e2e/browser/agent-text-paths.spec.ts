@@ -9,7 +9,7 @@ import { sessionComposer } from './session-composer';
 
 const stamp = Date.now().toString(36);
 const project = `Agent links ${stamp}`;
-const base = process.env.AGENT_TEXT_URL ?? 'http://localhost:3457';
+const base = process.env.AGENT_TEXT_URL ?? `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`;
 const copiedOwner = process.env.AGENT_TEXT_COPIED_OWNER;
 const ownerKey = process.env.AGENT_TEXT_OWNER ?? `project:${project.toLowerCase()}`;
 let owner = '', picture = '', document = '', movie = '', missing = '', letter = '', workerId = '', threadId = '';
@@ -117,7 +117,7 @@ test.beforeAll(async ({ request }) => {
   if (new URL(base).port === '3456') throw new Error('Agent text acceptance must use an isolated server');
   const { fixtureRoot } = process.env.AGENT_TEXT_FIXTURE_ROOT
     ? { fixtureRoot: process.env.AGENT_TEXT_FIXTURE_ROOT }
-    : await discoverBrowserFixture(3457);
+    : await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457));
   await fs.mkdir(`${fixtureRoot}/projects/walnut`, { recursive: true });
   picture = `${fixtureRoot}/projects/walnut/agent-links.png`;
   document = `${fixtureRoot}/projects/walnut/agent-links.txt`;

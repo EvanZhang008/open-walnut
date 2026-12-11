@@ -5,7 +5,7 @@
  */
 import { expect, type Page } from '@playwright/test'
 
-export const API = 'http://localhost:3457'
+export const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 /** A name part each run of a test makes its own (repeat-each and reruns share one fixture server). */
 export const stamp = (info: { repeatEachIndex: number }) => `${info.repeatEachIndex}-${Date.now() % 100000}`

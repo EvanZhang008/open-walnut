@@ -169,7 +169,7 @@ test('agent settings show passed effort, recorded effort, and no guessed default
     }));
   }
   // Enter Home through a link, then the normal chip opens its reader.
-  await page.setContent(`<a href="http://localhost:3457/sessions?id=${SESSION_ID}">Open session</a>`);
+  await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session' }).click();
   await page.waitForLoadState('load');
   await waitForWs(page);
@@ -233,7 +233,7 @@ test('a long agent transcript: the reader waits out the host building its view, 
       { role: 'assistant', timestamp: '2026-01-01T00:00:00.000Z', text: 'Harness finished: 3 differences.', effort: 'xhigh' },
     ] } });
   });
-  await page.setContent(`<a href="http://localhost:3457/sessions?id=${SESSION_ID}">Open session</a>`);
+  await page.setContent(`<a href="http://localhost:${process.env.PW_TEST_PORT ?? 3457}/sessions?id=${SESSION_ID}">Open session</a>`);
   await page.getByRole('link', { name: 'Open session' }).click();
   await page.waitForLoadState('load');
   await waitForWs(page);

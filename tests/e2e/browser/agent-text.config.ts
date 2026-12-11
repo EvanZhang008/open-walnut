@@ -1,3 +1,5 @@
+// First: one fixture server for this one-worker run (pw-one-fixture-server.ts).
+import './pw-one-fixture-server.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from '@playwright/test'
@@ -47,7 +49,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   webServer: {
-    ...base.webServer,
+    ...[base.webServer].flat()[0],
     cwd: root,
     command: `${bunCommand()} x --cwd web vite build && ${bunCommand()} tests/e2e/browser/test-server.ts`,
   },

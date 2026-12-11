@@ -88,7 +88,7 @@ test.beforeAll(async ({ request }) => {
   const hostLetter = await send(asRemote, { subject: subjects.host, text: `[Source notes](<${doc}:2>)`, markdown: `Notes: ${notesRef(2)}` })
   // The raw <img> names this machine (`host=local`) in its own URL: it must still draw from the
   // letter's writer, whose copy is a different size.
-  const rawPicture = `<img class="raw-local-picture" alt="Raw design" src="/api/local-image?path=${encodeURIComponent(picture)}&amp;host=local"><img class="raw-v1-picture" alt="Raw v1 design" src="/api/v1/file-raw/local${picture}"><img class="raw-alias-picture" alt="Raw alias design" src="http://127.0.0.1:3457/api/local-image?path=${encodeURIComponent(picture)}&amp;host=local"><svg><use href="/api/file-history/version?path=${encodeURIComponent(picture)}&amp;host=local&amp;id=fixture"/></svg>`
+  const rawPicture = `<img class="raw-local-picture" alt="Raw design" src="/api/local-image?path=${encodeURIComponent(picture)}&amp;host=local"><img class="raw-v1-picture" alt="Raw v1 design" src="/api/v1/file-raw/local${picture}"><img class="raw-alias-picture" alt="Raw alias design" src="http://127.0.0.1:${process.env.PW_TEST_PORT ?? 3457}/api/local-image?path=${encodeURIComponent(picture)}&amp;host=local"><svg><use href="/api/file-history/version?path=${encodeURIComponent(picture)}&amp;host=local&amp;id=fixture"/></svg>`
   const pictureLetter = await send(asRemote, { subject: subjects.picture, text: 'A design picture from the remote host.', markdown: `Design:\n\n${picture}\n\n${rawPicture}` })
   // Sent by no session: its own host is this machine.
   otherLetter = await send({}, { subject: subjects.other, text: 'Nothing to open here.', markdown: 'Nothing to open here.' })

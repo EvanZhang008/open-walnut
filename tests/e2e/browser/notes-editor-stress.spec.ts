@@ -15,7 +15,7 @@ import { isolateUiPrefs, openScratchpad } from './todo-panel-helpers'
 import { clickCaretInto } from './prosemirror-caret'
 import { timeBase } from '../../helpers/wall-clock-cures.js'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // ── Helpers ──
 

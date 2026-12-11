@@ -4,10 +4,16 @@
  * child's own port-0 listeners can take before it binds it (2026-11-26, plugin-update-round3.spec:
  * the fixture server's daemon door got the port and answered its readiness probe). This fails when
  * a file under tests/e2e/browser reserves a port that way again.
+ *
+ * And a browser test file reaches the fixture server through PW_TEST_PORT (or baseURL), never by a
+ * port number of its own: a run starts one fixture server per worker slot, each worker's on its own
+ * port (pw-fixture-servers.ts), so a spec that names 3457 talks to another worker's server while its
+ * page is on its own (2026-12-11: 25 files did, `const API = 'http://localhost:3457'`).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { apiPort, backendHeaders, fixtureServerCount, frontRoutes, frontRoutesSpec, slotPort, toBackend, workersFromArgv } from '../e2e/browser/pw-fixture-servers'
 
 const DIR = path.resolve(import.meta.dirname, '../e2e/browser')
 
@@ -57,5 +63,86 @@ describe('browser specs take a fixture port from fixture-port.ts', () => {
     expect(releasedPorts(fn)).toEqual([3])
     expect(releasedPorts(inline)).toEqual([1])
     expect(releasedPorts(kept)).toEqual([])
+  })
+})
+
+/**
+ * Lines that name the fixture's port as a number of their own. Allowed: the default after `??`
+ * (`PW_TEST_PORT ?? 3457`), baseURL's fallback, and a check that refuses that port. Comments are
+ * skipped.
+ */
+function ownFixturePorts(text: string): number[] {
+  const allowed = [/\?\?\s*'?3457'?/g, /baseURL\s*\?\?\s*'http:\/\/(?:localhost|127\.0\.0\.1):3457'/g, /===\s*3457\b/g]
+  const hits: number[] = []
+  text.split('\n').forEach((line, i) => {
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) return
+    const rest = allowed.reduce((l, re) => l.replace(re, ''), line)
+    if (/(?<![\d.])3457(?!\d)/.test(rest)) hits.push(i + 1)
+  })
+  return hits
+}
+
+describe('browser test files reach the fixture server by PW_TEST_PORT', () => {
+  it('no file names the fixture port as a number of its own', () => {
+    const found: string[] = []
+    for (const name of fs.readdirSync(DIR)) {
+      if (!name.endsWith('.ts')) continue
+      for (const line of ownFixturePorts(fs.readFileSync(path.join(DIR, name), 'utf8'))) found.push(`${name}:${line}`)
+    }
+    expect(found).toEqual([])
+  })
+
+  it('the scan finds the shapes the specs used, and leaves the default and a refusal alone', () => {
+    expect(ownFixturePorts("const API = 'http://localhost:3457'")).toEqual([1])
+    expect(ownFixturePorts("await page.evaluate(() => { location.href = 'http://localhost:3457/'; });")).toEqual([1])
+    expect(ownFixturePorts('const TEST_PORT = 3457')).toEqual([1])
+    expect(ownFixturePorts('src="http://127.0.0.1:3457/api/local-image"')).toEqual([1])
+    expect(ownFixturePorts('const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`')).toEqual([])
+    expect(ownFixturePorts("base = String(info.project.use.baseURL ?? 'http://localhost:3457')")).toEqual([])
+    expect(ownFixturePorts('if (port === 3456 || port === 3457) throw new Error()')).toEqual([])
+    expect(ownFixturePorts('const white = [0.3457 / 0.3585, 1]')).toEqual([])
+    expect(ownFixturePorts(' * the shared :3457 fixture')).toEqual([])
+  })
+})
+
+describe('one fixture server per worker slot (pw-fixture-servers.ts)', () => {
+  it('starts one server per worker, or what --workers / -j asks, or PW_FIXTURE_SERVERS', () => {
+    expect(fixtureServerCount(4, [], {})).toBe(4)
+    expect(fixtureServerCount(4, ['test', '--workers=1'], {})).toBe(1)
+    expect(fixtureServerCount(4, ['test', '--workers', '2'], {})).toBe(2)
+    expect(fixtureServerCount(4, ['test', '-j', '3'], {})).toBe(3)
+    expect(fixtureServerCount(4, ['test', '-j1'], {})).toBe(1)
+    expect(fixtureServerCount(4, ['test'], { PW_FIXTURE_SERVERS: '1' })).toBe(1)
+    expect(fixtureServerCount(1, [], {})).toBe(1)
+    expect(workersFromArgv(['test', 'a.spec.ts'])).toBeUndefined()
+  })
+
+  it('a worker slot, and a worker started again in it, takes its own server', () => {
+    expect([0, 1, 2, 3].map((slot) => slotPort(3457, 4, slot))).toEqual([3457, 3458, 3459, 3460])
+    expect(slotPort(3457, 1, 3)).toBe(3457)
+  })
+
+  it('each slot\'s backend listens after the slots\' ports, and the front reads the same routes back', () => {
+    const backends = [0, 1, 2, 3].map((slot) => apiPort(3457, 4, slot))
+    expect(backends).toEqual([3461, 3462, 3463, 3464])
+    const routes = [3457, 3458, 3459, 3460].map((port, slot) => ({ port, backend: backends[slot]! }))
+    expect(frontRoutesSpec(routes)).toBe('3457=3461,3458=3462,3459=3463,3460=3464')
+    expect(frontRoutes(frontRoutesSpec(routes))).toEqual(routes)
+    expect(() => frontRoutes('3457:3461')).toThrow(/slot port/)
+  })
+})
+
+describe('the slots\' one front (fixture-front.ts) sends a slot\'s API to its own backend, as the dev proxy did', () => {
+  it('sends what the dev proxy sent, by the same plain prefix, and the rest to Vite', () => {
+    for (const url of ['/api/dashboard', '/api/v1/tasks?x=1', '/ws', '/ws?token=a']) expect(toBackend(url)).toBe(true)
+    for (const url of ['/', '/src/main.tsx', '/@vite/client', '/?token=hmr', '/node_modules/.vite/deps/react.js', undefined]) expect(toBackend(url)).toBe(false)
+  })
+
+  it('restates the page\'s own Origin as the backend\'s and leaves any other Origin as it came', () => {
+    const own = backendHeaders({ host: 'localhost:3458', origin: 'http://localhost:3458', cookie: 'a=1' }, 3462)
+    expect(own).toEqual({ host: '127.0.0.1:3462', origin: 'http://127.0.0.1:3462', cookie: 'a=1' })
+    const other = backendHeaders({ host: 'localhost:3458', origin: 'http://localhost:3457' }, 3462)
+    expect(other).toEqual({ host: '127.0.0.1:3462', origin: 'http://localhost:3457' })
+    expect(backendHeaders({ host: 'localhost:3458' }, 3462)).toEqual({ host: '127.0.0.1:3462' })
   })
 })

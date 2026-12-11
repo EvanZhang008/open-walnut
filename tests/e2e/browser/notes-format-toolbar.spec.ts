@@ -6,7 +6,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // One note PER TEST: the specs run in parallel workers against one fixture
 // server, so a shared note would let one test's edits land in another's

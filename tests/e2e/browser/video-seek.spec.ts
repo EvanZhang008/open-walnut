@@ -30,7 +30,7 @@ test('video position stays visible and seeks by click, drag and keys in a short 
   // The initial document request is a launch, not SPA navigation. All subsequent
   // navigation and media controls are real input, including opening the file link.
   await page.request.get('/api/config');
-  await page.evaluate(() => { window.location.href = 'http://localhost:3457/'; });
+  await page.evaluate((url) => { window.location.href = url; }, `http://localhost:${process.env.PW_TEST_PORT ?? 3457}/`);
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${CHAT_CONTENT_SESSION}"]`);
   await expect(panel.locator('.session-history')).toContainText('Video recorded and delivered', { timeout: 30_000 });
   await panel.locator('a.file-link', { hasText: 'walkthrough.mp4' }).first().click();

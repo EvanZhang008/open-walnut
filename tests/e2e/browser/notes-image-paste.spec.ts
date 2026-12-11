@@ -11,7 +11,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 
-const API = 'http://localhost:3457'
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
 
 // 1x1 transparent PNG
 const PNG_B64 =
