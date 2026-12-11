@@ -83,6 +83,8 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/thread-reply.ts#flushing': { 'no-text': 'owners being flushed now' },
   'src/core/org/thread-reply.ts#again': { 'no-text': 'owners to flush again after the running flush' },
   'src/core/org/thread-reply.ts#pendingOwners': { 'no-text': 'owners with a pending reply, filled again by the sweep from the thread records' },
+  'src/core/org/thread-reply.ts#replyWakes': { 'no-text': 'which owners\' waiting wake a reply started (its gather window counts from that reply); goes with the wake timer it marks' },
+  'src/core/org/thread-reply.ts#wakeDue': { 'no-text': 'when each waiting wake fires, for _wakeDueAt; goes with the wake timer it times' },
   'src/core/org/thread-reply.ts#queuedRows': { 'no-text': 'queue row to owner, for the delivered event; the row is on disk in the session queue' },
   'src/core/org/thread-reply.ts#movedRows': { 'no-text': 'queue row to the node its reply\'s thread moved to, for the delivered event; after a restart the sweep places that claim by the ledger' },
   'src/core/org/thread-reply.ts#writtenRows': { 'no-text': 'rows written into a running turn, not yet taken by the CLI; the row is on disk in the session queue, and after a restart the sweep places that claim by the ledger' },
