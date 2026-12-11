@@ -86,12 +86,28 @@ const forwardSplit: Split = (read, me, forwardOver) => splitOwnRecordsForTest({ 
 
 interface Conf { list: string[]; joint: string[] | null; cfg: string; epoch: number }
 const FIRST: Conf = { list: LIST, joint: null, cfg: 'c', epoch: 0 }
-const confKey = (c: Conf) => `${c.cfg}|${c.list.join(',')}|${c.joint?.join(',') ?? ''}`
+const confKeys = new WeakMap<Conf, string>()
+const confKey = (c: Conf): string => {
+  let k = confKeys.get(c)
+  if (k === undefined) confKeys.set(c, (k = `${c.cfg}|${c.list.join(',')}|${c.joint?.join(',') ?? ''}`))
+  return k
+}
 
 const nonceOf = (s: State, m: M) => `nonce-${m}-${s.inc[m]}`
 
-/** The configuration `m`'s client sends with: its own, or one a majority of its list serves (client.ts learnFromRead). */
+/**
+ * The walk asks each state's view many times (every read's decision, every record): kept per state. A state is never
+ * changed once a move returned it (each move builds a new one), so its view never changes either.
+ */
+const views = new WeakMap<State, Partial<Record<M, Conf>>>()
 function viewOf(s: State, m: M): Conf {
+  let v = views.get(s)
+  if (!v) views.set(s, (v = {}))
+  return (v[m] ??= viewFromWitnesses(s, m))
+}
+
+/** The configuration `m`'s client sends with: its own, or one a majority of its list serves (client.ts learnFromRead). */
+function viewFromWitnesses(s: State, m: M): Conf {
   let c = s.conf[m]
   for (let round = 0; round < 2; round++) {
     const served = new Map<string, { c: Conf; n: number }>()
@@ -148,13 +164,18 @@ const ACTS = new Set<PermitRecord['kind']>(['renew', 'grant', 'cancel', 'members
 
 interface Found { twoLeaders: State[]; takeovers: string[] }
 
+/**
+ * What each witness makes of `r` sent at the state's time, judged once per witness: a send goes to every set of the
+ * witnesses (moves), and a witness judges the same record at the same time alike whichever others it reaches.
+ */
+function judgedBy(s: State, r: PermitRecord): (i: number) => WitnessState {
+  const out: Array<WitnessState | undefined> = []
+  return (i) => (out[i] ??= ((x) => { const j = judge(x, SLOTS[i]!, r, s.t, P); return j.ok ? j.next : x })(s.w[i]!))
+}
+
 /** Send `r` at the state's time to the witnesses `to`: each judges it by its own rule. A majority taking it is a lease for its writer, when it is one that acts. */
-function deliver(s: State, r: PermitRecord, to: number[], found?: Found): State {
-  const w = s.w.map((x, i) => {
-    if (!to.includes(i)) return x
-    const j = judge(x, SLOTS[i]!, r, s.t, P)
-    return j.ok ? j.next : x
-  })
+function deliver(s: State, r: PermitRecord, to: number[], found?: Found, judged: (i: number) => WitnessState = judgedBy(s, r)): State {
+  const w = s.w.map((x, i) => (to.includes(i) ? judged(i) : x))
   const stood = chosen(w, r)
   const next: State = { ...s, w }
   if (ACTS.has(r.kind) && stood) {
@@ -225,7 +246,8 @@ function moves(s: State, split: Split, found: Found, listChange: boolean, repair
     for (const r of sends) {
       const from = freezes(s, r)
       const step = { handovers: s.handovers + (r.kind === 'handover' ? 1 : 0), members: s.members + (r.kind === 'members' ? 1 : 0) }
-      for (const to of s.members > 0 || r.kind === 'members' ? SUBSETS4 : SUBSETS3) out.push({ ...deliver(from, r, to, found), ...step })
+      const judged = judgedBy(from, r)
+      for (const to of s.members > 0 || r.kind === 'members' ? SUBSETS4 : SUBSETS3) out.push({ ...deliver(from, r, to, found, judged), ...step })
     }
   }
   if (s.ticks < 2) {
@@ -238,7 +260,23 @@ function moves(s: State, split: Split, found: Found, listChange: boolean, repair
   return out
 }
 
-const key = (s: State) => JSON.stringify([s.w.map((x) => [x.held?.kind, x.held?.by, x.held?.holder, x.held?.number, x.held?.nonce, s.t - x.acceptedAt, x.cfg, x.epoch, !!x.joint]), liveLeases(s).map((l) => [l.who, l.until - s.t]), s.last, s.stoodTo, s.fwd, s.inc, s.handovers, s.releases, s.members, s.ticks, confKey(s.conf.A), confKey(s.conf.B)])
+/** One field of a state's key: no value of the model holds these separators (an absent value is its own mark, as JSON's null). */
+const keyPart = (v: string | number | boolean | null | undefined): string => (v === undefined || v === null ? '\u0002' : String(v))
+/**
+ * What tells two states apart (the walk visits each once): per witness its record (kind, writer, holder, number, nonce),
+ * the record's age, its configuration; the live leases and their time left; the history the safety and liveness checks
+ * read. Built as one string of fixed fields (a witness is nine, the leases end at a mark), the same states as a JSON
+ * array of these values, made without one: it is built for every move of the walk, millions of times.
+ */
+function key(s: State): string {
+  let k = ''
+  for (const x of s.w) {
+    const h = x.held
+    k += `${keyPart(h?.kind)}\u0001${keyPart(h?.by)}\u0001${keyPart(h?.holder)}\u0001${keyPart(h?.number)}\u0001${keyPart(h?.nonce)}\u0001${s.t - x.acceptedAt}\u0001${keyPart(x.cfg)}\u0001${keyPart(x.epoch)}\u0001${x.joint ? 1 : 0}\u0001`
+  }
+  for (const l of liveLeases(s)) k += `${l.who}\u0001${l.until - s.t}\u0001`
+  return `${k}\u0003${keyPart(s.last)}\u0001${keyPart(s.stoodTo)}\u0001${s.fwd ? `${s.fwd.to}:${s.fwd.n}` : '\u0002'}\u0001${s.inc.A}\u0001${s.inc.B}\u0001${s.handovers}\u0001${s.releases}\u0001${s.members}\u0001${s.ticks}\u0001${confKey(s.conf.A)}\u0001${confKey(s.conf.B)}`
+}
 
 /** Rounds of both runtimes' decisions on full links, every record run out before each (a witness holding a cancel or a grant that did not stand refuses a grant until then). Who leads, if anyone. */
 function recover(s0: State, split: Split, found: Found): M | null {
@@ -277,7 +315,16 @@ function recover(s0: State, split: Split, found: Found): M | null {
 /** The walk yields to the event loop every so many states, so the test worker's calls home (its RPC) are answered during it. */
 const YIELD_EVERY = 2_000
 
-async function explore(split: Split, depth: number, listChange = false, repair: Repair = 'leader'): Promise<{ states: number; held: Set<string>; twoLeaders: State[]; takeovers: string[]; stuck: Array<{ s: State; led: M | null }> }> {
+/**
+ * How many states each finished walk had seen after each of its levels, by its rule and moves: a walk to depth 6 went
+ * through depth 5 on the way (the same moves level by level, a breadth-first walk), so its count there is the
+ * shallower walk's. A test that needs only that count reads it here when the deeper walk ran in this file.
+ */
+const walked = new Map<Split, Map<string, number[]>>()
+const statesThrough = (split: Split, depth: number, listChange: boolean, repair: Repair): number | undefined => walked.get(split)?.get(`${listChange}|${repair}`)?.[depth]
+
+/** `checks: false`: only the walk itself (its states and what the witnesses held), no safety or recovery check of each state. */
+async function explore(split: Split, depth: number, listChange = false, repair: Repair = 'leader', { checks = true } = {}): Promise<{ states: number; held: Set<string>; twoLeaders: State[]; takeovers: string[]; stuck: Array<{ s: State; led: M | null }> }> {
   const found: Found = { twoLeaders: [], takeovers: [] }
   // w4 is set up and waits to join (no list, no configuration): it takes only the change that brings it in.
   const witness = (joining: boolean): WitnessState => ({ held: null, acceptedAt: 0, list: joining ? null : LIST, joint: null, cfg: joining ? null : 'c', epoch: 0, progress: null, ops: [] })
@@ -288,6 +335,7 @@ async function explore(split: Split, depth: number, listChange = false, repair: 
   // What the witnesses came to hold (the model reaches every kind, and the new configuration).
   const held = new Set<string>()
   let frontier = [s0]
+  const statesAt = [seen.size]
   for (let d = 0; d < depth && frontier.length; d++) {
     const next: State[] = []
     for (const [i, s] of frontier.entries()) {
@@ -297,8 +345,10 @@ async function explore(split: Split, depth: number, listChange = false, repair: 
         if (seen.has(k)) continue
         seen.add(k)
         for (const x of n.w) { if (x.held) held.add(`${x.held.kind}${x.held.kind === 'members' ? `:${x.held.stage}` : ''}`); if (x.epoch) held.add(`epoch ${x.epoch}`) }
-        if (new Set(liveLeases(n).map((l) => l.who)).size > 1) found.twoLeaders.push(n)
-        if (!liveLeases(n).length && MACHINES.every((m) => standingOf(replies(n), viewOf(n, m).list) === undefined)) {
+        if (!checks) { next.push(n); continue }
+        const live = liveLeases(n)
+        if (new Set(live.map((l) => l.who)).size > 1) found.twoLeaders.push(n)
+        if (!live.length && MACHINES.every((m) => standingOf(replies(n), viewOf(n, m).list) === undefined)) {
           const led = recover(n, split, found)
           if (led === null || (led !== n.last && led !== n.stoodTo)) stuck.push({ s: n, led })
         }
@@ -306,6 +356,12 @@ async function explore(split: Split, depth: number, listChange = false, repair: 
       }
     }
     frontier = next
+    statesAt.push(seen.size)
+  }
+  if (!frontier.length || statesAt.length > depth) {
+    const byMoves = walked.get(split) ?? new Map<string, number[]>()
+    byMoves.set(`${listChange}|${repair}`, statesAt)
+    walked.set(split, byMoves)
   }
   return { states: seen.size, held, twoLeaders: found.twoLeaders, takeovers: [...new Set(found.takeovers)], stuck }
 }
@@ -357,9 +413,11 @@ describe('the split records rule over every short history of two machines and th
   }, 300_000)
 
   it('the leader\'s grant for a witness behind is reached in the walk (it lands where nothing is live)', async () => {
-    // The move adds states the walk would not reach without it, so the main walks above cover it.
-    const [withIt, without] = await Promise.all([explore(realSplit, 5), explore(realSplit, 5, false, 'none')])
-    expect(withIt.states).toBeGreaterThan(without.states)
+    // The move adds states the walk would not reach without it, so the main walks above cover it. Only the counts are
+    // compared: the walks need no check of each state, and the main walk's count at depth 5 is the first one's.
+    const withIt = statesThrough(realSplit, 5, false, 'leader') ?? (await explore(realSplit, 5, false, 'leader', { checks: false })).states
+    const without = (await explore(realSplit, 5, false, 'none', { checks: false })).states
+    expect(withIt).toBeGreaterThan(without)
   }, 300_000)
 
   it('the commit started again by --resume (forward over a handover that stood): never two leases, never a takeover, nobody stuck', async () => {
