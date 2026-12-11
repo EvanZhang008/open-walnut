@@ -1578,7 +1578,7 @@ export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: st
  * a refusal the Mac gave (used already, denied, bad token, bad request) is definite and keeps
  * its code; anything else is the link, which the loops wait out.
  */
-function gatewayOpCall(socketPath: string, sid: string) {
+export function gatewayOpCall(socketPath: string, sid: string) {
   return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean; noAnswerNow?: string }> => {
     // A new id per call, never per arguments: the loops poll waits that are writes
     // (approval_wait, password_wait), and each poll must run. The id lets the daemon's own

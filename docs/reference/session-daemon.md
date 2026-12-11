@@ -460,6 +460,27 @@ lists and held by the real holdWrite however asked; every own-task write of a ke
 is held or has `cannotHold`). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts` (a real
 daemon) and `tests/e2e/held-own-replay-e2e.test.ts` (each own-task write replayed by the real server).
 
+**An approval ask nothing can take while the leader is away is kept as a note of its step, never as
+the ask** (2026-12-11: a push's `walnut approve` on a host ended "not approved" while the Mac slept, a
+second run could not ask at all, and when the Mac was back nobody told the session). For a Mac that
+drains `held-ask`, the daemon's hold (`offline-host-core.ts` holdAwayAsk) keeps an `approval_request`
+whose asking process it saw inside its session (its caller proof verified) as an `op` record with only
+`what`, `command`, `cwd` and `single_use`: never the detail, the reason line, the proof or a terminal. One record
+per step of the session (the command and folder, else the line: `held-asks.ts` stepKey), under
+`held-ask-<hash>`, since every copy the CLI sends again comes with a new gateway call id. The CLI prints
+"not asked yet", the held mark and the id, and exits 4. When the Mac drains it, nothing of it runs:
+`approvals/away-asks.ts` checks the session runs on that host, takes its task from the Mac's own
+session record, drops a step asked since, and holds it as a held ask (`held-asks.ts`, reason
+`leader_away`). The held sweep tells the session to take the step again: a plain ask as soon as the
+caps leave room, one of a task at a time (several released on one snapshot would all see the same
+room); a single-use one when the fence would let it through. A plain note and a single-use ask of one
+command are two held asks, each going by its own rule. The rerun is an ordinary ask with its own
+proof, context and envelope, and ends the held ask asked the same way (`markAsked`); a plain rerun a
+cap refuses puts its held ask back to wait (`holdAgain`), told again when there is room. Any other caller, and an older Mac, hear the
+refusal as before. Class guard: `tests/replica/away-ask-kept-ratchet.test.ts` (every op that asks a
+person is kept so, or among the asks not kept yet: the password, locked-note and browser asks).
+E2E: `tests/e2e/away-ask-kept-e2e.test.ts`.
+
 **A session's close of its own task while the leader is away is held whole, and the leader runs it
 with every online check** (2026-12-08: a session's `task_complete` with a result reached the companion
 while the Mac slept, ten seconds after its `usage_watch` was held on its host, and the companion

@@ -21,7 +21,7 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { tellAskerLater } from './tell-asker.js'
 import { FenceRefusal, fenceRefusal, fenceSkipped, fenced, notHeldNow, readActivity, type FenceSubject, type UserActivity } from './single-use-fence.js'
 import {
-  heldWords, holdAsk, kick as kickHeld, markAsked, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
+  HELD_MARK, heldWords, holdAgain, holdAsk, kick as kickHeld, markAsked, plainHeld, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
 } from './held-asks.js'
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
@@ -223,6 +223,11 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
       // As createApproval sees it after settleClock: an ask past its time counts as expired (a view, never written).
       const file: ApprovalsFile = { ...read, approvals: read.approvals.map((a) => (a.status === 'pending' && Date.parse(a.expiresAt) <= now ? { ...a, status: 'expired' as const } : a)) }
       return (h: HeldAsk): HeldVerdict => {
+        // A plain step its host kept while this leader was away: no fence, so only the caps a fresh plain ask meets.
+        if (plainHeld(h)) {
+          const asker = { requester: { taskId: h.requester.taskId, sessionId: h.requester.sessionId }, testRun: h.testRun } as ApprovalRecord
+          return pendingCapMessage(file, h.testRun, now) === null && taskCapMessage(file, asker, now) === null ? 'go' : 'wait'
+        }
         const subject = { singleUse: true, requester: { taskId: h.requester.taskId }, testRun: h.testRun, what: h.what }
         const never = notHeldNow(file, subject, now)
         if (never === 'denied' || never === 'unanswered') return never
@@ -468,7 +473,15 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     return file
   })).catch(async (err) => {
     const r = refused as FenceRefusal | null
-    if (!r || !r.holdable) throw err
+    if (!r || !r.holdable) {
+      // A plain step its host kept while this leader was away, told to ask again and refused by a cap
+      // here: its held ask waits again and is told again when there is room (held-asks.ts holdAgain).
+      const again = err instanceof ApprovalError && err.code === 'too_many_pending' && !input.singleUse
+        ? await holdAgain({ testRun: input.testRun, taskId: requester.taskId, step: stepKey(what, requester) }).catch(() => null) : null
+      // With the held mark, as every held answer: the CLI reads it as "not asked yet" (exit 4), a script greps it.
+      if (again) throw new ApprovalError((err as ApprovalError).status, (err as ApprovalError).code, `${(err as ApprovalError).message} ${HELD_MARK} (${again.id}) again and tells the session that first asked when there is room: do not ask again by yourself, and keep this task open.`)
+      throw err
+    }
     // "Not now": kept until the person is back, and its task is told then (held-asks.ts). A hold
     // that cannot be kept (full, the disk refused it, void after its deadline) answers the fence's refusal.
     const status = err instanceof ApprovalError ? err.status : 409
@@ -488,7 +501,9 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     if (settled.length) announce(settled)
     return { approval: viewOf(before), waitToken, again: true }
   }
-  if (fence) await markAsked({ testRun: rec.testRun, taskId: requester.taskId, step: stepKey(what, requester) }, id, now)
+  // Every ask of a step that went through ends its held ask asked the same way: a fenced one, and one its host kept while this leader was away.
+  // (One done without asking, approvals off, asked nobody: it ends none.)
+  if (!rec.unasked) await markAsked({ testRun: rec.testRun, taskId: requester.taskId, step: stepKey(what, requester), singleUse: input.singleUse === true }, id, now)
   log.web.info(rec.unasked ? 'approval not asked: approvals are off' : 'approval created', { approvalId: id, mode: rec.mode, host: requester.host, taskId: requester.taskId, ...(rec.unasked ? { gate: rec.unasked } : {}) })
   // One done without asking pops up nowhere and tells no one; the history lists it.
   const out = !rec.unasked

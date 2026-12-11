@@ -19,11 +19,11 @@ import { AWAY_CANNOT_HOLD, AWAY_OP_DECISIONS } from '../../src/replica/away-op-d
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
 import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf, type HoldAbout } from '../../src/providers/follower-gateway-core.js'
-import { ALIAS_WRITE_SAMPLES, ANY_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD, READ_SAMPLES, daemonHeldOps, leaderHeldOps } from '../helpers/held-samples.js'
+import { ALIAS_WRITE_SAMPLES, ANY_SAMPLES, ASK_SAMPLES, KEPT_LOCAL_ONLY_SAMPLES, OWN_TASK_HELD, READ_SAMPLES, daemonHeldOps, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 /** The most names the frozen list may hold: lower it as names leave; a new name fails here. */
-const NOT_YET_JUDGED_MAX = 85
+const NOT_YET_JUDGED_MAX = 81
 
 afterEach(() => cleanupJournalDirs())
 
@@ -34,7 +34,7 @@ function hostWith(drains: string[]) {
 }
 let calls = 0
 const holds = (h: ReturnType<typeof hostWith>, name: string, args: Record<string, unknown>, about?: HoldAbout): boolean => {
-  const payload = { name, args: JSON.parse(JSON.stringify(args)), callId: `oc-heldrow${String(++calls).padStart(3, '0')}_0001` }
+  const payload = heldPayload(name, args, `oc-heldrow${String(++calls).padStart(3, '0')}_0001`)
   const r = h.host.holdWrite(JHOME, SID_A, 'tools.call', payload, undefined, holdOptionsOf(about))
   if (r === null) return false
   expect(r, `${name}: offered to the hold, but not held`).toMatchObject({ ok: true, result: { held: true, op: name } })
@@ -47,7 +47,7 @@ const SAMPLES = { ...ANY_SAMPLES, ...KEPT_LOCAL_ONLY_SAMPLES }
  * list only shrinks: a row judged (held, or a `cannotHold` reason) leaves it, and nothing joins it.
  */
 const NOT_YET_JUDGED: readonly string[] = [
-  'approval_cancel', 'approval_consume', 'approval_request', 'approval_wait', 'browser', 'folder_add_tasks',
+  'browser', 'folder_add_tasks',
   'folder_move', 'health_alarm_set', 'health_monitor_settings', 'hint_reset', 'hint_set', 'host_bridge_token_rotate',
   'host_copy', 'host_daemon_update', 'host_exec', 'host_exec_pinned', 'host_exec_stop', 'host_http', 'host_mcp_call',
   'human_inbox_answer', 'human_inbox_mark', 'human_inbox_reply', 'locked_note_ask', 'locked_note_cancel', 'locked_note_save',
@@ -123,8 +123,8 @@ describe('a write the leader answers while away is held, or says why it cannot b
     // A host per op: one caller's write budget (30 a minute) never stands in for an op's answer.
     for (const name of heldRows) {
       const h = hostWith([...MAC_DRAINS])
-      const sample = ANY_SAMPLES[name]
-      expect(sample, `${name}: held, with no sample call in ANY_SAMPLES`).toBeTruthy()
+      const sample = ANY_SAMPLES[name] ?? ASK_SAMPLES[name]
+      expect(sample, `${name}: held, with no sample call in ANY_SAMPLES (an ask of a person: ASK_SAMPLES)`).toBeTruthy()
       for (const about of [undefined, 'nobody_leads', 'kept_local'] as const) expect(holds(h, name, sample!, about), `${name} ${about ?? 'nothing_took'}`).toBe(true)
     }
     for (const [name, sample] of Object.entries(KEPT_LOCAL_ONLY_SAMPLES)) {

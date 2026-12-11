@@ -27,6 +27,19 @@ export const ANY_SAMPLES: Readonly<Record<string, Record<string, unknown>>> = {
   task_watch: { id: 'mtaskbbb-0002', every: '1h' },
 }
 
+/**
+ * Asks of a person, held as a note of their step (offline-host-core.ts holdAwayAsk), only when the
+ * daemon saw the asking process inside its session: their payload carries its caller proof
+ * (ASK_PROOF, beside the args as the daemon writes it), and without it they are not held.
+ */
+export const ASK_SAMPLES: Readonly<Record<string, Record<string, unknown>>> = {
+  approval_request: { what: 'Push release 2.4 to origin', command: 'git push', cwd: '/work/marina', why: 'ship the docs fix' },
+}
+export const ASK_PROOF = { v: 1, verified: true, pid: 4242 } as const
+/** The payload of a held call of `name`: an ask's carries the daemon's caller proof. */
+export const heldPayload = (name: string, args: Record<string, unknown>, callId: string): Record<string, unknown> =>
+  ({ name, args: JSON.parse(JSON.stringify(args)), callId, ...(Object.hasOwn(ASK_SAMPLES, name) ? { callerProof: { ...ASK_PROOF } } : {}) })
+
 /** Held only as a kept-local refusal: for any other task they are answered or journaled on the host. */
 export const KEPT_LOCAL_ONLY_SAMPLES: Readonly<Record<string, Record<string, unknown>>> = {
   trigger_create: { run: 'true', prompt: 'p', description: 'd', every: '5m' },
@@ -72,6 +85,8 @@ export const READ_SAMPLES: Readonly<Record<string, ReadonlyArray<Record<string, 
   board_edit: [],
   board_post: [],
   board_project_set: [{ id: 'release' }],
+  // Saying nothing it asks for: the op refuses it, nothing to keep.
+  approval_request: [{}, { what: '   ' }, { command: 'git push' }],
 }
 
 /**

@@ -25,6 +25,11 @@
  *  - Never held: a step the person denied, one that reached him MAX_UNANSWERED times unanswered, a
  *    second ask of the step already on his devices; a held one that becomes such is dropped, told.
  *  - Bounded: MAX_HELD_PER_TASK open held asks per task and MAX_HELD per class; past that, not held.
+ *  - The leader away (`leader_away`): an ask a session on a host made while this leader was away,
+ *    which its host kept as a note of the step (offline-host-core.ts holdWrite) and the handover
+ *    held here (away-asks.ts). A single-use one waits for the fence as above; a plain one
+ *    (`singleUse: false`) goes as soon as a fresh plain ask would, on its own: it keeps no devices
+ *    for itself and waits behind no other.
  *
  * Asked and decided only on the leader (store.ts); the sweep runs there (initApprovals).
  */
@@ -67,7 +72,8 @@ export function heldWords(h: Pick<HeldAsk, 'id' | 'until'>): string {
     + 'to this session, and a closed task is never told.'
 }
 
-export type HeldReason = FenceRefusal['code']
+/** Why it waits: the fence's code, or `leader_away` (its host kept it while this leader was away). */
+export type HeldReason = FenceRefusal['code'] | 'leader_away'
 export type HeldState = 'held' | 'released' | 'asked' | 'lapsed'
 export type LapsedWhy = 'deadline' | 'no_session' | 'not_reached' | Exclude<NotHeld, 'same_pending'>
 
@@ -91,6 +97,14 @@ export interface HeldAsk {
   releasedAt?: string
   /** When the release's note reached its task (a release marked but never told is released again). */
   toldAt?: string
+  /**
+   * `leader_away` only: whether the step asked single-use (a plain one goes without the fence), and
+   * when it was asked on its host (heldAt is when this leader took it back).
+   */
+  singleUse?: boolean
+  madeAt?: string
+  /** `leader_away` only: the id of the note its host kept (`held-ask-...`), as the CLI printed it there. */
+  note?: string
   /** The approval its task asked when it went through. */
   askedAs?: string
   askedAt?: string
@@ -134,7 +148,13 @@ function prune(file: HeldFile, now: number): void {
 export interface HoldInput extends FenceSubject {
   what: string
   requester: HeldAsk['requester']
+  /** `leader_away`: when its host was asked (ISO), and the id of the host's note of it (what the CLI printed there). */
+  madeAt?: string
+  note?: string
 }
+
+/** A held ask of a plain step (no fence): it goes when a fresh plain ask would. */
+export const plainHeld = (h: Pick<HeldAsk, 'singleUse'>): boolean => h.singleUse === false
 
 /** Why a refused ask was not held: the class or the task keeps the most, or its step was held to its deadline lately. */
 export type NotKept = { full: true } | { void: HeldAsk }
@@ -151,16 +171,21 @@ export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.n
   const requester = Object.fromEntries(Object.entries({ host: r.host, taskId: r.taskId, taskTitle: r.taskTitle, sessionId: r.sessionId, command: r.command, cwd: r.cwd })
     .filter(([, v]) => typeof v === 'string' && v)) as HeldAsk['requester']
   const step = stepKey(input.what, requester)
+  // Kept by its host while this leader was away: how it is asked, when, and the host's own note of it.
+  const away = reason === 'leader_away' ? { singleUse: input.singleUse === true, ...(input.madeAt ? { madeAt: input.madeAt } : {}), ...(input.note ? { note: input.note } : {}) } : {}
+  // A plain step and a single-use ask of the same command are two held asks: each goes by its own
+  // rule (plainHeld), so neither takes the other's place or its way of being asked.
+  const plain = reason === 'leader_away' && input.singleUse !== true
   await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
     prune(file, now)
     const task = { testRun: input.testRun, taskId: r.taskId }
-    const mine = file.held.filter((h) => ofTask(h, task) && stepOf(h) === step)
+    const mine = file.held.filter((h) => ofTask(h, task) && stepOf(h) === step && plainHeld(h) === plain)
     const found = mine.find((h) => live(h) && Date.parse(h.until) > now)
     if (found) {
       // A release whose ask was refused again (he left again) waits again, told again when it goes.
       // A different line of the same step is kept by name: the release tells the task of both.
       const earlier = found.what !== input.what ? [...(found.earlier ?? []).filter((w) => w !== input.what), found.what].slice(-3) : found.earlier
-      Object.assign(found, { what: input.what, requester, step, reason, state: 'held' as const, ...(earlier?.length ? { earlier } : {}) })
+      Object.assign(found, { what: input.what, requester, step, reason, ...away, state: 'held' as const, ...(earlier?.length ? { earlier } : {}) })
       delete found.releasedAt
       delete found.toldAt
       out = { ...found }
@@ -175,32 +200,58 @@ export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.n
     const rec: HeldAsk = {
       id: 'held-' + crypto.randomBytes(9).toString('base64url'),
       what: input.what, requester, step, ...(input.testRun ? { testRun: input.testRun } : {}),
-      reason, state: 'held', heldAt: new Date(now).toISOString(), until: new Date(now + holdMs()).toISOString(), releases: 0,
+      reason, ...away, state: 'held', heldAt: new Date(now).toISOString(), until: new Date(now + holdMs()).toISOString(), releases: 0,
     }
     file.held.push(rec)
     out = { ...rec }
     return file
   }))
   const kept = out as HeldAsk | NotKept
-  if ('id' in kept) log.web.info('approvals: single-use ask held until the person is back', { heldId: kept.id, reason, taskId: r.taskId })
+  if ('id' in kept) log.web.info(reason === 'leader_away' ? 'approvals: an ask its host kept while the leader was away is held' : 'approvals: single-use ask held until the person is back', { heldId: kept.id, reason, taskId: r.taskId })
   return kept
 }
 
 /** An ask of this step went through (it is on the person's devices): its held ask is done. */
-export async function markAsked(ask: { testRun?: string; taskId?: string; step: string }, approvalId: string, now = Date.now()): Promise<void> {
+export async function markAsked(ask: { testRun?: string; taskId?: string; step: string; singleUse: boolean }, approvalId: string, now = Date.now()): Promise<void> {
   if (!ask.taskId) return
   const at = new Date(now).toISOString()
+  // The held ask asked the same way: a plain ask of a command ends no held single-use ask of it, nor the reverse.
+  const same = (h: HeldAsk) => live(h) && ofTask(h, ask) && stepOf(h) === ask.step && plainHeld(h) === !ask.singleUse
+  // Called for every ask that goes through: the locked write only when such a held ask is there.
+  const onDisk = await readJsonFile<HeldFile>(heldFile(), EMPTY).catch(() => EMPTY)
+  if (!onDisk.held.some(same)) return
   await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
-    const found = file.held.filter((h) => live(h) && ofTask(h, ask) && stepOf(h) === ask.step)
+    const found = file.held.filter(same)
     for (const h of found) Object.assign(h, { state: 'asked' as const, askedAs: approvalId, askedAt: at })
     return found.length ? file : undefined
   })).catch((err) => log.web.warn('approvals: marking a held ask asked failed', { error: String(err) }))
 }
 
+/**
+ * A plain held ask (plainHeld) that was released and whose rerun a cap refused (too many asks
+ * pending): it waits again and is told again when there is room, up to MAX_RELEASES. The held ask
+ * that waits again, or null. (A single-use one is held again by the fence's own refusal, holdAsk.)
+ */
+export async function holdAgain(ask: { testRun?: string; taskId?: string; step: string }): Promise<HeldAsk | null> {
+  if (!ask.taskId) return null
+  const same = (h: HeldAsk) => h.state === 'released' && plainHeld(h) && ofTask(h, ask) && stepOf(h) === ask.step
+  const onDisk = await readJsonFile<HeldFile>(heldFile(), EMPTY).catch(() => EMPTY)
+  if (!onDisk.held.some(same)) return null
+  let again: HeldAsk | null = null
+  await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
+    const found = file.held.filter(same)
+    for (const h of found) { h.state = 'held'; delete h.releasedAt; delete h.toldAt }
+    again = found[0] ? { ...found[0] } : null
+    return again ? file : undefined
+  }))
+  return again
+}
+
 /** A held ask released in its grace (its task is asking again now), for the fence to keep the devices for it. */
 export async function reservedHeld(testRun: string | undefined, now = Date.now()): Promise<{ heldId: string; taskId?: string } | null> {
   const file = await readJsonFile<HeldFile>(heldFile(), EMPTY).catch(() => EMPTY)
-  const h = file.held.find((x) => x.state === 'released' && classKey(x.testRun) === classKey(testRun) && now - Date.parse(x.releasedAt ?? x.heldAt) < RELEASE_GRACE_MS)
+  // A plain step keeps no devices: it is not one at a time (plainHeld).
+  const h = file.held.find((x) => x.state === 'released' && !plainHeld(x) && classKey(x.testRun) === classKey(testRun) && now - Date.parse(x.releasedAt ?? x.heldAt) < RELEASE_GRACE_MS)
   return h ? { heldId: h.id, ...(h.requester.taskId ? { taskId: h.requester.taskId } : {}) } : null
 }
 
@@ -222,8 +273,8 @@ export type HeldVerdict = 'go' | 'wait' | Exclude<LapsedWhy, 'deadline' | 'no_se
 
 /**
  * Pure: on one snapshot, the held asks that lapse now (deadline, released MAX_RELEASES times, or
- * dropped) and the one released now: the oldest held ask of each class that may go, unless one
- * released in its grace waits.
+ * dropped) and the ones released now: the oldest held single-use ask of each class that may go,
+ * unless one released in its grace waits, and every plain one (plainHeld) that may go.
  */
 export function decideHeld(held: HeldAsk[], now: number, verdict: (h: HeldAsk) => HeldVerdict): HeldTell[] {
   const out: HeldTell[] = []
@@ -240,8 +291,21 @@ export function decideHeld(held: HeldAsk[], now: number, verdict: (h: HeldAsk) =
     if (v === 'denied' || v === 'unanswered') { lapse(h, v); continue }
     open.push(h)
   }
-  for (const c of new Set(open.map((h) => classKey(h.testRun)))) {
-    const mine = open.filter((h) => classKey(h.testRun) === c)
+  // A plain step is no single-use ask: it waits behind no other task's and keeps no devices for
+  // itself. One of a task at a time, the oldest first, and none while one of that task was told
+  // and is in its grace: every release is judged on this one snapshot, so several at once would
+  // all see the same room under the caps and the later reruns would be refused.
+  const plainOpen = open.filter(plainHeld)
+  const taskOf = (h: HeldAsk) => `${classKey(h.testRun)}\u0000${h.requester.taskId ?? ''}`
+  for (const k of new Set(plainOpen.map(taskOf))) {
+    const mine = plainOpen.filter((h) => taskOf(h) === k)
+    if (mine.some(inGrace)) continue
+    const next = mine.filter(waiting).sort((a, b) => a.heldAt.localeCompare(b.heldAt)).find((h) => verdict(h) === 'go')
+    if (next) out.push({ held: next, kind: 'release' })
+  }
+  const fencedOpen = open.filter((h) => !plainHeld(h))
+  for (const c of new Set(fencedOpen.map((h) => classKey(h.testRun)))) {
+    const mine = fencedOpen.filter((h) => classKey(h.testRun) === c)
     if (mine.some(inGrace)) continue
     const next = mine.filter(waiting).sort((a, b) => a.heldAt.localeCompare(b.heldAt)).find((h) => verdict(h) === 'go')
     if (next) out.push({ held: next, kind: 'release' })

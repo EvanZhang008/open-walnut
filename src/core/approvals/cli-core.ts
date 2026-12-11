@@ -27,8 +27,10 @@
  *
  * Exit codes: 0 approved; 1 denied; 2 not answered in time, or withdrawn; 3 could not ask or could
  * not prove the approval (bad usage, Walnut unreachable, a check failed); 4 asked, answer pending
- * (--request-only, or a wait that ended with the ask still open); 130 stopped with Ctrl-C, the ask
- * withdrawn. So `walnut approve "…" && deploy` runs only on a yes.
+ * (--request-only, or a wait that ended with the ask still open), or held: not asked yet, and this
+ * session is told when to take the step again (the leader held it, held-asks.ts; or the leader was
+ * away and this host kept a note of the step, offline-host-core.ts holdWrite); 130 stopped with
+ * Ctrl-C, the ask withdrawn. So `walnut approve "…" && deploy` runs only on a yes.
  */
 import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { approvalDigest } from './digest.js'
@@ -40,6 +42,26 @@ export const APPROVE_EXIT = { approved: 0, denied: 1, timeout: 2, error: 3, pend
 
 /** The words a held refusal carries (held-asks.ts HELD_MARK; kept here so the host CLI imports no store). */
 export const HELD_MARK = 'Walnut holds this ask'
+
+/**
+ * What a session hears of an ask its host kept while the leader was away (offline-host-core.ts
+ * holdWrite keeps a note of the step, never the ask; offline-handover.ts turns it into a held ask
+ * once the leader is back, and the session is told then to take the step again). The host's answer
+ * and the CLI both say it; it carries HELD_MARK, so a script that greps it reads "asked, answer later".
+ */
+export function awayAskWords(id?: string): string {
+  return `your Mac is away, so nothing reached the person. ${HELD_MARK}${id ? ` (${id})` : ''} on this host as a note of this step and, `
+    + 'once your Mac is back, tells this session to take the step again: its approval goes to the person\'s devices then. '
+    + 'Until then do not ask again and do not ask the user about it. Keep this task open (not complete): the notice '
+    + 'comes to this session, and a closed task is never told.'
+}
+
+/** The id of the note a host kept of this ask while the leader was away (awayAskWords), or null: not kept so. */
+export function keptOnHost(r: OpCallResult): string | null {
+  const body = (r.ok && r.result && typeof r.result === 'object' ? r.result : {}) as { held?: unknown; op?: unknown; heldAsk?: unknown }
+  if (body.held !== true || body.op !== 'approval_request') return null
+  return typeof body.heldAsk === 'string' && body.heldAsk ? body.heldAsk : ''
+}
 
 export interface OpCallResult {
   ok: boolean
@@ -538,6 +560,14 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
   if (!created) {
     io.say('Stopped before Walnut answered the ask: not approved. If Walnut\'s answer still comes, the ask it made is withdrawn.')
     return APPROVE_EXIT.interrupted
+  }
+  // The leader away: this host kept a note of the step, and tells this session when to take it
+  // again; nothing was asked, so nothing is pending on the person's devices. Asked later: 4.
+  const keptHere = keptOnHost(created)
+  if (keptHere !== null) {
+    io.say(`walnut approve: not asked yet: ${awayAskWords(keptHere || undefined)}`)
+    if (args.json) io.out(JSON.stringify({ status: 'held', ...(keptHere ? { held: keptHere } : {}) }))
+    return APPROVE_EXIT.pending
   }
   const asked = approvalOf(created)
   const tok = ((created.result ?? {}) as { waitToken?: string }).waitToken

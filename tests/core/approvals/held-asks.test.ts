@@ -15,11 +15,11 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-held-asks
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  APPROVAL_PENDING_MAX, ApprovalError, answerApproval, createApproval, getApproval, heldSweepDeps, listApprovals, sweepExpired, _resetApprovalTimersForTesting,
+  APPROVAL_PENDING_MAX, ApprovalError, TASK_PENDING_MAX, answerApproval, createApproval, getApproval, heldSweepDeps, listApprovals, sweepExpired, _resetApprovalTimersForTesting,
 } from '../../../src/core/approvals/store.js'
 import { MAX_UNANSWERED, RING_MS, STEP_MEMORY_MS, _setFenceDepsForTest, type UserActivity } from '../../../src/core/approvals/single-use-fence.js'
 import {
-  HELD_MARK, HOLD_MS, MAX_HELD, MAX_HELD_PER_TASK, MAX_RELEASES, RELEASE_GRACE_MS, decideHeld, listHeld, setHeldSweepDeps, startHeldSweep, stopHeldSweep, sweepHeld,
+  HELD_MARK, HOLD_MS, MAX_HELD, MAX_HELD_PER_TASK, MAX_RELEASES, RELEASE_GRACE_MS, decideHeld, holdAsk, listHeld, reservedHeld, setHeldSweepDeps, startHeldSweep, stopHeldSweep, sweepHeld,
   type HeldAsk, type HeldTell,
 } from '../../../src/core/approvals/held-asks.js'
 import { heldNoticeFor } from '../../../src/core/approvals/tell-asker.js'
@@ -460,10 +460,157 @@ describe('guard: no fence refusal leaves an ask that nobody asks again', () => {
 
   it('createApproval holds every holdable refusal, and every refusal of a single-use ask in its locked write is the fence\'s', () => {
     const body = store.slice(store.indexOf('export async function createApproval('), store.indexOf('export async function getApproval('))
-    expect(body).toContain('if (!r || !r.holdable) throw err')
+    // Not holdable: thrown as it is; only a plain step's cap refusal puts its released held ask back to wait first (holdAgain).
+    expect(body).toMatch(/if \(!r \|\| !r\.holdable\) \{[\s\S]{0,700}?holdAgain\([\s\S]{0,700}?\n      throw err\n    \}/)
     expect(body).toContain('holdAsk(')
     // A new refusal in the write: make it a FenceRefusal for a fenced ask (held), as the pending cap is.
     const throwsInWrite = [...body.slice(body.indexOf('updateJsonFile<ApprovalsFile>'), body.indexOf('.catch(async (err)')).matchAll(/throw (new ApprovalError|fenceError)\(/g)].map((m) => m[1])
     expect(throwsInWrite).toEqual(['fenceError', 'fenceError', 'new ApprovalError'])
+  })
+})
+
+// 2026-12-11: a push's ask on a host while the Mac slept. Its host kept a note of the step, and the
+// handover holds it here (away-asks.ts): it is told to the task as soon as a fresh ask would pass.
+describe('an ask its host kept while the leader was away (leader_away)', () => {
+  const AT = '2026-11-25T07:40:00.000Z'
+  const keep = (task: string, singleUse: boolean, what = PUSH) => holdAsk({ what, requester: who(task), singleUse, madeAt: AT }, 'leader_away')
+  const plain = (task: string, what = PUSH) => createApproval({ what, requester: who(task) })
+  /** A plain ask of another step of the task (its own command), so it ends no held ask of the push. */
+  const other = (task: string, n: number) => createApproval({ what: `Tap ${n}?`, requester: { ...who(task), command: `tap ${n}` } })
+
+  it('a plain one goes at once, though he is away, and keeps no devices: another task\'s single-use ask goes beside it', async () => {
+    activity = AWAY()
+    const kept = await keep('t-a', false)
+    expect(kept).toMatchObject({ reason: 'leader_away', singleUse: false, madeAt: AT, state: 'held' })
+    const swept = await sweepHeld()
+    expect(swept.map((x) => [x.kind, x.held.requester.taskId])).toEqual([['release', 't-a']])
+    expect(told).toHaveLength(1)
+    expect(await reservedHeld(undefined)).toBeNull()
+    // A second pass tells nothing: it was told, it waits for its task's ask.
+    expect(await sweepHeld()).toEqual([])
+    // Its task's plain ask of the step ends it; a single-use ask of another task meets no reserved devices.
+    const asked = await plain('t-a')
+    expect((await listHeld({ all: true }))[0]).toMatchObject({ state: 'asked', askedAs: asked.approval.id })
+    activity = HERE()
+    expect(await refusal(ask('t-b'))).toBeNull()
+  })
+
+  it('plain ones go side by side, and a single-use one held by the fence still goes one at a time beside them', async () => {
+    activity = AWAY()
+    await keep('t-a', false)
+    await keep('t-b', false, 'Publish the site')
+    await refusal(ask('t-c'))
+    await refusal(ask('t-d', 'Push commit def5678 to origin main in repo'))
+    activity = HERE()
+    const swept = await sweepHeld()
+    expect(swept.filter((x) => x.kind === 'release').map((x) => x.held.requester.taskId).sort()).toEqual(['t-a', 't-b', 't-c'])
+  })
+
+  it('guard: a plain one is released exactly when a fresh plain ask of its task would go through', async () => {
+    const scenarios: Array<{ name: string; setup: () => Promise<void> }> = [
+      { name: 'nothing waits', setup: async () => undefined },
+      { name: 'its task has the most asks waiting', setup: async () => { for (let i = 0; i < TASK_PENDING_MAX; i++) await other('t-x', i) } },
+      { name: 'the pending cap is full', setup: async () => { for (let i = 0; i < APPROVAL_PENDING_MAX; i++) await other(`t-plain-${i}`, i) } },
+    ]
+    const results: Array<[string, boolean, boolean]> = []
+    for (const s of scenarios) {
+      _resetApprovalTimersForTesting()
+      await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+      activity = AWAY()
+      await keep('t-x', false)
+      await s.setup()
+      const released = (await sweepHeld()).some((x) => x.kind === 'release' && x.held.requester.taskId === 't-x')
+      const passed = await plain('t-x').then(() => true, () => false)
+      results.push([s.name, released, passed])
+    }
+    expect(results.filter(([, released, passed]) => released !== passed), 'released, yet refused (or the reverse)').toEqual([])
+    expect(results.filter(([, released]) => released).map(([n]) => n)).toEqual(['nothing waits'])
+  })
+
+  it('a single-use one waits for the fence: not while he is away, once he is back', async () => {
+    activity = AWAY()
+    await keep('t-a', true)
+    expect(await sweepHeld()).toEqual([])
+    activity = HERE()
+    expect((await sweepHeld()).map((x) => x.kind)).toEqual(['release'])
+  })
+
+  it('the task hears that its Mac was away and is back, the step, and when it was asked; a lapse says the Mac was away', () => {
+    const held: HeldAsk = { id: 'held-1', what: PUSH, requester: { host: 'b', taskId: 't-a', command: 'git push origin main' }, reason: 'leader_away', state: 'released', heldAt: 'a', until: '2026-11-28T08:00:00Z', releases: 1, singleUse: false, madeAt: AT }
+    const again = heldNoticeFor({ kind: 'release', held })
+    expect(again.outcome).toBe('ask_again')
+    expect(again.body).toMatch(/^Your Mac is back\. It was away when your approval request/)
+    expect(again.body).toContain(AT)
+    expect(again.body).toContain('(git push origin main)')
+    expect(again.body).toMatch(/Never take the step without its approval/)
+    expect(again.body).not.toMatch(/back in Walnut/)
+    const lapsed = heldNoticeFor({ kind: 'lapse', held: { ...held, state: 'lapsed', lapsedWhy: 'deadline' } })
+    expect(lapsed.outcome).toBe('lapsed')
+    expect(lapsed.body).toMatch(/made while your Mac was away/)
+    expect(lapsed.body).not.toMatch(/ask again now/i)
+    // A plain one waits on nobody's return, and the host's own note id (what the CLI printed there) is named.
+    const plainOne = { ...held, singleUse: false, note: 'held-ask-abc-1' }
+    expect(heldNoticeFor({ kind: 'release', held: plainOne }).body).toContain('held-ask-abc-1, held here as held-1')
+    const plainLapsed = heldNoticeFor({ kind: 'lapse', held: { ...plainOne, state: 'lapsed', lapsedWhy: 'deadline' } })
+    expect(plainLapsed.body).toMatch(/was not asked again by/)
+    expect(plainLapsed.body).not.toMatch(/the user did not come back/)
+  })
+
+  // Review of the first build: one command's plain note and its single-use ask shared one held ask,
+  // which then went by the wrong rule ("the user is back" told while he was away, three times, then void).
+  it('a plain note and a refused single-use ask of the same step are two held asks, each going by its own rule', async () => {
+    for (const order of ['plain first', 'single-use first'] as const) {
+      _resetApprovalTimersForTesting()
+      await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+      activity = AWAY()
+      if (order === 'plain first') { await keep('t-a', false); await refusal(ask('t-a')) } else { await refusal(ask('t-a')); await keep('t-a', false) }
+      const held = await listHeld()
+      expect(held.map((h) => `${h.reason}:${h.singleUse === false ? 'plain' : 'single-use'}`).sort(), order).toEqual(['leader_away:plain', 'user_away:single-use'])
+      // He is away: only the plain one goes.
+      expect((await sweepHeld()).map((x) => `${x.kind}:${x.held.reason}`), order).toEqual(['release:leader_away'])
+      // He is back: the single-use one goes by the fence.
+      activity = HERE()
+      expect((await sweepHeld()).map((x) => `${x.kind}:${x.held.reason}`), order).toEqual(['release:user_away'])
+    }
+  })
+
+  it('a plain ask that goes through ends the plain held ask of its step, never the held single-use one', async () => {
+    await refusal(ask('t-a'))
+    await keep('t-a', false)
+    const asked = await plain('t-a')
+    const rows = await listHeld({ all: true })
+    expect(rows.find((h) => h.singleUse === false)).toMatchObject({ state: 'asked', askedAs: asked.approval.id })
+    expect(rows.find((h) => h.singleUse !== false)).toMatchObject({ state: 'held', reason: 'user_away' })
+  })
+
+  it('plain ones of one task go one at a time, the oldest first; another task\'s goes beside them', async () => {
+    const step = (n: number) => ({ ...who('t-a'), command: `deploy part ${n}` })
+    for (const n of [1, 2, 3]) { await holdAsk({ what: `Deploy part ${n}`, requester: step(n), singleUse: false, madeAt: AT }, 'leader_away'); at(1_000) }
+    await keep('t-b', false)
+    expect((await sweepHeld()).map((x) => `${x.kind}:${x.held.what}`).sort()).toEqual([`release:${PUSH}`, 'release:Deploy part 1'].sort())
+    // Told, in its grace: the next of its task waits (all three judged on one snapshot would all go).
+    expect(await sweepHeld()).toEqual([])
+    // Its ask went through: the next one goes.
+    await createApproval({ what: 'Deploy part 1', requester: step(1) })
+    expect((await sweepHeld()).map((x) => x.held.what)).toEqual(['Deploy part 2'])
+  })
+
+  it('a released plain one whose rerun meets a cap waits again, and is told again when there is room', async () => {
+    await keep('t-x', false)
+    expect((await sweepHeld()).map((x) => x.kind)).toEqual(['release'])
+    const taps = []
+    for (let i = 0; i < TASK_PENDING_MAX; i++) taps.push(await other('t-x', i))
+    const err = await refusal(plain('t-x'))
+    expect(err?.code).toBe('too_many_pending')
+    // The held mark, as every held answer carries: the CLI says "not asked yet" and exits 4 (cli-core.ts).
+    expect(err?.message).toContain(`${HELD_MARK} (${(await listHeld())[0].id}) again and tells the session that first asked when there is room`)
+    expect(await listHeld()).toMatchObject([{ state: 'held', releases: 1 }])
+    // No room yet: not told.
+    expect(await sweepHeld()).toEqual([])
+    await tap(taps[0], 'approve')
+    expect((await sweepHeld()).map((x) => `${x.kind}:${x.held.releases}`)).toEqual(['release:2'])
+    // A cap met by a step that was never held says nothing of holding.
+    for (let i = 0; i < TASK_PENDING_MAX; i++) await other('t-y', i)
+    expect((await refusal(other('t-y', 99)))?.message).not.toContain(HELD_MARK)
   })
 })

@@ -125,9 +125,19 @@ export function heldNoticeFor(t: HeldTell): { outcome: 'ask_again' | 'lapsed'; b
   const h = t.held
   const what = h.what.length > 300 ? `${h.what.slice(0, 297)}...` : h.what
   const step = h.requester.command ? ` (${h.requester.command})` : ''
+  // Its host kept it while this leader was away (away-asks.ts): nothing of it reached the person.
+  const away = h.reason === 'leader_away'
   if (t.kind === 'release') {
     // Lines of the same step held before it (a fixed --from label over several targets): named, so none is lost.
     const earlier = h.earlier?.length ? ` It replaced earlier held lines of the same step: ${h.earlier.map((w) => `"${w.length > 120 ? `${w.slice(0, 117)}...` : w}"`).join(', ')}; take any of them that is still needed too.` : ''
+    if (away) {
+      return {
+        outcome: 'ask_again',
+        body: `Your Mac is back. It was away when your approval request "${what}" was made${h.madeAt ? ` (at ${h.madeAt})` : ''}, so your host kept a note of it (${h.note ? `${h.note}, held here as ${h.id}` : h.id}) and nothing reached the person. `
+          + `Take the same step again now, once${step}: its approval goes to the person's devices. Never take the step without its approval.${earlier} `
+          + 'If the step is no longer needed, do nothing: the held ask lapses by itself.',
+      }
+    }
     return {
       outcome: 'ask_again',
       body: `The user is back in Walnut. Your approval request "${what}" was held (${h.id}, since ${h.heldAt}) and never reached him. `
@@ -148,7 +158,10 @@ export function heldNoticeFor(t: HeldTell): { outcome: 'ask_again' | 'lapsed'; b
   }
   return {
     outcome: 'lapsed',
-    body: `${head} The user did not come back to Walnut by ${h.until}, so it is void, and Walnut does not hold this step again for a while. ${report}`,
+    body: away && h.singleUse === false
+      // A plain step waits on no person's return: it ends at its deadline when it was told and not asked again, or never had room.
+      ? `${head} It was made while your Mac was away, and it was not asked again by ${h.until}, so it is void, and Walnut does not hold this step again for a while. ${report}`
+      : `${head} ${away ? 'It was made while your Mac was away, and after your Mac was back the user' : 'The user'} did not come back to Walnut by ${h.until}, so it is void, and Walnut does not hold this step again for a while. ${report}`,
   }
 }
 

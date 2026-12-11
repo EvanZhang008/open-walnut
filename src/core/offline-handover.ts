@@ -468,7 +468,7 @@ const HELD_OPS: ReadonlySet<string> = new Set([
   'task_send', 'session_send', 'agent_memory_write', 'usage_watch', 'trigger_create',
   'agent_skill_write', 'brief_write', 'board_post_delete', 'board_remind', 'board_lanes_set', 'board_card_set',
   'thread_create', 'thread_update', 'thread_split', 'thread_file', 'thread_move', 'thread_parent', 'org_report',
-  'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set',
+  'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set', 'approval_request',
 ]);
 /** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS. */
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
@@ -1274,6 +1274,18 @@ async function applyRecord(
       if (isHeldClose(record)) {
         const { hostOrigin } = await import('../lib/caller-origin.js');
         await replayHeldClose(record, { host, offset, ctx: { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) }, result, unapplied });
+        return;
+      }
+      // An approval ask the host kept as a note of its step while no leader could take it (a Mac that
+      // drains `held-ask`): never run. Held here, and its session told to take the step again
+      // (approvals/away-asks.ts); the rerun asks with its own proof and context.
+      if (record.op === 'approval_request') {
+        const { keepAwayAsk } = await import('./approvals/away-asks.js');
+        const opId = (record as { opId?: unknown }).opId;
+        const r = await keepAwayAsk({ callerSid: record.callerSid, args: record.args, madeAt: record.at + offset, ...(typeof opId === 'string' ? { opId } : {}) }, host);
+        if (r.kept) result.replayed++;
+        else result.skipped++;
+        log.session.info('offline handover: an ask kept while away', { host, callerSid: record.callerSid, seq: record.seq, ...r });
         return;
       }
       // A Board write made on the host (offline-board-core.ts), or a trigger the

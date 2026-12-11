@@ -594,10 +594,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    *   the set-up calls            a usage_watch write anywhere, a kept-local trigger_create (held-setup)
    *   own-task writes             (held-own-task) anywhere, where their route has no away row for any
    *                               task; as a kept-local refusal only, where this host answers the rest
+   *   an approval ask             (held-ask) anywhere, as a note of the step only (holdAwayAsk): the
+   *                               leader tells the session to take it again, nothing of it is replayed
    * Never held: task_create and folder_create (their caller needs the new id now), a MEMORY.md replace
    * refused as kept local (away-op-decisions.ts says why, the hold ratchet checks it).
    */
   const OWN = 'held-own-task'
+  const ASK = 'held-ask'
   const HELD_WHEN: Readonly<Record<string, Partial<Record<HoldWhen, string>>>> = {
     task_send: { nothing_took: 'held-op' },
     session_send: { nothing_took: 'held-op' },
@@ -622,6 +625,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     board_edit: { kept_local: OWN },
     board_post: { kept_local: OWN },
     board_project_set: { kept_local: OWN },
+    approval_request: { nothing_took: ASK, nobody_leads: ASK, kept_local: ASK },
   }
   const HELD_OPS = Object.keys(HELD_WHEN)
   /** The usage_watch actions that write, the only ones held (a read is answered as before). */
@@ -662,6 +666,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     board_edit: true,
     board_post: true,
     board_project_set: (a) => ['title', 'status', 'tasks', 'summary', 'latest', 'next', 'waiting', 'meta'].some((k) => given(a[k])) || a.delete === true,
+    // An ask that says what it asks for (the op refuses one that does not).
+    approval_request: (a) => text(a.what),
   }
   /**
    * How a held op's executor reads a key (src/ops/arg-hints.ts), as this host has no op registry: a
@@ -3229,6 +3235,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // A read, or a call with nothing to write (HELD_CALL_WRITES), is never held.
       const writes = HELD_CALL_WRITES[name]
       if (writes === undefined || (writes !== true && !writes(asOpReads(name, args)))) return null
+      if (name === 'approval_request') return holdAwayAsk(home, callerSid, payload, args)
       if (!atCallTime(home, name, args)) return null
       // A MEMORY.md replace refused as kept local stands: run hours later it would replace a file this
       // session could not read meanwhile. An append and a named note (written whole) are held.
@@ -3258,6 +3265,38 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
+   * An approval ask (approval_request) no leader can take now (2026-12-11: a push's ask on a host
+   * ended "not approved" while the Mac slept, and nobody told the session when it was back). Kept as
+   * a note of the step, never as the ask: what it asks for, the command and folder that ask it, and
+   * whether it is single-use (all the leader reads of it). Never its detail, never the caller proof, never a
+   * terminal: the leader replays none of it (offline-handover.ts keepAwayAsk holds it as a held ask,
+   * held-asks.ts, and tells the session to take the step again once a fresh ask would go through),
+   * so the rerun is an ordinary ask with its own proof, context and envelope. Only when this daemon
+   * saw the asking process inside its session (callerProof verified): any other caller keeps the
+   * refusal. One record per step of the session while it waits here (held-asks.ts stepKey: the
+   * command and folder, else the line), keyed by neither call id: every copy the CLI sends again
+   * comes with a new one.
+   */
+  function holdAwayAsk(home: string, callerSid: string, payload: Record<string, unknown>, args: Record<string, unknown>): GatewayResult | null {
+    const proof = payload.callerProof && typeof payload.callerProof === 'object' ? payload.callerProof as { verified?: unknown } : null
+    if (!proof || proof.verified !== true) return null
+    // As the leader reads them (store.ts cleanWhat, approvals-v1.ts requesterOf), so its step is this one.
+    const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+    const what = typeof args.what === 'string' ? args.what.replace(/\s+/g, ' ').trim() : ''
+    if (!what || what.length > 300) return null
+    const command = line(args.command, 200)
+    const cwd = line(args.cwd, 400)
+    const note: Record<string, unknown> = { what, ...(command ? { command } : {}), ...(cwd ? { cwd } : {}), single_use: args.single_use === true }
+    const step = command ? `cmd:${command}\u0000${cwd}` : `what:${what}`
+    // One id while it waits here (a copy finds it), and a new one for each time the leader is away:
+    // the leader keeps the op ids it applied, and would take a later note of the same step for this one.
+    const key = `held-ask-${createHash('sha256').update(`${callerSid}\n${step}`).digest('hex').slice(0, 32)}`
+    const waiting = recordsOf(home).find((r) => r.kind === 'op' && typeof (r as { opId?: unknown }).opId === 'string' && String((r as { opId?: unknown }).opId).startsWith(`${key}-`))
+    const opId = waiting ? String((waiting as { opId?: unknown }).opId) : `${key}-${deps.now().toString(36)}`
+    return appendHeld(home, callerSid, 'approval_request', note, undefined, opId)
+  }
+
+  /**
    * The held `op` record of a call whose target is already decided (holdWrite, and the
    * follower's memory folder note: followerCall). Needs a Mac that drains `held-op`. `note`: words
    * the answer adds of what was left out of the record (a trigger's park).
@@ -3284,7 +3323,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (no || !saved.ok) return no ?? fail('internal', 'not saved')
     deps.log('info', 'offline host: write held for the server', { home, op: name, callerSid, seq: saved.seq, opId: saved.opId, duplicate: saved.duplicate === true })
     // A duplicate answers the saved record's own message id (a regenerated one would name nothing).
-    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, args, ...(extra.closes ? { closes: extra.closes } : {}) }
+    const rec = (saved.duplicate ? journal.byOpId(home, saved.opId) : undefined) ?? { seq: saved.seq, opId: saved.opId, args, ...(extra.closes ? { closes: extra.closes } : {}) }
     return ok(heldAnswerOf(home, name, rec, saved.duplicate === true, note))
   }
 
@@ -3303,6 +3342,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         ...head, closes, completed: false,
         outcome: `Held on this host: the Walnut server is away, so task ${closes} is NOT complete yet. When it is back it runs this close once (${name}), as this session, with every check it makes online, and tells this session if it refuses. ${offlineNote(home)}`,
         next: 'Do not complete it again and do not redo the work: nothing else is required.',
+      }
+    }
+    // An ask kept as a note of its step (holdAwayAsk): nothing was asked, and this session is told when to ask again.
+    if (name === 'approval_request') {
+      const id = typeof (rec as { opId?: unknown }).opId === 'string' ? String((rec as { opId?: unknown }).opId) : ''
+      return {
+        ...head, ...(id ? { heldAsk: id } : {}), asked: false,
+        // The CLI's own words (cli-core.ts awayAskWords), with its held mark ("Walnut holds this ask"), which a
+        // `walnut approve` and a script read. A copy: the process manager loads no approvals module
+        // (daemon-task-logic-ratchet); tests/providers/offline-host-held-ask.test.ts holds the two together.
+        outcome: `Not asked yet: your Mac is away, so nothing reached the person. Walnut holds this ask${id ? ` (${id})` : ''} on this host as a note of this step and, once your Mac is back, tells this session to take the step again: its approval goes to the person's devices then. Until then do not ask again and do not ask the user about it. Keep this task open (not complete): the notice comes to this session, and a closed task is never told. ${offlineNote(home)}`,
+        next: 'Nothing else is required: end your turn with one plain sentence on what you wait for, never the agent-ack line; the notice comes to this session.',
       }
     }
     // A set-up call: nothing for the caller to remember or redo; the Mac runs it, or tells this session why not.

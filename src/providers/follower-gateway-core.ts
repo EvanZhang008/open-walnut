@@ -22,7 +22,8 @@
  *                      the daemon's own away answer; what the companion does not take either
  *                      (its "needs the Walnut server"), or with no link to it now, ends as the
  *                      follower said, or held for the Mac where the daemon holds such a call
- *                      (holdForLeader: a message, a memory write, a set-up call). Nobody leading
+ *                      (holdForLeader: a message, a memory write, a set-up call, an own-task
+ *                      write, a note of an approval ask). Nobody leading
  *                      elsewhere, or a call about a task the Mac keeps local (never relayed): held
  *                      the same way, else the refusal stands
  *   a plugin job's     the follower's answer is final; no follower: `hub_unreachable`
