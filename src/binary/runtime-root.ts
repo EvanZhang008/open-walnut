@@ -21,7 +21,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ASSETS_ARCHIVE, ASSETS_ID, DAEMON_VERSION } from 'walnut-binary:assets'
 import { BUNDLED_MODULES } from './bundled-modules.js'
-import { ensureRuntime, fileProbeOf, isServiceArgv, isWalnutLineArgv, lastRuntimeUnpack } from './runtime-tree.js'
+import { ensureRuntime, fileProbeOf, isServiceArgv, isWalnutLineArgv, runtimeUnpackOf } from './runtime-tree.js'
 import { SERVICE_ROLES } from './service-mode.js'
 import { fileIdentity, setSingleFile } from '../lib/single-file.js'
 import { demoRuntimeForArgv } from '../commands/demo-home.js'
@@ -49,4 +49,4 @@ export const runtimeRoot = ensureRuntime(ASSETS_ARCHIVE, ASSETS_ID, {
 })
 ;(globalThis as Record<string, unknown>).__WALNUT_BUNDLE_URL__ = pathToFileURL(path.join(runtimeRoot, 'dist', 'cli.js')).href
 // The file as it is now, before an update can replace it (execFileReplaced).
-setSingleFile({ root: runtimeRoot, daemonVersion: DAEMON_VERSION, modules: BUNDLED_MODULES, execId: fileIdentity(process.execPath), unpacked: lastRuntimeUnpack() })
+setSingleFile({ root: runtimeRoot, daemonVersion: DAEMON_VERSION, modules: BUNDLED_MODULES, execId: fileIdentity(process.execPath), unpacked: runtimeUnpackOf(runtimeRoot) })

@@ -3915,10 +3915,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   })
   const label = dev ? 'dev' : 'production'
   log.web.info(`server listening on http://localhost:${port}`, { mode: label, port })
-  // A new build's first start: how much of its runtime tree came from an earlier build's without
-  // a write (src/binary/runtime-tree.ts). `taken` 0 on a Mac means the taking stopped working.
+  // How much of this build's runtime tree came from an earlier build's without a write, whichever
+  // process unpacked it (src/binary/runtime-tree.ts). `taken` 0 on a Mac with an earlier build's tree
+  // beside it means the taking stopped working (a first install has none to take from).
   const unpacked = singleFile()?.unpacked
-  if (unpacked) log.web.info('runtime tree unpacked for this build', { ...unpacked, takenMb: Math.round(unpacked.takenBytes / 1e5) / 10 })
+  if (unpacked) log.web.info('runtime tree of this build', { ...unpacked, takenMb: Math.round(unpacked.takenBytes / 1e5) / 10 })
   // Caches a restart used to empty, read back off the boot's path (each validates what it reads
   // before it answers): the slash palette's host scans (routes/slash-commands-disk.ts), the
   // remote sessions' history tail windows (core/history-tail-window-disk.ts), and the dead sets

@@ -19,6 +19,12 @@ export const RUNTIME_MARKER = '.walnut-runtime'
  * tiktoken_bg.wasm') is unpacked again. A tree an older build wrote has no list and is trusted as before.
  */
 export const RUNTIME_FILES = '.walnut-runtime-files'
+/**
+ * Written into an unpacked tree with its marker files: what the unpack that made it wrote and
+ * took (`{files, taken, takenBytes}`), whichever process that was. The server's start log reads
+ * it (runtimeUnpackOf), so a taking that stopped working shows there.
+ */
+export const RUNTIME_UNPACK = '.walnut-runtime-unpack'
 /** Unpacked trees of other builds kept beside this one (a server of the previous build may still run). */
 const KEEP_OTHER_BUILDS = 2
 /** A staging dir this old belongs to an unpack that died. */
@@ -188,6 +194,7 @@ export function unpackRuntime(
       paths.push(entry.path)
     }
     fs.writeFileSync(path.join(staging, RUNTIME_FILES), runtimeFileList(paths).map((p) => `${p}\n`).join(''))
+    fs.writeFileSync(path.join(staging, RUNTIME_UNPACK), `${JSON.stringify(done)}\n`)
     fs.writeFileSync(path.join(staging, RUNTIME_MARKER), `${id}\n`)
     try {
       fs.renameSync(staging, root)
@@ -290,11 +297,19 @@ function firstWordAt(argv: readonly string[], execPath: string): number {
   return argv[at] !== undefined && (argv[at] === argv[1] || argv[at] === execPath) ? at + 1 : at
 }
 
-/** What the last ensureRuntime of this process unpacked: null when it found the tree whole. */
-let unpacked: { files: number; taken: number; takenBytes: number } | null = null
-/** The start's own unpack (the server's start log names it, so a taking that stopped working shows). */
-export function lastRuntimeUnpack(): { files: number; taken: number; takenBytes: number } | null {
-  return unpacked
+/**
+ * What the unpack that made the tree at `root` wrote and took (RUNTIME_UNPACK), or null: a tree
+ * an older build made, or an unreadable record. Never throws.
+ */
+export function runtimeUnpackOf(root: string): { files: number; taken: number; takenBytes: number } | null {
+  try {
+    const r = JSON.parse(fs.readFileSync(path.join(root, RUNTIME_UNPACK), 'utf8')) as Record<string, unknown>
+    const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
+    const [files, taken, takenBytes] = [n(r.files), n(r.taken), n(r.takenBytes)]
+    return files === null || taken === null || takenBytes === null ? null : { files, taken, takenBytes }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -312,7 +327,6 @@ export function lastRuntimeUnpack(): { files: number; taken: number; takenBytes:
  * proof's trial (RUNTIME_TRIAL_ENV) prunes nothing, names nothing and ranks its tree last.
  */
 export function ensureRuntime(archivePath: string, id: string, o: { walnutLine?: boolean; service?: boolean } = {}): string {
-  unpacked = null
   const trial = process.env[RUNTIME_TRIAL_ENV] === '1'
   const prune = !trial && prunesRuntimePlace(process.env)
   const roots = runtimeRootsFor(process.env, id, o)
@@ -328,7 +342,7 @@ export function ensureRuntime(archivePath: string, id: string, o: { walnutLine?:
   for (const root of roots) {
     if (isComplete(root, id)) return trial ? root : inUse(root)
     try {
-      unpacked = unpackRuntime(root, fs.readFileSync(archivePath), id)
+      unpackRuntime(root, fs.readFileSync(archivePath), id)
       inUse(root)
       if (prune) pruneRuntimes(path.dirname(root), id)
       return root

@@ -25,8 +25,9 @@ export interface SingleFile {
   /** `dev:ino` of the file at process.execPath when this process started (fileIdentity). */
   execId?: string | null
   /**
-   * This start unpacked the tree: its files, and how many (and how many bytes) it took from an
-   * earlier build's tree without writing them (runtime-tree.ts). Absent when the tree was there.
+   * What the unpack that made this build's tree wrote: its files, and how many (and how many
+   * bytes) it took from an earlier build's tree without writing them (runtime-tree.ts
+   * runtimeUnpackOf). Null for a tree an older build made.
    */
   unpacked?: { files: number; taken: number; takenBytes: number } | null
 }

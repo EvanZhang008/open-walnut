@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { checkArchivePath, packArchive, unpackArchive } from '../../src/binary/asset-archive.js'
-import { RUNTIME_FILES, RUNTIME_MARKER, donorTrees, ensureRuntime, isComplete, lastRuntimeUnpack, pruneRuntimes, runtimeFileList, unpackRuntime } from '../../src/binary/runtime-tree.js'
+import { RUNTIME_FILES, RUNTIME_MARKER, donorTrees, ensureRuntime, isComplete, pruneRuntimes, runtimeFileList, runtimeUnpackOf, unpackRuntime } from '../../src/binary/runtime-tree.js'
 
 const entries = [
   { path: 'package.json', mode: 0o644, data: Buffer.from('{"name":"open-walnut"}\n') },
@@ -154,18 +154,25 @@ describe('runtime tree: files an earlier tree holds unchanged', () => {
     // The same build in another place: nothing is written but the two marker files.
     expect(unpackRuntime(path.join(stage, B), packArchive(next, 3), B, { donors: donorTrees(path.join(stage, B), B, env), copy })).toEqual({ files: 5, taken: 4, takenBytes: next.reduce((n, e) => n + e.data.length, 0) })
     expect(tree(path.join(stage, B))).toEqual(expected)
-    // The start that unpacked says what it took; one that found the tree whole says nothing.
+    // The tree keeps what its unpack took, for whichever process starts from it later.
     const archiveFile = path.join(dir, 'next.wna')
     fs.writeFileSync(archiveFile, packArchive(next, 3))
     const saved = { dir: process.env.WALNUT_RUNTIME_DIR, home: process.env.OPEN_WALNUT_HOME }
     process.env.WALNUT_RUNTIME_DIR = path.join(dir, 'stage-2', 'runtime')
     process.env.OPEN_WALNUT_HOME = home
     try {
-      ensureRuntime(archiveFile, B)
-      expect(lastRuntimeUnpack()?.files).toBe(5)
-      expect([0, 4]).toContain(lastRuntimeUnpack()?.taken)
-      ensureRuntime(archiveFile, B)
-      expect(lastRuntimeUnpack()).toBeNull()
+      const made = ensureRuntime(archiveFile, B)
+      const first = runtimeUnpackOf(made)
+      expect(first?.files).toBe(5)
+      expect([0, 4]).toContain(first?.taken)
+      expect(ensureRuntime(archiveFile, B)).toBe(made)
+      expect(runtimeUnpackOf(made)).toEqual(first)
+      // A tree an older build made has no record, and a broken one reads as none.
+      fs.writeFileSync(path.join(made, '.walnut-runtime-unpack'), '{"files":"5"')
+      expect(runtimeUnpackOf(made)).toBeNull()
+      fs.rmSync(path.join(made, '.walnut-runtime-unpack'))
+      expect(runtimeUnpackOf(made)).toBeNull()
+      expect(isComplete(made, B)).toBe(true)
     } finally {
       for (const [key, value] of [['WALNUT_RUNTIME_DIR', saved.dir], ['OPEN_WALNUT_HOME', saved.home]] as const) {
         if (value === undefined) delete process.env[key]
