@@ -35,6 +35,9 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
+import { AckStayContext } from './useAckStay';
+import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
+import { pickedOf } from './stay-sent';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
 import '@/styles/inline-answer.css';
@@ -113,14 +116,19 @@ export function ThreadOptions({ thread, onAnswer }: {
   const options = oneCard && thread.state === 'needs' ? thread.options ?? [] : [];
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
+  // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
+  const stays = useContext(AckStayContext);
+  const held = cardGreyed(stays, thread.id) || boxGreyed(stays, thread.id, DECISION_BOX);
   if (!options.length) return null;
   const recommended = options.find((o) => o.recommended)?.id;
+  const picked = held ? options.find((o) => o.label === pickedOf(stays, thread.id))?.id ?? '' : undefined;
   return (
     <AskOptions
       testId="org-thread-options"
       options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
       {...(recommended ? { recommended } : {})}
       disabled={busy === sig}
+      {...(picked !== undefined ? { chosen: picked } : {})}
       onPick={(id) => {
         const o = options.find((x) => x.id === id);
         if (!o || busy === sig) return;

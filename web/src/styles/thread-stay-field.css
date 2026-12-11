@@ -1,0 +1,28 @@
+/* A decision held greyed by his choice or reply (components/org/stay-said.tsx HeldField): its options
+   stay drawn, greyed and inert (thread-ack-stay.css greys them and takes their pointer; stay-label.tsx
+   takes them out of the keyboard's way), the one he clicked marked; where the field was, his words and
+   the stay's word, over the field's kept room, so the card never gets shorter. Nothing in it is hidden
+   with its room kept but the field under his words (2026-12-11: a blank of about 170 px over the stay's
+   word and 140 px under it, where the options and the field were). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) {
+  visibility: visible;
+}
+.thread-stay-field { display: grid; min-width: 0; flex: 1 1 100%; }
+.thread-stay-field > * { grid-area: 1 / 1; min-width: 0; }
+.thread-stay-under { visibility: hidden; }
+.thread-stay-over { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+/* His words: the bubble every box draws his words in (thread-card-boxes.css), on the right. */
+.thread-stay-said .org-thread-bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-stay-said-pictures { display: block; margin-top: 4px; font-size: var(--font-size-sm); }
+/* The stay's word and "Sent" in one row, in the flow (never laid over the options). */
+.thread-stay-foot { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-stay-foot .thread-ack-stay-label {
+  position: static;
+  transform: none;
+}
+.thread-stay-sent { font-size: var(--font-size-sm); }
+/* The option he clicked: marked in the stay's own words colour, its outline drawn. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-answer-options [data-chosen] {
+  border-color: var(--ack-stay-words) !important;
+  font-weight: 600;
+}

@@ -288,7 +288,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
-  const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`);
+  const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list, working } = useTopThreads(threads, backingNode(task));
   const cursor = useTopCursor(list);

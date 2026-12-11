@@ -177,6 +177,14 @@ export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
   return res.threads ?? [];
 }
 
+/** One thread as the node `taskId` lists it (a thread of a task below included, read where it lives); null when the node holds it no more. */
+export async function fetchOrgThread(taskId: string, threadId: string): Promise<OrgThread | null> {
+  try {
+    const res = await apiGet<{ thread?: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, undefined, { quietStatuses: [404, 409, 501], timeoutMs: 15_000 });
+    return res.thread ?? null;
+  } catch { return null; }
+}
+
 export interface OrgThreadPatch {
   title?: string;
   state?: OrgThreadState;

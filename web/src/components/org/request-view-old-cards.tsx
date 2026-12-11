@@ -44,7 +44,7 @@ export interface OldCards { threads: OrgThread[]; waiting: ReadonlyMap<string, n
 export function useOldCards(given: OrgThreadsState, node: string, tasks: readonly Task[], now: number): OldCards {
   // A node's close of a thread never stays here (NONE_SEEN): the stay decides which threads the section
   // holds, so any thread of the node it closed would come into it; the section's cards leave as they did.
-  const stay = useAckStay(given, `${node}|old-cards`, { every: true, seen: NONE_SEEN });
+  const stay = useAckStay(given, `${node}|old-cards`, { every: true, seen: NONE_SEEN, node });
   const rows = stay.state.threads;
   const waiting = useWaitingApprovals(rows, tasks);
   const held = stay.greyed.stays;

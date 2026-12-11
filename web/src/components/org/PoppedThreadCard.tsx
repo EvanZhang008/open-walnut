@@ -44,6 +44,7 @@ import { ThreadState } from './ThreadState';
 import { ThreadIdMark } from './ThreadIdMark';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
+import { HeldField } from './stay-said';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import type { FoldPlace } from './thread-fold-default';
@@ -147,7 +148,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       setFailed(why);
       return { ok: false, why };
     }
-  });
+  }, images?.length ?? 0);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
   const shownFailure = failed ?? (leave.failure && !leave.failure.box ? leave.failure.why : null);
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
@@ -165,7 +166,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const decision: DecisionParts | undefined = decides ? {
     question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />,
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
-    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{field}</>,
+    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} /><HeldField threadId={t.id} field={field} /></>,
+    // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
+    ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;

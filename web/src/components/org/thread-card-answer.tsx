@@ -19,6 +19,7 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecisionStayLabel } from './stay-label';
+import { HeldField } from './stay-said';
 import { DECISION_FIELD } from './thread-decision-words';
 import { ThreadLayerMenu } from './ThreadLayerMenu';
 
@@ -190,7 +191,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
         {field && <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
-          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
+          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images), images?.length ?? 0);
           if (ok) choice.markSent();
           return ok;
         }} />}
@@ -219,11 +220,13 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
       {field && (
-        <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={async (text, images) => {
-          const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
-          if (ok) choice.markSent();
-          return ok;
-        }} />
+        <HeldField threadId={t.id} field={
+          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={async (text, images) => {
+            const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images), images?.length ?? 0);
+            if (ok) choice.markSent();
+            return ok;
+          }} />
+        } />
       )}
       <ChoiceStatus c={choice} />
     </>

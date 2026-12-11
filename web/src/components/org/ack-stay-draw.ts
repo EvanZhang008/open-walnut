@@ -104,6 +104,23 @@ function pictureOf(s: Stay): OrgThread | null {
 }
 
 /**
+ * A card held by his choice or reply (`said`), drawn from its live row `t` (2026-12-11, the lead: a
+ * card he replied on is drawn from what it holds now, never the row frozen at his press): what came on
+ * it is drawn, in the place it had (inPlace), its reads since undone (asAtPress: no box goes behind
+ * Earlier, the card never gets shorter) and his own words filed since left out while they wait for an
+ * answer (the field's place shows them: stay-said.tsx; news for him ends the grey first: settleStays). Pure.
+ */
+export function heldLive(t: OrgThread, s: Stay): OrgThread {
+  const had = new Set(s.row.messages.map((m) => m.id));
+  const own = t.messages.some((m) => !had.has(m.id) && !m.answer);
+  const kept = own ? { ...t, messages: t.messages.filter((m) => had.has(m.id) || !!m.answer) } : t;
+  return inPlace(asAtPress(kept, s.row), s.row, HELD_FIELDS);
+}
+
+/** What says where a card held by his choice is drawn and that it waits on his decision, as at his press. */
+const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'needsAt', 'ask', 'askId', 'ask_id'] as const satisfies readonly (keyof OrgThread)[];
+
+/**
  * The rows the list draws: a card drawn as at his press (pictureOf) so, one with greyed boxes as
  * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. A card drawn
  * as at his press whose row the list no longer holds (a closed or answered thread of a task below,
@@ -111,7 +128,7 @@ function pictureOf(s: Stay): OrgThread | null {
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : s.said && !s.pending ? heldLive(t, s) : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : pictureOf(s); if (p) drawn.push(p); }
   return drawn;

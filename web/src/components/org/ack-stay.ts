@@ -51,6 +51,7 @@ import { changedForHimAt, typedInBox, waitsForAnswer } from '@open-walnut/thread
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { REPLIED_WORD, SNOOZED_WORD, choseWord } from './stay-words';
+import type { StaySent } from './stay-sent';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -74,9 +75,9 @@ export const ACK_STAY_MS = 300_000;
  * own), oldest first: what its Undo names (undoOf). `closer`: no press of his; its node closed it as
  * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen. `snoozed`:
  * his Snooze greyed it (staySnoozed); `was`, the time it was snoozed to at his press ('' when it was
- * not), what its Undo puts back.
+ * not), what its Undo puts back. `sent`: what he sent with his choice (stay-sent.ts), drawn where the field was.
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean }; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.

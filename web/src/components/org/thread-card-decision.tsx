@@ -87,9 +87,10 @@ export function CardDecisionBoxes({ kind, t, owner, boxes, heldItem, heldWords, 
     );
   }
   if (kind === 'behind' && held) {
-    return draw({ question: heldWords?.questionInTitle ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, data: { 'data-ask-id': held.id } });
+    return draw({ question: heldWords?.questionInTitle ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, stayInField: true, data: { 'data-ask-id': held.id } });
   }
   if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} /> });
   if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} /> });
-  return draw({ question: ownQuestion, controls: choices });
+  // His choice held greyed: the stay's word stands where the decision's field was (stay-said.tsx HeldField).
+  return draw({ question: ownQuestion, controls: choices, stayInField: true });
 }

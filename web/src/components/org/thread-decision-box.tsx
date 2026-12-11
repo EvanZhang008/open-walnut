@@ -31,6 +31,8 @@ export interface DecisionParts {
   controls?: ReactNode;
   /** A line about the answer he acts on (sent, failed, snoozed until). */
   status?: ReactNode;
+  /** Its controls draw the stay's word where the field was (stay-said.tsx HeldField): none over the choices. */
+  stayInField?: true;
   /** Kept on the box (a held ask's id: data-ask-id). */
   data?: Record<`data-${string}`, string | undefined>;
 }
@@ -50,7 +52,7 @@ export function DecisionBox({ parts, description, lead, label, stay }: { parts: 
         {lead}
         {parts.question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{parts.question}</div>}
         {description}
-        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{stay?.label}{controls}</div>}
+        {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!parts.stayInField && stay?.label}{controls}</div>}
         {parts.status}
       </AnswerPlaceholder.Provider>
     </li>
