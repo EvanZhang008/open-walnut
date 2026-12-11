@@ -1,8 +1,10 @@
 /**
  * The quiet line at the bottom of a session chat that says what waits for its next message
  * (experiment held_notes_visible): notes sent with no reply wanted, a script's no-reply note,
- * Walnut's own notices. They start no turn and ride the next message (a batch may go on its own),
- * so until then no chat showed them (2026-12-10: eight Slack digest notes for a task that waited on
+ * Walnut's own notices. A note rides the next message or goes on its own once the oldest held for
+ * the session waited 15 minutes or 10 wait (core/sessions/hold-limits.ts QUIET_NOTE_BATCH); each
+ * says when, in the server's own words (held-notices.ts heldPartWhy). Before, no chat showed them
+ * (2026-12-10: eight Slack digest notes for a task that waited on
  * the user sat 11 to 22 hours, unseen, one of them a meeting the next morning).
  *
  * Folded it is one line, "3 held notes"; open, each note's title in full, its sender and when it

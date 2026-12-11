@@ -8,7 +8,8 @@
  *   of Walnut, a threads-below batch, riding notices (each row its own time), a topic's lines, a
  *   sender's tell, and the plain keys (a subtask's completion, a request past its deadline);
  * - what the next take would drop is not listed: past its age limit, or its requests all answered;
- * - `why` only when it says more than "rides the next message";
+ * - `why` only when it says more than "rides the next message": a note of a script or a session
+ *   says when it goes on its own (the 15-minute or 10-note rule, the words op_result gives);
  * - nothing held: an empty list; on a replica: needs_leader; a store this process never opened, or
  *   whose file could not be read, or a list past its deadline: held_notes_unavailable; never an
  *   empty list for those; the requests file is read once per list, not once per notice;
@@ -53,6 +54,7 @@ import { _clearHeldNotices, HOLD_MAX_MS, holdFoldedNotice, holdNotice, pendingHe
 import { DROP_TELL_KEY, QUIET_NOTE_KEY, _resetHeldStoreForTesting, openStore } from '../../../src/core/sessions/held-notices-store.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions/wake-policy.js'
+import { QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js'
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js'
 import { buildWalnutMessage, buildWalnutNote } from '../../../src/core/peers/walnut-message-tag.js'
 import { renderFoldedTopic } from '../../../src/core/topics/topic-text.js'
@@ -77,7 +79,9 @@ function app() {
 
 const FILE = path.join(WALNUT_HOME, 'cache', 'held-notices.json')
 
-beforeEach(async () => { _clearHeldNotices(); await openStore(); setHeldNotesVisible(true); requests.byIdReads = 0; requests.hang = false })
+// A cold test process loads the list's modules on its first call, slower than the deadline on a busy
+// host: every test but the deadline's own gets a long one.
+beforeEach(async () => { _clearHeldNotices(); await openStore(); setHeldNotesVisible(true); _setHeldNotesReadMsForTesting(60_000); requests.byIdReads = 0; requests.hang = false })
 afterEach(() => { vi.unstubAllEnvs(); _resetServerRoleForTesting(); forgetHeldNotesVisible(); _setHeldNotesReadMsForTesting(null); requests.hang = false })
 
 describe('GET /api/sessions/:id/held-notes', () => {
@@ -126,10 +130,15 @@ describe('GET /api/sessions/:id/held-notes', () => {
     expect(res.body.count).toBe(notes.length)
     expect(notes[0].mid).toBe('m-script-1')
     // Riding the next message is what every one of them does: the line says so, a note's `why` only
-    // what is more. A threads-below batch goes on its own at its time, and the quiet notes held
-    // with it may go with it: they say so; Walnut's own notices and the plain keys say nothing more.
+    // what is more. A threads-below batch goes on its own at its time; a script's or a session's
+    // note goes on its own once the oldest held waited QUIET_NOTE_BATCH.afterMs, and says when
+    // (the words op_result gives); Walnut's own notices and the plain keys say nothing more.
     expect(notes.find((n) => n.key === BELOW_NOTICE_KEY)?.why).toMatch(/goes on its own with its batch/)
-    expect(notes.filter((n) => n.by === 'script' || n.by === 'session').every((n) => /the batch of notices held with it/.test(n.why ?? ''))).toBe(true)
+    const goes = `it goes on its own at ${new Date(T0 + QUIET_NOTE_BATCH.afterMs).toISOString()}, with every note held for its target`
+    const quiet = notes.filter((n) => n.by === 'script' || n.by === 'session')
+    expect(quiet).toHaveLength(3)
+    for (const n of quiet) expect(n.why).toContain(goes)
+    expect(notes.some((n) => /starts no turn|however late/.test(n.why ?? ''))).toBe(false)
     expect(notes.filter((n) => n.by === 'walnut' && n.key !== BELOW_NOTICE_KEY).filter((n) => n.why)).toEqual([])
   })
 

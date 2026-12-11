@@ -938,7 +938,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'held_notes_visible',
     name: 'Notes that wait show in the session chat',
     summary: 'A session chat says how many notes wait for its next message, and lists them when you open it.',
-    description: 'Notes sent to a session with no reply wanted (a task\'s quiet note, a script\'s no-reply note, Walnut\'s own notices) wait for the session\'s next message and start no turn. At the bottom of the chat one quiet line says "N notes wait for this session\'s next message"; open it to read each note\'s title, its sender and when it came, and close it again. Nothing shows when nothing waits. Off: the notes still wait and ride the next message, unseen in the chat.',
+    description: 'Notes sent to a session with no reply wanted (a task\'s quiet note, a script\'s no-reply note, Walnut\'s own notices) ride the session\'s next message, or go on their own once the oldest waited 15 minutes or 10 wait (Walnut\'s own notices only ride the next message). At the bottom of the chat one quiet line says "N held notes"; open it to read each note\'s title, its sender, when it came and when it goes, and close it again. Nothing shows when nothing waits. Off: the notes wait and go the same way, unseen in the chat.',
     default: false,
   },
   {
