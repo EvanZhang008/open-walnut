@@ -50,9 +50,17 @@ export const staleLoad = (key: string): void => { const l = diskLoads.get(key); 
 /**
  * How long a read waits for its copy on disk before it goes on without one (a few ms to 0.1 s for
  * MBs, measured), and never past what its request has left (ReadAsk) less the margin its answer needs.
+ * A request with no room left is answered by its own ceiling whatever the read does (remote-read-bound.ts
+ * cuts it), and the read goes on for the next ask: it takes all of DISK_LOAD_MS, as its copy makes the
+ * host's answer `same` or a delta, not the whole answer. 2026-12-11 on the Mac: a shared read cut at its
+ * request's ceiling (and the read ahead started after an answer) skipped every copy, so each window
+ * it read crossed whole.
  */
 export const DISK_LOAD_MS = 1_000
-const diskWaitMs = (): number => Math.max(0, Math.min(DISK_LOAD_MS, (currentReadAsk()?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS))
+const diskWaitMs = (): number => {
+  const left = (currentReadAsk()?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS
+  return left > 0 ? Math.min(DISK_LOAD_MS, left) : DISK_LOAD_MS
+}
 
 /**
  * The copy of this read kept on disk, held here again, marked with when it was last used until the
@@ -62,12 +70,6 @@ const diskWaitMs = (): number => Math.max(0, Math.min(DISK_LOAD_MS, (currentRead
 export async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
   if (!keptOnDisk(member)) return undefined
   const withinMs = diskWaitMs()
-  if (withinMs <= 0) {
-    // Said (throttled), as the late load below is: this skip was silent when it cost two whole histories an hour (hosts/read-progress.ts outsideCallerReads).
-    const n = slowLineDue(`diskNoTime\u0000${sid}\u0000${member}`)
-    if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: its request had no time left to load it', { host, sessionId: sid, member, leftMs: (currentReadAsk()?.answerByAt ?? Infinity) - Date.now(), ...(n > 1 ? { lines: n } : {}) })
-    return undefined
-  }
   let loaded = diskLoads.get(key)?.done
   if (!loaded) {
     const load = { stale: false, done: Promise.resolve() }

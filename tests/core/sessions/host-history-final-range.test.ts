@@ -35,6 +35,7 @@ import { createHostSessionRoutes } from '../../../src/core/session-channel/host-
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { isHistoryUserTurn } from '../../../src/lib/history-turn-window.js'
+import { runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
 
 const HOST = 'devbox'
 const SID = '60000000-0000-4000-8000-0000000000f7'
@@ -243,6 +244,21 @@ describe('a range inside the file is answered from the copy the leader keeps', (
     sent.length = 0
     await range(WINDOW, 2 * WINDOW)
     await vi.waitFor(() => expect(reads().map((s) => [s.args, s.kind])).toEqual([[[WINDOW, 2 * WINDOW], 'same']]))
+  })
+})
+
+// 2026-12-11 on the Mac: a read that outlived its request (a shared read cut at the request's ceiling,
+// a read ahead started after the answer) had no time left in that request's ask, skipped its copy on
+// disk, and the host answered the whole window again.
+describe('a read past its request\'s ceiling', () => {
+  it('still loads its copy from disk, so the host answers `same`, not the whole answer', async () => {
+    await probe()
+    await range(2 * WINDOW, 3 * WINDOW)
+    await restartLeader()
+    sent.length = 0
+    const got = await runWithReadAsk({ answerByAt: Date.now() - 1, preferCopy: false }, () => range(2 * WINDOW, 3 * WINDOW))
+    expect(got?.messages.length).toBeGreaterThan(0)
+    expect(reads().map((s) => [s.args, s.kind])).toEqual([[[2 * WINDOW, 3 * WINDOW], 'same']])
   })
 })
 

@@ -918,6 +918,7 @@ import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
+import { outsideCallerReads } from '../../core/hosts/read-progress.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 
@@ -1018,6 +1019,15 @@ async function reachDeltaAnchor(
 const OLDER_PAGE_TURNS = 20
 /** One older page is read ahead at most this often (the route's readAhead). */
 const READ_AHEAD_EVERY_MS = 60_000
+/**
+ * A read ahead's own deadline, from when it starts: it runs after its request was answered, so that
+ * request's ceiling (long past by then) must not bound it. 2026-12-11 on the Mac: under the request's
+ * ceiling its host reads had -561 ms left and skipped their copies on disk (host-history-kept.ts), so
+ * each window it read crossed whole. Long enough for a page of a few 4 MiB windows on a slow link
+ * (each host read is bounded by its own deadline too), and never unbounded: a host that stopped
+ * answering frees the read ahead within it.
+ */
+export const READ_AHEAD_MS = 30_000
 const readAheadAt = new Map<string, number>()
 function readAheadDue(key: string, now = Date.now()): boolean {
   const at = readAheadAt.get(key)
@@ -1538,6 +1548,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
   const ceiling = (o: { copyHeld?: boolean } = {}): { answerByMs: number; preferCopy: true; copyHeldMs?: number } | Record<string, never> => req.query.loadingOk === '1' ? { ...requestReadWait(requestAt), preferCopy: true, ...(o.copyHeld ? copyHeldWait(requestAt) : {}) } : {}
   // A first paint is a preview whatever it waits for, so every bundle's is bounded by what is left.
   const firstPaintWait = (ms: number): number => Math.min(ms, requestReadWait(requestAt).answerByMs)
+  // Work this route starts after it answered (the read ahead of the next older page): its own deadline, counted from its start.
+  const readAheadWait = (): { answerByMs: number } => ({ answerByMs: READ_AHEAD_MS })
   try {
     const sessionId = req.params.sessionId as string
     const source = req.query.source as string | undefined
@@ -1582,8 +1594,15 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const before = oldest.timestamp
       const id = oldest.msgId || undefined
       if (!readAheadDue(`${record.host}\u0000${olderPageKey(before, id, turns)}`)) return
-      void import('../../core/session-history-pages.js').then(({ readSessionHistoryBefore }) => boundSharedHostRead(record.host, olderPageKey(before, id, turns),
-        () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id }), ceiling())).catch(() => {})
+      // A deadline of its own (READ_AHEAD_MS), from its start; and outside any caller's read even when a
+      // read calls this one day (its ask and progress are not the read ahead's).
+      outsideCallerReads(() => {
+        void (async () => {
+          const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
+          await boundSharedHostRead(record.host, olderPageKey(before, id, turns),
+            () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id }), readAheadWait())
+        })().catch(() => {})
+      })
     }
     // Taken before any read: a rewind meanwhile makes that read's view one not to keep, and its
     // start time keeps an older host answer that arrives later from replacing it.

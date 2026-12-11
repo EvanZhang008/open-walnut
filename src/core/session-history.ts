@@ -38,6 +38,7 @@ import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
 import { _resetTailWindowsForTesting, dropTailWindows, readTailWindowRead, setTailWindowShedding } from './history-tail-window.js';
 import { isByteCeilingError } from './byte-ceiling.js';
+import { outsideCallerReads } from './hosts/read-progress.js';
 import { clearDeadSets, deadSetKey, dropDeadSets, getDeadSet, setDeadSet, type DisplayDeadSet } from './history-dead-set-memo.js';
 import { copyCallerCounter, registerMemoryHolder } from './observability/memory-ledger.js';
 import { noteTranscriptLinesParsed } from '../providers/line-parse-count.js';
@@ -1791,12 +1792,14 @@ const warmupTimers = new Set<ReturnType<typeof setTimeout>>();
 const warmupsRunning = new Set<Promise<unknown>>();
 
 function scheduleWarmup(read: () => Promise<unknown>): void {
-  const timer = setTimeout(() => {
+  // Made outside the read that schedules it: a warm-up outlives that read's request, so its ask (a
+  // ceiling long past by then) and its progress are not the warm-up's (hosts/read-progress.ts).
+  const timer = outsideCallerReads(() => setTimeout(() => {
     warmupTimers.delete(timer);
     // Best-effort: the next full request retries.
     const run: Promise<unknown> = read().catch(() => {}).finally(() => { warmupsRunning.delete(run); });
     warmupsRunning.add(run);
-  }, 0);
+  }, 0));
   timer.unref?.();
   warmupTimers.add(timer);
 }

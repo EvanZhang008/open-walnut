@@ -27,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
-const reads = vi.hoisted(() => ({ ranges: [] as Array<{ start: number; bytes: number }>, failNext: 0 }));
+const reads = vi.hoisted(() => ({ ranges: [] as Array<{ start: number; bytes: number }>, failNext: 0, asks: [] as boolean[], ask: (() => false) as () => boolean }));
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-history-win-reuse', {
   HISTORY_CACHE_DIR: path.join(os.tmpdir(), `walnut-history-win-reuse-${Date.now()}-${Math.random().toString(36).slice(2)}`, 'cache', 'history'),
@@ -38,7 +38,12 @@ vi.mock('../../src/core/daemon-file-reader.js', async () => {
   // A host's reader, served from the same temp CLAUDE_HOME (the double serves only __local__).
   class Counting extends Base {
     constructor(_host: string) { super('__local__'); }
+    async readFile(p: string) {
+      reads.asks.push(reads.ask());
+      return super.readFile(p);
+    }
     async readFileRangeBuffer(p: string, start: number) {
+      reads.asks.push(reads.ask());
       if (reads.failNext > 0) { reads.failNext--; throw new Error('fs.readRange transport failure: test'); }
       const res = await super.readFileRangeBuffer(p, start);
       if (res) reads.ranges.push({ start, bytes: res.buf.length });
@@ -62,6 +67,7 @@ import {
   type SessionHistoryMessage,
 } from '../../src/core/session-history.js';
 import { flushHistoryCacheWrites } from '../../src/core/history-disk-cache.js';
+import { ReadProgress, currentReadAsk, currentReadProgress, runWithReadAsk, runWithReadProgress } from '../../src/core/hosts/read-progress.js';
 import { HISTORY_OPEN_PREVIEW_BYTES } from '../../src/core/history-open-preview.js';
 import { MAX_TAIL_WINDOWS } from '../../src/core/history-tail-window.js';
 import { startTailWindowDisk, flushTailWindowDisk, _stopTailWindowDiskForTesting } from '../../src/core/history-tail-window-disk.js';
@@ -86,6 +92,8 @@ beforeEach(async () => {
   process.env.WALNUT_MAX_FILE_READ_BYTES = String(CEILING);
   reads.ranges.length = 0;
   reads.failNext = 0;
+  reads.asks.length = 0;
+  reads.ask = () => currentReadAsk() !== undefined || currentReadProgress() !== undefined;
 });
 afterEach(async () => {
   await _settleHistoryWarmupsForTesting();
@@ -316,5 +324,27 @@ describe('a host\'s window outlives a server restart (history-tail-window-disk.t
     await append(sid, [user('q1'), reply('a1')]);
     const after = await read(sid);
     expect(view(after)).toEqual(view(await trulyFresh(sid)));
+  });
+});
+
+// 2026-12-11: work a read starts that outlives its request (here the full read's warm-up) ran under that
+// request's ReadAsk, a ceiling long past by then, and its progress (hosts/read-progress.ts).
+describe('the warm-up a windowed read schedules', () => {
+  it('runs as no caller\'s read: neither the request\'s ask nor its progress', async () => {
+    const sid = 'warmup-outside-001';
+    await write(sid, padding(SMALL));
+    const rows = await runWithReadProgress(new ReadProgress(), () => runWithReadAsk({ answerByAt: Date.now() - 1, preferCopy: true }, async () => {
+      const got = await readSessionHistory(sid, CWD, HOST, undefined, win);
+      // The read itself ran as the caller's.
+      expect(reads.asks.length).toBeGreaterThan(0);
+      expect(reads.asks.every(Boolean)).toBe(true);
+      reads.asks.length = 0;
+      return got;
+    }));
+    expect(isWindowedHistory(rows)).toBe(true);
+    // The warm-up's own reads, once it runs (a timer of 0 ms after the read).
+    await vi.waitFor(() => expect(reads.asks.length).toBeGreaterThan(0));
+    await _settleHistoryWarmupsForTesting();
+    expect(reads.asks.some(Boolean)).toBe(false);
   });
 });

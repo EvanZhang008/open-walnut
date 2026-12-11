@@ -22,7 +22,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants());
 
 type Row = { msgId: string; role: string; text: string; timestamp: string; tools?: unknown[] };
 type Want = { minMessages: number; minText: number; isText: (m: Row) => boolean; beforeId?: string };
-const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want }> = [];
+const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want; at: number; ask?: { answerByAt: number; preferCopy: boolean } }> = [];
 let pageAnswer: { messages: Row[]; reachedStart: boolean } | null | Error = { messages: [], reachedStart: true };
 /** Pages before this stamp end only once the test lets them (`letHeldEnd`). */
 let heldBefore: string | null = null;
@@ -33,7 +33,8 @@ let letHeldEnd = () => {};
 
 vi.mock('../../../src/core/session-history-pages.js', () => ({
   readSessionHistoryBefore: async (sessionId: string, cwd: string | undefined, host: string | undefined, before: string, want: Want) => {
-    calls.push({ sessionId, cwd, host, before, want });
+    const { currentReadAsk } = await import('../../../src/core/hosts/read-progress.js');
+    calls.push({ sessionId, cwd, host, before, want, at: Date.now(), ask: currentReadAsk() });
     if (before === heldBefore) await held;
     const answer = pageFor.get(before) ?? pageAnswer;
     if (answer instanceof Error) throw answer;
@@ -193,6 +194,27 @@ describe('GET /:sessionId/history?before=', () => {
     expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['m1', 'm2']);
     await vi.waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[1]).toMatchObject({ sessionId: sid, host: 'clouddev', before: row(1).timestamp, want: { minMessages: 0, minText: 20, beforeId: 'm1' } });
+  });
+
+  // 2026-12-11 on the Mac: the read ahead ran under its request's ceiling, long past once the page had
+  // gone, so its host reads had -561 ms left and skipped their copies on disk: every window crossed whole.
+  it('a read ahead started after the response has time of its own to load its copies from disk', async () => {
+    const sid = 'before-ahead-time';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { host: 'clouddev' } as never);
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: false };
+
+    await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+
+    const { DISK_LOAD_MS, STALE_ANSWER_MARGIN_MS } = await import('../../../src/core/sessions/host-history-kept.js');
+    const { READ_AHEAD_MS } = await import('../../../src/web/routes/sessions.js');
+    const ahead = calls[1]!;
+    // A ceiling of its own, counted from its start, never the answered request's.
+    expect(ahead.ask?.preferCopy).toBe(false);
+    expect(ahead.ask!.answerByAt - ahead.at).toBeGreaterThan(READ_AHEAD_MS - 5_000);
+    // What host-history-kept.ts heldFromDisk waits for its copy: all of DISK_LOAD_MS.
+    expect(ahead.ask!.answerByAt - ahead.at - STALE_ANSWER_MARGIN_MS).toBeGreaterThanOrEqual(DISK_LOAD_MS);
   });
 
   it('a click on the page being read ahead joins that read', async () => {

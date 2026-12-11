@@ -28,6 +28,14 @@ const LONGER_WAITS: Record<string, string> = {
   getSessionGitRefs: 'GET /:id/git-refs, the compare picker a person opens',
 }
 
+/**
+ * The deadlines a bound read of sessions.ts may pass instead of its request's ceiling, and why:
+ * readAheadWait() is the read ahead of the next older page (READ_AHEAD_MS, counted from its own start).
+ * It starts after its request was answered, whose ceiling, long past by then, left its host reads no
+ * time for their copies on disk (2026-12-11), and it is never unbounded.
+ */
+const OWN_DEADLINE = /^readAheadWait\(\)$/
+
 interface Site { line: number; reads: string; ceiled: boolean; text: string }
 
 /** A call's arguments, split at its own commas (not those inside brackets or strings). */
@@ -66,7 +74,7 @@ function boundReads(src: string): Site[] {
     const args = argsOf(text)
     const read = args[m[1] ? 2 : 1] ?? ''
     const deps = args[m[1] ? 3 : 2] ?? ''
-    sites.push({ line: i + 1, reads: readerOf(read), ceiled: /^(requestReadWait\(requestAt\)|ceiling(\((\{ copyHeld \})?\))?)$/.test(deps), text: args.join(', ') })
+    sites.push({ line: i + 1, reads: readerOf(read), ceiled: /^(requestReadWait\(requestAt\)|ceiling(\((\{ copyHeld \})?\))?)$/.test(deps) || OWN_DEADLINE.test(deps), text: args.join(', ') })
   })
   return sites
 }
@@ -82,6 +90,10 @@ describe('the history route answers by its request ceiling', () => {
   it.each(sites.map((s) => [`${FILE}:${s.line} ${s.reads}`, s]))('%s', (_key, site) => {
     if (site.ceiled) return
     expect(LONGER_WAITS[site.reads], `${FILE}:${site.line} reads through ${site.reads} with no request ceiling: pass requestReadWait(requestAt) (a page polls or waits on it), or list it in LONGER_WAITS with why it may hold its request longer\n${site.text}`).toBeDefined()
+  })
+
+  it('each deadline of its own is still passed somewhere', () => {
+    expect(sites.some((s) => /, readAheadWait\(\)$/.test(s.text))).toBe(true)
   })
 
   it('every listed longer wait still names a real site', () => {
@@ -154,7 +166,8 @@ describe('every host reader the history route calls is under its ceiling', () =>
     const close = closeOf(src, open)
     const args = argsOf(src.slice(m.index!, close + 1))
     const last = args[args.length - 1] ?? ''
-    if (/^(ceiling\((\{ copyHeld \})?\)|ceiling|requestReadWait\(requestAt\)|firstPaintWait\([^)]*\))$/.test(last)) boundSpans.push([m.index!, close])
+    // OWN_DEADLINE: work started after the request was answered, bounded by its own deadline from its start.
+    if (/^(ceiling\((\{ copyHeld \})?\)|ceiling|requestReadWait\(requestAt\)|firstPaintWait\([^)]*\))$/.test(last) || OWN_DEADLINE.test(last)) boundSpans.push([m.index!, close])
   }
   // A named reader a ceiled bound read runs: its whole body counts as under that bound.
   for (const name of ['readHistory', 'readPage']) {
