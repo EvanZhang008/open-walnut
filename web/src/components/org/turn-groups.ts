@@ -17,8 +17,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveIdsKey } from './card-stream';
-import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { inTurn } from './thread-fold-default';
+import { useSessionRunning } from './thread-fold';
 
 /** Where a card was drawn: its group and its index there. */
 export interface DrawnAt { group: ThreadGroup; index: number }
@@ -54,7 +54,7 @@ export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was:
 /** The node's groups as the list draws them, each card in a turn kept in the group it was drawn in (keepTurnGroups). */
 export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null): Groups<OrgThread> | null {
   const liveKey = useLiveIdsKey(true);
-  const running = useSessionStatus(useCardStreamSession())?.process_status === 'running';
+  const running = useSessionRunning(useCardStreamSession());
   const turn = useMemo(() => {
     const live = new Set(liveKey ? liveKey.split(' ') : []);
     return new Set((all ?? []).filter((t) => inTurn(t, live.has(t.id), running)).map((t) => t.id));

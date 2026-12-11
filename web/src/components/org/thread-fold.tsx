@@ -18,7 +18,15 @@ import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
 import { cardStartsFolded, foldGroupOf, inTurn, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 import { cardStreamIn } from './card-stream-model';
-import { useSessionStatus } from '@/hooks/useSessionStatus';
+import { useSessionStatusOf } from '@/hooks/useSessionStatus';
+import type { StoredSessionStatus } from '@/stores/session-status-store';
+
+const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status === 'running';
+/**
+ * Whether session `sid` runs a turn now, redrawing its reader only when that changes: every status
+ * write is a new snapshot, so a card reading the whole status drew again for each one of a turn.
+ */
+export const useSessionRunning = (sid: string | null | undefined): boolean => useSessionStatusOf(sid, runningOf);
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -55,7 +63,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
   const { folded, byDefault, show } = fold;
-  const turn = inTurn(t, live, useSessionStatus(sid)?.process_status === 'running');
+  const turn = inTurn(t, live, useSessionRunning(sid));
   // How it was drawn before the turn: read only in a turn, when the rule would fold it anew.
   const [was, setWas] = useState(folded);
   useEffect(() => { if (!turn && was !== folded) setWas(folded); }, [turn, folded, was]);

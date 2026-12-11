@@ -456,7 +456,9 @@ describe('every kind of thread card folds through the one fold', () => {
   // nothing else folds a card by its word.
   it('the one fold asks whether the card\'s answer is on its way (inTurn), and only it reads the default', () => {
     const fold = read(`${ORG}/thread-fold.tsx`)
-    expect(fold).toMatch(/const turn = inTurn\(t, live, useSessionStatus\(sid\)\?\.process_status === 'running'\)/)
+    expect(fold).toMatch(/const turn = inTurn\(t, live, useSessionRunning\(sid\)\)/)
+    // One field of the status, so a card never draws again for every status write of a turn.
+    for (const f of [`${ORG}/thread-fold.tsx`, `${ORG}/turn-groups.ts`]) expect(read(f), f).not.toMatch(/\buseSessionStatus\(/)
     expect(fold).toMatch(/turn && byDefault && !was/)
     // A card kind that reads its live words (useLiveFor) hands them to its fold.
     for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+, sid: \w+/)
