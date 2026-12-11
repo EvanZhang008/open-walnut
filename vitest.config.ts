@@ -2,6 +2,10 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import { runtimeAliases, runtimeDeps } from './tests/setup/runtime-deps';
+import { capFdLimit } from './tests/setup/fd-limit';
+
+// Before any worker starts: a bun spawn costs ~0.6 us per descriptor the open-file limit allows (tests/setup/fd-limit.ts).
+capFdLimit();
 
 export default defineConfig({
   // Same aliases as vitest.quick.config.ts: '@open-walnut/*' are alias-only
