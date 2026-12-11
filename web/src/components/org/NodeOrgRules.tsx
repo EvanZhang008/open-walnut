@@ -14,6 +14,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX, sentenceCount, tidyRuleText, type OrgRuleItem, type OrgRuleKind } from '@open-walnut/org-tree';
 import { addOrgRule, deleteOrgRule, editOrgRule, fetchOrgRules, type OrgRulesView } from '@/api/org-rules';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useConfirm } from '@/hooks/useConfirm';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
@@ -212,10 +213,8 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   const [open, setOpenBox] = useState<Open>(null);
   // On a phone every key here is a 44 px target (buttons.css), as in the rest of the phone's layers.
   const phone = usePhoneLayout();
-  const report = useRef(onDirty);
-  report.current = onDirty;
-  // Stable across renders: the open Draft's effect depends on it.
-  const [boxDirty] = useState(() => (d: boolean) => report.current?.(d));
+  // Stable across renders (the open Draft's effect depends on it), and calling the latest onDirty.
+  const boxDirty = useLeanCallback((d: boolean) => { onDirty?.(d); }, [onDirty]);
   // A refusal belongs to the box it was said for: it goes with it (unless the box reopens with its words).
   const setOpen = (o: Open, keepError = false) => { setOpenBox(o); if (!keepError) setError(null); };
 

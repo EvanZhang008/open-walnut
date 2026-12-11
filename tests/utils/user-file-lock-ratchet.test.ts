@@ -62,6 +62,7 @@ const STORE_LOCKS = new Set<string>([
   'src/core/artifacts/node-memory.ts: file',                    // WALNUT_HOME/artifacts/nodes/<task>/MEMORY.md
   'src/core/org/threads-sync.ts: p',                             // WALNUT_HOME/org/threads/<node>.json: the database store's JSON write-back
   'src/core/org/reflection/records.ts: file',                   // WALNUT_HOME/artifacts/nodes/<node>/guidance.md and reflections/<date>.md
+  'src/core/org/org-rules-store.ts: file',                       // WALNUT_HOME/artifacts/<node's folder>/org-rules.md (ORG rules and memory)
   'src/core/send-relay-index.ts: file',                         // cache/send-queue/relays/<session>.json
   'src/core/session-queue-store.ts: SESSION_QUEUE_FILE',        // the session message queue (its one lock, persist)
   'src/core/sessions/memory-folder.ts: notesLockOf(id)',        // WALNUT_HOME/artifacts/nodes/<task>/notes.notes: a node's own notes folder
