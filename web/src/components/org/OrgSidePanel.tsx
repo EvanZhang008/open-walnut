@@ -10,7 +10,9 @@
  */
 import { countRender } from '@/utils/render-count';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { useStoreTask } from '@/contexts/TasksContext';
+import { useStoreTask, useTaskListSelect } from '@/contexts/TasksContext';
+import { useOrgRulesDialog } from './OrgRulesDialog';
+import { directorEntry } from '@/components/tasks/team-menu-model';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useNavigate } from 'react-router-dom';
 import type { Task } from '@open-walnut/core';
@@ -112,6 +114,12 @@ export const OrgSidePanel = memo(function OrgSidePanel({ panelId, onClose, onOpe
     </button>
   ) : null), [sessionId, navigate]);
 
+  // A Director's ORG rules (experiment `org_rules_panel`): a kept yes or no from the list, so another
+  // task's write does not draw this panel again.
+  const rules = useOrgRulesDialog();
+  const rulesOn = !!rules.openRules;
+  const isDirector = useTaskListSelect(({ tasks }) => (rulesOn && task ? !!directorEntry(tasks, task)?.isDirector : false), [rulesOn, task]);
+
   if (sessionId) {
     return (
       <aside className={`org-side${locked ? ' is-locked' : ''}`} data-testid="org-side" data-session-id={sessionId} data-target={sideTargetParam(target)} aria-label="Opened task">
@@ -161,9 +169,14 @@ export const OrgSidePanel = memo(function OrgSidePanel({ panelId, onClose, onOpe
           <div className="org-side-card-actions">
             <button type="button" className="btn btn-sm btn-primary" data-testid="org-side-start" onClick={() => onStartChat(task.id)}>Start a chat</button>
             <button type="button" className="btn btn-sm" data-testid="org-side-find" onClick={() => locateTaskOnHome(task.id, navigate)}>Find on Home</button>
+            {/* A Director with no chat yet has no chat menu: its lists open from here. */}
+            {rules.openRules && isDirector && (
+              <button type="button" className="btn btn-sm" data-testid="org-side-rules" onClick={() => rules.openRules?.(task.id, task.title)}>ORG rules &amp; memory</button>
+            )}
           </div>
         </div>
       )}
+      {rules.dialog}
     </aside>
   );
 });

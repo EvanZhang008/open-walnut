@@ -25,12 +25,17 @@ import '@/styles/org-rules.css';
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Who follows a node's rules, in one sentence. */
+/**
+ * Who is told a node's rules, in one sentence: told, not "follows", since a session reads them in its
+ * hint (org-rules-hint.ts), which names a layer by its file when the whole would pass the room.
+ */
 const whoReads = (node: OrgRulesView['node']): string => (
-  node.level === 'ceo' ? 'Every task\'s session follows these rules.'
-    : node.level === 'vp' ? 'Every session of the projects this VP leads follows these rules.'
-      : 'This Director and every task below it follow these rules.'
+  node.level === 'ceo' ? 'Every task\'s session is told these at its start and after each compaction.'
+    : node.level === 'vp' ? 'Every session of the projects this VP leads is told these at its start and after each compaction.'
+      : 'This Director and every task below it are told these at their start and after each compaction.'
 );
+
+const ONE_BOX = 'One box is open at a time: save or cancel this one to edit, add or delete another.';
 
 /** What a draft breaks before it is sent, measured as the server measures it; null when it is fine. */
 function draftProblem(text: string): string | null {
@@ -106,11 +111,14 @@ function Draft({ kind, initial, seed, onSave, onCancel, busy, label, onDirty }: 
           </button>
         </span>
       </div>
+      {/* While it is open the other rows' keys are off: said here, in words, not only by being off. */}
+      <span className="am-hint" data-testid="or-one-box">{ONE_BOX}</span>
     </div>
   );
 }
 
 type Outcome = 'ok' | 'changed' | 'refused';
+
 
 /** The one open box: an Add (`n` null, maybe with words to start from) or item n's Edit. */
 type Open = { kind: OrgRuleKind; n: number | null; seed?: { text: string; source: string } } | null;
@@ -166,10 +174,10 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
                   <span className="or-meta">
                     <span className="am-hint or-who">{[item.by, item.at ? pointInTime(item.at) : ''].filter(Boolean).join(', ')}</span>
                     <span className="or-acts">
-                      <button type="button" className="btn btn-sm" disabled={locked} onClick={() => setOpen({ kind, n })} aria-label={`Edit ${one} ${n}`} data-testid={`or-edit-${kind}-${n}`}>Edit</button>
-                      <button type="button" className="btn btn-sm btn-danger" disabled={locked} aria-label={`Delete ${one} ${n}`} data-testid={`or-delete-${kind}-${n}`}
+                      <button type="button" className="btn btn-sm" disabled={locked} title={open !== null ? ONE_BOX : undefined} onClick={() => setOpen({ kind, n })} aria-label={`Edit ${one} ${n}`} data-testid={`or-edit-${kind}-${n}`}>Edit</button>
+                      <button type="button" className="btn btn-sm btn-danger" disabled={locked} title={open !== null ? ONE_BOX : undefined} aria-label={`Delete ${one} ${n}`} data-testid={`or-delete-${kind}-${n}`}
                         onClick={async () => {
-                          const sure = await confirm({ title: `Delete ${one} ${n}?`, message: item.text, confirmLabel: 'Delete', cancelLabel: 'Keep', danger: true });
+                          const sure = await confirm({ title: `Delete ${one} ${n}?`, message: `The ${one}: \u201c${item.text}\u201d`, confirmLabel: 'Delete', cancelLabel: 'Keep', danger: true, focusCancel: true });
                           if (sure) await run('delete', kind, () => deleteOrgRule(view.node.id, kind, n, item.rev));
                         }}>Delete</button>
                     </span>
@@ -192,7 +200,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
         </>
       ) : (
         <button type="button" className="btn btn-sm or-add" disabled={locked || full} onClick={() => setOpen({ kind, n: null })}
-          title={full ? `${ORG_RULES_MAX} is the most: fold one into another or delete one first` : undefined} data-testid={`or-add-${kind}`}>
+          title={full ? `${ORG_RULES_MAX} is the most: fold one into another or delete one first` : open !== null ? ONE_BOX : undefined} data-testid={`or-add-${kind}`}>
           {kind === 'rule' ? 'Add a rule' : 'Add a memory'}
         </button>
       )}
@@ -261,7 +269,7 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   return (
     <section className={`or-rules${phone ? ' is-phone-layer' : ''}`} data-testid="org-rules">
       {!titled && <span className="am-label">ORG rules &amp; memory</span>}
-      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each is 1 to {ORG_RULE_SENTENCES_MAX} sentences.</span>
+      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each rule and each memory is 1 to {ORG_RULE_SENTENCES_MAX} sentences.</span>
       {view.over > 0 && <p className="am-note am-error">{view.over} items are past the limit ({ORG_RULES_MAX} a list, {ORG_RULE_CHARS_MAX} characters): sessions read them cut or not at all. Shorten or delete them.</p>}
       <List kind="rule" {...lists} />
       <List kind="memory" {...lists} />

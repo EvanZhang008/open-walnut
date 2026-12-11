@@ -142,7 +142,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   // The X and Cancel ask before they drop words typed in an ORG rule's box (the instructions' Cancel is the discard itself).
   const closeAsked = async () => {
     const lost = dirty ? 'The open ORG rules box and the Core instructions hold words that are not saved.' : 'The open ORG rules box holds words that are not saved.';
-    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved words?', message: lost, confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true }))) return;
+    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved words?', message: lost, confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true, focusCancel: true }))) return;
     onClose();
   };
   // Escape mid-save waits for the answer, and never drops typed words (Cancel does that).

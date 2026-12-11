@@ -61,7 +61,7 @@ test.afterAll(async ({ request }) => {
   // What each node's file keeps goes first (the folders outlive the tasks, and a deleted task is no node).
   for (const node of [vpId, directorId, subDirectorId]) {
     for (const kind of ['rule', 'memory']) {
-      for (let n = 0; n < 5; n++) if (!(await request.delete(`/api/v1/org/rules/${node}/${kind}/1`)).ok()) break
+      for (let n = 0; n < 25; n++) if (!(await request.delete(`/api/v1/org/rules/${node}/${kind}/1`)).ok()) break
     }
   }
   for (const id of [...[...made].reverse(), vpId]) {
@@ -183,6 +183,9 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await panel.getByTestId('or-delete-rule-1').click()
   let ask = page.getByRole('dialog', { name: /Delete rule 1\?/ })
   await expect(ask).toBeVisible()
+  // The keyboard starts on Keep: an extra Enter keeps the rule. The text is named as the rule's.
+  await expect(ask.getByRole('button', { name: 'Keep' })).toBeFocused()
+  await expect(ask).toContainText('The rule: \u201cChanged by an agent meanwhile.\u201d')
   await page.screenshot({ path: `${SHOTS}/delete-confirm.png` })
   await ask.getByRole('button', { name: 'Keep' }).click()
   await expect(ask).toHaveCount(0)
@@ -249,6 +252,51 @@ test('a Director below a Director opens its lists from its task menu, the Leader
   await dialog.getByTestId('or-save-rule').click()
   await expect(dialog.getByTestId('or-item-rule-1')).toContainText('Read the balloon pod history before you name a zone.')
   expect((await rulesOf(request, subDirectorId)).rules.map((r) => r.text)).toEqual(['Read the balloon pod history before you name a zone.'])
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('a full VP panel, 20 rules and 20 memories, keeps its head and its Save in view', async ({ page, request }) => {
+  const had = await rulesOf(request, vpId)
+  for (let i = had.rules.length + 1; i <= 20; i++) {
+    const r = await request.post(`/api/v1/org/rules/${vpId}`, { data: { kind: 'rule', text: `Rule ${i}: read the run records of the change before you name its cause, and say which one you read.` } })
+    expect(r.ok(), await r.text()).toBe(true)
+  }
+  for (let i = had.memory.length + 1; i <= 20; i++) {
+    const m = await request.post(`/api/v1/org/rules/${vpId}`, { data: { kind: 'memory', text: `Learning ${i}: the cause read from source code was wrong; the run history showed the real one.`, source: `/data/evidence/case-${i}.md` } })
+    expect(m.ok(), await m.text()).toBe(true)
+  }
+  await openOrg(page, true)
+  const panel = await openPanel(page)
+  await expect(panel.getByTestId('or-n-rule')).toHaveText('20 / 20')
+  await expect(panel.getByTestId('or-n-memory')).toHaveText('20 / 20')
+  await expect(panel.getByTestId('or-add-rule')).toBeDisabled()
+  await panel.screenshot({ path: `${SHOTS}/vp-panel-full-top.png` })
+  // Scrolled to the middle of the lists: the X above and Close and Save below are still on screen.
+  await panel.getByTestId('or-item-memory-10').scrollIntoViewIfNeeded()
+  await expect(panel.getByRole('button', { name: 'Close' }).first()).toBeInViewport()
+  await expect(panel.getByTestId('am-save')).toBeInViewport()
+  await panel.screenshot({ path: `${SHOTS}/vp-panel-full-middle.png` })
+  await panel.getByRole('button', { name: 'Close' }).first().click()
+})
+
+test('a Director opened from the Org list reaches its lists from a key on its card', async ({ page }) => {
+  await openOrg(page, true)
+  // The list shows this VP alone, its Directors' fold open.
+  await page.getByTestId('org-search').fill(STAMP)
+  const toggle = page.getByTestId('org-leaders-toggle').first()
+  await expect(toggle).toBeVisible({ timeout: 30_000 })
+  if ((await toggle.getAttribute('data-open')) !== 'true') await toggle.click()
+  const row = page.locator(`[data-testid="org-director-row"][data-task-id="${directorId}"]`).first()
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.click()
+  // It has no chat yet, so no chat menu: its card beside the list has the key, reached by the keyboard too.
+  const key = page.getByTestId('org-side').getByTestId('org-side-rules')
+  await expect(key).toBeVisible()
+  await key.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByTestId('org-rules-dialog')
+  await expect(dialog.getByTestId('or-item-rule-1')).toContainText('Name the run record you read in each cause.')
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
 })

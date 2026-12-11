@@ -23,7 +23,7 @@ export function OrgRulesDialog({ nodeId, title, onClose }: { nodeId: string; tit
   useDialogFocus(panel, `ORG rules and memory: ${title}`);
   // The X asks before it drops words typed and not saved.
   const close = async () => {
-    if (held && !(await confirm({ title: 'Discard the unsaved words?', message: 'The open box holds words that are not saved.', confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true }))) return;
+    if (held && !(await confirm({ title: 'Discard the unsaved words?', message: 'The open box holds words that are not saved.', confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true, focusCancel: true }))) return;
     onClose();
   };
   // An outside click or Escape never drops words typed and not saved. Its events stop here: the dialog is

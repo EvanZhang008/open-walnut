@@ -6,6 +6,19 @@
   /* Some themes make --card-bg translucent; text over a busy chat must stay readable. */
 }
 .am-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The head (its X) and the footer (Cancel, Save) stay in view while the body scrolls: a VP's 20 rules
+   and 20 memories pushed them out of it. They paint the dialog's own surface over what scrolls under. */
+.app-modal.am-modal > .am-head {
+  position: sticky; top: -20px; z-index: 1;
+  margin: -20px -22px 0; padding: 20px 22px 6px;
+  background: var(--bg-elevated, var(--card-bg));
+}
+.app-modal.am-modal > .wn-dialog-foot {
+  position: sticky; bottom: -16px; z-index: 1;
+  margin: 20px -22px -16px; padding: 12px 22px 16px;
+  background: var(--bg-elevated, var(--card-bg));
+  border-top: 1px solid var(--border);
+}
 .am-close {
   border: none; background: none; color: var(--fg-muted); font-size: var(--font-size-xl); line-height: 1;
   width: 28px; height: 28px; border-radius: 6px; cursor: pointer; flex: none;
@@ -45,3 +58,6 @@
 .am-duty-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .am-duty-name { font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
 .am-duty-stamp { font-style: italic; }
+/* A long text scrolls in the box: with no bottom inset its rows end on a whole line, so the next line
+   never shows sliced in half at the edge (the 2026-12-11 design review read it as a clipped line). */
+.am-instructions.app-modal-input { padding-bottom: 0; }

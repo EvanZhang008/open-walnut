@@ -32,6 +32,8 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Red confirm button for destructive actions. */
   danger?: boolean;
+  /** The keyboard starts on Cancel, so an extra Enter keeps what it would remove. */
+  focusCancel?: boolean;
 }
 
 interface AlertOptions {
@@ -182,6 +184,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                 : undefined
           }
           danger={state.kind === 'confirm' && !!state.opts.danger}
+          focusCancel={state.kind === 'confirm' && !!state.opts.focusCancel}
           promptDefaultValue={state.kind === 'prompt' ? (state.opts.defaultValue ?? '') : undefined}
           promptPlaceholder={state.kind === 'prompt' ? state.opts.placeholder : undefined}
           promptAllowEmpty={state.kind === 'prompt' && !!state.opts.allowEmpty}
