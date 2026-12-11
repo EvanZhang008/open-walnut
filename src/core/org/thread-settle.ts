@@ -25,7 +25,9 @@
  * Closed: the ordinary close, by Walnut (`agent`), `settled: 'chat'` for the closed row's reason
  * (web closed-reason.ts), its answers marked known in the same write. It reopens by his words: a
  * Follow up on it, or a message of his the session joins to its subject (settledByWalnut,
- * reopenSettled); a thread he closed himself, or one dropped, stays closed.
+ * reopenSettled), and so does any line a session writes for it (thread-closed-by.ts: a branch of his
+ * follow-up under it, a state line with words, a decision); a thread he closed himself, or one
+ * dropped, stays closed.
  *
  * Pure but for the switch (thread-settle-run.ts runs it under the node's lock; threads-model.ts
  * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
@@ -41,6 +43,7 @@ import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
+import { openedForLine, settledByWalnut } from './thread-closed-by.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -56,7 +59,7 @@ export const SUMMARY_TURN_MS = 2 * 60_000;
 /** Why a thread stays open, one per condition, for the log and the count. */
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
-  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen',
+  'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen', 'branch_open',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
 /**
@@ -153,7 +156,7 @@ function endsAsking(text: string): boolean {
  * What on `t` still waits on him, or null: the ONE check every close Walnut makes by itself asks
  * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches
  * or snoozed it, it is in Acknowledged, it holds a decision (a letter, an ask, a Board choice, one
- * asked in a task: `extras`), a word or reply of his is open, a task it lists still runs or asks
+ * asked in a task: `extras`), a word or reply of his is open, a thread under it is open, a task it lists still runs or asks
  * him, or what he read is not plainly its answer (answerUnseen). Pure.
  */
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
@@ -166,6 +169,8 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held === 'letter' || held === 'ask' || held === 'choice' || x?.askedIn) return 'decision';
   // A question of his on holding words is owed whatever the state (threads_reply_is_card, heldOpen): never settled.
   if (held || t.messages.some((m) => uncheckedJoin(m, opts.now) || heldOpen(t, m))) return 'unanswered';
+  // A thread under it is still open: a row of its card goes on (a follow-up of his hung under it opened it again, thread-closed-by.ts).
+  if (file.threads.some((b) => b.branchOf?.id === t.id && !b.closed && !b.mergedInto && !b.movedTo)) return 'branch_open';
   const linked = (t.tasks ?? []).filter((id) => id !== file.taskId);
   if (opts.tasks && linked.some((id) => { const k = opts.tasks!.get(id); return k?.phase !== 'COMPLETE' || k.user_status?.state === 'needs'; })) return 'running';
   return answerUnseen(t, file);
@@ -299,10 +304,8 @@ export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boole
   return settleNow() && settleVerdict(t, file, { now: Date.parse(at), replyIsCard: replyIsCardNow() }).closes;
 }
 
-/** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. Pure. */
-export function settledByWalnut(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>): boolean {
-  return !!t.closed && t.closed.by === 'agent' && !!t.closed.settled && !t.movedTo && !t.mergedInto;
-}
+/** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. The one rule of who closed a thread: thread-closed-by.ts. */
+export { settledByWalnut } from './thread-closed-by.js';
 
 /**
  * `t` open again for his message that a session joins to its subject: its close and the close's
@@ -312,6 +315,5 @@ export function settledByWalnut(t: Pick<OrgThread, 'closed' | 'movedTo' | 'merge
  */
 export function reopenSettled(t: OrgThread, at: string): OrgThread {
   if (!settledByWalnut(t)) throw new ThreadError('thread_closed', 409, `Thread ${t.id} is closed${t.closed?.by === 'human' ? ': the user closed it himself' : ''}: only a thread Walnut closed as settled opens again for his words.`);
-  const { closed: _c, ...open } = t;
-  return { ...open, updatedAt: at };
+  return openedForLine(t, at);
 }

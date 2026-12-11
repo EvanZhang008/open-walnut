@@ -104,6 +104,8 @@ const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
+/** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts). */
+export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
 /** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
 const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said' };
 /** A request's number as a line names it: "#57". */

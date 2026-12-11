@@ -145,7 +145,8 @@ describe('class guard: a line\'s words become a description only through the rep
     const card = body(read(`${ORG}/reply-card.ts`), 'cardLines')
     // The turn's one read of his messages there (hisInTurn), read once and handed to partWords (it also marks answeredNone).
     expect(card).toMatch(/const his = hisInTurn\(t, turn, /)
-    expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, his, /)
+    // A thread Walnut closed by itself reads its part as words of his turn: its line opens it again only for words (thread-closed-by.ts).
+    expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, his \|\| settledByWalnut\(t\), /)
     expect(card).toMatch(/const progress = part \? part\.progress/)
     const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
     expect(plan).toMatch(/replyIsCard && side && found \? statusLineWords\(given\)/)

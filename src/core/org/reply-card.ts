@@ -149,7 +149,9 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).
     const his = hisInTurn(t, turn, (m) => sawMessage(t, m, saw));
     if (!his) noneOfHis.push(t.id);
-    const words = replyIsCardNow() ? partWords(c, his, max ?? PROGRESS_MAX) : null;
+    // One Walnut closed by itself opens again only for words (status-thread-line.ts lineOutcome): a working or
+    // waiting line's part there is its words even when it only says the work waits (bareHold), never stored nowhere.
+    const words = replyIsCardNow() ? partWords(c, his || settledByWalnut(t), max ?? PROGRESS_MAX) : null;
     // Words above a working or waiting line in the turn that handed his request on are the hand-off's row
     // under his message (reply-part-answers.ts), never the card's description, whatever their length:
     // the line writes its state and the latest line (thread-handed-on.ts handedThisTurn).
