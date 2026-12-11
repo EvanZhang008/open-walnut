@@ -54,7 +54,9 @@ function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; lo
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
   fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost }))
-  fs.writeFileSync(path.join(bin, 'walnut'), `#!/usr/bin/env node
+  // The runtime running this test runs the fake (bun under `bun --bun vitest`): a run calls it a dozen
+  // times and more, and node's start is twice bun's, the most of each run's time on a busy host.
+  fs.writeFileSync(path.join(bin, 'walnut'), `#!${process.execPath}
 const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}
 const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
@@ -173,7 +175,7 @@ function run(args: string[], bin: string, script = SCRIPT, env: Record<string, s
     cwd: repo, encoding: 'utf8',
     // No wait for a free Mac unless a test asks for one (the script's own default is 30 min).
     // No GitHub to fetch from unless a test makes one (a bare repo standing in for GitHub's main).
-    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_AGAIN_TRIES: '9', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_GITHUB_URL: path.join(dir, 'no-github.git'), IOS_FLEET_GH_HOST: 'gh-box', ...env },
+    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_LOAD_AGAIN_SECS: '0', IOS_FLEET_AGAIN_TRIES: '9', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_GITHUB_URL: path.join(dir, 'no-github.git'), IOS_FLEET_GH_HOST: 'gh-box', ...env },
   })
   const calls = fs.existsSync(path.join(dir, 'calls.jsonl'))
     ? fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { op: string; args: Record<string, unknown> })

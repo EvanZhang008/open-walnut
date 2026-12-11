@@ -266,9 +266,10 @@ candidates() {
   local hosts loads
   hosts=$(op_again host_list '{}') || return 1
   loads=$(op host_load '{}') || loads='{"hosts":[]}'
-  # A host whose load did not come back in time is asked once more.
+  # A host whose load did not come back in time is asked once more, a moment later
+  # (IOS_FLEET_LOAD_AGAIN_SECS: the tests ask at once).
   if printf '%s' "$loads" | js 'sys.exit(0 if any(not h.get("known") for h in d["hosts"]) else 1)'; then
-    sleep 2; loads=$(op host_load '{}') || loads='{"hosts":[]}'
+    sleep "${IOS_FLEET_LOAD_AGAIN_SECS:-2}"; loads=$(op host_load '{}') || loads='{"hosts":[]}'
   fi
   # The fleet's answers go through files: host_list grew past the kernel's argument limit
   # (2026-11-04: "python3: Argument list too long", so no Mac could be picked).
