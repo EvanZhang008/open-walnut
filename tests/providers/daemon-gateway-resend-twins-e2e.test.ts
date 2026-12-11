@@ -535,8 +535,9 @@ describe('every relay of a walnut call has an end (read from the source)', () =>
   it('every relayToPrimary call names its deadline', () => {
     const calls = fs.readFileSync(STANDALONE, 'utf8').split('\n').filter((l) => /\brelayToPrimary\(/.test(l) && !/function relayToPrimary\(/.test(l))
     expect(calls.length).toBeGreaterThanOrEqual(4)
-    // A plugin job's relay names its job after the deadline (`caller`, follower-gateway-core.ts GatewayCaller).
-    for (const line of calls) expect(line, line.trim()).toMatch(/, (deadline|Date\.now\(\) \+ (gatewayHubTimeoutMs\(\)|GATEWAY_HUB_TIMEOUT_MS))(, caller)?\);?\s*$/)
+    // A plugin job's relay names its job after the deadline (`caller`, follower-gateway-core.ts GatewayCaller),
+    // and the daemon's own work names itself after that (`from`, daemon-relay-hold.ts goesWhilePaused).
+    for (const line of calls) expect(line, line.trim()).toMatch(/, (deadline|Date\.now\(\) \+ (gatewayHubTimeoutMs\(\)|GATEWAY_HUB_TIMEOUT_MS))(, (caller|undefined))?(, (from|'own'))?\);?\s*$/)
   })
 
   // 2026-12-07: a server that slept on a relay ran it minutes after its caller was told "timed out".

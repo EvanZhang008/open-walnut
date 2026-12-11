@@ -218,7 +218,7 @@ import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { createDaemonCommandDrain } from './daemon-command-drain.js'
 import { passesUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
-import { handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
+import { goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
 import { RESTART_MARK_NAME, restartMarkText } from './daemon-restart-mark.js'
@@ -2308,7 +2308,8 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
 
 async function waitForHandoverReceipt(ws: ServerWebSocket<WsData>): Promise<void> {
   // Close the connection only after the dedicated client confirms receipt, so exiting cannot drop a reply that has not been sent yet.
-  const deadline = Date.now() + 1500
+  // WALNUT_HANDOVER_RECEIPT_MS is for TESTS ONLY: a test holds the pause open until it closes its socket.
+  const deadline = Date.now() + (Number(daemonEnv.WALNUT_HANDOVER_RECEIPT_MS) > 0 ? Number(daemonEnv.WALNUT_HANDOVER_RECEIPT_MS) : 1500)
   while (ws.readyState === 1 && Date.now() < deadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, 10))
   }
@@ -4539,9 +4540,9 @@ function sendGatewayRequest(
   respond: (resp: GatewayResponse) => void,
   plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number; ownCloseAsked?: boolean } & RestartHoldPlan = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
 ) {
-  // Paused for a handover or stopping: no call goes anywhere new (one that waited, a server's
-  // hand-back, a read falling to the service), it is answered `stopping` (waitForPrimary).
-  if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
+  // Paused for a handover or stopping: a caller's call goes nowhere new (one that waited, a server's
+  // hand-back, a read falling to the service), it is answered `stopping` (daemon-relay-hold.ts).
+  if (daemonCommands.closed && !goesWhilePaused('call')) return respond(gatewayStoppingAnswer())
   // `home`: the Walnut the daemon itself knows the call is for (a trigger check's run), else the caller's.
   const home = plan.home || gatewayOwnerHome(callerSid)
   // Held for its leader's next run (leader-restart-hold.ts): it waits while none takes calls (looked at
@@ -4554,7 +4555,7 @@ function sendGatewayRequest(
     if (waits) return
     const why = step === 'go' ? (backupLeads ? 'gateway: the companion leads; the held call goes on' : 'gateway: the leader is back; the held call goes to it')
       : step === 'over' ? 'gateway: the leader did not come back in time; the held call goes as before'
-        : daemonCommands.closed ? 'gateway: the daemon stops; the held call goes as before' : 'gateway: the held call has no time left to wait; it goes as before'
+        : 'gateway: the held call has no time left to wait; it goes as before'
     logMsg('info', why, { capability, callerSid, op: payload.name })
     plan = { ...plan, restartOver: true }
   }
@@ -4784,6 +4785,7 @@ function restartWatch(
     })
     if (until === null || gatewayCallerLeft.get(respond)?.() === true) return respond(r)
     // Paused for a handover or stopping: it waits for no leader here; its CLI asks the next daemon.
+    // (waitForPrimary would answer the same, but the hold's line below would then say it waits.)
     if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
     // Its away answer was counted once already (noteOwnOffline): the run after the hold is not counted again.
     const held = { ...plan, restartWatched: true, restartUntil: until, ownAnswerNoted: true }
@@ -4838,7 +4840,11 @@ function waitForPrimary(
   // its CLI asks the next daemon (a waiting call holds no handover: daemon-relay-hold.ts).
   const go = () => {
     if (gatewayCallerLeft.get(respond)?.() === true) return saysLeft()
-    if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
+    if (daemonCommands.closed && !goesWhilePaused('call')) {
+      // pausedForHandover: woken or due in a handover's pause (the stop's own answers are releaseGatewayWaiters').
+      logMsg('info', 'gateway: a waiting call is answered stopping; nothing of it was sent', { pausedForHandover: !daemonCommands.stopping })
+      return respond(gatewayStoppingAnswer())
+    }
     retry()
   }
   if (daemonCommands.closed) { go(); return true }
@@ -4973,12 +4979,18 @@ function relayToPrimary(
   readable: boolean,
   deadline: number = Date.now() + gatewayHubTimeoutMs(),
   caller?: GatewayCaller,
+  /**
+   * Whose relay: a gateway caller's call (`call`), or the daemon's own admitted work (`own`, a
+   * session start's history fetch). While the daemon is paused or stopping a caller's call is
+   * answered `stopping` and never sent, so the stop is never left with a write it can only call
+   * "may have run"; the daemon's own relay goes, as the pause's drain waits for that work
+   * (daemon-relay-hold.ts goesWhilePaused).
+   */
+  from: 'call' | 'own' = 'call',
 ) {
-  // Paused for a handover or stopping: no new relay leaves (a write would reach the server while
-  // the stop can only answer it "it may have run").
-  if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
+  if (daemonCommands.closed && !goesWhilePaused(from)) return respond(gatewayStoppingAnswer())
   // A cold daemon asks for one catalog per Walnut at a time; the rest go once it is held.
-  const resume = () => relayToPrimary(gatewayTargetFor(home) ?? target, home, capability, callerSid, payload, respond, readable, deadline, caller)
+  const resume = () => relayToPrimary(gatewayTargetFor(home) ?? target, home, capability, callerSid, payload, respond, readable, deadline, caller, from)
   if (heldCatalogs.wait(home, capability, payload, resume)) return
   const relayId = ++gatewayRelayCounter
   // A schemas tools.list names the catalogs held for its Walnut (held-catalogs-core.ts).
@@ -4994,6 +5006,12 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   const call = entry?.call
   if (!entry || !call) return
   clearTimeout(entry.timer)
+  // Paused or stopping, a write whose caller left is not sent again: it would run for nobody.
+  if (call.attempts > 0 && daemonCommands.closed && !goesWhilePaused('resend', { callerLeft: gatewayCallerLeft.get(entry.respond)?.() === true, call })) {
+    gatewayRelayPending.delete(relayId)
+    logMsg('info', 'gateway: a write whose caller left is not sent again while this daemon pauses or stops', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
+    return
+  }
   if (call.attempts === 0) {
     call.run = target.data?.serverRun
     // A server that names no run (an older one) is never sent a relay twice: its call ends
@@ -5259,9 +5277,8 @@ function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: G
   const attempt = (call.busyAgain ?? 0) + 1
   // waitForPrimary drops it when its caller left.
   const saysLeft = () => logMsg('info', 'gateway: busy call not asked again, its caller left', { relayId, callerSid: call.callerSid, op: call.payload.name, attempt })
+  // Only ever run by waitForPrimary, whose own go() answers `stopping` once the daemon pauses or stops.
   const go = () => {
-    // Paused for a handover or stopping: the run is not asked for again (nothing of it ran).
-    if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
     const target = gatewayTargetFor(call.home)
     const spare = call.deadline - busyRelayMinLeftMs(gatewayHubTimeoutMs()) - Date.now()
     if (!target || spare < 0) {
@@ -6116,7 +6133,8 @@ function fetchRemoteHistory(dir: string, sid: string): Promise<void> {
       reject(new RemoteHistoryError(resp.error?.message || 'the server could not fetch it from remote storage', { stillRunning: code === 'hub_timeout' }))
     }
     const deadline = Date.now() + HISTORY_FETCH_MS
-    relayToPrimary(target, home, 'history.fetch', EXTERNAL_CALLER_SID, { dir, sessionId: sid }, respond, false, deadline)
+    // The daemon's own work (a start's restore, admitted and drained): it goes during a handover's pause.
+    relayToPrimary(target, home, 'history.fetch', EXTERNAL_CALLER_SID, { dir, sessionId: sid }, respond, false, deadline, undefined, 'own')
   })
 }
 setRemoteFetcher(fetchRemoteHistory)
@@ -7347,6 +7365,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     const prev = clientKeepalive.get(ws)
     const missed = prev && prev.heardAt === heardAt ? prev.missed + 1 : 0
     if (ws.data) ws.data.missedBeats = missed
+    // Once per silence: from here no gateway call goes to it until it is heard again (gatewayTargetFor).
+    if (missed === GATEWAY_SILENT_BEATS && isServerClient(ws)) logMsg('info', 'client silent: no call goes to it until it is heard again', { wsId: wsId(ws), missed })
     if (missed < CLIENT_KEEPALIVE_MISSED) {
       clientKeepalive.set(ws, { heardAt, missed })
       return false

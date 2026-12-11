@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { gatewayRelayHolds, handoverRelayHold, relayStopAnswersAsRead, RELAY_NAMES_MAX, type OpenGatewayRelay } from '../../src/providers/daemon-relay-hold.js'
+import { gatewayRelayHolds, goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, RELAY_NAMES_MAX, type OpenGatewayRelay } from '../../src/providers/daemon-relay-hold.js'
 import { busyOpenWords, daemonBusyWhy } from '../../src/providers/daemon-busy-words.js'
 
 const NOW = 1_800_000_000_000
@@ -99,13 +99,31 @@ describe('the handover check and the stop read one rule (guard)', () => {
     expect(handover).not.toMatch(/gatewayRelayPending|gatewayWaiting[.\],)]/)
   })
 
-  it('once the daemon pauses for a handover, no waiting call, busy ask again or new relay leaves: each is answered `stopping`', () => {
+  it('once the daemon pauses for a handover, no caller\'s call leaves: a waiting call, a call on its way and a relay of one are answered `stopping`', () => {
     // A waiting call holds no plain handover only because nothing of it goes after the pause.
-    for (const head of ['function waitForPrimary(', 'function sendGatewayRequest(', 'function relayToPrimary(', 'function busyAskAgain(']) {
-      expect(body(head), head).toMatch(/if \(daemonCommands\.closed\) (\{ go\(\); return true \}|return respond\(gatewayStoppingAnswer\(\)\))/)
-    }
+    expect(body('function sendGatewayRequest(')).toContain("if (daemonCommands.closed && !goesWhilePaused('call')) return respond(gatewayStoppingAnswer())")
+    expect(body('function relayToPrimary(')).toContain('if (daemonCommands.closed && !goesWhilePaused(from)) return respond(gatewayStoppingAnswer())')
     const wait = body('function waitForPrimary(')
-    expect(wait.slice(wait.indexOf('const go = () => {'))).toMatch(/^const go = \(\) => \{[^}]*daemonCommands\.closed\) return respond\(gatewayStoppingAnswer\(\)\)/)
+    expect(wait).toContain('if (daemonCommands.closed) { go(); return true }')
+    expect(wait.slice(wait.indexOf('const go = () => {'))).toMatch(/^const go = \(\) => \{[^]*?daemonCommands\.closed && !goesWhilePaused\('call'\)\) \{[^]*?return respond\(gatewayStoppingAnswer\(\)\)[^]*?retry\(\)/)
+  })
+
+  it('the daemon\'s own work still relays while paused: a session start\'s history fetch goes, the pause\'s drain waits for it (round 2 regression)', () => {
+    expect(body('function fetchRemoteHistory(')).toMatch(/relayToPrimary\(target, home, 'history\.fetch', [^\n]*, 'own'\)/)
+    // Only the daemon's own work says so: every caller's call keeps the default ('call').
+    expect(src.match(/, 'own'\)/g)).toHaveLength(1)
+    expect(goesWhilePaused('own')).toBe(true)
+  })
+
+  it('paused or stopping, a resend goes except a write whose caller left', () => {
+    const write = { readable: false }
+    const read = { readable: false, readOnly: true }
+    expect(goesWhilePaused('resend', { callerLeft: false, call: write })).toBe(true)
+    expect(goesWhilePaused('resend', { callerLeft: true, call: read })).toBe(true)
+    expect(goesWhilePaused('resend', { callerLeft: true, call: write })).toBe(false)
+    expect(goesWhilePaused('call')).toBe(false)
+    const send = body('function sendRelayAttempt(')
+    expect(send).toContain("call.attempts > 0 && daemonCommands.closed && !goesWhilePaused('resend'")
   })
 
   it('the stop answers a relay as a read by the same predicate the handover check skips', () => {

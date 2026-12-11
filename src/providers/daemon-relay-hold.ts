@@ -15,11 +15,11 @@
  *    which reads the same predicate, relayStopAnswersAsRead); its answer is still taken during the
  *    stop's drain;
  *  - a call waiting for a server (gatewayWaiting): nothing of it was sent, and nothing of it goes
- *    once the daemon pauses for the handover: one that wakes or comes due then (a server heard
- *    again, a busy host_exec asked again) is answered `stopping` and sent nowhere (waitForPrimary,
- *    and sendGatewayRequest and relayToPrimary refuse new work while the daemon is closed); the
- *    stop answers the rest `stopping` (releaseGatewayWaiters);
- *  - a relay whose caller left: nobody reads its answer, whatever the server does with it.
+ *    once the daemon pauses for the handover (goesWhilePaused below); the stop answers the rest
+ *    `stopping` (releaseGatewayWaiters);
+ *  - a relay whose caller left: nobody reads its answer, and while the daemon is paused or stopping
+ *    a write of it is not sent again (a socket that closed under it, an attempt that timed out), so
+ *    it cannot run at the server for nobody.
  * Everything else holds as before: a call that may change something while the server has it, a
  * relay to the cloud companion (whether or not its caller is still there: the companion runs it on
  * its own), and the bridge's own relays (STT, launch, control, message).
@@ -27,6 +27,23 @@
  * The refusal names each relay that holds it (its op and age, or its kind), so the next case is
  * read off the refusal itself. Ratchet: tests/providers/daemon-relay-hold.test.ts.
  */
+
+/**
+ * What may leave this daemon for a server while it is paused for a handover or stops
+ * (`daemonCommands.closed`):
+ *  - `own`: a relay the daemon's own admitted work makes (a session start's history.fetch,
+ *    fetchRemoteHistory): the pause's drain waits for that work, so its relay goes, as before;
+ *  - `call`: a gateway caller's call that has not gone yet (a waiting call woken or come due, a
+ *    busy host_exec asked again, a call on its way to the leader): answered `stopping`, never sent,
+ *    and its CLI asks the next daemon;
+ *  - `resend`: another attempt of a relay already at a server: it goes (the server runs a relay
+ *    once by its id, and its answer is still taken in the drain), except a write whose caller left.
+ */
+export function goesWhilePaused(kind: 'own' | 'call' | 'resend', relay?: { callerLeft: boolean; call?: RelayReadFacts }): boolean {
+  if (kind === 'own') return true
+  if (kind === 'call') return false
+  return !(relay?.callerLeft && !relayStopAnswersAsRead(relay.call))
+}
 
 /** What the stop's answer to a relay at the server reads off its call (gatewayRelayPending's `call`). */
 export interface RelayReadFacts {
