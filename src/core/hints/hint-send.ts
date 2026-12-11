@@ -36,7 +36,7 @@ import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/th
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
-import { fileAfterSend } from '../org/thread-filings.js';
+import { reserveFiling } from '../org/thread-filings.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
   & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
@@ -510,6 +510,10 @@ export async function prepareHintedSend(
       before: [...(upstream?.before ?? []), ...plan.before],
       after: [...plan.after, ...(upstream?.after ?? [])],
     });
+    // Reserved now, before the caller queues the message: a read of the node's threads made once the
+    // session writes waits for this filing, never comes back without his message (org/thread-filings.ts).
+    // Last, after every read this prepare makes of the node, so the send never waits for itself.
+    const reserved = thread?.afterAnswer && record?.taskId ? reserveFiling(record.taskId) : null;
     return {
       enqueueText,
       displayText: body,
@@ -519,11 +523,11 @@ export async function prepareHintedSend(
       async commit(intoSessionId?: string): Promise<void> {
         const sid = intoSessionId ?? sessionId;
         const at = now();
-        // The plain filing goes after the send answers, in send order; the store's readers wait for it
-        // (org/thread-filings.ts). The rest (a Threads switch, another node's thread) finishes first.
+        // The plain filing goes after the send answers, in the place it reserved; the store's readers
+        // wait for it (org/thread-filings.ts). The rest (a Threads switch, another node's thread) finishes first.
         if (thread) {
           const filing = () => thread.commit({ told: !!plan.told.threads });
-          if (thread.afterAnswer && record?.taskId) void fileAfterSend(record.taskId, filing);
+          if (reserved) void reserved.file(filing);
           else await filing();
         }
         opts.clock?.mark('commit.thread');

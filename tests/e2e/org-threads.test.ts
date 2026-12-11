@@ -45,7 +45,7 @@ import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.j
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _resetFollowUpIntents } from '../../src/core/org/thread-follow-up-intent.js'
-import { allFilingsSettled } from '../../src/core/org/thread-filings.js'
+import { allFilingsSettled, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
 
 const LEAD_SID = '55555555-6666-4777-8888-999999999999'
 const WORKER_SID = '55555555-6666-4777-8888-000000000001'
@@ -56,9 +56,13 @@ let workerId = ''
 /** The web send's own steps (routes/session-chat.ts): hints composed, queued, then committed. */
 async function typeIntoChat(sid: string, text: string, threadId?: string, extra: { threadKey?: string; threads?: boolean } = {}): Promise<string> {
   const record = await getSessionByClaudeId(sid)
+  const unused = unusedFilingReservations()
   const prepared = await prepareHintedSend(sid, record, text, { sentBy: 'person', ...(threadId ? { threadId } : {}), ...extra })
   await sendMessageToSession(sid, text, { source: 'ui', taskId: record?.taskId, enqueueMessage: prepared.enqueueText, hinted: true })
   await prepared.commit()
+  // The send never waits for the filing it reserved (core/org/thread-filings.ts): a queueing that read
+  // the node's threads would sit until the reservation ended unused, and count here.
+  expect(unusedFilingReservations()).toBe(unused)
   return prepared.enqueueText
 }
 
