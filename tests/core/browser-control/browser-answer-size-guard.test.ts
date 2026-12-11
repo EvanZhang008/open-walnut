@@ -30,44 +30,63 @@ const op = () => getOp('browser')!
 /** Every action of the op, from the registered op's own input schema. */
 const actions = (): string[] => [...(op().input.action as z.ZodEnum<Record<string, string>>).options]
 
-const BYTES = Buffer.alloc(750_000, 7)
+// Sizes: each text, list and picture below is over twice what the surface's harness keeps ON ITS
+// OWN, so no single field can slip through uncut, and the whole body is many times over (it still
+// takes the cutter's one-walk coarse cut first, as a page of megabytes does). 2026-12-11: the bodies
+// were 37 MB each (300 KB texts in 81 fields, 1.6 MB lists, a 1 MB picture), built and cut twice per
+// case: the file took 220 to 250 s and its synchronous cuts held the worker past vitest's RPC
+// timeout ("Timeout calling onTaskUpdate") with every test passing.
+const BYTES = Buffer.alloc(75_000, 7)
 const JPEG_URL = `data:image/jpeg;base64,${BYTES.toString('base64')}`
-const HUGE = 'word '.repeat(60_000)
+/** A page's text over twice what `surface`'s harness keeps. */
+const HUGE: Record<AnswerSurface, string> = Object.fromEntries(
+  ANSWER_SURFACE_NAMES.map((s) => [s, 'word '.repeat(Math.ceil((2 * ANSWER_SURFACES[s].keeps) / 5))]),
+) as Record<AnswerSurface, string>
+const LARGEST: AnswerSurface = ANSWER_SURFACE_NAMES.reduce((a, b) => (ANSWER_SURFACES[b].keeps > ANSWER_SURFACES[a].keeps ? b : a))
 
 /** Every field name the op reads off the extension's answer, from its own source. */
-function fieldsTheOpReads(): string[] {
-  const src = fs.readFileSync(path.resolve(__dirname, '../../../src/ops/browser.ts'), 'utf8')
-  const keys = new Set<string>()
-  for (const m of src.matchAll(/\b(?:body|b)\.([a-z_][a-z0-9_]*)/gi)) keys.add(m[1])
-  return [...keys]
-}
+const fieldsTheOpReads = (() => {
+  let keys: string[] | undefined
+  return (): string[] => {
+    if (keys) return keys
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/ops/browser.ts'), 'utf8')
+    const found = new Set<string>()
+    for (const m of src.matchAll(/\b(?:body|b)\.([a-z_][a-z0-9_]*)/gi)) found.add(m[1])
+    return (keys = [...found])
+  }
+})()
 
-/** What the extension could answer for one action when the page is as big as pages get. */
-function oversizedBody(args: Record<string, unknown>): Record<string, unknown> {
+const LISTS = new Set(['labels', 'tabs', 'requests', 'messages', 'fields', 'uploaded', 'filled', 'downloads', 'items', 'matches'])
+
+/** What the extension could answer for one action when the page is far over what `surface` keeps. */
+function oversizedBody(args: Record<string, unknown>, surface: AnswerSurface = LARGEST): Record<string, unknown> {
   // What the extension answers a picture is the picture and its small facts: the page's words are not in it.
   // Named by the action here, never by the op's own whole_for rule, so a rule that lets another action through is caught.
   // Its labels are as many as the extension numbers (page-annotate.ts ANNOTATE_MAX 150, names clipped to 80).
   if ((args.action === 'screenshot' || args.action === 'zoom') && args.inline === true) {
     return { tab: 3, url: 'https://shop.example.test/cart', title: 'Cart', width: 800, height: 600, image: JPEG_URL, annotated: true, labels: Array.from({ length: 150 }, (_, i) => ({ label: i + 1, ref: `e${1000 + i}`, role: 'button', name: 'n'.repeat(80) })) }
   }
+  const huge = HUGE[surface]
   const body: Record<string, unknown> = { tab: 3, url: 'https://shop.example.test/cart', image: JPEG_URL }
-  const lists = new Set(['labels', 'tabs', 'requests', 'messages', 'fields', 'uploaded', 'filled', 'downloads', 'items', 'matches'])
   for (const k of [...fieldsTheOpReads(), 'text', 'snapshot', 'body', 'items', 'result', 'value', 'page_text']) {
     if (k === 'tab' || k === 'url' || k === 'image') continue
-    body[k] = lists.has(k) ? Array.from({ length: 400 }, (_, i) => ({ ref: `e${i}`, name: HUGE.slice(0, 2_000), text: HUGE.slice(0, 2_000) })) : HUGE
+    body[k] = LISTS.has(k) ? Array.from({ length: 400 }, (_, i) => ({ ref: `e${i}`, name: huge.slice(0, 100), text: huge.slice(0, 100) })) : huge
   }
-  body.page_text = { text: HUGE, scope: 'main content' }
-  body.result = { rows: Array.from({ length: 2_000 }, (_, i) => ({ i, text: HUGE.slice(0, 500) })) }
+  body.page_text = { text: huge, scope: 'main content' }
+  body.result = { rows: Array.from({ length: 2_000 }, (_, i) => ({ i, text: huge.slice(0, 50) })) }
   return body
 }
 
-/** What an agent reads on `surface`, the way the server and the client make it. */
-function agentReads(action: string, extra: Record<string, unknown>, surface: AnswerSurface): unknown {
+/** What an agent on `surface` gets: the shaped answer (what the recorder measures) and the text the client prints from it. */
+function agentAnswerOf(action: string, extra: Record<string, unknown>, surface: AnswerSurface): { shaped: unknown; read: unknown } {
   const args = { action, ...extra }
-  const mapped = op().mapResult!({ args, body: oversizedBody(args), answer: answerFit(op(), surface), surface } as never)
+  const mapped = op().mapResult!({ args, body: oversizedBody(args, surface), answer: answerFit(op(), surface), surface } as never)
   const shaped = agentAnswer(op(), args, mapped, false, surface)
-  return answerForShell(shaped, { op: 'browser', dir })
+  return { shaped, read: answerForShell(shaped, { op: 'browser', dir }) }
 }
+
+/** What an agent reads on `surface`, the way the server and the client make it. */
+const agentReads = (action: string, extra: Record<string, unknown>, surface: AnswerSurface): unknown => agentAnswerOf(action, extra, surface).read
 
 describe('guard: no browser action answers an agent more than its harness keeps', () => {
   it('reads the actions from the op (the registry still holds them)', () => {
@@ -76,19 +95,29 @@ describe('guard: no browser action answers an agent more than its harness keeps'
     expect(fieldsTheOpReads()).toEqual(expect.arrayContaining(['page_text', 'title']))
   })
 
+  it('every oversized field is over twice what its surface keeps on its own, and the body far over', () => {
+    for (const surface of ANSWER_SURFACE_NAMES) {
+      const keeps = ANSWER_SURFACES[surface].keeps
+      const body = oversizedBody({ action: 'text' }, surface)
+      for (const [k, v] of Object.entries(body)) {
+        if (k === 'tab' || k === 'url') continue
+        expect(JSON.stringify(v).length, `${k} on ${surface}`).toBeGreaterThan(2 * keeps)
+      }
+      expect(JSON.stringify(body).length, surface).toBeGreaterThan(50 * keeps)
+    }
+    expect(JPEG_URL.length).toBeGreaterThan(2 * ANSWER_SURFACES[LARGEST].keeps)
+  })
+
   for (const action of actions()) {
     for (const surface of ANSWER_SURFACE_NAMES) {
       for (const extra of [{}, { inline: true }, { inline: true, annotate: true }, { inline: true, all: true, format: 'png' }]) {
         it(`${action} on ${surface} ${JSON.stringify(extra)}: what the agent reads fits`, () => {
-          const read = agentReads(action, extra, surface)
+          const { shaped, read } = agentAnswerOf(action, extra, surface)
           const size = printedSize(read, surface)
           expect(size, `${action} ${JSON.stringify(extra)} on ${surface} reads ${size}, keeps ${ANSWER_SURFACES[surface].keeps}`).toBeLessThanOrEqual(ANSWER_SURFACES[surface].keeps)
           expect(JSON.stringify(read), `${action} left a data URL in what an agent reads`).not.toContain('data:image/')
-          // What the recorder measures is the same text.
-          const measured = answerSize(
-            agentAnswer(op(), { action, ...extra }, op().mapResult!({ args: { action, ...extra }, body: oversizedBody({ action, ...extra }), answer: answerFit(op(), surface), surface } as never), false, surface),
-            surface,
-          )
+          // What the recorder measures is the same text: the shaped answer, before the client swaps the picture.
+          const measured = answerSize(shaped, surface)
           expect(measured.overLimit, `${action} ${JSON.stringify(extra)} on ${surface}`).toBe(false)
         })
       }
