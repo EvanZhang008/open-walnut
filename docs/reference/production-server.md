@@ -351,7 +351,8 @@ hashed chunks: the hashed half can only be pinned against a real `startServer({d
 `src/web/ws/handler.ts`), and a socket still open 200 ms later is cut. On 1012 the web client
 (`web/src/api/ws.ts`) connects again at once and then every 250 ms for up to 20 s, after which its
 plain backoff resumes. Before 2026-12-11 a restart cut them with no close frame (1006), and the
-page's 1, 2, 4 s backoff kept its socket down a median 7.1 s for a port dark about 5 s.
+page's 1, 2, 4 s backoff kept its socket down a median 7.1 s for a port dark about 5 s. This part is
+not behind the experiment below: it fixes today's restart (the page reconnects sooner; nothing new shows).
 
 **Restart by handover** (experiment `restart_handover`, default off; `src/web/handover/`): the new
 version starts beside the old one and no connection is refused. With the experiment on, a leader
@@ -362,11 +363,14 @@ serves through a port front (`front.ts`: a `node:net` listener with SO_REUSEPORT
 for `mode=handover`, and the launcher starts the new version with `WALNUT_HANDOVER_FROM` while the
 old one runs on. The new server boots to just before the instance lock (it writes nothing of the home
 before that: `tests/e2e/restart-handover-e2e.test.ts`), says hello, binds the port beside the old one
-with its gate closed (connections wait there, a 503 after 30 s), and says go. The old one then closes
-its listener, turns away what still arrives on its open connections (503, `x-walnut-handover: 1`,
-which the web client asks again once at once), closes the page sockets with 4003 (the client
-reconnects at once and waits at the gate), runs the restart's stop, and says `released`; the new one
-takes the lock and the owners and opens the gate. A new server that dies before go changes nothing;
+with its gate closed (connections wait there, a 503 after 30 s), and says go. The old one writes its
+launcher leaving mark at once, sends the stop notice to its hosts, closes its listener, closes every
+keep-alive connection with no request in flight (a busy one after its last answer), turns away a
+request that still arrives on a busy one (503, `x-walnut-handover: 1`, which the web client asks
+again once at once), closes the page sockets with 4003 (the client reconnects at once and waits at
+the gate), runs the restart's stop, and says `released` only when no step of that stop still runs;
+the new one waits for the old process to exit (at most 3 s after `released`; with no `released`,
+until it ended), then takes the lock and the owners and opens the gate. A new server that dies before go changes nothing;
 one that dies after go but before the old one let go leaves the old one serving (the launcher keeps
 it as current); one that dies after is a put-back as before. An old server that cannot co-bind gets a
 new one that binds once it let go; one with no door makes the new one fail at once, and the deploy
@@ -379,6 +383,12 @@ its listener; Linux spreads them over both. A connection still queued on the old
 is reset by the kernel (Linux without `tcp_migrate_req`, and macOS on a wildcard bind): 1 to 4 in about
 20,000 connections at about 7,000 a second. The web client asks a read again on a dropped connection
 (`background-retry.ts`); a write without its own retry would see the error. The e2e above counts them.
+
+Open before the experiment may be turned on (it lands off):
+- Resets with the all-interfaces bind on the Mac: a one-time retry for writes that carry an op id, or hand the listening socket to the new server.
+- SO_REUSEPORT stays on after a cold start: open it only for the handover's window, and test that a second user cannot co-bind on macOS.
+- A new version that dies in its trial after a hand-back is not recorded as bad.
+- An e2e through the real launcher and `walnut web`, with the in-process process manager and a mocked session, proving one owner of the home throughout.
 
 ## Launch dev:prod from a non-niced shell
 
