@@ -256,11 +256,11 @@ describe('a settled thread takes his words again', () => {
     const news = updateThread(file, id, { reply: 'Turn the compost every two weeks.' }, `task:${TASK}`, at(30))
     expect(news.thread.closed).toBeUndefined()
     const t = file.threads.find((x) => x.id === id)!
-    expect(patchForLine(t, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never)).toMatchObject({ reopen: true, reply: 'Turn the compost every two weeks.' })
-    expect(patchForLine(t, { id, state: 'answered', progress: t.reply } as never)).toBeNull()
-    expect(patchForLine(t, { id, state: 'done', progress: 'All done.' } as never)).toBeNull()
+    expect(patchForLine(t, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never, undefined, NOW)).toMatchObject({ reopen: true, reply: 'Turn the compost every two weeks.' })
+    expect(patchForLine(t, { id, state: 'answered', progress: t.reply } as never, undefined, NOW)).toBeNull()
+    expect(patchForLine(t, { id, state: 'done', progress: 'All done.' } as never, undefined, NOW)).toBeNull()
     const mine = his(file, id).threads.find((x) => x.id === id)!
-    expect(patchForLine(mine, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never)).toBeNull()
+    expect(patchForLine(mine, { id, state: 'answered', progress: 'Turn the compost every two weeks.' } as never, undefined, NOW)).toBeNull()
     expect(() => updateThread(his(file, id), id, { reopen: true }, `task:${TASK}`, at(30))).toThrow(ThreadError)
   })
 })

@@ -167,28 +167,30 @@ export function lineWords(t: Pick<OrgThread, 'messages'> | undefined, words: str
   return summaryPointsElsewhere(words) || summaryRepeatsHim(words, (t?.messages ?? []).map((m) => m.text)) ? undefined : words;
 }
 
-/** The write one line makes on its thread, or null for none (lineOutcome says why). Pure but for the Done check's read. */
-export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string): ThreadPatch | null {
-  return lineOutcome(t, line, taskId).patch;
+/** The write one line makes on its thread at `now`, or null for none (lineOutcome says why). Pure but for the Done check's read. */
+export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: string, now: number = Date.now()): ThreadPatch | null {
+  return lineOutcome(t, line, taskId, false, now).patch;
 }
 
 /**
  * The write one line makes on its thread, or none and why. A thread the node had said done on
  * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
  * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
- * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read and the clock.
+ * for the Done check's read of the line (org/done-has-result.ts doneReadKind). `now`: the write's time, which the
+ * reopen window is judged at (the caller's clock, never a read of its own: tests and replays write at their own
+ * time; tests/core/org/reopen-window-clock-guard.test.ts). Pure but for that read.
  */
-export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
+export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false, now: number = Date.now()): LinePlan {
   // A thread Walnut closed by itself within the day (org/thread-closed-by.ts opensForLine) opens again
   // only for a line whose words the card does not say, and only when they go on it. A done line, no
   // words, or the card's own words again leave it closed, whatever the state (review r1: he answered
   // "ok thanks", Walnut settled it, and a bare working line opened it again); a latest line alone
   // still goes on (withReplyMarks), the card closed. Older: closed, as any other close.
-  if (opensForLine(t, Date.now())) {
+  if (opensForLine(t, now)) {
     if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
     const { closed: _c, ...open } = t;
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
-    const p = lineOutcome(open, line, taskId, true);
+    const p = lineOutcome(open, line, taskId, true, now);
     if (!p.patch) return p;
     const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionNow(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
@@ -412,7 +414,7 @@ export interface ThreadWritesPlan { writes: OwnThreadWrite[]; opens: OwnThreadOp
  * a line that says what stands is `same` and any other `yielded` (a reply's card lines were held to it
  * by reply-card.ts cardLines already). Pure.
  */
-export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false, op?: TurnBound): ThreadWritesPlan {
+export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThreadLine[], opened: readonly StatusThreadNew[], marks: ThreadMarks = {}, side = false, op?: TurnBound, now: number = Date.now()): ThreadWritesPlan {
   const writes: OwnThreadWrite[] = [];
   // Lines that wrote nothing on a thread whose result he acknowledged (logged by applyThreadLines).
   const held: string[] = [];
@@ -446,7 +448,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
-    const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId);
+    const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
     const plan = replyIsCard ? withReplyMarks(t, line, planned) : planned;
     if (!plan.patch) {
       if (ackHoldsResult(t)) held.push(t.id);
