@@ -5,7 +5,7 @@
  * after the client's cursor: a reply that came in an earlier read, or one whose turn's write was
  * recorded after it came, never learned its lines until a reload (2026-12-10). So a delta that
  * places the rows behind its slice (reply-threads-json.ts) also carries `rowLines`: for those held
- * rows, each row's id and those fields, ids and titles only (and an entry's `filedAt`, which the chat's
+ * rows, each row's id and those fields, ids and titles only (and an entry's `turnAt`, which the chat's
  * card finds its answer by: a reply's part filed at its turn's end gets its Acknowledge with no
  * reload); and `rowLinesFrom`, the first of them
  * whose turn it placed whole, from which a held row no line names has no `wrote` any more (a line

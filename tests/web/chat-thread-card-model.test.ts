@@ -81,7 +81,7 @@ describe('which answer a chat card acknowledges', () => {
   })
 })
 
-describe('a part its turn\'s end filed after the reply row (ReplyThread.filedAt)', () => {
+describe('a part its turn\'s end filed after the reply row (ReplyThread.turnAt)', () => {
   // A real turn ends a moment after its reply row: the part is filed at that end.
   const LATE_MS = 1_300
   const ROW_AT = at(29)
@@ -89,7 +89,7 @@ describe('a part its turn\'s end filed after the reply row (ReplyThread.filedAt)
   const filedLate = (extra: Partial<Msg> = {}) => thread([{ id: 'tm-00000000ab11', at: at(30), text: 'How is bed 3?', answer: { at: END_AT, text: NEW_WORDS }, ...extra }])
 
   it('with the row entry\'s time: its box and its Acknowledge', () => {
-    expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), filedAt: END_AT }, closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: END_AT } })
+    expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: END_AT } })
   })
 
   it('without the entry\'s time: none (the row\'s own time is not the answer\'s)', () => {
@@ -98,18 +98,27 @@ describe('a part its turn\'s end filed after the reply row (ReplyThread.filedAt)
 
   it('an answer of the same thread another turn filed (another time): none', () => {
     const other = thread([{ id: 'tm-00000000ab11', at: at(30), text: 'How is bed 3?', answer: { at: at(10), text: NEW_WORDS } }])
-    expect(partAnswerOf(other, EMPTY, NOW, { ...saved(ROW_AT), filedAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
+    expect(partAnswerOf(other, EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
   })
 
   it('read already: its box, no Acknowledge', () => {
     const t = filedLate()
     const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: at(5) })) } as unknown as OrgThread
-    expect(partAnswerOf(read, EMPTY, NOW, { ...saved(ROW_AT), filedAt: END_AT }, closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: null })
+    expect(partAnswerOf(read, EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toEqual({ box: 'tm-00000000ab11', ack: null })
+  })
+
+  it('two spellings of one instant are one time: the row\'s, the entry\'s and the answer\'s are compared by their milliseconds', () => {
+    const spelled = (iso: string) => iso.replace('Z', '+00:00')
+    expect(spelled(END_AT)).not.toBe(END_AT)
+    const want = { box: 'tm-00000000ab11', ack: { id: 'tm-00000000ab11', at: END_AT } }
+    expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), turnAt: spelled(END_AT) }, closedPart(NEW_WORDS))).toEqual(want)
+    // The row's own time, spelled the other way from the answer's.
+    expect(partAnswerOf(filedLate(), EMPTY, NOW, saved(spelled(END_AT)), closedPart(NEW_WORDS))).toEqual(want)
   })
 
   it('still streaming or its end line not come: none, whatever the entry says', () => {
-    expect(partAnswerOf(filedLate(), EMPTY, NOW, { at: ROW_AT, streaming: true, filedAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
-    expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), filedAt: END_AT }, { words: NEW_WORDS, closed: false })).toBeNull()
+    expect(partAnswerOf(filedLate(), EMPTY, NOW, { at: ROW_AT, streaming: true, turnAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
+    expect(partAnswerOf(filedLate(), EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, { words: NEW_WORDS, closed: false })).toBeNull()
   })
 })
 

@@ -4,7 +4,7 @@
  * the row's own time, so 10 cards of 10 on a real session had no Acknowledge).
  *
  * The chat's card (web chat-thread-card-model.ts partAnswerOf) finds its answer at one of two times:
- * the reply row's own, or the time the row's entry for the thread names (ReplyThread.filedAt), which
+ * the reply row's own, or the time the row's entry for the thread names (ReplyThread.turnAt), which
  * reply-thread-index.ts takes from the turn's mark placed on that very row. So every place under
  * src/core/org/ that makes a thread answer (a message's `answer`) is listed here with the time it
  * files at, and a new one fails this test until it is listed and its time is one the card can find
@@ -21,7 +21,7 @@ const DIR = 'src/core/org'
 const KIND = {
   /** The reply row's own time: the card finds it by the row's time. */
   row: 'row',
-  /** The turn's end, with the turn's mark on its reply row: the card finds it by the entry's filedAt. */
+  /** The turn's end, with the turn's mark on its reply row: the card finds it by the entry's turnAt. */
   turnEnd: 'turn end',
   /** Keeps the time of an answer another maker made (a copy, a spread, a call of another maker). */
   kept: 'kept',

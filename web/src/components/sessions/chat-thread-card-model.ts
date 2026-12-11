@@ -6,7 +6,7 @@
  * reply row's own (an answer read from the row, core/org/thread-answer-rows.ts), or the end of the
  * row's turn (a reply's part, filed by the turn's card lines: core/org/reply-part-answers.ts), which
  * a real session ends a second or two after the row. The row's entry for the thread (`thread` or one
- * of `wrote`, core/org/reply-thread-index.ts) names that second time (`filedAt`), from the turn's
+ * of `wrote`, core/org/reply-thread-index.ts) names that second time (`turnAt`), from the turn's
  * mark on this very row, so the card's answer is the box of the thread's card (thread-card-boxes-model.ts
  * boxesOfCard, the Threads list's own boxes) whose answer was filed at the row's time or the entry's;
  * the words only choose between boxes of those times (one row answering two of his messages). No time
@@ -33,10 +33,10 @@ const HEAD_CHARS = 80;
 const head = (text: string) => text.replace(/\s+/gu, ' ').trim().slice(0, HEAD_CHARS);
 
 /**
- * The reply row a part is in: its time, whether it is still written, and `filedAt`, the time the row's
- * entry for this thread says its turn filed it at (ReplyThread.filedAt; absent: the row's own time only).
+ * The reply row a part is in: its time, whether it is still written, and `turnAt`, the time the row's
+ * entry for this thread says its turn filed it at (ReplyThread.turnAt; absent: the row's own time only).
  */
-export interface PartRow { at: string; streaming: boolean; filedAt?: string | undefined }
+export interface PartRow { at: string; streaming: boolean; turnAt?: string | undefined }
 
 /** The box of `t`'s card that holds the part `words` (its end line came: `closed`) filed at `row`'s time or its entry's, or null. Pure. */
 export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: number, row: PartRow, part: { words: string; closed: boolean }): PartAnswer | null {
@@ -44,8 +44,9 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
   const card = cardView(t, shared, { reply: true });
   const boxes = boxesOfCard(t, card, shared, false, now);
   const all = [...boxes.open.map((b) => ({ b, open: true })), ...boxes.earlier.map((b) => ({ b, open: false }))];
-  const filedMs = row.filedAt ? Date.parse(row.filedAt) : Number.NaN;
-  const atRow = (at: string | undefined) => !!at && (at === row.at || (Number.isFinite(filedMs) && Date.parse(at) === filedMs));
+  // By their milliseconds, never as strings: two spellings of one instant are one time.
+  const times = new Set([Date.parse(row.at), row.turnAt ? Date.parse(row.turnAt) : Number.NaN].filter(Number.isFinite));
+  const atRow = (at: string | undefined) => !!at && times.has(Date.parse(at));
   const filed = all.filter(({ b }) => atRow(b.exchange?.answer?.at));
   const said = head(part.words);
   const hit = filed.length === 1 ? filed[0] : said ? filed.find(({ b }) => !!b.text && head(b.text) === said) : undefined;

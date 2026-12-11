@@ -65,7 +65,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   piece: Extract<ChatPiece, { kind: 'card' }>;
   /** The reply row's time: an answer read from the row is filed at it. */
   rowAt: string;
-  /** The row's thread entries as served (`thread`, `wrote`): the one of this thread names when its turn filed the part (ReplyThread.filedAt). */
+  /** The row's thread entries as served (`thread`, `wrote`): the one of this thread names when its turn filed the part (ReplyThread.turnAt). */
   rowThreads?: readonly ReplyThread[] | undefined;
   /** The reply row is still written: its time is the client's and its answer still grows, so no Acknowledge yet. */
   rowStreaming: boolean;
@@ -87,10 +87,10 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
-  const filedAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.filedAt;
+  const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
   const answer = useMemo(
-    () => (t ? partAnswerOf(t, shared, now, { at: rowAt, streaming: rowStreaming, filedAt }, { words, closed: piece.closed }) : null),
-    [t, shared, now, rowAt, rowStreaming, filedAt, words, piece.closed],
+    () => (t ? partAnswerOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null),
+    [t, shared, now, rowAt, rowStreaming, turnAt, words, piece.closed],
   );
   const key = pressKey(piece.thread, rowAt);
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));

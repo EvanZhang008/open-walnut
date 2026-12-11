@@ -19,7 +19,7 @@
  * file is written before its first read, so the threads, the Acknowledge and its Undo are the server's.
  * As on a real session, the turn's end files the reply's part 1.3 s after the reply row's own time
  * (FILED_AT, with its turn mark on the row), and the mocked row carries what the history read serves
- * for it: its `wrote` entries with that time (ReplyThread.filedAt, core/org/reply-thread-index.ts;
+ * for it: its `wrote` entries with that time (ReplyThread.turnAt, core/org/reply-thread-index.ts;
  * its unit test is tests/core/org/reply-thread-filed-at.test.ts). With the row's time alone the card
  * found no answer and showed no Acknowledge (2026-12-11, 10 cards of 10 on a real session).
  * The server holds threads_layers (its readers serve a thread's parent only with it on) and
@@ -63,7 +63,7 @@ const ROWS = [
   {
     role: 'assistant', text: `${PART_A}\n\n${MID}\n\n${PART_B}`, hidden: [cardOpenLine(T.tomato), END_A, cardOpenLine(T.compost), END_B].join('\n'), timestamp: REPLY_AT, msgId: 'cc-1',
     // What the history read serves the row: the threads its turn wrote, filed at the turn's end.
-    wrote: [{ id: T.tomato, title: `Tomato seedlings ${STAMP}`, filedAt: FILED_AT }, { id: T.compost, title: `Compost heap ${STAMP}`, filedAt: FILED_AT }],
+    wrote: [{ id: T.tomato, title: `Tomato seedlings ${STAMP}`, turnAt: FILED_AT }, { id: T.compost, title: `Compost heap ${STAMP}`, turnAt: FILED_AT }],
   },
 ]
 const TURN_MARK = { sid: MOCK_SESSION_ID, at: FILED_AT, row: 'cc-1' }
