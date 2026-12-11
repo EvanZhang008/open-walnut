@@ -228,8 +228,8 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (lines === 'one line') expect(fieldLines, 'one line in the field').toBeLessThanOrEqual(2)
     else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
     const shotName = lines === 'one line' ? `${theme}-line` : theme
-    // Where his words show in the field at his press: the textarea's text box and its scroll.
-    const atPress = await field.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft, top: r.top + el.clientTop, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
+    // Where his words show in the field at his press: the textarea's text box in its card, and its scroll.
+    const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
     await shot(card, `${shotName}-1-before`)
     // Production: once his reply reached the task, the lead's list held the thread no more.
     reads.gone()
@@ -249,7 +249,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(card.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
     await expect(card.getByText(SENT_WORD, { exact: true }), 'the result said once').toHaveCount(1)
     // His words exactly as the field showed them at his press: its text box and its scroll.
-    const held = await said.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, scrollTop: el.scrollTop } })
+    const held = await said.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left - c.left, top: r.top - c.top, width: r.width, height: r.height, scrollTop: el.scrollTop } })
     for (const k of ['left', 'top', 'width', 'height', 'scrollTop'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
     expect(await wordsCovered(said), 'nothing lies over his words').toEqual([])
     // D: the options drawn, greyed and inert, none marked after typed words.
