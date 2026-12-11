@@ -330,6 +330,55 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
   }
 }
 
+/**
+ * What one relayed approvals call met (approvals/led-relay.ts reads it): nothing left this machine
+ * (`sent: false`, proven not run), the companion's answer (`body` null when it was not JSON: an
+ * older build, a proxy's page), or a request that left and got no answer (`lost`: it may have run).
+ */
+export type CloudApprovalsReply =
+  | { sent: false; why: string }
+  | { sent: true; status: number; body: Record<string, unknown> | null }
+  | { sent: true; lost: string }
+
+/** A connection that was never made: the request did not leave. */
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'])
+
+/**
+ * One op on an approval the cloud companion keeps (`POST /bridge/approvals`,
+ * web/routes/bridge-approvals.ts): a led ask is answered, waited on, spent and withdrawn only in
+ * the store that made it, so this Mac relays. Never rejects and never retries: a consume is not
+ * idempotent, and the caller's own loop asks again. Outside the upload slots: a wait holds for
+ * seconds and must not stand in the way of the copies.
+ */
+export async function postToCloudApprovals(call: Record<string, unknown>, opts: { timeoutMs: number }): Promise<CloudApprovalsReply> {
+  // The outward door: a machine without the write permission relays nothing into the companion's store.
+  const refused = accountDoorsGuarded() ? outwardDoorRefusal('companion-upload', `approvals:${String(call.op ?? '')}`) : null
+  if (refused) return { sent: false, why: refused }
+  if (cloudIngestResting()) return { sent: false, why: `the companion refused ${thisMachine()}'s credential` }
+  const ep = await endpointOrWhy()
+  if (ep === 'none') return { sent: false, why: 'no cloud companion is set up' }
+  if (ep instanceof CompanionPairingUnreadable) return { sent: false, why: ep.message }
+  try {
+    const res = await fetch(ep.url.replace(/\/ingest$/, '/approvals'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(call),
+      signal: AbortSignal.timeout(opts.timeoutMs),
+    })
+    const body = await res.json().catch(() => null) as Record<string, unknown> | null
+    // The door checks the credential before it reads the body, and its refusal carries no `code`
+    // (a store's own 403, a wrong wait token, does): nothing ran, and every lane rests as on the journal's.
+    if ((res.status === 401 || res.status === 403) && typeof body?.code !== 'string') {
+      unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
+      forgetCompanionEndpoint()
+      return { sent: false, why: `the companion refused ${thisMachine()}'s credential (${res.status})` }
+    }
+    return { sent: true, status: res.status, body }
+  } catch (err) {
+    return NEVER_CONNECTED.has(fetchErrorCode(err)) ? { sent: false, why: fetchErrorText(err) } : { sent: true, lost: fetchErrorText(err) }
+  }
+}
+
 let hostReplicaUnsupportedUntil = 0
 
 /** The companion takes the notes, memory and skills copy: set up, not resting, and not an older build. */

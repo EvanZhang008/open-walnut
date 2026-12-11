@@ -173,6 +173,11 @@ const LANES: Record<string, () => Promise<void>> = {
     expect(err?.message).toMatch(/could not read this Mac's companion pairing/)
     expect(err?.message).not.toMatch(/no cloud companion is set up/)
   },
+  // The relay of a led ask: nothing left this machine, said as such (the asker reads again), never "no companion".
+  postToCloudApprovals: async () => {
+    const r = await ingest.postToCloudApprovals({ op: 'wait', id: 'apr-C1Ab3_xYz09-QwErTy' }, { timeoutMs: 1_000 })
+    expect(r).toMatchObject({ sent: false, why: expect.stringMatching(/companion pairing/) })
+  },
   cloudHostReplicaAvailable: async () => { expect(await ingest.cloudHostReplicaAvailable()).toBe(false) },
   postToCloudHostReplica: async () => {
     const r = await ingest.postToCloudHostReplica('replica.status')

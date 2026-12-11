@@ -58,6 +58,7 @@ export const bridgeDoor = defineCapability({
     macWrite('/bridge/send', 'src/web/routes/bridge-send.ts'),
     macWrite('/bridge/replica', 'src/web/routes/bridge-replica.ts'),
     macWrite('/bridge/journal', 'src/web/routes/bridge-journal.ts'),
+    macWrite('/bridge/approvals', 'src/web/routes/bridge-approvals.ts'),
     macWrite('/bridge/host-replica', 'src/web/routes/bridge-host-replica.ts'),
     macWrite('/bridge/build', 'src/web/routes/bridge-build.ts'),
   ],

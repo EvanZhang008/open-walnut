@@ -2343,6 +2343,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // The writes it took while the Mac was away, drained by the Mac (stage 3, core/companion-journal.ts).
     const { createBridgeJournalRouter, BRIDGE_JOURNAL_PATH } = await import('./routes/bridge-journal.js')
     app.use(BRIDGE_JOURNAL_PATH, createBridgeJournalRouter())
+    // The Mac's relay of a call on an ask this box made while it led the asking host (core/approvals/led-relay.ts).
+    const { createBridgeApprovalsRouter, BRIDGE_APPROVALS_PATH } = await import('./routes/bridge-approvals.js')
+    app.use(BRIDGE_APPROVALS_PATH, createBridgeApprovalsRouter())
     // The Mac keeps this box's copy of its notes, memory and skills (stage 4, core/companion-host-replica.ts).
     const { createBridgeHostReplicaRouter, BRIDGE_HOST_REPLICA_PATH } = await import('./routes/bridge-host-replica.js')
     app.use(BRIDGE_HOST_REPLICA_PATH, createBridgeHostReplicaRouter())

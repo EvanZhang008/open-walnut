@@ -23,7 +23,8 @@
  * through Walnut's tools and its own session, not against a hostile process here.
  *
  * Which store serves a route: every route asks approvals-led.ts approvalOwnerRule first, by the
- * id's shape. The leader serves its own asks; a box that keeps led asks (the cloud companion while
+ * id's shape. The leader serves its own asks, and relays a call on an ask the cloud companion made
+ * to it after its own checks (approvals-relay.ts); a box that keeps led asks (the companion while
  * it leads a host) serves the ones it made, to the phone whole and to the asking host as a host
  * view; every other follower answers 503 leader_only.
  */
@@ -39,6 +40,7 @@ import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
 import { LEADER_ONLY_WORDS, hostAnswer } from '../../core/approvals/led-asks.js'
 import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField, str } from './approvals-led.js'
+import { answerByRelay, relayAnswer, relayCancel, relayConsume, relayGet, relayWait, type RelayChecks, type RelayPlan } from './approvals-relay.js'
 
 export const approvalsV1Router = Router()
 
@@ -53,16 +55,27 @@ function personOnly(req: Request, res: Response, what: string): boolean {
 }
 
 /**
- * One route: its owner rule first (approvals-led.ts: this server's store serves the ask, or the
- * refusal), then `gate` (the person check of the answer route), then the work. `led`: served as a
- * box that keeps led asks.
+ * One route: its owner rule first (approvals-led.ts: this server's store serves the ask, the box
+ * that keeps it does, or the refusal), then `gate` (the person check of the answer route), then
+ * the work. `led`: served as a box that keeps led asks. `relay`: how the leader hands a call on an
+ * ask another box keeps to that box (approvals-relay.ts), after the same gate; the leader's store
+ * is not read for it.
  */
-function owned(res: Response, next: NextFunction, id: string | undefined, work: (led: boolean) => Promise<unknown>, gate?: () => boolean): void {
+function owned(
+  res: Response, next: NextFunction, id: string | undefined, work: (led: boolean) => Promise<unknown>,
+  on: { gate?: () => boolean; relay?: () => RelayPlan | Promise<RelayPlan> } = {},
+): void {
   void approvalOwnerRule(id).then((rule) => {
-    if (!rule.own) { res.status(rule.refusal.status).json(rule.refusal.body); return undefined }
-    if (gate && !gate()) return undefined
-    return answer(res, next, () => work(rule.led))
+    if (!rule.own && 'refusal' in rule) { res.status(rule.refusal.status).json(rule.refusal.body); return undefined }
+    if (on.gate && !on.gate()) return undefined
+    return rule.own ? answer(res, next, () => work(rule.led)) : answerByRelay(res, next, on.relay)
   }).catch(next)
+}
+
+/** This server's own checks of an asker, as a relayed consume or withdrawal runs them first. */
+const relayChecks: RelayChecks = {
+  requesterOf: (req, body) => requesterOf(req, body),
+  assertSeenInside: async (requester) => assertSeenInside(requester, (await import('../../core/approvals/store.js')).ApprovalError),
 }
 
 function param(v: unknown): string {
@@ -318,7 +331,7 @@ approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: Next
     const rec = await getApproval(param(req.params.id))
     if (!rec || !visibleTo(rec, ambientTestRun())) throw new ApprovalError(404, 'not_found', 'No such approval.')
     return { approval: viewOf(rec) }
-  })
+  }, { relay: () => relayGet(req, param(req.params.id)) })
 })
 
 approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next: NextFunction) => {
@@ -329,7 +342,7 @@ approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next
     const reader = typeof body.reader === 'string' && body.reader.length >= 8 && body.reader.length <= 80 ? body.reader : undefined
     const read = await waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs, reader)
     return led ? hostAnswer(read) : read
-  })
+  }, { relay: () => relayWait(req, param(req.params.id)) })
 })
 
 approvalsV1Router.post('/approvals/:id/consume', (req: Request, res: Response, next: NextFunction) => {
@@ -349,7 +362,7 @@ approvalsV1Router.post('/approvals/:id/consume', (req: Request, res: Response, n
       requester,
     })
     return led ? hostAnswer(spent) : spent
-  })
+  }, { relay: () => relayConsume(req, param(req.params.id), relayChecks) })
 })
 
 approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, next: NextFunction) => {
@@ -362,7 +375,7 @@ approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, ne
     const caller = token ? undefined : led ? (await ledAsker(req, body))?.requester : await requesterOf(req, body)
     const approval = await cancelApproval(param(req.params.id), token, reason, caller)
     return led ? hostAnswer({ approval }) : { approval }
-  })
+  }, { relay: () => relayCancel(req, param(req.params.id), relayChecks) })
 })
 
 /** How recent the master password must be for a yes that needs it (an agent's locked-note ask). */
@@ -403,5 +416,5 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
       device: { name: deviceName ?? str(device.name, 80) ?? (kind === 'web' ? 'Web console' : kind), kind },
     })
     return { approval }
-  }, () => personOnly(req, res, 'answers an approval'))
+  }, { gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)) })
 })

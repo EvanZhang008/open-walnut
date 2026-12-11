@@ -10,6 +10,9 @@
  *   2. the leader never mints a led ask's shape, and a box that keeps led asks mints nothing else;
  *   3. every approvals route answers by the one owner rule, on the leader, on a box that keeps led
  *      asks, and on a follower that does not: a route added later is red here until it is listed;
+ *      on the leader a led ask's id has exactly one rule per route: relayed once to the box that
+ *      keeps it, after the leader's own checks, or (the experiment off) unknown as before; the
+ *      relay reads and writes no approval of its own;
  *   4. every approvals op is one the backup gateway takes by that rule, or never takes;
  *   5. the leader's asks never carry `ring: false` (presence is always asked of an ask that rings).
  */
@@ -37,6 +40,16 @@ vi.mock('../../../src/core/approvals/led-asks.js', async (orig) => ({
   ledActivity: async () => ({ lastSeenAt: box.seenAt, streaming: false }),
 }))
 
+/** What the leader's relay meets at the companion's door, and every call it made (core/cloud-ingest.ts postToCloudApprovals). */
+const relay = vi.hoisted(() => ({
+  calls: [] as Array<Record<string, unknown>>,
+  reply: ((): unknown => ({ sent: false, why: 'no cloud companion is set up' })) as (call: Record<string, unknown>) => unknown,
+}))
+vi.mock('../../../src/core/cloud-ingest.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/cloud-ingest.js')>()),
+  postToCloudApprovals: async (call: Record<string, unknown>) => { relay.calls.push(call); return relay.reply(call) },
+}))
+
 import express from 'express'
 import request from 'supertest'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -53,6 +66,8 @@ import { LED_ASK_OPS } from '../../../src/core/leader/led-asks-gateway.js'
 import type { BackupLeader } from '../../../src/core/leader/backup-leader.js'
 import { NO_ANSWER_NOW_CODES, opFailure } from '../../../src/lib/wait-through-restart.js'
 import { loadSources } from '../../helpers/source-files.js'
+import { ownersNameOfHost, relayConsume, relayedBody } from '../../../src/web/routes/approvals-relay.js'
+import { LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
 import '../../../src/ops/approvals.js'
 import { opNames } from '../../../src/ops/registry.js'
 
@@ -66,6 +81,8 @@ function asLedBox(): void { Object.assign(box, { follower: true, capability: tru
 beforeEach(async () => {
   asLeader()
   box.seenAt = 1_000
+  relay.calls.length = 0
+  relay.reply = () => ({ sent: false, why: 'no cloud companion is set up' })
   _setFenceDepsForTest({ activity: async (now) => ({ lastSeenAt: now, streaming: false }) })
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
@@ -118,6 +135,7 @@ describe('the id\'s shape names the owner', () => {
     expect(src.filesWith(/\bownerOfApprovalId\(/).filter((f) => f !== OWNER)).toEqual([
       'src/core/leader/led-asks-gateway.ts',
       'src/web/routes/approvals-led.ts',
+      'src/web/routes/bridge-approvals.ts',
       'src/web/v1-forward/policy.ts',
     ])
     // And the store is the only one that asks for a new id.
@@ -195,18 +213,29 @@ describe('every approvals route answers by the one owner rule', () => {
     expect((text.match(/approvalOwnerRule\(/g) ?? []).length).toBe(1)
   })
 
-  it('on the leader: its own ids reach its store; a led ask\'s id is 503 owner_unreachable with notRun while the experiment is on, and unknown as before while it is off', async () => {
+  it('on the leader: its own ids reach its store; a led ask\'s id is relayed once while the experiment is on (503 owner_unreachable with notRun when the companion is not reached), and unknown as before while it is off', async () => {
     asLeader()
     for (const r of ROUTES.filter((x) => x.id)) {
       const own = await call(r, MAC_ID)
       expect(own.status, `${r.method} ${r.path}`).not.toBe(503)
-      // The experiment off: the leader knows no such ask, and answers this id as it answers any unknown one.
+      // The experiment off: the leader knows no such ask, and answers this id as it answers any unknown one. Nothing is relayed.
       const off = await call(r, LED_ID)
       expect(off.status, `${r.method} ${r.path}`).toBe(own.status)
       expect(off.body, `${r.method} ${r.path}`).toEqual(own.body)
+      expect(relay.calls, `${r.method} ${r.path}`).toEqual([])
       box.experiment = true
       const led = await call(r, LED_ID)
       box.experiment = false
+      const made = relay.calls.splice(0)
+      if (r.path.endsWith('/consume')) {
+        // The leader's own check comes first: this caller is no session seen inside its process, so nothing is relayed.
+        expect(led.status).toBe(403)
+        expect(led.body.code).toBe('unverified_session')
+        expect(made).toEqual([])
+        continue
+      }
+      // Exactly one call, the route's own op, on this id; the leader's store is not read for it.
+      expect(made.map((c) => [c.op, c.id]), `${r.method} ${r.path}`).toEqual([[r.path === '/approvals/:id' ? 'get' : r.path.split('/').pop(), LED_ID]])
       expect(led.status, `${r.method} ${r.path}`).toBe(503)
       expect(led.body).toMatchObject({ code: 'owner_unreachable', notRun: true })
       // The words tell an agent to read the ask again, never to make another.
@@ -243,6 +272,110 @@ describe('every approvals route answers by the one owner rule', () => {
           expect(res.body).toEqual(LEADER_ONLY)
         }
       }
+    }
+  })
+
+  it('the leader\'s relay: its own checks first, one call to the ask\'s owner, the owner\'s answer handed back, and a host only ever the host view', async () => {
+    asLeader()
+    box.experiment = true
+    const whole = {
+      id: LED_ID, status: 'approved', what: 'Push the release', mode: 'tap', digest: 'd'.repeat(64), createdAt: '2026-01-01T00:00:00.000Z', expiresAt: '2026-01-31T00:00:00.000Z',
+      requester: { host: 'build-box', taskId: 't-marina', sessionId: 's-marina', taskTitle: 'Release the marina build', identity: 'verified' },
+      context: { why: 'The checks passed.', summary: 'The checks passed.' }, owner: 'companion',
+    }
+    relay.reply = (c) => ({ sent: true, status: 200, body: { approval: whole, ...(c.op === 'wait' ? { used: false } : {}) } })
+    // A person reads and answers the whole view.
+    const got = await request(app).get(`/api/v1/approvals/${LED_ID}`)
+    expect(got.status).toBe(200)
+    expect(got.body.approval).toEqual(whole)
+    const yes = await request(app).post(`/api/v1/approvals/${LED_ID}/answer`).send({ decision: 'approve', digest: whole.digest, device: { name: 'Console', kind: 'web' } })
+    expect(yes.status).toBe(200)
+    expect(relay.calls.splice(0)).toEqual([{ op: 'get', id: LED_ID }, { op: 'answer', id: LED_ID, decision: 'approve', digest: whole.digest, device: { name: 'Console', kind: 'web' } }])
+    // A session, an agent or a script never answers: refused here, and nothing is relayed.
+    for (const headers of [{ 'x-walnut-caller-sid': 's-marina' }, { 'x-walnut-caller-kind': 'cli' }]) {
+      const no = await request(app).post(`/api/v1/approvals/${LED_ID}/answer`).set(headers).send({ decision: 'approve', digest: whole.digest })
+      expect(no.status).toBe(403)
+      expect(no.body.code).toBe('human_only')
+    }
+    expect(relay.calls).toEqual([])
+    // A wait and a cancel go back as the host view, whatever the companion sent.
+    for (const step of ['wait', 'cancel']) {
+      const res = await request(app).post(`/api/v1/approvals/${LED_ID}/${step}`).send({ token: 'tok' })
+      expect(res.status).toBe(200)
+      expect(JSON.stringify(res.body)).not.toContain('marina build')
+      expect(res.body.approval.context).toBeUndefined()
+      expect(Object.keys(res.body.approval.requester).sort()).toEqual(['host', 'sessionId', 'taskId'])
+    }
+    expect(relay.calls.splice(0).map((c) => c.op)).toEqual(['wait', 'cancel'])
+    // A read that came in from a host is a host view too.
+    const fromHost = await request(app).get(`/api/v1/approvals/${LED_ID}`).set('x-walnut-origin', 'host:build-box')
+    expect(fromHost.body.approval.context).toBeUndefined()
+    expect(relayedBody({ call: { op: 'consume', id: LED_ID }, hostView: true }, { status: 200, body: { approval: whole, used: true } })).toEqual({
+      approval: { id: LED_ID, status: 'approved', what: 'Push the release', mode: 'tap', digest: whole.digest, createdAt: whole.createdAt, expiresAt: whole.expiresAt, requester: { host: 'build-box', taskId: 't-marina', sessionId: 's-marina' } },
+      used: true,
+    })
+    // The owner's own refusal is the answer; its "no such ask" is the definite ask_lost; no answer is never a 404.
+    relay.reply = () => ({ sent: true, status: 403, body: { error: 'Only the process that asked reads this approval\'s answer.', code: 'bad_token' } })
+    expect((await request(app).post(`/api/v1/approvals/${LED_ID}/wait`).send({ token: 'x' })).body.code).toBe('bad_token')
+    relay.reply = () => ({ sent: true, status: 404, body: { error: 'No such approval.', code: 'not_found' } })
+    const lost = await request(app).post(`/api/v1/approvals/${LED_ID}/wait`).send({ token: 'x' })
+    expect(lost.status).toBe(410)
+    expect(lost.body.code).toBe('ask_lost')
+    relay.reply = () => ({ sent: true, lost: 'The operation timed out' })
+    const timedOut = await request(app).post(`/api/v1/approvals/${LED_ID}/cancel`).send({ token: 'x' })
+    expect(timedOut.status).toBe(503)
+    expect(timedOut.body.code).toBe('owner_unreachable')
+    expect(timedOut.body.notRun).toBeUndefined()
+  })
+
+  it('a relayed consume: the asker the leader judged goes with it, seen inside its session first; its host as the ask\'s owner names it only when the leader knows both names as one machine', async () => {
+    const seen: string[] = []
+    const judged = { host: 'build-box', taskId: 't-marina', sessionId: 's-marina', identity: 'verified' as const, taskTitle: 'Release the marina build', cwd: '/home/user/repo' }
+    const checks = (requester: typeof judged | { host: string; identity: 'unverified'; check: 'outside' }, refuse = false) => ({
+      requesterOf: async () => { seen.push('requesterOf'); return requester },
+      assertSeenInside: async () => { seen.push('assertSeenInside'); if (refuse) throw new ApprovalError(403, 'unverified_session', 'not seen inside') },
+    })
+    const req = { body: { token: 'tok', digest: 'dig', detail: 'git push' }, headers: {} } as never
+    relay.reply = () => ({ sent: true, status: 200, body: { approval: { id: LED_ID, requester: { host: 'build-box' } } } })
+    const plan = await relayConsume(req, LED_ID, checks(judged))
+    expect(seen).toEqual(['requesterOf', 'assertSeenInside'])
+    // Only what the store compares crosses: never the task's title or the working directory.
+    expect(plan).toEqual({ call: { op: 'consume', id: LED_ID, token: 'tok', digest: 'dig', detail: 'git push', requester: { host: 'build-box', taskId: 't-marina', sessionId: 's-marina', identity: 'verified' } }, hostView: true })
+    // Not seen inside its session: refused before anything is relayed.
+    relay.calls.length = 0
+    await expect(relayConsume(req, LED_ID, checks({ host: 'build-box', identity: 'unverified', check: 'outside' }, true))).rejects.toMatchObject({ status: 403, code: 'unverified_session' })
+    expect(relay.calls).toEqual([])
+    // The ask's own host, read from its owner: taken only for this Mac's own machine, or two names of one Walnut server.
+    const hostOf = (askHost: string) => (async () => ({ status: 200, body: { approval: { requester: { host: askHost } } } })) as never
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('build-box'))).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('other-box'))).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('__local__'))).toBe('__local__')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('build-box'))).toBe('my-laptop')
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, (async () => ({ status: 503, body: { code: 'owner_unreachable' } })) as never)).toBe('build-box')
+  })
+
+  it('the relay reads and writes no approval: every id route names its relay once, and the relay files call nothing of the store', () => {
+    const text = fs.readFileSync(path.join(ROOT, 'src/web/routes/approvals-v1.ts'), 'utf8')
+    const handlers = text.split(/^approvalsV1Router\.(?:get|post|put|patch|delete)\(/m).slice(1)
+    const relayOf: Record<string, string> = { "'/approvals/:id'": 'relayGet', "'/approvals/:id/wait'": 'relayWait', "'/approvals/:id/consume'": 'relayConsume', "'/approvals/:id/cancel'": 'relayCancel', "'/approvals/:id/answer'": 'relayAnswer' }
+    const named: string[] = []
+    for (const h of handlers) {
+      const route = h.slice(0, h.indexOf(','))
+      const uses = h.match(/relay: \(\) => (relay[A-Z][a-z]+)\(/g) ?? []
+      if (!route.includes(':id')) { expect(uses, route).toEqual([]); continue }
+      expect(uses, route).toEqual([`relay: () => ${relayOf[route]}(`])
+      named.push(relayOf[route]!)
+    }
+    // One relay per route that names an id, and the door's ops are those routes.
+    expect(named.sort()).toEqual(['relayAnswer', 'relayCancel', 'relayConsume', 'relayGet', 'relayWait'])
+    expect([...LED_RELAY_OPS].sort()).toEqual(ROUTES.filter((r) => r.id).map((r) => (r.path === '/approvals/:id' ? 'get' : r.path.split('/').pop()!)).sort())
+    // The answer route's person check is the gate of its relay too: the same `owned` call names both.
+    expect(handlers.find((h) => h.startsWith("'/approvals/:id/answer'"))).toMatch(/gate: \(\) => personOnly\(req, res, 'answers an approval'\), relay: \(\) => relayAnswer\(/)
+    expect(text).toMatch(/if \(on\.gate && !on\.gate\(\)\) return undefined\n    return rule\.own \? answer\(res, next, \(\) => work\(rule\.led\)\) : answerByRelay\(res, next, on\.relay\)/)
+    // Nothing on the relay's path touches a store: authority never moves to the leader.
+    const STORE_CALLS = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|noteAskerRead|markAskerTold|setApprovalSummary|getApproval|listApprovals|updateJsonFile|writeJsonFile)\(/
+    for (const file of ['src/web/routes/approvals-relay.ts', 'src/core/approvals/led-relay.ts']) {
+      expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).not.toMatch(STORE_CALLS)
     }
   })
 

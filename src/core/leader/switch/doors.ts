@@ -129,6 +129,7 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudIngest', onRefusal: "answers 'failed' (never 'unsupported', which would take the bridge): the periodic sweep of a server that may send heals it" },
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudReplica', onRefusal: "answers { ok: false, outcome: 'failed' }: the next round of a server that may send carries it" },
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudJournal', onRefusal: 'throws: the handover keeps the records for its next run' },
+  { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudApprovals', onRefusal: "answers { sent: false }: the relay tells the asker the ask's owner is not reachable and that nothing ran (approvals/led-relay.ts); its command reads again" },
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudHostReplica', onRefusal: "answers { ok: false, errorKind: 'not-permitted' }: the next round carries it" },
   { kind: 'companion-upload', file: 'core/projection-cache.ts', fn: 'pushViaBridge', onRefusal: "answers 'failed' and forgets the delivery: the periodic sweep heals it" },
   { kind: 'companion-upload', file: 'web/routes/events-v1.ts', fn: 'forwardMobileEventToBridge', onRefusal: 'answers false, as with no lane' },

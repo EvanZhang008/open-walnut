@@ -170,9 +170,9 @@ describe('every outward primitive is called only where a door guards it (source)
   })
 
   it('the cloud companion is written only through the guarded uploads', () => {
-    // cloud-ingest.ts: ingest, replica, journal and host-replica are doors; the fifth is
-    // postCloudSession, a person's own send to a session, answered to them.
-    expect(sites(/\bfetch\(/, (rel) => rel === 'core/cloud-ingest.ts'), NEW_SITE).toEqual({ 'core/cloud-ingest.ts': 5 })
+    // cloud-ingest.ts: ingest, replica, journal, host-replica and the approvals relay are doors; the
+    // sixth is postCloudSession, a person's own send to a session, answered to them.
+    expect(sites(/\bfetch\(/, (rel) => rel === 'core/cloud-ingest.ts'), NEW_SITE).toEqual({ 'core/cloud-ingest.ts': 6 })
     expect(sites(/\.send(?:\?\.)?\('mobile-event'/), NEW_SITE)
       .toEqual({ 'core/projection-cache.ts': 1, 'web/routes/events-v1.ts': 1 })
     // The companion's devices (a machine token's create, the owner adoption, and the one delete
@@ -339,6 +339,7 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'core/cloud-ingest.ts#postToCloudIngest': /\bfetch\(/,
   'core/cloud-ingest.ts#postToCloudReplica': /\bfetch\(/,
   'core/cloud-ingest.ts#postToCloudJournal': /\bfetch\(/,
+  'core/cloud-ingest.ts#postToCloudApprovals': /\bfetch\(/,
   'core/cloud-ingest.ts#postToCloudHostReplica': /\bfetch\(/,
   'core/projection-cache.ts#pushViaBridge': /\.send\('mobile-event'/,
   'web/routes/events-v1.ts#forwardMobileEventToBridge': /\.send\('mobile-event'/,

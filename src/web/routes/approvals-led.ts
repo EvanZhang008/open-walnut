@@ -5,10 +5,12 @@
  * One owner per ask, read from its id's shape (core/approvals/approval-owner.ts):
  *
  *   on the leader        its own ids: served from its store, as ever.
- *                        a led ask's id, with the experiment on in its settings: 503
- *                        `owner_unreachable` with `notRun: true`. The ask lives on the box that
- *                        made it; a 404 would tell its waiting command that the ask is gone, and
- *                        it would withdraw. With the experiment off the id is unknown to its
+ *                        a led ask's id, with the experiment on in its settings: relayed to the
+ *                        box that made it, after this server's own checks (approvals-relay.ts).
+ *                        The ask lives there for its whole life; when that box does not answer
+ *                        the caller hears 503 `owner_unreachable` (core/approvals/led-relay.ts),
+ *                        never a 404, which would tell its waiting command that the ask is gone,
+ *                        and it would withdraw. With the experiment off the id is unknown to its
  *                        store, as every unknown id (404), so off is today's answer exactly.
  *   on a follower        that takes no led asks: 503 `leader_only` on every route, as ever.
  *                        that takes them: a led ask's id is served from its own store; the
@@ -38,26 +40,23 @@ export function str(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
 }
 
-export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only' | 'owner_unreachable'; notRun?: true } }
+export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only' } }
 
 const LEADER_ONLY: OwnerRefusal = { status: 503, body: { error: LEADER_ONLY_WORDS, code: 'leader_only' } }
-const OWNER_UNREACHABLE: OwnerRefusal = {
-  status: 503,
-  body: {
-    error: 'This approval was asked on the cloud companion while it led the asking host, and only the companion answers it. Nothing was run here. Do not make a new ask: read this one again in a moment.',
-    code: 'owner_unreachable', notRun: true,
-  },
-}
+
+/** Who serves one approvals route: this server's store, the box that keeps the ask (by relay), or nobody here. */
+export type OwnerRule = { own: true; led: boolean } | { own: false; relay: true } | { own: false; refusal: OwnerRefusal }
 
 /**
  * The one owner rule of every approvals route. `id`: the route's approval, or undefined for a
  * route with none (a new ask, the list). `own`: this server's store serves it (`led`: as a box
- * that keeps led asks); else the refusal to answer with.
+ * that keeps led asks); `relay`: the leader hands the call to the box that keeps the ask; else
+ * the refusal to answer with.
  */
-export async function approvalOwnerRule(id: string | undefined): Promise<{ own: true; led: boolean } | { own: false; refusal: OwnerRefusal }> {
+export async function approvalOwnerRule(id: string | undefined): Promise<OwnerRule> {
   const owner = id === undefined ? undefined : ownerOfApprovalId(id)
   // The leader: with led asks off no such ask exists for it, so the id is unknown to its store (404), as before led asks.
-  if (!isFollower()) return owner === 'companion' && await ledAsksSwitchOn() ? { own: false, refusal: OWNER_UNREACHABLE } : { own: true, led: false }
+  if (!isFollower()) return owner === 'companion' && await ledAsksSwitchOn() ? { own: false, relay: true } : { own: true, led: false }
   if (owner === 'mac' || !(await takesLedAsks())) return { own: false, refusal: LEADER_ONLY }
   return { own: true, led: true }
 }

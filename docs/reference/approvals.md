@@ -334,7 +334,7 @@ experiment `companion_owns_asks` on, and on a companion that names the capabilit
 ```
 phone ──/api/v1/approvals──► companion: its own store (local/led-asks.json, ids apr-C1…)
 host: walnut approve ─► its Walnut server ─► companion (leads the host) ─► the same store
-Mac, the experiment on: an id apr-C1… ─► 503 owner_unreachable, notRun (the ask lives on the companion)
+Mac, the experiment on: an id apr-C1… ─► its own checks ─► POST /bridge/approvals on the companion ─► the same store
 ```
 
 The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
@@ -342,10 +342,9 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
 - **One owner per ask, for its whole life.** The owner is fixed when the ask is made and read
   from the id's shape by one function (`ownerOfApprovalId`, `src/core/approvals/approval-owner.ts`):
   the Mac's ids are 16 characters, a led ask's 22 with `C1` after `apr-`. The Mac never mints the
-  second shape and never answers one: with the experiment on in its settings, 503
-  `owner_unreachable` with `notRun: true`, which the CLI waits out (a 404 would read as "the ask
-  is gone"); with it off the id is unknown to its store, 404 as any unknown id, so off is the
-  answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
+  second shape and never answers one from its own store: with the experiment on in its settings
+  it relays the call to the companion (below); with it off the id is unknown to its store, 404 as
+  any unknown id, so off is the answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
   as before). A leader keeps the leader's store whatever capability it has: only a follower keeps
   led asks. A follower that becomes the leader with led asks still open leaves them where they
   are (`local/led-asks.json`): nobody answers or spends them while it leads (never a second
@@ -379,6 +378,42 @@ opens, which carries `macAway: true` while the Mac does not answer. So the fence
 presence there; one single-use ask at a time and the retry rule stay, with "he did something
 since" read as the last request a paired device made on the companion. A refused ask is never held
 on the companion. The card's summary is the asker's own `--why`, else its request line.
+
+#### Once the Mac leads the host again: it relays
+
+An ask's authority never moves. After the Mac took the host back, the host's `approval_wait`,
+`approval_consume` and `approval_cancel` reach the Mac, and a person may answer in the Mac's
+console. For an id of a led ask's shape the Mac reads nothing of its own store: each route runs
+its own checks, then relays the call to the companion's door and hands back what the companion's
+store answered (`src/web/routes/approvals-relay.ts`, `src/core/approvals/led-relay.ts`).
+
+| Route on the Mac | The Mac's own check first | Relayed as |
+|---|---|---|
+| `GET /approvals/:id` | none | `get` (a host's caller gets the host view) |
+| `POST …/wait` | none: the token is checked where its hash is kept | `wait`, held at most 12 s there |
+| `POST …/consume` | who asks, and that the asking process was seen inside its session (the host's caller proof) | `consume`, with the asker the Mac judged |
+| `POST …/cancel` | with no token: who asks | `cancel` |
+| `POST …/answer` | a person, as for the Mac's own asks | `answer`, with the device's name |
+
+- **The door** is `POST /bridge/approvals` on the companion (`src/web/routes/bridge-approvals.ts`):
+  only the paired Mac's own machine credential passes, the check of every `/bridge/*` write, before
+  the body is read. No session, agent, host or phone reaches it. With led asks off on the
+  companion the door is not there (the answer of an unknown path).
+- **What the asker hears when no answer comes.** Nothing left the Mac, or the door refused before
+  its store was touched: 503 `owner_unreachable` with `notRun: true`, which the CLI waits out (a
+  404 would read as "the ask is gone", and it would withdraw). The call left and no answer came:
+  503 `owner_unreachable` without `notRun`, since it may have run; a consume answered so is not
+  sent again (exit 3, ask again, as for any lost consume). The companion's store has no such ask
+  (it lost its data, or the ask aged out): 410 `ask_lost`, definite, with the id named.
+- **Deadlines.** A relayed wait holds at most as long as the companion's own wait plus 4 s; every
+  other op 8 s.
+- **What goes back to a host** through the relay is the host view too, whatever the companion sent.
+- **The asking host's name.** The companion wrote the name of the link that carried the ask (its
+  bridge alias, the name the Mac minted that host's machine credential for, so the Mac's own host
+  key). The Mac names a caller's host by the link its call came in over: the same key, unless one
+  Walnut server is reached under two host names or the asker is on the Mac itself (`__local__` on
+  the bridge). For those two the relay reads the ask's own host first and sends that name when
+  the Mac knows both as one machine; any other difference is sent as judged and refused there.
 
 ### Strict single-use steps
 
