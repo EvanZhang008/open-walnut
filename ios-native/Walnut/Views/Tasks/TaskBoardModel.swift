@@ -681,7 +681,7 @@ enum BoardModel {
     /// LEARNED it has none offers to start one, and a row that has not asked yet offers a
     /// neutral "Open" — which is exactly what its tap does (probe, then open the session it
     /// finds, or a draft attached to the task).
-    enum SessionAffordance: Equatable {
+    enum SessionAffordance: Equatable, CaseIterable {
         /// Known to have a session — hydrated, or named by id.
         case open
         /// Asked and learned: this task has never had a session.

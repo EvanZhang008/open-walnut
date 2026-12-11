@@ -124,12 +124,21 @@ export function menuSymbols(menu: string, ownFile: string, app: Map<string, stri
 /** What a menu symbol misses in MenuSymbols.swift: a literal not in `names`, or a provider never named. */
 export function missing(symbol: MenuSymbol, warm: Set<string>, listSrc: string): boolean {
   if (symbol.names.length) return symbol.names.some((n) => !warm.has(n))
-  return !symbol.provider || !listSrc.includes(symbol.provider)
+  if (!symbol.provider) return true
+  // A value's member (`.menuIcon`) is named as a key path (`\.menuIcon`), a type's member whole.
+  const code = listCode(listSrc)
+  if (symbol.provider.startsWith('.')) return !new RegExp(`\\\\[\\w.]*\\${symbol.provider}\\b`).test(code)
+  return !new RegExp(`\\b${symbol.provider.replace(/\./g, '\\.')}\\b`).test(code)
 }
 
-/** The names in `MenuSymbols.names`. */
+/** MenuSymbols.swift without its comments: what a provider must be named in. */
+export function listCode(listSrc: string): string {
+  return listSrc.replace(/\/\/[^\n]*/g, '')
+}
+
+/** The literal names in `MenuSymbols.names`. */
 export function warmedNames(listSrc: string): string[] {
-  const m = /static let names:\s*\[String\]\s*=\s*\[([\s\S]*?)\]/.exec(listSrc)
+  const m = /static let names:\s*\[String\]\s*=\s*\[([\s\S]*?)\]/.exec(listCode(listSrc))
   return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : []
 }
 
@@ -156,13 +165,16 @@ describe('iOS app: a long-press menu finds its symbols warm', () => {
     expect(one('Label(a.menuLabel, systemImage: affordance.menuIcon)').provider).toBe('.menuIcon')
     expect(one('Label("W", systemImage: BoardWatchItem.systemImage(watched: w))').provider).toBe('BoardWatchItem.systemImage')
     expect(one('Label("B", systemImage: BoardBackgroundItem.systemImage)').provider).toBe('BoardBackgroundItem.systemImage')
-    const list = 'static let names: [String] = ["circle"] + [true].map(BoardWatchItem.systemImage(watched:)) + [x].map(\\.menuIcon)'
+    const list = 'static let names: [String] = ["circle"] + [true].map(BoardWatchItem.systemImage(watched:)) + X.allCases.map(\\.menuIcon)'
     const warm = new Set(warmedNames(list))
     expect(missing(one('Label("", systemImage: on ? "circle" : "pin")'), warm, list)).toBe(true)
     expect(missing(one('Label("", systemImage: "circle")'), warm, list)).toBe(false)
     expect(missing(one('Label("", systemImage: BoardWatchItem.systemImage(watched: w))'), warm, list)).toBe(false)
     expect(missing(one('Label("", systemImage: affordance.menuIcon)'), warm, list)).toBe(false)
     expect(missing(one('Label("", systemImage: PinTierPolicy.menuIcon(pinned: p))'), warm, list)).toBe(true)
+    // A word in a comment, or another type's member of the same name, names nothing.
+    expect(missing(one('Label("", systemImage: item.symbol)'), warm, list + '\n/// the symbols a menu shows')).toBe(true)
+    expect(missing(one('Label("", systemImage: affordance.menuIcon)'), warm, 'static let names: [String] = [] + [PinTierPolicy.menuIcon(pinned: true)]')).toBe(true)
   })
 
   it('finds the Director menu, the case CI showed', () => {

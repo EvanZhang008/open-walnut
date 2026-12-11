@@ -36,16 +36,26 @@ enum MenuSymbols {
         "trash",
         "xmark",
     ]
-        + [true, false].map(BoardWatchItem.systemImage(watched:))
-        + [true, false].map(PinTierPolicy.menuIcon(pinned:))
-        + [BoardBackgroundItem.systemImage]
-        + [BoardModel.SessionAffordance.open, .start, .unknown].map(\.menuIcon)
+        + picked
 
-    /// Loads every name on a background queue; the app never waits for it.
+    /// The symbols a menu picks at run time, every value each picker can give.
+    private static let picked: [String] = {
+        let watch = [true, false].map(BoardWatchItem.systemImage(watched:))
+        let pin = [true, false].map(PinTierPolicy.menuIcon(pinned:))
+        let session = BoardModel.SessionAffordance.allCases.map(\.menuIcon)
+        return watch + pin + [BoardBackgroundItem.systemImage] + session
+    }()
+
+    /// The images read, held for the life of the app so nothing can let them go cold again.
+    nonisolated(unsafe) private static var held: [UIImage] = []
+
+    /// Reads every name on a background queue; the app never waits for it. User-initiated: on a
+    /// loaded device it has to be done before his first long press, and it takes a few ms.
     static func warm() {
         let names = Self.names
-        DispatchQueue.global(qos: .utility).async {
-            for name in names { _ = UIImage(systemName: name) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let images = names.compactMap { UIImage(systemName: $0) }
+            DispatchQueue.main.async { held = images }
         }
     }
 }
