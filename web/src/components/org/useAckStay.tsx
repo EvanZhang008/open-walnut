@@ -174,7 +174,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     const before = stay && !stay.whole && seen.length ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
     const all = [...before, ...seen];
     const judged = before.length ? { ...patch, ...ackAnswersPatch(all) } : patch;
-    const how = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, given.threads ?? undefined) : undefined;
+    const how = row && now && !opts?.quiet && patch.close !== 'dropped' ? patchLeaves(judged, now, live ?? undefined) : undefined;
     // His Acknowledge of the card (it greys whole), or of boxes that leave it while it stays for him (they
     // grey in it). A box's own press greys that box only, also on the card's last box: the card greys
     // whole once the server says it read it (stayLastBox, boxPressAnswered; 2026-12-08 review R1).
@@ -209,7 +209,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     let filed: FiledPress | undefined;
     const named = patch.ack_answers?.map((a) => a.id) ?? (patch.ack_answer !== undefined ? [patch.ack_answer] : []);
     const onFiled = (t: OrgThread | undefined) => { filed = filedPress(t, named); };
-    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, given.threads ?? undefined); owed = !!t && unreadAnswerLeft(t); onFiled(t); opts?.saved?.(t); };
+    const onSaved = (t: OrgThread | undefined) => { moved = !!t && !!now && cardMoves(now, t, live ?? undefined); owed = !!t && unreadAnswerLeft(t); onFiled(t); opts?.saved?.(t); };
     const keep = (t: OrgThread | undefined) => { onFiled(t); opts?.saved?.(t); };
     const told: WriteOpts | undefined = last ? { ...opts, held: true, skipped: onSkipped, saved: keep } : oneBox ? { ...opts, skipped: onSkipped, saved: onSaved } : whole || boxes ? { ...opts, saved: keep } : opts;
     const end = beginOut(out.current, threadId);
@@ -234,20 +234,21 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // the card keeps its place, his new question live in it.
   const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
     const seen = box?.seen;
-    const row = seen ? (drawStays(given.threads, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
-    const now = given.threads?.find((t) => t.id === threadId);
+    // Judged on the rows the stay draws from (`live`: a held card's row the list no longer holds included), as his Acknowledge is.
+    const row = seen ? (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
+    const now = live?.find((t) => t.id === threadId);
     if (seen && row && now) {
       // The boxes greyed on it count as read there too, as for his Acknowledge (update above).
       const stay = latest.current.stays.get(threadId);
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
-      const last = patchLeaves(ackAnswersPatch([...before, seen]), now, given.threads ?? undefined) === 'ack';
+      const last = patchLeaves(ackAnswersPatch([...before, seen]), now, live ?? undefined) === 'ack';
       // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
       focusAfterWords(threadId);
       boxSeen.current.set(threadId, [...before, seen]);
       setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last) }));
     }
     given.heard(threadId, saved, words, box);
-  }, [given.heard, given.threads]);
+  }, [given.heard, live]);
 
   // His choice on a decision (a choice, a reply in its field, an answer): the card greys in place saying
   // what he chose, drawn from the row as the list shows it now (stayChose). Its settle takes the write's
