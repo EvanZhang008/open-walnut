@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useHandedWorkFeed } from '@/components/org/handed-work-feed';
 import { useTasks, type CreateHooks, type FolderMeta } from '@/hooks/useTasks';
 import type { Task } from '@open-walnut/core';
@@ -13,7 +13,6 @@ import { startTaskPillStatus } from '@/utils/task-pill-status';
 export interface TasksContextValue {
   tasks: Task[];
   loading: boolean;
-  refreshing: boolean;
   /** Completed tasks older than the recent window not loaded yet; see useTasks. */
   completedHidden: number;
   ensureAllTasks: () => void;
@@ -81,6 +80,21 @@ export interface TasksContextValue {
 }
 
 const TasksContext = createContext<TasksContextValue | null>(null);
+
+/** A list read is on its way (useTasks `refreshing`). Apart from the rows: it flips twice on every
+ *  read, a reconnect's too, and as a value of the task context it drew every reader of the rows
+ *  twice for a read that brought nothing new (2026-12-11, his data).
+ *  tests/web/reconnect-keeps-unchanged.test.ts. */
+const TasksRefreshingContext = createContext(false);
+
+/**
+ * Whether a list read is on its way, while `watch` holds; false otherwise. React's `use` reads a
+ * context only in the draws that call it, so a component is drawn for the flag only while it
+ * watches, and the value is the one of its own draw (the rows of that draw go with it).
+ */
+export function useTasksRefreshing(watch: boolean): boolean {
+  return watch ? use(TasksRefreshingContext) : false;
+}
 
 /**
  * The same list, read one row at a time. TasksContext changes with every task update, so a
@@ -209,10 +223,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   // useTasks callbacks are already stable (useCallback), so only data fields trigger
   // updates. EVERY data field must be listed — folderMeta was missing, so a folder's
   // project/parent change (create, re-parent, move to another project) reached the
-  // context only when some OTHER field happened to change in the same render.
+  // context only when some OTHER field happened to change in the same render. `refreshing` is not
+  // one of them: it has its own context (TasksRefreshingContext).
   const value = useMemo<TasksContextValue>(() => t,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t's callbacks are stable via useCallback
-    [t.tasks, t.taskGroups, t.hiddenGroups, t.folderMeta, t.loading, t.refreshing, t.error, t.operationError]);
+    [t.tasks, t.taskGroups, t.hiddenGroups, t.folderMeta, t.loading, t.completedHidden, t.error, t.operationError]);
 
   const rows = useState<TaskRows>(() => makeTaskRows(t.tasks, t.loading, t.error))[0];
   // Every reader of a thread's reply clock asks which handed tasks work from this list (core/org/thread-at-work.ts).
@@ -235,7 +250,9 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   return (
     <TaskRowsContext.Provider value={rows}>
-      <TasksContext.Provider value={value}>{children}</TasksContext.Provider>
+      <TasksContext.Provider value={value}>
+        <TasksRefreshingContext.Provider value={t.refreshing}>{children}</TasksRefreshingContext.Provider>
+      </TasksContext.Provider>
     </TaskRowsContext.Provider>
   );
 }

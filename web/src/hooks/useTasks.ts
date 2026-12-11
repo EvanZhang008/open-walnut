@@ -15,6 +15,7 @@ import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
 import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, type LocalEdit } from './task-list-merge';
+import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
 import { markFirstScreen } from '@/utils/after-first-screen';
@@ -687,21 +688,11 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     })
       .then((groups) => {
         if (generation !== groupsGeneration.current) return;
-        const map: Record<string, string> = {};
-        const hidden = new Set<string>();
-        const meta: Record<string, FolderMeta> = {};
-        for (const g of groups) {
-          map[g.group_id] = g.label;
-          if (g.hidden) hidden.add(g.group_id);
-          meta[g.group_id] = {
-            project: g.project ?? '',
-            ...(g.parent_id ? { parent_id: g.parent_id } : {}),
-            memberCount: g.member_ids.length,
-          };
-        }
-        setTaskGroups(map);
-        setHiddenGroups(hidden);
-        setFolderMeta(meta);
+        // An unchanged registry keeps its objects: each is a value of the task context (folder-registry.ts).
+        const next = folderRegistryOf(groups);
+        setTaskGroups((prev) => keptRecord(prev, next.labels, Object.is));
+        setHiddenGroups((prev) => keptSet(prev, next.hidden));
+        setFolderMeta((prev) => keptRecord(prev, next.meta, sameFolderMeta));
       })
       // Logged by fetchWithRetry (an abort is not a failure). The next WS
       // connect or task:groups-changed event asks again.

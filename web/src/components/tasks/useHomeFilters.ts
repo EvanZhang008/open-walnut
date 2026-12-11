@@ -19,6 +19,7 @@ import { pageShortcutBlocked } from '@/utils/page-shortcut';
 import { useNotifications } from '@/contexts/notifications';
 import { useShowPriority } from '@/hooks/useShowPriority';
 import { useTagDisplay } from '@/stores/tag-display-store';
+import { useTasksRefreshing } from '@/contexts/TasksContext';
 import { DEFAULT_TASK_QUERY_FILTER_STATE, type TaskQueryFilterState } from './view-filter-model';
 import { logTaskQueryChange } from './ViewDropdown';
 import { deriveSourceOptions, deriveSprintOptions, deriveTagOptions } from './task-query-state';
@@ -269,7 +270,6 @@ export const ARCHIVE_FAILED_TEXT = 'Could not load older completed tasks. Showin
 interface ArchiveStore {
   ensureAllTasks: () => void;
   refetch: () => void;
-  refreshing: boolean;
   error: string | null;
   completedHidden: number;
 }
@@ -295,7 +295,8 @@ export function useArchiveFetch(want: boolean, store: ArchiveStore | null | unde
     setPhase('loading');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one request per turn-on
   }, [want, ensureAllTasks]);
-  const refreshing = !!store?.refreshing;
+  // Watched only while the archive loads: the list's read flag draws the task list for nothing otherwise.
+  const refreshing = useTasksRefreshing(phase === 'loading');
   const error = store?.error ?? null;
   useEffect(() => {
     if (phase !== 'loading' || refreshing) return;

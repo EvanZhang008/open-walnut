@@ -13,7 +13,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { useEvent } from '@/hooks/useWebSocket';
 import { seedDraftComposer, waitUntilPrefix, WAIT_UNTIL_EVENT } from '@/utils/wait-until';
 import { CONTENT_NEW_TASK_EVENT, type ContentNewTaskDetail } from '@/utils/content-actions';
-import { useStoreTask, useTasksContext } from '@/contexts/TasksContext';
+import { useStoreTask, useTasksContext, useTasksRefreshing } from '@/contexts/TasksContext';
 import { useNotifications } from '@/contexts/notifications';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
@@ -459,7 +459,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   countRender('MainPage');
   const { health, loading: healthLoading } = useSystemHealth();
   const { notify, dismissToast } = useNotifications();
-  const { tasks, loading, refreshing: tasksRefreshing, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
+  const { tasks, loading, error: tasksError, refetch: refetchTasks, completedHidden, toggleComplete, setPhase, create, update, reorder, moveTask, reparentTask, deleteTask, batchSetPhase, batchDelete, bakeOrder, showOperationError, taskGroups, hiddenGroups, folderMeta, groupTasks, addToGroup, ungroupTasks, renameGroup, setGroupHidden, createFolder, deleteFolder, setFolderParent, moveFolderToProject } = useTasksContext();
   // A completed task's workspace cleanup says when its script runs and whether the workspace went.
   useCleanupNotices(tasks);
   // A focus space shows only its tasks on Home (experiment focus_workspace; null = no focus).
@@ -1123,6 +1123,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
 
   // Restore state once tasks have loaded — URL params take priority over the saved layout.
   // Also handles popstate events (browser back/forward) that arrive after initial load.
+  // Asked only while an address names a task: the list's read flag draws nothing otherwise.
+  const tasksRefreshing = useTasksRefreshing(!!urlSync.pending);
   const restoredTaskRef = useRef(false);
   useEffect(() => {
     // Apply URL pending state (initial load or popstate)

@@ -1,0 +1,121 @@
+/**
+ * A reconnect reads every node's Threads again; a node whose answer brought nothing new keeps its
+ * drawn list, so none of its surfaces draws again (useOrgThreads startRead, sameJson).
+ *
+ * 2026-12-11, his data on a dev copy: one dropped socket read 23 nodes' Threads, each answer
+ * replaced the node's list unconditionally, and every thread card, ask card and chat strip of
+ * those nodes drew again (CardBoxRow, ThreadCard and TodoPanel took about 300 ms more in the 15 s
+ * after the drop). A changed answer, or one after a failed read, still draws.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement, act, useEffect, useRef } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+const api = vi.hoisted(() => ({ pending: [] as Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> }))
+vi.mock('@/api/org-threads', () => ({
+  fetchOrgThreads: () => new Promise((resolve, reject) => { api.pending.push({ resolve, reject }) }),
+  patchOrgThread: async () => null,
+  splitOrgThread: async () => undefined,
+}))
+const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
+vi.mock('@/hooks/useWebSocket', () => ({
+  useEvent: (name: string, fn: (d: unknown) => void) => {
+    const ref = useRef(fn)
+    ref.current = fn
+    useEffect(() => {
+      const h = (d: unknown) => ref.current(d)
+      if (!bus.has(name)) bus.set(name, new Set())
+      bus.get(name)!.add(h)
+      return () => { bus.get(name)!.delete(h) }
+    }, [name])
+  },
+}))
+vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
+vi.mock('@/hooks/useExperimental', () => ({ useExperimental: () => false }))
+vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
+
+const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+
+const NODE = 'vp-node-1'
+const thread = (title: string): OrgThread => ({
+  id: 'th-a1b2c3', title, state: 'working', messages: [], tasks: ['team-task-1'],
+  createdAt: '2026-12-11T00:00:00.000Z', updatedAt: '2026-12-11T00:00:00.000Z',
+} as unknown as OrgThread)
+
+let root: ReturnType<typeof createRoot> | undefined
+let draws = 0
+let shown: ReturnType<typeof useOrgThreads> | undefined
+function Surface() { draws++; shown = useOrgThreads(NODE, true); return null }
+const emit = async (name: string) => { await act(async () => { for (const h of bus.get(name) ?? []) h(undefined) }) }
+const answer = async (list: OrgThread[]) => { await act(async () => { api.pending.shift()!.resolve(list); await vi.advanceTimersByTimeAsync(0) }) }
+const fail = async () => { await act(async () => { api.pending.shift()!.reject(new Error('offline')); await vi.advanceTimersByTimeAsync(0) }) }
+/** Every read the hook started is answered with copies of `list` (a fresh object, as the network gives). */
+const answerAll = async (list: OrgThread[]) => { while (api.pending.length) await answer(JSON.parse(JSON.stringify(list)) as OrgThread[]) }
+
+beforeAll(() => {
+  const dom = parseHTML('<html><body></body></html>')
+  Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true })
+})
+beforeEach(async () => {
+  vi.useFakeTimers()
+  api.pending = []
+  bus.clear()
+  resetOrgThreadsForTest()
+  draws = 0
+  shown = undefined
+  root = createRoot(document.createElement('div'))
+  await act(async () => { root!.render(createElement(Surface)) })
+  await answerAll([thread('Ship the fix')])
+})
+afterEach(async () => {
+  await act(async () => { root?.unmount() })
+  vi.useRealTimers()
+})
+
+describe('a reconnect read of a node', () => {
+  it('draws nothing when its answer equals the drawn list', async () => {
+    const before = draws
+    const list = shown!.threads
+    await emit('_ws:reconnected')
+    expect(api.pending.length, 'a reconnect reads the node again').toBeGreaterThan(0)
+    await answerAll([thread('Ship the fix')])
+    expect(draws - before, 'surface draws for an unchanged answer').toBe(0)
+    expect(shown!.threads).toBe(list)
+  })
+
+  it('draws a changed answer', async () => {
+    const before = draws
+    await emit('_ws:reconnected')
+    await answerAll([thread('Ship the fix today')])
+    expect(draws).toBeGreaterThan(before)
+    expect(shown!.threads?.[0]?.title).toBe('Ship the fix today')
+  })
+
+  it('still draws a snooze\'s end with an equal answer, so the next snooze is read at its time', async () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+    const snoozed = [
+      { ...thread('Working, back at 1 s'), id: 'th-aaaaa1', snoozed: { until: at(1_000) } },
+      { ...thread('Needs him, back at 3 s'), id: 'th-bbbbb2', snoozed: { until: at(3_000) } },
+    ] as unknown as OrgThread[]
+    await emit('_ws:reconnected')
+    await answerAll(snoozed)
+    // The first snooze ends; the server's answer is the same list (its group does not move).
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_300) })
+    expect(api.pending.length, 'the first snooze\'s read').toBeGreaterThan(0)
+    await answerAll(snoozed)
+    // The second one is still read at its own end.
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    expect(api.pending.length, 'the second snooze\'s read').toBeGreaterThan(0)
+  })
+
+  it('draws an equal answer after a failed read, so the failure clears', async () => {
+    await emit('_ws:reconnected')
+    await fail()
+    expect(shown!.error).toBeTruthy()
+    await emit('_ws:reconnected')
+    await answerAll([thread('Ship the fix')])
+    expect(shown!.error).toBeFalsy()
+  })
+})

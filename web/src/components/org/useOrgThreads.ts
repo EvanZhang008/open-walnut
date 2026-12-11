@@ -14,6 +14,7 @@ import { threadCounts } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
+import { sameJson } from '@/utils/same-json';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
@@ -221,9 +222,16 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     // A later read of this node wins: an answer that comes back late is dropped.
     if (mine !== node.seq) return 'stale';
     // The marks this read overtook (his action filed, news after it, out of his sight anyway): the server's row now.
-    for (const id of overtaken(node.left, next)) dropLeft(node, id);
+    let dropped = false;
+    for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // A list heard while this read was on its way is newer than its `queued`.
-    node.read = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
+    const read = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
+    // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
+    // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
+    // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only
+    // when the list object is new (the snooze effect below), whatever the server's answer.
+    if (!dropped && !node.failed && !whys.has('snooze-ended') && sameJson(node.read, read)) return true;
+    node.read = read;
     node.failed = false;
     if (catchUp) node.catchUp++;
     redraw(taskId);
