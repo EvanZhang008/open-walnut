@@ -259,16 +259,20 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     if (!holdsChoice(how) && !followUp) return undefined;
     const row = (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId);
     if (!row) return undefined;
-    // His reply or choice reads the whole card: it greys whole, every box of it, never the decision box alone
-    // with a live Acknowledge beside it (2026-12-11, the lead: there is no live Acknowledge in a card he replied on).
-    const owed = false;
-    focusOnward(threadId, CARD_ROWS);
-    boxSeen.current.delete(threadId);
+    // His reply or choice on the thread's own decision reads the whole card (its send carries `seen`): it greys
+    // whole, never the decision box alone with a live Acknowledge beside it (2026-12-11, the lead). His answer
+    // to a letter, a Board choice or a held ask carries no `seen`, so the server reads none of the card's other
+    // boxes: while another box still waits for him only the decision box greys and the rest keep their
+    // Acknowledge (2026-12-11 review M1; the whole-card rule there waits for `seen` on those paths).
+    const owed = how === 'answer' && (othersWait(latest.current, threadId, drawnAcks.current.get(threadId)) ?? unreadAnswerLeft(row));
+    focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS);
+    if (!owed) boxSeen.current.delete(threadId);
     // The stay before his choice, put back as it was when the write did not go (refuseChoice).
     const was = latest.current.stays.get(threadId);
     const word = choiceWord(row, how, words);
     // What he sent, drawn where the field was from his send on (stay-sent.ts): his words, or the option he clicked marked.
-    const sent = holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
+    // Only on a card greyed whole: the decision box greyed alone keeps its own answer row.
+    const sent = !owed && holdsChoice(how) && (words?.trim() || pictures) ? { text: words?.trim() ?? '', pictures, ...(word !== REPLIED_WORD ? { pick: true as const } : {}) } : null;
     setHeld((h) => { const next = stayChose(h.m, row, Date.now(), word, owed); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = beginOut(out.current, threadId);
     // The one way the write's answer reaches the stay: taken, his words read as sent; refused, the stay before is back.

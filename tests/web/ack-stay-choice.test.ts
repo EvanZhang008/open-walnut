@@ -4,9 +4,10 @@
  * and the timer on fake clocks: the card is never taken away in the frame of his choice (no card is
  * passed to the store's leave), it greys in place saying what he chose, his own words the server
  * files meanwhile are no news on it, only something newer for him ends the stay early, and it leaves
- * at the list's one timer. With an answer still unread on the card only its decision box greys and
- * the card keeps its place. A typed decision says "Replied"; the card of a task below stays drawn
- * when its row leaves the lead's list. Invented garden data.
+ * at the list's one timer. His choice or reply on the thread's own decision greys the whole card; his
+ * answer to a letter, a Board choice or a held ask (`answer`) greys only the decision box while another
+ * box still waits for him (review M1). A typed decision says "Replied"; the card of a task below stays
+ * drawn when its row leaves the lead's list. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -138,6 +139,34 @@ describe('his choice on a decision', () => {
     expect(drawn(t.id)!.options).toEqual(t.options)
     await advance(ACK_STAY_MS)
     expect(out!.greyed.stays.size).toBe(0)
+  })
+
+  it('his answer to a letter with another box still unread greys only the decision box: the other box keeps its Acknowledge (review M1)', async () => {
+    const t = decision('th-basil0000015', true)
+    const box = { id: t.messages[1]!.id, at: iso(-12) }
+    await draw([t], false, { [t.id]: [box] })
+    let done: ((ok?: boolean) => void) | undefined
+    await act(async () => { done = out!.state.hold!(t.id, 'answer', 'Wait two weeks') })
+    expect(cardGreyed(out!.greyed, t.id), 'never the whole card').toBe(false)
+    expect(boxGreyed(out!.greyed, t.id, DECISION_BOX), 'the letter box greyed').toBe(true)
+    expect(choseWordOf(out!.greyed, t.id, DECISION_BOX)).toBe(choseWord('Wait two weeks'))
+    expect(boxGreyed(out!.greyed, t.id, box.id), 'the unread box still his, its Acknowledge live').toBe(false)
+    await act(async () => { done!(true) })
+    // His Acknowledge on that box, during the stay, greys it too: the card is his to read.
+    await act(async () => { await out!.state.update(t.id, { ack_answers: [box] }, 'card-1', { box: box.id }) })
+    expect(boxGreyed(out!.greyed, t.id, box.id)).toBe(true)
+    await advance(ACK_STAY_MS)
+    // Nothing else waiting: his answer greys the whole card, as before.
+    const u = decision('th-basil0000016')
+    await draw([u], false, { [u.id]: [] })
+    await act(async () => { out!.state.hold!(u.id, 'answer', 'Wait two weeks') })
+    expect(cardGreyed(out!.greyed, u.id)).toBe(true)
+    // A typed reply on the thread's own decision of a card with an unread box greys it whole (it sends `seen`).
+    await advance(ACK_STAY_MS)
+    const v = decision('th-basil0000017', true)
+    await draw([v], false, { [v.id]: [{ id: v.messages[1]!.id, at: iso(-12) }] })
+    await act(async () => { out!.state.hold!(v.id, 'reply', 'Plant half now') })
+    expect(cardGreyed(out!.greyed, v.id)).toBe(true)
   })
 
   it('a refused choice brings the card back live', async () => {
