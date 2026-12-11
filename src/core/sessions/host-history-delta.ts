@@ -115,7 +115,9 @@ export const HOST_READ_SLOW_MS = 2_000
 
 /** The steps of one read on its host (logSlowRead): its calls and their time, what the host spent, what kind of answer, its pages. */
 /** `known`: the read asked with a version it holds (a `full` answer to one is a base the host lacked, or a changed one-off read). */
-export interface ReadSteps { calls: number; callsMs: number; lastMs: number; host?: HostAnswerTiming; kind?: string; delta?: number; pages: number; pagesMs: number; again?: string; known?: boolean }
+export interface ReadSteps { calls: number; callsMs: number; lastMs: number; host?: HostAnswerTiming; kind?: string; delta?: number; pages: number; pagesMs: number; again?: string; known?: boolean
+  /** The last call: when it was sent and when its answer came, by this leader's clock. */
+  lastAt?: number; lastDoneAt?: number }
 export const newReadSteps = (): ReadSteps => ({ calls: 0, callsMs: 0, lastMs: 0, pages: 0, pagesMs: 0 })
 
 /** The rows of a kept answer (a reader's rows, or a value with `messages`), or null for a value that has none. */
@@ -167,6 +169,7 @@ export interface HostAsk {
 export async function askHostRead(o: HostAsk, steps: ReadSteps): Promise<HistoryAnswer> {
   const ask = async (read: HistoryReadTag): Promise<HistoryAnswer> => {
     const at = Date.now()
+    steps.lastAt = at
     steps.calls++
     // A failed call says nothing of the host's work: the previous call's numbers are not this one's.
     steps.kind = undefined
@@ -178,7 +181,8 @@ export async function askHostRead(o: HostAsk, steps: ReadSteps): Promise<History
       return a
     } finally {
       // Counted when the call fails too (a timed-out ask is what the slow line is for).
-      steps.lastMs = Date.now() - at
+      steps.lastDoneAt = Date.now()
+      steps.lastMs = steps.lastDoneAt - at
       steps.callsMs += steps.lastMs
     }
   }
@@ -256,6 +260,24 @@ export function slowLineDue(key: string, now = Date.now()): number {
 export function _resetSlowLinesForTesting(): void { slowLogged.clear() }
 
 /**
+ * The link's time of the last call split into its legs, by the two machines' clocks (each leg is off by
+ * their difference, in opposite directions; their sum is exact): `outMs` the ask's way to the host's
+ * answer code, `backMs` the answer's way back, `hostWaitMs` the host's own time in that code besides
+ * its read and encoding (its row lookup, a delta's search, parking, its bases). The host's route on
+ * either side of that code (its request parse before, the answer's JSON and send after, and any wait
+ * for its event loop) counts in outMs and backMs. Absent for a host that does not stamp its answers.
+ */
+function linkLegs(steps: ReadSteps): { outMs?: number; backMs?: number; hostWaitMs?: number } {
+  const h = steps.host
+  if (!h || typeof h.inAt !== 'number' || typeof h.outAt !== 'number' || steps.lastAt === undefined || steps.lastDoneAt === undefined) return {}
+  return {
+    outMs: h.inAt - steps.lastAt,
+    backMs: steps.lastDoneAt - h.outAt,
+    hostWaitMs: Math.max(0, h.outAt - h.inAt - h.readMs - h.encodeMs),
+  }
+}
+
+/**
  * Which step a slow read on its host waited on (2026-12-08: 22 reads at the 4.5 s request ceiling, no
  * line on either end saying where): the host's read and encoding (`hostReadMs`, `hostEncodeMs`), the rest
  * of the last call (`linkMs`: the ask's way there, the host's queue before it began, the answer's
@@ -269,6 +291,7 @@ export function logSlowRead(host: string, sid: string, member: string, ms: numbe
   log.session.info(error ? 'host history read failed slowly' : 'host history read slow', {
     host, sessionId: sid, member, ms, calls: steps.calls, callsMs: steps.callsMs, ...(steps.kind ? { answer: steps.kind } : {}), ...(steps.known !== undefined ? { known: steps.known } : {}),
     ...(steps.host ? { hostReadMs: steps.host.readMs, hostEncodeMs: steps.host.encodeMs, linkMs: Math.max(0, steps.lastMs - hostMs!) } : {}),
+    ...linkLegs(steps),
     ...(lines > 1 ? { slowLines: lines } : {}),
     ...(steps.pages ? { pages: steps.pages, pagesMs: steps.pagesMs } : {}),
     ...(answer && 'chars' in answer ? { chars: answer.chars } : {}), ...(steps.delta !== undefined ? { sent: steps.delta } : {}),

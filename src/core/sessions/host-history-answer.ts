@@ -84,12 +84,17 @@ export type HistoryAnswer =
   | { k: 'delta'; version: string; chars: number; base: string; baseRows: number; head: HistoryWireHead; lead: SessionHistoryMessage[]; from: number; keep: number; rows: SessionHistoryMessage[]; sent: number; t?: HostAnswerTiming }
   | { k: 'page'; rows?: SessionHistoryMessage[]; text?: string }
   | { k: 'gone' }
-  | { k: 'busy' }
+  | { k: 'busy'; t?: HostAnswerTiming }
   | { k: 'cancelled' }
-  | { k: 'too_large'; chars: number }
+  | { k: 'too_large'; chars: number; t?: HostAnswerTiming }
 
-/** What the host spent on one answer, in ms: its read (the reader, its caches and the file) and its encoding (version, hashes, pages). */
-export interface HostAnswerTiming { readMs: number; encodeMs: number }
+/**
+ * What the host spent on one answer, in ms: its read (the reader, its caches and the file) and its
+ * encoding (version, hashes, pages); and by the host's clock when the call reached this answer
+ * (`inAt`) and when its answer left it (`outAt`), so the leader's slow-read line can split the
+ * link's time into the way here and the way back (a host before them sends neither).
+ */
+export interface HostAnswerTiming { readMs: number; encodeMs: number; inAt?: number; outAt?: number }
 
 /**
  * What a leader sends beside the arguments of one read: its id (for a cancel and its pages), the
@@ -326,7 +331,7 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     encodeAt += Date.now() - tailAt
     e = await encode(asked(tail ?? []))
   }
-  const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt }
+  const t: HostAnswerTiming = { readMs, encodeMs: Date.now() - encodeAt, inAt: now }
   // The leader's version as a delta base: this run's, or the one before this server's restart
   // (host-history-bases.ts; the first miss waits for the one load of its file, not counted as encoding).
   // Only for an answer that can be a delta: not one cancelled meanwhile, nor one past the ceiling.
@@ -359,6 +364,8 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
       ...(tag?.known ? { known: true, base: base !== undefined || tag.known === e.version } : {}),
     })
   }
+  // When the answer leaves this host's code (the answer holds `t`): what follows is the link's way back.
+  t.outAt = Date.now()
   return { ok: true, value: answer }
 }
 
@@ -367,7 +374,7 @@ function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, n
   if (tag?.id && cancelled.delete(tag.id)) return { k: 'cancelled' }
   if (tag?.known && tag.known === e.version) return { k: 'same', version: e.version, t }
   // Past the ceiling with no window to fall back to (a value is parked as text, so its own smaller cap).
-  if (e.chars > (e.rows ? MAX_CHARS : PARK_MAX_TEXT_CHARS)) return { k: 'too_large', chars: e.chars }
+  if (e.chars > (e.rows ? MAX_CHARS : PARK_MAX_TEXT_CHARS)) return { k: 'too_large', chars: e.chars, t }
   if (held && e.rows && e.rowHashes && e.rowChars) {
     const d = findRowDelta(held, e.rowHashes, e.rowChars, PAGE_CHARS)
     if (d && d.sent < e.chars) {
@@ -383,7 +390,7 @@ function answerOf(e: Encoded, value: unknown, tag: HistoryReadTag | undefined, n
   }
   const id = tag?.id || crypto.randomBytes(12).toString('hex')
   const p = park(id, e, now)
-  if (!p) return { k: 'busy' }
+  if (!p) return { k: 'busy', t }
   return { k: 'paged', version: e.version, chars: e.chars, id, pages: pagesOf(p), head: e.head, ...pageOf(p, 0), t }
 }
 

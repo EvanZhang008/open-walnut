@@ -482,6 +482,12 @@ describe('on a slow link a live session\'s poll stays under the history route\'s
     expect(typeof d.hostEncodeMs).toBe('number')
     expect(d.linkMs as number).toBeGreaterThanOrEqual(HOST_READ_SLOW_MS)
     expect(d.chars as number).toBeGreaterThan(0)
+    // The link's legs, from the host's stamps: here the wait is all on the answer's way back (2026-12-11:
+    // clouddev's small answers waited seconds behind multi-MB ones on the way back, or so the logs implied).
+    expect(d.backMs as number).toBeGreaterThanOrEqual(HOST_READ_SLOW_MS)
+    expect(d.outMs as number).toBeGreaterThanOrEqual(0)
+    expect(d.outMs as number).toBeLessThan(HOST_READ_SLOW_MS)
+    expect(typeof d.hostWaitMs).toBe('number')
   }, 20_000)
 })
 

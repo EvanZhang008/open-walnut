@@ -223,7 +223,8 @@ describe('an unchanged transcript moves no body (B1)', () => {
     expect(a!.kind).toBe('full')
     expect(b!.kind).toBe('same')
     expect(b!.read?.known).toBeTruthy()
-    expect(b!.chars).toBeLessThan(100)
+    // No body: its version and the host's timing (its read, its encoding, when the call came and its answer left).
+    expect(b!.chars).toBeLessThan(160)
     expect(a!.chars).toBeGreaterThan(500)
     await writeTranscript([line({ type: 'user', uuid: 'u3', parentUuid: 'a2', timestamp: '2026-11-24T10:00:04.000Z', message: { role: 'user', content: 'One more thing' } })])
     const third = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
