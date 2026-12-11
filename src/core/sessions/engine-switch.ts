@@ -167,6 +167,9 @@ export const BACKGROUND_CUT_NOTE = 'The previous session still had background wo
 const SWITCH_WAIT_MS = 120_000;
 /** A switch that stops a running turn waits this long for the turn to end cleanly; then its process is stopped. */
 export const SWITCH_TURN_STOP_MS = 10_000;
+let switchTurnStopMs = SWITCH_TURN_STOP_MS;
+/** Tests: how long a switch waits for a stopped turn to end, and then for its stopped process. */
+export function _setSwitchTurnStopMsForTesting(ms?: number): void { switchTurnStopMs = ms ?? SWITCH_TURN_STOP_MS; }
 /** Read by the new session when the switch stopped the old one's running turn. */
 export const TURN_CUT_NOTE = 'The previous session was in the middle of a turn when the user switched engines; that turn was stopped, '
   + 'so its last step may not have finished. Check before relying on it.';
@@ -1203,25 +1206,25 @@ async function stopTurnForSwitch(sessionId: string): Promise<void> {
   const { bus, EventNames } = await import('../event-bus.js');
   const tracker = await import('../session-tracker.js');
   bus.emit(EventNames.SESSION_INTERRUPT, { sessionId }, ['session-runner'], { source: 'engine-switch' });
-  const until = Date.now() + SWITCH_TURN_STOP_MS;
+  const until = Date.now() + switchTurnStopMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 250));
     const rec = await tracker.getSessionByClaudeId(sessionId).catch(() => null);
     if (!rec || (await turnHold(rec, { queue: false, owner: true })) !== 'turn') {
-      log.session.info('engine switch: the running turn stopped', { sessionId, waitedMs: SWITCH_TURN_STOP_MS - (until - Date.now()) });
+      log.session.info('engine switch: the running turn stopped', { sessionId, waitedMs: switchTurnStopMs - (until - Date.now()) });
       return;
     }
   }
   // Stopped before the context is read (review round 3): a turn that ran on during the read could
   // finish a step the read misses, and the new engine would do it again.
-  log.session.warn('engine switch: the running turn did not stop in time; its process is stopped', { sessionId, waitedMs: SWITCH_TURN_STOP_MS });
+  log.session.warn('engine switch: the running turn did not stop in time; its process is stopped', { sessionId, waitedMs: switchTurnStopMs });
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
     await terminateSession(sessionId, { force: true });
   } catch (err) {
     log.session.warn('engine switch: stopping the old process failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }
-  const settled = Date.now() + SWITCH_TURN_STOP_MS;
+  const settled = Date.now() + switchTurnStopMs;
   while (Date.now() < settled) {
     const rec = await tracker.getSessionByClaudeId(sessionId).catch(() => null);
     if (!rec || !LIVE.has(rec.process_status)) return;

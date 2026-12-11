@@ -118,7 +118,8 @@ import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import {
   createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js';
-import { requestEngineSwitch, cancelPendingSwitch, activeSessionFor, runEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
+import { requestEngineSwitch, cancelPendingSwitch, activeSessionFor, runEngineSwitch, _setSwitchTurnStopMsForTesting } from '../../../src/core/sessions/engine-switch.js';
+import { loadScaled } from '../../helpers/load-timeout-scale.js';
 import {
   resumeEngineSwitches, watchPendingSwitch, pendingVerdict,
   SWITCH_BACKGROUND_GRACE_MS, SWITCH_PENDING_MAX_MS,
@@ -156,6 +157,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   __setOwnerViewForTesting(null);
+  _setSwitchTurnStopMsForTesting();
   await new Promise((r) => setTimeout(r, 30));
   closeTaskDb(); closeSessionDb();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
@@ -737,6 +739,10 @@ describe('engine switch inside a task', () => {
   });
 
   it('a turn that ignores the Stop: its process is stopped before the context is read', async () => {
+    // The bound the switch waits for the stopped turn (10 s in use) is not what this proves: what
+    // follows it is. A shorter one, stretched by the load, leaves the same steps (the stuck turn
+    // never ends, the stopped process does or does not) and spares the file its 10 to 20 s.
+    _setSwitchTurnStopMsForTesting(loadScaled(1_500));
     // Review round 3: the read ran while the old turn went on, so a step it finished then was missing.
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' });
@@ -748,6 +754,10 @@ describe('engine switch inside a task', () => {
   }, 40_000);
 
   it('a turn its process cannot be stopped under: the switch fails and the task stays on its session', async () => {
+    // The bound the switch waits for the stopped turn (10 s in use) is not what this proves: what
+    // follows it is. A shorter one, stretched by the load, leaves the same steps (the stuck turn
+    // never ends, the stopped process does or does not) and spares the file its 10 to 20 s.
+    _setSwitchTurnStopMsForTesting(loadScaled(1_500));
     // Review round 4: a timed-out stop counted as stopped, and the read and the new start went ahead.
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     edges.stuck.add(sid);
