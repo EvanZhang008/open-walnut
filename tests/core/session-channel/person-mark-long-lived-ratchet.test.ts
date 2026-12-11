@@ -104,6 +104,9 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     'retireAcpRedirectLater timer': 'no-send', 'autoAllow timer': 'call', 'followEngineDefaultModel timer': 'call',
     'sendAccepted timer': 'call', 'requestTurnCompleteSelfReport timer': 'call', 'runControlPrompt timer': 'call',
   },
+  // The bulk upload pace names its sliced commands: its one timer only lets the shared pace go
+  // once no upload holds it.
+  'src/providers/link-upload-pace.ts': { 'holdLinkPace timer': 'no-send' },
   'src/providers/daemon-connection.ts': {
     'drainJournalForMove timer': 'call', 'relinkForServiceSet timer': 'call',
     // The stop's wait for a link's answer to its notice: cleared before the call returns, and it sends nothing.

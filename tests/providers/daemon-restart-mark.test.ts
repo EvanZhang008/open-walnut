@@ -232,18 +232,20 @@ describe('one rule in every reader: the TS CLI, the daemon and its user shim', (
     expect(standalone).toMatch(/'the Walnut server on this host is restarting; nothing was sent, try again', \{ stopping: true \}\)/)
     expect(standalone).toMatch(/startGatewayListener\(\);?\n\s+writeWalnutShim\(\);?\n(\s+\/\/[^\n]*\n)?\s+try \{ fs\.unlinkSync\(RESTART_MARK_FILE\);? \} catch \{\}/)
     // A service update or handover pauses the gateway (it then answers `stopping`) up to
-    // 15 s before stopDaemon: the mark goes down with the pause, and comes off when it resumes.
-    expect(standalone).toMatch(/const pause = daemonCommands\.pause\([^\n]*\n\s+\/\/[^\n]*\n\s+noteRestarting\(\)/)
+    // 15 s before stopDaemon: the mark goes down with the pause (a refused pause logs what held it
+    // and rethrows), and comes off when it resumes.
+    expect(standalone).toMatch(/pause = daemonCommands\.pause\([^\n]*\n\s+\} catch \(error\) \{\n(\s+\/\/[^\n]*\n)?\s+const holding = daemonCommands\.holdingCommands\(\)\n\s+if \(holding\.length[^\n]*\n\s+throw error\n\s+\}\n\s+\/\/[^\n]*\n\s+noteRestarting\(\)/)
     expect(standalone.match(/pause\.resume\(\);?\s*\n?\s*clearRestartMark\(\)/g)?.length).toBe(2)
-    // Relays the server still has are answered after the drain (its answers still come), before the exit.
+    // Relays the server still has are answered after the drain (its answers still come), before the exit,
+    // and so are the reads still open (cutReads).
     // The daemon (which can run inside the server's process) then reaps an isolated dir's CLIs
     // without blocking.
-    expect(standalone).toMatch(/drain failed[^\n]*\n\s+\/\/[^\n]*\n\s+releaseGatewayRelays\(\);?\n(\s+\/\/[^\n]*\n)+\s+if \(shouldReapOnExit\(\) && ownsDaemonDir\(\)\) \{\n\s+await core\.holdRegistryForExit\(\)\n\s+await reapAllSessionGroups\(\)\n\s+\}\n(\s+\/\/[^\n]*\n)*\s+let registrySaved = true;?\n(\s+if \(ownsDaemonDir\(\)\) \{\n)?\s+try \{\n\s+if \(settled === 'cap'\) persistRegistryNow\(\);?\n\s+else await persistRegistryDurable\(\)/)
+    expect(standalone).toMatch(/drain failed[^\n]*\n\s+\/\/[^\n]*\n\s+releaseGatewayRelays\(\);?\n(\s+\/\/[^\n]*\n)*\s+const cutReads = daemonCommands\.cutReads\(\);?\n\s+if \(cutReads\)[^\n]*\n(\s+\/\/[^\n]*\n)+\s+if \(shouldReapOnExit\(\) && ownsDaemonDir\(\)\) \{\n\s+await core\.holdRegistryForExit\(\)\n\s+await reapAllSessionGroups\(\)\n\s+\}\n(\s+\/\/[^\n]*\n)*\s+let registrySaved = true;?\n(\s+if \(ownsDaemonDir\(\)\) \{\n)?\s+try \{\n\s+if \(settled === 'cap'\) persistRegistryNow\(\);?\n\s+else await persistRegistryDurable\(\)/)
     // ...with the mark fresh again when there is one to answer, and only then (a handover has none).
     expect(standalone).toMatch(/function releaseGatewayRelays\(\)[^{]*\{\n\s+if \(gatewayRelayPending\.size === 0\) return;?\n\s+\/\/[^\n]*\n\s+noteRestarting\(\)/)
     // A relay's answer, and a read of a resumable host_exec run, are taken while it drains,
     // never refused as new work.
     expect(standalone).toMatch(/const free = cmd\.cmd === 'gateway-result' \|\| \(cmd\.cmd === 'exec\.read' && [^\n]*hostExec\.resumableJob\(cmd\.jobId\)\)/)
-    expect(standalone).toMatch(/\(?free \? work\(\) : daemonCommands\.admit\(work\)\)?/)
+    expect(standalone).toMatch(/\(?free \? work\(\) : daemonCommands\.admit\(work[,)]/)
   })
 })

@@ -225,6 +225,6 @@ describe('daemon update holds', () => {
     })
     expect(body, `${file}: the command drain's pause must get the force`).toMatch(/daemonCommands\.pause\([^\n]*force/)
     const drain = read('src/providers/daemon-command-drain.ts')
-    expect(drain).toMatch(/if \(!opts\.force && \[\.\.\.admitted\]/)
+    expect(drain).toMatch(/if \(!opts\.force && now\.holding\.length\) throw new Error\('The Walnut server here has active operations/)
   })
 })
