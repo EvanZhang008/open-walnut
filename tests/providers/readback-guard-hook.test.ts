@@ -631,6 +631,48 @@ describe('readback check: "I did not check" passes a relay only with why it cann
   })
 })
 
+describe('readback check: a Walnut op reads the same through MCP, the CLI and a host\'s gateway (2026-12-11)', () => {
+  // A task_sessions read through `walnut tools call` was no read, the cause told after it was held, and the
+  // session answered twice. Each kind of op: Walnut's own state, a source, a page, another's words, a send.
+  const CAUSE = 'It is because the old session ended.'
+  const ops: [string, boolean][] = [
+    ['task_sessions', true], ['task_list', true], ['trigger_list', true], ['open_items', true], ['memory_read', true], ['host_exec_read', true],
+    ['task_get', false], ['task_history', false], ['thread_get', false], ['task_send', false], ['task_update', false],
+  ]
+  it('a read through MCP and through the CLI counts the same for a cause told after it', () => {
+    for (const [op, reads] of ops) {
+      const viaMcp = session()
+      viaMcp.ask('did you open a new task?')
+      viaMcp.post(`mcp__walnut__${op}`, { id: 't1', job_id: 'hx-1', host: 'h' })
+      const viaCli = session()
+      viaCli.ask('did you open a new task?')
+      viaCli.bash(`walnut tools call ${op} '{"id":"t1","job_id":"hx-1","host":"h"}'`)
+      expect(viaMcp.stop(CAUSE) === null, `${op} through MCP`).toBe(reads)
+      expect(viaCli.stop(CAUSE) === null, `${op} through the CLI`).toBe(reads)
+    }
+  })
+
+  it("a host's command reads or writes the same through MCP, the CLI and the session's own shell", () => {
+    const runs = (command: string) => {
+      const a = session(); a.ask('is it pushed?'); a.post('mcp__walnut__host_exec', { host: 'h', command })
+      const b = session(); b.ask('is it pushed?'); b.bash(`walnut tools call host_exec '${JSON.stringify({ host: 'h', command })}'`)
+      const c = session(); c.ask('is it pushed?'); c.bash(command)
+      return [a, b, c]
+    }
+    for (const s of runs('git log -1 --format=%H')) expect(s.stop(CAUSE)).toBeNull()
+    for (const s of runs('git push origin main')) expect(s.stop('Pushed.')?.decision).toBe('block')
+    // The CLI's other forms (2026-12-11 review): its --command flag, arguments in a file, and the shell around the call.
+    const flag = session(); flag.ask('is it pushed?'); flag.bash("walnut tools call host_exec --host h --command 'git push origin main'")
+    expect(flag.stop('Pushed.')?.decision).toBe('block')
+    const file = session(); file.ask('why?'); file.bash('walnut tools call host_exec @args.json')
+    expect(file.stop(CAUSE)?.decision).toBe('block')
+    for (const command of ["walnut tools call task_list '{}' && git push origin main", 'echo "walnut tools call host_exec"; git push origin main']) {
+      const chain = session(); chain.ask('is it pushed?'); chain.bash(command)
+      expect(chain.stop('Pushed.')?.decision, command).toBe('block')
+    }
+  })
+})
+
 describe('readback check: what this session read or quotes is no unread claim (2026-12-08)', () => {
   it("a value a Walnut op returned for the session's own call is read; another task's words are not", () => {
     const s = session()

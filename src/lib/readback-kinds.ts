@@ -182,6 +182,18 @@ export const NOT_A_SOURCE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit',
  */
 export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_read', 'api', 'walnut_status', 'host_list', 'host_get', 'host_mcp_list', 'host_mcp_tools', 'host_mcp_result', 'approval_list'] as const
 
+/**
+ * Read-only Walnut ops that read Walnut's own state (a task's sessions, a list, a host's jobs, an op's result): a
+ * source read for a cause or a number, the same through MCP, `walnut tools call` or a host's gateway (2026-12-11: a
+ * task_sessions read through the CLI was no read, and the session answered twice). What they return names nothing
+ * read: a commit in a task list is that task's word. Every read-only op of the registry is a source op, a source
+ * read, a relayed read or one of these (tests/providers/readback-walnut-reads.test.ts).
+ */
+export const WALNUT_STATE_READ = '(_(read|get|state|list|review|connections|daily|monitor|recordings|samples|series|sleep|status|result|load|tools|check|servers|items|dir|search|history|sessions|templates|providers|context|transcript|timeline|summary|visits)|^(time_report|plugin_settings|op_card_record))$'
+
+/** Read-only Walnut ops whose answer is another's words (a task's report, a thread, a letter, a board): a relay, no source. */
+export const WALNUT_RELAYED_READS = ['task_get', 'task_get_bulk', 'task_history', 'thread_get', 'request_get', 'human_inbox_get', 'subagent_read', 'session_transcript', 'brief_read', 'topic_read', 'board_get'] as const
+
 // The claim words, lowercased. Chinese is written as \u escapes (repo rule: no Chinese in code).
 const ZH_DONE_VERBS = ['\u4e0a\u4f20', '\u53d1\u5e03', '\u66f4\u65b0', '\u63a8\u9001', '\u5408\u5e76', '\u90e8\u7f72', '\u4e0a\u7ebf', '\u751f\u6548']
 const ZH_DONE = alt([

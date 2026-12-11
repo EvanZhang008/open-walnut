@@ -40,7 +40,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -237,29 +237,36 @@ function readt(s, ti, o,   p, r, x, t) {
   x = ""; if (tolower(r) ~ /testflight|appstoreconnect|asc_api|builds/) { while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
   r = substr(rtoks(r, r ~ /experiment|flag/, 100) x, 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
 }
-# A Walnut op: a source read, or the receipt of the session's own write. Any other op (a task, a thread,
-# a list, a watch) hands on another's words: a relay, never a read of what it names.
-function wop(s, ti, op) { if (op ~ WSRC) readt(s, ti); else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
+# A Walnut op: a source read; a read of another's words (a task's report, a thread: a relay, never a read of
+# what it names); a read of Walnut's own state (a source read for this turn, naming nothing read); or the
+# receipt of the session's own write. Any other op (a send, a move) reads nothing.
+function wop(s, ti, op) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) return; else if (op ~ WSTATE) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
 
 # A tool call ended.
-function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw) {
+function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw, ar, p, sh, x) {
   tn = dec(rawval(s, "tool_name")); ti = toolinput(s); cmd = ""; srv = ""; name = ""; op = ""
-  if (tn ~ /^mcp__walnut__/) {
-    op = substr(tn, 14)
-    if (op ~ PASSCMD) cmd = dec(rawval(ti, "command"))
-    else if (op == PASSMCP) { srv = "host " dec(rawval(ti, "server")); name = dec(rawval(ti, "tool")) }
-    else if (op !~ SRCREAD) { wop(s, ti, op); return }
-  }
+  if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); ar = ti }
   else if (tn ~ /^mcp__/) { srv = tn; sub(/__[^_]+(_[^_]+)*$/, "", srv); name = substr(tn, length(srv) + 3) }
   else if (tn == "Bash") {
     cmd = dec(rawval(ti, "command"))
-    # A Walnut op run through the CLI is that op: one that coordinates reads no source.
-    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); wop(s, ti, op); return }
+    # A Walnut op run through the CLI is that op, its arguments after its name: the same as through MCP.
+    # The shell around it (before it, and after its quoted JSON: "&& git push") is still a command: one
+    # that writes outside is that write.
+    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) {
+      p = RSTART; op = substr(cmd, p, RLENGTH); sub(/^.* /, "", op); ar = substr(cmd, p + RLENGTH); x = ar; gsub(/'[^']*'/, "", x)
+      sh = substr(cmd, 1, p) (match(x, /&&|[|;]/) ? substr(x, RSTART) : ""); if (kindof(noheredoc(sh)) != "") { op = ""; cmd = sh } else cmd = ""
+    }
   }
   else if (tn ~ NOSRCTOOL) return
+  if (op != "") {
+    # (Its command as JSON, or as the CLI's --command flag; one in a file (@args.json) is not seen: no read.)
+    if (op ~ PASSCMD) { cmd = dec(rawval(ar, "command")); if (cmd == "" && ar ~ /--command/) cmd = ar; if (cmd == "") return }
+    else if (op == PASSMCP) { srv = "host " dec(rawval(ar, "server")); name = dec(rawval(ar, "tool")) }
+    else if (op !~ SRCREAD) { wop(s, ti, op); return }
+  }
   low = tolower(cmd != "" ? cmd : dec(ti))
   k = ""
   if (cmd != "") { cmd = substr(noheredoc(cmd), 1, 20000); if (cmd !~ /(^|[^A-Za-z0-9_-])walnut +tools +call /) k = kindof(cmd) }
@@ -515,6 +522,8 @@ ${PATTERNS}
   SRCREAD = ${str(names(WALNUT_SOURCE_READS))}
   OPS = ${str(REPORT_OPS.join('|'))}
   WSRC = ${str(names(WALNUT_SOURCE_OPS))}
+  WSTATE = ${str(WALNUT_STATE_READ)}
+  WRELAY = ${str(names(WALNUT_RELAYED_READS))}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
