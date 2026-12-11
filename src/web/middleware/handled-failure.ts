@@ -18,7 +18,6 @@ import { forgetFinalAnswer, noteFinalAnswer } from '../../core/hosts/repeat-answ
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
-import { RUN_ID_FIELDS } from '../../providers/host-exec-run-id.js'
 
 export const HANDLED_FAILURE_HEADER = 'x-walnut-handled-failure'
 
@@ -99,14 +98,14 @@ function requestPrint(body: unknown): string {
 /**
  * The mark for a host route's refusal (host_exec, host_mcp_call, host_http, host_copy). Three kinds:
  *  - an answer whose own place counts its repeats (an unknown job or copy: `data.repeats`, above);
- *  - a 429 "no slot free, nothing ran" for an op call that was already refused that way. A busy
- *    call is asked again under its own op id (`x-walnut-op-id`), or under its own run id when it
- *    has one and so no op id (busyCallName): the host's gateway resends it
- *    every few seconds until its time runs out (gateway-core.ts busyRelayAgainMs). 2026-11-23: the
- *    land link relay's runs on clouddev filled its task's four places for ten minutes, and eight
- *    waiting calls logged 92 warn lines until the log-spike alarm rang. A busy call with neither id,
- *    and any other 429, stays a warn each: a slot may be free next time, so a new call is not the
- *    same answer;
+ *  - a 429 busy, "no slot free, nothing ran": a full cap is one condition for each caller and host,
+ *    whichever call meets it, so one warn per caller, host and cap each clock hour (busyKey). A busy call
+ *    asked again by the host's gateway under its op id, a new run of the land link relay under a new
+ *    job id each time, and a new command of a session all meet the same full cap. 2026-11-23 (eight
+ *    waiting calls, resent under their op ids: 92 warn lines), 2026-12-06 (two calls under their own
+ *    run ids: 39) and 2026-12-11 (clouddev's eight places full at load 90: 33 calls from the Mac's
+ *    CLI in an hour, each a new call that waited 20 s) each rang the log-spike alarm. The cap refusal's own info line names who
+ *    held the places (host-exec.ts takeSlot). Any other 429 stays a warn each;
  *  - any other refusal (may_prompt, makes_sound, cwd_missing, a grant refusal...): Walnut decided it
  *    from the request alone, so the same caller sending the same request (its body, less the run id
  *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
@@ -130,34 +129,17 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
     if (noteFinalAnswer(err.data.answerLate === true ? hostLateKey(req) : hostAwayKey(req)) > 0) markRepeatAnswer(res)
     return
   }
-  if (err.code === 'busy' || err.status === 429) {
-    const call = err.code === 'busy' ? busyCallName(req) : null
-    if (!call) return
-    if (noteFinalAnswer(`busy\u0000${req.method} ${req.path}\u0000${call}`) > 0) markRepeatAnswer(res)
+  if (err.code === 'busy') {
+    const repeats = noteFinalAnswer(busyKey(req, typeof err.data.cap === 'string' ? err.data.cap : ''))
+    if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
     return
   }
+  if (err.status === 429) return
   const repeats = noteFinalAnswer(`refusal\u0000${req.method} ${req.path}\u0000${callerOf(req)}\u0000${err.code}\u0000${requestPrint(req.body)}`)
   if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
 }
 
 type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
-
-/**
- * What a busy call's resends share: its op id, else the run id its caller gave it (`job_id`). A
- * host_exec under its own job_id goes with no op id (executor.ts ownRunId, since 2026-12-05), so
- * keyed on the op id alone each resend was a first refusal again: 2026-12-06 two such calls the
- * land link relay sent to clouddev logged 39 warn lines in three minutes and rang the log-spike alarm.
- */
-function busyCallName(req: HostCallRequest): string | null {
-  const opId = req.headers['x-walnut-op-id']
-  if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
-  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}
-  for (const f of RUN_ID_FIELDS) {
-    const id = body[f]
-    if (typeof id === 'string' && id) return `run\u0000${f}\u0000${id.slice(0, 80)}`
-  }
-  return null
-}
 
 /** The host a host call names: the route's `:host`, else its body's `host`, else its path (a copy names no one host). */
 function hostOfCall(req: HostCallRequest): string {
@@ -176,6 +158,17 @@ function hostAwayKey(req: HostCallRequest): string {
  */
 function hostLateKey(req: HostCallRequest, now = Date.now()): string {
   return `late\u0000${hostOfCall(req)}\u0000${callerOf(req)}\u0000${Math.floor(now / 3_600_000)}`
+}
+
+/**
+ * A full cap this caller met on its host in this clock hour, on this route: never forgotten by a call
+ * that got a slot between (a cap full for minutes frees and fills again many times), and a new hour's
+ * first is a warn again, as a slow host's late answers (hostLateKey). Each cap (`data.cap`: the
+ * task's own, the host's for work, the host's for waits) is its own signal: a task at its own four
+ * does not hide a host full for everyone.
+ */
+function busyKey(req: HostCallRequest, cap: string, now = Date.now()): string {
+  return `busy\u0000${req.method} ${req.path}\u0000${hostOfCall(req)}\u0000${callerOf(req)}\u0000${cap}\u0000${Math.floor(now / 3_600_000)}`
 }
 
 /** This caller's call on its host was answered: the host's next away answer is a new outage's first (warn). */

@@ -422,7 +422,15 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
       // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
       // its eight places were held for two hours by test runs that had hung).
       const holders = holdersOf(capPlaces(full, caller.taskId, host), jobId)
-      const data = holders.length ? { running: holders } : {}
+      const data: Record<string, unknown> = { cap: full, ...(holders.length ? { running: holders } : {}) }
+      // The request log's 429 line names neither the caller's task nor who held the places, and
+      // its repeats log at info (handled-failure.ts busyKey): this line keeps both for the
+      // investigation (2026-12-11: a full clouddev's refusals could not be traced to their holders).
+      log.session.info('host exec: cap full, nothing ran', {
+        taskId: caller.taskId, host, jobId, cap: full, waitedMs: Date.now() - t0,
+        holders: holders.slice(0, 12).map((h) => `${h.jobId} ${h.taskId} on ${h.host}${h.waitOnly ? ' waits' : ''}${h.ranMs !== undefined ? ` ${Math.round(h.ranMs / 1000)}s` : ''}`),
+        ...(holders.length > 12 ? { moreHolders: holders.length - 12 } : {}),
+      })
       if (full === 'task') {
         const how = holdersSaid(holders, caller.taskId) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
         throw new HostExecError(`This task already runs ${MAX_RUNNING_PER_TASK} host_exec commands, the most it may run at once on all hosts together, ${late}.${how}`, 429, 'busy', data)

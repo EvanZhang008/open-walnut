@@ -19,7 +19,7 @@ import { requestLogger } from '../../../src/web/middleware/request-logger.js'
 import { markRepeatAnswerIf, markHostRefusalRepeat, noteHostAnswered } from '../../../src/web/middleware/handled-failure.js'
 import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/host-unreachable-answer.js'
 import { log } from '../../../src/logging/index.js'
-import { lostRunLines, idempotentByRunId, RUN_ID_FIELDS, RUN_ID_IDEMPOTENT_OPS } from '../../../src/providers/host-exec-run-id.js'
+import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -68,7 +68,7 @@ describe('request log: a repeated final answer', () => {
 })
 
 /** One host call through the request logger and the refusal mark: its warn and info lines, and the `repeats` its answer carries. */
-function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clouddev/exec', code = status === 429 ? 'busy' : 'exec_grant_required', body: unknown = { command: `echo ${opId ?? 'none'}` }, sid = ''): { warn: number; info: number; repeats?: unknown } {
+function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clouddev/exec', code = status === 429 ? 'busy' : 'exec_grant_required', body: unknown = { command: `echo ${opId ?? 'none'}` }, sid = '', data0: Record<string, unknown> = {}): { warn: number; info: number; repeats?: unknown } {
   const warn = vi.spyOn(log.web, 'warn')
   const info = vi.spyOn(log.web, 'info')
   const res = new EventEmitter() as unknown as Response & EventEmitter
@@ -79,7 +79,7 @@ function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clo
   const headers: Record<string, string> = { ...(opId ? { 'x-walnut-op-id': opId } : {}), ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }
   const req = { method: 'POST', originalUrl: url, path: url, query: {}, headers, body } as unknown as Request
   requestLogger(req, res, () => {})
-  const data: Record<string, unknown> = {}
+  const data: Record<string, unknown> = { ...data0 }
   markHostRefusalRepeat(req, res, { status, code, data })
   res.emit('finish')
   const mine = (calls: unknown[][]) => calls.filter(([m]) => String(m).startsWith(`POST ${url} `)).length
@@ -88,51 +88,92 @@ function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clo
   return out
 }
 
-describe('request log: a busy call asked again under its op id or its own run id', () => {
-  // 2026-11-23: eight host_exec calls the land link relay sent to clouddev waited for a slot, each
-  // asked again by the gateway under its own op id about every 5 s: 92 warn lines in ten minutes.
+describe('request log: a full cap is one warn line per caller and host each clock hour', () => {
+  // 2026-11-23: eight host_exec calls waited for a slot on clouddev, each asked again by the gateway
+  // under its own op id about every 5 s: 92 warn lines in ten minutes. 2026-12-06: two calls under
+  // their own run ids (no op id), 39 in three minutes. 2026-12-11: clouddev's eight places full at
+  // load 90, and 33 calls from the Mac's CLI in an hour, each a NEW call under a new id that waited
+  // 20 s: keyed on the call, each was a first again. A full cap is one condition, whichever call meets it.
+  const inOneHour = (body: () => void) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try { vi.setSystemTime(Date.UTC(2026, 11, 11, 12, 0, 30)); body() } finally { vi.useRealTimers() }
+  }
+  const job = (id: string) => ({ command: `echo ${id}`, background: true, job_id: id })
 
-  it('the first refusal of a call is a warn line, each resend of it is info', () => {
-    expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
-    for (let i = 0; i < 11; i++) expect(fire(429, 'oc-a-0')).toEqual({ warn: 0, info: 1 })
-    // Another call is its own signal, and so is the same op id on another route.
-    expect(fire(429, 'oc-b-0')).toEqual({ warn: 1, info: 0 })
-    expect(fire(429, 'oc-a-0', '/api/v1/hosts/clouddev/http')).toEqual({ warn: 1, info: 0 })
+  it('the first busy refusal is a warn line; every later one from that caller on that host is info, whatever call it is', () => {
+    inOneHour(() => {
+      expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
+      // The same call resent under its op id, under its run id, a new call under a new id, a call with no id at all.
+      for (let i = 0; i < 5; i++) expect(fire(429, 'oc-a-0')).toMatchObject({ warn: 0, info: 1 })
+      for (let i = 0; i < 5; i++) expect(fire(429, undefined, undefined, 'busy', job('hx-link-1'))).toMatchObject({ warn: 0, info: 1 })
+      for (let i = 0; i < 30; i++) expect(fire(429, undefined, undefined, 'busy', job(`hx-link-new-${i}`))).toMatchObject({ warn: 0, info: 1 })
+      expect(fire(429, 'oc-b-0')).toMatchObject({ warn: 0, info: 1 })
+      expect(fire(429, undefined)).toMatchObject({ warn: 0, info: 1 })
+    })
   })
 
-  it('a busy call under its own run id (no op id) is one warn line, each resend of it info', () => {
-    // 2026-12-06: since a host_exec under its caller's job_id goes with no op id (executor.ts
-    // ownRunId), two such calls the land link relay sent to clouddev logged 39 warn lines in three minutes.
-    const body = (job: string) => ({ command: 'true', background: true, job_id: job })
-    expect(fire(429, undefined, undefined, 'busy', body('hx-link-1'))).toEqual({ warn: 1, info: 0 })
-    for (let i = 0; i < 5; i++) expect(fire(429, undefined, undefined, 'busy', body('hx-link-1'))).toEqual({ warn: 0, info: 1 })
-    // Another run is its own signal.
-    expect(fire(429, undefined, undefined, 'busy', body('hx-link-2'))).toEqual({ warn: 1, info: 0 })
+  it('a repeat carries how many came before, so a loop reading it can tell the cap stays full', () => {
+    inOneHour(() => {
+      expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, 'oc-b-0')).toEqual({ warn: 0, info: 1, repeats: 1 })
+      expect(fire(429, 'oc-c-0')).toEqual({ warn: 0, info: 1, repeats: 2 })
+    })
   })
 
-  it('every op that goes with no op id names a run id the busy count keys on (the class guard)', () => {
-    // The executor drops the op id only for a call idempotentByRunId says yes to.
-    const exec = read('src/ops/executor.ts')
-    for (const m of exec.matchAll(/ownRunId: true/g)) {
-      const around = exec.slice(Math.max(0, m.index! - 120), m.index! + 20)
-      expect(around).toMatch(/idempotentByRunId\(/)
-    }
-    expect(RUN_ID_IDEMPOTENT_OPS.length).toBeGreaterThan(0)
-    for (const op of RUN_ID_IDEMPOTENT_OPS) {
-      const field = RUN_ID_FIELDS.find((f) => idempotentByRunId(op, { [f]: 'hx-guard' }))
-      expect(field, op).toBeTruthy()
-      const body = { command: 'true', [field!]: `hx-guard-${op}` }
-      expect(fire(429, undefined, undefined, 'busy', body)).toEqual({ warn: 1, info: 0 })
-      expect(fire(429, undefined, undefined, 'busy', body), op).toEqual({ warn: 0, info: 1 })
-    }
+  it('each cap is its own signal: a task at its own four does not hide a host full for everyone', () => {
+    inOneHour(() => {
+      const cap = (c: string, id: string) => fire(429, undefined, undefined, 'busy', job(id), '', { cap: c })
+      expect(cap('task', 'hx-t-1')).toEqual({ warn: 1, info: 0 })
+      expect(cap('task', 'hx-t-2')).toEqual({ warn: 0, info: 1, repeats: 1 })
+      expect(cap('host', 'hx-h-1')).toEqual({ warn: 1, info: 0 })
+      expect(cap('host', 'hx-h-2')).toEqual({ warn: 0, info: 1, repeats: 1 })
+      expect(cap('host-waits', 'hx-w-1')).toEqual({ warn: 1, info: 0 })
+    })
   })
 
-  it('a busy call with neither an op id nor a run id, and any other 429, stay a warn each: a slot may be free next time', () => {
-    expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
-    expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
-    // A 429 of another kind is no busy resend: a warn each.
+  it('every busy refusal takeSlot throws names its cap in the answer (the key the count splits on)', () => {
+    const text = read('src/core/hosts/host-exec.ts')
+    const fn = text.slice(text.indexOf('async function takeSlot('), text.indexOf('\n}\n', text.indexOf('async function takeSlot(')))
+    const throws = [...fn.matchAll(/new HostExecError\([^\n]*?429, 'busy', (\w+)\)/g)]
+    expect(throws.length).toBe(3)
+    for (const m of throws) expect(m[1]).toBe('data')
+    expect(fn).toMatch(/const data: Record<string, unknown> = \{ cap: full,/)
+  })
+
+  it('another caller, another host or another route is its own first', () => {
+    inOneHour(() => {
+      expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, 'oc-a-0', undefined, 'busy', undefined, 'sid-b')).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, 'oc-a-0', '/api/v1/hosts/olddev/exec')).toEqual({ warn: 1, info: 0 })
+      expect(fire(429, 'oc-a-0', '/api/v1/hosts/clouddev/http')).toEqual({ warn: 1, info: 0 })
+    })
+  })
+
+  it('a cap full all day says so once each clock hour per caller and host', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 11, 9, 0, 30))
+      let warn = 0
+      // A refusal of a new call every two minutes for three hours.
+      for (let i = 0; i < 90; i++) {
+        warn += fire(429, undefined, undefined, 'busy', job(`hx-day-${i}`)).warn
+        vi.setSystemTime(Date.now() + 2 * 60_000)
+      }
+      expect(warn).toBe(3)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a 429 of another kind is no full cap: a warn each', () => {
     expect(fire(429, 'oc-d-0', undefined, 'throttled')).toEqual({ warn: 1, info: 0 })
     expect(fire(429, 'oc-d-0', undefined, 'throttled')).toEqual({ warn: 1, info: 0 })
+  })
+
+  it('the cap refusal itself logs who held the places, at info (the request log line names neither)', () => {
+    const text = read('src/core/hosts/host-exec.ts')
+    const at = text.indexOf("log.session.info('host exec: cap full, nothing ran'")
+    expect(at).toBeGreaterThan(0)
+    const line = text.slice(at, text.indexOf('})', at))
+    for (const k of ['taskId', 'host', 'cap', 'holders']) expect(line).toContain(k)
   })
 
   it('every 429 a host call throws in src/core/hosts is a busy refusal (the kind a resend repeats)', () => {
