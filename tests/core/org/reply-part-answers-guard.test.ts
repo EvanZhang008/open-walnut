@@ -259,7 +259,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
   it('a hand-off is noted only in the listed places, and every task route that hands work on goes through handOffThread', () => {
     expect(sites(/\bnoteHandedOn\(/g, /function noteHandedOn\(/)).toEqual(Object.keys(HANDED_ON).sort())
     // By file: the routes are one long handler each (task_create, task_send, task_start).
-    expect([...new Set(sites(/\bhandOffThread\(/g, /function handOffThread\(/).map((x) => x.split(' ')[0]))]).toEqual(['src/web/routes/api-v1.ts', 'src/web/routes/messages-v1.ts', 'src/web/routes/task-v1.ts'])
+    // And the drain's door for a send its host delivered by itself (thread-handoff-run.ts handOffOfHostDelivery, HOST_HANDOFF_PATHS).
+    expect([...new Set(sites(/\bhandOffThread\(/g, /function handOffThread\(/).map((x) => x.split(' ')[0]))]).toEqual(['src/core/org/thread-handoff-run.ts', 'src/web/routes/api-v1.ts', 'src/web/routes/messages-v1.ts', 'src/web/routes/task-v1.ts'])
+    expect(sites(/\bhandOffThread\(/g, /function handOffThread\(/).filter((x) => x.startsWith('src/core/org/thread-handoff-run.ts'))).toEqual(['src/core/org/thread-handoff-run.ts handOffOfHostDelivery'])
   })
 
   /**
