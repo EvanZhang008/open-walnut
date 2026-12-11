@@ -28,11 +28,15 @@
  *
  * And the reader side of the second class: every stylesheet that reads `--fullscreen-left`
  * belongs to a component that retains the area while it shows, or its sheet would start at a
- * stale edge.
+ * stale edge. The variable is not inherited and is written on the reading boxes alone
+ * (FULLSCREEN_LEFT_READERS), so every rule that reads it names one of them as its subject: a box
+ * inside one would read the 0px fallback. Written on <html> until 2026-12-11, a sheet's first full
+ * screen on a page restyled the whole document (31,797 elements on the heavy Home fixture).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { FULLSCREEN_LEFT_READERS as LEFT_BOXES } from '../../web/src/components/layout/fullscreen-area';
 
 const ROOT = join(__dirname, '../..');
 const WEB_SRC = join(ROOT, 'web/src');
@@ -144,7 +148,6 @@ const SMALL_BOX: Record<string, string> = {
 
 /** Writes on <html> or <body> that stay, and when each runs. */
 const ROOT_WRITES: Record<string, string> = {
-  'components/layout/fullscreen-area.ts x1': 'only while a full screen sheet that reads it is on screen',
   'components/layout/PhoneStatusRow.tsx x1': 'the phone layout only: its status row changing height',
   'hooks/useVisualViewportInset.ts x1': 'the phone layout only: the keyboard, once a frame at most',
   'utils/scrollbar-metrics.ts x1': 'once, when the app starts',
@@ -213,5 +216,30 @@ describe('layout animation guard', () => {
         expect(readFileSync(join(WEB_SRC, component), 'utf8'), `${component} must call useFullscreenArea`).toMatch(/useFullscreenArea\(/);
       }
     }
+  });
+
+  it('every rule that reads --fullscreen-left names a box it is written on as its subject', () => {
+    // A compound's classes and attribute tests, with :has() / :not() / :is() taken out.
+    const parts = (compound: string) => {
+      const bare = compound.replace(/:(?:has|not|is|where)\((?:[^()]|\([^()]*\))*\)/g, '');
+      return { classes: new Set(bare.match(/\.[\w-]+/g) ?? []), attrs: new Set(bare.match(/\[[^\]]+\]/g) ?? []) };
+    };
+    const boxes = LEFT_BOXES.split(',').map((sel) => parts(sel.trim()));
+    let seen = 0;
+    for (const file of stylesheets) {
+      const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of css.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+        if (!/var\(\s*--fullscreen-left(?![\w-])/.test(m[2]!)) continue;
+        for (const sel of m[1]!.trim().split(/,(?![^(]*\))/).map((x) => x.trim())) {
+          seen += 1;
+          // A pseudo-element (::before, ::backdrop) has no inline style of its own and inherits from its box.
+          expect(sel.includes('::'), `${rel(file)}: \`${sel}\` reads --fullscreen-left on a pseudo-element, which never gets it (it is not inherited)`).toBe(false);
+          const subject = parts(sel.replace(/:(?:has|not|is|where)\((?:[^()]|\([^()]*\))*\)/g, '').split(/\s*[>~+]\s*|\s+/).pop()!);
+          const named = boxes.some((b) => [...b.classes].every((c) => subject.classes.has(c)) && [...b.attrs].every((a) => subject.attrs.has(a)));
+          expect(named, `${rel(file)}: \`${sel}\` reads --fullscreen-left on a box it is not written on (it is not inherited). Read it on one of FULLSCREEN_LEFT_READERS (components/layout/fullscreen-area.ts), or add that box there`).toBe(true);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(8);
   });
 });

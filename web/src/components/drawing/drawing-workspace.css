@@ -16,7 +16,7 @@
 }
 /* Full screen: the same element over the page area (drawing-overlay.ts lifts the ancestors that
    would hold it in their box). Like every full screen in Walnut (styles/fullscreen-tab.css), the
-   sidebar beside it stays usable: AppShell writes the page area's left edge to --fullscreen-left.
+   sidebar beside it stays usable: the page area's left edge is written on it as --fullscreen-left.
    From the composer's dialog, which already covers the window, it covers the window.
    FULLSCREEN_Z there: above the page's sheets, under the composer's dialog and the menus over it. */
 .drawing-workspace[data-fullscreen="true"] {

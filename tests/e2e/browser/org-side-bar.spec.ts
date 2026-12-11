@@ -477,7 +477,8 @@ test('full screen is the pop-up sheet with margins, kept across a reload; close 
   // The session panel's sheet: over the page area beside the sidebar, a margin on every side
   // (about a tenth of the area left and right), the backdrop around it. Never the whole window.
   const area = await page.evaluate(() => {
-    const left = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fullscreen-left')) || 0
+    // Written on the sheet itself (fullscreen-area.ts), not inherited.
+    const left = parseFloat(getComputedStyle(document.querySelector('[data-testid="org-rail"]')!).getPropertyValue('--fullscreen-left')) || 0
     return { left, width: window.innerWidth - left, height: window.innerHeight }
   })
   await expect.poll(async () => (await box()).width).toBeGreaterThan(railBefore.width + 300)

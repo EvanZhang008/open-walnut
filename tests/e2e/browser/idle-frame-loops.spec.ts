@@ -69,18 +69,18 @@ test('a streaming session and its full-screen sheet ask for no frame while nothi
   const sheet = await framesWhileStill(page)
   expect(sheet, `frame callbacks in 3 s of a still full-screen sheet: ${sheet}`).toBeLessThan(20)
 
-  // The sheet moved over by no press or key (the page area's left edge on <html>, as the sidebar
-  // writes it): its edges still follow it.
+  // The sheet moved over by no press or key (the page area's left edge on the sheet, as the
+  // sidebar writes it): its edges still follow it.
   const edge = page.getByTestId('sheet-width-edge-left')
   const lefts = async () => ({
     panel: await panel.evaluate((el) => el.getBoundingClientRect().left),
     edge: await edge.evaluate((el) => el.getBoundingClientRect().left),
   })
   const before = await lefts()
-  await page.evaluate(() => {
-    const root = document.documentElement
-    const was = parseFloat(getComputedStyle(root).getPropertyValue('--fullscreen-left')) || 0
-    root.style.setProperty('--fullscreen-left', `${was + 120}px`)
+  await panel.evaluate((el) => {
+    const sheet = el as HTMLElement
+    const was = parseFloat(getComputedStyle(sheet).getPropertyValue('--fullscreen-left')) || 0
+    sheet.style.setProperty('--fullscreen-left', `${was + 120}px`)
   })
   await expect.poll(async () => (await lefts()).panel - before.panel, { timeout: 5_000 }).toBeGreaterThan(40)
   expect(await panel.evaluate((el) => Math.round(el.getBoundingClientRect().width)), 'the sheet slid, at its dragged width').toBe(800)

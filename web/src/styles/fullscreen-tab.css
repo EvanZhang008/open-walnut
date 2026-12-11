@@ -1,8 +1,8 @@
 /* Full screen is the full screen of the TAB, not of the app (2026-10-27, the
    user: "during full screen I can still go from home to org"). A promoted panel
    is the same sheet as before, laid over the page area beside the sidebar, which
-   stays usable; AppShell writes the page area's left edge to --fullscreen-left
-   (0 on a phone, where the sidebar is a drawer). The gutter keeps a strip of
+   stays usable; AppShell measures the page area's left edge, written to --fullscreen-left
+   on the sheet and its backdrop (0 on a phone, where the sidebar is a drawer). The gutter keeps a strip of
    backdrop around the sheet, so a click outside still leaves full screen. The
    dock and the workflow card take the same area but are not kept across routes:
    a sidebar click navigates, and that route change ends their full screen.
@@ -26,6 +26,11 @@
 @property --sheet-host-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --sheet-host-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --sheet-drag-side { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* The page area's left edge (components/layout/fullscreen-area.ts): written on each box below that
+   reads it, never on the root, where one write restyled the whole document (a sheet's first full
+   screen on a page, 2026-12-11). Untyped with no initial value, so a box without it takes its
+   readers' 0px fallback. */
+@property --fullscreen-left { syntax: '*'; inherits: false; }
 /* The review column's width (useReviewSidebar): written on the sheet and on the history, each of
    which reads its own. Untyped and with no initial value, so a box without it takes its readers'
    300px fallback. */

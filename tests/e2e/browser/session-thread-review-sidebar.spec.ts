@@ -293,7 +293,7 @@ test.describe('the fullscreen review sidebar', () => {
     await goFullscreen(panel)
     await expect(panel.locator('.session-history[data-review-sidebar="open"]')).toHaveCount(1, { timeout: 15_000 })
     const geometry = () => panel.evaluate((root) => {
-      const left = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fullscreen-left')) || 0
+      const left = parseFloat(getComputedStyle(root).getPropertyValue('--fullscreen-left')) || 0
       const r = root.getBoundingClientRect()
       const text = root.querySelector('.session-history [data-message-id][data-msg-role="assistant"] .session-msg-content')!.getBoundingClientRect()
       return { area: innerWidth - left, marginLeft: r.left - left, marginRight: innerWidth - r.right, width: r.width, text: text.width }

@@ -8,7 +8,8 @@
  * of the slide with no sheet open to read it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createFullscreenArea } from '../../web/src/components/layout/fullscreen-area';
+import { parseHTML } from 'linkedom';
+import { FULLSCREEN_LEFT_VAR, createFullscreenArea, fullscreenArea } from '../../web/src/components/layout/fullscreen-area';
 import { LEAD_HOLD_MS, SLIDE_MS, createLeadSlide, slideDistance } from '../../web/src/utils/layout-slide';
 
 describe('fullscreen area', () => {
@@ -41,7 +42,7 @@ describe('fullscreen area', () => {
     expect(area.inUse()).toBe(false);
   });
 
-  it('skips a write of the value already there', () => {
+  it('a move skips an edge already written, while each sheet that shows gets it (its boxes are new)', () => {
     const writes: string[] = [];
     const area = createFullscreenArea((value) => writes.push(value));
     area.bind(() => 240);
@@ -50,7 +51,7 @@ describe('fullscreen area', () => {
     area.moved();
     release();
     area.retain();
-    expect(writes).toEqual(['240px']);
+    expect(writes).toEqual(['240px', '240px']);
   });
 
   it('stays in use until every sheet has left, and a release counts once', () => {
@@ -83,6 +84,40 @@ describe('fullscreen area', () => {
     expect(writes).toEqual([]);
     area.bind(() => 56);
     expect(writes).toEqual(['56px']);
+  });
+});
+
+describe('where the edge is written', () => {
+  afterEach(() => { delete (globalThis as Record<string, unknown>).document; });
+
+  it('on each reading box on screen, never on <html> nor on a box inside a sheet; a sheet drawn later gets it when it shows', () => {
+    // 2026-12-11: on <html> (inherited by every element), a sheet's first full screen on a page
+    // restyled the whole document: 31,797 elements on the heavy Home fixture.
+    const { document } = parseHTML('<!DOCTYPE html><html><body><div class="session-panel open-walnut-fullscreen"><div class="inner"></div></div><div class="open-walnut-fullscreen-backdrop"></div><div class="drawing-workspace" data-fullscreen="false"></div></body></html>');
+    (globalThis as Record<string, unknown>).document = document;
+    // linkedom answers undefined for a property that is not there.
+    const read = (sel: string) => document.querySelector<HTMLElement>(sel)!.style.getPropertyValue(FULLSCREEN_LEFT_VAR) ?? '';
+    let left = 240;
+    const unbind = fullscreenArea.bind(() => left);
+    const release = fullscreenArea.retain();
+    expect(document.documentElement.style.getPropertyValue(FULLSCREEN_LEFT_VAR) ?? '').toBe('');
+    expect(read('.open-walnut-fullscreen')).toBe('240px');
+    expect(read('.open-walnut-fullscreen-backdrop')).toBe('240px');
+    expect(read('.inner')).toBe('');
+    expect(read('.drawing-workspace'), 'a drawing that is not full screen reads nothing').toBe('');
+    // A second sheet drawn later (a file's own full screen over the chat) retains when it shows.
+    document.body.insertAdjacentHTML('beforeend', '<div class="file-content-view fv-fullscreen"></div><div class="fv-fullscreen-backdrop"></div>');
+    const second = fullscreenArea.retain();
+    expect(read('.fv-fullscreen')).toBe('240px');
+    expect(read('.fv-fullscreen-backdrop')).toBe('240px');
+    // The sidebar moves: every reading box follows.
+    left = 56;
+    fullscreenArea.moved();
+    for (const sel of ['.open-walnut-fullscreen', '.open-walnut-fullscreen-backdrop', '.fv-fullscreen', '.fv-fullscreen-backdrop']) expect(read(sel), sel).toBe('56px');
+    second();
+    release();
+    unbind();
+    expect(fullscreenArea.inUse()).toBe(false);
   });
 });
 

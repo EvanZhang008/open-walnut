@@ -161,7 +161,6 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--voice-level': LEAF, '--folder-depth': LEAF, '--board-depth': LEAF, '--composer-popover-room': 'the composer; read by its palette inside',
   '--draft-v6-rl-rows': ONCE, '--va-cols': ONCE, '--scale-round-x': ONCE, '--scale-round-y': ONCE, '--wn-scrollbar-h': ONCE,
   '--phone-status-h': ONCE, '--settings-gutter': ONCE, '--cal-hour-px': ONCE, '--cal-slot-px': ONCE,
-  '--fullscreen-left': 'the root: every sheet inside reads it; written only while a sheet shows, and only when the edge moved',
   '--wn-keyboard-inset': 'the root on a phone (the keyboard): read throughout the page',
   '--corner-stack-spacer': "inside: read by boxes' ::after, which WebKit gives no non-inherited property",
   '--session-top-room': 'inside: the top strip of a chat and its cards', '--session-top-extra': 'inside: the top strip of a chat and its cards',

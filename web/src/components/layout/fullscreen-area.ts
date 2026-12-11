@@ -1,6 +1,6 @@
 /**
- * Where a full screen sheet's area starts: `--fullscreen-left` on `<html>`, written only
- * while a sheet that reads it is on screen.
+ * Where a full screen sheet's area starts: `--fullscreen-left`, written on the boxes that read
+ * it (FULLSCREEN_LEFT_READERS), and only while a sheet that reads it is on screen.
  *
  * 2026-11-22, the user, in the Mac app: "the sidebar is extremely laggy when I open and
  * close it, and many animations feel laggy." Measured in the system WebKit on the page he
@@ -16,8 +16,15 @@
  * and keeps it current until the sheet leaves. With no reader a move of the page area costs
  * nothing. A write of a value already there is skipped.
  *
- * Every rule that reads the variable belongs to a component that retains the area:
- * tests/web/layout-animation-guard.test.ts lists them and fails on a reader that is not there.
+ * It was written on `<html>` until 2026-12-11, so a sheet's first full screen on a page, and
+ * its first after each sidebar move, still restyled the whole document once: a 31,797-element
+ * style pass in a trace of the heavy Home fixture, 120 to 140 ms of the click's 100 ms first
+ * frame in Chromium. It is registered not inherited (fullscreen-tab.css) and written on each
+ * box whose own rule reads it, so a write restyles those few boxes alone.
+ *
+ * Every rule that reads the variable belongs to a component that retains the area, and names
+ * one of the reading boxes as its subject: tests/web/layout-animation-guard.test.ts fails on
+ * one that does not.
  */
 import { useLayoutEffect } from 'react';
 
@@ -38,16 +45,20 @@ export interface FullscreenArea {
   inUse(): boolean;
 }
 
+/**
+ * `write` puts the value on every reading box on screen. A sheet that retains the area is a new
+ * box, so a retain always writes; a move writes only an edge that changed.
+ */
 export function createFullscreenArea(write: (value: string) => void): FullscreenArea {
   let read: (() => number) | null = null;
   let settle: (() => void) | undefined;
   let readers = 0;
   let written: string | null = null;
-  const publish = (): void => {
+  const publish = (always: boolean): void => {
     if (!read) return;
     settle?.();
     const value = `${read()}px`;
-    if (value === written) return;
+    if (value === written && !always) return;
     written = value;
     write(value);
   };
@@ -55,13 +66,13 @@ export function createFullscreenArea(write: (value: string) => void): Fullscreen
     bind(next, nextSettle) {
       read = next;
       settle = nextSettle;
-      if (readers > 0) publish();
+      if (readers > 0) publish(true);
       return () => { if (read === next) { read = null; settle = undefined; } };
     },
-    moved() { if (readers > 0) publish(); },
+    moved() { if (readers > 0) publish(false); },
     retain() {
       readers += 1;
-      publish();
+      publish(true);
       let released = false;
       return () => {
         if (released) return;
@@ -73,8 +84,20 @@ export function createFullscreenArea(write: (value: string) => void): Fullscreen
   };
 }
 
+/**
+ * The boxes whose own rules read `--fullscreen-left`: each sheet of FULLSCREEN_SHEETS and the
+ * backdrops and overlay beside them. Nothing inside them sees it (it is not inherited).
+ */
+export const FULLSCREEN_LEFT_READERS = [
+  '.open-walnut-fullscreen', '.open-walnut-fullscreen-backdrop', '.fv-fullscreen', '.fv-fullscreen-backdrop',
+  '.notes-popup-sheet', '.notes-popup-sheet-overlay', '.drawing-workspace[data-fullscreen="true"]',
+].join(', ');
+
 export const fullscreenArea = createFullscreenArea((value) => {
-  document.documentElement.style.setProperty(FULLSCREEN_LEFT_VAR, value);
+  for (const box of document.querySelectorAll<HTMLElement>(FULLSCREEN_LEFT_READERS)) {
+    // A box that holds it already is left alone.
+    if (box.style.getPropertyValue(FULLSCREEN_LEFT_VAR) !== value) box.style.setProperty(FULLSCREEN_LEFT_VAR, value);
+  }
 });
 
 /**
@@ -93,7 +116,11 @@ export const FULLSCREEN_SHEETS: Record<string, string> = {
 };
 export const FULLSCREEN_SHEET_SELECTOR = Object.values(FULLSCREEN_SHEETS).join(', ');
 
-/** Call from every component whose full screen rule reads `--fullscreen-left`. */
-export function useFullscreenArea(active: boolean): void {
-  useLayoutEffect(() => (active ? fullscreenArea.retain() : undefined), [active]);
+/**
+ * Call from every component whose full screen rule reads `--fullscreen-left`. `boxes` changes
+ * when the reading boxes it draws change while it stays active (a backdrop that comes back with
+ * its page), so the new ones are written too.
+ */
+export function useFullscreenArea(active: boolean, boxes?: unknown): void {
+  useLayoutEffect(() => (active ? fullscreenArea.retain() : undefined), [active, boxes]);
 }

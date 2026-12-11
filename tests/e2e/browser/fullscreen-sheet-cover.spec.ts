@@ -83,7 +83,7 @@ async function cover(page: Page): Promise<Cover> {
     if (!sheet) throw new Error('no full-screen sheet on screen')
     const s = sheet.getBoundingClientRect()
     // The shared sheet's box (fullscreen-tab.css), from the same inputs the stylesheet reads.
-    const left = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fullscreen-left')) || 0
+    const left = parseFloat(getComputedStyle(sheet).getPropertyValue('--fullscreen-left')) || 0
     const area = innerWidth - left
     const side = Math.max(12, Math.min(area * 0.1, (area - 960) / 2))
     const want: [number, number, number, number] = [left + side, 12, innerWidth - side, innerHeight - 12]

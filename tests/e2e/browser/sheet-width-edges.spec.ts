@@ -289,14 +289,14 @@ test('nothing inside a full-screen sheet is fixed: the Mac app\'s WebKit would s
   };
   await expect.poll(offBy, { message: 'the edges sit on the sheet\'s sides' }).toBeLessThanOrEqual(1);
   // A dragged width, then the sidebar slides the sheet over without resizing it (--fullscreen-left
-  // on <html>, what opening the sidebar writes): the edges follow.
+  // on the sheet, what opening the sidebar writes): the edges follow.
   await dragEdge(page, right, -80);
   const before = (await panel.boundingBox())!;
-  await page.evaluate(() => document.documentElement.style.setProperty('--fullscreen-left', '240px'));
+  await panel.evaluate((p) => (p as HTMLElement).style.setProperty('--fullscreen-left', '240px'));
   await expect.poll(async () => Math.round((await panel.boundingBox())!.x - before.x), { message: 'the sheet slid over' }).toBeGreaterThan(50);
   expect(Math.round((await panel.boundingBox())!.width), 'it kept its width').toBe(Math.round(before.width));
   await expect.poll(offBy, { message: 'the edges follow a sheet the sidebar moved' }).toBeLessThanOrEqual(1);
-  await page.evaluate(() => document.documentElement.style.removeProperty('--fullscreen-left'));
+  await panel.evaluate((p) => (p as HTMLElement).style.removeProperty('--fullscreen-left'));
   // A sheet opened over this one (a file's own full screen hides the session sheet under it): its
   // edges go too, and come back with it.
   await panel.evaluate((p) => { const v = document.createElement('div'); v.className = 'file-content-view fv-fullscreen'; v.id = 'pw-over'; p.appendChild(v); });

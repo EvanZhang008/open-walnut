@@ -516,10 +516,10 @@ test('a full screen sheet lies beside the side bar, and a narrow window keeps it
   await agendaToggle(page).click()
   await expect(agendaPane(page)).toBeVisible()
   // What the sheets read for the page area's left edge is the side bar's right edge. It is
-  // written only while a sheet is on screen (fullscreen-area.ts: a write restyles the whole
-  // document), so it is read below, once the sheet shows.
+  // written only while a sheet is on screen, and on the sheet itself (fullscreen-area.ts: on the
+  // root a write restyled the whole document), so it is read below off the sheet, once it shows.
   const gap = () => page.evaluate(() => {
-    const left = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fullscreen-left')) || 0
+    const left = parseFloat(getComputedStyle(document.querySelector('.open-walnut-fullscreen')!).getPropertyValue('--fullscreen-left')) || 0
     return Math.round(left - document.querySelector('[data-testid="page-side-bar"]')!.getBoundingClientRect().right)
   })
 

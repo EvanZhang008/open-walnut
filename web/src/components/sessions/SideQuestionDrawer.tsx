@@ -325,7 +325,8 @@ function SideQuestionDrawerBody({
   // the user: "can also full screen like the outside"): the tab's one full-screen
   // state, kept across a reload as a place inside the panel's own.
   const fullscreenPlace = sheetAt && sessionId ? `side-threads|${sheetAt}` : undefined;
-  const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: fullscreenPlace });
+  // `drawn`: the sheet is the open drawer, which a kept full screen opens a render after it starts.
+  const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: fullscreenPlace, drawn: expanded });
   // Closing the drawer ends its full screen; a full screen that comes back with no
   // drawer open (a reload, a return to the page) opens it.
   // Full screen hides the rest of the composer row (globals.css): marks painted there re-check.

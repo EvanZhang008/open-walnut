@@ -120,6 +120,13 @@ export interface UseFullscreenOptions {
   place?: string;
   /** A phone layer replaces desktop chrome while its fullscreen place stays kept. */
   phoneLayer?: boolean;
+  /**
+   * Whether the consumer draws its sheet now (default true). A sheet that is drawn a render after
+   * its full screen starts (a drawer that opens itself when a kept full screen comes back) says so,
+   * so `--fullscreen-left` is written on it once it is there (fullscreen-area.ts writes the boxes
+   * on screen).
+   */
+  drawn?: boolean;
 }
 
 export function useFullscreen(options: UseFullscreenOptions = {}) {
@@ -145,8 +152,10 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   const phoneSurface = options.phoneLayer === true && phone;
   const shownFullscreen = isFullscreen && !phoneSurface;
   const active = shownFullscreen && !away;
-  // The sheet's rules read --fullscreen-left, written only while a sheet asks for it.
-  useFullscreenArea(shownFullscreen);
+  // The sheet's rules read --fullscreen-left, written only while a sheet asks for it, on the sheet
+  // and its backdrop once they are drawn; the backdrop comes back with the page (away), so that
+  // writes it again.
+  useFullscreenArea(shownFullscreen && options.drawn !== false, away);
   const leave = useCallback(() => { if (tab) releaseFullscreen(id, place); else setOwnFlag(false); }, [tab, id, place]);
 
   // Timed: "I click outside to get out and it takes like 3 seconds" was reported

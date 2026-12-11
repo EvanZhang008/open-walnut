@@ -234,11 +234,12 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     panel.toggleAttribute('data-sheet-wide', wide);
     apply(panel, stored(widthKey));
     // The sheet's box is the one source. A drag, a key, a window resize and the review column
-    // resize the panel or change its own attributes (measured at once by the observers); the sidebar
-    // sliding it over without resizing it (--fullscreen-left lives on <html>) and a sheet opened over
-    // it hiding it (:has(.fv-fullscreen) in fullscreen-tab.css) reach no observer on the panel, so
-    // after each thing that can move or cover it (an attribute on <html>, a press, a key, a
-    // transition starting) the box and visibility are read each frame until they hold still for
+    // resize the panel or change its own attributes (measured at once by the observers, and watched
+    // after: the sidebar sliding it over writes --fullscreen-left in its style, which moves it without
+    // resizing it); a sheet opened over it hiding it (:has(.fv-fullscreen) in fullscreen-tab.css)
+    // reaches no observer on the panel, so after each thing that can move or cover it (its own style
+    // or an attribute on <html>, a press, a key, a transition starting) the box and visibility are
+    // read each frame until they hold still for
     // STILL_FRAMES frames. Never every frame for as long as the sheet is open: that read forced a
     // full style and layout of the page at every frame while the page's animations ran (2026-12-10,
     // the Mac app's page on Org: a quarter of its main thread; tests/e2e/browser/idle-frame-loops.spec.ts).
@@ -262,7 +263,7 @@ export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefO
     wake();
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
-    const mo = new MutationObserver(measure);
+    const mo = new MutationObserver(() => { measure(); wake(); });
     mo.observe(panel, { attributes: true, attributeFilter: ['class', 'style', 'data-sheet-width'] });
     const root = new MutationObserver(wake);
     root.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });

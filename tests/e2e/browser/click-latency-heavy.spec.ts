@@ -112,11 +112,10 @@ const wallReference = (page: Page) => referenceDrawMs(page, () => page.evaluate(
 // Both ways: the user's own Mac app runs with every experiment on (his config's every_experiment,
 // 2026-12-11), and a new install with none.
 //
-// Held here: in Chromium, every enter but the page's first, and every exit. Still over budget, so
-// not held yet (2026-12-11, scaled to the reference machine): the page's first enter (about 120 to
-// 140 ms: `--fullscreen-left` is first written on <html> then, which restyles the whole document,
-// and the review cards mount before the first frame), and WebKit (enters 87 to 170 ms, exits 113 to
-// 310 ms). The full version with those cases: the task's handover notes.
+// Held here: in Chromium, every enter and every exit. The page's first enter cost 120 to 140 ms
+// (2026-12-11, scaled to the reference machine) while `--fullscreen-left` was first written on
+// <html> then, which restyled the whole document. Still over budget, so not held yet: WebKit (enters
+// 87 to 170 ms, exits 113 to 310 ms). The full version with those cases: the task's handover notes.
 for (const every of [false, true]) test(`a chat goes full screen and back within the paint budget on a heavy Home${every ? ', every experiment on' : ''}`, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'WebKit is still over budget: not held yet (see above)')
   await pinPageFlags(page, { every_experiment: every })
@@ -150,9 +149,7 @@ for (const every of [false, true]) test(`a chat goes full screen and back within
   test.info().annotations.push({ type: 'clicks', description: facts })
   // The fixture is at the user's weight: four chats, each a full window of working turns.
   expect(c.panels, facts).toBeGreaterThanOrEqual(2)
-  // The page's first enter is not held yet (see above); the later ones and every exit are.
-  const held = { enter: cost.enter!.slice(1), exit: cost.exit! }
-  for (const [name, ms] of Object.entries(held)) {
+  for (const [name, ms] of Object.entries(cost)) {
     expect(Math.max(...ms), `fullscreen ${name}: the click's work before its first frame, ms (budget ${budget(BUDGET.paint)}): ${facts}`).toBeLessThanOrEqual(budget(BUDGET.paint))
   }
   // The mouse clicks' wall clock (`seen`) is logged above, not held: it has not been measured on a
