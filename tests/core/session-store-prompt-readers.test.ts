@@ -238,6 +238,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/replication/kinds/sessions.ts': 'names both (and the spawn stub) in PROCESS_FIELDS, which a copy leaves out',
   'src/core/router/session-policy.ts': 'stub: isRouterAreaSession asks hasPersona, true on a stub or a text',
   'src/core/router/simplify-migration.ts': 'withPromptFields: its backup reads each listed row whole',
+  'src/core/sessions/session-context-layers.ts': 'single-row: the layers route (context-inspector.ts) reads getSessionByClaudeId',
   'src/core/session-db.ts': 'the codec: names the fields in the scan SQL, the stubs and the table',
   'src/core/session-prompts.ts': 'the codec helpers: stubs, changes and shapes; reads no record',
   'src/core/session-tracker.ts': 'single-row reads and writers in their transaction; withPromptFields',

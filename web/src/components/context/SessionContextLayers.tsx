@@ -17,6 +17,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { fetchSessionContextLayers, type SessionContextLayers } from '@/api/context';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useExperimental } from '@/hooks/useExperimental';
 import { LoadingState, UnavailableState, EmptyState } from '@/components/common/EmptyState';
 import { log } from '@/utils/log';
@@ -84,7 +85,7 @@ function Body({ data }: { data: SessionContextLayers }) {
       <div className="scl-group" data-testid="scl-compaction">
         <ContextSection title="Sent again after a compaction" size={chars(compactChars)} testId="scl-compaction-row">
           <p className="am-hint">
-            {data.compaction.lastAt ? `Last compaction ${pointInTime(data.compaction.lastAt)}. ` : 'No compaction yet. '}
+            {data.compaction.lastAt ? `Last compaction ${pointInTime(data.compaction.lastAt)}. ` : 'It has not been compacted yet. '}
             A compaction drops what it was told, so Walnut sends these again (sizes as of now), with its open subtasks and requests, its place and your recent words.
           </p>
           {data.compaction.parts.length === 0
@@ -123,9 +124,10 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
     return () => { live = false; };
   }, [sessionId]);
   useModalOverlay(closeSessionContextLayers);
+  const phone = usePhoneLayout();
 
   return createPortal(
-    <div className="app-modal-overlay wn-scrim" onMouseDown={closeSessionContextLayers} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={closeSessionContextLayers} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       <div className="app-modal am-modal wn-dialog" role="dialog" aria-modal="true" aria-label="What this session reads"
         data-testid="session-context-layers" onMouseDown={(e) => e.stopPropagation()}>
         <div className="am-head wn-dialog-head" data-fit-header="">
