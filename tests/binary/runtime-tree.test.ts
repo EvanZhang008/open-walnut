@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { checkArchivePath, packArchive, unpackArchive } from '../../src/binary/asset-archive.js'
-import { RUNTIME_FILES, RUNTIME_MARKER, ensureRuntime, isComplete, pruneRuntimes, runtimeFileList, unpackRuntime } from '../../src/binary/runtime-tree.js'
+import { RUNTIME_FILES, RUNTIME_MARKER, donorTrees, ensureRuntime, isComplete, lastRuntimeUnpack, pruneRuntimes, runtimeFileList, unpackRuntime } from '../../src/binary/runtime-tree.js'
 
 const entries = [
   { path: 'package.json', mode: 0o644, data: Buffer.from('{"name":"open-walnut"}\n') },
@@ -42,6 +42,138 @@ describe('asset archive', () => {
     expect(() => unpackArchive(Buffer.from('not an archive'))).toThrow()
     const raw = zlib.zstdDecompressSync(packed)
     expect(() => unpackArchive(zlib.zstdCompressSync(raw.subarray(0, raw.length - 2)))).toThrow(/truncated/)
+  })
+})
+
+/**
+ * A new build's tree takes the files an earlier tree holds unchanged (2026-12-11): each deploy of
+ * the live server wrote the whole tree twice, 48 MB each, though two builds in a row share two
+ * thirds of it and the two places all of it. Taken files are copies that share the earlier
+ * tree's blocks where the file system can, checked byte for byte.
+ */
+describe('runtime tree: files an earlier tree holds unchanged', () => {
+  const A = '1.0.0-aaaaaaaaaaaa'
+  const B = '1.0.0-bbbbbbbbbbbb'
+  /** The next build: one file changed (same length), one new, one gone, the rest as they were. */
+  const next = [
+    ...entries.filter((e) => e.path !== 'package.json' && e.path !== 'dist/web/static/index.html'),
+    { path: 'package.json', mode: 0o644, data: Buffer.from('{"name":"open-walnuT"}\n') },
+    { path: 'dist/web/static/assets/main-NEW.js', mode: 0o644, data: Buffer.from('console.log(2)') },
+  ]
+  const read = (root: string, rel: string) => fs.readFileSync(path.join(root, rel))
+  /** An ordinary copy: the taking is the same on a file system that shares no blocks (this test's may not). */
+  const copy = (from: string, to: string) => fs.copyFileSync(from, to)
+  const tree = (root: string) => Object.fromEntries(next.map((e) => [e.path, read(root, e.path)]))
+  const expected = Object.fromEntries(next.map((e) => [e.path, e.data]))
+
+  it('the next build writes only what changed, and its tree is the archive byte for byte', () => {
+    const a = path.join(dir, 'runtime', A)
+    const b = path.join(dir, 'runtime', B)
+    expect(unpackRuntime(a, packArchive(entries, 3), A)).toEqual({ files: 5, taken: 0, takenBytes: 0 })
+    const done = unpackRuntime(b, packArchive(next, 3), B, { copy })
+    // The skill file and the tool are the earlier tree's; the empty file has nothing to take.
+    expect(done).toEqual({ files: 5, taken: 2, takenBytes: Buffer.from('\u65e5\u672c\n').length + 4 })
+    expect(tree(b)).toEqual(expected)
+    expect(fs.existsSync(path.join(b, 'dist/web/static/index.html'))).toBe(false)
+    expect(isComplete(b, B)).toBe(true)
+    // A taken file keeps the mode a write would have given it.
+    expect(fs.statSync(path.join(b, 'dist/bin/tool')).mode & 0o100).toBe(0o100)
+    expect(fs.statSync(path.join(b, 'dist/data/skills/caf\u00e9/SKILL.md')).mode & 0o077).toBe(0)
+    // The earlier tree is as it was, and a change to the new one does not reach it.
+    fs.writeFileSync(path.join(b, 'dist/bin/tool'), 'changed')
+    expect(read(a, 'dist/bin/tool')).toEqual(Buffer.from([0, 1, 2, 255]))
+    expect(read(a, 'package.json').toString()).toBe('{"name":"open-walnut"}\n')
+  })
+
+  it('a file of the earlier tree that changed on disk (same length) is not taken', () => {
+    const a = path.join(dir, 'runtime', A)
+    unpackRuntime(a, packArchive(entries, 3), A)
+    fs.writeFileSync(path.join(a, 'dist/bin/tool'), Buffer.from([9, 9, 9, 9]))
+    fs.chmodSync(path.join(a, 'dist/data/skills/caf\u00e9/SKILL.md'), 0o644)
+    const b = path.join(dir, 'runtime', B)
+    const done = unpackRuntime(b, packArchive(next, 3), B, { copy })
+    expect(done.taken).toBe(1)
+    expect(tree(b)).toEqual(expected)
+    // The mode is the archive's, not the earlier file's.
+    expect(fs.statSync(path.join(b, 'dist/data/skills/caf\u00e9/SKILL.md')).mode & 0o077).toBe(0)
+  })
+
+  it('a file that became a link is not followed, and a tree with no marker or gone meanwhile gives nothing', () => {
+    const a = path.join(dir, 'runtime', A)
+    unpackRuntime(a, packArchive(entries, 3), A)
+    // A link where the file was: never followed.
+    fs.rmSync(path.join(a, 'dist/bin/tool'))
+    fs.symlinkSync(path.join(a, 'package.json'), path.join(a, 'dist/bin/tool'))
+    const b = path.join(dir, 'runtime', B)
+    expect(unpackRuntime(b, packArchive(next, 3), B, { copy }).taken).toBe(1)
+    expect(tree(b)).toEqual(expected)
+    // No marker (an unpack that died): not a donor at all.
+    fs.rmSync(path.join(a, RUNTIME_MARKER))
+    expect(donorTrees(path.join(dir, 'runtime', '1.0.0-cccccccccccc'), '1.0.0-cccccccccccc', {})).toEqual([b])
+    // A donor named but gone: every file is written.
+    const c = path.join(dir, 'runtime', '1.0.0-cccccccccccc')
+    expect(unpackRuntime(c, packArchive(next, 3), '1.0.0-cccccccccccc', { donors: [path.join(dir, 'gone')], copy })).toEqual({ files: 5, taken: 0, takenBytes: 0 })
+    expect(tree(c)).toEqual(expected)
+  })
+
+  it('where the file system shares no blocks the first copy says so, and every file is written', () => {
+    const a = path.join(dir, 'runtime', A)
+    unpackRuntime(a, packArchive(entries, 3), A)
+    let copies = 0
+    const none = () => { copies += 1; throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }) }
+    const b = path.join(dir, 'runtime', B)
+    expect(unpackRuntime(b, packArchive(next, 3), B, { copy: none })).toEqual({ files: 5, taken: 0, takenBytes: 0 })
+    expect(copies).toBe(1)
+    expect(tree(b)).toEqual(expected)
+    // A tree that goes while it is taken from (a prune): what was taken stays, the rest is written.
+    let made = 0
+    const once = (from: string, to: string) => { made += 1; if (made > 1) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); fs.copyFileSync(from, to) }
+    const d = path.join(dir, 'runtime', '1.0.0-dddddddddddd')
+    expect(unpackRuntime(d, packArchive(next, 3), '1.0.0-dddddddddddd', { donors: [a], copy: once }).taken).toBe(1)
+    expect(made).toBe(2)
+    expect(tree(d)).toEqual(expected)
+    // The copy this build really uses: shared blocks or none, the tree is the archive either way.
+    const c = path.join(dir, 'runtime', '1.0.0-cccccccccccc')
+    const real = unpackRuntime(c, packArchive(next, 3), '1.0.0-cccccccccccc')
+    // (All four files with bytes are in the tree beside it.)
+    expect([0, 4]).toContain(real.taken)
+    expect(tree(c)).toEqual(expected)
+  })
+
+  it('a deploy\'s stage dir takes from the data home\'s trees, this build\'s own first; a tree in the data home looks only beside itself', () => {
+    const home = path.join(dir, 'home')
+    const homeTrees = path.join(home, 'local', 'runtime')
+    const stage = path.join(dir, 'stage', 'runtime')
+    unpackRuntime(path.join(homeTrees, A), packArchive(entries, 3), A)
+    unpackRuntime(path.join(homeTrees, B), packArchive(next, 3), B)
+    // B's marker is the older one: its own build still comes first.
+    const old = new Date(Date.now() - 3_600_000)
+    fs.utimesSync(path.join(homeTrees, B, RUNTIME_MARKER), old, old)
+    const env = { WALNUT_RUNTIME_DIR: stage, OPEN_WALNUT_HOME: home, HOME: path.join(dir, 'nobody') }
+    expect(donorTrees(path.join(stage, B), B, env)).toEqual([path.join(homeTrees, B), path.join(homeTrees, A)])
+    // The same build in another place: nothing is written but the two marker files.
+    expect(unpackRuntime(path.join(stage, B), packArchive(next, 3), B, { donors: donorTrees(path.join(stage, B), B, env), copy })).toEqual({ files: 5, taken: 4, takenBytes: next.reduce((n, e) => n + e.data.length, 0) })
+    expect(tree(path.join(stage, B))).toEqual(expected)
+    // The start that unpacked says what it took; one that found the tree whole says nothing.
+    const archiveFile = path.join(dir, 'next.wna')
+    fs.writeFileSync(archiveFile, packArchive(next, 3))
+    const saved = { dir: process.env.WALNUT_RUNTIME_DIR, home: process.env.OPEN_WALNUT_HOME }
+    process.env.WALNUT_RUNTIME_DIR = path.join(dir, 'stage-2', 'runtime')
+    process.env.OPEN_WALNUT_HOME = home
+    try {
+      ensureRuntime(archiveFile, B)
+      expect(lastRuntimeUnpack()?.files).toBe(5)
+      expect([0, 4]).toContain(lastRuntimeUnpack()?.taken)
+      ensureRuntime(archiveFile, B)
+      expect(lastRuntimeUnpack()).toBeNull()
+    } finally {
+      for (const [key, value] of [['WALNUT_RUNTIME_DIR', saved.dir], ['OPEN_WALNUT_HOME', saved.home]] as const) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+    // A tree in the data home: the stage dir is not looked at.
+    expect(donorTrees(path.join(homeTrees, '1.0.0-cccccccccccc'), '1.0.0-cccccccccccc', { OPEN_WALNUT_HOME: home })).toEqual([path.join(homeTrees, A), path.join(homeTrees, B)])
   })
 })
 

@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { unpackArchive } from './asset-archive.js'
+import { unpackArchive, type ArchiveEntry } from './asset-archive.js'
 import { isServiceSetRuntimeTreesDir } from '../providers/service-set.js'
 
 /** Written last into an unpacked tree; its content is the build's id. */
@@ -77,16 +77,114 @@ export function runtimeFileList(paths: Iterable<string>): string[] {
   return [...out].sort()
 }
 
-/** Unpack `archive` into `root` through a staging dir and one rename, so no reader sees half a tree. */
-export function unpackRuntime(root: string, archive: Buffer, id: string): void {
+/** A new tree takes unchanged files from at most this many other trees. */
+const DONOR_TREES = 3
+
+/**
+ * The complete trees a new tree at `root` may take unchanged files from (takeUnchanged): the ones
+ * beside it, and for a tree under a WALNUT_RUNTIME_DIR that is not a service set's (a deploy's
+ * stage dir, new for each deploy; a `walnut demo`'s) the data home's too, read only. Never the
+ * temp dir's fallback place: a shared /tmp is no place to take files from. This build's own tree
+ * in another place comes first (the same bytes), then the ones last in use. A set's tree looks
+ * only beside itself: it reads nothing of the default Walnut's.
+ */
+export function donorTrees(root: string, id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const parents = new Set([path.dirname(root)])
+  try {
+    if (!prunesRuntimePlace(env)) parents.add(path.dirname(runtimeRootsFor({ OPEN_WALNUT_HOME: env.OPEN_WALNUT_HOME }, id)[0]!))
+  } catch { /* the override does not resolve: beside it only */ }
+  const found: Array<{ dir: string; rank: number }> = []
+  for (const parent of parents) {
+    let names: string[]
+    try { names = fs.readdirSync(parent) } catch { continue }
+    for (const name of names) {
+      const dir = path.join(parent, name)
+      if (dir === root || name.includes('.partial-')) continue
+      try {
+        // Only trees this code unpacked whole: the marker names their own dir and is written last.
+        const marker = path.join(dir, RUNTIME_MARKER)
+        if (fs.readFileSync(marker, 'utf8').trim() !== name) continue
+        found.push({ dir, rank: name === id ? Infinity : fs.statSync(marker).mtimeMs })
+      } catch { /* not a tree */ }
+    }
+  }
+  return found.sort((a, b) => b.rank - a.rank).slice(0, DONOR_TREES).map((f) => f.dir)
+}
+
+/**
+ * A copy of `from` at `to` that shares its blocks (APFS, a reflink) and writes none; throws where
+ * the file system cannot (ext4: an ordinary copy would cost what a write does, and more time).
+ */
+export function shareBlocks(from: string, to: string): void {
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE_FORCE)
+}
+
+/** One unpack's taking of files: `on` goes false at the first copy that cannot share blocks. */
+interface Taking { donors: readonly string[]; copy: (from: string, to: string) => void; mask: number; on: boolean }
+
+/**
+ * `entry`'s file at `target`, taken from a donor tree that holds the same bytes at the same path:
+ * a copy that shares the donor's blocks, so a file the last build already unpacked costs no
+ * write. The copy is read back and compared, so a donor's file that differs (another build's, or
+ * changed on disk) is never kept. True when taken; false leaves nothing at `target`. On a file
+ * system that cannot share blocks the first copy says so, and the rest of the tree is written.
+ *
+ * Why (2026-12-11): each deploy unpacked the whole tree twice (48 MB each, into its stage dir and
+ * into the data home) though two builds in a row share two thirds of it byte for byte, and the
+ * two places all of it: about 2 GB a day of the live server's writes.
+ */
+function takeUnchanged(taking: Taking, entry: ArchiveEntry, target: string): boolean {
+  if (!taking.on || entry.data.length === 0) return false
+  for (const donor of taking.donors) {
+    const from = path.join(donor, entry.path)
+    try {
+      const st = fs.lstatSync(from)
+      if (!st.isFile() || st.size !== entry.data.length) continue
+    } catch { continue /* this tree has no such file */ }
+    try {
+      taking.copy(from, target)
+    } catch {
+      // No shared blocks here, or the donor went meanwhile (a prune): write from here on.
+      taking.on = false
+      try { fs.rmSync(target, { force: true }) } catch { /* the write replaces it */ }
+      return false
+    }
+    try {
+      if (fs.readFileSync(target).equals(entry.data)) {
+        // The mode a write here would have given it (the donor's was made under its own umask).
+        const want = entry.mode & 0o777 & ~taking.mask
+        if ((fs.statSync(target).mode & 0o777) !== want) fs.chmodSync(target, want)
+        return true
+      }
+    } catch { /* unreadable: not taken */ }
+    try { fs.rmSync(target, { force: true }) } catch { /* the write replaces it */ }
+  }
+  return false
+}
+
+/**
+ * Unpack `archive` into `root` through a staging dir and one rename, so no reader sees half a
+ * tree. A file an earlier tree (`from.donors`) holds unchanged is taken from it, not written
+ * again (`from.copy`: shareBlocks; a test names its own).
+ * Returns how many files the tree has, and how many (and how many bytes) it took.
+ */
+export function unpackRuntime(
+  root: string, archive: Buffer, id: string, from: { donors?: readonly string[]; copy?: (from: string, to: string) => void } = {},
+): { files: number; taken: number; takenBytes: number } {
   fs.mkdirSync(path.dirname(root), { recursive: true, mode: 0o700 })
   const staging = `${root}.partial-${process.pid}-${Date.now()}`
+  let mask = 0o022
+  try { mask = process.umask() } catch { /* a thread that may not ask: the usual one */ }
+  const taking: Taking = { donors: from.donors ?? donorTrees(root, id), copy: from.copy ?? shareBlocks, mask, on: true }
+  const done = { files: 0, taken: 0, takenBytes: 0 }
   try {
     const paths: string[] = []
     for (const entry of unpackArchive(archive)) {
       const target = path.join(staging, entry.path)
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.writeFileSync(target, entry.data, { mode: entry.mode })
+      if (takeUnchanged(taking, entry, target)) { done.taken += 1; done.takenBytes += entry.data.length }
+      else fs.writeFileSync(target, entry.data, { mode: entry.mode })
+      done.files += 1
       paths.push(entry.path)
     }
     fs.writeFileSync(path.join(staging, RUNTIME_FILES), runtimeFileList(paths).map((p) => `${p}\n`).join(''))
@@ -95,12 +193,13 @@ export function unpackRuntime(root: string, archive: Buffer, id: string): void {
       fs.renameSync(staging, root)
     } catch {
       // Another process unpacked this build first: theirs is the same bytes.
-      if (isComplete(root, id)) return
+      if (isComplete(root, id)) return done
       // A tree without the marker is a leftover of a broken unpack, and one missing a listed
       // entry lost files to a cleaner: replace it.
       fs.rmSync(root, { recursive: true, force: true })
       fs.renameSync(staging, root)
     }
+    return done
   } finally {
     fs.rmSync(staging, { recursive: true, force: true })
   }
@@ -191,6 +290,13 @@ function firstWordAt(argv: readonly string[], execPath: string): number {
   return argv[at] !== undefined && (argv[at] === argv[1] || argv[at] === execPath) ? at + 1 : at
 }
 
+/** What the last ensureRuntime of this process unpacked: null when it found the tree whole. */
+let unpacked: { files: number; taken: number; takenBytes: number } | null = null
+/** The start's own unpack (the server's start log names it, so a taking that stopped working shows). */
+export function lastRuntimeUnpack(): { files: number; taken: number; takenBytes: number } | null {
+  return unpacked
+}
+
 /**
  * Make sure this build's tree exists; returns its root. Falls back to the temp dir when the data home is not writable.
  *
@@ -206,6 +312,7 @@ function firstWordAt(argv: readonly string[], execPath: string): number {
  * proof's trial (RUNTIME_TRIAL_ENV) prunes nothing, names nothing and ranks its tree last.
  */
 export function ensureRuntime(archivePath: string, id: string, o: { walnutLine?: boolean; service?: boolean } = {}): string {
+  unpacked = null
   const trial = process.env[RUNTIME_TRIAL_ENV] === '1'
   const prune = !trial && prunesRuntimePlace(process.env)
   const roots = runtimeRootsFor(process.env, id, o)
@@ -221,7 +328,7 @@ export function ensureRuntime(archivePath: string, id: string, o: { walnutLine?:
   for (const root of roots) {
     if (isComplete(root, id)) return trial ? root : inUse(root)
     try {
-      unpackRuntime(root, fs.readFileSync(archivePath), id)
+      unpacked = unpackRuntime(root, fs.readFileSync(archivePath), id)
       inUse(root)
       if (prune) pruneRuntimes(path.dirname(root), id)
       return root

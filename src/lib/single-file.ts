@@ -24,6 +24,11 @@ export interface SingleFile {
   modules: Readonly<Record<string, ModuleLoader>>
   /** `dev:ino` of the file at process.execPath when this process started (fileIdentity). */
   execId?: string | null
+  /**
+   * This start unpacked the tree: its files, and how many (and how many bytes) it took from an
+   * earlier build's tree without writing them (runtime-tree.ts). Absent when the tree was there.
+   */
+  unpacked?: { files: number; taken: number; takenBytes: number } | null
 }
 
 const GLOBAL_KEY = '__WALNUT_SINGLE_FILE__'
