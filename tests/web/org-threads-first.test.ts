@@ -113,7 +113,9 @@ describe('threads come first', () => {
     expect(css).toMatch(/-webkit-line-clamp: 4/)
     expect(css).toMatch(/\.org-thread \.org-thread-fold\.is-whole,/)
     expect(css).toMatch(/\.org-thread\[data-state="needs"\] \.org-thread-fold \{ display: block; -webkit-line-clamp: unset; max-height: none; overflow: visible; \}/)
-    expect(css).toMatch(/:has\(:where\(\.markdown-body > :not\(p, h1, h2, h3, h4, h5, h6\), img, a\[data-file-path\], \.rich-blocks\)\) \{ display: block; -webkit-line-clamp: unset; max-height: 240px; overflow: auto; \}/)
+    // The same block kinds (any child of the Markdown but prose and headings, an image, a file link, a
+    // rich block), said with no combinator inside a :where() for WebKit (css-has-invalidation-ratchet shape 3).
+    expect(css).toMatch(/:has\(:where\(\.markdown-body\) > :where\(:not\(p, h1, h2, h3, h4, h5, h6\)\), :where\(img, a\[data-file-path\], \.rich-blocks\)\) \{ display: block; -webkit-line-clamp: unset; max-height: 240px; overflow: auto; \}/)
     // Fold and the card's text parts live beside the card in thread-card-text.tsx.
     const source = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/thread-card-text.tsx'), 'utf8')
     const folds = [...source.matchAll(/<Fold\s+className="([^"]+)"/g)].map((m) => m[1])

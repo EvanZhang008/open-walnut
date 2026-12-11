@@ -162,7 +162,9 @@
 .org-thread-answer-by > .wn-dot { margin-right: 6px; vertical-align: 1px; }
 .org-thread-fold { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 /* Structured replies scroll instead of cutting a block or fading its words. */
-.org-thread .org-thread-fold:has(:where(.markdown-body > :not(p, h1, h2, h3, h4, h5, h6), img, a[data-file-path], .rich-blocks)) { display: block; -webkit-line-clamp: unset; max-height: 240px; overflow: auto; }
+/* No combinator inside a :where() in the :has(): WebKit then walks the whole page on every change
+   (tests/web/css-has-invalidation-ratchet.test.ts, shape 3). The :where()s keep its weight. */
+.org-thread .org-thread-fold:has(:where(.markdown-body) > :where(:not(p, h1, h2, h3, h4, h5, h6)), :where(img, a[data-file-path], .rich-blocks)) { display: block; -webkit-line-clamp: unset; max-height: 240px; overflow: auto; }
 .org-thread .org-thread-fold.is-whole,
 .org-thread[data-state="needs"] .org-thread-fold { display: block; -webkit-line-clamp: unset; max-height: none; overflow: visible; }
 .org-thread-fold.org-thread-words-fold { -webkit-line-clamp: 6; }

@@ -9,14 +9,33 @@
  * "2 is good"). Specs call this on every card kind they draw, so a card that drifts fails.
  */
 import { expect, type Locator } from '@playwright/test'
+import { NOT_OWN_KEY, OWN_KEY_DEPTH } from './ask-card-break'
 
-export interface FamilyLook { keys: number; blue: number; heights: number[]; box: number | null; optionRows: boolean; keysAboveBox: boolean; narrow: boolean; boxOwnLine: boolean; toolsUnderBox: boolean | null }
+export interface FamilyLook { keys: number; blue: number; heights: number[]; box: number | null; optionRows: boolean; keysAboveBox: boolean; narrow: boolean; boxOwnLine: boolean; toolsUnderBox: boolean | null; breakMismatch: string | null; deepestOwnKey: number }
+
+export { OWN_KEY_DEPTH } from './ask-card-break'
+/** What the break was before WebKit's constraint: a key not inside one of NOT_OWN_KEY, at any depth. */
+const BREAK_INTENT = `:has(:is(.btn, .approval-actions):not(:is(${NOT_OWN_KEY.join(', ')}) *)):has(.org-answer-words)`
 
 /** Measures the card's answer row; the parts a prompt's own card or the composer draw are not its keys. */
 export async function familyLook(card: Locator): Promise<FamilyLook> {
-  return card.evaluate((el) => {
+  return card.evaluate((el, { intent, notOwn }) => {
     const row = el.querySelector('.ask-card-answer')
-    if (!row) return { keys: 0, blue: 0, heights: [], box: null, optionRows: true, keysAboveBox: true, narrow: false, boxOwnLine: true, toolsUnderBox: null }
+    if (!row) return { keys: 0, blue: 0, heights: [], box: null, optionRows: true, keysAboveBox: true, narrow: false, boxOwnLine: true, toolsUnderBox: null, breakMismatch: null, deepestOwnKey: 0 }
+    // The break after the row's own keys is drawn exactly where its definition says, on every row.
+    let breakMismatch: string | null = null
+    let deepestOwnKey = 0
+    for (const r of el.querySelectorAll('.ask-card-answer')) {
+      const after = getComputedStyle(r, '::before')
+      const drawn = after.content !== 'none' && after.order === '2'
+      if (drawn !== r.matches(`.ask-card-answer${intent}`)) breakMismatch ??= `${drawn ? 'drawn' : 'missing'}: ${r.outerHTML.slice(0, 300)}`
+      for (const k of r.querySelectorAll('.btn, .approval-actions')) {
+        if (k.closest(notOwn)) continue
+        let depth = 0
+        for (let x: Element | null = k; x && x !== r; x = x.parentElement) depth++
+        deepestOwnKey = Math.max(deepestOwnKey, depth)
+      }
+    }
     // The main action's blue: the button family's primary fill, set on .btn (styles/buttons.css), and
     // the same fill a key outside the family takes from its surface (an approval's Approve): one colour.
     const blues = new Set(['var(--btn-primary-fill)', 'var(--accent-fill)'].map((color) => {
@@ -51,8 +70,10 @@ export async function familyLook(card: Locator): Promise<FamilyLook> {
       narrow: inner <= 460,
       boxOwnLine: !words || words.width >= rowWidth - 2,
       toolsUnderBox: words && tools && tools.width > 0 ? tools.top >= words.bottom - 1 : null,
+      breakMismatch,
+      deepestOwnKey,
     }
-  })
+  }, { intent: BREAK_INTENT, notOwn: NOT_OWN_KEY.join(', ') })
 }
 
 export async function expectFamily(card: Locator, what: string): Promise<FamilyLook> {
@@ -63,6 +84,8 @@ export async function expectFamily(card: Locator, what: string): Promise<FamilyL
   if (look.box !== null) expect(Math.abs(look.box - 34), `${what}: the box is ${look.box} px, not 34`).toBeLessThanOrEqual(1)
   expect(look.optionRows, `${what}: every option is a row of its own`).toBe(true)
   expect(look.keysAboveBox, `${what}: the keys come before the box`).toBe(true)
+  expect(look.breakMismatch, `${what}: the line break after the row's own keys follows its definition`).toBeNull()
+  expect(look.deepestOwnKey, `${what}: the row's own keys sit at most ${OWN_KEY_DEPTH} levels under it (ask-card.css finds them no deeper)`).toBeLessThanOrEqual(OWN_KEY_DEPTH)
   // A narrow card (content under 460 px, the container query's width) gives the box its own line and puts Snooze under it.
   if (look.narrow) {
     expect(look.boxOwnLine, `${what}: a narrow card's box takes a line of its own`).toBe(true)

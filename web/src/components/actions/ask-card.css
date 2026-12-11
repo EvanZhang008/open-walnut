@@ -77,8 +77,20 @@
    user: "butotn shoudl be before inbox"); a card with no buttons has the box first. */
 .ask-card-answer .org-answer-words { order: 3; flex: 1 1 240px; min-width: 0; margin-block: 4px; }
 /* The line break between buttons that share a line (Acknowledge, Close) and the box under them.
-   Options are rows of their own already and need none. */
-.ask-card-answer:has(:is(.btn, .approval-actions):not(:is(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *)):has(.org-answer-words)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
+   Options are rows of their own already and need none. A button of the row's own is one not inside a
+   prompt's card, the box, the tools or the options, found up to four levels under the row: said as
+   `:not(:is(...) *)` inside the :has(), a combinator in a :not(), it made WebKit walk the whole page on
+   every change anywhere (tests/web/css-has-invalidation-ratchet.test.ts, shape 3). Its weight is the old
+   rule's. It holds while no row sits inside one of those containers, no key carries one of their classes
+   and no key of the row's own sits deeper than four levels (the deepest today is three, ActionNeeded's
+   `.org-answer-inline > .org-answer-multi > .btn`); tests/e2e/browser/ask-card-family.ts checks every card
+   it measures against the old meaning and that depth. */
+.ask-card-answer:has(
+  > :is(.btn, .approval-actions):not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack),
+  > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :is(.btn, .approval-actions):not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack),
+  > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :is(.btn, .approval-actions):not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack),
+  > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :where(:not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)) > :is(.btn, .approval-actions):not(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack)
+):has(.org-answer-words)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
 /* A thread's follow-up box (org/OrgThreads.tsx FollowUp) takes the words box's place in the row, and a
    letter's or a Board choice's answer (org/ThreadLetterAnswer.tsx, ThreadChoiceAnswer.tsx) its parts:
    options one per row, the field on its own row, as every decision draws them (2026-12-08: the Board

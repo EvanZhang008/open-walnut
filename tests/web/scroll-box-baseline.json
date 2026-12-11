@@ -425,7 +425,7 @@
       ".org-rail-body"
     ],
     "styles/org-threads.css": [
-      ".org-thread .org-thread-fold:has(:where(.markdown-body > :not(p, h1, h2, h3, h4, h5, h6), img, a[data-file-path], .rich-blocks))"
+      ".org-thread .org-thread-fold:has(:where(.markdown-body) > :where(:not(p, h1, h2, h3, h4, h5, h6)), :where(img, a[data-file-path], .rich-blocks))"
     ],
     "styles/passage-comments.css": [
       ".passage-comment-card",

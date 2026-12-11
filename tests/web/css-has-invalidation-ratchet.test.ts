@@ -26,6 +26,18 @@
  *    `> :where(:not(:first-child))` for the owl (the same zero weight), `li:not(:first-child)`,
  *    `> span:nth-child(2)` for the label after an icon. (`p:not(:first-of-type)` is not `p + p`: it
  *    also matches a paragraph after a list; the two small `p + p` boxes are kept, KEPT_SIBLING_RULES.)
+ *
+ * 3. A combinator inside an `:is()`, `:where()` or `:not()` inside a `:has()`: `:has(:not(:is(.x) *))`,
+ *    `:has(:where(.body > :not(p)))`. WebKit, the Mac app's engine, files such a rule as "scope
+ *    breaking" (it can match outside the `:has()` scope), and while the page holds one, every change
+ *    anywhere (a text node's new words, a row added) runs a style invalidation walk of the WHOLE
+ *    document first (Source/WebCore/style/ChildChangeInvalidation.cpp, invalidateForChangeOutsideHasScope:
+ *    "This is a performance footgun. Any mutation will trigger a full document traversal."). Two such
+ *    rules (an org card's fold, an ask card's line break) cost every streamed word and every working
+ *    clock's tick in the Mac app about 15 ms more, and four in one frame 50 ms more (2026-12-10, the
+ *    heavy page in Playwright WebKit; the Mac app's sample showed the walk under each text change).
+ *    Chrome has no such set. Put the combinator at the `:has()` argument's own level, each side in its
+ *    own `:where()` to keep the weight: `:has(:where(.body) > :where(:not(p)))`.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -75,6 +87,13 @@ function selectorsOf(css: string): Array<{ selector: string; line: number }> {
     } else if (c === '}' || c === ';') start = i + 1;
   }
   return out;
+}
+
+/** Every selector of the app CSS with its file and line, read once for every check below. */
+let parsed: Array<{ file: string; selector: string; line: number }> | null = null;
+function appSelectors(): Array<{ file: string; selector: string; line: number }> {
+  parsed ??= cssFiles(STYLES_ROOT).flatMap((file) => selectorsOf(fs.readFileSync(file, 'utf8')).map((s) => ({ file, ...s })));
+  return parsed;
 }
 
 /** The compounds of one complex selector (combinators dropped). */
@@ -170,10 +189,8 @@ describe('no sibling combinator after a compound that names no class, id or attr
 
   it('the app CSS has none but the kept ones', () => {
     const found: string[] = [];
-    for (const file of cssFiles(STYLES_ROOT)) {
-      for (const { selector, line } of selectorsOf(fs.readFileSync(file, 'utf8'))) {
-        if (unkeyedSibling(selector) && !KEPT_SIBLING_RULES.has(`${path.relative(STYLES_ROOT, file)}  ${selector.trim()}`)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
-      }
+    for (const { file, selector, line } of appSelectors()) {
+      if (unkeyedSibling(selector) && !KEPT_SIBLING_RULES.has(`${path.relative(STYLES_ROOT, file)}  ${selector.trim()}`)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
     }
     expect(found, 'name a class on the left of `+` / `~`, or say it without one (see this file\'s header)').toEqual([]);
   });
@@ -181,7 +198,7 @@ describe('no sibling combinator after a compound that names no class, id or attr
 
 describe('no :has() before a last compound that names no element', () => {
   it('reads the selectors of the app CSS', () => {
-    const all = cssFiles(STYLES_ROOT).flatMap((f) => selectorsOf(fs.readFileSync(f, 'utf8')));
+    const all = appSelectors();
     expect(all.length).toBeGreaterThan(1000);
     expect(all.filter((s) => s.selector.includes(':has(')).length).toBeGreaterThan(20);
   });
@@ -204,11 +221,59 @@ describe('no :has() before a last compound that names no element', () => {
 
   it('the app CSS has none', () => {
     const found: string[] = [];
-    for (const file of cssFiles(STYLES_ROOT)) {
-      for (const { selector, line } of selectorsOf(fs.readFileSync(file, 'utf8'))) {
-        if (unnamedAfterHas(selector)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
-      }
+    for (const { file, selector, line } of appSelectors()) {
+      if (unnamedAfterHas(selector)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
     }
     expect(found, 'name the element in the last compound, or set a custom property on the :has() subject (see this file\'s header)').toEqual([]);
+  });
+});
+
+/** The text inside the parentheses that open at `open` (the index of a `(`). */
+function argAt(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return text.slice(open + 1, i);
+  }
+  return text.slice(open + 1);
+}
+
+/** A combinator inside a logical pseudo-class inside a `:has()`: WebKit's scope-breaking `:has()`. */
+function scopeBreakingHas(selector: string): boolean {
+  for (let at = selector.indexOf(':has('); at >= 0; at = selector.indexOf(':has(', at + 5)) {
+    const arg = argAt(selector, at + 4);
+    for (const m of arg.matchAll(/:(?:is|where|not|matches|any|-webkit-any|nth-child|nth-last-child)\(/g)) {
+      let inner = argAt(arg, m.index! + m[0].length - 1);
+      // `:nth-child(An+B of S)`: only its selector list S (its `+` is arithmetic).
+      if (m[0].startsWith(':nth')) { const of = /\bof\s/.exec(inner); if (!of) continue; inner = inner.slice(of.index + 3); }
+      if (splitTop(inner, (ch) => ch === ',').some((complex) => compounds(complex.trim()).length > 1)) return true;
+    }
+  }
+  return false;
+}
+
+describe('no combinator inside :is(), :where() or :not() inside :has() (WebKit walks the page on every change)', () => {
+  it('flags the shapes WebKit files as scope breaking, and not their fixed forms', () => {
+    expect(scopeBreakingHas('.a:has(:is(.btn, .x):not(:is(.y, .z) *)):has(.w)::before')).toBe(true);
+    expect(scopeBreakingHas('.t .f:has(:where(.markdown-body > :not(p, h1), img, .rich))')).toBe(true);
+    expect(scopeBreakingHas('.a:has(:is(.b .c))')).toBe(true);
+    expect(scopeBreakingHas('.a:has(~ :is(.b ~ .c))')).toBe(true);
+    expect(scopeBreakingHas('.a:has(:not(.b\n.c))')).toBe(true);
+    expect(scopeBreakingHas('.a:has(:nth-child(2 of .b .c))')).toBe(true);
+    expect(scopeBreakingHas('.a:has(> li:nth-child(2n+1))')).toBe(false);
+    expect(scopeBreakingHas('.t .f:has(:where(.markdown-body) > :where(:not(p, h1)), :where(img, .rich))')).toBe(false);
+    expect(scopeBreakingHas('.a:has(> :where(:not(.y)) > :is(.btn, .x):not(.y))')).toBe(false);
+    expect(scopeBreakingHas('.a:has(:is(.org-ask-mark, .ask-card-by)) .q')).toBe(false);
+    expect(scopeBreakingHas('.a:not(:has(> .b, > .c)) .d')).toBe(false);
+    expect(scopeBreakingHas('.mail-row:has(+ .mail-row:is(:hover, .selected))::after')).toBe(false);
+    expect(scopeBreakingHas('.a :is(.b .c)')).toBe(false);
+  });
+
+  it('the app CSS has none', () => {
+    const found: string[] = [];
+    for (const { file, selector, line } of appSelectors()) {
+      if (scopeBreakingHas(selector)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
+    }
+    expect(found, 'put the combinator at the :has() argument\'s own level, each side in a :where() (see this file\'s header, shape 3)').toEqual([]);
   });
 });

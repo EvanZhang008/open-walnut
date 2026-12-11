@@ -14,6 +14,8 @@ import './list-box.css';
 import './working-pulse.css';
 import './chat-palette.css';
 import './home-navigation.css';
+// The long scrolling lists are WebKit layout roots (a change lays out its list, not the page).
+import './layout-roots.css';
 import './overlay-glass.css';
 // The one set of durations and curves (before the family, which reads them).
 import './motion.css';

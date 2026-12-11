@@ -1,0 +1,22 @@
+/* The page's long scrolling lists are layout roots in WebKit, the Mac app's engine.
+   WebKit lays out a change (a streamed word, a working clock's tick, a row added) from the nearest
+   layout root down, and the page has none of its own: every change laid out the whole page from the
+   top, the flex rows of every column and the task list included, about 30 ms a change on the heavy
+   page (2026-12-10, Playwright WebKit; the Mac app's sample showed the same whole-tree layout under
+   every change while agents worked). Chrome's layout reuses what did not change, so it pays 1 ms.
+   WebKit makes a box a layout root when its overflow scrolls and its width and height are set
+   lengths (Source/WebCore/rendering/RenderObject.cpp isLayoutBoundary; `contain: size layout`
+   would too, but it would also make the box the containing block of every fixed and absolute box
+   inside it). These boxes are flex items of a column of set height, sized by their flex: 1 (a basis
+   of 0% of that height) and the column's stretch (no side margins, border-box), so a set height of 0
+   and a width of 100% change nothing either engine draws: the flex basis wins over the height, and
+   100% of the column is its stretch. Their size never depends on what they hold, which is what lets
+   WebKit stop there. Put one in a host whose height comes from its content and it shrinks to its
+   padding: such a host needs its own rule here.
+   Guard: tests/e2e/browser/at-rest-main-thread.spec.ts (a change in a column costs a few ms). */
+.session-panel-body .session-history,
+.tree-split-left-body .session-history,
+.home-navigation-scroll {
+  height: 0;
+  width: 100%;
+}

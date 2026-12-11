@@ -16,7 +16,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdApprovalsLock } from './approvals-lock'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { expectFamily } from './ask-card-family'
+import { expectFamily, familyLook, OWN_KEY_DEPTH } from './ask-card-family'
 import { asksOf, endRunningTurn, presetPanelDesign, setStatusSectionOpen, showSectionCard, startRunningTurn } from './status-section-helpers'
 
 /** The kinds this spec plays: every ActionKind (the guard test reads this list). */
@@ -27,6 +27,8 @@ const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5
 const PROJECT = `Words shown ${STAMP}`
 const made: string[] = []
 const ids: Record<(typeof GUARDED)[number], string> = { approval: '', question: '', permission: '', letter: '', choice: '', ask: '' }
+/** A choice of several: its Send sits three levels under the row, the deepest own key a card draws (ask-card-break.ts). */
+let multiId = ''
 let approvalSid = ''
 let approvalAsk: { approval: { id: string }; waitToken?: string } | null = null
 let cwd = ''
@@ -99,6 +101,13 @@ test.beforeAll(async ({ request }) => {
   expect((await request.patch(`/api/tasks/${ids.ask}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   const asked = await request.put(`/api/v1/tasks/${ids.ask}/report`, { data: { state: 'needs', ask: `Raise the budget to 400 ${STAMP}?`, ask_kind: 'yes_no', ask_more: 'The venue costs 380 now; 400 leaves a little room.' } })
   expect(asked.ok(), await asked.text()).toBe(true)
+  multiId = await createTask(request, `multi ${STAMP}`)
+  const multiSid = await startSession(request, multiId, `Venues ready ${STAMP}`)
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${multiSid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Venues ready ${STAMP}`)
+  expect((await request.patch(`/api/tasks/${multiId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
+  const multi = await request.put(`/api/v1/tasks/${multiId}/report`, { data: { state: 'needs', ask: `Which venues to book ${STAMP}?`, ask_kind: 'multi', ask_options: [{ id: 'hall', label: 'The hall' }, { id: 'garden', label: 'The garden' }, { id: 'roof', label: 'The roof' }] } })
+  expect(multi.ok(), await multi.text()).toBe(true)
+  await expect.poll(() => kindsOf(request, multiId), { timeout: 90_000, message: 'multi' }).toContain('ask')
   for (const kind of GUARDED) await expect.poll(() => kindsOf(request, ids[kind]), { timeout: 90_000, message: kind }).toContain(kind)
 })
 
@@ -157,6 +166,14 @@ test('every kind draws the one card look: one blue key at most, keys and box 34 
     // Its main action is blue: an approval's Approve.
     if (kind === 'approval') expect(look.blue, `${kind}: its Approve is blue`).toBe(1)
   }
+  // A choice of several: its Send is the deepest key of a row's own that a card draws, and the line
+  // break after the row's keys still finds it (ask-card-break.ts). Only the break is checked here.
+  const multi = itemOf(await showSectionCard(page, 'needs', multiId), 'ask')
+  await expect(multi.getByTestId('org-answer-send-picked')).toBeVisible({ timeout: 30_000 })
+  const multiLook = await familyLook(multi)
+  expect(multiLook.breakMismatch, 'multi: the line break after the row\'s own keys follows its definition').toBeNull()
+  expect(multiLook.deepestOwnKey, 'multi: its Send sits three levels under the row').toBe(3)
+  expect(multiLook.deepestOwnKey).toBeLessThanOrEqual(OWN_KEY_DEPTH)
 })
 
 test('a reply that fails keeps its words in the box, and the box is its own', async ({ page }) => {
