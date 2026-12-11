@@ -32,10 +32,11 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His press on its last box is out: the server's answer decides it (boxPressAnswered).
     if (s.pending) continue;
     const row = live.find((t) => t.id === id);
-    // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press stays so.
-    if (!row) { if (!pictureOf(s)) edit().delete(id); continue; }
-    // Only its place is held (news ended its grey): it stays till the timer, drawn live.
-    if (placeOnly(s)) continue;
+    // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
+    // stays so, and one held for its place stays drawn as it was last read till the timer (heldRowOf).
+    if (!row) { if (!heldRowOf(s)) edit().delete(id); continue; }
+    // Only its place is held (news ended its grey): it stays till the timer, drawn live, its newest row kept for when the list lets it go.
+    if (placeOnly(s)) { if (row !== s.row) edit().set(id, { ...s, row }); continue; }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
     const gone = () => { if (every) edit().set(id, placeOf(row, s)); else edit().delete(id); };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
@@ -104,6 +105,17 @@ function pictureOf(s: Stay): OrgThread | null {
 }
 
 /**
+ * The row a held card is drawn from once the list holds it no more: its picture (above), or, for a
+ * card held only for its place (news ended its grey: placeOf), the row last read of it. A card held
+ * for its place never disappears before the stay ends, whatever the news made of it on the list
+ * (2026-12-11: the answer to his reply ended the grey, and a read that no longer listed the thread
+ * would have taken the card away under his eyes). Pure.
+ */
+function heldRowOf(s: Stay): OrgThread | null {
+  return pictureOf(s) ?? (placeOnly(s) ? s.row : null);
+}
+
+/**
  * A card held by his choice or reply (`said`), drawn from its live row `t` (2026-12-11, the lead: a
  * card he replied on is drawn from what it holds now, never the row frozen at his press): what came on
  * it is drawn, in the place it had (inPlace), its reads since undone (asAtPress: no box goes behind
@@ -124,13 +136,14 @@ const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'nee
  * The rows the list draws: a card drawn as at his press (pictureOf) so, one with greyed boxes as
  * asAtPress, a kept one so too in the place it had (inPlace); `rows` itself with none. A card drawn
  * as at his press whose row the list no longer holds (a closed or answered thread of a task below,
- * settleStays) is drawn all the same: the groups order it where it stood. Pure.
+ * settleStays), or one held for its place whose row it holds no more, is drawn all the same: the
+ * groups order it where it stood. Pure.
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
   const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : s.said && !s.pending ? heldLive(t, s) : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
   const have = new Set(rows.map((t) => t.id));
-  for (const [id, s] of m.stays) { const p = have.has(id) ? null : pictureOf(s); if (p) drawn.push(p); }
+  for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
 }
 
