@@ -50,7 +50,7 @@ describe('dev-prod.sh smoke boot ordering', () => {
 
   it('builds this machine\'s file and the Linux siblings in ONE build-binary run, reusing the dist\'s web assets', () => {
     expect(script).toMatch(/local -a args=\(--reuse-web --target "\$SELF_TARGET"\)/)
-    expect(script).toMatch(/FILE_TARGETS="\$\{WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl\}"/)
+    expect(script).toMatch(/FILE_TARGETS="\$\{WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64\}"/)
     // A failed sibling never blocks the deploy; a failed file for this machine aborts it, pre-kill.
     const retry = indexOfOrFail('building walnut-$SELF_TARGET alone')
     const abort = indexOfOrFail('Building the compiled file failed: deploy aborted')

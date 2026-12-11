@@ -9,7 +9,7 @@
 #
 # Now a caller files a request (its commit) and waits; ONE runner, detached from
 # every caller so a caller's timeout never cuts a deploy, does the deploys:
-#   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (1200) after the last
+#   - nothing goes out sooner than WALNUT_DEPLOY_MIN_GAP_SECS (1800) after the last
 #     restart (this queue's own record, dev-prod.sh's success stamp, the served
 #     build's time, whichever is latest) or 125 s after a deploy attempt;
 #   - the build starts WALNUT_DEPLOY_PREBUILD_SECS (420) before the gap ends, and the
@@ -51,8 +51,10 @@
 # 34 newdev disconnects, 68 failed history reads). Replayed over that day's 237 lands that change
 # production, 20 minutes halves the restarts and puts a land live in about 16 minutes (median),
 # as before 2026-11-23; the build still starts WALNUT_DEPLOY_PREBUILD_SECS before the gap's end.
-DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-1200}"
-[[ "$DQ_GAP" =~ ^[0-9]+$ ]] || DQ_GAP=1200
+# 1800 since 2026-12-11 (Walnut VP, with the in-use gap at an hour): each restart still cost every
+# window a reconnect and a reload and wrote about 450 MB, 35 restarts on 12-10.
+DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-1800}"
+[[ "$DQ_GAP" =~ ^[0-9]+$ ]] || DQ_GAP=1800
 # After any deploy attempt (dev-prod.sh's own 120 s cooldown answers sooner). WALNUT_DEPLOY_ATTEMPT_GAP_SECS
 # for tests, whose stub has no cooldown.
 DQ_ATTEMPT_GAP="${WALNUT_DEPLOY_ATTEMPT_GAP_SECS:-125}"
@@ -76,10 +78,10 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-2400}"
 [[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=2400
 # Tight memory alone (critical pressure, dq_busy_mem) waits less, up to WALNUT_DEPLOY_MEM_GAP_SECS
-# (1800) after the same start: with the web/ type check off the Mac a deploy adds far less. Why
-# warn and a full swap hold nothing: dq_busy_mem.
-DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-1800}"
-[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=1800
+# (2100, past the 1800 gap) after the same start: with the web/ type check off the Mac a deploy adds
+# far less. Why warn and a full swap hold nothing: dq_busy_mem.
+DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-2100}"
+[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=2100
 (( DQ_MEM_GAP <= DQ_BUSY_GAP )) || DQ_MEM_GAP=$DQ_BUSY_GAP
 # While a person uses Walnut, at most one restart per DQ_USE_GAP (dq_in_use, dq_urgent, dq_hold_in_use).
 # A copy of this file alone (a test fixture) has none of it: nobody is ever in use there.
@@ -101,6 +103,17 @@ dq_busy_load() {
   [[ -n "$l" ]] || l="$(awk '{print $1}' /proc/loadavg 2>/dev/null)"
   c="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 1)"
   awk -v l="$l" -v c="$c" -v m="$DQ_BUSY_LOAD" 'BEGIN { if (c < 1) c = 1; if (l != "" && l / c > m) print l }'
+}
+
+# When this machine last woke, in epoch seconds, else nothing (macOS kern.waketime; Linux has no
+# such reading). WALNUT_DEPLOY_WAKE_TEST stands in for it in tests ("0" = no wake).
+DQ_WAKE_SETTLE="${WALNUT_DEPLOY_WAKE_SETTLE_SECS:-300}"
+[[ "$DQ_WAKE_SETTLE" =~ ^[0-9]+$ ]] || DQ_WAKE_SETTLE=300
+dq_last_wake() {
+  local w="${WALNUT_DEPLOY_WAKE_TEST-}"
+  [[ -n "$w" ]] || w="$(sysctl -n kern.waketime 2>/dev/null | sed -n 's/^{ sec = \([0-9][0-9]*\),.*/\1/p')"
+  [[ "$w" =~ ^[0-9]+$ ]] && (( w > 0 )) && echo "$w"
+  return 0
 }
 
 # Memory tight, in words, else nothing (2026-11-11: a deploy's web build adds about 1.4 GB): macOS
@@ -720,9 +733,31 @@ dq_runner() {
     # files at a load of 86 with 379 MB of memory free, during the user's call).
     bfrom=$last
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at > bfrom )) && bfrom=$req_at
+    # And from the Mac's last wake, at most DQ_BUSY_GAP past the oldest commit (wakes come every
+    # few minutes on a closed lid, and must not hold a deploy for good): the bound ran out while it
+    # slept, and the deploy of 2026-12-10 19:50 PT began in a dark wake, slept with the lid, and ran
+    # its build when the lid opened at 20:49, into the wake's own rush (load 179, swap 5.8 of 7 GB,
+    # the vite build at 2.9 GB beside the server catching up every window).
+    wake="$(dq_last_wake)"
+    if [[ "$wake" =~ ^[0-9]+$ ]] && (( wake > bfrom )); then
+      bfrom=$wake
+      [[ "$req_at" =~ ^[0-9]+$ ]] && (( bfrom > req_at + DQ_BUSY_GAP )) && bfrom=$(( req_at + DQ_BUSY_GAP ))
+    fi
     # A Deploy-Urgent commit (a security or data fix) waits for no busy Mac either: counted from the
     # commit, a busy Mac could otherwise hold it 40 minutes (the review of 2026-12-10).
     [[ -n "$urgent" || "$nogap" == "1" ]] || urgent="$(dq_urgent "$served_sha" "$head")"
+    # Right after a wake the 1-minute load and the memory reading still show the sleep (the load takes
+    # about a minute to climb, 179 that evening), and a dark wake lasts seconds: for DQ_WAKE_SETTLE
+    # after any wake the Mac counts as busy whatever they say, so no build begins in a dark wake or
+    # in the first minutes after the lid opens.
+    if [[ "$nogap" != "1" && -z "$urgent" && "$wake" =~ ^[0-9]+$ ]] && (( wake + DQ_WAKE_SETTLE > now )); then
+      [[ "${woke_said:-}" == "$wake" ]] || dq_log "the Mac woke at $(dq_clock "$wake"): the deploy waits for the wake's rush to pass, until $(dq_clock "$(( wake + DQ_WAKE_SETTLE ))")"
+      woke_said=$wake
+      dq_put "$q/next-at" "$(( wake + DQ_WAKE_SETTLE ))"; dq_put "$q/busy" "the Mac just woke"
+      wait=$(( wake + DQ_WAKE_SETTLE - now ))
+      sleep $(( wait < 10 ? wait : 10 ))
+      continue
+    fi
     if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bfrom + DQ_BUSY_GAP > now )); then
       busy="$(dq_busy_load)"; bwhy="load $busy, over $DQ_BUSY_LOAD per CPU"; [[ -z "$busy" ]] || busy="load $busy"
       lim=$DQ_BUSY_GAP

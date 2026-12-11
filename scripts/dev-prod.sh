@@ -478,8 +478,12 @@ fi
 . "$REPO_ROOT/scripts/lib/build-priority.sh"
 walnut_build_low "$BUILD_NICE" || exit 1
 # The extra targets built beside this machine's file, from the same build, for
-# host servers (src/core/host-server/). WALNUT_DEVPROD_FILE_TARGETS="" builds none.
-FILE_TARGETS="${WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl}"
+# host servers (src/core/host-server/). WALNUT_DEVPROD_FILE_TARGETS="" builds none. Only the
+# targets hosts run (2026-12-11: every host update of 12-10 and 12-11 asked linux-x64 or linux-arm64,
+# none a musl one, while the two musl files wrote 328 MB of the 820 MB each of about 45 deploys a
+# day wrote). A host on another target gets its file built for it when it asks, about a minute,
+# once per build (src/core/host-server/host-file.ts).
+FILE_TARGETS="${WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64}"
 for t in $FILE_TARGETS; do
   if [[ ! "$t" =~ ^(darwin|linux)-(x64|arm64)(-musl)?$ ]]; then
     echo "WALNUT_DEVPROD_FILE_TARGETS: unknown target '$t'." >&2
@@ -1956,7 +1960,7 @@ sweep_old_stages() {
       # Only a serving server reads its stage's other files (host servers take them
       # from beside its own file, src/core/host-server/host-file.ts); a stage kept
       # for a daemon or a session's MCP child needs only this machine's, and the
-      # four Linux files are most of its size.
+      # Linux files (two since 2026-12-11) are most of its size.
       if ! stage_serves_web "$old_stage"; then
         for sibling in "$old_stage"/dist-bin/walnut-*; do
           [[ -f "$sibling" && "$sibling" != "$old_stage/dist-bin/walnut-$MACHINE_TARGET" ]] || continue

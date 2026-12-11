@@ -96,7 +96,7 @@ function call(f: Fixture, env: Record<string, string> = {}, args: string[] = [])
       ...gitChildEnv(), TMPDIR: f.tmp, WALNUT_DEPLOY_QUEUE_DIR: f.queue, WALNUT_DEPLOY_CONFIG_URL: `file://${f.config}`,
       // The machine's own load never stretches a test's gap (WALNUT_DEPLOY_BUSY_GAP_SECS).
       // The build starts only once the gap is over unless a test says otherwise (WALNUT_DEPLOY_PREBUILD_SECS).
-      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
+      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_WAKE_TEST: '0', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
       // The running moves that hold a deploy: the test's own folder, never production's.
       WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(f.root, 'home', 'local', 'running-switches'), ...env,
     },
@@ -134,13 +134,13 @@ afterEach(async () => {
 
 describe('the deploy queue', () => {
   // 2026-11-26: with a 5-minute gap every land was its own restart (104 in a day), and each one drops
-  // every window's socket and every host's link for a moment. The default holds restarts 20 minutes
+  // every window's socket and every host's link for a moment. The default holds restarts 30 minutes (2026-12-11)
   // apart; a build still starts up to WALNUT_DEPLOY_PREBUILD_SECS before the gap's end.
-  it('by default production restarts at most once per 20 minutes, and the build may start 7 minutes before', () => {
+  it('by default production restarts at most once per 30 minutes (2026-12-11), and the build may start 7 minutes before', () => {
     const out = spawnSync('bash', ['-c', `source "${path.join(SCRIPTS, 'lib', 'deploy-queue.sh')}"; echo "$DQ_GAP $DQ_PREBUILD"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
-    expect(out.stdout.trim().split('\n').pop()).toBe('1200 420')
+    expect(out.stdout.trim().split('\n').pop()).toBe('1800 420')
   })
 
   it('one caller with no recent restart deploys at once and is told it is live', async () => {
@@ -301,6 +301,42 @@ describe('the deploy queue', () => {
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
     await runnerGone(f)
   }, 90_000)
+
+  it('a busy Mac that just woke holds a commit whose busy bound ran out while it slept, counted from the wake (2026-12-10 20:49 PT: load 179)', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    // the commit waited from before the Mac went to sleep: counted from it, the bound is over; from the
+    // wake (at most the busy gap past the commit, so t0 - 2) it runs to t0 + 6
+    fs.mkdirSync(path.join(f.queue, 'requests'), { recursive: true })
+    fs.writeFileSync(path.join(f.queue, 'requests', `${t0 - 10}-1-1`), git(f.repo, 'rev-parse', 'HEAD'))
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '8', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t0), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '2' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 5)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
+    await runnerGone(f)
+  }, 90_000)
+
+  it('right after a wake the Mac counts as busy whatever its load says, so no build begins in a dark wake or as the lid opens; a wake past its bound holds nothing (2026-12-11 review)', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_WAKE_TEST: String(t0), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '6' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 5)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac woke at .*: the deploy waits for the wake's rush to pass/)
+    await runnerGone(f)
+    // A wake moves the busy bound at most DQ_BUSY_GAP past the oldest commit: wakes every few minutes never hold it for good.
+    const g = fixture()
+    fs.writeFileSync(path.join(g.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t1 = Math.floor(Date.now() / 1000)
+    fs.mkdirSync(path.join(g.queue, 'requests'), { recursive: true })
+    fs.writeFileSync(path.join(g.queue, 'requests', `${t1 - 300}-1-1`), git(g.repo, 'rev-parse', 'HEAD'))
+    const late = await call(g, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '60', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t1 - 1), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '0' }).done
+    expect(late.code, late.stderr).toBe(0)
+    expect(deploys(g).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t1 + 30)
+    await runnerGone(g)
+  }, 120_000)
 
   it('a Deploy-Urgent commit waits for no busy Mac (2026-12-10 review)', async () => {
     const f = fixture()

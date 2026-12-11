@@ -153,7 +153,7 @@ describe.skipIf(shellNice > 0 || !hasProbe)('dev-prod.sh dry run (whole script, 
     const r = await dryRun()
     expect(r.status, r.stderr).toBe(0)
     expect(r.stdout).toMatch(/would run the compiled file walnut-(darwin|linux)-(arm64|x64)(-musl)? \(bun /)
-    expect(r.stdout).toMatch(/with linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl beside it/)
+    expect(r.stdout).toMatch(/with linux-x64 linux-arm64 beside it/)
     expect(r.stdout).toMatch(/helper scripts \(type-check, render checks, publish\) run on \S+\/bun;/)
     const none = await dryRun({ WALNUT_DEVPROD_FILE_TARGETS: '' })
     expect(none.stdout).not.toMatch(/beside it/)
