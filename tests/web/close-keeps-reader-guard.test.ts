@@ -32,6 +32,8 @@ const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\
 
 /** `file: the line as written (trimmed)` → why it writes the scroll. */
 const WRITES: Record<string, string> = {
+  'stay-said.tsx: useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);':
+    'the held reply\'s words in a box of their own (stay-said.tsx HeldField): scrolled as his textarea was at his press, so the same lines show; no list or card scroll moves',
   'leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }':
     'writeScroll, the close motion\'s one write: closeUp\'s (the scroll where it stood, or less by the gap when he reads below the card) and takeFraction\'s (a kept close\'s part of a pixel); every copy placed in the box moved back by it',
   'useKeepCardPlace.ts: box.scrollTop = to;':

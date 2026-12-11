@@ -46,7 +46,7 @@ function textPlace(field: HTMLElement | null): CSSProperties | null {
 }
 
 /** His textarea at his press, in the field's own box (its border box): place, size, scroll, the room the keys had beside it, and its type. */
-interface FieldAtPress { left: number; top: number; width: number; height: number; scrollTop: number; room: number; type: CSSProperties }
+interface FieldAtPress { left: number; top: number; width: number; height: number; scrolled: number; room: number; type: CSSProperties }
 
 /** The live field's textarea read now, while it holds his words (none when empty or not drawn). `live`: the field's holder. */
 function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
@@ -57,13 +57,13 @@ function fieldAtPress(live: HTMLElement | null): FieldAtPress | null {
   const r = ta.getBoundingClientRect();
   const cs = getComputedStyle(ta);
   return {
-    left: r.left + ta.clientLeft - f.left, top: r.top + ta.clientTop - f.top, width: ta.clientWidth, height: ta.clientHeight, scrollTop: ta.scrollTop, room: f.right - r.right,
+    left: r.left + ta.clientLeft - f.left, top: r.top + ta.clientTop - f.top, width: ta.clientWidth, height: ta.clientHeight, scrolled: ta.scrollTop, room: f.right - r.right,
     type: { paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, font: cs.font, lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing, wordSpacing: cs.wordSpacing, overflowWrap: cs.overflowWrap as CSSProperties['overflowWrap'], wordBreak: cs.wordBreak as CSSProperties['wordBreak'], tabSize: cs.tabSize },
   };
 }
 
 /** Where his words and "Sent" go in the held box: his textarea's place at his press (`at`), else laid at the box's end (textPlace). */
-function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CSSProperties; foot?: CSSProperties; scrollTop?: number } | null {
+function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CSSProperties; foot?: CSSProperties; scrolled?: number } | null {
   const over = box?.querySelector<HTMLElement>('.thread-stay-over');
   if (!at || !over) { const said = textPlace(box); return said ? { said } : null; }
   // From the box's inner edge (its 1 px border is the field's own); "Sent" no wider than the keys' room, less the box's own edge.
@@ -71,7 +71,7 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
   return {
     said: { position: 'absolute', boxSizing: 'border-box', left: at.left - over.clientLeft, top: at.top - over.clientTop, width: at.width, height: at.height, overflow: 'hidden', whiteSpace: 'pre-wrap', ...at.type },
     foot: { maxWidth: Math.max(0, at.room - edge), overflow: 'hidden' },
-    scrollTop: at.scrollTop,
+    scrolled: at.scrolled,
   };
 }
 
@@ -88,7 +88,7 @@ export function HeldField({ threadId, field }: { threadId: string; field: ReactN
   const [place, setPlace] = useState<ReturnType<typeof heldPlace>>(null);
   useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
   // The same lines as at his press: the textarea's own scroll.
-  useLayoutEffect(() => { if (said.current && place?.scrollTop !== undefined) said.current.scrollTop = place.scrollTop; }, [place]);
+  useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div></div>;
@@ -96,7 +96,7 @@ export function HeldField({ threadId, field }: { threadId: string; field: ReactN
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="">
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       <div className="thread-stay-over wn-input is-line" data-testid="thread-stay-box">
-        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrollTop !== undefined ? 'press' : '' } : {})}>
+        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...(place ? { style: place.said, 'data-placed': place.scrolled !== undefined ? 'press' : '' } : {})}>
           {words?.text && <span data-testid="thread-stay-said-words">{words.text}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>

@@ -28,6 +28,7 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 
 /** `file: the line as written (trimmed)` → what it is. Every line that calls jumpTo is a jump and needs no entry. */
 const WRITERS: Record<string, { role: Role; why: string }> = {
+  'web/src/components/org/stay-said.tsx: useLayoutEffect(() => { if (said.current && place?.scrolled !== undefined) said.current.scrollTop = place.scrolled; }, [place]);': { role: 'own box', why: 'the held reply\'s words in a box of their own (stay-said.tsx HeldField): scrolled as his textarea was at his press, so the same lines show; no list or card scroll moves' },
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },
   'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen; after the write, where the cards moved inside the box, it has the list\'s keeper read its place again (tellIfMoved, tellKeepersMoved), so the place read inside the open field is never pulled back to' },
