@@ -82,6 +82,17 @@ export function stopHostRunForCompletion(stops: readonly HostCompletionStop[]): 
   for (const s of stops) void askOne(s)
 }
 
+/** Every ask on its way, so a test can wait for what one case set off before the next begins. */
+const asking = new Set<Promise<void>>()
+
+function askOne(s: HostCompletionStop): Promise<void> {
+  const p = askOneNow(s)
+  asking.add(p)
+  const done = () => { asking.delete(p) }
+  void p.then(done, done)
+  return p
+}
+
 /** The newer decision wins, except that a `now` never undoes a `turn_end` (as on the host). */
 function park(s: HostCompletionStop): void {
   let m = waiting.get(s.host)
@@ -90,7 +101,7 @@ function park(s: HostCompletionStop): void {
   m.set(s.sid, prev?.when === 'turn_end' && s.when === 'now' ? prev : s)
 }
 
-async function askOne(s: HostCompletionStop): Promise<void> {
+async function askOneNow(s: HostCompletionStop): Promise<void> {
   const state = hostCompleteStopState(s.host)
   if (state === 'down') { park(s); return }
   // One on its way already: this later decision waits behind it and goes when it is answered.
@@ -422,6 +433,11 @@ export function _awaitingLeaderSummaryForTest(): string[] {
   return [...summaryWaiters.keys()]
 }
 
+/** Test-only: resolves once no ask is on its way, the ones those set off included. */
+export async function _completionAsksSettledForTesting(): Promise<void> {
+  while (asking.size > 0) await Promise.allSettled([...asking])
+}
+
 export function _completionStopsWaitingForTesting(host: string): string[] {
   return [...(waiting.get(host)?.keys() ?? [])]
 }
@@ -429,6 +445,7 @@ export function _completionStopsWaitingForTesting(host: string): string[] {
 export function _resetHostJudgedCompleteForTesting(): void {
   waiting.clear()
   inFlight.clear()
+  asking.clear()
   hostState.clear()
   turnEndAsked.clear()
   summaryDone.clear()

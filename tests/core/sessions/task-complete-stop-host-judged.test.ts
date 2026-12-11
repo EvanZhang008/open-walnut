@@ -19,8 +19,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 const { HOST, connected, handed, asked, gate } = vi.hoisted(() => ({
   HOST: 'devbox',
-  /** While set, the host's answer waits for it (an ask on its way). */
-  gate: { hold: null as Promise<void> | null },
+  /** While set, the host's answer waits for it (an ask on its way); `open` lets it go. */
+  gate: { hold: null as Promise<void> | null, open: null as (() => void) | null },
   connected: new Set<string>(),
   /** terminateOnHost calls: the old way's whole stop. */
   handed: [] as Array<{ sid: string; force?: boolean; by?: string }>,
@@ -73,7 +73,8 @@ import {
   __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
 import {
-  _completionStopsWaitingForTesting, _resetHostJudgedCompleteForTesting, noteHostCompleteStop, retryCompletionStopsFor,
+  _completionAsksSettledForTesting, _completionStopsWaitingForTesting, _resetHostJudgedCompleteForTesting, noteHostCompleteStop,
+  retryCompletionStopsFor, stopHostRunForCompletion,
 } from '../../../src/core/sessions/host-judged-complete.js'
 import { writingAsHost } from '../../../src/core/sessions/session-row-owner.js'
 import { loadTurnRetriers } from '../../../src/core/sessions/turn-run.js'
@@ -111,7 +112,18 @@ function restart() {
 
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms))
 
-beforeAll(async () => { await loadTurnRetriers() })
+beforeAll(async () => {
+  await loadTurnRetriers()
+  // An ask loads modules of its own the first time (the summary hook's, through a dynamic import):
+  // 2.6 to 4.2 s on a loaded test host (2026-12-11), longer than a case's waits, so the first case
+  // failed and its late ask landed in the next case. One ask here, before any case, loads them.
+  await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  connected.add(HOST)
+  noteHostCompleteStop(HOST, 'takes')
+  stopHostRunForCompletion([{ sid: 'warm-up', host: HOST, when: 'turn_end' }])
+  await _completionAsksSettledForTesting()
+  expect(asked.map((a) => a.sid), 'the warm-up went the whole way of an ask').toEqual(['warm-up'])
+})
 
 beforeEach(async () => {
   restart()
@@ -123,6 +135,7 @@ beforeEach(async () => {
   handed.length = 0
   asked.length = 0
   gate.hold = null
+  gate.open = null
   signals = []
   vi.spyOn(process, 'kill').mockImplementation(((pid: number, sig?: string | number) => {
     if (sig === 0) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' })
@@ -132,6 +145,14 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // Every ask a case handed to the ask path is settled within it: one still on its way would land
+  // in the next case's record, and a case's "asked nothing more" would hold only because the ask
+  // was slow. A held host answer is let go first, so a case that failed while holding it never
+  // hangs here.
+  const seen = asked.length
+  gate.open?.()
+  await _completionAsksSettledForTesting()
+  expect(asked.slice(seen), 'an ask landed after its case ended').toEqual([])
   expect(signals, 'the leader never signals a host-judged session').toEqual([])
   __setSelfCompleteSettleMs()
   vi.restoreAllMocks()
@@ -233,7 +254,7 @@ describe('a host that takes the stop itself (session-complete-stop-v1)', () => {
   it('a reopen while the turn_end ask is on its way: the cancel goes after it, not lost', async () => {
     const task = await hostTask('self')
     let release!: () => void
-    gate.hold = new Promise<void>((r) => { release = r })
+    gate.hold = new Promise<void>((r) => { release = gate.open = r })
     await completeTask(task.id, { actorSid: 'self' })
     await vi.waitFor(() => expect(asked.map((a) => a.when)).toEqual(['turn_end']))
     await updateTask(task.id, { phase: 'IN_PROGRESS' }, { source: 'api' })
@@ -250,7 +271,7 @@ describe('a host that takes the stop itself (session-complete-stop-v1)', () => {
     await vi.waitFor(() => expect(asked).toHaveLength(1))
     await hostWrites('self', { taskCompleteStop: { at: new Date().toISOString(), state: 'turn_end', actor: true, reopens: 0 } })
     let release!: () => void
-    gate.hold = new Promise<void>((r) => { release = r })
+    gate.hold = new Promise<void>((r) => { release = gate.open = r })
     await updateTask(task.id, { phase: 'IN_PROGRESS' }, { source: 'api' })
     await vi.waitFor(() => expect(asked.map((a) => a.when)).toEqual(['turn_end', 'cancel']))
     await completeTask(task.id)
