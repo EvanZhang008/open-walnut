@@ -26,8 +26,7 @@ describe('PaletteScanCache', () => {
     expect(await c.read('k', () => scan.promise, opts)).toBeNull()
     expect(await c.read('k', () => scan.promise, opts)).toBeNull()
     scan.reject(new Error('link lost'))
-    await tick(10)
-    expect(heard).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
     expect((heard.mock.calls[0][0] as Error).message).toBe('link lost')
   })
 
@@ -50,8 +49,7 @@ describe('PaletteScanCache', () => {
     // The refresh waits for the running scan to land before it asks the host again.
     expect(scan).toHaveBeenCalledTimes(2)
     scans[1].resolve('before-refresh')
-    await tick(10)
-    expect(scan).toHaveBeenCalledTimes(3)
+    await vi.waitFor(() => expect(scan).toHaveBeenCalledTimes(3))
     // A second refresh meanwhile joins the refresh's scan, not a third one.
     const again = c.read('k', scan, { ...opts, fresh: true })
     await tick()
@@ -67,8 +65,7 @@ describe('PaletteScanCache', () => {
     const slow = deferred<string>()
     expect(await c.read('k', () => slow.promise, { fresh: true, budgetMs: 20, onBackgroundError: vi.fn() })).toEqual({ value: 'old' })
     slow.resolve('new')
-    await tick(10)
-    expect(await c.read('k', async () => 'unused', { budgetMs: 20, onBackgroundError: vi.fn() })).toEqual({ value: 'new' })
+    await vi.waitFor(async () => expect(await c.read('k', async () => 'unused', { budgetMs: 20, onBackgroundError: vi.fn() })).toEqual({ value: 'new' }))
   })
 
   it('keeps at most its entry cap, the oldest written going first, and reports itself on the memory ledger', async () => {

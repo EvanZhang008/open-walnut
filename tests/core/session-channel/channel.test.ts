@@ -4,7 +4,7 @@
  * a leader that was away, a move to another leader, and a leader below what the log still keeps.
  * A stale leader is refused; a listener never confirms; deltas go only to a caught-up reader.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -190,7 +190,7 @@ describe('the leader asks for whole rows again', () => {
     const host = new HostChannel({ log, walnutId: 'w1', hostId: 'devbox', ownRows: async () => [], onResync: (sids) => { asked.push(sids) } })
     const leader = new Leader()
     const link = connect(host, leader)
-    await tick(20)
+    await until(() => host.leaderLive())
     link.resync(['s1', '', 's2'])
     await until(() => asked.length === 1)
     expect(asked).toEqual([['s1', 's2']])
@@ -301,9 +301,9 @@ describe('readers', () => {
     await until(() => got.some((f) => f.op === 'facts'))
     host.flow('s1', 'session:text-delta', { text: 'live' })
     side.onFrame({ ch: 'sf', op: 'ack', logId: log.logId, upTo: 1 })
-    await tick(5)
+    await vi.waitFor(() => expect(got.filter((f) => f.op === 'flow').map((f) => (f as { data: { text: string } }).data.text)).toEqual(['live']))
+    // A listener's ack is dropped as it arrives: nothing runs later that could trim the log.
     expect(log.acked).toBe(0)
-    expect(got.filter((f) => f.op === 'flow').map((f) => (f as { data: { text: string } }).data.text)).toEqual(['live'])
     await log.close()
   })
 
@@ -313,8 +313,7 @@ describe('readers', () => {
     let closed = ''
     const side = host.attach({ send: (f) => got.push(f), close: (w) => { closed = w ?? '' } })
     side.onFrame({ ch: 'sf', op: 'resume', walnutId: 'other', hostId: 'devbox', permitNumber: 9, logId: log.logId, after: 0 })
-    await tick(5)
-    expect(closed).toBe('walnut_mismatch')
+    await vi.waitFor(() => expect(closed).toBe('walnut_mismatch'))
     expect(log.permit).toBe(0)
     await log.close()
   })
@@ -548,9 +547,8 @@ describe('the leader applies the facts frames that queued behind one apply in on
     side.onFrame({ ch: 'sf', op: 'facts', recs: [rec(7)], sentAt: Date.now() })
     release()
     await side.idle()
-    await tick(5)
+    await vi.waitFor(() => expect(calls).toEqual([{ seqs: [1], next: 1 }, { seqs: [2, 3, 4, 5], next: 5 }, { seqs: [6, 7], next: 7 }]))
     await side.idle()
-    expect(calls).toEqual([{ seqs: [1], next: 1 }, { seqs: [2, 3, 4, 5], next: 5 }, { seqs: [6, 7], next: 7 }])
     expect(kinds).toEqual(['facts', 'facts', 'rows', 'facts'])
     await until(() => sent.some((f) => f.op === 'ack' && f.upTo === 7))
   })

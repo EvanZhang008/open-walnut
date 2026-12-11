@@ -180,8 +180,7 @@ describe('the question waits for the turn\'s card write', () => {
     // The hung write still runs: the question does not read it as written (2026-12-01).
     expect(await cardsWritten(SID, 5)).toBe(false)
     finish()
-    await later(5)
-    expect(await cardsWritten(SID, 5)).toBe(true)
+    await vi.waitFor(async () => expect(await cardsWritten(SID, 5)).toBe(true))
   })
 
   // 2026-12-01, production: the write held its chain its bound, the chain went on, and the question
@@ -198,8 +197,7 @@ describe('the question waits for the turn\'s card write', () => {
     // Past its hold bound, still running: not written, and the mark is set.
     expect(await cardsWritten(SID, 20)).toBe(false)
     finish()
-    await later(5)
-    expect(heard).toEqual([true, false])
+    await vi.waitFor(() => expect(heard).toEqual([true, false]))
     expect(await cardsWritten(SID, 5)).toBe(true)
   })
 
@@ -217,8 +215,7 @@ describe('the question waits for the turn\'s card write', () => {
     await queueCardWrite(SID, async (wentOn) => { heard.next = wentOn() })
     expect(heard).toEqual({ next: false })
     finish()
-    await later(5)
-    expect(heard).toEqual({ next: false, slow: true })
+    await vi.waitFor(() => expect(heard).toEqual({ next: false, slow: true }))
   })
 
   it('a write the question waited for to its end has no mark, and no write means no wait', async () => {
@@ -244,8 +241,7 @@ describe('the question waits for the turn\'s card write', () => {
     expect(await cardsWritten(SID, 600_000)).toBe(true)
     // When it ends at last, long after its turn, it tells nothing late: what it refused rides as before.
     finish()
-    await later(5)
-    expect(heard).toBe(false)
+    await vi.waitFor(() => expect(heard).toBe(false))
   })
 
   it('no write, another session\'s write, or no session named: no wait', async () => {
@@ -282,8 +278,7 @@ describe('the question waits for the turn\'s card write', () => {
       finish()
     }
     // The write ended: what it noted counts again.
-    await later(10)
-    expect((await threadQuestionFor(TASK, undefined, { sessionId: SID })).refs.size).toBe(0)
+    await vi.waitFor(async () => expect((await threadQuestionFor(TASK, undefined, { sessionId: SID })).refs.size).toBe(0))
   })
 
   it('switch off: nothing queues a write, and a question with a session named is as it was', async () => {

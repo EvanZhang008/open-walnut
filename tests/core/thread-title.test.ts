@@ -23,7 +23,7 @@ import {
   __resetThreadAiCallsForTesting, __setThreadAiModelForTesting, threadAiCallCounts, type ThreadAiRequest,
 } from '../../src/core/sessions/thread-ai-stub.js';
 import {
-  __resetThreadTitlerForTesting, __threadTitlesIdleForTesting, parseRefineAnswer, startThreadTitler,
+  __resetThreadTitlerForTesting, __threadTitlesIdleForTesting, handleThreadTitleResult, parseRefineAnswer, startThreadTitler,
   THREAD_REFINE_REQUIREMENT, THREAD_TITLE_REQUIREMENT,
 } from '../../src/core/sessions/thread-title.js';
 import { noteTurnUserUuid } from '../../src/providers/batch-uuid.js';
@@ -33,6 +33,7 @@ import type { SessionThreadMeta } from '../../src/core/types.js';
 const SID = 'unit-ai-title-0001';
 const OFF_SID = 'plain-title-0002';
 const PASSAGE = 'the cache warms on boot';
+const RESULT_TEXT = 'The cache warms on boot because the loader primes it.';
 
 let calls: ThreadAiRequest[] = [];
 let answer: (req: ThreadAiRequest) => Promise<string | null>;
@@ -47,7 +48,7 @@ async function metaOf(sid: string, headId: string): Promise<SessionThreadMeta | 
   return (await getSessionByClaudeId(sid))?.threadMeta?.find((e) => e.headId === headId);
 }
 function emitResult(data: Record<string, unknown>): void {
-  bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: 'The cache warms on boot because the loader primes it.', ...data }, ['*']);
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: RESULT_TEXT, ...data }, ['*']);
 }
 /** A question that already has its name-at-send title (so only the refine runs). */
 async function seedNamed(headId: string, over: Partial<SessionThreadMeta> = {}): Promise<void> {
@@ -123,8 +124,7 @@ describe('trigger 1: name at send', () => {
     let release!: (v: string) => void;
     answer = () => new Promise((r) => { release = r; });
     await patchSession(SID, { thread_anchors: [anchor('head-r')], thread_meta: [{ headId: 'head-r', status: 'open', titleState: 'pending' }] });
-    await tick(60);
-    expect(calls).toHaveLength(1);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
     await patchSession(SID, { thread_meta: [{ headId: 'head-r', title: 'My own name', titleSource: 'user', titleState: 'done' }] });
     release('AI name');
     await settle();
@@ -140,7 +140,7 @@ describe('trigger 1: name at send', () => {
       thread_meta: ids.map((headId) => ({ headId, status: 'open' as const, titleState: 'pending' as const })),
     });
     await settle();
-    await tick(300);
+    await vi.waitFor(() => expect(calls).toHaveLength(5));
     await settle();
     expect(calls).toHaveLength(5);
     expect(peak).toBe(2);
@@ -223,10 +223,12 @@ describe('trigger 2: refine once at the first answer', () => {
     let release!: (v: string) => void;
     answer = (req) => (req.kind === 'title' ? new Promise((r) => { release = r; }) : Promise.resolve('Cache warmup on boot | Answered: no'));
     await patchSession(SID, { thread_anchors: [anchor('head-w')], thread_meta: [{ headId: 'head-w', status: 'open', titleState: 'pending' }] });
-    await tick(60);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
     noteTurnUserUuid(SID, 'head-w');
     emitResult({});
-    await tick(60);
+    // The bus's run of the handler is not exposed. The same handler run again resolves only once the
+    // refine is queued behind the held name call: by this run, or by the bus's (one claim per question).
+    await handleThreadTitleResult({ sessionId: SID, result: RESULT_TEXT }, 'head-w');
     release('Cache warms');
     await settle();
     expect(calls.map((c) => c.kind)).toEqual(['title', 'refine']);
