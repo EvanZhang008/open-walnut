@@ -955,13 +955,20 @@ export function everyExperimentOn(flags: ExperimentalFlags | undefined): boolean
 }
 
 /**
+ * Each experiment by its id, read once. Every card and row asks about its switches on every draw
+ * (2026-12-11, his data: 2 minutes of the Org page under live traffic spent 0.9 s finding them in
+ * the list, one search of 124 entries per question). tests/core/experimental-by-id.test.ts.
+ */
+const FEATURE_BY_ID: ReadonlyMap<string, (typeof EXPERIMENTAL_FEATURES)[number]> = new Map(EXPERIMENTAL_FEATURES.map((f) => [f.id, f]));
+const ownSwitchOnly = (feature: (typeof EXPERIMENTAL_FEATURES)[number]) => 'ownSwitchOnly' in feature && feature.ownSwitchOnly === true;
+
+/**
  * An experiment "Every experiment on" never turns on (`ownSwitchOnly` in the registry): one that
  * copies or downloads all of the user's data, or changes which machine leads. A person who
  * turned every experiment on to try new screens did not ask for that; its own switch does.
  */
 export function keepsOwnSwitch(id: ExperimentalFeatureId): boolean {
-  const feature = EXPERIMENTAL_FEATURES.find((f) => f.id === id)!;
-  return 'ownSwitchOnly' in feature && feature.ownSwitchOnly === true;
+  return ownSwitchOnly(FEATURE_BY_ID.get(id)!);
 }
 
 /**
@@ -974,9 +981,9 @@ export function experimentSummary(feature: { description: string; summary?: stri
 }
 
 export function experimentalEnabled(flags: ExperimentalFlags | undefined, id: ExperimentalFeatureId): boolean {
-  const feature = EXPERIMENTAL_FEATURES.find((f) => f.id === id)!;
+  const feature = FEATURE_BY_ID.get(id)!;
   if (typeof flags?.[id] === 'boolean') return flags[id];
-  return (everyExperimentOn(flags) && !keepsOwnSwitch(id)) || feature.default;
+  return (everyExperimentOn(flags) && !ownSwitchOnly(feature)) || feature.default;
 }
 
 /**
