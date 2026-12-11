@@ -82,8 +82,8 @@ deliveryRouter.post('/:id/settle', async (req: Request, res: Response, next: Nex
     }
     const { settleHeldNote, SettleError } = await import('../../core/sessions/delivery-stuck.js')
     try {
-      const out = await settleHeldNote(req.params.id ?? '', action, why)
-      res.json({ id: req.params.id, action, ...out })
+      const out = await settleHeldNote(one(req.params.id), action, why)
+      res.json({ id: one(req.params.id), action, ...out })
     } catch (err) {
       if (err instanceof SettleError) {
         res.status(err.code === 'not_held' ? 404 : 400).json({ error: err.code, message: err.message })
