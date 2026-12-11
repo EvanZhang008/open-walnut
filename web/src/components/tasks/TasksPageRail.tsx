@@ -17,6 +17,7 @@ import { ProjectKebabMenu, type ProjectMenuExtra } from './ProjectHeaderMenus';
 import { ProjectSourcePicker } from './ProjectSourcePicker';
 import { projectDisplayName } from '@/utils/project-display';
 import { MicInput } from '@/components/common/BoxMic';
+import '@/styles/pick-and-nav.css';
 
 export interface RailProjectItem {
   /** Canonical project name (registry spelling when known). */
@@ -80,7 +81,7 @@ function SortableRailItem({ p, active, onSelect, onToggleFavorite, onProjectChan
   return (
     <div
       ref={setNodeRef}
-      className={`tp-rail-item${active ? ' active' : ''}${isDragging ? ' dragging' : ''}`}
+      className={`tp-rail-item wn-nav-item${isDragging ? ' dragging' : ''}`}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       onClick={onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
@@ -88,6 +89,8 @@ function SortableRailItem({ p, active, onSelect, onToggleFavorite, onProjectChan
       data-rail-project={p.name}
       {...attributes}
       {...listeners}
+      // The project the table shows: the shared Nav item's current page.
+      aria-current={active ? 'page' : undefined}
     >
       <span className="tp-ri-icon wn-glyph">{ICON_FOLDER}</span>
       <span className="tp-ri-name wn-title">{projectDisplayName(p.name)}</span>
@@ -213,8 +216,8 @@ export function TasksPageRail({
       .then(() => nameDraft.clear(sentKey), () => {});
   };
 
-  const itemClass = (key: string | null) =>
-    `tp-rail-item${activeKey === key ? ' active' : ''}`;
+  // Each row is the shared Nav item; the one the table shows is its current page.
+  const current = (key: string | null) => (activeKey === key ? 'page' as const : undefined);
 
   return (
     <aside className="tp-rail" data-testid="tasks-rail" style={{ width }}>
@@ -247,7 +250,7 @@ export function TasksPageRail({
         )}
       </div>
       <div className="tp-rail-scroll">
-        <button type="button" className={itemClass(null)} onClick={() => onSelect(null)}>
+        <button type="button" className="tp-rail-item wn-nav-item" aria-current={current(null)} onClick={() => onSelect(null)}>
           <span className="tp-ri-icon wn-glyph">{ICON_LIST}</span>
           <span className="tp-ri-name wn-title">All Tasks</span>
           <span className="tp-ri-count">{allOpenCount}</span>
@@ -271,7 +274,7 @@ export function TasksPageRail({
           </SortableContext>
         </DndContext>
         {showInbox && (
-          <button type="button" className={itemClass('')} onClick={() => onSelect('')}>
+          <button type="button" className="tp-rail-item wn-nav-item" aria-current={current('')} onClick={() => onSelect('')}>
             <span className="tp-ri-icon wn-glyph">{ICON_INBOX}</span>
             <span className="tp-ri-name wn-title">Inbox</span>
             <span className="tp-ri-count">{inboxOpenCount}</span>

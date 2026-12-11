@@ -78,27 +78,19 @@
   scrollbar-gutter: stable;
 }
 
-.tp-rail-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+/* Each row is the shared Nav item (.wn-nav-item, pick-and-nav.css): its height, type, gap, hover and
+   the look of the project the table shows (aria-current="page"), as the sidebar and the Settings
+   list. A project's name wraps whole (`wn-title`): a wrapped row keeps 4 px above and below its
+   lines, a one-line row is the Nav item's 32 px. Under `.tp-rail` so it holds whichever sheet
+   loads last. */
+.tp-rail .tp-rail-item {
   width: 100%;
-  min-height: 30px;
-  padding: 4px 10px;
-  border: none;
-  background: none;
-  border-radius: var(--radius-sm);
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  font-family: inherit;
-  text-align: left;
+  padding-block: 4px;
   cursor: pointer;
 }
-.tp-rail-item:hover { background: var(--bg-hover); }
-.tp-rail-item.active { background: var(--bg-hover); font-weight: 600; }
 
 .tp-ri-icon { width: 16px; flex: none; text-align: center; color: var(--fg-muted); font-size: var(--font-size-sm); }
-.tp-rail-item.active .tp-ri-icon { color: var(--accent-text); }
+.tp-rail-item[aria-current='page'] .tp-ri-icon { color: var(--accent-text); }
 /* A project's name wraps whole (`wn-title`, TasksPageRail.tsx). */
 .tp-ri-name { flex: 1; }
 .tp-ri-fav { color: #ffcc00; font-size: var(--font-size-xs); flex: none; }

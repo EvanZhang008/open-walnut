@@ -189,7 +189,7 @@ test('project, filter, search and columns survive leaving the page and a reload'
     await expect(page.locator(`${TABLE} .tp-thead .tp-th[aria-pressed="true"]`), label).toHaveCount(0)
     await expect(row(page, OPEN_RECENT), label).toBeVisible()
     expect(await page.locator(`${TABLE} .tp-row`).count(), label).toBe(hitsBefore)
-    await expect(page.locator('[data-testid="tasks-rail"] .tp-rail-item.active'), label).toHaveText(/Lantern/)
+    await expect(page.locator('[data-testid="tasks-rail"] .tp-rail-item[aria-current="page"]'), label).toHaveText(/Lantern/)
   }
 
   // Away and back: the route unmounted in between.

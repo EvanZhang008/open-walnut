@@ -14,7 +14,7 @@ const ROOT = join(__dirname, '..', '..')
 const WEB_SRC = join(ROOT, 'web', 'src')
 
 /** The row class of each nav list whose rows are Nav items. */
-export const NAV_ROW_CLASSES = ['sidebar-link', 'settings-nav-item', 'nfc-rail-btn', 'pw-side-item'] as const
+export const NAV_ROW_CLASSES = ['sidebar-link', 'settings-nav-item', 'nfc-rail-btn', 'pw-side-item', 'tp-rail-item'] as const
 
 function tsxFiles(dir: string): string[] {
   const out: string[] = []
