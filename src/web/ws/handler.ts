@@ -70,6 +70,10 @@ export const WS_SIGNED_OUT = 4401
  * longer than the token it was opened with.
  */
 export const WS_RENEW_SIGN_IN = 4419
+/** RFC 6455 "service restart": the server is going down to come back; the page retries fast. */
+export const WS_SERVER_RESTART = 1012
+/** How long a closed socket may take to flush its close frame before it is cut. */
+const CLOSE_FLUSH_MS = 200
 
 /** The device a primary upgrade's token named (verifyPrimaryUpgrade), carried to 'connection'. */
 type DeviceUpgrade = IncomingMessage & { walnutDevice?: string; walnutAccessUntil?: number }
@@ -809,10 +813,18 @@ export function closeWss(): void {
     pingTimer = null
   }
 
-  for (const client of clients) {
-    client.ws.terminate()
+  // A close frame instead of a bare cut (1006): the page tells a restart from a lost network
+  // and retries at once (web/src/api/ws.ts). A socket still open after the flush time is cut.
+  const closing = [...clients].map((c) => c.ws)
+  for (const ws of closing) {
+    try { ws.close(WS_SERVER_RESTART, 'server_restart') } catch { ws.terminate() }
   }
   clients.clear()
+  if (closing.length > 0) {
+    setTimeout(() => {
+      for (const ws of closing) if (ws.readyState !== WebSocket.CLOSED) ws.terminate()
+    }, CLOSE_FLUSH_MS).unref()
+  }
 
   if (wss) {
     wss.close()

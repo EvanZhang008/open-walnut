@@ -98,6 +98,11 @@ const WS_CLOSE_CODES: Record<number, string> = {
 const WS_SIGNED_OUT = 4401;
 /** And one whose access token ran out with this (WS_RENEW_SIGN_IN): renew if needed, connect again at once. */
 const WS_RENEW_SIGN_IN = 4419;
+/** The server restarts (src/web/ws/handler.ts WS_SERVER_RESTART): it is back in seconds. */
+const WS_SERVER_RESTART = 1012;
+/** After a restart close: connect at once, then every 250 ms (no backoff growth) for up to 20 s. */
+const RESTART_RETRY_MS = 250;
+const RESTART_WINDOW_MS = 20_000;
 
 /**
  * Largest RPC frame we will put on the wire.
@@ -148,6 +153,8 @@ class WsClient {
   private _state: ConnectionState = 'disconnected';
   private reconnectDelay = 1000;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Until when a failed reconnect retries at RESTART_RETRY_MS (a server restart); 0 when not. */
+  private fastRetryUntil = 0;
   private disposed = false;
   private eventCount = 0;
   /** What this socket was sent, to rebuild lean frames (ws-lean.ts); emptied on every connect. */
@@ -205,6 +212,7 @@ class WsClient {
         const isReconnect = this.hasConnectedBefore;
         this.hasConnectedBefore = true;
         this.reconnectDelay = 1000;
+        this.fastRetryUntil = 0;
         this.setState('connected');
         log.info('ws', isReconnect ? 'connected (reconnect)' : 'connected');
         this.flushPreOpenQueue();
@@ -249,7 +257,12 @@ class WsClient {
       // the backoff reset. No reload: `_ws:reconnected` refetches every store.
       const handover = ev.code === WS_LEADER_AWAY || ev.code === WS_LEADER_BACK;
       const renew = ev.code === WS_RENEW_SIGN_IN;
-      if (handover || renew) this.reconnectDelay = 1000;
+      // A server restart: the new server listens within seconds, so retry at once and then
+      // every 250 ms until it answers (20 s at most, then the plain backoff resumes).
+      const restart = ev.code === WS_SERVER_RESTART;
+      if (restart) this.fastRetryUntil = Date.now() + RESTART_WINDOW_MS;
+      const fastRetry = !restart && this.fastRetryUntil > Date.now();
+      if (handover || renew || restart) this.reconnectDelay = 1000;
       if (this.disposed) return;
       if (isDemoOrigin()) {
         void initDemoGeneration().then(changed => {
@@ -269,7 +282,7 @@ class WsClient {
           if (r.kind === 'refused') noteAuthRefusal(r.body);
         }).finally(() => { if (!this.disposed) this.scheduleReconnect(0); });
       }
-      else this.scheduleReconnect(handover || renew ? 0 : undefined);
+      else this.scheduleReconnect(handover || renew || restart ? 0 : fastRetry ? RESTART_RETRY_MS : undefined);
     };
 
     ws.onerror = () => {
