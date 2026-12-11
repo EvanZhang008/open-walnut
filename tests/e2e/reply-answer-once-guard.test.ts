@@ -37,8 +37,13 @@ const DETAIL_ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'seen', 'ask',
 const KINDS = [...CARD_STATES, SAID_STATE, 'open', ...KIND_ATTRIBUTES, 'none'] as const
 type Kind = (typeof KINDS)[number]
 
-/** One case: the turn's messages for his thread `x` and the thread every merge goes into `h`, the words `w` above. */
-interface Case { name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string) => string[]; merges?: true }
+/**
+ * One case: the turn's messages for his thread `x` and the thread every merge goes into `h`, the words `w`
+ * above, and `w2`, more words of the same answer where `both` (each must be filed, once, in the one reply).
+ * `oneLine`: one message holds two lines naming his thread, so one line per thread (reply-card-decision.ts
+ * cardsNowRead, told at the Stop check): the merge may not happen, his words are still filed once.
+ */
+interface Case { name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true }
 
 const tag = (attrs: string) => `<walnut-card ${attrs}/>`
 const NEEDS = 'ask="Open bin or closed bin for the leaves?" options="Closed bin (recommended); Open bin" user_kind="user_own" user_kind_why="He picks the bin himself"'
@@ -55,6 +60,24 @@ function line(k: Kind, x: string, h: string): string {
 }
 const STATE_KINDS = [...CARD_STATES, SAID_STATE] as Kind[]
 
+/**
+ * Two lines, `a` then `b`, with words above the first, the second or both (`w`, then `w2`), in one message
+ * or split into two at the second line: every order of a state line and a merge line, and the words before
+ * or after the state line (2026-12-11 r1: an answered line, then more words with the merge, gave two replies).
+ */
+function pairCases(label: string, kinds: Kind[], a: (x: string, h: string) => string, b: (x: string, h: string) => string, opts: { split: boolean[]; sameThread?: true }): Case[] {
+  const placements = [[true, false], [false, true], [true, true]] as const
+  return opts.split.flatMap((split) => placements.map(([wa, wb]): Case => ({
+    name: `${split ? 'two messages' : 'one message'}: ${label}, words above ${wa && wb ? 'both' : wa ? 'the first' : 'the second'}`,
+    kinds, merges: true, ...(wa && wb ? { both: true as const } : {}), ...(opts.sameThread && !split ? { oneLine: true as const } : {}),
+    msgs: (x, h, w, w2) => {
+      const first = `${wa ? `${w}\n\n` : ''}${a(x, h)}`
+      const second = `${wb ? `${wa ? w2 : w}\n\n` : ''}${b(x, h)}`
+      return split ? [first, second] : [`${first}\n\n${second}`]
+    },
+  })))
+}
+
 const CASES: Case[] = [
   // One message: words, then one line of each kind.
   ...STATE_KINDS.map((k): Case => ({ name: `one message: ${k}`, kinds: [k], msgs: (x, h, w) => [`${w}\n\n${line(k, x, h)}`] })),
@@ -69,6 +92,12 @@ const CASES: Case[] = [
   ...([...STATE_KINDS, 'none'] as Kind[]).map((k): Case => ({ name: `two messages: ${k}, then merge alone`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [k === 'none' ? w : `${w}\n\n${line(k, x, h)}`, line('merge', x, h)] })),
   { name: 'two messages: working, then words and merge', kinds: ['working', 'merge'], merges: true, msgs: (x, h, w) => [`Looking into it now.\n\n${line('working', x, h)}`, `${w}\n\n${line('merge', x, h)}`] },
   { name: 'two messages: open pair, then merge alone', kinds: ['open', 'answered', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`, line('merge', x, h)] },
+  // His thread's own answered line and the merge, each order, the words above either or both, one message or two.
+  ...pairCases('answered, then merge', ['answered', 'merge'], (x, h) => line('answered', x, h), (x, h) => line('merge', x, h), { split: [false, true], sameThread: true }),
+  ...pairCases('merge, then answered', ['merge', 'answered'], (x, h) => line('merge', x, h), (x, h) => line('answered', x, h), { split: [false, true], sameThread: true }),
+  // One message, the target's own line with words beside the merge's: both are his answer, joined into one.
+  ...pairCases('answered on the target, then merge', ['answered', 'merge'], (_x, h) => line('answered', h, h), (x, h) => line('merge', x, h), { split: [false] }),
+  ...pairCases('merge, then answered on the target', ['merge', 'answered'], (x, h) => line('merge', x, h), (_x, h) => line('answered', h, h), { split: [false] }),
 ]
 
 const BEDS = ['carrot', 'onion', 'leek', 'bean', 'pea', 'chard', 'kale', 'radish', 'beet', 'squash', 'pumpkin', 'melon', 'fennel', 'celery', 'garlic', 'potato', 'turnip', 'parsnip', 'lettuce', 'spinach', 'rocket', 'mint', 'thyme', 'sage', 'dill', 'basil', 'chive', 'sorrel', 'marrow', 'okra']
@@ -86,11 +115,13 @@ async function runCase(c: Case, home: string): Promise<void> {
   const bed = BEDS[round++ % BEDS.length]
   const question = `Separately, a new subject: when should the ${bed} bed be sown, round ${round}?`
   const words = `Sow the ${bed} bed in round ${round} after the last frost, about two weeks in.`
+  const more = `Mulch the ${bed} rows in round ${round} once the first shoots are up.`
+  const marks = [`${bed} bed in round ${round}`, ...(c.both ? [`${bed} rows in round ${round}`] : [])]
   await say(question)
   const rows = await cliTakes()
   const x = filedUnder(rows[0])
   if (c.merges) expect(x, c.name).not.toBe(home)
-  const msgs = c.msgs(x, home, words)
+  const msgs = c.msgs(x, home, words, more)
   if (msgs.length === 1) await questionAfter(await turnEnds(rows, msgs[0]))
   else {
     await streamMessage(msgs[0], rows)
@@ -109,14 +140,32 @@ async function runCase(c: Case, home: string): Promise<void> {
   expect(held.length, `${c.name}: his message is on one thread`).toBe(1)
   const { t, m } = held[0]
   expect(t.mergedInto, `${c.name}: never on a thread merged away`).toBeUndefined()
-  if (c.merges) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
+  if (c.merges && !c.oneLine) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
   // With a merge, the turn's end files it (its part), whatever the chat's read after it does.
-  if (c.merges) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
+  if (c.merges && !c.oneLine) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
+  // No line at all: today's rule, the chat's read files the whole reply (thread-answers.ts), no part.
+  if (c.kinds.length === 1 && c.kinds[0] === 'none') expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
   const req = requestsOf(t).find((r) => r.no === (m as { req?: number }).req)
   const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
   expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
-  // A decision's reply is its ask; every other reply holds the words.
-  if (!c.kinds.includes('needs')) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(`${bed} bed in round ${round}`)
+  // A decision's reply is its ask; every other reply holds the words, all of them.
+  if (c.kinds.includes('needs')) return
+  for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
+  // Anywhere on the node (every thread, every request, merged away or not): each of the turn's words in exactly one reply, never zero, never two.
+  const file = await readThreads(flow.taskId)
+  for (const mark of marks) {
+    const where = file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes(mark)).map((p) => `${y.id}#${r.no}/${p.name}`)))
+    expect(where, `${c.name}: "${mark}" filed once on the node`).toHaveLength(1)
+  }
+}
+
+/** Every case, each failure kept with its name, so one run names every combination that breaks. */
+async function runAll(cases: readonly Case[], home: string): Promise<void> {
+  const failed: string[] = []
+  for (const c of cases) {
+    try { await runCase(c, home) } catch (err) { failed.push(err instanceof Error ? err.message.split('\n')[0]! : String(err)) }
+  }
+  expect(failed).toEqual([])
 }
 
 describe('a worded reply files its answer exactly once, whatever lines it carries', () => {
@@ -144,13 +193,13 @@ describe('a worded reply files its answer exactly once, whatever lines it carrie
   })
 
   it('threads_reply_said on: every case', async () => {
-    for (const c of CASES) await runCase(c, home)
+    await runAll(CASES, home)
   }, 900_000)
 
   // The said state is read only with threads_reply_said on.
-  it('threads_reply_said off: every case with a merge', async () => {
+  it('threads_reply_said off: every case with a merge, and the reply with no line', async () => {
     await setTag(true, { ...FLAGS, threads_reply_said: false })
     await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
-    for (const c of CASES.filter((y) => y.merges && !y.kinds.includes(SAID_STATE))) await runCase(c, home)
+    await runAll(CASES.filter((y) => (y.merges || y.kinds.join() === 'none') && !y.kinds.includes(SAID_STATE)), home)
   }, 900_000)
 })

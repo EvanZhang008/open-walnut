@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { CardTag } from '../../../src/lib/card-tag.js'
-import { linesAfterMerges, onTarget } from '../../../src/core/org/reply-card-merged.js'
+import { linesAfterMerges, onTarget, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
 import type { ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const HEAP = 'th-aaaaaaaaaaaa'
@@ -89,11 +89,35 @@ describe('a worded line that stays behind gives its words to the target (2026-12
     expect(linesAfterMerges(after, [needs, mergeLine], merged).cards).toEqual([needs, mergeLine, { thread: HEAP, part: words }])
   })
 
-  it('a wordless state line of the target takes the words and keeps its state; a worded one keeps its own, nothing told', () => {
+  it('a wordless state line of the target takes the words and keeps its state; a worded one joins them in the order written, nothing told', () => {
     const own: CardTag = { thread: HEAP, state: 'working' }
     expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [{ ...own, part: words }, said], dropped: [] })
+    // 2026-12-11 r1: the merge line's other words were lost beside the target's own, untold.
     const worded: CardTag = { thread: HEAP, state: 'answered', part: 'Its own words.' }
-    expect(linesAfterMerges(after, [worded, said], merged)).toEqual({ cards: [worded, said], dropped: [] })
+    expect(linesAfterMerges(after, [worded, said], merged)).toEqual({ cards: [{ ...worded, part: `Its own words.\n\n${words}` }, said], dropped: [] })
+    expect(linesAfterMerges(after, [said, worded], merged)).toEqual({ cards: [said, { ...worded, part: `${words}\n\nIts own words.` }], dropped: [] })
+  })
+
+  it('a decision or close line kept on the target: the merge line\'s words cannot join it, and are named to be told', () => {
+    const own: CardTag = { thread: HEAP, state: 'needs', ask: 'Cover it or not?', options: ['Cover it', 'Leave it'] }
+    expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [own, said], dropped: [{ thread: WINTER, under: HEAP }] })
+  })
+
+  it('the moved state line and the merge line with other words: one line, both joined in the order written', () => {
+    const more = 'Cover it with straw too.'
+    const late: CardTag = { ...mergeLine, part: more }
+    expect(linesAfterMerges(after, [answered, late], merged).cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: `${words}\n\n${more}`, continues: [2] }, late])
+    expect(linesAfterMerges(after, [late, answered], merged).cards).toEqual([late, { thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: `${more}\n\n${words}`, continues: [2] }])
+  })
+
+  it('lines one under another share the words above them: words the kept line holds already are not added again', () => {
+    const own: CardTag = { thread: HEAP, state: 'answered', part: `Its own words.\n\n${words}` }
+    expect(linesAfterMerges(after, [own, said], merged).cards).toEqual([own, said])
+  })
+
+  it('two worded lines that stay behind for one target: one carrier holds both', () => {
+    const close: CardTag = { thread: WINTER, state: 'done', part: 'Cover it with straw too.' }
+    expect(linesAfterMerges(after, [close, said], merged).cards).toEqual([close, said, { thread: HEAP, part: `Cover it with straw too.\n\n${words}` }])
   })
 
   it('the moved state line with words comes first: the merge line adds nothing', () => {
@@ -103,5 +127,16 @@ describe('a worded line that stays behind gives its words to the target (2026-12
   it('a merge line with no words, or of a thread not merged now: nothing added', () => {
     expect(linesAfterMerges(after, [mergeLine], merged).cards).toEqual([mergeLine])
     expect(linesAfterMerges(after, [said], new Set()).cards).toEqual([said])
+  })
+})
+
+describe('a worded merge line whose thread went to another task of the tree is told once (2026-12-11 r1)', () => {
+  const on = { task: 'task-shed', title: 'Tool shed' }
+  it('words: one refusal naming the task it went to; no words: nothing told', () => {
+    const told = wordsAcrossTree({ thread: WINTER, merge: HEAP, part: words }, on)
+    expect(told).toHaveLength(1)
+    expect(told[0]).toMatchObject({ kind: 'unread', thread: WINTER })
+    expect(told[0].reason).toContain('Tool shed (task-shed)')
+    expect(wordsAcrossTree(mergeLine, on)).toEqual([])
   })
 })

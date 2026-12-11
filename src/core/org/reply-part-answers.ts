@@ -69,10 +69,11 @@ type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>;
 /**
  * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
  * merged a thread into `t`; null when none did (then the thread's line speaks for all of them).
- * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the messages
- * from i on, before the next merge into `t`, that hold a line for `t` with words, joined by the turn's
- * rule (lib/card-turn.ts joinTurnWords: a later one added below a result), the newest line's state;
- * one that was there already, by those before the first merge. None there: the thread's line.
+ * A message moved in by the merge line of message i (its `mergedFrom`) is answered by the lines of its
+ * own thread before i, then the messages from i on, before the next merge into `t`, that hold a line
+ * for `t` with words, joined by the turn's rule (lib/card-turn.ts joinTurnWords: a later one added
+ * below a result), the newest line's state; one that was there already, by those before the first
+ * merge, never by a line of a thread before that thread merged in. None there: the thread's line.
  * `blocks`: each message's lines as read, oldest first. Pure.
  */
 function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readonly CardTag[])[], ids: readonly string[]): Map<string, PartLine> | null {
@@ -84,7 +85,11 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
     const m = b.find((c) => c.merge && threadIdNow(file, c.merge) === t.id && replyPartText(c.part));
     return m ? { thread: t.id, part: m.part! } : undefined;
   };
-  const speaks = turnLinesNow(file, blocks.map((b) => ({ cards: b.filter((c) => !c.merge) }))).map((b, i) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)) ?? carried(blocks[i]));
+  // The message whose merge line moved each thread into `t`: before it, that thread's lines spoke for its own messages, not for `t`'s.
+  const mergedAt = new Map<string, number>();
+  merges.forEach((m, i) => { for (const th of m) if (!mergedAt.has(th)) mergedAt.set(th, i); });
+  const before = (c: CardTag, i: number): boolean => i < (mergedAt.get(c.thread) ?? -1);
+  const speaks = turnLinesNow(file, blocks.map((b, i) => ({ cards: b.filter((c) => !c.merge && !before(c, i)) }))).map((b, i) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)) ?? carried(blocks[i]));
   const out = new Map<string, PartLine>();
   // One line per window, so the messages of one window share one answer (partAnswers groups by line).
   const byWindow = new Map<string, PartLine>();
@@ -92,12 +97,15 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
     const from = t.messages.find((m) => m.id === id)?.mergedFrom;
     const opened = from ? Math.max(0, merges.findIndex((m) => m.has(from))) : 0;
     const close = at.find((i) => i > opened) ?? blocks.length;
-    const lines = speaks.slice(opened, close).filter((s): s is CardTag => !!s);
+    // A message moved in: the words its own thread's lines gave it before the merge come first (2026-12-11 r1: an
+    // answered line, then more words with the merge in a later message, filed two different replies).
+    const own = from ? blocks.slice(0, opened).map((b, i) => b.find((c) => !c.merge && c.thread === from && before(c, i) && replyPartText(c.part))) : [];
+    const lines = [...own, ...speaks.slice(opened, close)].filter((s): s is CardTag => !!s);
     const newest = lines[lines.length - 1];
     if (!newest) continue;
     // The window's words by the turn's one rule (lib/card-turn.ts joinTurnWords), the newest line's state.
     const key = `${opened}:${close}`;
-    const line = byWindow.get(key) ?? { ...newest, part: joinTurnWords(lines.map(pieceOf), { max: REPLY_PART_MAX }).words };
+    const line = byWindow.get(key) ?? { ...newest, thread: t.id, part: joinTurnWords(lines.map(pieceOf), { max: REPLY_PART_MAX }).words };
     byWindow.set(key, line);
     out.set(id, line);
   }
