@@ -82,12 +82,13 @@ export async function handOffThread(input: { callerSid?: string; target: string;
       ? open.filter((t) => t.id === named)
       : input.handsOn ? open.filter((t) => (t.tasks ?? []).includes(target.id)) : [];
     const gone = named && !picked.length ? mine.find((t) => t.id === named)?.movedTo : undefined;
-    if (gone && input.quietIfThere && gone.task === target.id) {
+    const to = handOffTo(from, target, p);
+    // "There": the target's Threads, or the lead's a worker on another lead's team hands it to (handOffTo).
+    if (gone && input.quietIfThere && (gone.task === target.id || gone.task === to?.id)) {
       log.task.info('org threads: a drained hand-off named a thread already on its target: nothing to do', { from: from.id, target: target.id, threadId: named });
       return null;
     }
     if (input.threadId && !picked.length) return refuse(gone ? `Thread ${input.threadId} is on ${gone.title}'s Threads already (${gone.task}): it was handed on before, so it stays there.` : `No open thread ${input.threadId} on your Threads: none was handed on.`);
-    const to = handOffTo(from, target, p);
     const writer: ThreadWriter = `task:${from.id}`;
     const out: HandOffResult = { moved: [], linked: [] };
     const oneId = !!input.threadId && await oneIdOn();
@@ -134,7 +135,7 @@ export async function handOffThread(input: { callerSid?: string; target: string;
  * (thread-hand-quote-settle.ts settleQuotedAtTurnEnd); one no line spoke for stays listed and the follow
  * pass drops its mark (`unjudged`), as for a turn whose check never ran.
  */
-export async function handOffOfHostDelivery(record: { fromSessionId: string; toSessionId: string; toTaskId?: string; requestId?: string; handOff?: { thread?: unknown; handsOn?: unknown; text?: unknown; asks?: unknown; by?: unknown } }, target: string, ageMs: number, sentAtMs?: number): Promise<HandOffResult | null> {
+export async function handOffOfHostDelivery(record: { fromSessionId: string; toSessionId: string; toTaskId?: string; requestId?: string; handOff?: { thread?: unknown; handsOn?: unknown; text?: unknown; asks?: unknown; by?: unknown } }, target: string, ageMs: number, sentAtMs?: number, ran?: () => void): Promise<HandOffResult | null> {
   const h = record.handOff;
   const caller = record.fromSessionId || (h && typeof h.by === 'string' ? h.by : '');
   if (!h || typeof h !== 'object' || !caller) return null;
@@ -152,6 +153,8 @@ export async function handOffOfHostDelivery(record: { fromSessionId: string; toS
     ...(typeof sentAtMs === 'number' && Number.isFinite(sentAtMs) ? { atMs: Math.min(sentAtMs, Date.now()) } : {}),
     quietIfThere: true,
   });
+  // The drain's ledger row first: a stop before the notice below loses it, never sends it twice.
+  ran?.();
   // One row per drained hand-off that did something or was refused: ids only, never the words.
   if (r) log.task.info('org threads: a hand-off its host delivered ran at the drain', {
     from: caller, target, threadId, requestId: record.requestId, fresh,
@@ -165,20 +168,18 @@ export async function handOffOfHostDelivery(record: { fromSessionId: string; toS
 /**
  * The send's answer said nothing of the thread it named (its host delivered it, and the hand-off ran
  * at the drain): its refusal goes to the caller's session as a notice, the one place it can read it.
- * It asks nothing (outcome `handoff-refused`, sessions/wake-policy.ts NOTICE_RIDES): it rides the
- * session's next turn and never starts one, like the send route's answer, which carries it with no wake.
+ * It asks nothing: Walnut's own note (buildWalnutNote, outcome `status`) rides the session's next turn
+ * and never starts one, like the send route's answer, which carries it with no wake. `status` is on
+ * the rider list of every phone app released (since before App Store 1.0.2), so an older app folds it
+ * off the message it rides in front of; a new outcome would wrap his next message inside the notice.
  */
 async function tellRefusedAtDrain(callerSid: string, target: string, threadId: string, why: string): Promise<void> {
   try {
-    const [{ tellCallers }, { buildWalnutMessage }] = await Promise.all([import('../sessions/caller-notice.js'), import('../peers/walnut-message-tag.js')]);
-    await tellCallers([{ callerSid, op: 'task_send', taskId: target, reason: why }], () => buildWalnutMessage({
-      kind: 'notification',
-      attrs: { from: 'Walnut', outcome: 'handoff-refused', note: 'automated Walnut status notice' },
-      body: [
-        `Your message to ${target} was delivered, but thread ${threadId} it named was not handed on: ${why}`,
-        'Nothing more is needed. If that work is for another of your threads (walnut tools call thread_list), name it the next time you write to them.',
-      ].join('\n'),
-    }), 'a thread hand-off refused at the drain');
+    const [{ tellCallers }, { buildWalnutNote }] = await Promise.all([import('../sessions/caller-notice.js'), import('../peers/walnut-message-tag.js')]);
+    await tellCallers([{ callerSid, op: 'task_send', taskId: target, reason: why }], () => buildWalnutNote([
+      `Your message to ${target} was delivered, but thread ${threadId} it named was not handed on: ${why}`,
+      'Nothing more is needed. If that work is for another of your threads (walnut tools call thread_list), name it the next time you write to them.',
+    ].join('\n')), 'a thread hand-off refused at the drain');
   } catch (err) {
     log.task.warn('org threads: a refused drained hand-off was not told to its caller', { from: callerSid, target, threadId, error: err instanceof Error ? err.message : String(err) });
   }

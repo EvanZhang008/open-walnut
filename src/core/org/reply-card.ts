@@ -257,8 +257,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
     cards = [...cardsNow(nowFile, mine.cards, true).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said];
-    // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread,
-    // from the turn's messages its end hook carries (reply-card-earlier.ts).
+    // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
     if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile);
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
@@ -283,8 +282,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const row = cards.length && (await turnThreadsOn()) ? await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }) : undefined;
     if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, lastRead.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
-    // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
-    // threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
+    // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts). threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
@@ -470,8 +468,7 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     // Where the session's last end read up to, read in the write before this end notes its own: two ends of one turn decide its threads one after the other, never on one read.
     const forNow: ForNowTurn = { ...forNowBase, after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.record) };
     const settle = async () => { forNow.turn = await fencedTurn(forNow.turn, task.id, input.trace); await import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {}); };
-    // Read in the write, after the turn before it noted what it read (readBefore). Other words of a
-    // turn an earlier end read (`reread`) read that very turn again: from where it started.
+    // Read in the write, after the turn before it noted what it read (readBefore). Other words of a turn an earlier end read (`reread`) read that very turn again: from where it started.
     // Older than an end already written (a reconnect's batch whose newer read finished first): judged here, in the queue.
     const outrun = !input.settledOnly && endOutrun(sessionId, Date.parse(endedAt), input.outrun);
     const fresh = notes ? replyTurnOf(sessionId, task, Date.parse(endedAt), input.record) : undefined;
@@ -486,16 +483,14 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     try { unpaired = turn ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
     noted(turn && unpaired !== undefined ? { ...turn, unpaired } : turn);
     try {
-      // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded).
-      // Asked synchronously: with no drain of its host due or running, the filing takes no step more.
+      // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded), asked synchronously, so with none due or running it takes no step more.
       const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;
       if (handOffs) await handOffs;
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), questionWentOn });
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));
-      // Settled at every end but an outrun one (the newer end did): a withheld end too (a helper still runs), whose
-      // reply placed his thread or whose mark would outlive it, since a session with helpers may end every turn so
-      // (2026-12-09). Every way an end skips this: tests/core/org/for-now-settle-guard.test.ts.
+      // Settled at every end but an outrun one (the newer end did): a withheld end too (a helper still runs), whose reply placed his thread or whose mark would outlive it,
+      // since a session with helpers may end every turn so (2026-12-09). Every way an end skips this: tests/core/org/for-now-settle-guard.test.ts.
       if (asks && !outrun) await settle();
       // threads_hand_quoted: a thread this turn listed a task on by his quoted words goes on, or stays, once its lines are written.
       if (!input.withheld && !outrun) await import('./thread-hand-quote-settle.js').then((m) => m.settleQuotedAtTurnEnd(task, sessionId), () => 0);

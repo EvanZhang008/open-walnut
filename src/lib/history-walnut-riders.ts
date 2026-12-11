@@ -69,8 +69,6 @@ export const RIDER_NOTICE_OUTCOMES: readonly string[] = [
   'quiet-notes', 'note-dropped', 'note-held',
   // A topic's lines that did not wake the member, held for its next message (topics/topic-text.ts).
   'topic-news',
-  // A thread a send named was not handed on when the Mac drained the send its host delivered (org/thread-handoff-run.ts).
-  'handoff-refused',
 ];
 const RIDER_OUTCOMES = new Set(RIDER_NOTICE_OUTCOMES);
 /** `name="value"`, first occurrence wins (same rule as the envelope parser). */

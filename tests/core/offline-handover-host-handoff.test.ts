@@ -45,7 +45,8 @@ const store = vi.hoisted(() => ({ readThreads: vi.fn(async () => ({ threads: [] 
 vi.mock('../../src/core/org/threads-store.js', () => store)
 const quotedNow = vi.hoisted(() => vi.fn(async () => []))
 vi.mock('../../src/core/org/thread-hand-quote.js', async (orig) => ({ ...(await orig<object>()), quotedNow }))
-vi.mock('../../src/core/org/thread-follow.js', async (orig) => ({ ...(await orig<object>()), handOffTo: () => undefined }))
+const handOffTo = vi.hoisted(() => vi.fn((): { id: string } | undefined => undefined))
+vi.mock('../../src/core/org/thread-follow.js', async (orig) => ({ ...(await orig<object>()), handOffTo }))
 const tellCallers = vi.hoisted(() => vi.fn(async () => 1))
 vi.mock('../../src/core/sessions/caller-notice.js', async (orig) => ({ ...(await orig<object>()), tellCallers }))
 
@@ -53,7 +54,20 @@ import { runOfflineHandover, _resetOfflineHandoverForTesting } from '../../src/c
 import { HOST_HANDOFF_GUESS_MS, handOffOfHostDelivery } from '../../src/core/org/thread-handoff-run.js'
 import { adoptOnInput } from '../../src/core/phase.js'
 import { handedOnFor } from '../../src/core/org/thread-handed-on.js'
-import { noticeWakes, rowRides } from '../../src/core/sessions/wake-policy.js'
+import { rowRides } from '../../src/core/sessions/wake-policy.js'
+import { splitLeadingRiders } from '../../src/lib/history-walnut-riders.js'
+import { lookupJournaled } from '../../src/core/offline-merge/ledger.js'
+import { WALNUT_HOME } from '../../src/constants.js'
+
+/**
+ * The rider outcomes of the phone app on the App Store (1.0.2, build 165, 2026-11-11:
+ * ios-native/Walnut/Timeline/TimelineInboundMessage.swift riderOutcomes then). A notice in front of
+ * his message with an outcome off this list makes that app draw his words inside the notice row.
+ */
+const RELEASED_PHONE_RIDERS = [
+  'moved', 'folder-moved', 'restarted', 'org-update', 'status', 'waiting', 'handed-over', 'timeout', 'task-routing-policy', 'answer-withdrawn',
+  'completed', 'error', 'stopped', 'blocked',
+]
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111'
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -141,7 +155,10 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect(words).toContain('thread th-0f0f0f0f0f0f it named was not handed on: You keep no Threads.')
     // It rides the caller's next turn (sessions/wake-policy.ts): never a turn of its own, never a call for a new send.
     expect(rowRides(words)).toBe(true)
-    expect(noticeWakes('handoff-refused')).toBe(false)
+    // An outcome every released phone app folds off the message it rides in front of (review r3: a new one wrapped his words).
+    const outcome = /outcome="([^"]+)"/.exec(words)?.[1]
+    expect(RELEASED_PHONE_RIDERS).toContain(outcome)
+    expect(splitLeadingRiders(`${words}\n\nplant the onions next`)?.body).toBe('plant the onions next')
     expect(words).not.toMatch(/name the right one/)
   })
 
@@ -173,6 +190,29 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     await runOfflineHandover(h.conn)
     expect(tellCallers).toHaveBeenCalledTimes(1)
     expect(((tellCallers.mock.calls[0] as unknown[])[0] as Array<{ reason: string }>)[0].reason).toContain('is on Bed planner\'s Threads already (mtaskccc-0003)')
+  })
+
+  it('a stop between the ledger row and the notice never tells twice: the row is written before the notice', async () => {
+    const h = host([delivery(15, { messageId: 'qm-host-garden-stop', handOff: { thread: 'th-0f0f0f0f0f0f' } })])
+    const key = { hostKey: h.conn.hostKey, home: WALNUT_HOME, opId: 'handoff:qm-host-garden-stop', rev: 1 }
+    let rowAtNotice: unknown = 'not told'
+    tellCallers.mockImplementationOnce(async () => { rowAtNotice = lookupJournaled(key); return 1 })
+    await runOfflineHandover(h.conn)
+    expect(tellCallers).toHaveBeenCalledTimes(1)
+    expect(rowAtNotice).toBeTruthy()
+  })
+
+  it('a named thread already with the lead a worker on another lead\'s team hands it to (handOffTo) is no refusal: nothing told', async () => {
+    const LEAD = 'mleadddd-0004'
+    const atLead = { ...THREAD, closed: true, movedTo: { task: LEAD, title: 'Orchard lead', thread: 'th-3c3c3c3c3c3c' } }
+    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
+    handOffTo.mockReturnValueOnce({ id: LEAD })
+    store.readThreads.mockResolvedValueOnce({ threads: [atLead] })
+    const h = host([delivery(16, { messageId: 'qm-host-garden-lead', handOff: { thread: THREAD.id } })])
+    await runOfflineHandover(h.conn)
+    expect(handOffParties).toHaveBeenCalledTimes(1)
+    expect(tellCallers).not.toHaveBeenCalled()
+    expect(store.patchThread).not.toHaveBeenCalled()
   })
 
   it('the handed words the host kept apart are the hand-off\'s, where his quoted words are looked for', async () => {

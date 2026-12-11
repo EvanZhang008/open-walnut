@@ -1316,8 +1316,11 @@ async function handOffOfDelivery(host: string, record: (OfflineRecord & { kind: 
   const { handOffOfHostDelivery } = await import('./org/thread-handoff-run.js');
   const sentAt = record.at + offset;
   const handOff = { ...record.handOff, ...(typeof record.handOffText === 'string' && record.handOffText ? { text: record.handOffText } : {}) };
-  await handOffOfHostDelivery({ fromSessionId: record.kind === 'delivery' ? record.fromSessionId : '', toSessionId: to, ...(record.kind === 'delivery' && record.requestId ? { requestId: record.requestId } : {}), handOff }, target, Date.now() - sentAt, sentAt);
-  recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'thread hand-off' });
+  // The ledger row goes in once the hand-off ran, before its refusal notice (handOffOfHostDelivery `ran`).
+  let done = false;
+  const ran = () => { if (!done) { done = true; recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'thread hand-off' }); } };
+  await handOffOfHostDelivery({ fromSessionId: record.kind === 'delivery' ? record.fromSessionId : '', toSessionId: to, ...(record.kind === 'delivery' && record.requestId ? { requestId: record.requestId } : {}), handOff }, target, Date.now() - sentAt, sentAt, ran);
+  ran();
 }
 
 async function applyRecord(

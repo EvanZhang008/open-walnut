@@ -155,8 +155,6 @@ enum TimelineInboundMessage {
         "quiet-notes", "note-dropped", "note-held",
         // A topic's lines that did not wake the member (topics/topic-text.ts on the server).
         "topic-news",
-        // A thread a send named was not handed on when the server drained a host's send (org/thread-handoff-run.ts on the server).
-        "handoff-refused",
     ]
 
     private static func isRider(_ attributes: [String: String]) -> Bool {

@@ -414,14 +414,19 @@ describe('every send its host delivers by itself hands the thread on too (HOST_H
     const r = src.slice(at(src, "case 'resume': {", 'the drain\'s resume case'))
     expect(r.slice(0, 600)).toMatch(/if \(record\.handOff\) await handOffOfDelivery\(host, record, offset\)/)
     expect(src).toContain('await handOffOfHostDelivery({ fromSessionId:')
-    // Once per message: the ledger row for `handoff:<messageId>` is read before the hand-off and written after it.
+    // Once per message: the ledger row for `handoff:<messageId>` is read before the hand-off and written
+    // after it ran (its `ran`, which the hand-off calls before any refusal notice: review r3 m2), and
+    // after the call in any case.
     const once = src.slice(at(src, 'async function handOffOfDelivery(', 'handOffOfDelivery'))
-    const order = ['opId: `handoff:${record.messageId}`', 'if (lookupJournaled(key))', 'await handOffOfHostDelivery(', 'recordApplied(key,'].map((x) => once.indexOf(x))
+    const order = ['opId: `handoff:${record.messageId}`', 'if (lookupJournaled(key))', 'const ran = () =>', 'recordApplied(key,', 'await handOffOfHostDelivery(', ', ran);', 'ran();'].map((x) => once.indexOf(x))
     expect(order.every((x, i) => x > -1 && (i === 0 || x > order[i - 1]!)), JSON.stringify(order)).toBe(true)
     // The drain's hand-off is handOffThread's, the one door; only it calls handOffThread outside the routes.
     const run = code(read('src/core/org/thread-handoff-run.ts'))
     const fn = run.slice(at(run, 'export async function handOffOfHostDelivery(', 'handOffOfHostDelivery'))
     expect(fn.slice(0, 1600)).toMatch(/await handOffThread\(\{[\s\S]*threadId,[\s\S]*asks: fresh && \(!!record\.requestId \|\| h\.asks === true\)/)
+    // The drain's row before the notice: a stop between them loses the notice, never sends it twice.
+    const steps = ['await handOffThread(', 'ran?.();', 'await tellRefusedAtDrain('].map((x) => fn.indexOf(x))
+    expect(steps.every((x, i) => x > -1 && (i === 0 || x > steps[i - 1]!)), JSON.stringify(steps)).toBe(true)
     expect(callersOf('handOffOfHostDelivery').sort()).toEqual([HOST_HANDOFF_PATHS.drain, 'src/core/org/thread-handoff-run.ts'].sort())
   })
 
