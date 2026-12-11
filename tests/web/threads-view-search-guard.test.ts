@@ -126,13 +126,19 @@ describe('threads view search guard', () => {
   // 2026-12-11: on Threads only the field's row takes over the view's top padding (81 px), so opening
   // and closing the field moves the list inside its box with nothing of the list drawn: the list's
   // keeper, never told, pulled every card 81 px to a place it had read inside the open field.
-  it('tells the list\'s keeper at each change of the box under the list: the field opening, and every restore', () => {
+  it('has the list\'s keeper read its place again where the cards moved inside the box: as the field opens, and after every restore\'s write', () => {
     const hook = code(readFileSync(join(WEB_SRC, HOOK), 'utf8'));
     const opening = hook.slice(hook.indexOf('if (at.node === node && at.opening && open)'), hook.indexOf('const due = owed.current'));
-    expect(opening, 'the render that opened the field').toMatch(/movedSince\(scroller, at\.opening\);\s*tellKeepers\(scroller\);/);
+    expect(opening, 'the render that opened the field').toMatch(/movedSince\(scroller, at\.opening\);\s*tellIfMoved\(scroller, at\.opening\);/);
+    expect(hook, 'the restore is given where the list stood as the search ended').toMatch(/restorePlace\(scroller, due\.place, due\.shift, due\.before\)/);
+    expect(hook, 'the field coming or going with no change() is read again too').toMatch(/was\.open !== open\) tellKeepersMoved\(scroller\);/);
+    expect(hook, 'the jump\'s notice ("let go, a scroll follows") is never sent where no scroll follows').not.toMatch(/\btellKeepers\(/);
     const place = code(readFileSync(join(WEB_SRC, 'components/org/threads-search-place.ts'), 'utf8'));
     const restore = place.slice(place.indexOf('export function restorePlace('));
-    expect(restore.slice(0, restore.indexOf('\n}')), 'told first, before anything is read or written').toMatch(/^export function restorePlace\([^)]*\): void \{\s*tellKeepers\(scroller\);/);
+    expect(restore.slice(0, restore.indexOf('\n}')), 'told after the write, never before').toMatch(/scroller\.scrollTop = to; \}\s*if \(before\) tellIfMoved\(scroller, before\);\s*$/);
+    expect(place).not.toMatch(/\btellKeepers\(/);
+    const tell = place.slice(place.indexOf('export function tellIfMoved('));
+    expect(tell.slice(0, tell.indexOf('\n}')), 'only where the cards moved inside the box').toMatch(/if \(Math\.abs\(movedInside\(scroller, before\)\) >= 0\.5\) tellKeepersMoved\(scroller\);/);
   });
 
   // The new Threads screen (threads_request_view, components/org/OrgRequestView.tsx) builds no search

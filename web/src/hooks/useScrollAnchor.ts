@@ -21,7 +21,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type AnchorMark, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type AnchorMark, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { coveredTop } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -213,7 +213,8 @@ interface Attached {
  * too, so what lands above the first row shows only once scrolled to, and leaving never goes back
  * to the very top; with no row being read, the row held is the first whose top is in view, not one
  * cut by the top edge (firstWhole). A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
- * undone: see `onJump`.
+ * undone: see `onJump`. A layout change under the rows with no scroll (SCROLL_RELAID_EVENT) is read
+ * again and held from there: see `onRelaid`.
  */
 export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false): void {
   const anchor = useRef<Anchor | null>(null);
@@ -317,6 +318,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const a = readAnchor(box, rowsRef.current, el);
     if (a) { a.stand = stand; a.read = read; }
     return stampEnd(box, a);
+  };
+  // The place held read again where its rows stand now, at the box's scroll now: the same row, the
+  // same flags (the layout under the rows changed with no scroll: scroll-jump.ts tellKeepersMoved).
+  const remark = (box: HTMLElement, held: Anchor) => {
+    followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
+    const edge = box.getBoundingClientRect().top;
+    const topOf = (row: Element | null) => (drawn(row) ? row.getBoundingClientRect().top - edge : undefined);
+    Object.assign(held, { top: topOf(held.el) ?? held.top, prevTop: topOf(held.prev), nextTop: topOf(held.next), scrollTop: box.scrollTop });
+    stampEnd(box, held);
   };
 
   // A ref, not a dependency: it is called from the observers attached once per box. `from`: the
@@ -489,6 +499,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       jumped.current = readingRef.current && to ? (jumped.current?.el === to ? jumped.current : jumpHoldOf(box, rowsRef.current, to)) : null;
       if (jumped.current || session.current) session.current = { fromTop: false, scrolled: true };
     };
+    // The layout under the rows changed with no scroll (scroll-jump.ts tellKeepersMoved): the place held
+    // is read again from the layout now, rows at rest, and held from there. Nothing is let go, written or
+    // taken as his scroll, and nothing is held where nothing was. Away, nothing is read: the place is
+    // picked afresh from the layout as the page shows again.
+    const onRelaid = () => {
+      if (away()) { anchor.current = null; return; }
+      const held = standsDown(box) ? null : anchor.current;
+      if (held) atRest(glides.current, () => remark(box, held));
+    };
     const onInput = (e: Event) => {
       jumped.current = stepJump(jumped.current, jumpInput(e));
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
@@ -506,6 +525,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // A row taken out and put back in its place (the close motion): what that pulled goes back.
     box.addEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
     box.addEventListener(SCROLL_JUMP_EVENT, onJump);
+    box.addEventListener(SCROLL_RELAID_EVENT, onRelaid);
     // Fires after layout and before paint, so a correction from here is never drawn as a jump. A
     // scroll changes no size, so the correction cannot feed this observer back.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => keep(box, 'mark'));
@@ -536,6 +556,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_REPICK_EVENT, pickRead);
         box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
         box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
+        box.removeEventListener(SCROLL_RELAID_EVENT, onRelaid);
         jumped.current = null;
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         ro?.disconnect();

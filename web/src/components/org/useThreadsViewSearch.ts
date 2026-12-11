@@ -31,7 +31,7 @@ import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
 import type { ThreadBadge } from './thread-badge';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { tellKeepers } from '@/hooks/scroll-jump';
+import { tellKeepersMoved } from '@/hooks/scroll-jump';
 import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -39,7 +39,7 @@ import { useOpenThread } from './open-thread';
 import { dropSearchAsk } from './thread-focus';
 import { useThreadHitStates } from './thread-hit-states';
 import { THREADS_SEARCH_CLOSED, hitListedHere, isThreadsSearchKept, keepListedHere, threadsScopeNote, threadsViewScopeOf, type ThreadsViewSearchKept } from './threads-view-search';
-import { hitPageShown, leaveHitPages, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchEnds, searchStepOf, watchSearchPlace, type ListPlace } from './threads-search-place';
+import { hitPageShown, leaveHitPages, movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchEnds, searchStepOf, tellIfMoved, watchSearchPlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
   /** The experiment is on: the key is drawn. */
@@ -109,8 +109,13 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
    * measured `shift`, how far opening moved it down) and as the words came (see `notePlace`).
    */
   const placeAt = useRef<{ node: string; opening: ListPlace | null; shift: number; words: ListPlace | null }>({ node: '', opening: null, shift: 0, words: null });
-  /** The place the list is owed once it is drawn back, `shift` px from where it was read (the layout effect below). */
-  const owed = useRef<{ node: string; open: boolean; words: boolean; place: ListPlace; shift: number } | null>(null);
+  /**
+   * The place the list is owed once it is drawn back, `shift` px from where it was read, and where it
+   * stood as the search ended (`before`, for the keeper: threads-search-place.ts tellIfMoved).
+   */
+  const owed = useRef<{ node: string; open: boolean; words: boolean; place: ListPlace; shift: number; before: ListPlace } | null>(null);
+  /** Whether the field was open in the last render laid out, and for which node. */
+  const drawnOpen = useRef<{ node: string; open: boolean } | null>(null);
   const openThread = useOpenThread();
   /** The list as it is now, for the answer that lands after it changed. */
   const threadsNow = useRef(threads);
@@ -181,8 +186,9 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
       if (!a.words && b.words) at.words = placeOf(scroller);
       // A hit's page of the new screen in place of the list: the list is not on screen, as under the hits.
       const owe = placeOwed(a, b, hitCardNow.current === null || hitPageShown(node));
-      const place = owe === 'words' ? at.words ?? placeOf(scroller) : owe === 'now' ? placeOf(scroller) : null;
-      if (place) owed.current = { node, open: b.open, words: b.words, place, shift: b.open ? 0 : -at.shift };
+      const now = owe ? placeOf(scroller) : null;
+      const place = owe === 'words' ? at.words ?? now : now;
+      if (place && now) owed.current = { node, open: b.open, words: b.words, place, shift: b.open ? 0 : -at.shift, before: now };
     }
     if (!b.words) at.words = null;
     if (!b.open) { at.opening = null; at.shift = 0; }
@@ -204,20 +210,31 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   // After the list's own hold (a child's layout effect runs first), before paint: the render that
   // opened the field measures how far that moved the list; the render that ended the search (the
   // field gone, or the hits) puts the list back where it is owed. A render of anything else waits.
+  // Each tells the list's keeper to read its place again only when the cards moved inside its box
+  // (tellIfMoved: Threads only, where the field's row takes the view's top padding), after any write.
   useLayoutEffect(() => {
     const scroller = scrollerOf(hostRef.current);
     const at = placeAt.current;
+    const was = drawnOpen.current;
+    drawnOpen.current = { node, open };
+    let told = false;
     if (at.node === node && at.opening && open) {
-      // The field's row came, nothing of the list drawn: its keeper reads its place again from here.
-      if (scroller) { at.shift = movedSince(scroller, at.opening); tellKeepers(scroller); }
+      if (scroller) { at.shift = movedSince(scroller, at.opening); tellIfMoved(scroller, at.opening); }
       at.opening = null;
+      told = true;
     }
     const due = owed.current;
-    if (!due) return;
-    if (due.node !== node) { owed.current = null; return; }
-    if (due.open !== open || due.words !== (open && !!q)) return;
-    owed.current = null;
-    if (scroller) restorePlace(scroller, due.place, due.shift);
+    if (due && due.node !== node) owed.current = null;
+    else if (due && due.open === open && due.words === (open && !!q)) {
+      owed.current = null;
+      told = true;
+      if (scroller) restorePlace(scroller, due.place, due.shift, due.before);
+    }
+    // The field came or went with no change() (the experiment switched while the field was kept open):
+    // nothing read a place before it was drawn, so there is nothing to put back or measure against. The
+    // keeper reads its place again from the layout now instead of pulling the list to one read inside
+    // the field (where nothing moved inside the box, that reads the same place again: no move).
+    if (!told && scroller && was?.node === node && was.open !== open) tellKeepersMoved(scroller);
   });
 
   // Focus in the field as it opens: pressing the key is asking to type (a reload that finds it open

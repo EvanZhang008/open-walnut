@@ -22,7 +22,7 @@
  * screen, so an ending owes the place read as his words came, and the page gives the list back
  * (leaveHitPages) in the same render that ends the search.
  */
-import { tellKeepers } from '@/hooks/scroll-jump';
+import { tellKeepersMoved } from '@/hooks/scroll-jump';
 import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import type { ThreadsViewSearchKept } from './threads-view-search';
@@ -35,6 +35,8 @@ export interface ListPlace {
   y: number;
   /** The box's scroll then: the place of a list with no card. */
   scrolled: number;
+  /** That card's offset in the box's content then (its top under the box's top, plus the scroll): what no scroll changes. */
+  inside: number;
 }
 
 /** The rows a place is read by: the cards, and the new screen's threads in their groups (OrgRequestView.tsx). */
@@ -45,9 +47,10 @@ export function placeOf(scroller: HTMLElement): ListPlace {
   const list = Array.from(scroller.querySelectorAll(PLACE_ROWS));
   const edge = scroller.getBoundingClientRect().top;
   const i = firstReaching(list, edge, 0);
-  if (i < 0) return { key: null, y: 0, scrolled: scroller.scrollTop };
+  if (i < 0) return { key: null, y: 0, scrolled: scroller.scrollTop, inside: 0 };
   const card = list[firstWhole(scroller, list, i, edge, scroller.clientHeight)]!;
-  return { key: threadRowKey(card), y: card.getBoundingClientRect().top, scrolled: scroller.scrollTop };
+  const y = card.getBoundingClientRect().top;
+  return { key: threadRowKey(card), y, scrolled: scroller.scrollTop, inside: y - edge + scroller.scrollTop };
 }
 
 function cardOf(scroller: HTMLElement, key: string): Element | null {
@@ -64,16 +67,36 @@ export function movedSince(scroller: HTMLElement, place: ListPlace): number {
 }
 
 /**
- * Puts the list back at `place`, `shift` px lower than it was read (the field's row gone: minus what
- * opening moved it): its card there on screen (a card gone since: the scroll it had). The list's
- * keeper is told first, also when nothing needs writing: the box changed under it as the search
- * ended, so the place it read before is no place to keep (scroll-jump.ts tellKeepers).
+ * How far the card of `place` moved inside the box since it was read, scrolls taken out (0 when it is
+ * gone): what the box's own layout moved under the rows (on Threads only, the field's row taking the
+ * view's top padding), which the list's keeper cannot see.
  */
-export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0): void {
-  tellKeepers(scroller);
+export function movedInside(scroller: HTMLElement, place: ListPlace): number {
+  const card = place.key ? cardOf(scroller, place.key) : null;
+  return card ? card.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - place.inside : 0;
+}
+
+/**
+ * The list's keeper reads its place again from the layout now (scroll-jump.ts tellKeepersMoved), when
+ * the cards moved inside the box since `before` was read. Nothing moved inside (the field's row
+ * outside the box: the pane beside a chat, the Org rail): it is told nothing, and its hold stands.
+ */
+export function tellIfMoved(scroller: HTMLElement, before: ListPlace): void {
+  if (Math.abs(movedInside(scroller, before)) >= 0.5) tellKeepersMoved(scroller);
+}
+
+/**
+ * Puts the list back at `place`, `shift` px lower than it was read (the field's row gone: minus what
+ * opening moved it): its card there on screen (a card gone since: the scroll it had). `before`: where
+ * the list stood as the search changed, before the change was drawn; after the write, or after
+ * deciding to write nothing, the list's keeper reads its place again when the cards moved inside the
+ * box since (tellIfMoved). Never before the write: that would mark the place the write leaves.
+ */
+export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0, before: ListPlace | null = null): void {
   const card = place.key ? cardOf(scroller, place.key) : null;
   const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrolled;
   if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }
+  if (before) tellIfMoved(scroller, before);
 }
 
 /** Where the search stands: the field open, and words in it. */

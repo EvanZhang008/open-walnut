@@ -5,15 +5,16 @@
  * the page's own, and every mounted view of a node notes its own place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { noteSearchPlaces, placeOf, placeOwed, restorePlace, watchSearchPlace, type PlaceNoter } from '@/components/org/threads-search-place'
+import { movedInside, noteSearchPlaces, placeOf, placeOwed, restorePlace, watchSearchPlace, type PlaceNoter } from '@/components/org/threads-search-place'
 import { THREADS_SEARCH_CLOSED } from '@/components/org/threads-view-search'
 import { isProgrammaticScroll } from '@/utils/programmatic-scroll'
-import { SCROLL_JUMP_EVENT } from '@/hooks/scroll-anchor'
+import { SCROLL_RELAID_EVENT } from '@/hooks/scroll-anchor'
 
-/** A scroller at y 100, 500 px tall, its cards `at` px down its content, each 120 px tall. */
+/** A scroller at y 100, 500 px tall, its cards `at` px down its content (plus `lift`: the box's own padding moving them), each 120 px tall. */
 function list(at: Array<[string, number]>, scrollTop: number) {
   const box = {
     scrollTop,
+    lift: 0,
     clientHeight: 500,
     getBoundingClientRect: () => ({ top: 100, bottom: 600, height: 500 }),
     querySelectorAll: () => cards,
@@ -22,12 +23,12 @@ function list(at: Array<[string, number]>, scrollTop: number) {
     dispatchEvent(e: Event) { box.told.push({ type: e.type, scrollTop: box.scrollTop }); return true },
   }
   const cards = at.map(([id, down]) => ({
-    getBoundingClientRect: () => { const top = 100 + down - box.scrollTop; return { top, bottom: top + 120, height: 120 } },
+    getBoundingClientRect: () => { const top = 100 + down + box.lift - box.scrollTop; return { top, bottom: top + 120, height: 120 } },
     getClientRects: () => [{}],
     getAttribute: (name: string) => (name === 'data-thread-id' ? id : name === 'data-group' ? 'open' : null),
     contains: () => false,
   }))
-  return box as unknown as HTMLElement & { scrollTop: number; told: Array<{ type: string; scrollTop: number }> }
+  return box as unknown as HTMLElement & { scrollTop: number; lift: number; told: Array<{ type: string; scrollTop: number }> }
 }
 
 const ROWS: Array<[string, number]> = [['th-thyme', 0], ['th-sage', 130], ['th-dill', 260], ['th-basil', 390], ['th-borage', 520], ['th-sorrel', 650]]
@@ -57,9 +58,9 @@ describe('threads search place', () => {
 
   it('notes the first card whose top is in view, never one cut off at the top', () => {
     // Scrolled 200: thyme is gone, sage is cut (its top at 30), dill's top is in view at 160.
-    expect(placeOf(list(ROWS, 200))).toEqual({ key: 'th-dill|open', y: 160, scrolled: 200 })
+    expect(placeOf(list(ROWS, 200))).toEqual({ key: 'th-dill|open', y: 160, scrolled: 200, inside: 260 })
     // Scrolled 130: sage's top sits on the edge, so sage.
-    expect(placeOf(list(ROWS, 130))).toEqual({ key: 'th-sage|open', y: 100, scrolled: 130 })
+    expect(placeOf(list(ROWS, 130))).toEqual({ key: 'th-sage|open', y: 100, scrolled: 130, inside: 130 })
   })
 
   it('puts its card back at its y, moved by the shift asked, and marks the write as the page\'s own', () => {
@@ -74,19 +75,43 @@ describe('threads search place', () => {
     expect(box.scrollTop).toBe(240)
   })
 
-  it('tells the list\'s keeper before it puts the list back, also when nothing needs writing', () => {
+  it('measures how far the cards moved inside the box, his scrolls taken out', () => {
+    const box = list(ROWS, 200)
+    const place = placeOf(box)
+    box.scrollTop = 500
+    expect(movedInside(box, place), 'a scroll moves nothing inside the box').toBe(0)
+    box.lift = 81
+    expect(movedInside(box, place), 'the view\'s padding come back').toBe(81)
+  })
+
+  it('tells the list\'s keeper nothing when nothing moved inside the box (the field\'s row outside it)', () => {
     const box = list(ROWS, 200)
     const place = placeOf(box)
     box.scrollTop = 900
-    restorePlace(box, place)
-    // Told while the box still stood at 900: before the write, so the keeper never undoes it.
-    expect(box.told).toEqual([{ type: SCROLL_JUMP_EVENT, scrollTop: 900 }])
+    restorePlace(box, place, 0, placeOf(box))
     expect(box.scrollTop).toBe(200)
-    // Already where it is owed (the field's row went and the view's padding came back): no write, but
-    // the keeper is told all the same, so the place it read inside the open field is let go.
-    restorePlace(box, place)
-    expect(box.told).toHaveLength(2)
-    expect(box.scrollTop).toBe(200)
+    expect(box.told, 'its hold stands').toEqual([])
+  })
+
+  it('tells the list\'s keeper to read its place again after the write, when the cards moved inside the box', () => {
+    // The search ends with the field open (no padding), then the field's row goes and the view's padding
+    // comes back: every card 81 px further down inside the box.
+    const box = list(ROWS, 200)
+    const before = placeOf(box)
+    box.lift = 81
+    restorePlace(box, before, -40, before)
+    // dill back at 160 - 40 on screen: the write first, then the one notice, read at the scroll written.
+    expect(box.scrollTop).toBe(321)
+    expect(box.told).toEqual([{ type: SCROLL_RELAID_EVENT, scrollTop: 321 }])
+    // Already where it is owed: no write, the notice all the same (the box moved under the keeper).
+    box.lift = 0
+    box.scrollTop = 200
+    const open = placeOf(box)
+    box.lift = 81
+    box.scrollTop = 281
+    restorePlace(box, open, 0, open)
+    expect(box.scrollTop).toBe(281)
+    expect(box.told.map((t) => t.type)).toEqual([SCROLL_RELAID_EVENT, SCROLL_RELAID_EVENT])
   })
 
   it('has every mounted view of the node note its own place, and only that node\'s', () => {

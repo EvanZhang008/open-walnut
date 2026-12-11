@@ -298,6 +298,47 @@ async function keepsHisScrolls(page: Page, v: View, name: string): Promise<void>
 const restingEsc = (page: Page, v: View, name: string) =>
   test.step('Esc with the pointer resting on a card', () => holdsItsPlace(page, v, ENDINGS['Esc in the field']!, `${name}, Esc with the pointer resting`, true))
 
+/** A card's place on screen as the pointer rests on it, and the drawn card just before it (above it in the list). */
+const readAndAbove = (scroller: Locator, at: { x: number; y: number }) => scroller.evaluate((el, p) => {
+  const cards = Array.from(el.querySelectorAll('[data-testid="org-thread"]')).filter((c) => c.getBoundingClientRect().height > 0)
+  const read = document.elementFromPoint(p.x, p.y)?.closest('[data-testid="org-thread"]')
+  const i = read ? cards.indexOf(read) : -1
+  return i > 0 ? { i, y: Math.round(cards[i]!.getBoundingClientRect().top) } : null
+}, at)
+
+/**
+ * 2026-12-11 review: opening the field told the list's keeper to let go where no scroll followed, so a
+ * card growing above the card he reads moved it. With the field open and the pointer resting on a card,
+ * a card above it grows by 60 px: the card he reads stays where it stands.
+ */
+async function holdsWithFieldOpen(page: Page, v: View, label: string): Promise<void> {
+  await v.scroller.evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
+  await page.mouse.move(0, 0)
+  const spot = await middleCard(v.scroller)
+  await page.mouse.move(spot.x, spot.y)
+  await settled(page, v)
+  await v.key.focus()
+  await page.keyboard.press('Enter')
+  await expect(field(v)).toBeFocused()
+  await settled(page, v)
+  const read = await readAndAbove(v.scroller, spot)
+  expect(read, 'the pointer rests on a card with one above it').not.toBeNull()
+  await v.scroller.evaluate((el, i) => {
+    const c = Array.from(el.querySelectorAll('[data-testid="org-thread"]')).filter((x) => x.getBoundingClientRect().height > 0)[i - 1] as HTMLElement
+    c.style.minHeight = `${c.getBoundingClientRect().height + 60}px`
+  }, read!.i)
+  await settled(page, v)
+  const now = await readAndAbove(v.scroller, spot)
+  console.log(`place: ${label}: the read card moved ${now ? Math.abs(now.y - read!.y) : 'away'}`)
+  expect.soft(now?.i, 'the pointer still rests on the card he reads').toBe(read!.i)
+  expect.soft(now ? Math.abs(now.y - read!.y) : 9999, 'the card he reads stays while a card above it grows').toBeLessThanOrEqual(1)
+  await v.scroller.evaluate((el) => { for (const c of Array.from(el.querySelectorAll<HTMLElement>('[data-testid="org-thread"]'))) c.style.minHeight = '' })
+  await field(v).press('Escape')
+  await closed(v)
+  await page.mouse.move(0, 0)
+  await frames(page)
+}
+
 /** The magnifier's focus ring, keyboard focused, is drawn whole: inside every box that clips it, and under nothing. */
 async function ringIsWhole(page: Page, v: View, name: string): Promise<void> {
   await v.key.focus()
@@ -353,6 +394,7 @@ for (const [name, open] of VIEWS) {
     }
     await keepsHisScrolls(page, v, name)
     if (name === 'the lead at 1440') await restingEsc(page, v, name)
+    if (name.startsWith('the pane')) await test.step('a card above the card he reads grows with the field open', () => holdsWithFieldOpen(page, v, `${name}, a card grows with the field open`))
     // One Esc that closes the search leaves the pane (or the rail) open: its own Esc is the next one.
     await v.key.click()
     await field(v).press('Escape')

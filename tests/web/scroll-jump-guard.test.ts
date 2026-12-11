@@ -30,7 +30,7 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },
-  'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen; it tells the list\'s keeper first (tellKeepers), whose place read inside the open field is no place to keep' },
+  'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen; after the write, where the cards moved inside the box, it has the list\'s keeper read its place again (tellIfMoved, tellKeepersMoved), so the place read inside the open field is never pulled back to' },
   'web/src/components/org/useKeepCardPlace.ts: box.scrollTop = to;': { role: 'keeper', why: 'the new screen\'s thread page keeps the card he uses in place when a sub-thread row joins above it while his press stays; the page has no other keeper' },
   'web/src/components/org/leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }': { role: 'keeper', why: 'the close motion\'s own writes; it holds the box (SCROLL_STAY_ATTR) and tells the keeper (SCROLL_REPICK_EVENT, SCROLL_PUTBACK_EVENT)' },
   'web/src/components/org/thread-card-boxes-sight.ts: ground.scrollTop = to;': { role: 'own box', why: 'the compact card\'s block of boxes above a chat: its own window' },
@@ -162,11 +162,11 @@ describe('every scroll write in the Threads list\'s code', () => {
     const keeperOwn = new Set(['web/src/hooks/useScrollAnchor.ts', 'web/src/hooks/scroll-jump.ts'])
     // A box no list keeper (useScrollAnchor) holds: nothing to tell.
     const NO_KEEPER: Record<string, string> = { 'web/src/components/org/useKeepCardPlace.ts': 'the new screen\'s thread page: no keeper holds that box' }
-    const TELLS = /\btellKeepers\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED)_EVENT/
+    const TELLS = /\btellKeepers(Moved)?\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED|RELAID)_EVENT/
     const files = [...new Set(Object.entries(WRITERS).filter(([, w]) => w.role === 'keeper').map(([site]) => site.split(': ')[0]!))].filter((f) => !keeperOwn.has(f))
     expect(files.length).toBeGreaterThan(0)
     const silent = files.filter((f) => !NO_KEEPER[f] && !TELLS.test(disk.read(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')))
-    expect(silent, 'a write of the list\'s place the keeper is not told of: call tellKeepers(box) before it (scroll-jump.ts), or list the box in NO_KEEPER with why').toEqual([])
+    expect(silent, 'a write of the list\'s place the keeper is not told of: call tellKeepers(box) before it when it is a jump, or tellKeepersMoved(box) after it when the layout under the rows moved (scroll-jump.ts), or list the box in NO_KEEPER with why').toEqual([])
     expect(Object.keys(NO_KEEPER).filter((f) => !files.includes(f)), 'a NO_KEEPER entry with no keeper write left').toEqual([])
   })
 
@@ -181,6 +181,9 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(src).toMatch(/export function tellKeepers\(el: Element\): void \{\s*const Ev = el\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*el\.dispatchEvent\(new Ev\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);/)
     const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useScrollAnchor.ts'), 'utf8')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_JUMP_EVENT, onJump\)/)
+    // The layout under the rows changed, no scroll: its own notice, which the keeper reads again (never the jump's).
+    expect(src).toMatch(/export function tellKeepersMoved\(box: Element\): void \{\s*const Ev = box\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*box\.dispatchEvent\(new Ev\(SCROLL_RELAID_EVENT\)\);/)
+    expect(hook).toMatch(/box\.addEventListener\(SCROLL_RELAID_EVENT, onRelaid\)/)
   })
 })
 

@@ -9,7 +9,7 @@
  * thread-focus.ts): the input that ends one ends the other (2026-12-09 review: a focus aligning again
  * after he moved onto another card put the hold back on the card he left).
  */
-import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, stepJump, type JumpHold } from './scroll-anchor';
+import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_RELAID_EVENT, stepJump, type JumpHold } from './scroll-anchor';
 
 /**
  * Scroll `el` into view as `how` says, the keepers above it told first. A jump that scrolls nothing
@@ -25,18 +25,30 @@ export function jumpTo(el: Element, how: ScrollIntoViewOptions): boolean {
 }
 
 /**
- * Tells every keeper of `el`'s box, as a jump does, that the list stands where he is owed from here:
- * each lets go of the place it read before and reads it again at its next keep. For a writer that puts
- * the list in place itself, and for a change of the box under the list that draws nothing of it (the
- * Threads view search's row coming or going: on Threads only the row takes over the view's top
- * padding). Without it the keeper's next keep, whatever starts it, pulls the list back to a place read
- * before that change (2026-12-11: Threads only after a search hit, every card 81 px up once the field
- * closed, the view's padding come back after the list's keeper had marked a card inside the open field).
+ * The two things a writer outside the keeper can tell the keepers of a box. They are kept apart:
+ *
+ * - tellKeepers: a scroll of his own follows (jumpTo). Each keeper above `el` lets go of the place it
+ *   read and picks again at the scroll that comes next.
+ * - tellKeepersMoved: the layout under the rows of the box `el` changed with no scroll and nothing of
+ *   the rows drawn, so no keeper can see it (the Threads view search's row coming or going: on Threads
+ *   only the row takes over the view's top padding, and the cards move inside the box). The keeper of
+ *   `el` reads the place it holds again from the layout as it is now and goes on holding from there, at
+ *   once: nothing is let go, written or taken as his scroll. Without it the keeper's next keep, whatever
+ *   starts it, pulls the list back to a place read before that change (2026-12-11: Threads only after a
+ *   search hit, every card 81 px up once the field closed). Telling it the jump's notice instead left
+ *   it holding nothing until his next scroll, so a card growing above the one he read moved it (the
+ *   2026-12-11 review). Sent only where the rows really moved inside the box, after any write.
  */
 export function tellKeepers(el: Element): void {
   // The event of the element's own window: one made in another realm (a test's DOM, a frame) cannot be dispatched on it.
   const Ev = el.ownerDocument?.defaultView?.Event ?? Event;
   el.dispatchEvent(new Ev(SCROLL_JUMP_EVENT, { bubbles: true }));
+}
+
+/** See tellKeepers: `box`'s own keeper reads its place again where the rows stand now. */
+export function tellKeepersMoved(box: Element): void {
+  const Ev = box.ownerDocument?.defaultView?.Event ?? Event;
+  box.dispatchEvent(new Ev(SCROLL_RELAID_EVENT));
 }
 
 /** The nearest box above `el` with a vertical range to scroll, or null. */

@@ -243,6 +243,13 @@ export const putBackByHim = (e: Event): boolean => !!(e as PutBack).his;
  * pointer had been, then glided down over 49 s).
  */
 export const SCROLL_JUMP_EVENT = 'walnut-scroll-jump';
+/**
+ * Dispatched (not bubbling) on the box when the layout under its rows changed with no scroll and
+ * nothing of the rows drawn (scroll-jump.ts tellKeepersMoved): `useScrollAnchor` reads the place it
+ * holds again from the layout as it is now and goes on holding from there. Unlike the jump, nothing
+ * is let go, written or taken as his scroll, and a box with nothing held stays with nothing held.
+ */
+export const SCROLL_RELAID_EVENT = 'walnut-scroll-relaid';
 
 /** Moving the pointer by more than this (px) is his move; a move the engine sends after a scroll or a layout change comes where the pointer already was. */
 const JUMP_MOVE_PX = 2;
