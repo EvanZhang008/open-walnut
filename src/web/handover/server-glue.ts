@@ -14,7 +14,7 @@
  * With the experiment off and no WALNUT_HANDOVER_FROM, each of them does nothing.
  */
 import type { Server as HttpServer } from 'node:http'
-import { bindFront, type PortFront } from './front.js'
+import { bindFrontWhenFree, type PortFront } from './front.js'
 import { HANDOVER_FROM_ENV } from './protocol.js'
 import type { HandoverDoor, HandoverRequest } from './door.js'
 
@@ -37,9 +37,6 @@ export function takeHandoverEnv(env: NodeJS.ProcessEnv = process.env): string | 
   handoverFrom = v || null
   return handoverFrom
 }
-
-/** This boot is a handover's new server. */
-export function isHandoverBoot(): boolean { return handoverFrom !== null }
 
 /**
  * A handover's new server, right before the instance lock: everything the old one owns is let go
@@ -74,10 +71,7 @@ export async function listenThroughFront(o: { server: HttpServer; port: number; 
     return true
   }
   if (!o.wanted) return false
-  const { listenAfterHold } = await import('../port-hold.js')
-  const holder: { front?: PortFront } = {}
-  await listenAfterHold(async () => { holder.front = await bindFront({ port: o.port, host: o.host, open: true }) })
-  front = holder.front!
+  front = await bindFrontWhenFree({ port: o.port, host: o.host, open: true })
   front.attach(o.server)
   return true
 }
@@ -97,10 +91,12 @@ export async function openHandoverDoorAfterListen(o: { home: string; accepting()
       onGo: (req) => {
         if (!stopper || pending) return false
         pending = req
-        // At go, before anything of the stop: the launcher must read this server as leaving from here on,
-        // or a new one that dies now gets a stopping old one handed back as current (sync write).
-        try { o.leavingMark() } catch { /* never the stop's problem */ }
-        if (stopper(req)) return true
+        if (stopper(req)) {
+          // The stop is going (its first await has not come yet): the launcher reads this server as
+          // leaving from here on, or a new one that dies now gets a stopping old one back as current.
+          try { o.leavingMark() } catch { /* never the stop's problem */ }
+          return true
+        }
         pending = null
         return false
       },
@@ -144,14 +140,14 @@ export async function endHandoverStop(): Promise<void> {
  * that overran still runs and may still write the home: no `released` then, and the new server waits
  * for this process to end instead (takeover.ts), which follows at once.
  */
-export async function finishHandover(): Promise<void> {
+export async function finishHandover(o: { stopFinished?: boolean } = {}): Promise<void> {
   const p = pending
   pending = null
   if (!p) return
   const [{ shutdownStepsStillRunning }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../logging/index.js')])
   const running = shutdownStepsStillRunning()
-  if (running.length > 0) {
-    log.web.warn('handover: a stop step still runs; no released, the new server waits for this exit', { steps: running })
+  if (o.stopFinished === false || running.length > 0) {
+    log.web.warn('handover: the stop threw or a step of it still runs; no released, the new server waits for this exit', { steps: running, stopFinished: o.stopFinished !== false })
     p.abandon()
     return
   }

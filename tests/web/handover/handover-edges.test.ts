@@ -1,8 +1,8 @@
 /**
  * The edges of a handover (src/web/handover/) the review of 2026-12-11 named, each with real sockets:
  *
- *   - the old server's leaving mark is written at go, before its stop starts (the launcher must never
- *     hand back a stopping old server as current);
+ *   - the old server's leaving mark is written at go, once its stop is going and before its first await
+ *     (the launcher must never hand back a stopping old server as current), and never for a stop refused;
  *   - no `released` while a step of the old one's stop still runs; after `released` the new one waits
  *     for the old process to exit (bounded), so two processes never own the home at once;
  *   - a refusal after go: the new one lets go of the port and fails at once;
@@ -83,13 +83,13 @@ async function oldGlue(home: string, events: string[]): Promise<void> {
 }
 
 describe('the old server at go and at its end', () => {
-  it('writes the launcher\'s leaving mark at go, before its stop starts', async () => {
+  it('writes the launcher\'s leaving mark at go, once its stop is going, in the same tick', async () => {
     const home = tempHome()
     const events: string[] = []
     await oldGlue(home, events)
     await sayGo(home)
     await until(() => events.includes('stop'), 'the stop')
-    expect(events).toEqual(['leaving', 'stop'])
+    expect(events).toEqual(['stop', 'leaving'])
     expect(glue.handoverStopPending()).toBe(true)
   })
 
@@ -133,6 +133,34 @@ async function standInDoor(home: string, pid: number, afterGo: (s: net.Socket) =
   await new Promise<void>((r) => door.listen(handoverSocketPath(home), () => r()))
   cleanup.push(() => door.close())
 }
+
+describe('a go the old server cannot act on', () => {
+  it('writes no leaving mark when the stop is refused, and refuses the go', async () => {
+    const home = tempHome()
+    const port = await freePort()
+    const app = http.createServer((_q, s) => s.end('old'))
+    expect(await glue.listenThroughFront({ server: app, port, host: '127.0.0.1', wanted: true, log })).toBe(true)
+    const events: string[] = []
+    glue.onHandoverRequest(() => { events.push('refused'); return false })
+    await glue.openHandoverDoorAfterListen({ home, accepting: () => true, leavingMark: () => { events.push('leaving') }, log })
+    cleanup.push(async () => { glue.onHandoverRequest(null); await glue.endHandoverStop(); app.close(); app.closeAllConnections?.() })
+    const peer = await sayGo(home)
+    await until(() => peer.got.some((m) => m.t === 'refused'), 'the refusal')
+    expect(events).toEqual(['refused'])
+    expect(glue.handoverStopPending()).toBe(false)
+  })
+
+  it('a stop that threw: no released, the connection just ends', async () => {
+    const home = tempHome()
+    await oldGlue(home, [])
+    const peer = await sayGo(home)
+    await until(() => glue.handoverStopPending(), 'go')
+    beginShutdownSteps({ bailMs: 20_000 })
+    await glue.finishHandover({ stopFinished: false })
+    await until(() => peer.closed(), 'the connection ended')
+    expect(peer.got.map((m) => m.t)).toEqual(['ok'])
+  })
+})
 
 describe('the new server after go', () => {
   it('after released, waits for the old process to exit before it takes the home', async () => {

@@ -234,15 +234,18 @@ export async function runWeb(options: {
     shuttingDown = true
     switchStop = forSwitch ?? null
     armBail(SHUTDOWN_BAIL_MS + (forSwitch ? forSwitch.windowMs : 0))
+    let stopFinished = false
     try {
       await stopServer({ reason: forSwitch ? SWITCH_STOP_REASON : typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true })
+      stopFinished = true
     } catch {
       // A failed teardown must still terminate — never leave an immune process.
     } finally {
       if (bail) clearTimeout(bail)
     }
     // Bounded (1 s): the new server takes over the moment it hears it, and this process exits.
-    if (handingOver) await finishHandover()
+    // A stop that threw says no released: the new server waits for this exit instead.
+    if (handingOver) await finishHandover({ stopFinished })
     process.exit(exitCode)
   }
   // The switch stop is an API call to this server (routes/leader-switch.ts), never a signal.

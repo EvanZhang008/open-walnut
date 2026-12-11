@@ -52,6 +52,14 @@ export interface BindFrontOptions {
   holdMaxMs?: number
 }
 
+/** Bind the front once the port is free, retrying the moment it is (port-hold.ts listenAfterHold): a cold start, or an old server that could not co-bind. */
+export async function bindFrontWhenFree(o: BindFrontOptions): Promise<PortFront> {
+  const { listenAfterHold } = await import('../port-hold.js')
+  const holder: { front?: PortFront } = {}
+  await listenAfterHold(async () => { holder.front = await bindFront(o) })
+  return holder.front!
+}
+
 /** Bind the front. Rejects as listen does (EADDRINUSE when the port is held without SO_REUSEPORT). */
 export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
   const holdMaxMs = o.holdMaxMs ?? GATE_HOLD_MAX_MS

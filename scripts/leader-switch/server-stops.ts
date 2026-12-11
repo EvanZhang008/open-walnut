@@ -26,9 +26,13 @@ export async function wireServerStops(o: { bailMs: number }): Promise<{ stop: ()
     switchStop = forSwitch ?? null
     armBail(o.bailMs + (forSwitch?.windowMs ?? 0))
     // A handover's stop as `walnut web` runs it: its steps bounded by the bail, the exit left the closes it would pay anyway.
-    try { await stopServer({ reason: forSwitch ? 'leader-switch' : handingOver ? 'handover' : 'SIGTERM', ...(handingOver ? { bailMs: o.bailMs, endsProcess: true } : {}) }) } catch { /* exit anyway */ }
+    let stopFinished = false
+    try {
+      await stopServer({ reason: forSwitch ? 'leader-switch' : handingOver ? 'handover' : 'SIGTERM', ...(handingOver ? { bailMs: o.bailMs, endsProcess: true } : {}) })
+      stopFinished = true
+    } catch { /* exit anyway */ }
     if (bail) clearTimeout(bail)
-    if (handingOver) await finishHandover()
+    if (handingOver) await finishHandover({ stopFinished })
     process.exit(exitCode)
   }
   onSwitchStopRequest((s) => { if (stopping) return false; void stop(s); return true })

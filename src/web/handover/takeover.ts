@@ -8,7 +8,7 @@
 import fsp from 'node:fs/promises'
 import net from 'node:net'
 import { isProcessAlive } from '../../utils/process.js'
-import { bindFront, type PortFront } from './front.js'
+import { bindFront, bindFrontWhenFree, type PortFront } from './front.js'
 import { encode, EXIT_AFTER_RELEASED_MS, handoverSocketPath, handoverTokenFile, lineReader, OK_WAIT_MS, RELEASED_WAIT_MS, type HandoverMessage } from './protocol.js'
 
 export class HandoverError extends Error {
@@ -110,10 +110,7 @@ export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
   }
   if (!front) {
     // Option 1: the old let go of the port at its stop; bind now, retrying the moment it takes.
-    const { listenAfterHold } = await import('../port-hold.js')
-    const holder: { front?: PortFront } = {}
-    await listenAfterHold(async () => { holder.front = await bindFront({ port: o.port, host: o.host }) })
-    front = holder.front!
+    front = await bindFrontWhenFree({ port: o.port, host: o.host })
   }
   const waitedMs = Date.now() - t0
   o.log('info', 'handover: the old server let go', { peerPid, waitedMs, coBound })
