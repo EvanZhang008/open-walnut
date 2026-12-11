@@ -23,6 +23,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { SnoozeUntilEvent, WAIT_UNTIL_ICON } from './TaskStatusControl';
 import { TaskMenuRows } from './TaskMenuRows';
 import { AgentMemoryPanel } from '@/components/org/AgentMemoryPanel';
+import { useOrgRulesDialog } from '@/components/org/OrgRulesDialog';
 import type { DraftTaskField } from '@/components/sessions/draft-column';
 import { ICON_MORE } from '@/components/common/Icons';
 import { projectDisplayName, projectGroupKey } from '@/utils/project-display';
@@ -556,6 +557,7 @@ export function TaskKebabMenu({ task, isFocused, isDetailOpen, isPinned, pinnedT
   const [open, setOpen] = useState(false);
   // Main's, a lead's or a VP's Memory & instructions, opened from the menu.
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const orgRules = useOrgRulesDialog();
   /** Set only by the right-click path, which anchors the menu at the cursor. */
   const [cursorAnchor, setCursorAnchor] = useState<{ x: number; y: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -698,6 +700,7 @@ export function TaskKebabMenu({ task, isFocused, isDetailOpen, isPinned, pinnedT
             onMoveToProject={onMoveToProject ? (pr) => onMoveToProject(task.id, pr) : undefined}
             detail={{ open: isDetailOpen, onToggle: () => (isDetailOpen ? onClearFocus?.() : onExpandDetail?.(task)) }}
             onOpenMemory={() => setMemoryOpen(true)}
+            onOpenOrgRules={orgRules.openRules ? () => orgRules.openRules?.(task.id, task.title) : undefined}
             onStartSession={onStartSession && !isDone ? () => onStartSession(task) : undefined}
             list={{ onStartSelect, onUnparent, onMoveUp, onMoveDown, onUngroup, isGroupHidden, onUnhideGroup }}
             onDelete={onDelete ? () => onDelete(task.id) : undefined}
@@ -706,6 +709,7 @@ export function TaskKebabMenu({ task, isFocused, isDetailOpen, isPinned, pinnedT
         document.body,
       )}
       {memoryOpen && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} />}
+      {orgRules.dialog}
     </div>
   );
 }

@@ -10,12 +10,14 @@
  *     item; Delete takes the rule off
  *   - a Director's right-click "ORG rules & memory…" opens its own lists and takes the keyboard focus;
  *     words typed and not saved keep the dialog open on an outside click and Escape, and its X asks first
+ *   - a Director below a Director, which the Org page does not list, opens the same lists from its
+ *     task menu, with only `org_rules_panel` on
  * The fixture is shared, so this file makes its own VP and tasks and removes them.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { loadHome } from './draft-helpers'
-import { isolateUiPrefs } from './todo-panel-helpers'
+import { isolateUiPrefs, selectSection } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -25,6 +27,7 @@ const SHOTS = `${process.env.WALNUT_TASK_DIR || 'test-results'}/shots/org-rules`
 const made: string[] = []
 let vpId = ''
 let directorId = ''
+let subDirectorId = ''
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(180_000)
@@ -49,11 +52,14 @@ test.beforeAll(async ({ request }) => {
   vpId = ((await res.json()) as { task: { id: string } }).task.id
   directorId = await createTask(request, `Fleet cost ${STAMP}`)
   await createTask(request, `Why one zone is busier ${STAMP}`, directorId)
+  // A Director under a Director: the Org page lists only the first layer, its task menu reaches it.
+  subDirectorId = await createTask(request, `Zone checks ${STAMP}`, directorId)
+  await createTask(request, `One zone's balloon ${STAMP}`, subDirectorId)
 })
 
 test.afterAll(async ({ request }) => {
   // What each node's file keeps goes first (the folders outlive the tasks, and a deleted task is no node).
-  for (const node of [vpId, directorId]) {
+  for (const node of [vpId, directorId, subDirectorId]) {
     for (const kind of ['rule', 'memory']) {
       for (let n = 0; n < 5; n++) if (!(await request.delete(`/api/v1/org/rules/${node}/${kind}/1`)).ok()) break
     }
@@ -223,4 +229,26 @@ test('a Director\'s right-click opens its own lists; unsaved words keep the dial
   await expect(dialog).toHaveCount(0)
   // The chart it was opened from is still there.
   await expect(page.getByTestId('org-chart')).toBeVisible()
+})
+
+test('a Director below a Director opens its lists from its task menu, the Leaders view off', async ({ page, request }) => {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, { org_rules_panel: true, org_leaders: false })
+  await loadHome(page)
+  await page.locator('.todo-search-input').fill(`Zone checks ${STAMP}`)
+  await selectSection(page, 'All')
+  const row = page.locator(`.todo-panel [data-peek-row][data-task-id="${subDirectorId}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await row.getByRole('button', { name: 'More actions' }).click()
+  await page.locator('.task-kebab-menu:visible').getByTestId('kebab-org-rules').click()
+  const dialog = page.getByTestId('org-rules-dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByTestId('or-who')).toContainText('This Director and every task below it')
+  await dialog.getByTestId('or-add-rule').click()
+  await dialog.getByTestId('or-input-rule').fill('Read the balloon pod history before you name a zone.')
+  await dialog.getByTestId('or-save-rule').click()
+  await expect(dialog.getByTestId('or-item-rule-1')).toContainText('Read the balloon pod history before you name a zone.')
+  expect((await rulesOf(request, subDirectorId)).rules.map((r) => r.text)).toEqual(['Read the balloon pod history before you name a zone.'])
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
 })

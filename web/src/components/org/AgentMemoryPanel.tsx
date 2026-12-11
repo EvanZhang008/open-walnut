@@ -123,11 +123,6 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   const rulesOn = useExperimental('org_rules_panel');
   const [rulesHeld, setRulesHeld] = useState(false);
   const confirm = useConfirm();
-  // The X and Cancel ask before they drop words typed in an ORG rule's box (the instructions' Cancel is the discard itself).
-  const closeAsked = async () => {
-    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved rule?', message: 'The open ORG rule box holds words that are not saved.', confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true }))) return;
-    onClose();
-  };
   const role = isMain ? 'main' : 'lead';
   const fallback = defaultOrgInstructions(role);
   // An empty box is the default. The box opens on what the agent reads now: the user's own words,
@@ -144,6 +139,12 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   const followsDefault = !text.trim() || isDefaultOrgInstructions(role, text);
   // Following the default before and after (a respaced copy of it, say) is no change.
   const dirty = !(followsDefault && isDefaultOrgInstructions(role, saved)) && reads(text) !== saved;
+  // The X and Cancel ask before they drop words typed in an ORG rule's box (the instructions' Cancel is the discard itself).
+  const closeAsked = async () => {
+    const lost = dirty ? 'The open ORG rules box and the Core instructions hold words that are not saved.' : 'The open ORG rules box holds words that are not saved.';
+    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved words?', message: lost, confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true }))) return;
+    onClose();
+  };
   // Escape mid-save waits for the answer, and never drops typed words (Cancel does that).
   useModalOverlay(() => { if (!busy && !dirty && !rulesHeld) onClose(); });
 

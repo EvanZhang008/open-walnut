@@ -135,6 +135,18 @@ describe('ORG rules and memory', () => {
     res = await send('DELETE', `/org/rules/${leadId}/memory/1?rev=${memRev}`)
     expect(res.status).toBe(409)
 
+    // The same words deleted and written again at that number are another version: an old rev is refused.
+    res = await add(directorId, 'rule', 'Say which run record you read.')
+    const oldRev = await revOf(directorId, 'rules', 2)
+    expect((await send('DELETE', `/org/rules/${directorId}/rule/2?rev=${oldRev}`)).status).toBe(200)
+    expect((await add(directorId, 'rule', 'Say which run record you read.')).status).toBe(200)
+    res = await send('DELETE', `/org/rules/${directorId}/rule/2?rev=${oldRev}`)
+    expect(res.status).toBe(409)
+    // A rev at a number the list no longer reaches is a changed list too, not a bad number.
+    res = await send('DELETE', `/org/rules/${directorId}/rule/7?rev=${oldRev}`)
+    expect(res.status).toBe(409)
+    expect((await send('DELETE', `/org/rules/${directorId}/rule/2?rev=${await revOf(directorId, 'rules', 2)}`)).status).toBe(200)
+
     // The op takes the line as org_rules showed it ("1. words (source: x)") and refuses any other.
     const op = (args: Record<string, unknown>) => executeOp('org_rule_write', args, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
     let r = await op({ node: 'Garden VP', kind: 'memory', action: 'delete', n: 1, was: '1. Two causes read from source code were wrong; the run history showed the real one. (source: /data/evidence/zone-skew.md)' })

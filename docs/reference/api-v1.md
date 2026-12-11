@@ -1793,15 +1793,15 @@ means a project's own.
   task). The user or any agent may (op `org_pin`).
 - `GET /api/v1/org/rules?node=<ref>` → `200 { node: { id, name, level }, rules, memory, over, file, limits }`: one
   node's ORG rules and memory (`ref`: `"global"` for the CEO, a VP's name, or a task id; `level` is
-  `ceo`, `vp` or `director`; each item `{ text, source?, at?, by?, rev }`, `rev` a digest naming that exact version; `over`: items a hand edit put
+  `ceo`, `vp` or `director`; each item `{ text, source?, at?, by?, rev }`, `rev` a digest of its words, source and write time naming that exact version; `over`: items a hand edit put
   past the limit, read by no session). `?task=<id>` → `{ task, layers: [...] }`: the lists that task's
   sessions read, broadest first; with neither, the calling session's task, else every node holding any.
   `POST /api/v1/org/rules/:node { kind: "rule"|"memory", text, source? }` adds one,
   `PUT /api/v1/org/rules/:node/:kind/:n { text?, source?, rev? }` rewords item n (1-based; `source: ""` takes
   it off), `DELETE /api/v1/org/rules/:node/:kind/:n[?rev=]` deletes it; each answers the node's lists;
-  with `rev`, `409 changed` when item n is another version now. `400`
+  with `rev`, `409 changed` when item n is another version now or there is no item n. `400`
   with `code` `full` (20 of that kind), `too_many_sentences` (more than 3), `too_long` (over 400
-  characters), `duplicate`, `blocked` (screened text), `bad_index`, `not_a_node` (a task that leads no
+  characters), `duplicate`, `bad_text` (`<!--` or `-->` in it), `blocked` (screened text), `bad_index`, `not_a_node` (a task that leads no
   team); `404 unknown_node`; `501` on a replica. The user or any agent may (ops `org_rules`, `org_rule_write`).
 - `PUT /api/v1/org/nodes/:id { name?, instructions?, override_user? }` → `200 { task }`: renames a
   VP (`org_name`; its project's name or `""` gives it back) or sets the CEO's or a

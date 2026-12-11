@@ -134,7 +134,7 @@ export const tidyRuleText = (text: string): string => text.replace(/\s+/g, ' ').
 
 const keyOf = (text: string): string => tidyRuleText(text).toLowerCase().replace(/[.!?。！？]+$/, '');
 
-export type OrgRuleProblemCode = 'empty' | 'too_long' | 'too_many_sentences' | 'source_too_long' | 'bad_source' | 'duplicate' | 'full';
+export type OrgRuleProblemCode = 'empty' | 'too_long' | 'too_many_sentences' | 'source_too_long' | 'bad_source' | 'bad_text' | 'duplicate' | 'full';
 export interface OrgRuleProblem { code: OrgRuleProblemCode; message: string }
 
 const noun = (kind: OrgRuleKind): string => (kind === 'rule' ? 'rule' : 'memory');
@@ -152,6 +152,9 @@ export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string
     // The file keeps it as "(source: ...)": a bracket would end it early.
     if (/[()]/.test(s)) return { code: 'bad_source', message: 'A source is a path or a URL without brackets.' };
   }
+  // The file keeps who wrote an item in a trailing "<!-- {...} -->": a comment mark in the words or the
+  // source would be read back as that, and cut them.
+  if (/<!--|-->/.test(t) || (source !== undefined && /<!--|-->/.test(source))) return { code: 'bad_text', message: 'Leave out "<!--" and "-->": the file keeps its own notes in them.' };
   // The file keeps a source as a trailing "(source: ...)": in the words it would be read back as one.
   if (/\(source:/i.test(t)) return { code: 'bad_source', message: 'Give the source in its own field (source), not in the words.' };
   const list = orgRuleList(doc, kind);

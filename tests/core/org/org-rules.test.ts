@@ -64,6 +64,9 @@ describe('orgRuleProblem', () => {
     expect(orgRuleProblem(empty(), 'memory', 'a'.repeat(ORG_RULE_CHARS_MAX + 1), undefined)?.code).toBe('too_long')
     expect(orgRuleProblem(empty(), 'memory', 'Fine.', 'a (b)')?.code).toBe('bad_source')
     expect(orgRuleProblem(empty(), 'memory', 'Fine (source: /x)', undefined)?.code).toBe('bad_source')
+    // The file's own note marks would be read back as Walnut's note, and cut the words.
+    expect(orgRuleProblem(empty(), 'rule', 'Keep <!-- this --> literal.', undefined)?.code).toBe('bad_text')
+    expect(orgRuleProblem(empty(), 'memory', 'Fine.', '/x/a-->b')?.code).toBe('bad_text')
   })
 
   it('refuses the item past the limit, and a duplicate, but lets an edit through when full', () => {

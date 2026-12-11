@@ -114,10 +114,13 @@ type Outcome = 'ok' | 'changed' | 'refused';
 /** The one open box: an Add (`n` null, maybe with words to start from) or item n's Edit. */
 type Open = { kind: OrgRuleKind; n: number | null; seed?: { text: string; source: string } } | null;
 
+/** A refusal, said under the list it was for (under its open box, or under its rows for a delete). */
+type Refusal = { kind: OrgRuleKind; text: string } | null;
+
 function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
   view: OrgRulesView; kind: OrgRuleKind; busy: boolean;
-  run: (what: 'add' | 'edit' | 'delete', call: () => Promise<OrgRulesView>) => Promise<Outcome>;
-  open: Open; setOpen: (o: Open, keepError?: boolean) => void; error: string; onDirty: (dirty: boolean) => void;
+  run: (what: 'add' | 'edit' | 'delete', kind: OrgRuleKind, call: () => Promise<OrgRulesView>) => Promise<Outcome>;
+  open: Open; setOpen: (o: Open, keepError?: boolean) => void; error: Refusal; onDirty: (dirty: boolean) => void;
 }) {
   const confirm = useConfirm();
   const items = kind === 'rule' ? view.rules : view.memory;
@@ -126,8 +129,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
   // Another box open anywhere: this list's rows wait for it.
   const locked = busy || open !== null;
   const adding = open?.kind === kind && open.n === null;
-  const here = open?.kind === kind;
-  const note = here && error ? <p className="am-note am-error" role="alert" data-testid="or-error">Not saved. {error}</p> : null;
+  const note = error?.kind === kind ? <p className="am-note am-error" role="alert" data-testid="or-error">Not saved. {error.text}</p> : null;
   return (
     <div className="or-list" data-testid={`or-list-${kind}`}>
       <div className="or-list-head">
@@ -148,7 +150,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
                   <Draft key={open.seed ? 'seeded' : 'own'} kind={kind} initial={item} seed={open.seed} busy={busy} onDirty={onDirty} label={`Edit ${one} ${n}`}
                     onCancel={() => setOpen(null)}
                     onSave={async (text, source) => {
-                      const r = await run('edit', () => editOrgRule(view.node.id, kind, n, { text, ...(kind === 'memory' ? { source } : {}) }, item.rev));
+                      const r = await run('edit', kind, () => editOrgRule(view.node.id, kind, n, { text, ...(kind === 'memory' ? { source } : {}) }, item.rev));
                       if (r === 'ok') setOpen(null);
                       // The item changed under it: the list was read again, and the words stay, offered as a
                       // new item (never put over whatever item holds that number now).
@@ -167,7 +169,7 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
                       <button type="button" className="btn btn-sm btn-danger" disabled={locked} aria-label={`Delete ${one} ${n}`} data-testid={`or-delete-${kind}-${n}`}
                         onClick={async () => {
                           const sure = await confirm({ title: `Delete ${one} ${n}?`, message: item.text, confirmLabel: 'Delete', cancelLabel: 'Keep', danger: true });
-                          if (sure) await run('delete', () => deleteOrgRule(view.node.id, kind, n, item.rev));
+                          if (sure) await run('delete', kind, () => deleteOrgRule(view.node.id, kind, n, item.rev));
                         }}>Delete</button>
                     </span>
                   </span>
@@ -177,11 +179,13 @@ function List({ view, kind, busy, run, open, setOpen, error, onDirty }: {
           );
         })}
       </ol>}
+      {/* A delete's refusal, with no box open: under the rows it was for. */}
+      {open === null && note}
       {adding ? (
         <>
           <Draft key={open?.seed ? 'seeded' : 'new'} kind={kind} busy={busy} onDirty={onDirty} seed={open?.seed} label={kind === 'rule' ? 'New rule' : 'New memory'} onCancel={() => setOpen(null)}
             onSave={async (text, source) => {
-              if ((await run('add', () => addOrgRule(view.node.id, kind, text, source || undefined))) === 'ok') setOpen(null);
+              if ((await run('add', kind, () => addOrgRule(view.node.id, kind, text, source || undefined))) === 'ok') setOpen(null);
             }} />
           {note}
         </>
@@ -203,7 +207,7 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   const [view, setView] = useState<OrgRulesView | null>(null);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Refusal>(null);
   const [attempt, setAttempt] = useState(0);
   const [open, setOpenBox] = useState<Open>(null);
   // On a phone every key here is a 44 px target (buttons.css), as in the rest of the phone's layers.
@@ -213,7 +217,7 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   // Stable across renders: the open Draft's effect depends on it.
   const [boxDirty] = useState(() => (d: boolean) => report.current?.(d));
   // A refusal belongs to the box it was said for: it goes with it (unless the box reopens with its words).
-  const setOpen = (o: Open, keepError = false) => { setOpenBox(o); if (!keepError) setError(''); };
+  const setOpen = (o: Open, keepError = false) => { setOpenBox(o); if (!keepError) setError(null); };
 
   useEffect(() => {
     let live = true;
@@ -224,22 +228,29 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
     return () => { live = false; };
   }, [nodeId, attempt]);
 
-  const run = async (what: 'add' | 'edit' | 'delete', call: () => Promise<OrgRulesView>): Promise<Outcome> => {
+  const run = async (what: 'add' | 'edit' | 'delete', kind: OrgRuleKind, call: () => Promise<OrgRulesView>): Promise<Outcome> => {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       setView(await call());
       log.info('org-rules', `item ${what}`, { nodeId });
       return 'ok';
     } catch (err) {
       const moved = (err as { status?: number }).status === 409;
-      setError(!moved ? errText(err)
-        : what === 'delete' ? 'That item changed since you read it, so nothing was deleted. The list was read again: check it.'
-          : 'That item changed since you opened it, so it was not overwritten. The list was read again; your words are kept here as a new item.');
       log.warn('org-rules', `item not ${what === 'add' ? 'added' : what === 'edit' ? 'changed' : 'deleted'}`, { nodeId, error: errText(err) });
-      const fresh = moved ? await fetchOrgRules(nodeId).catch(() => undefined) : undefined;
+      if (!moved) {
+        setError({ kind, text: errText(err) });
+        return 'refused';
+      }
+      // Said once the list is read again, as it went: a failed read is said too, never claimed.
+      const fresh = await fetchOrgRules(nodeId).catch(() => undefined);
       if (fresh) setView(fresh);
-      return moved ? 'changed' : 'refused';
+      const first = what === 'delete' ? 'That item changed since you read it, so nothing was deleted.' : 'That item changed since you opened it, so it was not overwritten.';
+      const then = fresh
+        ? (what === 'delete' ? 'The list above is the current one: check it.' : 'The list above is the current one; your words are kept here as a new item.')
+        : (what === 'delete' ? 'The list could not be read again: close this and open it again.' : 'The list could not be read again; your words are kept here.');
+      setError({ kind, text: `${first} ${then}` });
+      return 'changed';
     } finally {
       setBusy(false);
     }
@@ -255,8 +266,6 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
       {view.over > 0 && <p className="am-note am-error">{view.over} items are past the limit ({ORG_RULES_MAX} a list, {ORG_RULE_CHARS_MAX} characters): sessions read them cut or not at all. Shorten or delete them.</p>}
       <List kind="rule" {...lists} />
       <List kind="memory" {...lists} />
-      {/* A refusal with no box open (a delete) is said under both lists. */}
-      {open === null && error && <p className="am-note am-error" role="alert" data-testid="or-error">Not saved. {error}</p>}
     </section>
   );
 }

@@ -44,6 +44,8 @@ import { MoveHostMenuItems } from '@/components/transfer/MoveHostMenuItems';
 import { TransferMenuItem } from '@/components/transfer/TransferMenuItem';
 import { WorkspaceMenuSection } from '@/components/workspaces/WorkspaceMenuSection';
 import { hasMemoryAndInstructions } from '@/components/org/AgentMemoryPanel';
+import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { directorEntry } from './team-menu-model';
 import { projectGroupKey } from '@/utils/project-display';
 import { MenuHeading } from '@/components/common/MenuHeading';
 
@@ -84,6 +86,8 @@ export interface TaskMenuRowsProps {
   detail?: { open?: boolean; onToggle: () => void };
   /** Main's, a lead's or a VP's Memory & instructions. */
   onOpenMemory?: () => void;
+  /** A Director's ORG rules and memory (none while experiment `org_rules_panel` is off): any Director, at any depth. */
+  onOpenOrgRules?: () => void;
   /** A task with no session yet. */
   onStartSession?: () => void;
   list?: TaskMenuListActions;
@@ -120,6 +124,8 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
   const ownSession = resolveTaskSessionId(task);
   const fields = usePluginTaskFields();
   const act = (fn: () => void) => () => { fn(); close(); };
+  const store = useTasksContextSafe();
+  const director = p.onOpenOrgRules && store ? directorEntry(store.tasks, task) : null;
 
   return (
     <>
@@ -139,6 +145,9 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
       )}
       {p.onOpenMemory && hasMemoryAndInstructions(task) && (
         <Item icon={ICONS.ICON_NOTE} onClick={act(p.onOpenMemory)} testId="kebab-memory-instructions">Memory &amp; instructions</Item>
+      )}
+      {p.onOpenOrgRules && director?.isDirector && (
+        <Item icon={ICONS.ICON_NOTE} onClick={act(p.onOpenOrgRules)} testId="kebab-org-rules">ORG rules &amp; memory…</Item>
       )}
       {/* Quoting a task into its own session hands it what it already is. */}
       {!p.phoneMenu && !(activeSessionId && activeSessionId === ownSession) && <QuoteInSessionItem task={task} onDone={close} />}

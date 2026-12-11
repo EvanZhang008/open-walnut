@@ -162,11 +162,12 @@ export async function orgRuleLayersFor(task: Task, all: readonly Task[]): Promis
 }
 
 /**
- * An item's revision: a short digest of its words and source, so an edit or delete names exactly the
- * version its caller saw (the Org page sends it), and never puts the words in a URL.
+ * An item's revision: a short digest of its words, its source and when it was written, so an edit or
+ * delete names exactly the version its caller saw (the Org page sends it), never the same words deleted
+ * and written again since, and never puts the words in a URL.
  */
 export const orgRuleRev = (item: OrgRuleItem): string =>
-  createHash('sha256').update(`${item.text}\n${item.source ?? ''}`).digest('hex').slice(0, 12);
+  createHash('sha256').update(`${item.text}\n${item.source ?? ''}\n${item.at ?? ''}`).digest('hex').slice(0, 12);
 
 export type OrgRuleWrite =
   | { action: 'add'; kind: OrgRuleKind; text: string; source?: string }
@@ -187,13 +188,14 @@ export async function writeOrgRule(node: OrgRuleNode, change: OrgRuleWrite, by: 
     const doc = parseOrgRules(await readFileText(file));
     const list = orgRuleList(doc, change.kind);
     const index = change.action === 'add' ? undefined : change.n - 1;
-    if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= list.length)) {
-      throw new OrgRulesError('bad_index', 400, `${node.name} has ${list.length} ${change.kind === 'rule' ? 'rules' : 'memories'}: n is 1 to ${list.length}.`);
-    }
-    // The version the caller saw at n (orgRuleRev): any other is refused, checked under the lock so
-    // nothing changes between the check and the write.
-    if (change.action !== 'add' && change.rev !== undefined && change.rev !== orgRuleRev(list[index!]!)) {
+    const outside = index !== undefined && (!Number.isInteger(index) || index < 0 || index >= list.length);
+    // The version the caller saw at n (orgRuleRev): any other, or none left at n, is refused, checked
+    // under the lock so nothing changes between the check and the write.
+    if (change.action !== 'add' && change.rev !== undefined && (outside || change.rev !== orgRuleRev(list[index!]!))) {
       throw new OrgRulesError('changed', 409, `Item ${change.n} is no longer the one you opened: the list changed since. Read it again (org_rules) and use its new number.`);
+    }
+    if (outside) {
+      throw new OrgRulesError('bad_index', 400, `${node.name} has ${list.length} ${change.kind === 'rule' ? 'rules' : 'memories'}: n is 1 to ${list.length}.`);
     }
     if (change.action === 'delete') {
       list.splice(index!, 1);

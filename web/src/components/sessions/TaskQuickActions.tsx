@@ -26,6 +26,7 @@ import { keepNativeContextMenu } from '@/utils/context-menu';
 import { useStoreTask, useTasksContextSafe } from '@/contexts/TasksContext';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
 import { AgentMemoryPanel } from '@/components/org/AgentMemoryPanel';
+import { useOrgRulesDialog } from '@/components/org/OrgRulesDialog';
 import { MenuHeading } from '@/components/common/MenuHeading';
 import { TaskMenuRows } from '@/components/tasks/TaskMenuRows';
 import { ICON_MORE } from '@/components/common/Icons';
@@ -121,6 +122,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
   const [kebabOpen, setKebabOpen] = useState(false);
   // Main's, a lead's or a VP's "Memory & instructions" (opened from the row below Task detail).
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const orgRules = useOrgRulesDialog();
   // The task's details where the host has no detail pane of its own (an Org node's chat).
   const [detailOpen, setDetailOpen] = useState(false);
   const closeDetail = useLeanCallback(() => setDetailOpen(false), []);
@@ -483,6 +485,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
               onMoveToProject={handleMoveToProject}
               detail={{ onToggle: () => (onOpenTaskDetail ? onOpenTaskDetail(task.id) : setDetailOpen(true)) }}
               onOpenMemory={() => setMemoryOpen(true)}
+              onOpenOrgRules={orgRules.openRules ? () => orgRules.openRules?.(task.id, task.title) : undefined}
               onDelete={() => handleDelete(task.id)}
             />
           )}
@@ -490,6 +493,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
         document.body,
       )}
       {memoryOpen && task && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} />}
+      {orgRules.dialog}
       {detailOpen && task && <Suspense fallback={null}><OutsideTaskDetail task={task} onClose={closeDetail} /></Suspense>}
     </div>
   );
