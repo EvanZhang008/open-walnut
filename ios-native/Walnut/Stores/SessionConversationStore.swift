@@ -2598,6 +2598,21 @@ final class SessionConversationStore {
         if awaitingFirstTurn && seed.hasBlocks {
             awaitingFirstTurn = false
         }
+        // The turn this page was drawing ended while no stream was listening: its
+        // turn-end frame went to the stream this attach replaced (a control's success
+        // reopens the page right as the server ends the turn it cut), and a primary
+        // attach replays no ended turn. End it here as that frame would have, so its
+        // streamed reply stays one provisional row until a read holds it (`carried`),
+        // instead of this seed wiping the live region with nothing in its place (CI
+        // 2026-12-11, Retry). Only a seed that brings no live text of its own: one that
+        // does carries the reply itself, and a provisional row beside it would draw it twice.
+        if streaming, !awaitingFirstTurn, seed.liveText.isEmpty,
+           !(seed.isStreaming && SessionStatus(seed.processStatus).isAlive) {
+            AppLog.info("session-chat", "turn ended unheard, ended from the attach", [
+                "sessionId": sessionId, "liveBytes": String(liveText.utf8.count),
+            ])
+            finalizeTurn()
+        }
         if !seed.processStatus.isEmpty { streamStatusCount += 1 }
         applyStatus(seed.processStatus)
         // Pre-spawn gap of a just-created session: the buffer truthfully says

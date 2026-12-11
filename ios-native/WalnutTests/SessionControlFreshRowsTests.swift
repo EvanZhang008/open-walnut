@@ -64,6 +64,48 @@ final class SessionControlFreshRowsTests: XCTestCase {
         try await assertControlKeepsTheFreshRows(.retry)
     }
 
+    /// The order the tests above only meet by chance (CI 2026-12-11, Retry): the server
+    /// ends the cut turn while answering the control, but its turn-end frame reaches the
+    /// page's old stream only after the page, reopening on the control's success, has
+    /// replaced that stream. The new stream's attach says no turn runs and a primary
+    /// attach replays no ended turn, so no turn-end ever arrives. The attach itself ends
+    /// the turn then: the drawn reply stays one provisional row, as after a turn-end.
+    /// One case per way a server attaches after the turn is over.
+    func testATurnEndedWhileThePageReplacesItsStreamKeepsItsReply() throws {
+        let cut = "Rebuilding the search index. 38 of 120 shards are done."
+        let ended: [(what: String, snapshot: ScriptedSSE.Snapshot)] = [
+            ("the real server's ended turn: every block completed",
+             .init(blocks: [.init(content: cut)], isStreaming: false, completedLen: 1, processStatus: "idle")),
+            ("the demo's ended turn: no blocks", .init(blocks: [], isStreaming: false, processStatus: "idle")),
+            ("a session the control left stopped", .init(blocks: [], isStreaming: false, processStatus: "stopped")),
+        ]
+        let saved = SessionPageReadTransport.transcript(["Earlier answer"])
+        for (index, shape) in ended.enumerated() {
+            let store = SessionConversationStore(session: ScriptedSSE.session(id: "unheard-end-\(index)"),
+                                                 transport: MockSessionSendTransport())
+            store.reconcile(saved)
+            // The page attaches mid-turn and draws the reply so far.
+            try store.handle(snapshot(.init(blocks: [.init(content: cut)])))
+            XCTAssertTrue(store.streaming, shape.what)
+            XCTAssertEqual(store.liveText, cut, shape.what)
+            // The replacing stream's attach, with no turn-end before it.
+            try store.handle(snapshot(shape.snapshot))
+            XCTAssertFalse(store.streaming, shape.what)
+            XCTAssertEqual(store.liveText, "", "\(shape.what): the reply is drawn once, as a row")
+            XCTAssertEqual(store.historyMessages.map(\.text), ["Earlier answer", cut], shape.what)
+            XCTAssertEqual(store.historyMessages.last.map { $0.id.hasPrefix("provisional-") && $0.role == "assistant" },
+                           true, "\(shape.what): the cut reply is not the one provisional row")
+            // A read of a file the turn has only just left does not take it away.
+            store.reconcile(saved, leaderBuilt: true, settled: false)
+            XCTAssertEqual(store.historyMessages.map(\.text), ["Earlier answer", cut], "\(shape.what): after an unsettled read")
+        }
+    }
+
+    private func snapshot(_ snap: ScriptedSSE.Snapshot) throws -> SSEEvent {
+        let data = try JSONEncoder().encode(snap)
+        return SSEEvent(id: nil, event: "snapshot", data: try XCTUnwrap(String(data: data, encoding: .utf8)))
+    }
+
     /// Guard: a control the page starts that this class does not run fails here, so a new
     /// one is held to the same rule the day it is added.
     func testEveryControlThePageStartsIsHeldToTheRule() throws {
