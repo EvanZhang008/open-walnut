@@ -376,9 +376,12 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */
   const showOwnThreads = useLeanCallback(() => { setRailHidden(false); setTopPick('threads'); }, [setRailHidden, setTopPick]);
   // Whose chat this is, never the threads (they ride ReplyThreadsContext): the chat draws when they move only where a thread's title is printed.
+  // By what it reads of the node's task, never the task: a write of it (a status line) is a new object,
+  // and a new host drew the chat and every bubble again (2026-12-11, org-send-redraw-budget.spec.ts).
+  const backing = backingNode(contact);
   const replyHost = useMemo<ReplyThreadHost | null>(() => (threadsId
-    ? { chat: threadsId, showOwn: showOwnThreads, backing: backingNode(contact) }
-    : null), [threadsId, showOwnThreads, contact]);
+    ? { chat: threadsId, showOwn: showOwnThreads, backing }
+    : null), [threadsId, showOwnThreads, backing]);
   // A thread line clicked in another chat (Home, Ask Walnut, another node's) asked for one of this
   // node's threads: the side bar shows Threads, which then brings that card into view (thread-focus.ts).
   // One the chat's top shows already (TopThread) steps there instead.

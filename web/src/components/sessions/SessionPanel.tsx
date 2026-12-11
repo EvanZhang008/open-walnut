@@ -1966,17 +1966,23 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.
   const outerReplyHost = useContext(ReplyThreadContext);
+  // The host and its opener go by what they read of the task (its id, its node's path, whether it
+  // keeps threads, the node that backs them), never the task: a write of it (a status line) is a new
+  // object, and a new host drew every bubble of the chat again (tests/web/reply-host-stable.test.ts).
+  const ownId = sessionTask?.id;
+  const ownNodePath = sessionTask ? orgNodePath(sessionTask) : null;
+  const ownKeeps = threadsKept || (!!sessionTask?.org_role && keepsThreads(sessionTask));
+  const ownBacking = backingNode(sessionTask);
   const showOwnThreads = useLeanCallback(() => {
     if (threadsKept) { if (activeView !== 'threads') toggleView('threads'); return; }
-    if (sessionTask) navigate(orgNodePath(sessionTask));
-  }, [threadsKept, activeView, toggleView, sessionTask, navigate]);
+    if (ownNodePath) navigate(ownNodePath);
+  }, [threadsKept, activeView, toggleView, ownNodePath, navigate]);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
-    const id = sessionTask?.id;
-    if (!id) return null;
-    if (outerReplyHost?.chat === id) return outerReplyHost;
-    if (threadsKept || (sessionTask.org_role && keepsThreads(sessionTask))) return { chat: id, showOwn: showOwnThreads, backing: backingNode(sessionTask) };
+    if (!ownId) return null;
+    if (outerReplyHost?.chat === ownId) return outerReplyHost;
+    if (ownKeeps) return { chat: ownId, showOwn: showOwnThreads, backing: ownBacking };
     return null;
-  }, [sessionTask, outerReplyHost, threadsKept, showOwnThreads]);
+  }, [ownId, outerReplyHost, ownKeeps, ownBacking, showOwnThreads]);
   // A link asked for this task's Threads (a thread push): open them once the task shows them on.
   // The ask is taken first, so one already answered (the view is up) never reopens it later.
   const threadsAskTick = useThreadsViewAskTick();
