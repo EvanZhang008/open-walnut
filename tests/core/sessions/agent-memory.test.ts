@@ -33,7 +33,7 @@ import { runTriage, __resetTriageRateLimiter } from '../../../src/core/session-h
 import type { OnTurnCompletePayload } from '../../../src/core/session-hooks/types.js'
 import type { Task } from '../../../src/core/types.js'
 import {
-  AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
   agentMemoryPrompt, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, keepsAgentMemory, nextAgentMemory,
   readAgentMemoryField, splitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
@@ -55,6 +55,26 @@ describe('the MEMORY.md rules', () => {
     expect(() => nextAgentMemory(big, 'one more entry', 'append', NOW)).toThrow(AgentMemoryTooLongError)
     expect(() => nextAgentMemory('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS + 1), 'replace', NOW)).toThrow(/Nothing was written/)
     expect(nextAgentMemory('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS), 'replace', NOW)).toHaveLength(AGENT_MEMORY_MAX_CHARS)
+  })
+
+  // 2026-12-11: the limit is what a compaction reads back (a lead's 17,575-character file came back as its first 6,000).
+  it('the limit is the read-back length, the soft point below it, and the refusal says what to do', () => {
+    expect(AGENT_MEMORY_MAX_CHARS).toBe(6_000)
+    expect(AGENT_MEMORY_SOFT_CHARS).toBeLessThan(AGENT_MEMORY_MAX_CHARS)
+    const whole = 'w'.repeat(AGENT_MEMORY_MAX_CHARS)
+    expect(agentMemoryAfterCompaction({ title: 'x' }, { text: whole, at: NOW }).endsWith(`\n${whole}`)).toBe(true)
+    const err = new AgentMemoryTooLongError(AGENT_MEMORY_MAX_CHARS + 1)
+    expect(err.message).toContain(`over the ${AGENT_MEMORY_MAX_CHARS} limit`)
+    expect(err.message).toContain(`rewrite the whole file with mode replace as ${AGENT_MEMORY_IS}, under ${AGENT_MEMORY_MAX_CHARS} characters; ${AGENT_MEMORY_ELSEWHERE}.`)
+  })
+
+  it('a file an older Walnut let grow past the limit takes no entry; a rewrite under the limit lands', () => {
+    const old = 'o'.repeat(AGENT_MEMORY_MAX_CHARS + 2_000)
+    expect(() => nextAgentMemory(old, 'one more', 'append', NOW)).toThrow(AgentMemoryTooLongError)
+    expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'append', content: 'x' }, undefined, NOW))
+      .toMatchObject({ outcome: 'refused', memory: { text: old } })
+    expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'replace', content: '# Overview\n- two parts' }, NOW, NOW))
+      .toMatchObject({ outcome: 'written', memory: { text: '# Overview\n- two parts' } })
   })
 
   it('writes only for an explicit append: or replace:, never for a stray answer', () => {
@@ -115,27 +135,38 @@ describe('the MEMORY.md rules', () => {
 
   it('the ask shows the file, names it apart from the global MEMORY.md, and asks to compress past the soft size', () => {
     const small = agentMemoryPrompt({ text: '- 2026-10-26: one', at: NOW }, 'Garden "lead"')
-    expect(small).toContain("working memory of \"Garden 'lead'\"")
+    expect(small).toContain("MEMORY.md (of \"Garden 'lead'\"")
     expect(small).toContain("not Walnut's global MEMORY.md")
-    expect(small).toContain(`<own_memory chars="17" limit="${AGENT_MEMORY_SOFT_CHARS}">\n- 2026-10-26: one\n</own_memory>`)
+    expect(small).toContain(`: ${AGENT_MEMORY_IS}; ${AGENT_MEMORY_ELSEWHERE}.\n`)
+    expect(small).toContain(`<own_memory chars="17" limit="${AGENT_MEMORY_MAX_CHARS}">\n- 2026-10-26: one\n</own_memory>`)
     expect(small).not.toContain('rewritten shorter')
     expect(small).toContain('"AGENT_MEMORY: replace:" followed by the whole file')
     expect(small).toMatch(/\nAGENT_MEMORY:$/)
     expect(agentMemoryPrompt(undefined, 'x')).toContain('It is empty.')
     const over = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_SOFT_CHARS + 1), at: NOW }, 'x')
     expect(over).toContain('answer with replace and the whole file rewritten shorter')
+    expect(over).not.toContain('no entry can be added')
+    // Past the limit (a file an older Walnut let grow): only a rewrite under it lands.
+    const past = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_MAX_CHARS + 1), at: NOW }, 'x')
+    expect(past).toContain(`It is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: answer with replace`)
     const refused = agentMemoryPrompt({ text: '- a', at: NOW, refused: { at: NOW, chars: 20_500 } }, 'x')
     expect(refused).toContain('Your last answer (20500 characters) was NOT written')
     expect(over).toContain(`past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all`)
   })
 
-  it('is read back after a compaction, and nothing is said when it is empty', () => {
+  it('is read back whole after a compaction, and nothing is said when it is empty', () => {
     expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, { text: '- a', at: NOW }))
-      .toBe("Your own MEMORY.md (for \"Garden lead\", yours only, not Walnut's global MEMORY.md; agent_memory_write changes it):\n- a")
+      .toBe(`Your own MEMORY.md (for "Garden lead", yours only, not Walnut's global MEMORY.md): ${AGENT_MEMORY_IS}; agent_memory_write changes it.\n- a`)
     expect(agentMemoryAfterCompaction({ title: 'x' })).toBe('')
-    const long = agentMemoryAfterCompaction({ title: 'x' }, { text: 'k'.repeat(9_000), at: NOW })
-    expect(long).toContain('… (3000 more characters: agent_memory_read reads the whole file)')
-    expect(long.length).toBeLessThan(6_300)
+    // A file written under the old 20,000 limit: its first 6,000, flagged; the file itself is not cut.
+    const lines = Array.from({ length: 400 }, (_, i) => `- line ${String(i).padStart(3, '0')} of the old file`).join('\n')
+    expect(lines.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
+    const long = agentMemoryAfterCompaction({ title: 'x' }, { text: lines, at: NOW })
+    const shown = long.slice(long.indexOf('- line 000'), long.indexOf('\n… ('))
+    expect(shown.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
+    expect(lines.startsWith(`${shown}\n`)).toBe(true)
+    expect(long).toContain(`… (${lines.length - shown.length} more characters; agent_memory_read reads the whole file)`)
+    expect(long).toContain(`It is ${lines.length} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: rewrite it now with agent_memory_write mode replace, under ${AGENT_MEMORY_MAX_CHARS} (${AGENT_MEMORY_ELSEWHERE}); until then every entry added to it is refused.`)
     expect(agentMemoryAfterCompaction({ title: 'x' }, { text: '  ', at: NOW })).toBe('')
   })
 })
@@ -301,6 +332,22 @@ describe('the MEMORY.md route and the task lists', () => {
     expect((await readNodeMemory(lead.id))!?.text).toBe('# Garden\n- one')
   })
 
+  it('a file written under the old limit still reads whole; an entry is refused, a rewrite under the limit lands', async () => {
+    const app = createApp()
+    const old = `# Garden\n${'- an entry kept from the old limit\n'.repeat(400)}`.trimEnd()
+    expect(old.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
+    await changeNodeMemory(lead.id, () => ({ text: old, at: NOW }))
+    const read = await request(app).get(`/api/v1/tasks/${lead.id}/agent-memory`)
+    expect(read.body).toMatchObject({ chars: old.length, limit: AGENT_MEMORY_MAX_CHARS, memory: { text: old } })
+    const entry = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: 'one more' })
+    expect(entry.status).toBe(413)
+    expect(entry.body.error?.message ?? entry.body.message).toContain(`over the ${AGENT_MEMORY_MAX_CHARS} limit`)
+    expect((await readNodeMemory(lead.id))!.text).toBe(old)
+    const rewrite = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: '# Garden\n- one', mode: 'replace' })
+    expect(rewrite.status).toBe(200)
+    expect((await readNodeMemory(lead.id))!.text).toBe('# Garden\n- one')
+  })
+
   it('its own session writes it; append is the default; parallel appends keep both', async () => {
     ownCallers.set('lead-own-sid', lead.id)
     const app = createApp()
@@ -336,7 +383,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(res.body.memory).toMatchObject({ by: `task:${worker.id}`, by_name: 'the task "Fix the fence"' })
     const note = `Last written by the task "Fix the fence" at ${written.at}.`
     expect(agentMemoryPrompt(written, 'Garden lead')).toContain(`</own_memory>\n${note}`)
-    expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, written)).toContain(`agent_memory_write changes it):\n${note}\n# Garden`)
+    expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, written)).toContain(`agent_memory_write changes it.\n${note}\n# Garden`)
     // Its own session's write clears the writer and logs no such line.
     info.mockClear()
     ownCallers.set('lead-own-sid', lead.id)

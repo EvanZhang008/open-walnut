@@ -2659,8 +2659,12 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     })
   }
 
-  /** The longest MEMORY.md (sessions/agent-memory.ts AGENT_MEMORY_MAX_CHARS): an entry past it can never land. */
-  const AGENT_MEMORY_MAX = 20_000
+  /**
+   * The longest MEMORY.md (sessions/agent-memory-limits.ts AGENT_MEMORY_MAX_CHARS, inlined: the factory
+   * references nothing at module scope): an entry past it can never land. A host on an older release
+   * holds 20,000; the Mac refuses at replay what lands past its own limit (apply-agent-memory.ts).
+   */
+  const AGENT_MEMORY_MAX = 6_000
   /** A task id as Walnut mints them (a task this host's copy does not hold is checked by the Mac at replay). */
   const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{5,79}$/
 

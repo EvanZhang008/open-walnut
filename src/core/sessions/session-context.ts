@@ -96,6 +96,7 @@
  */
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
+import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from './agent-memory-limits.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
 import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
@@ -219,8 +220,8 @@ export const ORG_FOLLOW_LINE =
 
 export const LEAD_TRACKING_LINE =
   ORG_FOLLOW_LINE
-  + 'Keep your own tracking in your MEMORY.md (agent_memory_write; it is read back after every compaction): per task, '
-  + 'what you asked of it, what came back, what you watch and why, so you know where each stands without rereading its chat.\n\n'
+  + 'Keep your tracking in your task note (Walnut asks for it after each turn): per task, what you asked of it, what '
+  + 'came back, what you watch and why, so you know where each stands without rereading its chat.\n\n'
 
 /**
  * Main and every VP start each conversation where they left off (sessions/own-readback.ts; 2026-11-08,
@@ -231,8 +232,8 @@ export const LEAD_TRACKING_LINE =
 export const OWN_READBACK_LINE =
   'At the start of every new conversation and after every compaction, Walnut reads back to you your own MEMORY.md, '
   + 'the index of your skills and your recent work in your Threads (the newest thing you said in each over two days). '
-  + 'Keep state and facts in MEMORY.md; a way of working you will follow again (the steps of a kind of work, the exact '
-  + 'op keys) goes into a skill, with agent_skill_write (scope "org" when every VP and the main agent should '
+  + 'A way of working you will follow again (the steps of a kind of work, the exact '
+  + 'op keys) goes into a skill, not MEMORY.md, with agent_skill_write (scope "org" when every VP and the main agent should '
   + 'follow it), and you read one through with agent_skill_read before such work.\n\n'
 
 /** The line, only while the readback is on: the spawn adds the hook to a prompt holding it, and only then. */
@@ -431,9 +432,9 @@ export const MESSAGE_ABOUT_LINE =
   + 'you answered and the tasks you sent to. It goes in a chat reply only, never in the self-report or the Brief; an agent-ack turn needs none.\n\n'
 
 /** Where a node keeps what it must remember: the tail of BRIEF_LINE, and all that is left of it with the Brief off. */
-const OWN_MEMORY_RULE = 'MEMORY.md, which only you read: Walnut asks for it '
-  + 'at every turn end too, and agent_memory_read / agent_memory_write change it any time. It is not Walnut\'s '
-  + 'global MEMORY.md (memory_read).\n\n'
+const OWN_MEMORY_RULE = `Your own MEMORY.md, which only you read, is ${AGENT_MEMORY_IS}: ${AGENT_MEMORY_ELSEWHERE}. `
+  + `Walnut asks for it at every turn end and reads it back whole after a compaction (at most ${AGENT_MEMORY_MAX_CHARS.toLocaleString('en-US')} characters); `
+  + 'agent_memory_write changes it any time. It is not Walnut\'s global MEMORY.md.\n\n'
 
 /** Main's and every lead's Brief (sessions/brief.ts): the user reads it instead of the chat. */
 export const BRIEF_LINE =
@@ -449,11 +450,10 @@ export const BRIEF_LINE =
   + 'Main names the VP who leads it right after), saying enough to act on without the chat. Walnut checks these rules, puts each line '
   + 'in its task\'s section, removes a finished task\'s line, adds every task that asks the user to Needs you, and shows each task '
   + 'it names with its live status; the Brief is only your letter, so keep it to the work that matters now; '
-  + 'a COMPLETE task is verified by the user and leaves the Brief. Everything else you need to remember (a deadline days '
-  + 'away, a reminder, a thing to raise later) goes into your own ' + OWN_MEMORY_RULE
+  + 'a COMPLETE task is verified by the user and leaves the Brief. ' + OWN_MEMORY_RULE
 
 /** BRIEF_LINE with the experiment brief_off on (org/brief-off.ts): no Brief to keep, only the memory rule. */
-export const BRIEF_OFF_LINE = 'What you need to remember (a deadline days away, a reminder, a thing to raise later) goes into your own ' + OWN_MEMORY_RULE
+export const BRIEF_OFF_LINE = OWN_MEMORY_RULE
 
 /**
  * Main's and every lead's chat is read by the user (the Org page, the phone) whoever started the

@@ -1,6 +1,6 @@
 /**
- * A task's own MEMORY.md (src/core/sessions/agent-memory.ts): the working memory Main, a lead or a
- * leader keeps for itself.
+ * A task's own MEMORY.md (src/core/sessions/agent-memory.ts): the overview of its work Main, a lead
+ * or a leader keeps for itself, refused whole past AGENT_MEMORY_MAX_CHARS (agent-memory-limits.ts).
  *
  *   GET  /api/v1/tasks/:id/agent-memory   { task_id, title, memory: {text, at} | null, chars, soft_limit, limit }
  *   PUT  /api/v1/tasks/:id/agent-memory   { content, mode?: 'append' (default) | 'replace', confirm_drop?: true }

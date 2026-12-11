@@ -87,7 +87,7 @@ export type OfflinePortability =
 
 /** Longest copy of the owner's standing instructions a run carries. */
 export const OFFLINE_OWNER_INSTRUCTIONS_MAX = 8_000;
-/** Longest copy of the owner's memory a run carries: a whole MEMORY.md fits. */
+/** Longest copy of the owner's memory a run carries: a whole MEMORY.md fits (one an older Walnut let grow past it is cut, saying so). */
 export const OFFLINE_OWNER_MEMORY_MAX = AGENT_MEMORY_MAX_CHARS;
 
 const RUN_PROJECT = 'Routines';

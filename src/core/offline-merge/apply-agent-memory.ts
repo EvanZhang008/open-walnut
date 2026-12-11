@@ -25,6 +25,7 @@ import { log } from '../../logging/index.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { entryBase, exactTask, opKeyOf } from './apply-fields.js';
 import { RefusedWrite } from './patch-check.js';
+import { AGENT_MEMORY_MAX_CHARS } from '../sessions/agent-memory-limits.js';
 
 export function agentMemoryHash(text: string): string {
   return crypto.createHash('sha256').update(text).digest('hex');
@@ -61,7 +62,7 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
   }
   if (opKey && pre.applied_ops?.includes(opKey)) { ctx.result.skipped++; return; }
   const stamp = await writerStamp(record, taskId);
-  const { AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, agentMemoryWriterAfter, nextAgentMemory } = await import('../sessions/agent-memory.js');
+  const { AgentMemoryTooLongError, agentMemoryWriterAfter, nextAgentMemory } = await import('../sessions/agent-memory.js');
   const { keepGuarded, writerTag } = await import('../sessions/agent-memory-keep.js');
   const at = new Date(ctx.at).toISOString();
   const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; chars?: number } = { outcome: 'skipped' };
@@ -91,7 +92,8 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
     return { text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}) };
   }, { shouldWrite: async () => { const now = await exactTask(taskId); if (now?.phase === 'COMPLETE') { st.outcome = 'complete'; return false } return true } });
   if (st.outcome === 'complete') throw new RefusedWrite(`"${pre.title}" is complete: its MEMORY.md is kept as it was.`);
-  if (st.outcome === 'too-long') throw new RefusedWrite(`This MEMORY.md would be ${st.chars} characters, over its limit: nothing of this write was applied.`);
+  // A host on an older release allowed a longer file: its entry is refused whole here, never cut, and kept in the log.
+  if (st.outcome === 'too-long') throw new RefusedWrite(`This MEMORY.md would be ${st.chars} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: nothing of this write was applied. Rewrite the file as the overview, under the limit, with agent_memory_write mode replace, then add the entry again if it still belongs there.`);
   if (st.outcome === 'conflict') {
     ctx.conflicts.addDurable([{
       ...entryBase(record), kind: 'task-field', taskId, field: 'agent_memory', base: baseHash ?? 'unknown', mac: st.mac, replica: content,

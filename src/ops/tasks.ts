@@ -22,6 +22,7 @@ import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM
 import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
+import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from '../core/sessions/agent-memory-limits.js'
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js'
 import { routingView } from '../core/task-deliverable.js'
 import { fullTaskRows, TASK_LIST_BINDING } from './task-routing-rows.js'
@@ -1098,12 +1099,11 @@ defineOp({
   tags: { readonly: false, remote: 'allow' },
 })
 
-// A task's own MEMORY.md (src/core/sessions/agent-memory.ts): Main's, a lead's, a leader's working memory.
+// A task's own MEMORY.md (src/core/sessions/agent-memory.ts): Main's, a lead's, a leader's overview of its work.
 const MEMORY_FOLDER_SCOPE = 'Your memory folder holds the rest of a long list Walnut cut out of your always-loaded prompt (the '
   + 'skills index, the global MEMORY.md, the machines; your prompt names the file where it cut) and your own longer notes (file on agent_memory_write).'
-const AGENT_MEMORY_SCOPE = 'Your own MEMORY.md is the working memory of your task (Main, a lead, a leader): pending items, '
-  + 'a deadline days away, reminders, things to raise later, facts you learned for this work. Only you read it; it never '
-  + 'reaches the user\'s Brief, Board or status. It is NOT Walnut\'s global MEMORY.md / USER.md (memory_read / memory_write).'
+const AGENT_MEMORY_SCOPE = `Your own MEMORY.md (Main, a lead, a leader) is ${AGENT_MEMORY_IS}: ${AGENT_MEMORY_ELSEWHERE}. `
+  + 'Only you read it; it never reaches the user\'s Brief, Board or status. It is NOT Walnut\'s global MEMORY.md / USER.md (memory_read / memory_write).'
 
 defineOp({
   name: 'agent_memory_read',
@@ -1163,6 +1163,9 @@ defineOp({
           : `MEMORY.md of "${body.title}" is empty.`,
       !body.memory && body.from_copy
         ? 'Read it again when the Walnut server answers (walnut_status says when), and never rewrite it from this answer; an append is safe.'
+        // A file an older Walnut let grow past today's limit: no entry lands until it is rewritten under it.
+        : chars > (body.limit ?? Infinity)
+          ? `It is over its ${body.limit}-character limit: rewrite it as the overview with agent_memory_write (mode replace), under ${body.limit}; until then every entry is refused. Build the replace from a whole read (every page, or "_full": true).`
         : chars > (body.soft_limit ?? Infinity)
           ? 'It is over its size: rewrite it shorter with agent_memory_write (mode replace), keeping everything still valid; build the replace from a whole read (every page, or "_full": true).'
           : 'No further action is required.',
@@ -1290,7 +1293,7 @@ defineOp({
   name: 'agent_memory_write',
   title: 'Write a task\'s own MEMORY.md',
   description: `${AGENT_MEMORY_SCOPE} mode \`append\` (default) adds one dated entry; \`replace\` sets the whole file (read it first). `
-    + 'Past the limit the write is refused whole and nothing changes: rewrite it shorter. task defaults to your own task; '
+    + `Past ${AGENT_MEMORY_MAX_CHARS} characters, all a compaction reads back, the write is refused whole and nothing changes: rewrite it shorter. task defaults to your own task; `
     + 'another task\'s id writes that task\'s MEMORY.md (a deadline you note for a worker, say), as a person may.',
   // The receipt never echoes the text written.
   answer: { kind: 'receipt', max: 800, whole: 'agent_memory_read {}' },

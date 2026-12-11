@@ -14,6 +14,7 @@ import {
 import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { APPLIED_V2_KINDS, MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { writeOpId } from '../../src/lib/op-call-id.js'
+import { AGENT_MEMORY_MAX_CHARS } from '../../src/core/sessions/agent-memory-limits.js'
 
 const T0 = Date.parse('2026-11-13T04:00:00Z')
 const WITH_MEMORY = JOURNAL_V2_DRAINS.slice()
@@ -97,7 +98,8 @@ describe('offline agent_memory_write: a Mac that drains agent-memory', () => {
     ['a replace (the host does not hold the file)', { task: TASK_A, content: 'all new', mode: 'replace' }, 'needs_leader', /replace of MEMORY\.md can only be made while the Walnut server answers/],
     ['a memory folder file', { task: TASK_A, content: 'x', file: 'notes.md' }, 'hub_unreachable', /memory folder file/],
     ['an empty entry', { task: TASK_A, content: '  ' }, 'bad_request', /non-empty/],
-    ['an entry past the file\'s limit', { task: TASK_A, content: 'x'.repeat(20_001) }, 'agent_memory_too_long', /over the 20000-character limit/],
+    // The host's inlined limit is the Mac's (sessions/agent-memory-limits.ts).
+    ['an entry past the file\'s limit', { task: TASK_A, content: 'x'.repeat(AGENT_MEMORY_MAX_CHARS + 1) }, 'agent_memory_too_long', new RegExp(`over the ${AGENT_MEMORY_MAX_CHARS}-character limit`)],
     ['an unknown mode', { task: TASK_A, content: 'x', mode: 'merge' }, 'bad_request', /append or replace/],
     ['a name that is no task id', { task: 'no', content: 'x' }, 'hub_unreachable', /not in this host's offline copy/],
   ]

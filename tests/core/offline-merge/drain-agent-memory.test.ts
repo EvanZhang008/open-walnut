@@ -31,6 +31,7 @@ import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host
 import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
 import { agentMemoryHash } from '../../../src/core/offline-merge/apply-agent-memory.js'
 import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
+import { AGENT_MEMORY_MAX_CHARS } from '../../../src/core/sessions/agent-memory-limits.js'
 import express from 'express'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -224,6 +225,7 @@ describe('refusals the log keeps', () => {
     const done = await owner('kept')
     await updateTask(done, { phase: 'COMPLETE' })
     expect((await getTask(done)).phase).toBe('COMPLETE')
+    // A file an older Walnut let grow past today's limit: no entry lands on it.
     const full = await owner('x'.repeat(19_990))
     await drain([
       memRec(done, { mode: 'append', content: 'late' }),
@@ -236,5 +238,16 @@ describe('refusals the log keeps', () => {
     expect(entries.find((e) => e.taskId === done || (e.record as { taskId?: string } | undefined)?.taskId === done)?.kind).toBe('refused')
     expect(entries.find((e) => e.taskId === full || (e.record as { taskId?: string } | undefined)?.taskId === full)?.kind).toBe('refused')
     expect(entries.find((e) => e.taskId === 'mgonezzz-0000')).toMatchObject({ kind: 'task-deleted', field: 'agent_memory', replica: 'for nobody' })
+  })
+
+  // 2026-12-11: the limit fell to 6,000; a host on an older release still saves entries up to 20,000.
+  it("an older host's entry past this Mac's limit is refused whole, named with the limit, and kept in the log", async () => {
+    const small = await owner('# Platform\n- two parts')
+    const entry = 'e'.repeat(AGENT_MEMORY_MAX_CHARS + 1_000)
+    await drain([memRec(small, { mode: 'append', content: entry })])
+    expect((await readNodeMemory(small))!.text).toBe('# Platform\n- two parts')
+    const refused = allEntries().find((e) => (e.record as { taskId?: string } | undefined)?.taskId === small)
+    expect(refused).toMatchObject({ kind: 'refused', record: { content: entry } })
+    expect(String(refused?.reason)).toContain(`over its ${AGENT_MEMORY_MAX_CHARS}-character limit: nothing of this write was applied`)
   })
 })

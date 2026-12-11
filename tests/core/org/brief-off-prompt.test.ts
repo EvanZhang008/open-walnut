@@ -22,7 +22,9 @@ describe('the org prompt and brief_off', () => {
       setBriefOff(false)
       const off = role(task)
       expect(off).toContain(OLD_MANUALS)
-      expect(off).not.toContain(BRIEF_OFF_LINE)
+      // The off line is the Brief rules' own memory tail (OWN_MEMORY_RULE): only there.
+      expect(BRIEF_LINE.endsWith(BRIEF_OFF_LINE)).toBe(true)
+      expect(off.replace(BRIEF_LINE, '')).not.toContain(BRIEF_OFF_LINE)
       expect(off).not.toContain(THREADS_OFF_LINE)
       setBriefOff(true)
       const on = role(task)
