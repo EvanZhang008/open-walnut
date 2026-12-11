@@ -16,8 +16,14 @@
  * moves it to its own folder (org-own-folder.ts), which takes the repository's instruction files,
  * tens of thousands of tokens, off every later request (2026-11-12: the Walnut VP was judged
  * not worth it twice, at 429K and 286K of context, while each request carried about 62K of them).
- * So does Main, a VP or a lead 8 KB or more behind (`restatementTooLarge`, 2026-11-21: judged not
- * worth it, the Walnut VP was restated 14 KB and 17 KB 98 minutes apart).
+ * So does any task session 4 KB or more behind (`restatementTooLarge`: 2026-11-21 for Main, a VP or a
+ * lead, the Walnut VP restated 14 KB and 17 KB 98 minutes apart; 2026-12-11 for every other one, a
+ * worker restated 27.1K characters at each of 16 compactions in 2.3 days).
+ *
+ * Only where the prompt is built (promptRefreshable: the leader, for the sessions it judges). A
+ * host's own service builds no prompt: it judges its sessions' debt as none and respawns them only
+ * for its hooks, on the stored prompt (2026-12-10, a VP and a Director on a dev host kept
+ * their 11-21 prompts through every such respawn).
  *
  * Decided once per compaction boundary (`SessionRecord.promptRefresh`). Never while anything could
  * be cut: only a live idle CLI on a clean turn end, quiet for QUIET_MS, with no prompt open, no
@@ -262,7 +268,7 @@ export class PromptRefreshRespawn {
     const debtBytes = promptRefreshable(rec) ? this.deps.debtBytes(rec, task) : 0;
     // The folder move takes the repository's instruction files off every later request: it pays.
     // So do hooks of an older build: a check that is not mounted holds nothing, whatever it costs.
-    const pays = folder || hooks || restatementTooLarge(task, debtBytes) || refreshPays({
+    const pays = folder || hooks || restatementTooLarge(debtBytes) || refreshPays({
       facts, debtBytes, storedPromptBytes: Buffer.byteLength(rec.appliedAppendSystemPrompt ?? '', 'utf8'),
       horizon: refreshHorizon(task), now: this.deps.now(),
     });
@@ -343,7 +349,10 @@ export class PromptRefreshRespawn {
       // Neither the prompt nor the folder changed (the move was left): nothing to tell. A respawn for the
       // hooks alone is Walnut's own upkeep, shown nowhere (the log has it).
       if (moved || verdict.debtBytes > 0) this.deps.emitNote(sessionId, rec.taskId, promptRefreshNote(verdict.debtBytes, moved));
-      log.session.info('prompt refresh: respawned on the current prompt', { sessionId, taskId: rec.taskId, ...base, folder, moved, hooks });
+      // Said as it is: a respawn for the hooks or the folder alone (always so on a host's own service,
+      // which builds no prompt) kept the stored prompt, and read as "on the current prompt" in the log.
+      log.session.info(verdict.debtBytes > 0 ? 'prompt refresh: respawned on the current prompt' : 'prompt refresh: respawned on its stored prompt',
+        { sessionId, taskId: rec.taskId, ...base, folder, moved, hooks, ...(prompts ? {} : { promptBuiltHere: false }) });
       return 'respawned';
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);

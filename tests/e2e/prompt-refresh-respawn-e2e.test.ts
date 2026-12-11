@@ -181,6 +181,68 @@ describe('a session whose stored prompt is far behind', () => {
     expect(promptOf(starts(sid).at(-1)!)).toBe((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt)
   }, 120_000)
 
+  it('a worker (no org role) the cost rule alone would leave behind is respawned once on its current prompt, and told nothing after (2026-12-11, the context audit)', async () => {
+    // The audit: a worker restated 27.1K characters at each of 16 compactions in 2.3 days, kept on its
+    // stored prompt because the cost rule counted on it for one more compaction only.
+    const w = await startSession()
+    const old = aged(w.current)
+    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: old })
+    await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
+    await until('compacted', () => getSessionByClaudeId(w.sid), (r) => !!r?.lastCompactUuid)
+    // The turn after it reads a large conversation again: the cost rule alone no longer pays.
+    const startsBefore = starts(w.sid).length
+    await sendMessageToSession(w.sid, 'big-context-turn:400000:1h', { source: 'ui', taskId: w.taskId })
+    const rec = await until('decided', () => getSessionByClaudeId(w.sid), (r) => !!r?.promptRefresh, 40_000)
+    expect(rec!.promptRefresh, JSON.stringify(rec!.promptRefresh)).toMatchObject({ outcome: 'respawned', compactUuid: rec!.lastCompactUuid })
+    expect(rec!.promptRefresh!.rewriteTokens).toBeGreaterThan(100_000)
+    await until('respawn start sent', async () => starts(w.sid).length, (n) => n > startsBefore)
+    await until('idle again', () => getSessionByClaudeId(w.sid), (r) => r?.process_status === 'idle')
+    const now = (await getSessionByClaudeId(w.sid))!
+    expect(Buffer.byteLength(now.appliedAppendSystemPrompt!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
+    const respawn = starts(w.sid).at(-1)!
+    expect(respawn.payload.args as string[]).toContain('--resume')
+    expect(promptOf(respawn)).toBe(now.appliedAppendSystemPrompt)
+    // The same session, one respawn; the next message rides it with no restatement and starts nothing.
+    expect(starts(w.sid).length).toBe(startsBefore + 1)
+    const sendsBefore = sentTexts(w.sid).length
+    await sendMessageToSession(w.sid, 'big-context-turn:30000:1h', { source: 'ui', taskId: w.taskId })
+    const texts = await until('next line sent', async () => sentTexts(w.sid), (t) => t.length > sendsBefore)
+    expect(texts.at(-1)).not.toContain('Walnut changed your default instructions')
+    expect(starts(w.sid).length).toBe(startsBefore + 1)
+  }, 120_000)
+
+  it('a small restatement still goes as text: the worker is not respawned for it', async () => {
+    const w = await startSession()
+    // One short paragraph of the Walnut part missing: a few hundred bytes, under the threshold.
+    const join = w.current.indexOf(TASK_CONTEXT_JOIN)
+    const walnut = join >= 0 ? w.current.slice(join + TASK_CONTEXT_JOIN.length) : w.current
+    const para = walnut.split('\n\n').slice(1).find((p) => p.length > 200 && p.length < 1_500 && !p.startsWith('#'))
+    expect(para, 'a short paragraph to take out').toBeTruthy()
+    const old = w.current.replace(para!, '').replace(/\n{3,}/g, '\n\n')
+    await updateSessionRecord(w.sid, { appliedAppendSystemPrompt: old })
+    await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
+    await until('compacted', () => getSessionByClaudeId(w.sid), (r) => !!r?.lastCompactUuid)
+    const startsBefore = starts(w.sid).length
+    const sendsBefore = sentTexts(w.sid).length
+    await sendMessageToSession(w.sid, 'big-context-turn:400000:1h', { source: 'ui', taskId: w.taskId })
+    const rec = await until('decided', () => getSessionByClaudeId(w.sid), (r) => !!r?.promptRefresh, 40_000)
+    expect(rec!.promptRefresh, JSON.stringify(rec!.promptRefresh)).toMatchObject({ outcome: 'not-worth' })
+    const { MIN_REFRESH_DEBT_BYTES } = await import('../../src/core/sessions/prompt-refresh.js')
+    expect(rec!.promptRefresh!.debtBytes).toBeGreaterThan(0)
+    expect(rec!.promptRefresh!.debtBytes).toBeLessThan(MIN_REFRESH_DEBT_BYTES)
+    expect(starts(w.sid).length).toBe(startsBefore)
+    expect(rec!.appliedAppendSystemPrompt).toBe(old)
+    // The restatement stays text: what the compaction hook sends (the mock CLI runs no hooks, and the
+    // notice in front of a line waits out its gap after a fresh spawn), one part, a few hundred bytes.
+    expect(sentTexts(w.sid).length).toBeGreaterThan(sendsBefore)
+    const [{ instructionRestatementParts }, { HOOK_CONTEXT_MAX }, { getTask }] = await Promise.all([
+      import('../../src/core/sessions/instruction-notice.js'), import('../../src/core/sessions/open-items.js'), import('../../src/core/task-manager.js'),
+    ])
+    const split = instructionRestatementParts((await getSessionByClaudeId(w.sid))!, (await getTask(w.taskId))!, HOOK_CONTEXT_MAX)
+    expect(split?.parts).toHaveLength(1)
+    expect(split!.parts[0]).toContain(para!.slice(0, 60))
+  }, 120_000)
+
   it('a CLI started on an older build\'s hooks is respawned on its stored prompt after its compaction, and runs this build\'s (2026-12-04)', async () => {
     const w = await startSession()
     // The spawn recorded the hooks it runs.

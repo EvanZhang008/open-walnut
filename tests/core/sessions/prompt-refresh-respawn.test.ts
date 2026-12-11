@@ -11,6 +11,7 @@ import { sessionHooksVersion } from '../../../src/providers/claude-session-setti
 import { MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
 import { beginQuietTurn, noteQuietTurnSettled, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
+import { log } from '../../../src/logging/index.js'
 
 const SID = 'aaaaaaaa-1111-4222-8333-444444444444'
 const NOW = Date.parse('2026-11-11T18:33:00Z')
@@ -105,8 +106,8 @@ describe('a clean turn end after a compaction', () => {
     expect(h.get()!.promptRefresh).toMatchObject({ compactUuid: 'boundary-2', outcome: 'respawned', rewriteTokens: 0 })
   })
 
-  it('a rewrite that would cost more than the restatements it saves is recorded as not worth it, and not asked again', async () => {
-    debt = 6_000
+  it('a restatement below the threshold whose rewrite would cost more is recorded as not worth it, and not asked again', async () => {
+    debt = MIN_REFRESH_DEBT_BYTES - 1
     const h = harness({ getTask: async () => workerTask })
     h.live.promptCache = { ...h.live.promptCache!, tokens: 300_000 }
     await h.pr.onTurnEnd(SID)
@@ -117,30 +118,42 @@ describe('a clean turn end after a compaction', () => {
     expect(h.timers).toEqual([])
   })
 
-  it('an org node restated 8 KB or more after a compaction respawns whatever the rewrite costs (2026-11-21, the Walnut VP)', async () => {
+  it('any task session restated 4 KB or more after a compaction respawns whatever the rewrite costs (2026-11-21 the Walnut VP; 2026-12-11 every task session)', async () => {
     // 11-21: the Walnut VP 11,797 and 12,927 bytes behind with about 118K tokens to write again; judged
     // not worth it, it was restated 14 KB and 17 KB in front of its next message, 98 minutes apart.
-    for (const [task, bytes, tokens] of [[vpTask, 11_797, 118_731], [vpTask, 12_927, 116_640], [vpTask, MIN_REFRESH_DEBT_BYTES, 400_000]] as const) {
+    // 12-11 (the context audit): a worker restated 27.1K characters at each of 16 compactions, a Director
+    // (no org role) 15.8K at each of 14, both kept on their stored prompts by the cost rule.
+    const cases = [
+      [vpTask, 11_797, 118_731], [vpTask, 12_927, 116_640], [vpTask, MIN_REFRESH_DEBT_BYTES, 400_000],
+      [workerTask, 27_100, 293_509], [workerTask, 15_800, 118_731], [workerTask, MIN_REFRESH_DEBT_BYTES, 400_000],
+    ] as const
+    for (const [task, bytes, tokens] of cases) {
       debt = bytes
       const h = harness({ getTask: async () => task })
       h.live.promptCache = { ...h.live.promptCache!, tokens }
       await h.pr.onTurnEnd(SID)
       await h.fireAll()
-      expect(h.deps.respawn, `${bytes} bytes behind`).toHaveBeenCalledTimes(1)
+      expect(h.deps.respawn, `${task.title}: ${bytes} bytes behind`).toHaveBeenCalledTimes(1)
       expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: bytes })
     }
   })
 
-  it('below that, and for a session outside the org, the cost rule still decides', async () => {
-    for (const [task, bytes] of [[vpTask, MIN_REFRESH_DEBT_BYTES - 1], [workerTask, 17_850]] as const) {
-      debt = bytes
+  it('below that the cost rule still decides, for an org node and any other session alike: a small restatement stays text', async () => {
+    for (const task of [vpTask, workerTask]) {
+      debt = MIN_REFRESH_DEBT_BYTES - 1
       const h = harness({ getTask: async () => task })
       h.live.promptCache = { ...h.live.promptCache!, tokens: 118_731 }
       await h.pr.onTurnEnd(SID)
       await h.fireAll()
-      expect(h.deps.respawn).not.toHaveBeenCalled()
+      expect(h.deps.respawn, task.title).not.toHaveBeenCalled()
       expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'not-worth' })
     }
+  })
+
+  it('the threshold is small: one changed block of today\'s prompt stays below it, a prompt the audit measured is far above it', () => {
+    // 2026-12-11 audit sizes (characters): Reply language 357, real use 632, fleet 1,165; restatements 15.8K to 27.1K.
+    expect(MIN_REFRESH_DEBT_BYTES).toBeGreaterThan(1_165)
+    expect(MIN_REFRESH_DEBT_BYTES).toBeLessThan(15_800)
   })
 
   it('a prompt that lacks nothing is recorded as current, so later turn ends cost nothing', async () => {
@@ -273,6 +286,7 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
     // turned the whole respawn off there.
     debt = 4096
     process.env.WALNUT_HOST_SERVER = '1'
+    const said = vi.spyOn(log.session, 'info')
     try {
       const h = harness({ hooksBehind: () => true })
       await h.pr.onTurnEnd(SID)
@@ -281,12 +295,15 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
       // No prompt is rebuilt there, so no debt and no note about instructions.
       expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 0 })
       expect(h.deps.emitNote).not.toHaveBeenCalled()
+      // The log says the prompt stayed (2026-12-10: "respawned on the current prompt" hid that a VP kept its 11-21 one).
+      const lines = said.mock.calls.filter(([m]) => String(m).startsWith('prompt refresh: respawned'))
+      expect(lines.map(([m, d]) => [m, (d as { promptBuiltHere?: boolean }).promptBuiltHere])).toEqual([['prompt refresh: respawned on its stored prompt', false]])
       // Its hooks current, nothing is done there.
       const q = harness({ hooksBehind: () => false })
       await q.pr.onTurnEnd(SID)
       await q.fireAll()
       expect(q.deps.respawn).not.toHaveBeenCalled()
-    } finally { delete process.env.WALNUT_HOST_SERVER }
+    } finally { delete process.env.WALNUT_HOST_SERVER; said.mockRestore() }
   })
 
   it('behind is a spawn of another build, or one from before Walnut recorded it; WALNUT_HOOKS_RESPAWN=0 turns it off', () => {

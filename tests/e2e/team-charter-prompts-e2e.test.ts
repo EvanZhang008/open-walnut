@@ -169,8 +169,8 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
 
   it('a session spawned before a charter rule resumes with its own prompt, unchanged', async () => {
     // Stand in for a spawn before the charter's last rule: the record holds the prompt without it.
-    // One rule, not the whole charter: past 8 KB (MIN_REFRESH_DEBT_BYTES, which the charter outgrew
-    // on 2026-11-21) a warm resume runs on the current prompt by design (prompt-refresh.ts).
+    // One rule, not the whole charter: past MIN_REFRESH_DEBT_BYTES (4 KB; the charter outgrew 8 KB
+    // on 2026-11-21) a warm resume may run on the current prompt by design (prompt-refresh.ts).
     const full = promptsOf(worker.args).append!
     const lastRule = TEAM_CHARTER.slice(TEAM_CHARTER.lastIndexOf('\n- '))
     const old = full.replace(lastRule, '')

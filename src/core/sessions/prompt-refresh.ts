@@ -64,10 +64,14 @@ export function promptDebtBytes(record: Pick<SessionRecord, 'appliedAppendSystem
 }
 
 /**
- * A refresh on a warm cache waits for a debt this large: below it the restatement is a few
- * lines, and a respawn is not worth its churn.
+ * The restatement size from which a session moves onto its current prompt: below it the restatement
+ * is a few lines, and a respawn is not worth its churn. 4 KB (2026-12-11, the context audit): one
+ * changed block of today's prompt stays below it (Reply language 357 characters, real use 632, the
+ * fleet 1,165, a USER.md edit of a few lines), while a prompt two or more blocks behind is above it
+ * (the audit's worker 27.1K, Director 15.8K, VP 16.5K at every compaction). It was 8 KB, which let a
+ * 7.9 KB restatement come back at every compaction for the life of the session.
  */
-export const MIN_REFRESH_DEBT_BYTES = 8_192;
+export const MIN_REFRESH_DEBT_BYTES = 4_096;
 /**
  * How many more compactions a refresh may take to pay for itself. An org node (Main, a VP, a lead)
  * lives for weeks (the Walnut VP: 103 compactions from 2026-10-24 to 11-11), so 30 of them, about
@@ -107,18 +111,21 @@ export function refreshPays(input: {
 }
 
 /**
- * After a compaction, Main, a VP or a lead whose prompt lacks MIN_REFRESH_DEBT_BYTES or more of its
- * current instructions is moved onto the current prompt whatever the rewrite costs (2026-11-21, the
- * org reflection): judged not worth it (about 120K tokens to write again, counted against 30
- * compactions, for 12 KB), the Walnut VP was restated in full after each compaction, 14 KB at 08:26
- * and 17 KB at 10:04, 98 minutes apart. The user asked for at most one notice in three hours, under
- * half of it what the session already read; such a node lives for weeks and compacts several times a
- * day, so the restatement would come back at every one. Once on the current prompt it hears only
- * what changes from then on: it respawns once, not at every compaction. Any other session keeps the
- * cost rule: its rewrite costs 50 to 100 times one restatement, and it lives a few compactions.
+ * After a compaction, a task session whose prompt lacks MIN_REFRESH_DEBT_BYTES or more of its current
+ * instructions is moved onto the current prompt whatever the rewrite costs. Once on it, the session
+ * hears only what changes from then on: it respawns once, not at every compaction.
+ *
+ * 2026-11-21 (the org reflection), for Main, a VP or a lead: judged not worth it (about 120K tokens to
+ * write again, counted against 30 compactions, for 12 KB), the Walnut VP was restated in full after
+ * each compaction, 14 KB at 08:26 and 17 KB at 10:04, 98 minutes apart.
+ * 2026-12-11 (the context audit), for every other task session too: the cost rule kept a worker and a
+ * Director on their stored prompts on the reckoning that such a session lives a few compactions. They
+ * did not: in 2.3 days a worker compacted 16 times and was restated 27.1K characters each time, a
+ * Director 14 times at 15.8K (about 430K and 220K characters). The user: put nothing into the context
+ * that is not needed.
  */
-export function restatementTooLarge(task: { org_role?: string } | null | undefined, debtBytes: number): boolean {
-  return isOrgNode(task) && debtBytes >= MIN_REFRESH_DEBT_BYTES;
+export function restatementTooLarge(debtBytes: number): boolean {
+  return debtBytes >= MIN_REFRESH_DEBT_BYTES;
 }
 
 /** How many compactions this session's refresh may take to pay back (`refreshPays`). */
