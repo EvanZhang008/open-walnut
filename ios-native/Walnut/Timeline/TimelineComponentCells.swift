@@ -309,6 +309,11 @@ enum TimelineHostedCell {
                         delegate?.timelineCell(didRequest: .loadEarlier)
                     }
                     .foregroundStyle(Theme.danger)
+                case .needsMac:
+                    Button("Older messages need your Mac. Retry") {
+                        delegate?.timelineCell(didRequest: .loadEarlier)
+                    }
+                    .foregroundStyle(.secondary)
                 case .loading:
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)

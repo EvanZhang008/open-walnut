@@ -41,7 +41,7 @@ import { forwardHttp, forwardUpgrade, isLinkDropped, type ForwardTarget } from '
 import { createHostExpose, followExposeSettings, type HostExpose } from './expose.js'
 import { answerTunnelProbe } from '../core/expose/probe.js'
 import { sendAlone } from './pages.js'
-import { createAloneApi, ALONE_PREFIX } from './alone-api.js'
+import { ALONE_TRANSCRIPT_VISIBLE, createAloneApi, ALONE_PREFIX } from './alone-api.js'
 import { createDeviceCopy } from './device-copy.js'
 import { answerBrowserSession, isBrowserSessionRequest } from './browser-session.js'
 
@@ -114,7 +114,16 @@ export async function startHostServer(opts: HostServerOptions = {}): Promise<Hos
     route: () => routeNow(),
     devices,
     request: (cmd, params, timeoutMs) => link.request(cmd, params, timeoutMs),
-    transcript: async (sid, jsonl) => (await import('../core/sessions/transcript-from-jsonl.js')).transcriptFromJsonl(sid, jsonl),
+    // The last rows a reader sees as text, from a tail window that grows until it holds them.
+    transcript: async (sid, readWindow) => {
+      const { readTailWindowPage, parseTailRead } = await import('../core/sessions/transcript-tail-window.js')
+      const page = await readTailWindowPage(sid, { visible: ALONE_TRANSCRIPT_VISIBLE }, async (tailBytes) => {
+        const w = await readWindow(tailBytes)
+        if (w.main === '') return w.cut === true ? { rows: [], cut: true } : null
+        return parseTailRead(w.main, w.cut, tailBytes)
+      })
+      return (page ?? { version: 1, sessionId: sid, exportedAt: new Date().toISOString(), truncated: false, messages: [] }) as unknown as Record<string, unknown>
+    },
     log: (level, msg, data) => log.web[level](msg, data),
   })
 

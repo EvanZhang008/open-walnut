@@ -25,7 +25,7 @@ export const TRANSCRIPT_TAIL_ROWS = 200
 // exactly the proxy-killing payload class (inc-…925).
 export const TRANSCRIPT_TAIL_BYTES = 512 * 1024
 
-type TranscriptRow = InjectedCarrier & {
+export type TranscriptRow = InjectedCarrier & {
   role: string; text: string; timestamp: string; kind?: 'tool' | 'thinking'; detail?: string; resultPreview?: string
   agent?: string; isError?: true; sentBy?: TranscriptSentBy; personText?: string; added?: WalnutAddedItem[]; textWithoutContext?: string
   cliError?: true
@@ -36,6 +36,19 @@ type TranscriptRow = InjectedCarrier & {
 }
 
 export function transcriptFromJsonl(sessionId: string, main: string): Record<string, unknown> {
+  const messages = transcriptRowsFromJsonl(main)
+  const truncated = messages.length > TRANSCRIPT_TAIL_ROWS
+  return {
+    version: 1,
+    sessionId,
+    exportedAt: new Date().toISOString(),
+    truncated,
+    messages: truncated ? messages.slice(-TRANSCRIPT_TAIL_ROWS) : messages,
+  }
+}
+
+/** Every row of the window, oldest first (transcriptFromJsonl keeps the newest TRANSCRIPT_TAIL_ROWS). */
+export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
   const lines: Array<Record<string, unknown>> = []
   for (const line of main.split('\n')) {
     if (!line.trim()) continue
@@ -230,14 +243,7 @@ export function transcriptFromJsonl(sessionId: string, main: string): Record<str
 
   stampTurnStart()
   injected.finish(messages)
-  const truncated = messages.length > TRANSCRIPT_TAIL_ROWS
-  return {
-    version: 1,
-    sessionId,
-    exportedAt: new Date().toISOString(),
-    truncated,
-    messages: truncated ? messages.slice(-TRANSCRIPT_TAIL_ROWS) : messages,
-  }
+  return messages
 }
 
 /** The same HTML-safe cut as the primary path, at the LIVE budget its rich read

@@ -39,7 +39,7 @@ beforeEach(async () => {
     route: () => route,
     devices,
     request: async (cmd, params) => { calls.push({ cmd, params }); return answer(cmd, params) },
-    transcript: async (sid, jsonl) => ({ sessionId: sid, lines: jsonl.split('\n').filter(Boolean).length }),
+    transcript: async (sid, readWindow) => { const w = await readWindow(512 * 1024); return { sessionId: sid, lines: w.main.split('\n').filter(Boolean).length } },
     log: () => {},
   })
   server = http.createServer((req, res) => { void api.handle(req, res).then((mine) => { if (!mine) { res.writeHead(418); res.end() } }) })

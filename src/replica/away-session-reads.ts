@@ -107,7 +107,7 @@ const positiveInt = (v: unknown): number | undefined => {
 
 type StreamRead =
   | { ok: true; messages: SessionHistoryMessage[] }
-  | { ok: true; transcript: Record<string, unknown> }
+  | { ok: true; main: string; cut?: boolean }
   | { ok: false; errorKind: string | null; error: string }
 
 const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -115,7 +115,7 @@ const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(r
 /** One read and parse of a stream file in flight per (answer kind, session, window): concurrent reads share it. */
 function createStreamReads(deps: AwaySessionReadsDeps) {
   const inFlight = new Map<string, Promise<StreamRead>>()
-  return (sid: string, kind: 'history' | 'transcript', tailBytes: number): Promise<StreamRead> => {
+  return (sid: string, kind: 'history' | 'raw', tailBytes: number): Promise<StreamRead> => {
     const key = `${kind}\u0000${sid}\u0000${tailBytes}`
     const held = inFlight.get(key)
     if (held) return held
@@ -130,10 +130,11 @@ function createStreamReads(deps: AwaySessionReadsDeps) {
       // The daemon's answer: {ok:true, main} or {ok:false, error, errorKind}.
       if (r.ok !== true) return { ok: false, errorKind: typeof r.errorKind === 'string' ? r.errorKind : null, error: String(r.error ?? '') }
       const main = typeof r.main === 'string' ? r.main : ''
+      // The transcript's window is parsed by its page builder (answerTranscriptPage).
+      if (kind === 'raw') return { ok: true, main, ...(typeof r.cut === 'boolean' ? { cut: r.cut } : {}) }
       const hh = await import('./host-history.js')
       // Each step is a few ms over the window; the loop runs between them.
       await yieldToLoop()
-      if (kind === 'transcript') return { ok: true, transcript: hh.hostTranscriptAnswer(sid, main) }
       const prepared = hh.streamFileForParse(main)
       await yieldToLoop()
       return { ok: true, messages: hh.hostHistoryMessages(prepared) }
@@ -148,8 +149,53 @@ function createStreamReads(deps: AwaySessionReadsDeps) {
 export function awaySessionReads(deps: AwaySessionReadsDeps) {
   const streamRead = createStreamReads(deps)
 
+  /**
+   * The phone's transcript of a session on this host, an older daemon: the page it asked for
+   * (`since`, `visible`, `before`), from a tail window of the stream file that grows until it holds
+   * that page (core/sessions/transcript-tail-window.ts), as the companion reads one. An older page
+   * no window reaches needs the Mac.
+   */
+  async function answerTranscriptPage(req: Request, res: Response, sid: string): Promise<void> {
+    const { readTailWindowPage, parseTailRead } = await import('../core/sessions/transcript-tail-window.js')
+    const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+    const before = str(req.query.before)
+    const since = str(req.query.since)
+    const visible = positiveInt(req.query.visible)
+    let failure: { errorKind: string | null; error: string } | null = null
+    const read = async (tailBytes: number) => {
+      const r = await streamRead(sid, 'raw', tailBytes)
+      if (!r.ok) { failure = r; throw new Error(r.error) }
+      if (!('main' in r)) return null
+      // Empty and cut: the newest line is larger than the window, so a larger one holds rows.
+      if (r.main === '') return r.cut === true ? { rows: [], cut: true } : null
+      return parseTailRead(r.main, r.cut, tailBytes)
+    }
+    let page: Awaited<ReturnType<typeof readTailWindowPage>> = null
+    try {
+      page = await readTailWindowPage(sid, { ...(before ? { before } : {}), ...(since ? { since } : {}), ...(visible ? { visible } : {}) }, read)
+    } catch { /* failure says why */ }
+    if (res.headersSent || res.destroyed) return
+    const failed = failure as { errorKind: string | null; error: string } | null
+    if (failed && !page) {
+      deps.log?.('warn', 'replica: a host session read failed', { sessionId: sid, path: req.path, errorKind: failed.errorKind, error: failed.error })
+      if (failed.errorKind === 'not_found') {
+        awayHeaders(res, deps)
+        res.status(404).json({ error: { code: 'not_found', message: 'This host keeps no conversation for this session.' } })
+        return
+      }
+      return needsLeader(res, deps, 'daemon_unreachable')
+    }
+    if (!page) {
+      if (before) return needsLeader(res, deps, HISTORY_PAGES_NEED_MAC)
+      page = { version: 1, sessionId: sid, exportedAt: new Date().toISOString(), truncated: false, messages: [] }
+    }
+    awayHeaders(res, deps)
+    res.json(req.query.rich === '1' ? { ...page, rich: false, pageable: true } : page)
+  }
+
   /** A session on this host, an older daemon: read from its stream file through the follower link. */
   async function answerFromHost(req: Request, res: Response, sid: string, answer: HostAnswer): Promise<void> {
+    if (answer === 'v1-transcript') return answerTranscriptPage(req, res, sid)
     // Older pages are built on the Mac only: the tail of a stream file is the newest rows.
     if (typeof req.query.before === 'string') {
       if (answer === 'history') {
@@ -160,8 +206,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
       return needsLeader(res, deps, HISTORY_PAGES_NEED_MAC)
     }
     const hh = await import('./host-history.js')
-    const transcript = answer === 'v1-transcript'
-    const r = await streamRead(sid, transcript ? 'transcript' : 'history', transcript ? hh.TRANSCRIPT_TAIL_BYTES : hh.HOST_HISTORY_TAIL_BYTES)
+    const r = await streamRead(sid, 'history', hh.HOST_HISTORY_TAIL_BYTES)
     if (res.headersSent || res.destroyed) return
     if (!r.ok) {
       deps.log?.('warn', 'replica: a host session read failed', { sessionId: sid, path: req.path, errorKind: r.errorKind, error: r.error })
@@ -173,7 +218,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
       return needsLeader(res, deps, 'daemon_unreachable')
     }
     awayHeaders(res, deps)
-    if ('transcript' in r) { res.json(r.transcript); return }
+    if (!('messages' in r)) return needsLeader(res, deps, 'daemon_unreachable')
     deps.log?.('info', 'replica: a host session read answered from its stream file', { sessionId: sid, path: req.path, rows: r.messages.length })
     const tail = positiveInt(req.query.tail)
     const turns = answer === 'history' ? positiveInt(req.query.turns) : undefined

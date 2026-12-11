@@ -86,4 +86,61 @@ final class TimelineLoadEarlierAnchorTests: XCTestCase {
         assertReaderStays(olderRows: 30, renewedHead: true, watch: "h1")
         assertReaderStays(olderRows: 300, renewedHead: true, watch: "h1")
     }
+
+    // MARK: - A page that lands while the reader scrolls (it loads by itself near the top)
+
+    /// 2026-12-11: older pages now load as the reader scrolls up, so one can land while the
+    /// finger is down or the flick still runs, and for a reader who has not unpinned yet
+    /// (the first page of a busy session is short). Rows put above them must not move what
+    /// they read, pinned or not, large page or small.
+    private func assertMidScrollReaderStays(olderRows: Int, startPinned: Bool,
+                                            file: StaticString = #filePath, line: UInt = #line) {
+        var pinned = true
+        let (window, controller) = hostController()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.isPinned = { pinned }
+        controller.setPinned = { pinned = $0 }
+        applyFully(controller, page(older: 0, held: 60, gen: 1))
+        pinned = startPinned
+        let cv = controller.collectionView!
+        cv.setContentOffset(CGPoint(x: 0, y: 300), animated: false)
+        cv.layoutIfNeeded()
+        let before = screenY(controller, "h10")
+        XCTAssertNotNil(before, file: file, line: line)
+        controller.scrollActiveForTesting = true
+        applyFully(controller, page(older: olderRows, held: 60, gen: 2))
+        XCTAssertEqual(screenY(controller, "h10") ?? -1, before ?? 0, accuracy: 1.0,
+                       "the row the reader was on moved under their finger", file: file, line: line)
+        XCTAssertFalse(pinned, "a page landed above: the reader is not at the bottom", file: file, line: line)
+    }
+
+    func testAPageLandingMidScrollKeepsTheRowUnderTheFinger() {
+        assertMidScrollReaderStays(olderRows: 30, startPinned: false)
+        assertMidScrollReaderStays(olderRows: 300, startPinned: false)
+    }
+
+    func testAPageLandingMidScrollForAReaderStillPinnedKeepsTheRowToo() {
+        assertMidScrollReaderStays(olderRows: 30, startPinned: true)
+        assertMidScrollReaderStays(olderRows: 300, startPinned: true)
+    }
+
+    func testABounceAtTheTopIsLeftAloneWhenNothingLandsAboveIt() {
+        var pinned = false
+        let (window, controller) = hostController()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.isPinned = { pinned }
+        controller.setPinned = { pinned = $0 }
+        applyFully(controller, page(older: 0, held: 60, gen: 1))
+        let cv = controller.collectionView!
+        // Pulled past the top (a bounce, or a pull to refresh on its way).
+        let pulled = -cv.adjustedContentInset.top - 60
+        cv.contentOffset = CGPoint(x: 0, y: pulled)
+        controller.scrollActiveForTesting = true
+        // The Load earlier row turns to Loading: a reload, nothing put above.
+        var next = page(older: 0, held: 60, gen: 2)
+        next = TimelineSnapshot(rows: [TimelineRowBuilder().loadEarlierRow(scope: "s", state: .loading)] + next.rows.dropFirst(),
+                                width: 393, generation: 2)
+        controller.apply(next)
+        XCTAssertEqual(cv.contentOffset.y, pulled, accuracy: 0.5, "the bounce was cut short")
+    }
 }

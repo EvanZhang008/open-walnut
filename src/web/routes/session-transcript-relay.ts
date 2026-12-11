@@ -47,7 +47,7 @@ const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/
 
 /**
  * Most bytes one relayed page may put on the bridge: the budget the replica's
- * own tail read already ships per poll (session-stream-v1 TRANSCRIPT_TAIL_BYTES).
+ * own tail read already ships per poll (session-stream-v1: its first 512 KB window, core/sessions/transcript-tail-window.ts).
  * A typical rich page is 100 to 175 KB, but 600 entries of long tool inputs can
  * pass a megabyte, and bulk on the one bridge stream is what ended it in the
  * field (bridge-ingest.ts), taking every phone attach with it.

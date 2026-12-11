@@ -257,7 +257,7 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
     expect((plain.json.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['second turn', 'echo: second turn'])
   })
 
-  it('the phone: the rich history and the slim transcript (its 512 KB tail) from the same file', async () => {
+  it('the phone: the rich history and the slim transcript (a tail window that grows to the page asked for) from the same file', async () => {
     const rich = await get(`/api/v1/sessions/${HERE}/history?tail=2`)
     expect(rich.status).toBe(200)
     expect((rich.json.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['second turn', 'echo: second turn'])
@@ -266,9 +266,11 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
     expect(slim.headers['x-walnut-offline']).toBe(String(AS_OF))
     expect(JSON.stringify(slim.json)).toContain(WORDS)
     expect(asked.map((a) => a.tailBytes)).toEqual([1024 * 1024, 512 * 1024])
+    // An older page is read from the same file: this one holds no row before the cursor and
+    // was not cut, so the page is empty and says it reached the start (2026-12-11).
     const page = await get(`/api/v1/sessions/${HERE}/transcript?before=2026-10-15T10:00:00.000Z`)
-    expect(page.status).toBe(503)
-    expect(page.json.error).toMatchObject({ code: 'needs_leader', why: 'history_pages_need_mac' })
+    expect(page.status).toBe(200)
+    expect(page.json).toMatchObject({ truncated: false, messages: [] })
   })
 
   it('its other reads (files, changes, plan) need the Mac with such a daemon, with no daemon read', async () => {

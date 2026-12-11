@@ -16,7 +16,8 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { hostHistoryAnswer, hostHistoryMessages, hostTranscriptAnswer, streamFileForParse, HOST_HISTORY_TAIL_BYTES } from '../../src/replica/host-history.js'
+import { hostHistoryAnswer, hostHistoryMessages, streamFileForParse, HOST_HISTORY_TAIL_BYTES } from '../../src/replica/host-history.js'
+import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { parseSessionMessages } from '../../src/core/session-history.js'
 
 const line = (o: unknown) => JSON.stringify(o)
@@ -60,7 +61,7 @@ describe('the stream file as the parser reads it', () => {
     // A slice keeps the cursor of the whole window: the client's next `since` counts every row.
     expect(hostHistoryAnswer(rows(main), { tail: 1 })).toMatchObject({ total: 4, cursor: 4, windowed: true, messages: [{ text: 'echo: again' }] })
     expect(hostHistoryAnswer(rows(main), { turns: 1 }).messages.map((m) => m.text)).toEqual(['again', 'echo: again'])
-    expect(JSON.stringify(hostTranscriptAnswer('s1', main))).toContain(words)
+    expect(JSON.stringify(transcriptFromJsonl('s1', main))).toContain(words)
   })
 
   it('a turns window counts the main conversation: the turns of an Ask here question do not use it up', () => {

@@ -15,7 +15,7 @@
  * parse together), and the caller yields between the two.
  */
 import { parseSessionMessages, type SessionHistoryMessage } from '../core/session-history.js'
-import { transcriptFromJsonl, TRANSCRIPT_TAIL_BYTES } from '../core/sessions/transcript-from-jsonl.js'
+import { TRANSCRIPT_TAIL_BYTES } from '../core/sessions/transcript-from-jsonl.js'
 import { historyTurnWindowLimit, mainLineRows, type HistoryQuestionAnchor } from '../lib/history-turn-window.js'
 
 /** One read of the console's history: the newest 1 MB of the stream file. */
@@ -92,7 +92,3 @@ export function hostHistoryAnswer(messages: SessionHistoryMessage[], q: HostHist
   return { messages: sliced, total: messages.length, cursor: messages.length, delta: false, windowed: true }
 }
 
-/** The phone's `/api/v1/sessions/:id/transcript` answer (the companion's slim build). */
-export function hostTranscriptAnswer(sid: string, main: string): Record<string, unknown> {
-  return transcriptFromJsonl(sid, main)
-}

@@ -355,6 +355,9 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
       let mainBytes = 0
       let mainSize = 0
       let truncated = false
+      // A tail read says whether its window started past the file's start (additive): the
+      // companion grows its window from it, and a cut window is an older page away.
+      let mainCut = false
       const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')
       const wantTail = typeof tailBytes === 'number' && tailBytes > 0
       const windowBytes = wantTail ? Math.min(tailBytes as number, READ_HISTORY_MAX_BYTES) : READ_HISTORY_MAX_BYTES
@@ -363,6 +366,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
         mainContent = main.text
         mainBytes = main.bytes
         mainSize = main.size
+        mainCut = main.cut
         if (main.cut && (!wantTail || (tailBytes as number) > windowBytes)) truncated = true
       } catch {}
 
@@ -392,7 +396,7 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
         logMsg('warn', 'read-history: reply capped', { sid, size: mainSize, cap: READ_HISTORY_MAX_BYTES })
         return sendOk(ws, id, { main: mainContent, subagents, truncated: true, size: mainSize })
       }
-      sendOk(ws, id, { main: mainContent, subagents })
+      sendOk(ws, id, wantTail ? { main: mainContent, subagents, cut: mainCut } : { main: mainContent, subagents })
     } catch (err: unknown) {
       sendError(ws, id, 'read-history failed: ' + (err as Error).message)
     }

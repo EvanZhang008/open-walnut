@@ -3296,9 +3296,18 @@ directory on that host.
     never answered from the exported file, which holds the newest tail.
   - A cloud companion relays a rich or `before` read to the primary and answers
     with the primary's page, `pageable: true` included. When the primary cannot
-    be reached, a newest read falls back to the companion's bridge tail or synced
-    file (`rich: false`, no `pageable`; a client keeps whatever paging state it
-    had), and `before` answers `503 page_unavailable` (retryable). An older
+    be reached, a newest read is built from the session's stream file on its
+    host, over the host's bridge, in a tail window that grows (512 KB, 1 MB,
+    2 MB) until the page holds `visible` text rows and reaches back to `since`
+    (additive, 2026-12-11): `rich: false` with `pageable: true`, and
+    `truncated: true` when rows exist above it. A `before` read (with
+    `fresh=1`) is answered from the same file, rows strictly older than
+    `before`; one the largest window does not reach answers
+    `503 page_unavailable` whose message starts "Older messages are read from
+    the Mac" (the phone shows "Older messages need your Mac"). With no bridge
+    to the host, the newest read is the synced file (`rich: false`, no
+    `pageable`; a client keeps whatever paging state it had). A host replica
+    answering alone builds the same pages from its own daemon. An older
     companion answers `before` with `409 page_unavailable`.
 
 ### GET /api/v1/activity/detail (additive, 2026-09): the full text behind one row

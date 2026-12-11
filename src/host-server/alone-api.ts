@@ -25,8 +25,8 @@ import { escapeHintTags } from '../core/hints/hint-format.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 
 export const ALONE_PREFIX = '/_alone/'
-/** How much of a conversation's file one transcript read takes. */
-const TRANSCRIPT_TAIL_BYTES = 512 * 1024
+/** Text rows a transcript read shows (the phone's first page asks the same). */
+export const ALONE_TRANSCRIPT_VISIBLE = 20
 const BODY_MAX_BYTES = 256 * 1024
 const TEXT_MAX_CHARS = 100_000
 const SID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/
@@ -37,8 +37,11 @@ export interface AloneApiDeps {
   devices: DeviceCopy
   /** A command on the link to this host's daemon. */
   request: (cmd: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>
-  /** The transcript shape the phone reads, from a conversation file's tail. */
-  transcript: (sid: string, jsonl: string) => Promise<Record<string, unknown>>
+  /**
+   * The transcript shape the phone reads, from the conversation file's tail: `readWindow` reads one
+   * tail window of it (core/sessions/transcript-tail-window.ts grows it until the page is whole).
+   */
+  transcript: (sid: string, readWindow: (tailBytes: number) => Promise<{ main: string; cut?: boolean }>) => Promise<Record<string, unknown>>
   log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
 
@@ -133,8 +136,10 @@ export function createAloneApi(deps: AloneApiDeps) {
   }
 
   async function transcript(sid: string): Promise<Record<string, unknown>> {
-    const r = await call('read-history', { sid, tailBytes: TRANSCRIPT_TAIL_BYTES }, 'reading the conversation', 15_000)
-    return deps.transcript(sid, typeof r.main === 'string' ? r.main : '')
+    return deps.transcript(sid, async (tailBytes) => {
+      const r = await call('read-history', { sid, tailBytes }, 'reading the conversation', 15_000)
+      return { main: typeof r.main === 'string' ? r.main : '', ...(typeof r.cut === 'boolean' ? { cut: r.cut } : {}) }
+    })
   }
 
   async function message(sid: string, body: Record<string, unknown>, device: string): Promise<Record<string, unknown>> {

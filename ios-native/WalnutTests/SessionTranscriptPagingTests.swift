@@ -172,6 +172,45 @@ final class SessionTranscriptPagingTests: XCTestCase {
         store.close()
     }
 
+    /// 2026-12-11: the Mac away, the companion read the newest page from the session's host
+    /// (`rich: false`) and now says it pages (it reads older pages there too). The row showed
+    /// only for a rich answer, so the phone had no Load earlier at all.
+    func testAFallbackThatSaysItPagesOffersTheRow() async {
+        let server = FakeServer(conversation(turns: 60, calls: 20))
+        server.rich = false
+        server.pageable = true
+        let (store, transport, clock) = await openedStore(server)
+        XCTAssertTrue(store.showsLoadEarlier, "a fallback that pages offers the row")
+        server.pageable = nil
+        let reads = transport.pageReads.count
+        store.handle(SSEEvent(id: nil, event: "turn-end", data: "{}"))
+        await clock.advance(by: 2)
+        XCTAssertGreaterThan(transport.pageReads.count, reads, "the turn end refetched")
+        XCTAssertTrue(store.showsLoadEarlier, "a fallback that says nothing leaves it as it was")
+        store.close()
+    }
+
+    /// An older page only the Mac reads, while the companion cannot reach it: the row says so
+    /// and stays a retry, instead of "Couldn't load".
+    func testAnOlderPageOnlyTheMacReadsSaysItNeedsTheMac() async {
+        let server = FakeServer(conversation(turns: 60, calls: 20))
+        let (store, transport, _) = await openedStore(server, pinned: false)
+        let before = store.messages.count
+        transport.pageError = APIError.server(status: 503, code: "page_unavailable",
+                                              message: SessionConversationStore.pageNeedsMacPrefix
+                                                + ", which is away or not connected to this session's machine yet",
+                                              serverHash: nil, serverContent: nil)
+        await store.loadEarlier()
+        XCTAssertEqual(store.loadEarlierState, .needsMac)
+        XCTAssertTrue(store.showsLoadEarlier)
+        XCTAssertEqual(store.messages.count, before)
+        transport.pageError = nil
+        await store.loadEarlier()
+        XCTAssertEqual(store.loadEarlierState, .ready)
+        XCTAssertGreaterThan(store.messages.count, before)
+        store.close()
+    }
+
     func testAConversationThatFitsShowsNoRow() async {
         let server = FakeServer(conversation(turns: 3, calls: 5))
         let (store, _, _) = await openedStore(server)

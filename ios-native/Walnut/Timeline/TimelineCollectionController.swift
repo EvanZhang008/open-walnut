@@ -51,10 +51,13 @@ final class TimelineCollectionController: UIViewController {
     /// Programmatic scrolls never set these flags, so this is the authoritative
     /// "a human is scrolling" signal — every follow/pin action must yield to it.
     private var userScrollActive: Bool {
+        if let scrollActiveForTesting { return scrollActiveForTesting }
         guard let collectionView else { return false }
         return collectionView.isTracking || collectionView.isDragging
             || collectionView.isDecelerating
     }
+    /// WalnutTests seam: a finger on the screen (UIKit's tracking cannot be faked).
+    var scrollActiveForTesting: Bool?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -209,8 +212,14 @@ final class TimelineCollectionController: UIViewController {
         let toggled = takeToggleAnchor(for: snapshot)
         let anchor = toggled ?? (isPinned() ? nil : captureAnchor())
         let holdsRow = toggled != nil
+        // While a finger or its momentum owns the scroll: the row at the top of the
+        // screen and where it sits in the content, pinned or not (see followOrRestore).
+        let gestureRow = userScrollActive ? topVisibleRow() : nil
 
-        if rows.isEmpty || diff.changeCount > TimelineApplyBudgeter.sliceRows {
+        // Never in slices while the reader scrolls: an older page landing mid-flick would
+        // first leave only its own rows on screen (the reader's rows come in a later
+        // slice), and the offset clamps to that short list. One batch is O(visible) too.
+        if rows.isEmpty || (diff.changeCount > TimelineApplyBudgeter.sliceRows && !userScrollActive) {
             // Progressive fill: budgeted slices, reloadData per batch (cheap:
             // prefix sums + visible attach; off-screen rows cost nothing).
             budgeter.apply(snapshot: snapshot) { [weak self] slice, isFinal in
@@ -226,7 +235,7 @@ final class TimelineCollectionController: UIViewController {
                 TimelineRichHTMLCell.offerDocuments(of: self.collectionView.visibleCells)
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
-                self.followOrRestore(anchor: anchor, holdsRow: holdsRow)
+                self.followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
                 _ = isFinal
             }
         } else {
@@ -263,7 +272,7 @@ final class TimelineCollectionController: UIViewController {
                     collectionView.reloadData()
                     layout.invalidateLayout()
                 }
-                followOrRestore(anchor: anchor, holdsRow: holdsRow)
+                followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
             }
         }
     }
@@ -272,7 +281,8 @@ final class TimelineCollectionController: UIViewController {
     /// the viewport. A pinned reader follows the bottom; an unpinned reader
     /// stays glued to the row they were reading (bottom-anchoring an unpinned
     /// viewport was the build-37 field bug). Never fights an active gesture.
-    private func followOrRestore(anchor: ViewportAnchor?, holdsRow: Bool = false) {
+    private func followOrRestore(anchor: ViewportAnchor?, holdsRow: Bool = false,
+                                 gestureRow: (id: String, minY: CGFloat)? = nil) {
         collectionView.layoutIfNeeded()
         // A live gesture (finger down OR deceleration) owns the position in
         // BOTH branches. Restoring the anchor mid-deceleration is not benign:
@@ -280,7 +290,21 @@ final class TimelineCollectionController: UIViewController {
         // toward the bottom got their flick cancelled by every ~8Hz apply and
         // could never reach the repin zone. Appends land below the viewport,
         // so skipping the restore during a gesture doesn't visibly shift rows.
-        guard !userScrollActive else { return }
+        // Rows put ABOVE the reader do: an older page that lands while they
+        // scroll up (it loads by itself near the top) pushes what they read
+        // down by its whole height. Only then is the anchor restored mid-gesture.
+        // Moved by exactly what was put above it and never clamped, so a bounce at the
+        // top or a pull to refresh is left alone (nothing above moved: no shift). A
+        // reader still pinned is no longer at the bottom once a page lands above them.
+        if userScrollActive {
+            if let gestureRow, let i = rows.firstIndex(where: { $0.id == gestureRow.id }),
+               let minY = layout.rowMinY(i), abs(minY - gestureRow.minY) > 0.5 {
+                let cv = collectionView!
+                cv.contentOffset = CGPoint(x: cv.contentOffset.x, y: cv.contentOffset.y + minY - gestureRow.minY)
+                if isPinned() && minY > gestureRow.minY { setPinned(false) }
+            }
+            return
+        }
         if holdsRow, let anchor {
             restoreAnchor(anchor)
             revealOpened()
@@ -389,16 +413,35 @@ final class TimelineCollectionController: UIViewController {
     /// Reposition so the first anchor row still present sits where it was.
     /// None present (trimmed / mid-progressive-fill prefix): leave the clamped
     /// offset; the final slice of a fill restores it once the rows land.
+    /// The first row at or below the visible top (never the Load earlier row) and its
+    /// place in the content.
+    private func topVisibleRow() -> (id: String, minY: CGFloat)? {
+        guard let cv = collectionView, !rows.isEmpty else { return nil }
+        let y = cv.contentOffset.y + cv.adjustedContentInset.top
+        guard var i = layout.rowIndex(at: max(0, y)), i < rows.count else { return nil }
+        if case .loadEarlier = rows[i].content, i + 1 < rows.count { i += 1 }
+        guard let minY = layout.rowMinY(i) else { return nil }
+        return (rows[i].id, minY)
+    }
+
+    /// Where the offset goes so the first anchor row still present sits where it
+    /// was, clamped to the content; nil when none of them is present.
+    private func anchorTarget(_ anchor: ViewportAnchor) -> CGFloat? {
+        guard let cv = collectionView else { return nil }
+        for candidate in anchor.candidates {
+            guard let i = rows.firstIndex(where: { $0.id == candidate.rowID }),
+                  let minY = layout.rowMinY(i) else { continue }
+            let minOffset = -cv.adjustedContentInset.top
+            let maxOffset = max(minOffset, cv.contentSize.height - cv.bounds.height
+                                + cv.adjustedContentInset.bottom)
+            return min(max(minY + candidate.offsetDelta, minOffset), maxOffset)
+        }
+        return nil
+    }
+
     private func restoreAnchor(_ anchor: ViewportAnchor) {
         guard let cv = collectionView else { return }
-        var found: (index: Int, candidate: ViewportAnchor.Candidate)?
-        for candidate in anchor.candidates {
-            if let i = rows.firstIndex(where: { $0.id == candidate.rowID }) {
-                found = (i, candidate)
-                break
-            }
-        }
-        guard let found, let minY = layout.rowMinY(found.index) else {
+        guard let target = anchorTarget(anchor) else {
             // Anchor row not landed yet (mid-progressive-fill prefix). Kill
             // any in-flight AUTOMATIC animated adjustment anyway: when the
             // first fill slice shrinks contentSize below the reader's offset,
@@ -409,10 +452,6 @@ final class TimelineCollectionController: UIViewController {
             cv.setContentOffset(cv.contentOffset, animated: false)
             return
         }
-        let minOffset = -cv.adjustedContentInset.top
-        let maxOffset = max(minOffset, cv.contentSize.height - cv.bounds.height
-                            + cv.adjustedContentInset.bottom)
-        let target = min(max(minY + found.candidate.offsetDelta, minOffset), maxOffset)
         // ALWAYS set, no epsilon short-circuit: even a no-op-looking set must
         // run to cancel the automatic animated clamp described above (skipping
         // it when cur == target left the animation alive → offset drift).
@@ -570,6 +609,33 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         updateIntent()
         pinCodeHeaders()
+        loadEarlierNearTop()
+    }
+
+    /// The row count when the reader's scroll last asked for the older page: one ask per
+    /// page, asked again once the rows change (the page landed, or the row went away).
+    private var loadEarlierAskedAtCount: Int?
+    /// The offset the last scroll callback saw: which way the reader is going.
+    private var lastScrollY: CGFloat = 0
+
+    /// A reader scrolling up loads the older page by themselves, before they reach the
+    /// top, as a chat does: the Load earlier row stays for a tap (and is the retry after
+    /// a failure, which never re-asks by itself).
+    private func loadEarlierNearTop() {
+        guard let cv = collectionView else { return }
+        let y = cv.contentOffset.y
+        defer { lastScrollY = y }
+        guard userScrollActive, let first = rows.first else { return }
+        if let asked = loadEarlierAskedAtCount, asked == rows.count { return }
+        loadEarlierAskedAtCount = nil
+        guard case .loadEarlier(.ready) = first.content else { return }
+        let fromTop = y + cv.adjustedContentInset.top
+        guard TimelineAutoLoad.shouldLoadEarlier(distanceFromTop: fromTop,
+                                                 viewportHeight: cv.bounds.height,
+                                                 scrollingUp: y < lastScrollY)
+        else { return }
+        loadEarlierAskedAtCount = rows.count
+        onAction(.loadEarlier)
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,

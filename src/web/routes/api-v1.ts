@@ -4165,8 +4165,11 @@ apiV1Router.get('/sessions', async (req: Request, res: Response, next: NextFunct
 // is how a client knows it may ask for an older page. A replica relays a rich or
 // `before` read to the primary and answers with its build
 // (session-transcript-relay.ts). A `before` read is NEVER answered from the
-// exported file or a replica's bridge read: both serve the newest tail, and a
-// client prepending that as "older" rows would duplicate the conversation.
+// exported file, which serves the newest tail: a client prepending that as
+// "older" rows would duplicate the conversation. When the primary cannot answer
+// it, the replica reads the session's file on its host over the bridge in a
+// window that grows until it holds rows strictly older than `before`
+// (transcript-tail-window.ts), and only past its largest window says 503.
 apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { readSessionTranscript, exportSessionTranscripts, buildSessionTranscript, TRANSCRIPT_VISIBLE_MAX } = await import('../../core/session-projection.js')
@@ -4304,6 +4307,16 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
       if (rawBefore !== undefined) {
+        // The session's own file on its host holds the older rows too: a page its tail reaches is
+        // answered from there (rows strictly older than `before`, so nothing is prepended twice).
+        if (wantFresh) {
+          const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
+          const older = await buildTranscriptViaBridge(sessionId, { before: rawBefore, ...(visible ? { visible } : {}) }).catch(() => null)
+          if (older?.ok) {
+            answer(older.transcript, false, true)
+            return
+          }
+        }
         // The Mac may be heard already and not lead this session's host yet: "cannot be reached" was not true then.
         sendError(res, 503, 'page_unavailable', skipsMac === 'away'
           ? 'Older messages are read from the Mac, which is away or not connected to this session\'s machine yet'
@@ -4362,13 +4375,16 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       // primary: a phone must never take it for the fresh rows and drop a reply it
       // just showed (2026-12-08). Where no live read applies, the copy is unmarked.
       const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
-      const viaBridge = await buildTranscriptViaBridge(sessionId).catch(() => null)
+      // The page asked for (`since`, `visible`): the tail window grows until it holds it, so the
+      // answer reaches back to what the phone holds (core/sessions/transcript-tail-window.ts).
+      const viaBridge = await buildTranscriptViaBridge(sessionId, { ...(rawSince ? { since: rawSince } : {}), ...(visible ? { visible } : {}) }).catch(() => null)
       if (viaBridge?.ok) {
         // A replica's bridge builder is a separate slim implementation, so a rich
         // request gets a truthful `rich: false` here rather than a silent slim
         // answer. The row's `detailRef` is what the drawer falls back to (the
         // detail read relays to the primary), and absent that, the excerpt.
-        answer(viaBridge.transcript, false)
+        // It pages: an older page is relayed to the Mac, or read from the same file (above).
+        answer(viaBridge.transcript, false, true)
         return
       }
       freshMissed = viaBridge?.missed

@@ -289,10 +289,11 @@ struct TimelineAddedMenu: Hashable {
     var title: String { shown ? "Hide what Walnut added" : "Show what Walnut added (\(count))" }
 }
 
-/// What the Load earlier row says. One height for all three, so a tap never
-/// moves the rows below it.
+/// What the Load earlier row says. One height for all of them, so a tap never
+/// moves the rows below it. `needsMac`: the server said the older page is read
+/// from the Mac, which it cannot reach now (503 page_unavailable).
 enum TimelineLoadEarlierState: Int, Hashable {
-    case ready, loading, failed
+    case ready, loading, failed, needsMac
 }
 
 extension TimelineRowContent {

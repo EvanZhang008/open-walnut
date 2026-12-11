@@ -359,6 +359,9 @@ final class SessionConversationStore {
     /// enough to read on, small enough to paint at once. A Load earlier page is
     /// larger, because each one costs the reader a tap (a 2,300-row session took
     /// 12 taps at 20 lines a page).
+    /// How the companion's 503 page_unavailable starts when only the Mac could read the
+    /// older page and it is out of reach (src/web/routes/api-v1.ts; a server test pins it).
+    static let pageNeedsMacPrefix = "Older messages are read from the Mac"
     static let openVisibleRows = 20
     static let pageVisibleRows = 50
 
@@ -369,12 +372,14 @@ final class SessionConversationStore {
     private(set) var olderExists = false
     private(set) var loadingEarlier = false
     private(set) var loadEarlierFailed = false
+    /// The last older page was refused as one only the Mac reads, and it is out of reach.
+    private(set) var loadEarlierNeedsMac = false
     var showsLoadEarlier: Bool { canPage && olderExists && !historyMessages.isEmpty }
     /// Equality-gated, like `setStreaming`: reconcile runs per poll and turn end.
     private func setCanPage(_ value: Bool) { if canPage != value { canPage = value } }
     private func setOlderExists(_ value: Bool) { if olderExists != value { olderExists = value } }
     var loadEarlierState: TimelineLoadEarlierState {
-        loadingEarlier ? .loading : (loadEarlierFailed ? .failed : .ready)
+        loadingEarlier ? .loading : (loadEarlierNeedsMac ? .needsMac : (loadEarlierFailed ? .failed : .ready))
     }
 
     /// True from "created with a first message" until the first turn-start or
@@ -725,10 +730,17 @@ final class SessionConversationStore {
             // out of reach); a server from before the field says nothing and is the leader.
             reconcile(next, leaderBuilt: fresh && rich && next.rich != false,
                       settled: turnEndedAt.map { started - $0 >= Self.turnSettleSeconds } ?? true)
-            // Only a rich answer can say it pages; a slim poll's silence is not a
+            // Only a rich read can say it pages; a slim poll's silence is not a
             // no, and neither is a replica's fallback (`rich: false`, the Mac was
-            // out of reach for this one read): the row stays as it was.
-            if fresh && rich && next.rich != false { setCanPage(next.pageable == true) }
+            // out of reach for this one read) that says nothing: the row stays as
+            // it was. A fallback that says it pages does (the companion reads the
+            // older rows from the session's host): with the Mac away the page had
+            // no Load earlier at all (2026-12-11, a 355 MB session on a dev host).
+            if fresh && rich {
+                if next.pageable == true { setCanPage(true) } else if next.rich != false { setCanPage(false) }
+                // The Mac built this one itself: an older page that needed it may be read again.
+                if next.rich != false, loadEarlierNeedsMac { loadEarlierNeedsMac = false }
+            }
             transcriptMissing = false
             transcriptUnreadable = false
             loadedOnce = true
@@ -1230,6 +1242,7 @@ final class SessionConversationStore {
               let cursor = historyMessages.first?.createdAt else { return }
         loadingEarlier = true
         loadEarlierFailed = false
+        loadEarlierNeedsMac = false
         defer { loadingEarlier = false }
         do {
             let page = try await api.sessionTranscriptPage(
@@ -1247,6 +1260,9 @@ final class SessionConversationStore {
             guard isActive, !Task.isCancelled else { return }
             if let api = error as? APIError, case .server(409, "page_unavailable", _, _, _) = api {
                 setCanPage(false)
+            } else if let api = error as? APIError, case .server(503, "page_unavailable", let message, _, _) = api,
+                      message.hasPrefix(Self.pageNeedsMacPrefix) {
+                loadEarlierNeedsMac = true
             } else {
                 loadEarlierFailed = true
             }

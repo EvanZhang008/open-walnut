@@ -369,6 +369,11 @@ describe.skipIf(!BUN)('bounded reads: standalone daemon (bun)', () => {
     const tail = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist', tailBytes: 1000 })
     expect(tail.truncated).toBeUndefined()
     expect(String(tail.main).length).toBeLessThanOrEqual(1000)
+    // A tail read says whether its window started past the file's start (the companion grows it).
+    expect(tail.cut).toBe(true)
+    const wholeTail = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist-small', tailBytes: 64 * MB })
+    expect(wholeTail.cut).toBe(false)
+    expect(whole.cut).toBeUndefined()
 
     const sub = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist-sub' })
     expect(sub.main).toBe(lines.slice(0, 2).join(''))

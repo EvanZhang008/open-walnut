@@ -44,7 +44,7 @@ import { resolveCloudSessionHost, PrimaryUnreachableError } from '../../core/ses
 import { resolveHostOrAnswer } from './cloud-session-send.js'
 import { postSessionMessage, getSessionMessageStatus } from './session-send-v1.js'
 import { putLocalUploadChunk, putSessionUploadChunk, uploadChunkBody } from './session-upload-v1.js'
-import { transcriptFromJsonl, TRANSCRIPT_TAIL_BYTES } from '../../core/sessions/transcript-from-jsonl.js'
+import { parseTailRead, readTailWindowPage, type TailRead, type TailWant } from '../../core/sessions/transcript-tail-window.js'
 import { log } from '../../logging/index.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
 
@@ -170,6 +170,9 @@ export type BridgeTranscriptRead =
   | { ok: true; transcript: Record<string, unknown> }
   | { ok: false; why: 'refused' | 'failed' | 'timeout' | 'offline' | 'companion_owned' | 'no_lines' | 'stopped' | 'no_host'; missed?: 'slow_source' | 'source_failed' }
 
+/** How long one tail window's bridge read may take. */
+const TAIL_WINDOW_READ_MS = 10_000
+
 /** The daemon answered the read with a refusal (an older daemon's `not_owner`, an unknown sid). */
 class ReadRefusedError extends Error {}
 
@@ -178,8 +181,12 @@ class ReadRefusedError extends Error {}
  * bridge (read-history RPC), bounded by the bridge request's own deadline. A session its host's own
  * server runs is read too: the daemon judges a read by the Walnut of the session's latest spawn
  * (daemon-cloud-bridge.ts bridgeReadsSession). Main lane only, mirroring buildSessionTranscript's shape.
+ *
+ * `want` is the page asked for (the route's `since`, `visible` and `before`): the tail window grows
+ * until it holds that page (core/sessions/transcript-tail-window.ts). An older page the largest
+ * window does not reach answers `no_lines`.
  */
-export async function buildTranscriptViaBridge(sessionId: string): Promise<BridgeTranscriptRead> {
+export async function buildTranscriptViaBridge(sessionId: string, want: TailWant = {}): Promise<BridgeTranscriptRead> {
   // A session outside the projection's retention window resolves through the
   // primary; an unreachable primary is just another "no live read available
   // right now", and this caller already degrades to the synced file.
@@ -202,8 +209,11 @@ export async function buildTranscriptViaBridge(sessionId: string): Promise<Bridg
   // throws, so it is shared with joiners but never reused.
   const { coalescedSessionRead } = await import('../ws/bridge-read-history.js')
   try {
-    const transcript = await coalescedSessionRead(host, sessionId, () => readTranscriptViaBridge(host, sessionId))
-    return transcript ? { ok: true, transcript } : { ok: false, why: 'no_lines' }
+    // One read per window size, shared by every caller asking that size while nothing changed.
+    const read = (tailBytes: number): Promise<TailRead | null> =>
+      coalescedSessionRead(host, sessionId, () => readTailViaBridge(host, sessionId, tailBytes), `${sessionId}\u0000tail:${tailBytes}`)
+    const transcript = await readTailWindowPage(sessionId, want, read)
+    return transcript ? { ok: true, transcript: transcript as unknown as Record<string, unknown> } : { ok: false, why: 'no_lines' }
   } catch (err) {
     if (stopped) return { ok: false, why: 'stopped' }
     if (err instanceof BridgeTimeoutError) return { ok: false, why: 'timeout', missed: 'slow_source' }
@@ -211,13 +221,21 @@ export async function buildTranscriptViaBridge(sessionId: string): Promise<Bridg
   }
 }
 
-/** The transcript of the read, or null when it answered no lines (a stream keyed by another id, or none yet). */
-async function readTranscriptViaBridge(host: string, sessionId: string): Promise<Record<string, unknown> | null> {
+/**
+ * One tail window of the stream file, parsed (the read cache keeps the rows, never the window's
+ * megabytes of text), or null when it answered no lines (a stream keyed by another id, none yet, or
+ * a newest line larger than the window).
+ */
+async function readTailViaBridge(host: string, sessionId: string, tailBytes: number): Promise<TailRead | null> {
   const { bridgeRequest } = await import('../ws/bridge-registry.js')
-  const res = await bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes: TRANSCRIPT_TAIL_BYTES })
+  // Each window is bounded on its own, inside the page's TAIL_READ_BUDGET_MS, so a growing read
+  // answers well within the phone's 30 s request timeout.
+  const res = await bridgeRequest(host, 'read-history', { sid: sessionId, tailBytes }, TAIL_WINDOW_READ_MS)
   if (res.ok !== true) throw new ReadRefusedError(typeof res.error === 'string' ? res.error : 'read-history refused')
-  if (typeof res.main !== 'string' || res.main === '') return null
-  return transcriptFromJsonl(sessionId, res.main)
+  if (typeof res.main !== 'string') return null
+  // Empty and cut: the newest line is larger than the window, so a larger one holds rows.
+  if (res.main === '') return res.cut === true ? { rows: [], cut: true } : null
+  return parseTailRead(res.main, typeof res.cut === 'boolean' ? res.cut : undefined, tailBytes)
 }
 
 // ─── POST /sessions/:id/messages and GET /sessions/:id/messages/:messageId ──
