@@ -151,7 +151,7 @@ describe('a part found by its words when no answer was filed at its row (2026-12
   const ROW_AT = at(20)
   const SUMMARY = 'The tomatoes are staked, the beans climb the netting, and the compost bin was turned this morning before the rain.'
   const LATER = 'The squash flowered overnight; the bees were on it by nine.'
-  type Extra = Partial<{ replyEarlier: string; replyKey: string; reply: string; replyAt: string; replyWhole: string; entriesRead: Record<string, string>; ackUndo: Array<{ at: string; boxes: string[] }>; ackedAt: string }>
+  type Extra = Partial<{ closed: { at: string; by: string }; replyEarlier: string; replyKey: string; reply: string; replyAt: string; replyWhole: string; entriesRead: Record<string, string>; ackUndo: Array<{ at: string; boxes: string[] }>; ackedAt: string }>
   // A node's own update: his one message was answered and read long before; the part became the summary.
   const summarized = (extra: Extra = {}): OrgThread => {
     const t = thread([{ id: 'tm-00000000ab21', at: at(60), text: 'How are the beds?', answer: { at: at(59), text: 'Watered.' } }])
@@ -174,6 +174,13 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     expect(partStandingOf(read, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: null }, foot: 'read', how: 'read' })
     const pressed = summarized({ entriesRead: { description: ROW_AT }, ackUndo: [{ at: at(5), boxes: ['description'] }] })
     expect(partStandingOf(pressed, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).how).toBe('acknowledged')
+  })
+
+  it('his press read it and closed the card: read, acknowledged; closed another way: kept', () => {
+    const pressed = summarized({ ackUndo: [{ at: at(5), boxes: ['description'] }], closed: { at: at(5), by: 'human' } } as Extra)
+    expect(partStandingOf(pressed, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: null }, foot: 'read', how: 'acknowledged' })
+    const closed = summarized({ closed: { at: at(5), by: 'agent' } } as Extra)
+    expect(partStandingOf(closed, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).foot).toBe('kept')
   })
 
   it('the stored text is the part cut short by the store\'s own cut: its box', () => {

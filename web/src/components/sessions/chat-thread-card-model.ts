@@ -99,7 +99,8 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
  *            `history`): no record he read it, so never "Read"; drawn as "Updated since" (amendment 1 of
  *            2026-12-11; the step after gives it an Acknowledge of its own, with a mark the store keeps)
- *   kept     its box, open with nothing to press (a closed card, an answer still asked about): its words are on the card
+ *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
+ *            answer still asked about): its words are on the card, "On its card"
  *   updated  no box holds these words, and the card has words filed after this row: "Updated since"
  *   missing  no box holds them, and nothing newer: "Not on its card"
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
@@ -132,7 +133,11 @@ export function partStandingOf(t: OrgThread, shared: ReadonlySet<string>, now: n
     if (answer.ack) return { answer, foot: 'ack' };
     // Behind Earlier only because newer words replaced it: no record he read it.
     if (!hit.open && hit.b.history) return { answer, foot: 'replaced' };
-    if (!hit.open) return { answer, foot: 'read', how: ackRead(t, hit.b.ackId, filedAt(hit.b)) ? 'acknowledged' : 'read' };
+    const acked = ackRead(t, hit.b.ackId, filedAt(hit.b));
+    if (!hit.open) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
+    // Open with nothing to press: read where the store records his read of it (his press, which may
+    // close the card; an answer's known mark), else its words are on the card with no key.
+    if (acked || hit.b.exchange?.known) return { answer, foot: 'read', how: acked ? 'acknowledged' : 'read' };
     return { answer, foot: 'kept' };
   }
   const rowAt = Math.max(...[row.at, row.turnAt].map((x) => (x ? Date.parse(x) : Number.NaN)).filter(Number.isFinite));
