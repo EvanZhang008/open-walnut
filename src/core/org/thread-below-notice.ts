@@ -4,7 +4,8 @@
  * batch, never one wake per message (2026-12-08, the user: notify the leader, batched, sent after x
  * minutes or x messages, through Walnut's own robust mechanism; 15 minutes and 5 messages for now,
  * adjustable; 12-10, the VP: 60 minutes and 10 messages, as the 15 and 5 woke leaders 27 times in 12 hours,
- * each turn answered only with agent-ack). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
+ * each turn answered only with agent-ack; 12-11, the VP: 4 hours and 20 messages, as 60 and 10 still woke
+ * Main 3 times and another leader 16 in a day; the count is capped at what one notice keeps, 12). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
  * kept over a restart, retried every lap until it goes; it rides the leader's next message, or goes
  * on its own (a quiet turn, so the leader's board does not move) once its key holds `messages` parts
  * or its oldest waited `minutes` (held-notices-store.ts batchDue). One notice per leader session,
@@ -20,8 +21,8 @@ import { QUIET_NOTES_OUTCOME } from '../sessions/quiet-notes.js';
 
 export { threadsBelowOn, threadsBelowNow, setThreadsBelow } from './thread-below-switch.js';
 
-export const BELOW_NOTICE_MINUTES = 60;
-export const BELOW_NOTICE_MESSAGES = 10;
+export const BELOW_NOTICE_MINUTES = 240;
+export const BELOW_NOTICE_MESSAGES = 20;
 /** The held notice's key: one per leader session. */
 export const BELOW_NOTICE_KEY = `${QUIET_NOTE_KEY}threads-below`;
 /** The most of one message of his a notice quotes (the leader reads the thread for the rest). */

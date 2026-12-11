@@ -148,13 +148,14 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
  * passed on in request rq-924af4a49517): "leader also get a notification, but can batch them only
  * sned after x min or x messagef ... so far I think it make sense to be 15min and 5message. we can
  * adjust later". 12-10, the VP: 60 minutes or 10 messages (the 15 and 5 woke leaders 27 times in 12
- * hours, each turn answered only with agent-ack). A new member fails here until it is listed.
+ * hours, each turn answered only with agent-ack); 12-11: 4 hours or 20 messages (capped at the 12 one notice
+ * keeps). A new member fails here until it is listed.
  */
 const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
   'src/core/org/thread-below-notice.ts': {
     key: 'BELOW_NOTICE_KEY',
     owner: 'threads_below, lead task e7d47ac7 (commit acfe00b298)',
-    rule: 'his words on threads below a leader, sent once 10 messages or 60 minutes are held (org.below_notice_messages, org.below_notice_minutes)',
+    rule: 'his words on threads below a leader, sent once 20 messages (capped at 12) or 4 hours are held (org.below_notice_messages, org.below_notice_minutes)',
   },
 };
 

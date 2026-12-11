@@ -2,10 +2,10 @@
  * His words on a thread of a task below reach the leader in batches (experiment threads_below,
  * src/core/org/thread-below-notice.ts; held-notices-store.ts quietDueAt; held-notices-sweep.ts
  * deliverDueQuietNotes). Pinned here:
- *  - the rule: 60 minutes and 10 messages by default, config.yaml's org.below_notice_minutes and
+ *  - the rule: 4 hours and 20 messages by default (the count capped at FOLD_PARTS_MAX), config.yaml's org.below_notice_minutes and
  *    org.below_notice_messages when sane, a count never above what one notice keeps;
  *  - one notice per leader session holds every message, quoted, each once (a replay holds nothing);
- *  - an idle leader gets it on its own once 10 messages wait, or once the oldest waited 60 minutes,
+ *  - an idle leader gets it on its own once its count of messages wait, or once the oldest waited its minutes,
  *    not a minute before, through the real cold-hold lap and send path; other quiet notes keep the
  *    cold hold's max.
  * Real held-notices file, session store, queue and bus; only the runner's "is a turn running" answer
@@ -82,8 +82,8 @@ afterEach(async () => {
 });
 
 describe('the batch rule', () => {
-  it('60 minutes and 10 messages by default; the configured values when sane; the count capped by what a notice keeps', () => {
-    expect(RULE).toEqual({ afterMs: 60 * MIN, count: 10 });
+  it('4 hours and 20 messages by default, the count capped by what a notice keeps; the configured values when sane', () => {
+    expect(RULE).toEqual({ afterMs: 240 * MIN, count: Math.min(20, FOLD_PARTS_MAX) });
     expect(belowRuleOf({ below_notice_minutes: 2.5, below_notice_messages: 3 })).toEqual({ afterMs: 150_000, count: 3 });
     expect(belowRuleOf({ below_notice_minutes: -1, below_notice_messages: 0 })).toEqual(RULE);
     expect(belowRuleOf({ below_notice_minutes: 'soon', below_notice_messages: 2.5 })).toEqual(RULE);
