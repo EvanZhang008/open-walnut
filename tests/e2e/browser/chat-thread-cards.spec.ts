@@ -1,0 +1,254 @@
+/**
+ * Thread cards in the chat (experiment threads_chat_cards; web/src/components/sessions/chat-cards.tsx,
+ * chat-thread-card.tsx, src/lib/card-chat-pieces.ts). In a lead's chat a reply holds two threads'
+ * parts with words between them:
+ *
+ *  1. Cards (the default once the experiment is on): two cards and the words between them, in order;
+ *     each head shows the thread's title, its parent when it has one, and its state; no card tag shows.
+ *  2. Acknowledge on the card in the chat greys it there (Acknowledged, Undo) and the store reads the
+ *     same answer as read, as the Threads list shows; Undo puts it back in both.
+ *  3. Plain: today's reply, no card; the choice survives a reload.
+ *  4. While a reply streams the card is there from its opening line, and its end line arriving moves
+ *     nothing above the words.
+ *  5. The experiment off: no choice in the header and no card.
+ *
+ * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task whose threads
+ * file is written before its first read, so the threads, the Acknowledge and its Undo are the server's.
+ * The server holds threads_layers (its readers serve a thread's parent only with it on) and
+ * threads_ack_stays (it files the record a press's Undo names only with it on); every other switch is
+ * pinned on the page.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { loadHome } from './draft-helpers'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { cardOpenLine } from '../../../src/lib/card-tag'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Chat cards ${STAMP}`
+const SHOTS = process.env.CHAT_CARDS_SHOTS ?? 'test-results/chat-cards-shots'
+const made: string[] = []
+const lead = { task: '' }
+let releaseServer: RestoreServerFlags | null = null
+const T = { parent: 'th-00000000cc01', tomato: 'th-00000000cc02', compost: 'th-00000000cc03' }
+const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const REPLY_AT = at(20)
+const ASK = `CC_ASK where do the tomatoes go, and how is the compost? ${STAMP}`
+const PART_A = 'CC_TOMATO The seedlings go in the south bed, two feet apart.\n\n- water them each morning\n- stake them in June'
+const MID = 'CC_MID Between the two, the hose needs a new washer.'
+const PART_B = 'CC_COMPOST The heap is still warm; I turn it again on Friday.'
+const END_A = `<walnut-card thread="${T.tomato}" state="answered" latest="South bed, two feet apart"/>`
+const END_B = `<walnut-card thread="${T.compost}" state="working" latest="Turning it on Friday"/>`
+const WRITTEN = [cardOpenLine(T.tomato), PART_A, END_A, '', MID, '', cardOpenLine(T.compost), PART_B, END_B].join('\n')
+const ROWS = [
+  { role: 'user', text: ASK, timestamp: at(21), msgId: 'cc-u1' },
+  { role: 'assistant', text: `${PART_A}\n\n${MID}\n\n${PART_B}`, hidden: [cardOpenLine(T.tomato), END_A, cardOpenLine(T.compost), END_B].join('\n'), timestamp: REPLY_AT, msgId: 'cc-1' },
+]
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  for (const title of [`Beds ${STAMP}`, `Heap ${STAMP}`]) made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true })
+  const threads = [
+    { id: T.parent, title: `Spring planting ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(60), messages: [{ id: 'tm-00000000cc11', at: at(60), text: 'Plan the spring planting.', via: 'chat' }] },
+    {
+      id: T.tomato, title: `Tomato seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(21), updatedAt: REPLY_AT,
+      branchOf: { id: T.parent, by: 'node', at: at(21), via: 'said' },
+      messages: [{ id: 'tm-00000000cc21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: REPLY_AT, text: PART_A, part: true, sid: MOCK_SESSION_ID } }],
+    },
+    { id: T.compost, title: `Compost heap ${STAMP}`, titled: true, state: 'working', createdAt: at(21), updatedAt: REPLY_AT, messages: [{ id: 'tm-00000000cc31', at: at(21), text: 'How is the compost?', via: 'chat', sid: MOCK_SESSION_ID }] },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+  if (releaseServer) await releaseServer(request)
+})
+
+/** The lead's Threads on the Org page, in a page of its own beside the chat's. */
+async function openThreadsList(page: Page): Promise<Locator> {
+  await pinPageFlags(page, FLAGS, ['top_thread'])
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', `project:${PROJECT.trim().toLowerCase()}`)
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  return page.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"]:not([data-copy])`).first()
+}
+
+/** The chat over the mocked rows, the raw read answering each reply as written; the session belongs to the lead. */
+async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { 'cc-1': WRITTEN }) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = (rows as Array<{ msgId?: string }>).map((r) => ({ ...r, ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}) }))
+    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('CC_ASK', { timeout: 60_000 })
+  return { hist, errors, panel: page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`) }
+}
+
+const reply = (hist: Locator, words: string) => hist.locator('.session-msg', { hasText: words })
+const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
+
+/** The store reads the tomato answer as read: its message's read mark, the entry it is read, or the card closed by the press. */
+async function answerRead(request: APIRequestContext): Promise<boolean> {
+  const res = await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json() as { threads?: Array<{ id: string; closed?: unknown; entriesRead?: Record<string, unknown>; messages: Array<{ id: string; readAt?: string }> }> }
+  const t = res.threads?.find((x) => x.id === T.tomato)
+  if (!t) return false
+  return !!t.closed || !!t.messages.find((m) => m.id === 'tm-00000000cc21')?.readAt || Object.keys(t.entriesRead ?? {}).length > 0
+}
+
+/** What a reply's content holds, in order: words blocks and cards (by thread). */
+const sequence = (row: Locator) => row.locator('.session-msg-content').evaluate((el) => Array.from(el.children).flatMap((c) => {
+  if (c.matches('[data-testid="chat-thread-card"]')) return [`card:${(c as HTMLElement).dataset.threadId}`]
+  if (c.matches('.markdown-body')) return [`words:${(c.textContent ?? '').trim().slice(0, 8)}`]
+  return []
+}))
+
+async function shot(page: Page, target: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const box = await target.boundingBox()
+  if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
+}
+
+test('cards: two parts, the words between, heads with title, parent and state; Acknowledge greys it and Undo puts it back in both places', async ({ page, request, context }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread'])
+  const { hist, errors, panel } = await openChat(page)
+  const row = reply(hist, 'CC_MID')
+  await expect(cardOf(hist, T.tomato)).toBeVisible({ timeout: 30_000 })
+  await expect(cardOf(hist, T.compost)).toBeVisible()
+  expect(await sequence(row)).toEqual([`card:${T.tomato}`, 'words:CC_MID B', `card:${T.compost}`])
+  await expect(row).not.toContainText('<walnut-card')
+  // The heads: the title, the parent line, the state word.
+  const tomato = cardOf(hist, T.tomato)
+  await expect(tomato.getByTestId('chat-thread-card-title')).toHaveText(`Tomato seedlings ${STAMP}`)
+  await expect(tomato.getByTestId('org-thread-parent-link')).toHaveText(`Spring planting ${STAMP}`)
+  await expect(tomato.getByTestId('org-thread-state')).not.toHaveText('')
+  await expect(cardOf(hist, T.compost).getByTestId('org-thread-state')).not.toHaveText('')
+  await expect(tomato.getByTestId('chat-thread-card-words')).toContainText('two feet apart')
+  // The part's words are the chat's markdown (its list drawn).
+  await expect(tomato.locator('li')).toHaveCount(2)
+  // Only the answered part carries an Acknowledge.
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(cardOf(hist, T.compost).getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  // The control sits in the chat's header, Cards picked.
+  await expect(panel.getByTestId('chat-cards-cards')).toHaveAttribute('aria-checked', 'true')
+  await shot(page, row, 'cards-light')
+  await shot(page, panel.getByTestId('chat-cards-choice'), 'control-light')
+  await shot(page, tomato, 'card-with-parent-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, row, 'cards-dark')
+  await shot(page, panel.getByTestId('chat-cards-choice'), 'control-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // The Threads list in a page of its own: the answer's Acknowledge is there before his press in the chat.
+  const listPage = await context.newPage()
+  const listCard = await openThreadsList(listPage)
+  await expect(listCard).toBeVisible({ timeout: 30_000 })
+  const listAck = listPage.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"]`).locator('[data-testid="org-thread-entry-ack"]:visible, [data-testid="org-thread-ack"]:visible')
+  await expect(listAck).not.toHaveCount(0)
+  await page.bringToFront()
+  // Acknowledge in the chat: greyed in place, the store reads the answer as read.
+  const before = await tomato.boundingBox()
+  await tomato.getByTestId('chat-thread-card-ack').click()
+  await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
+  await expect(tomato.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
+  await expect.poll(() => answerRead(request), { timeout: 15_000 }).toBe(true)
+  const after = await tomato.boundingBox()
+  expect(Math.round(after!.y)).toBe(Math.round(before!.y))
+  await expect(tomato.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
+  await shot(page, row, 'acknowledged-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, row, 'acknowledged-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // The Threads list: the same answer is read there (no live Acknowledge for it any more).
+  await expect(listAck).toHaveCount(0, { timeout: 30_000 })
+  await listPage.screenshot({ path: `${SHOTS}/threads-list-after-chat-ack.png` }).catch(() => {})
+  // Undo in the chat puts it back in both.
+  await tomato.getByTestId('thread-ack-stay-undo').click()
+  await expect.poll(() => answerRead(request), { timeout: 15_000 }).toBe(false)
+  await expect(tomato).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(listAck).not.toHaveCount(0, { timeout: 30_000 })
+  expect(errors).toEqual([])
+})
+
+test('plain: the reply as today; the choice survives a reload; off: no choice and no card', async ({ page }) => {
+  const flags = await pinPageFlags(page, FLAGS, ['top_thread'])
+  const { hist, errors, panel } = await openChat(page)
+  await expect(cardOf(hist, T.tomato)).toBeVisible({ timeout: 30_000 })
+  await panel.getByTestId('chat-cards-plain').click()
+  const row = reply(hist, 'CC_MID')
+  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0)
+  await expect(row).toContainText('two feet apart')
+  await expect(row).not.toContainText('<walnut-card')
+  await shot(page, row, 'plain-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, row, 'plain-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.reload()
+  await expect(hist).toContainText('CC_MID', { timeout: 60_000 })
+  await expect(panel.getByTestId('chat-cards-plain')).toHaveAttribute('aria-checked', 'true')
+  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0)
+  await panel.getByTestId('chat-cards-cards').click()
+  await expect(cardOf(hist, T.tomato)).toBeVisible({ timeout: 30_000 })
+  // The experiment off: the header has no choice and the chat no card.
+  await flags.set({ threads_chat_cards: false })
+  await expect(panel.getByTestId('chat-cards-choice')).toHaveCount(0, { timeout: 15_000 })
+  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0)
+  await expect(reply(hist, 'CC_MID')).toContainText('two feet apart')
+  expect(errors).toEqual([])
+})
+
+test('streaming: the card is there from its opening line, and its end line moves nothing above the words', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread'])
+  const { hist, errors } = await openChat(page)
+  await expect(cardOf(hist, T.tomato)).toBeVisible({ timeout: 30_000 })
+  await waitForStream(page)
+  const delta = (d: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: d, msgId: 'cc-live' })
+  await delta(`CC_LIVE first a word.\n\n${cardOpenLine(T.compost)}\n`)
+  const live = reply(hist, 'CC_LIVE')
+  const card = live.getByTestId('chat-thread-card')
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  await expect(card).toHaveAttribute('data-closed', 'false')
+  await delta('CC_STREAM the heap is turned.\n')
+  await expect(card.getByTestId('chat-thread-card-words')).toContainText('CC_STREAM')
+  const top = async () => {
+    const r = await live.boundingBox()
+    const w = await card.getByTestId('chat-thread-card-words').boundingBox()
+    return Math.round((w!.y - r!.y) * 10) / 10
+  }
+  const was = await top()
+  await delta(`${END_B}\n`)
+  await expect(card).toHaveAttribute('data-closed', 'true')
+  const now2 = await top()
+  console.log(`CHAT-CARDS words top from the row's top: ${was} px before the end line, ${now2} px after`)
+  expect(now2).toBe(was)
+  await expect(live).not.toContainText('<walnut-card')
+  expect(errors).toEqual([])
+})

@@ -110,6 +110,7 @@ const RAW = ['message-about.ts readAboutTag', 'message-about.ts stripAboutTag']
 const NOT_A_READER: Record<string, string> = {
   'card-tag.ts cardTagLine': 'writes the line',
   'card-tag.ts cardOpenLine': 'writes the opening line',
+  'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
   'card-pairs.ts openingOf': 'judges one whole tag',
   'card-pairs.ts cardPairs': 'says which words each thread holds, across a turn\'s messages (part 7)',
@@ -504,6 +505,10 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of a hidden run drawn in place (hiddenItems): a tag over lines is one item'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],
+    ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'every line of the reply as written, its inline openings moved first'],
+    ['src/lib/card-chat-pieces.ts', 'cardSpans', 'lines', 'the same lines cut before a tag still being written'],
+    ['src/lib/card-chat-pieces.ts', 'readCardTags', 'whole', 'the whole reply (so cut), as the live card reads it'],
+    ['src/lib/card-chat-pieces.ts', 'readCardTags', 'tagOf', 'one whole tag, every line cardSpans gave it'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
@@ -531,9 +536,11 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
   const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
   const callsOf = (name: string) => files.flatMap((f) => codeLines(f).filter(([, l]) => new RegExp(`\\b${name}\\(`).test(l) && !new RegExp(`function ${name}\\(`).test(l)).map(() => f))
 
-  it('cardPairs is called by the reader (card-tag.ts) only, and the live reader reads the turn as the server does', () => {
-    expect([...new Set(callsOf('cardPairs'))]).toEqual(['src/lib/card-tag.ts'])
-    expect([...new Set(callsOf('openingOf'))]).toEqual(['src/lib/card-tag.ts'])
+  it('cardPairs is called by the reader (card-tag.ts) and the chat\'s cards only, and the live reader reads the turn as the server does', () => {
+    // The chat's thread cards (card-chat-pieces.ts, threads_chat_cards) place each thread's part by
+    // the same pairs (cardPairs `owners`), and keep only the threads the reader reads.
+    expect([...new Set(callsOf('cardPairs'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
+    expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
     expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
     // Less underApart (threads_followup_joins) until the phone's port of cardStreamParts reads it: cases.json is shared.
