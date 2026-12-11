@@ -95,21 +95,22 @@ describe('a host-judged session', () => {
   it('a send and an interrupt go to its host, with their source; nothing is delivered here', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const { sent } = fakeSide()
     await hostRow()
     bus.emit(EventNames.SESSION_SEND, { sessionId: HOST_SID, message: 'hello' }, ['*'], { source: 'mobile' })
     bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: HOST_SID }, ['*'], { source: 'mobile' })
-    await settle(50)
-    expect(sent.map((s) => `${s.op}:${s.host}`)).toEqual(['send:devbox', 'interrupt:devbox'])
+    await vi.waitFor(() => expect(sent.map((s) => `${s.op}:${s.host}`)).toEqual(['send:devbox', 'interrupt:devbox']))
     expect(sent[0].body).toMatchObject({ sessionId: HOST_SID, message: 'hello', busSource: 'mobile' })
+    // Quiet time for the negative: nothing of it is delivered here.
+    await settle(50)
     expect(h.writes).toEqual([])
   })
 
   it('a send takes the lines queued here for it to its host\'s queue; a refused one puts them back', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     await hostRow()
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
     await enqueueMessage(HOST_SID, 'hello [with its hints]', { id: 'qm-host-1', sentBy: 'person' })
@@ -261,7 +262,7 @@ describe('a host-judged session', () => {
   it('its result runs no turn end here: no processNext, no record write; a legacy result still does', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     fakeSide()
     await hostRow()
     const next = vi.spyOn(h.internals, 'processNext')
@@ -298,10 +299,9 @@ describe('a host-judged session', () => {
     r.syncLane(HOST_SID, 'lane-x')
     const undo = r.markExpectedTeardown(HOST_SID, 'restart')
     undo?.()
-    await settle(20)
-    expect(calls.map((c) => `${c.target}.${c.member}`)).toEqual([
+    await vi.waitFor(() => expect(calls.map((c) => `${c.target}.${c.member}`)).toEqual([
       'runner.isBackgroundWorkActive', 'runner.syncLane', 'session.markExpectedTeardown', 'session.undoExpectedTeardown',
-    ])
+    ]))
     // The sid rides the body, never args (host-calls.ts hostCallArgs).
     expect(calls[0]).toMatchObject({ sid: HOST_SID, args: [] })
     expect(calls[1]).toMatchObject({ sid: HOST_SID, args: ['lane-x'] })
@@ -435,7 +435,7 @@ describe('the leader parses no line of a host-judged session', () => {
     _resetLineParseCountForTesting()
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     fakeSide()
     await hostRow()
     bus.emit(EventNames.SESSION_SEND, { sessionId: HOST_SID, message: 'hello' }, ['*'], { source: 'mobile' })

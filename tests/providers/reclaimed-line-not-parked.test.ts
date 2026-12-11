@@ -50,7 +50,7 @@ describe('a line handed back by a process end reaches the next process', () => {
   it('the process ended before the resend: a "waiting" answer is not a delivery, the line is resumed once', async () => {
     const h = harness({ script: waitingOnResend })
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'q2')
     await h.internals.injectMidTurn(SID)
     await settle()
@@ -81,7 +81,7 @@ describe('a line handed back by a process end reaches the next process', () => {
       },
     })
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'q1', { lineUuid: UUID })
     await h.internals.processNext(SID)
     await vi.waitFor(() => expect(h.resumes.join('\n')).toContain('q1'), { timeout: 5000 })
@@ -93,7 +93,7 @@ describe('a line handed back by a process end reaches the next process', () => {
   it('a live process answering "waiting" keeps the line in place: no second copy, no resume', async () => {
     const h = harness({ script: waitingOnResend })
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'q3', { lineUuid: UUID })
     await h.internals.injectMidTurn(SID)
     await settle(300)
@@ -106,7 +106,7 @@ describe('a line handed back by a process end reaches the next process', () => {
   it('after an end, a pipe the transport found alive again keeps a "waiting" answer: no stop, no resume', async () => {
     const h = harness({ running: false, script: waitingOnResend })
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     quietExit(h)
     await settle()
     // The same sid's CLI came back without this object (the daemon resumed it, or a

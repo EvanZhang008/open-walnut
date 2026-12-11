@@ -100,7 +100,7 @@ async function legacyAtRest(): Promise<Harness> {
   Object.assign(h.session, { _active: false, _transport: undefined, pid: null })
   await updateSessionRecord(SID, { host: 'devbox', cwd: WS, process_status: 'stopped', pid: undefined } as never)
   h.runner.init()
-  await settle(100)
+  await h.runner.initialized
   await enqueueMessage(SID, 'wake up', { id: 'qm-fp-1', sentBy: 'person' })
   return h
 }
@@ -109,7 +109,7 @@ async function legacyAtRest(): Promise<Harness> {
 async function hostJudgedStopped(status: 'stopped' | 'idle' = 'stopped'): Promise<Harness> {
   const h = harness()
   h.runner.init()
-  await settle(100)
+  await h.runner.initialized
   await applyHanded({
     hostId: 'devbox', renames: [], cursor: { logId: 'L', seq: 1 },
     rows: [{ sid: HOST_SID, born: true, patch: { claudeSessionId: HOST_SID, taskId: 'gate-task-b', project: 'p', host: 'devbox', cwd: WS, judge: 'host', process_status: status, startedAt: 'x', lastActiveAt: 'x', messageCount: 0 } }],

@@ -31,7 +31,7 @@ describe('G1 (and M4b): two lines queued behind a turn, a crash between them bei
   it('a turn end never counts a line as taken: the second line is still queued when the CLI crashes', async () => {
     const h = harness()
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'm1')
     await h.internals.injectMidTurn(SID)
     await enqueueMessage(SID, 'm2')
@@ -46,8 +46,7 @@ describe('G1 (and M4b): two lines queued behind a turn, a crash between them bei
     h.lifecycle(l1, 'started')
     await settle()
     turnEnds(h) // turn B ends; m2 is still waiting in the CLI's queue
-    await settle(200)
-    expect(await rows()).toEqual(['m2:processing'])
+    await vi.waitFor(async () => expect(await rows()).toEqual(['m2:processing']))
     crash(h)
     await settle(300)
     // Not lost: back in the queue, and anything written for it again carries its own uuid.
@@ -95,6 +94,8 @@ describe('G3 (B4): the CLI took the line, the reply never came', () => {
     await enqueueMessage(SID, 'deploy the fix')
     const [row] = await getQueue(SID)
     await h.internals.processNext(SID)
+    await vi.waitFor(async () => expect(await isMessageQueued(SID, row.id)).toBe(false))
+    // Quiet time for the negative: the started line is never reported failed.
     await settle(150)
     expect(named(h, EventNames.SESSION_BATCH_FAILED, row.id)).toHaveLength(0)
     expect(await isMessageQueued(SID, row.id)).toBe(false)
@@ -134,8 +135,7 @@ describe('G4: a second send while the first is being confirmed', () => {
     await enqueueMessage(SID, 'second')
     const secondId = (await getQueue(SID)).find((m) => m.message === 'second')!.id
     const secondRun = h.internals.injectMidTurn(SID)
-    await settle(500)
-    expect(named(h, EventNames.SESSION_DELIVERY_HELD, secondId)).toHaveLength(1)
+    await vi.waitFor(() => expect(named(h, EventNames.SESSION_DELIVERY_HELD, secondId)).toHaveLength(1))
     await Promise.allSettled([firstRun, secondRun])
     // 'second' never reached the daemon ahead of 'first' being settled.
     expect(sends.every((s) => s.message === 'first')).toBe(true)
@@ -254,6 +254,8 @@ describe('G7 (B1): a server restart (deploy) while lines wait in the CLI queue',
     await loadQueue()
     const h2 = harness({ task: 'gate-task-2' })
     await h2.internals.processNext(SID)
+    await vi.waitFor(() => expect(h2.writes.length).toBeGreaterThan(0))
+    // Quiet time for the negative: nothing else is written for them, under any other uuid.
     await settle(300)
     const resent = h2.writes.map((w) => ({ uuid: w.uuid, text: w.message, dedupe: w.dedupe }))
     expect(resent.length).toBeGreaterThan(0)
@@ -274,6 +276,8 @@ describe('G7 (B1): a server restart (deploy) while lines wait in the CLI queue',
     await enqueueMessage(SID, 'new question after the deploy')
     const h2 = harness({ task: 'gate-task-2' })
     await h2.internals.processNext(SID)
+    await vi.waitFor(() => expect(h2.writes.some((w) => w.message.includes('only aside'))).toBe(true))
+    // Quiet time for the negative: the old line goes out under no new uuid.
     await settle(300)
     const carriesOld = h2.writes.filter((w) => w.message.includes('only aside'))
     expect(carriesOld.length).toBeGreaterThan(0)
@@ -288,7 +292,7 @@ describe('G8: a CLI that reports no command_lifecycle (2.1.88) absorbed a mid-tu
   it('the absorbed line is not handed to the resumed CLI again (base behavior)', async () => {
     const h = harness({ lifecycle: false })
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'absorbed aside')
     await h.internals.injectMidTurn(SID)
     turnEnds(h) // turn A (which answered the aside) ends
@@ -296,7 +300,7 @@ describe('G8: a CLI that reports no command_lifecycle (2.1.88) absorbed a mid-tu
     await enqueueMessage(SID, 'next question')
     Object.assign(h.session, { _processStatus: 'idle', _turnResultEmitted: true, resultEmitted: true })
     await h.internals.processNext(SID)
-    await settle(100)
+    await vi.waitFor(() => expect(h.writes.map((w) => w.message)).toContain('next question'))
     crash(h) // turn B dies
     await settle(300)
     expect((await rows()).some((r) => r.startsWith('absorbed aside'))).toBe(false)

@@ -91,7 +91,7 @@ describe('a send that parks on the gone folder of a host-run session', () => {
   it('a peer\'s forced message reopens the COMPLETE task at send time', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost()
     const atError = phaseAtError(id)
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
@@ -107,7 +107,7 @@ describe('a send that parks on the gone folder of a host-run session', () => {
   it('a task waiting on the user gets the edge before the park\'s error, never after it', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost('NEED_ACTION')
     const atError = phaseAtError(id)
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
@@ -123,7 +123,7 @@ describe('a send that parks on the gone folder of a host-run session', () => {
   it('Walnut\'s own redelivery of it reopens nothing by itself', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost()
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
     await enqueueMessage(SID, 'a notice', { id: 'qm-park-notice', sentBy: 'agent' })
@@ -147,7 +147,7 @@ describe('every other way a send\'s wait ends', () => {
     _setActiveLeaderSideForTesting({ sendToHost: async () => { sent++; return { ok: false, error: 'busy' } } } as unknown as LeaderSide)
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost()
     const atError = phaseAtError(id)
     await sendPeer('refused')
@@ -166,7 +166,7 @@ describe('every other way a send\'s wait ends', () => {
     _setActiveLeaderSideForTesting({ sendToHost: async () => { if (side.down) throw new Error('the host devbox is not connected'); return { ok: true } } } as unknown as LeaderSide)
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost()
     await sendPeer('kept-source')
     await settle(300)
@@ -182,7 +182,7 @@ describe('every other way a send\'s wait ends', () => {
     _setActiveLeaderSideForTesting({ sendToHost: async () => { throw new Error('the host devbox is not connected') } } as unknown as LeaderSide)
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost('NEED_ACTION')
     await sendPeer('late')
     await settle(300)
@@ -197,7 +197,7 @@ describe('every other way a send\'s wait ends', () => {
     _setActiveLeaderSideForTesting({ sendToHost: async () => { throw new Error('the host devbox is not connected') } } as unknown as LeaderSide)
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     const id = await completedTaskOnHost()
     await sendPeer('taken-back')
     await settle(300)

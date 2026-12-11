@@ -49,7 +49,7 @@ function promptPending(h: Harness, toolName = 'Write', opts: { shown?: boolean }
 async function started(opts: Parameters<typeof harness>[0] = {}) {
   const h = harness(opts)
   h.runner.init()
-  await settle(200)
+  await h.runner.initialized
   return h
 }
 
@@ -101,10 +101,12 @@ describe('a pending permission prompt and the messages queued behind it', () => 
     await settle()
     ;(h.session as unknown as { _pendingPermissionRequests: Map<string, unknown> })._pendingPermissionRequests.clear()
     bus.emit(EventNames.SESSION_PERMISSION_RESOLVED, { sessionId: SID, requestId: PROMPT, allowed: false, cancelled: true } as never, ['*'], { source: 'test' })
+    // No prompt is left to wait for, so the row no longer says it waits for one.
+    await vi.waitFor(() => expect(heldRows(SID)?.size ?? 0).toBe(0))
+    // Quiet time for the negative: what waited behind it is not sent.
     await settle(200)
     expect(h.writes).toEqual([])
     expect(await rows()).toEqual(['peer message:pending'])
-    // No prompt is left to wait for, so the row no longer says it waits for one.
     expect(heldRows(SID)?.size ?? 0).toBe(0)
   })
 
@@ -126,8 +128,7 @@ describe('a pending permission prompt and the messages queued behind it', () => 
     await enqueueMessage(SID, 'what the user typed', { closesPrompt: true })
     await h.internals.injectMidTurn(SID)
     await vi.waitFor(async () => expect(await rows()).not.toContain('what the user typed:pending'))
-    await settle(300)
-    expect(h.writes.map((w) => w.message).join('\n\n')).toBe('subtask notice\n\nwhat the user typed')
+    await vi.waitFor(() => expect(h.writes.map((w) => w.message).join('\n\n')).toBe('subtask notice\n\nwhat the user typed'))
     expect(p.answers()).toEqual(['deny'])
   })
 
@@ -186,6 +187,8 @@ describe('a pending permission prompt and the messages queued behind it', () => 
     expect(heldRows(SID)?.size).toBe(1)
     ;(h.session as unknown as { _pendingPermissionRequests: Map<string, unknown> })._pendingPermissionRequests.clear()
     bus.emit(EventNames.SESSION_PERMISSION_RESOLVED, { sessionId: SID, requestId: PROMPT, allowed: false, expired: true } as never, ['*'], { source: 'test' })
+    await vi.waitFor(() => expect(heldRows(SID)?.size ?? 0).toBe(0))
+    // Quiet time for the negative: the expired prompt wakes nothing.
     await settle(200)
     expect(heldRows(SID)?.size ?? 0).toBe(0)
     expect(h.writes).toEqual([])

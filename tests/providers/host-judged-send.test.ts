@@ -76,7 +76,7 @@ describe('a line that did not reach its host', () => {
   it('a send whose link is down stays queued here and goes when the host links again, once', async () => {
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     await hostRow()
     const { enqueueMessage, getQueue } = await import('../../src/core/session-message-queue.js')
     await enqueueMessage(HOST_SID, 'hello', { id: 'qm-h2-1', sentBy: 'person' })
@@ -108,7 +108,7 @@ describe('a line that did not reach its host', () => {
     try {
       const h = harness()
       h.runner.init()
-      await settle(100)
+      await h.runner.initialized
       await hostRow()
       const { enqueueMessage } = await import('../../src/core/session-message-queue.js')
       await enqueueMessage(HOST_SID, 'hello', { id: 'qm-h2-unsent', sentBy: 'person' })
@@ -177,7 +177,7 @@ describe('a row parked here on the gone folder', () => {
     // Review N2 (2026-11-24): the row that waited must never go after the line sent later.
     const h = harness()
     h.runner.init()
-    await settle(100)
+    await h.runner.initialized
     await hostRow()
     const { enqueueMessage, parkMessages, getQueue } = await import('../../src/core/session-message-queue.js')
     const waited = await enqueueMessage(HOST_SID, 'waited on the folder', { id: 'qm-h2-waited' })

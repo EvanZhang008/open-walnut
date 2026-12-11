@@ -212,7 +212,7 @@ async function legacyAtRest(host: string): Promise<Harness> {
   Object.assign(h.session, { _active: false, _transport: undefined, pid: null })
   await updateSessionRecord(SID, { host, process_status: 'stopped', pid: undefined } as never)
   h.runner.init()
-  await settle(100)
+  await h.runner.initialized
   await enqueueMessage(SID, 'hello again', { id: 'qm-rest-1', sentBy: 'person' })
   return h
 }

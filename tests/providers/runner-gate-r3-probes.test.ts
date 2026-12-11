@@ -47,7 +47,7 @@ describe('Q1: two lines queued behind a turn; the first runs, then the CLI crash
     const h = harness({ script: async () => !dead })
     const resumeArgs = recordResumes(h)
     h.runner.init()
-    await settle(200)
+    await h.runner.initialized
     await enqueueMessage(SID, 'm1')
     await h.internals.injectMidTurn(SID)
     await enqueueMessage(SID, 'm2')
@@ -60,10 +60,12 @@ describe('Q1: two lines queued behind a turn; the first runs, then the CLI crash
     turnEnds(h); await settle(200)
     dead = true
     crash(h)
+    await vi.waitFor(() => expect(h.resumes.length).toBeGreaterThan(0))
+    // Quiet time for the negative: m2 goes out once, and m1 is not resent.
     await settle(800)
     const resumed = h.resumes.map((m, i) => ({ text: m, uuid: resumeUuid(resumeArgs, i) }))
     for (const s of h.resumeSettles) s(true)
-    await settle(300)
+    await vi.waitFor(async () => expect(await rows()).toEqual([]))
     expect({ resumed, rowsAfter: await rows() }).toEqual({ resumed: [{ text: 'm2', uuid: l2 }], rowsAfter: [] })
   })
 })
@@ -91,7 +93,7 @@ async function restartWithQueuedLine(fateOnResend: { fate: string; state?: strin
   })
   const resumeArgs = recordResumes(h2)
   h2.runner.init()
-  await settle(200)
+  await h2.runner.initialized
   await h2.internals.processNext(SID)
   await settle(300)
   return { h, h2, sent, resumeArgs, kill: () => { dead = true } }
@@ -110,17 +112,15 @@ describe('Q2 (B2): restart, the daemon says the line waits in the live CLI, then
     expect(hasUntakenLines(SID)).toBe(true)
     kill()
     crash(h2)
-    await settle(800)
     // It went back to the queue and out to the next process, under the same uuid.
-    expect(h2.resumes).toEqual(['aside before the deploy'])
+    await vi.waitFor(() => expect(h2.resumes).toEqual(['aside before the deploy']))
     expect(resumeUuid(resumeArgs)).toBe(sent)
   })
 
   it('the CLI names the line after the restart: it leaves the queue, and a crash after that resends nothing', async () => {
     const { h2, sent, kill } = await restartWithQueuedLine({ fate: 'waiting' }, false)
     h2.lifecycle(sent, 'started')
-    await settle(200)
-    expect(await rows()).toEqual([])
+    await vi.waitFor(async () => expect(await rows()).toEqual([]))
     kill()
     crash(h2)
     await settle(500)
@@ -144,12 +144,13 @@ describe('Q4: an unconfirmed mid-turn line that the CLI later starts', () => {
     await enqueueMessage(SID, 'aside whose ack was lost')
     const [row] = await getQueue(SID)
     await h.internals.injectMidTurn(SID)
-    await settle(200)
     // Unanswered is a wait the user is told about, not a failed send (slow-host-delivery.test.ts).
-    expect(named(h, EventNames.SESSION_DELIVERY_HELD, row.id)).toHaveLength(1)
+    await vi.waitFor(() => expect(named(h, EventNames.SESSION_DELIVERY_HELD, row.id)).toHaveLength(1))
+    // Quiet time for the negative: no failure follows the hold.
+    await settle(200)
     expect(named(h, EventNames.SESSION_BATCH_FAILED, row.id)).toHaveLength(0)
     h.lifecycle(h.writes[0].uuid!, 'started')
-    await settle(200)
+    await vi.waitFor(() => expect(named(h, EventNames.SESSION_MESSAGES_DELIVERED, row.id).map((e) => e.data)).toEqual([expect.objectContaining({ count: 1, messageIds: [row.id] })]))
     const late = named(h, EventNames.SESSION_MESSAGES_DELIVERED, row.id).map((e) => e.data)
     expect(late).toEqual([expect.objectContaining({ count: 1, messageIds: [row.id] })])
   })
@@ -163,7 +164,7 @@ describe('Q5 (MU4): a Stop lands while a write is on its way, and the dead proce
     await enqueueMessage(SID, 'rewrite the importer')
     const [row] = await getQueue(SID)
     const run = h.internals.processNext(SID)
-    await settle(150)
+    await vi.waitFor(() => { expect(h.writes).toHaveLength(1); expect(h.runner.currentTurn(SID)).toBeDefined() })
     // The turn this write opened, as a caller awaiting it sees it.
     const turn = h.runner.currentTurn(SID)
     expect(turn).toBeDefined()
@@ -172,6 +173,8 @@ describe('Q5 (MU4): a Stop lands while a write is on its way, and the dead proce
     await settle(150)
     release()
     await Promise.race([run, settle(12_000)])
+    await vi.waitFor(async () => expect(await rows()).toEqual(['rewrite the importer:parked']))
+    // Quiet time for the negative: the parked line is resumed on no fresh process.
     await settle(300)
     expect(h.resumes).toEqual([])
     expect(named(h, EventNames.SESSION_BATCH_FAILED, row.id)).toHaveLength(1)
@@ -212,7 +215,7 @@ describe('P4: a session past the line bound settles its oldest line by its write
       await enqueueMessage(SID, `aside ${i}`)
       await h.internals.injectMidTurn(SID)
     }
-    await settle(200)
+    await vi.waitFor(async () => expect(await getQueue(SID)).toHaveLength(64))
     const left = (await getQueue(SID)).map((m) => m.message)
     expect(left).toHaveLength(64)
     expect(left).not.toContain('aside 0')
