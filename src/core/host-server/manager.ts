@@ -222,8 +222,9 @@ export function createHostServerManager(deps: ManagerDeps) {
    * server there running (a fresh report in the view, the link up): the host's readers (session judges, history reads,
    * resumes) keep it as running through the steps instead of reading it away for their length and
    * closing what they just opened. A configure that replaces the process shows as its own report's
-   * phase (firstReport's look: the new pid is not running until it reports). Any other reconcile (a
-   * settings change) cycles the phase as before, and its copy target hears ready again.
+   * phase (firstReport's look: the new pid is not running until it reports). A config write's soft
+   * pass keeps a running view the same way (reconcileOnce), so its copy target hears no ready for it:
+   * each copy runs its own round on the change it carries. Any other reconcile cycles the phase as before.
    */
   function stepPatch(hostKey: string, patch: Partial<HostServerView>): Partial<HostServerView> {
     const v = view(hostKey)
@@ -829,8 +830,9 @@ export function createHostServerManager(deps: ManagerDeps) {
     const early = lookedEarly.get(hostKey)
     lookedEarly.delete(hostKey)
     // A soft pass (a config write's) finds the host as the last pass left it: a view running with its server
-    // on a live link stays running through this pass's steps, as this pass's own first look would keep it
-    // (stepPatch); what the steps then read of the server still sets the view. Without it every config write
+    // (its last report, at most one status poll old) on a live link stays running through this pass's steps,
+    // as this pass's own first look would keep it (stepPatch); what the steps then read of the server (its
+    // configure's answer, refreshStatus) still sets the view. Without it every config write
     // read each running host as checking for its pass, and the leader's session side, which keeps a host's
     // channel only while its view runs, closed it and dialed again (2026-12-11, S6 of
     // host-judged-session-cluster-e2e.test.ts).
@@ -924,7 +926,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       if (self === true) return asThisComputer(hostKey, host, 'No Walnut server runs on this host by default: it is this computer, which runs Walnut already.')
       if (self === null) {
         const later = tryLater.later(hostKey, 'unsure')!
-        set(hostKey, { enabled: true, phase: 'checking', message: `Waiting to tell whether this host is this computer (its own Walnut server is not linked yet). Walnut looks again in ${inWords(later.ms)}.` })
+        set(hostKey, stepPatch(hostKey, { enabled: true, phase: 'checking', message: `Waiting to tell whether this host is this computer (its own Walnut server is not linked yet). Walnut looks again in ${inWords(later.ms)}.` }))
         return
       }
     }
