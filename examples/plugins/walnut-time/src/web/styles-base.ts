@@ -238,7 +238,7 @@ export const BASE_CSS = `
 .wt-trend-day:hover { background: var(--bg-hover, color-mix(in srgb, var(--fg-muted) 10%, transparent)); }
 
 .wt-trend-day.is-selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 

@@ -102,7 +102,7 @@
   flex: none;
   padding: 0 6px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent-subtle);
   color: var(--accent-text);
   font: 600 var(--font-size-sm)/18px ui-monospace, 'SF Mono', Menlo, monospace;
 }
@@ -141,7 +141,7 @@
   color: var(--fg-muted);
   cursor: pointer;
 }
-.tree-path-caret[aria-expanded="true"] { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tree-path-caret[aria-expanded="true"] { color: var(--accent-text); background: var(--accent-subtle); }
 :is(.tree-path-seg-main, .tree-path-caret):hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 :is(.tree-path-seg-main, .tree-path-caret):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tree-path-hint {

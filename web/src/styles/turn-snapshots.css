@@ -19,7 +19,7 @@
   background: color-mix(in srgb, var(--warning) 7%, transparent);
   flex: 0 0 auto;
 }
-.turns-strip-ok { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--fg); }
+.turns-strip-ok { background: var(--accent-subtle); color: var(--fg); }
 .turns-strip > span { flex: 1 1 auto; min-width: 0; }
 /* Its × (NoticeClose, the family's look) at the end of the line. */
 .turns-strip > .turns-strip-close { flex: none; margin: -4px -4px -4px 0; }
@@ -48,7 +48,7 @@
   font: inherit;
 }
 .turns-row:hover { background: var(--bg-hover); }
-.turns-item.is-selected > .turns-row { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.turns-item.is-selected > .turns-row { background: var(--accent-subtle); }
 /* A turn's label wraps whole (`wn-title`, SessionTurnsView.tsx). */
 .turns-row-title {
   grid-area: title;
@@ -78,7 +78,7 @@
   cursor: pointer;
 }
 .turns-file:hover { background: var(--bg-hover); }
-.turns-file.is-selected { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.turns-file.is-selected { background: var(--accent-subtle); }
 .turns-file-status { flex: none; width: 12px; font-weight: 700; text-align: center; }
 .turns-file-status.is-added { color: var(--success); }
 .turns-file-status.is-deleted { color: var(--error); }
@@ -117,7 +117,7 @@
   padding: 5px 12px;
   font-size: var(--font-size-sm);
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: var(--accent-subtle);
 }
 .turns-review-bar > span { flex: 1 1 auto; }
 

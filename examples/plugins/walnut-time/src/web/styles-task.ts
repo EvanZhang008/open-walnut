@@ -54,14 +54,14 @@ export const TASK_CSS = `
   cursor: pointer;
   font-variant-numeric: tabular-nums;
 }
-.wt-chip:hover { background: var(--accent-subtle, color-mix(in srgb, var(--accent) 12%, transparent)); }
+.wt-chip:hover { background: var(--accent-subtle); }
 .wt-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wt-chip .wt-fact-v { font-weight: 500; }
 
 /* The pill: icon, name and one whole unit per lane (folded to its icons where the header has no room); the exact numbers are its native tooltip. */
 .wt-pill { position: relative; display: inline-flex; }
-.wt-pill .wt-chip { gap: 2px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
-.wt-pill .wt-chip:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.wt-pill .wt-chip { gap: 2px; background: var(--accent-subtle); }
+.wt-pill .wt-chip:hover { background: var(--accent-subtle-hover); }
 .wt-pill-icon { flex-shrink: 0; }
 .wt-pill-icon.is-human { color: var(--wt-human); }
 .wt-pill-icon.is-agent { color: var(--wt-agent); margin-left: 5px; }

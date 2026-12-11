@@ -36,7 +36,7 @@
   min-width: 0;
 }
 .xfer-opt:hover:not(:disabled) { background: var(--bg-hover); }
-.xfer-opt.is-checked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.xfer-opt.is-checked { border-color: var(--accent); background: var(--accent-subtle); }
 .xfer-opt:disabled { cursor: not-allowed; color: var(--btn-off-text); }
 .xfer-opt:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
 .xfer-opt-line { display: flex; align-items: center; gap: 7px; min-width: 0; }

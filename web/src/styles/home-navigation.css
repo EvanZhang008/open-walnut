@@ -547,7 +547,7 @@
 .home-navigation-scroll .tier-project-label:hover,
 .home-navigation-scroll .todo-group-project-header:not(.header-drop-active):hover { background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg); }
 .home-navigation-scroll .todo-group-project-header.header-drop-active {
-  background: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)), var(--bg);
+  background: linear-gradient(var(--accent-subtle), var(--accent-subtle)), var(--bg);
 }
 /* A drop line drawn above a stuck heading would sit under the heading above it; draw it
    inside the top edge instead. */

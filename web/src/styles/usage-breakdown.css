@@ -121,7 +121,7 @@
 .usage-ec-table th.num { white-space: nowrap; }
 .usage-ec-table td:first-child { color: var(--fg-muted); }
 /* Bold alone barely shows in the dark theme: a faint accent ground marks the best value in both. */
-.usage-ec-table td[data-best] { font-weight: 700; color: var(--fg); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: var(--radius-xs); }
+.usage-ec-table td[data-best] { font-weight: 700; color: var(--fg); background: var(--accent-subtle); border-radius: var(--radius-xs); }
 .usage-ec-val { white-space: nowrap; }
 .usage-ec-cellsub { display: block; font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
 .usage-ec-few { margin-left: 6px; padding: 0 5px; border-radius: var(--radius-xs); font-size: var(--font-size-xs); font-weight: 500; color: var(--fg-muted); border: 1px solid var(--border); }

@@ -170,7 +170,7 @@ html .thread-toast.wn-notice.wn-notice.is-bare { padding: 8px 10px 8px 14px; }
   font-weight: 600;
   cursor: pointer;
 }
-.thread-toast-action:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.thread-toast-action:hover { background: var(--accent-subtle); }
 @keyframes thread-toast-in {
   from { opacity: 0; transform: translate(-50%, 6px); }
   to { opacity: 1; transform: translate(-50%, 0); }

@@ -144,7 +144,7 @@
 }
 
 .routine-row-new .routine-row-line {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   transition: background 600ms ease-out;
 }
 
@@ -608,7 +608,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-subtle);
   color: var(--fg);
   font-size: var(--font-size-md);
 }

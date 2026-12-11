@@ -143,7 +143,7 @@
   line-height: 1;
   font-weight: 600;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
 }
 
 .unpaired-notice-rule {

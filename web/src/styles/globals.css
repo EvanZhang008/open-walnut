@@ -2010,7 +2010,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   white-space: nowrap;
   vertical-align: bottom;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-subtle);
   border-radius: var(--radius-xs);
   padding: 0 3px;
 }
@@ -2021,7 +2021,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   max-width: none;
   white-space: pre-wrap;
   overflow: visible;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-subtle-hover);
 }
 
 .session-notes .session-notes-textarea:focus {
@@ -8316,7 +8316,7 @@ body.walnut-dragging {
 
 .session-panel-id-link:hover {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
 }
 
 .session-panel-project {
@@ -9061,7 +9061,7 @@ body.walnut-dragging {
 
 .todo-tier-resize-handle:hover,
 .todo-tier-resize-handle.dragging {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
 }
 
 .todo-tier-resize-handle:hover::before,
@@ -9511,7 +9511,7 @@ body.walnut-dragging {
 }
 
 .todo-focus-drop-zone-over {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-subtle);
   border-color: var(--accent);
 }
 
@@ -11117,7 +11117,7 @@ body.walnut-dragging {
 .notes-editor .tiptap a.task-link {
   color: var(--accent);
   text-decoration: none;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent-subtle);
   padding: 1px 6px;
   border-radius: var(--radius-xs);
   cursor: pointer;
@@ -11126,7 +11126,7 @@ body.walnut-dragging {
 }
 
 .notes-editor .tiptap a.task-link:hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--accent-subtle-hover);
   text-decoration: none;
 }
 
@@ -11508,7 +11508,7 @@ body.walnut-dragging {
 
 .todo-group-name-btn:hover {
   color: var(--fg);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-subtle);
 }
 
 
@@ -12090,7 +12090,7 @@ body.walnut-dragging {
 
 /* Header drop zone highlight (cross-group task drag) */
 .header-drop-active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   border-radius: 6px;
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -14326,7 +14326,7 @@ html .task-kebab-section-label.wn-menu-heading {
 /* A picked option of a two-way choice (the Sync field: Local / the project's service). */
 .qtc-chip-on {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   color: var(--fg);
 }
 .qtc-date-picker {
@@ -14657,7 +14657,7 @@ html .sps-section-label.wn-menu-heading {
   border-radius: 999px;
   cursor: pointer;
 }
-.sps-host-retry:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.sps-host-retry:hover { background: var(--accent-subtle); }
 /* A listing that came back partial: the "not responding" line's look, as its own row. */
 .sps-list-incomplete {
   padding: 6px 12px;
@@ -18904,7 +18904,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 }
 
 .notes-tree-item.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   color: var(--accent-text);
 }
 
@@ -18921,7 +18921,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
    wrapper (row + its children) so it's unambiguous the file lands INSIDE it —
    the fix for "dragging onto an open folder showed no indicator". */
 .notes-tree-folder-drop {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  background: var(--accent-subtle);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
   border-radius: 6px;
 }
@@ -19042,7 +19042,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 /* Folder headers: a tinted chip row — the soft fill separates "this is a place"
    from "this is a note". Count sits inline on the right. */
 .notes-search-folder {
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  background: var(--accent-subtle);
   border-radius: var(--radius-sm);
   padding: 5px 10px;
   gap: 7px;
@@ -19908,7 +19908,7 @@ a.file-link:hover {
 /* The file the lookup came FROM — colored so "where am I" reads instantly. */
 .ref-panel-file-current {
   color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: var(--accent-subtle);
   border-radius: var(--radius-xs);
 }
 .ref-panel-current-tag {
@@ -22630,7 +22630,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   color: var(--on-accent);
 }
 .session-diff-commentable .diff-code-selected {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--accent-subtle-hover);
 }
 .session-diff-filepane-hint {
   font-size: var(--font-size-xs);
@@ -23452,7 +23452,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   background: transparent; cursor: pointer; text-align: left;
 }
 .cloud-provider-card:hover { background: var(--bg-secondary); }
-.cloud-provider-active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cloud-provider-active { border-color: var(--accent); background: var(--accent-subtle); }
 
 .cloud-provider-label { font-size: 14px; font-weight: 600; }
 
@@ -23490,7 +23490,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .cloud-live-head { margin: 0; font-size: var(--font-size-md); }
 .cloud-steps { display: flex; flex-direction: column; gap: 6px; }
 .cloud-step { padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); }
-.cloud-step-running { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.cloud-step-running { border-color: var(--accent); background: var(--accent-subtle); }
 .cloud-step-error { border-color: var(--error); }
 
 .cloud-step-label { font-size: var(--font-size-md); }
@@ -24234,7 +24234,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-month-cell-dropover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent-subtle);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
@@ -24564,7 +24564,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-dropover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent-subtle);
 }
 
 .cal-grid-scroll {
@@ -24613,7 +24613,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-day-col.cal-dropover {
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  background: var(--accent-subtle);
 }
 
 /* --- overlays (drop preview, ghost, selection, now-line) ---------------------- */
@@ -26689,7 +26689,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   white-space: nowrap;
 }
 .agent-search-open-session:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-subtle);
   border-color: var(--accent);
 }
 .agent-search-open-session:disabled { color: var(--btn-off-text); cursor: default; }
@@ -27332,7 +27332,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
    load-bearing too: with the row's 0.1s background transition a highlight taken right after a key press
    was still transparent, so the frame somebody looks at showed no highlight at all. */
 .wn-context-menu-item.focused {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--accent-subtle-hover);
   box-shadow: inset 0 0 0 2px var(--accent);
   transition: none;
 }

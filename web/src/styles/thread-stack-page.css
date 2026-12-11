@@ -57,7 +57,7 @@
   padding: 7px 12px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: var(--accent-subtle);
   color: var(--fg);
   font: inherit;
   font-size: var(--font-size-md);
@@ -65,7 +65,7 @@
   text-align: left;
   cursor: pointer;
 }
-.thread-quote-head:hover { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.thread-quote-head:hover { background: var(--accent-subtle-hover); }
 .thread-quote-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thread-quote-head:focus:not(:focus-visible) { outline: none; }
 .thread-quote-context { color: var(--fg-muted); }

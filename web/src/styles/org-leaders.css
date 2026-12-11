@@ -67,7 +67,7 @@
 
 /* The DIRECTORS section (OrgDirectorSection.tsx, the "sections" layout): a row the size of a VP's. */
 .org-avatar.is-director { width: 26px; height: 26px; margin: 4px; border-radius: 50%; font-size: var(--font-size-xs); }
-.org-channel.is-director.is-open { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.org-channel.is-director.is-open { background: var(--accent-subtle); }
 .org-directors-new { padding: 2px 0 4px; }
 .org-directors-new .org-new-director { margin-left: 8px; }
 .org-directors-new .org-new-director-form { padding-left: 6px; }

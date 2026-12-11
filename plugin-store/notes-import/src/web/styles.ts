@@ -56,7 +56,7 @@ export const IMPORT_CSS = `
 .ni-help b { color: var(--fg-secondary); font-weight: 600; }
 .ni-help[data-tone="warn"] { color: var(--priority-important-text, #9e5300); }
 .ni-help[data-tone="error"] { color: var(--settings-error-text, #c4221a); }
-.ni-help.ni-note { justify-self: start; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--fg); }
+.ni-help.ni-note { justify-self: start; padding: 4px 8px; border-radius: 6px; background: var(--accent-subtle); color: var(--fg); }
 .ni-row-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
 .ni-step {
