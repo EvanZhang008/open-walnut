@@ -193,13 +193,13 @@ function LevelMenu({ anchorEl, heading, items, onPick, onClose }: {
       {items.length === 0 && <EmptyState size="row" role="presentation" title="No questions here yet" />}
       {items.map((it) => (
         <button data-peek-row="" key={it.key} type="button" role="menuitemradio" aria-checked={it.current}
-          className="thread-menu-item tree-path-menu-item" data-current={it.current ? 'true' : undefined}
+          className="thread-menu-item tree-path-menu-item wn-pick-row" data-current={it.current ? 'true' : undefined}
           title={it.title} onClick={() => onPick(it.key)}>
           <span className="tree-path-menu-num">
             <ThreadStatusDot status={it.status} hue={it.hue} depth={it.depth} unread={it.unread} />
             {it.number}
           </span>
-          <span className="thread-menu-label tree-path-menu-title">{it.title}</span>
+          <span className="thread-menu-label tree-path-menu-title wn-pick-name">{it.title}</span>
           <ThreadStatusWord status={it.status} unread={it.unread} className="tree-path-menu-status" />
         </button>
       ))}

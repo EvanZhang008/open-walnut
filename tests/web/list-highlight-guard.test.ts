@@ -33,7 +33,6 @@ const KNOWN: Record<string, string> = {
   // Other kinds of state.
   'web/src/components/settings/sections/cloud/CloudProviderPicker.tsx | selected': 'the provider card picked for the companion: a current value',
   'web/src/components/passwords/VaultBrowser.tsx | selectedId': 'the item open in the detail pane: a current value',
-  'web/src/components/notes/NotesChatSwitcher.tsx | active': 'the chat the notes pane shows: a current value',
   'web/src/components/tasks/QuickSortView.tsx | at': 'the card Quick sort is on: a card, not a row of a list',
   'web/src/components/first-run/FirstRunDialog.tsx | index': 'the dot of the step the setup dialog is on',
   'web/src/components/settings/sections/SttModelRows.tsx | active': 'the speech model in use: a current value',

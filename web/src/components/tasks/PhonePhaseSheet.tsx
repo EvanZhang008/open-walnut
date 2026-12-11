@@ -102,7 +102,7 @@ export function PhonePhaseSheet({ task, onSetPhase }: PhonePhaseSheetProps) {
                 type="button"
                 role="option"
                 aria-selected={phase === current}
-                className={`phone-phase-option${phase === current ? ' is-current' : ''}`}
+                className="phone-phase-option wn-pick-row"
                 onClick={() => pick(phase)}
               >
                 {phaseLabelOf(phase)}

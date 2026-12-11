@@ -180,7 +180,8 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                   data-row={at}
                   role="option"
                   aria-selected={at === index}
-                  className={`qb-person wn-pick-row${current?.id === p.id ? ' qb-person-current' : ''}`}
+                  className="qb-person wn-pick-row"
+                  aria-current={current?.id === p.id ? 'true' : undefined}
                   data-pick="browse"
                   data-active={at === index ? 'true' : undefined}
                   onMouseMove={() => { if (at !== index) setIndex(at); }}
@@ -188,7 +189,7 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                 >
                   <PersonAvatar person={p} size={26} />
                   <span className="qb-person-main">
-                    <span className="qb-person-name wn-title">{p.title}</span>
+                    <span className="qb-person-name wn-title wn-pick-name">{p.title}</span>
                     {p.kind === 'task' && p.project && <span className="qb-person-project">{p.project}</span>}
                   </span>
                   <span className={`qb-person-line${p.needs > 0 || p.state === 'needs' ? ' qb-person-needs' : ''}`}>

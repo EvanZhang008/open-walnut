@@ -128,7 +128,7 @@ export function MailRulesPicker({ value, options, onChange, ariaLabel, testId, d
           onPointerDown={(event) => event.stopPropagation()} onKeyDown={onListKey}>
           {options.map((one) => (
             <button key={one.value} type="button" role="option" aria-selected={one.value === value}
-              className="mail-rules-picker-option" data-value={one.value} onClick={() => pick(one.value)}>
+              className="mail-rules-picker-option wn-pick-row" data-value={one.value} onClick={() => pick(one.value)}>
               <span>{one.label}</span>
               {one.hint && <span className="mail-rules-picker-hint">{one.hint}</span>}
             </button>

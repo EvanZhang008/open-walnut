@@ -276,11 +276,11 @@ function BlockPicker({ editor, current, disabled }: { editor: Editor; current: B
               type="button"
               role="menuitemradio"
               aria-checked={o.kind === current}
-              className={`notes-format-block-item${o.kind === current ? ' active' : ''}`}
+              className="notes-format-block-item wn-pick-row"
               onMouseDown={keepEditorFocus}
               onClick={() => pick(o.kind)}
             >
-              <span className={`notes-format-block-sample sample-${o.kind}`}>{o.label}</span>
+              <span className={`notes-format-block-sample wn-pick-name sample-${o.kind}`}>{o.label}</span>
             </button>
           ))}
         </div>,

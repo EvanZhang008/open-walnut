@@ -18768,9 +18768,7 @@ a.tag-chip:hover .tag-chip-value,
   text-align: left;
 }
 .notes-chat-switcher-item:hover { background: var(--bg-hover); }
-/* The current chat, as the model picker marks its pick: the words in the accent, no fill. */
-.notes-chat-switcher-item.active,
-.notes-chat-switcher-item.active .notes-chat-switcher-item-label { color: var(--accent-text); }
+/* The current chat is the shared picked row (wn-pick-row): its words in the accent, no fill. */
 .notes-chat-switcher-item.error { color: var(--error); }
 /* A chat's name is read whole: it wraps, never cut. */
 .notes-chat-switcher-item-label {
@@ -25058,20 +25056,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   cursor: pointer;
 }
 
+/* The pointer's fill; the current calendar is the shared picked row (its name in the accent). */
 .cal-cal-option:hover {
-  background: var(--accent-fill);
-  color: var(--on-accent);
-}
-
-.cal-cal-option:hover .cal-cal-account {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* The current calendar is shown by colour, never a checkmark. */
-.cal-cal-option[aria-selected='true'] {
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
-  color: var(--accent-text);
-  font-weight: 600;
+  background: var(--bg-hover);
 }
 
 .cal-cal-account {

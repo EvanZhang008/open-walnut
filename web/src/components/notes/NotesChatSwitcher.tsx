@@ -95,7 +95,7 @@ export function NotesChatSwitcher({ sessions, agentChats = [], active, onSelect,
           <button
             role="option"
             aria-selected={active === 'assistant'}
-            className={`notes-chat-switcher-item${active === 'assistant' ? ' active' : ''}`}
+            className="notes-chat-switcher-item wn-pick-row"
             onClick={() => select('assistant')}
           >
             <span className="notes-chat-switcher-item-label">Note Agent</span>
@@ -105,7 +105,7 @@ export function NotesChatSwitcher({ sessions, agentChats = [], active, onSelect,
               key={c.key}
               role="option"
               aria-selected={active === c.key}
-              className={`notes-chat-switcher-item notes-chat-switcher-agent-chat${active === c.key ? ' active' : ''}`}
+              className="notes-chat-switcher-item wn-pick-row notes-chat-switcher-agent-chat"
               onClick={() => select(c.key)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') select(c.key); }}
               tabIndex={0}
@@ -130,7 +130,7 @@ export function NotesChatSwitcher({ sessions, agentChats = [], active, onSelect,
               key={s.key}
               role="option"
               aria-selected={active === s.key}
-              className={`notes-chat-switcher-item notes-chat-switcher-session${active === s.key ? ' active' : ''}${s.error ? ' error' : ''}`}
+              className={`notes-chat-switcher-item wn-pick-row notes-chat-switcher-session${s.error ? ' error' : ''}`}
               onClick={() => select(s.key)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') select(s.key); }}
               tabIndex={0}

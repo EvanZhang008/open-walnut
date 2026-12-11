@@ -369,7 +369,6 @@ html .notes-slash-group.wn-menu-heading {
   cursor: pointer;
 }
 .notes-format-block-item:hover { background: var(--bg-hover); }
-.notes-format-block-item.active { color: var(--accent-text); font-weight: 600; }
 /* Each row previews its own style, so the picker reads without trying it. */
 .notes-format-block-sample.sample-h1 { font-size: var(--font-size-xl); font-weight: 700; }
 .notes-format-block-sample.sample-h2 { font-size: var(--font-size-lg); font-weight: 650; }

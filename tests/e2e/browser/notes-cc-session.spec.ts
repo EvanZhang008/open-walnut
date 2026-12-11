@@ -225,7 +225,7 @@ test('right-click note → Start Claude Code session → full SessionPanel, drop
   await expect(page.locator('.notes-chat-pane .session-panel')).toBeVisible({ timeout: 15_000 })
   await trigger.click()
   await expect(page.locator('.notes-chat-switcher-menu .notes-chat-switcher-session')).toHaveCount(2)
-  await expect(page.locator('.notes-chat-switcher-menu .notes-chat-switcher-session').first()).toHaveClass(/active/)
+  await expect(page.locator('.notes-chat-switcher-menu .notes-chat-switcher-session').first()).toHaveAttribute('aria-selected', 'true')
 
   // Dropdown switches back to the built-in agent without losing the sessions.
   await page.locator('.notes-chat-switcher-menu .notes-chat-switcher-item', { hasText: 'Note Agent' }).click()
@@ -281,7 +281,7 @@ test('right-click note → New Note Agent chat → named deletable Walnut Agent 
   await expect(menu.locator('.notes-chat-switcher-item', { hasText: 'Note Agent' }).first()).toBeVisible()
   const agentRow = menu.locator('.notes-chat-switcher-agent-chat', { hasText: 'Session Note' })
   await expect(agentRow).toHaveCount(1)
-  await expect(agentRow).toHaveClass(/active/)
+  await expect(agentRow).toHaveAttribute('aria-selected', 'true')
   await expect(agentRow.locator('.notes-chat-switcher-close')).toBeVisible()
 
   // SURVIVES RELOAD (conversation is server-persisted; mode in localStorage).

@@ -538,11 +538,6 @@
   text-align: left;
 }
 
-.phone-phase-option.is-current {
-  background: var(--bg-secondary);
-  font-weight: 600;
-}
-
 .phone-phase-option:active {
   background: var(--bg-secondary);
 }

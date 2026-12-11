@@ -323,7 +323,6 @@ html .qb-section-label.wn-menu-heading {
 .qb-mode-row-hint { flex: none; font-size: var(--font-size-xs); color: var(--qb-muted); white-space: nowrap; }
 .qb-person-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 0 1 auto; max-width: 52%; }
 .qb-person-name { font-size: 14px; font-weight: 600; }
-.qb-person-current .qb-person-name::after { content: ''; display: inline-block; width: .8em; height: .8em; margin-left: .35em; vertical-align: -.05em; background: var(--accent); -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat; }
 .qb-person-project { font-size: var(--font-size-xs); color: var(--qb-muted); white-space: nowrap; }
 
 .qb-person-line {

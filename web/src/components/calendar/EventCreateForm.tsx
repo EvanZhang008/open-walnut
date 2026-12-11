@@ -357,7 +357,7 @@ function CalendarPicker({ calendars, value, onChange }: { calendars: CalendarInf
                 type="button"
                 role="option"
                 aria-selected={c.id === value}
-                className="cal-cal-option"
+                className="cal-cal-option wn-pick-row"
                 data-calendar-id={c.id}
                 onClick={() => { onChange(c.id); setOpen(false); }}
               >
