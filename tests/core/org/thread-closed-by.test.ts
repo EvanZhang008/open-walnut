@@ -140,4 +140,17 @@ describe("a node's thread_update on a card Walnut closed: the card line's rule (
     expect(settledUpdate(t, { title: 'Bed g1 rows' }, old)).toBeNull()
     for (const c of [HIM, SESSION]) expect(settledUpdate(bed('th-g2', c), { reply: 'Later news.' }, at + 60_000)).toBeNull()
   })
+
+  // Review r3, minor 2: a session Walnut cannot place writes as 'agent' through the same door (thread-caller.ts).
+  it('whatever the caller kind: a session\'s own write through its door meets the same rule; Walnut\'s own write is not this rule\'s', () => {
+    const door = { author: true }
+    const opened = updateThread(file(), 'th-g1g1g1', { state: 'answered', reply: 'The lab says the bed needs lime.' }, 'agent', later, undefined, door)
+    expect(opened.thread.closed).toBeUndefined()
+    expect(opened.thread.reply).toBe('The lab says the bed needs lime.')
+    const short = updateThread(file(), 'th-g1g1g1', { state: 'working', reply: 'Sowing a test row to see what comes up.' }, 'agent', later, undefined, door)
+    expect(short.thread).toMatchObject({ closed: WALNUT, state: 'answered', reply: 'Two spades.', latest: 'Sowing a test row to see what comes up.' })
+    expect(codeOf(() => updateThread(file(), 'th-g1g1g1', { reply: 'Later news.' }, 'agent', new Date(at + REOPEN_WINDOW_MS + 60_000).toISOString(), undefined, door))).toBe('thread_closed')
+    // Walnut's own write (the answered check clearing its summary): no door, its closed card stays closed.
+    expect(updateThread(file(), 'th-g1g1g1', { state: 'answered', reply: '' }, 'agent', later).thread.closed).toEqual(WALNUT)
+  })
 })

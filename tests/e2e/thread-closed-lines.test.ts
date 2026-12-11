@@ -35,7 +35,7 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 }))
 
 import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag.js'
-import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { closedBy, REOPEN_WINDOW_MS, type ClosedBy } from '../../src/core/org/thread-closed-by.js'
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { hasThreadNews } from '../../src/core/org/thread-view.js'
@@ -199,16 +199,23 @@ describe('a line aimed at a closed thread', () => {
   })
 
   // Before the matrix: the store keeps only so many closed threads (threads-model.ts prune), the oldest close first to go.
-  it('a thread he closed: the same line on a second turn is not told again', async () => {
+  // Every line that writes a thread's card: a state line, a needs line, a done line with his words (review r3, minor 1).
+  const ONCE: Record<string, (p: string, f: string) => string> = {
+    answered: (p, f) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`,
+    needs: (p, f) => `${own(f)}\nThe shop has two seed mixes left.\n<walnut-card thread="${p}" state="needs" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`,
+    done_words: (p, f) => `${own(f)}\nThe bed is sown, as he asked.\n<walnut-card thread="${p}" state="done" words="And what about bed ${p}?" summary="The bed is sown; closed as he asked."/>`,
+  }
+  for (const [kind, line] of Object.entries(ONCE)) it(`a thread he closed, ${kind}: the same line on a second turn is not told again`, async () => {
     await switches(false)
-    const { id: p } = await closedThread('him', 'Bed of herbs')
-    const line = (f: string) => `${own(f)}\nThe soil test came back: the bed needs lime before sowing.\n<walnut-card thread="${p}" state="answered"/>`
-    const first = await turn(p, line)
+    const { id: p } = await closedThread('him', `Bed of herbs ${kind}`)
+    const before = await thread(p)
+    const first = await turn(p, (f) => line(p, f))
     expect(toldOf(first.told, p).length, 'told on the first turn').toBe(1)
-    const second = await turn(p, line)
+    const second = await turn(p, (f) => line(p, f))
     expect(toldOf(second.told, p), 'not told again').toEqual([])
     expect(toldOf(second.told, p, undefined, 'before').length, 'its refusal still logged').toBe(1)
     expect(seen(await thread(p))).toEqual(SHUT)
+    expect((await thread(p)).reply ?? null, 'the answer he read stands').toEqual(before.reply ?? null)
   }, 120_000)
 
   it('an under= naming a thread he closed: the same line on a second turn is not told again', async () => {
@@ -236,6 +243,24 @@ describe('a line aimed at a closed thread', () => {
     const P = await thread(p)
     expect(seen(P)).toMatchObject({ closed: false, news: true })
     expect(P.reply ?? '').toMatch(/bucket of lime/)
+  }, 120_000)
+
+  // Review r3, minor 2: a session Walnut cannot place writes as 'agent' (thread-caller.ts), through the same door the op uses.
+  it('closed by Walnut: a thread_update by a session it cannot place meets the same rule', async () => {
+    await switches(false)
+    const { id: a } = await closedThread('walnut', 'Bed of leeks')
+    const door = { author: true }
+    await patchThread(flow.taskId, a, { state: 'answered', reply: NEWS }, 'agent', undefined, door)
+    const A = await thread(a)
+    expect(seen(A)).toMatchObject({ closed: false, news: true })
+    expect(A.reply ?? '').toMatch(/bucket of lime/)
+    const { id: b } = await closedThread('walnut', 'Bed of onions')
+    const before = await thread(b)
+    await patchThread(flow.taskId, b, { state: 'working', reply: 'Still on it.' }, 'agent', undefined, door)
+    const B = await thread(b)
+    expect(seen(B)).toEqual(SHUT)
+    expect(B.reply).toBe(before.reply)
+    expect(B.latest).toBe('Still on it.')
   }, 120_000)
 
   it('closed by Walnut longer ago than the window: a thread_update with news is refused as its line is', async () => {

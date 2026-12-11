@@ -376,15 +376,16 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {
-        refuse(refusal.needs(c, err));
+        refuse(refusal.needs(c, err, current.some((t) => t.id === c.thread && closedByHim(t)))); // on a thread he closed himself: told once (thread-closed-by.ts closedByHim)
         // A decision that was not written is named by every status question too, until a line for it is (status-thread-asked.ts).
         noteLineAsks(task.id, [c.thread], []);
       }
     }
     // A thread he asked to close, in his own words on the line: closed as thread_update closes it.
     for (const c of cards.filter(closesNow)) {
-      // Closed already by the check before the turn's end.
-      if (mine.asked.has(closeKey(c)) || (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed) { applied.push(c.thread); closing.add(c.thread); continue; }
+      // Closed already (by the check before the turn's end, or earlier); one he closed himself, not on a line's words of his, is refused and told once (review r3).
+      const shut = mine.asked.has(closeKey(c)) ? undefined : (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed;
+      if (mine.asked.has(closeKey(c)) || shut) { if (shut?.by === 'human' && !shut.reacted) refuse(refusal.close(c, new Error(`${c.thread} is closed (he closed it himself): nothing of this line is written`), true)); else { applied.push(c.thread); closing.add(c.thread); } continue; }
       if (stillWriting.has(closeKey(c))) { refuse(refusal.close(c, new Error(`the close of ${c.thread} was still being written by the check before the turn's end: it is not written twice`))); continue; }
       try {
         await applyCloseCard(task.id, sessionId, c, saidOut);

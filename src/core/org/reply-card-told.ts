@@ -101,10 +101,15 @@ export const refusal = {
   merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
   /** `standing`: the thread it names is closed by him (thread-under.ts underHisClose): told once, not every turn the line comes again. */
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
-  close: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err) }),
-  needs: (c: CardTag, err: unknown): LineRefusal => (err instanceof CardLineLacks
-    ? { kind: 'returned', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }
-    : { kind: 'needs', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
+  /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
+  close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
+  /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
+  needs: (c: CardTag, err: unknown, standing = false): LineRefusal => ({
+    ...(err instanceof CardLineLacks
+      ? { kind: 'returned' as const, thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }
+      : { kind: 'needs' as const, thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
+    ...(standing ? { standing: true as const } : {}),
+  }),
   waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
   yielded: (c: Pick<CardTag, 'thread'>, unbounded = false): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update ${unbounded ? 'it holds' : 'of this turn'} stands, its line was not written`, ...(unbounded ? { unbounded: true as const } : {}) }),

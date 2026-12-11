@@ -1927,7 +1927,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch:
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
-export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean } = {}): { file: ThreadsFile; thread: OrgThread } {
+export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean; author?: boolean } = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
@@ -1947,8 +1947,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // within the day opens it, a state alone or a short progress update is its latest line only, the
   // answer he read kept, and past the day it is refused as the line is. One he closed, or one dropped, keeps its close and the checks below.
   if (by !== 'human' && opts.line && !patch.close && !patch.reopen && opensForLine(cur, Date.parse(at)) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
-  // A node's own write only (by task): Walnut's own writes ('agent') on its closed threads stay as they were.
-  if (by !== 'human' && by !== 'agent' && !opts.line) {
+  // A session's own write (by task, or `author`: its door's, threads-store.ts ThreadDoor, which a session Walnut
+  // cannot place writes as 'agent' too): Walnut's own writes ('agent', no door) on its closed threads stay as they were.
+  if (by !== 'human' && (by !== 'agent' || opts.author) && !opts.line) {
     const settled = settledUpdate(cur, patch, Date.parse(at));
     if (settled && 'refused' in settled) throw new ThreadError('thread_closed', 409, `Thread ${id} ${settled.refused}`);
     if (settled) {

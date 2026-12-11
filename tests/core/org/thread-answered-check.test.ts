@@ -306,6 +306,18 @@ describe('the write', () => {
     expect(card.unread).toHaveLength(1)
   })
 
+  // Review r3 (closed-thread lines), minor 3: the state write below answerOne is refused on a thread he closed
+  // himself, and its catch files nothing. It is never reached: a closed thread is no candidate (answerCandidates,
+  // quotedCandidates), read again under the store's lock, so nothing is filed there and nothing filed is dropped.
+  it('on a thread he closed himself: no candidate, nothing written, his card as he left it', () => {
+    const w = working()
+    const closed = { how: 'acked' as const, at: at(10), by: 'human' as const }
+    const shut: ThreadsFile = { ...w.f, threads: w.f.threads.map((t) => (t.id === w.thread ? { ...t, closed } : t)) }
+    const r = markAnswered(shut, w.thread, reply(REAL, 20), at(21), at(19))
+    expect(r.out).toBe(false)
+    expect(r.file).toBe(shut)
+  })
+
   // 2026-12-05: once the chat's read matched his row it filed the reply first, and the check's write of
   // the same reply was taken for no change: the thread read answered with no verdict on its answer.
   it('the reply the chat\'s read filed first: the check marks that same answer judged, keeping when it reached his card', () => {

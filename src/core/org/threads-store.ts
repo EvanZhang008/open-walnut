@@ -1009,7 +1009,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (cur && hands) {
       // Its own refusals first (a missing kind, a summary that sends him elsewhere, a return with no
       // word on his message): a dry run, before any model is asked.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
@@ -1018,7 +1018,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
     } else if (cur && door.author && patchRewordsAsk(cur, rest) && await cardWholeOn()) {
       // A question already waiting on him, reworded by its author: the card he reads after this write, read the same way.
-      judged = await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread, door);
+      judged = await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { author: true }).thread, door);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).
@@ -1064,7 +1064,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
     if (carryLang && closeAsked !== false) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
