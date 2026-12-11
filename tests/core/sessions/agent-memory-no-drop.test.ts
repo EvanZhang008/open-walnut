@@ -25,7 +25,7 @@ import { notesDirOf } from '../../../src/core/artifacts/paths.js'
 import * as limits from '../../../src/core/sessions/agent-memory-limits.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, LEFT_OUT_POINTER, MOVED_POINTER, agentMemorySizes, applyAgentMemoryAnswer,
-  droppedNote, fitAgentMemory,
+  agentMemoryHead, droppedNote, fitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
@@ -213,6 +213,27 @@ describe('Walnut\'s own pointer lines count in no size the writer is judged by',
   it('the sizes leave both pointers out, wherever they stand', () => {
     const text = ['- one', MOVED_POINTER, '- two', LEFT_OUT_POINTER].join('\n')
     expect(agentMemorySizes(text)).toEqual({ chars: '- one\n- two'.length, own: '- one\n- two'.length, kept: 0 })
+  })
+
+  it('60 copies of a pointer are held once: no write, replace or append, leaves the file over the limit by them', () => {
+    const o = own(5_000)
+    const copies = Array.from({ length: 60 }, () => LEFT_OUT_POINTER)
+    const limit = AGENT_MEMORY_MAX_CHARS + LEFT_OUT_POINTER.length + MOVED_POINTER.length + 2
+    const count = (t: string, p: string) => t.split('\n').filter((l) => l.trim() === p).length
+    // A replace that carries them.
+    const r = fitAgentMemory(o.join('\n'), [...o, ...copies, ...copies.map(() => MOVED_POINTER)].join('\n'), 'replace', NOW)
+    expect(count(r.text, LEFT_OUT_POINTER)).toBe(1)
+    expect(count(r.text, MOVED_POINTER)).toBe(1)
+    expect(r.text.length).toBeLessThanOrEqual(limit)
+    // An entry that carries them on its later lines.
+    const a = fitAgentMemory(o.join('\n'), ['one more rule', ...copies].join('\n'), 'append', NOW)
+    expect(count(a.text, LEFT_OUT_POINTER)).toBe(1)
+    expect(a.text.length).toBeLessThanOrEqual(limit)
+    // A file edited by hand to hold them: the next write holds one, and its compaction copy gets no room for the rest.
+    const hand = [...o, ...copies].join('\n')
+    expect(count(fitAgentMemory(hand, 'one more rule', 'append', NOW).text, LEFT_OUT_POINTER)).toBe(1)
+    expect(count(fitAgentMemory(hand, o.join('\n'), 'replace', NOW).text, LEFT_OUT_POINTER)).toBe(1)
+    expect(agentMemoryHead(hand).head.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS + LEFT_OUT_POINTER.length + 1)
   })
 })
 

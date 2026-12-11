@@ -22,7 +22,9 @@ import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM
 import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
-import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE, LEFT_OUT_FILE } from '../core/sessions/agent-memory-limits.js'
+import {
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE, LEFT_OUT_FILE, isAppendedFile,
+} from '../core/sessions/agent-memory-limits.js'
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js'
 import { routingView } from '../core/task-deliverable.js'
 import { fullTaskRows, TASK_LIST_BINDING } from './task-routing-rows.js'
@@ -1146,17 +1148,15 @@ defineOp({
       ? args.task.trim()
       : ((await call('GET', '/me')) as { task?: { id?: string } } | undefined)?.task?.id
     if (typeof args.file === 'string' && args.file.trim()) {
-      // A taskless session reads the shared folder: what its prompt moved is there. Walnut's appended files are cut
-      // to a range by the server (its `part`), so the offset and limit go there; any other file is paged here.
-      const range = [
-        ...(typeof args.offset === 'number' ? [`offset=${Math.max(0, Math.floor(args.offset))}`] : []),
-        ...(typeof args.limit === 'number' ? [`limit=${Math.max(1, Math.floor(args.limit))}`] : []),
-      ].join('&')
-      const body = await call('GET', `/tasks/${encodeURIComponent(id || '_shared')}/memory-files/${encodeURIComponent(args.file.trim())}${range ? `?${range}` : ''}`) as
+      // A taskless session reads the shared folder: what its prompt moved is there.
+      const body = await call('GET', `/tasks/${encodeURIComponent(id || '_shared')}/memory-files/${encodeURIComponent(args.file.trim())}`) as
         { name?: string; walnut?: boolean; shared?: boolean; at?: string; replaces?: string }
       const newer = body.replaces ? ` The file your prompt names (${body.replaces}) is an older version of it, replaced since your session started: this is the current one.` : ''
       const read = withOutcome(body, `${body.name}${body.walnut ? ', Walnut\'s own file' : ', your note'}${body.shared ? ' (shared)' : ''}, written ${body.at}.${newer}`,
         body.walnut ? 'It is part of your instructions: follow it where it applies.' : 'No further action is required.')
+      // One of Walnut's appended files read by an agent: its end (appendedTail).
+      const tail = caller?.answer ? appendedTail(read, args, caller.answer) : undefined
+      if (tail) return tail
       // Asked for a part: every caller gets that part, an agent's built for its cap.
       return askedPart(args) ? agentMemoryPage(read, args, caller?.answer) : read
     }
@@ -1204,19 +1204,44 @@ defineOp({
  */
 function agentMemoryPage(result: unknown, args: Record<string, unknown>, fit: AnswerFit | undefined): unknown {
   const file = typeof args.file === 'string' && args.file.trim() ? args.file.trim() : undefined
-  // The server already answered the range asked of an appended file (memory-folder.ts appendedPart): paged from
-  // its own start, and a next page's offset is the file's (the part's start added, Walnut's line before it taken off).
-  const part = (result as { part?: { offset?: unknown; lead?: unknown } } | null)?.part
-  const served = !!file && typeof part?.offset === 'number' ? { at: part.offset, lead: typeof part.lead === 'number' ? part.lead : 0 } : undefined
-  const pageArgs = served === undefined ? args : (({ offset: _o, limit: _l, ...rest }) => rest)(args)
-  const again = (more: Record<string, unknown>) => `agent_memory_read ${JSON.stringify({
-    ...(typeof args.task === 'string' ? { task: args.task } : {}), ...(file ? { file } : {}), ...more,
-    ...(served && typeof more.offset === 'number' ? { offset: served.at + Math.max(0, more.offset - served.lead) } : {}),
-  })}`
-  return pagedResult(result, file ? 'text' : 'memory.text', pageArgs, again, {
+  const again = (more: Record<string, unknown>) => readCall(args, file, more)
+  return pagedResult(result, file ? 'text' : 'memory.text', args, again, {
     fit,
     changeWith: file ? 'agent_memory_write with file and the whole text' : 'agent_memory_write (mode append), or a mode replace built from a whole read',
   })
+}
+
+/** The agent_memory_read call that reads `file` (of the task the call named) with `more`. */
+const readCall = (args: Record<string, unknown>, file: string | undefined, more: Record<string, unknown>): string => `agent_memory_read ${JSON.stringify({
+  ...(typeof args.task === 'string' ? { task: args.task } : {}), ...(file ? { file } : {}), ...more,
+})}`
+
+/** How much of the end of one of Walnut's appended files an agent's plain read shows (appendedTail). */
+export const APPENDED_TAIL_CHARS = 12_000
+
+/**
+ * An agent's read of one of Walnut's appended files (left-out.md, from-the-user.md, an earlier part of one) with no
+ * offset and no section: the file only grows, newest last, so the read starts at the line start nearest
+ * APPENDED_TAIL_CHARS from its end and pages from there in the file's own characters (a `next` offset reads on in
+ * it, no remapping), with one line first saying how much is above and the call that reads from the start. The
+ * route answers the whole file (frozen /api/v1), so an older host's op reads all of it as before; `_full` and a
+ * person read it whole too. undefined for any other read.
+ */
+function appendedTail(read: unknown, args: Record<string, unknown>, fit: AnswerFit): unknown {
+  const file = typeof args.file === 'string' ? args.file.trim() : ''
+  const text = (read as { text?: unknown } | null)?.text
+  if (!isAppendedFile(file) || typeof args.offset === 'number' || typeof args.section === 'string') return undefined
+  if (typeof text !== 'string' || text.length <= APPENDED_TAIL_CHARS) return undefined
+  const from = text.length - APPENDED_TAIL_CHARS
+  const after = text.indexOf('\n', from - 1) + 1
+  const before = text.lastIndexOf('\n', from - 1) + 1
+  // The nearest line start; one after the last line start is none (a last line longer than the room starts at its own).
+  const start = after > 0 && after < text.length && (after - from <= from - before || before === 0) ? after : before
+  if (start <= 0) return undefined
+  const line = `(Walnut: this is the end of the file. The ${start.toLocaleString('en-US')} characters above it hold the older lines: `
+    + `${readCall(args, file, { offset: 0 })} reads it from the start.)\n`
+  const paged = agentMemoryPage(read, { ...args, offset: start }, { ...fit, max: Math.max(200, fit.max - line.length - 16) }) as Record<string, unknown>
+  return typeof paged.text === 'string' ? { ...paged, text: `${line}${paged.text}` } : paged
 }
 
 // A task's own skills and the org's (src/core/sessions/agent-skills.ts): ways of working an agent follows again.

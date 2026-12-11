@@ -169,7 +169,7 @@ refuses the write rather than reading fewer skills or an empty memory.
 
 **`left-out.md` after going back to the release before it (2026-12-11).** A node's memory folder may
 hold `left-out.md` (every line a rewrite of its MEMORY.md left out, word for word, appended by Walnut
-only) and, past 256 KB, its earlier parts `left-out-<date>.md`. The release before this file does not
+only) and, past 256 KB, its earlier parts `left-out.part-<date>.md`. The release before this file does not
 know them: it lists them as the agent's own notes (counted in its 20 notes, and editable and deletable
 with `agent_memory_write file`), and it weighs MEMORY.md's line naming `left-out.md` as a sentence of
 the agent's own (about 150 characters of its room, and a rewrite may leave it out). Nothing breaks:
@@ -177,6 +177,11 @@ the files still read, and a MEMORY.md write still lands or is refused by that re
 the promise does not hold while it runs: what a rewrite leaves out there is not kept, and an agent
 may change or delete what `left-out.md` held. Coming forward again, Walnut appends to the file as it
 finds it and puts its line back at the next rewrite that leaves a line out.
+
+**Credentials in these files (predates them, 2026-12-11).** `left-out.md`, `from-the-user.md` and their
+earlier parts hold MEMORY.md's lines as they were written, masked or not, and are only appended to: no
+masked store covers them, so a credential a mask rule of the day missed stays there unmasked when a
+later rule would mask it in MEMORY.md (`src/core/credential-originals.ts`).
 
 Ratchets: `tests/core/artifacts/unify-*.test.ts`, `tests/core/notes/note-path-moves.test.ts`,
 `tests/core/notes/path-form-links-moved.test.ts`, `tests/core/artifacts/artifacts-move.test.ts`, `tests/core/artifacts/legacy-places-ratchet.test.ts`,

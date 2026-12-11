@@ -21,8 +21,10 @@
  * them to LEFT_OUT_FILE the same way, with the same id, before the file is written: no line leaves disk.
  * changeNodeMemory is the guard of that itself: a line of the file it had that is in neither the new text,
  * `move_out` nor `left_out` (a writer that built its text without fitAgentMemory) goes to LEFT_OUT_FILE too.
- * A line already anywhere in LEFT_OUT_FILE is not added again; past APPENDED_FILE_MAX_BYTES either file is
- * renamed to `<name>-<date>.md` beside it and a new one starts (memory-folder.ts reads both as Walnut's).
+ * Every line is appended whole and in order, each write (no dedupe: a line put back and left out again must be at
+ * the file's end, where a read starts). Past APPENDED_FILE_MAX_BYTES either file is renamed to
+ * `<name>.part-<date>.md` beside it and a new one starts whose heading names it (memory-folder.ts isAppendedFile
+ * reads both as Walnut's).
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
@@ -32,7 +34,9 @@ import { withFileLock } from '../../utils/file-lock.js';
 import { writeTextFile } from '../../utils/fs.js';
 import { isFollower } from '../server-role.js';
 import { artifactsByProject, artifactsDir, memoryCopyOf, notesDirOf, TASK_ID_RE } from './paths.js';
-import { FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, isWalnutMemoryLine } from '../sessions/agent-memory-limits.js';
+import {
+  FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, appendedFileOf, appendedPartName, isWalnutMemoryLine, withWalnutLines,
+} from '../sessions/agent-memory-limits.js';
 import { log } from '../../logging/index.js';
 import { TREE_PROJECTS_DIR } from './unify/layout.js';
 import { keepMasked, type MaskedStore } from '../credential-originals.js';
@@ -154,7 +158,7 @@ const APPENDED = {
 } as const;
 
 /**
- * Past this size one of Walnut's appended files is renamed to `<name>-<date>.md` (an earlier part, which
+ * Past this size one of Walnut's appended files is renamed to `<name>.part-<date>.md` (an earlier part, which
  * memory-folder.ts isAppendedFile reads as Walnut's own) and a new one starts, so neither grows without bound; nothing is deleted.
  */
 export const APPENDED_FILE_MAX_BYTES = 256 * 1024;
@@ -167,21 +171,41 @@ async function textOf(file: string): Promise<string | null> {
   }
 }
 
-/** The archive name a full file is renamed to: `<name>-<date>.md`, then `-2`, `-3` the same day. */
+/**
+ * The archive name a full file is renamed to: `<name>.part-<date>.md`, then `-2`, `-3` the same day (a suffix no
+ * agent's own note takes: `left-out-2026-12-11.md` stays an agent's). Only a name that is not there is free: any
+ * other failure to look throws, so a rename never replaces an archive (2026-12-11 review).
+ */
 async function archiveName(dir: string, name: string, at: string): Promise<string> {
-  const stem = name.replace(/\.md$/, '');
   const day = /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : new Date().toISOString().slice(0, 10);
   for (let n = 1; ; n++) {
-    const candidate = `${stem}-${day}${n > 1 ? `-${n}` : ''}.md`;
-    try { await fsp.access(path.join(dir, candidate)); } catch { return candidate; }
+    const candidate = appendedPartName(name, day, n);
+    try {
+      await fsp.access(path.join(dir, candidate));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return candidate;
+      throw err;
+    }
   }
 }
 
-/** The lines a file's blocks hold, trimmed: what a new block is checked against (its heading and blocks' titles left out). */
-const blockLines = (text: string): Set<string> => {
-  const at = text.search(/^## /m);
-  return new Set((at < 0 ? '' : text.slice(at)).split('\n').map((l) => l.trim()).filter((l) => l && !/^## (?:Moved|Left out) \S+ \(move [^)\s]+\)$/.test(l)));
-};
+/** The newest archive of `name` in `dir` (archiveName's names, by day then number), or undefined for none. */
+async function newestArchive(dir: string, name: string): Promise<string | undefined> {
+  const names = await fsp.readdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err?.code === 'ENOENT') return [] as string[];
+    throw err;
+  });
+  const parts = names.flatMap((n) => {
+    const a = appendedFileOf(n);
+    return a?.file === name && a.part ? [{ n, day: a.part.day, k: a.part.n }] : [];
+  });
+  parts.sort((a, b) => (a.day === b.day ? a.k - b.k : a.day < b.day ? -1 : 1));
+  return parts.at(-1)?.n;
+}
+
+/** The line a new file's heading adds after its full one was renamed: where the earlier lines are and the call that reads them. */
+export const earlierPartLine = (archive: string): string =>
+  `(The lines before these are in ${archive}: agent_memory_read {"file":"${archive}"}. Its own heading names the part before it, if any.)`;
 
 /**
  * Lines of MEMORY.md appended word for word and in order to one of Walnut's files in the memory folder
@@ -189,38 +213,39 @@ const blockLines = (text: string): Set<string> => {
  * its heading the first time, under the folder's lock its other writers take (memory-folder.ts
  * writeOwnNote). Only appended: nothing in it is ever rewritten or cut. A block whose move id is already
  * the file's last is not appended again (a write retried after a crash between this append and
- * MEMORY.md's): false then. In LEFT_OUT_FILE a line already anywhere in the file (trimmed, exact) is not
- * added again: the same rule lines left out by rewrite after rewrite grew it without bound (2026-12-11
- * review). A file past APPENDED_FILE_MAX_BYTES is renamed to its archive first and a new one starts.
+ * MEMORY.md's): false then. Every other block goes in whole, a line already in the file too: a dedupe hid a
+ * rule put back and left out again far above where a read starts, and cut Markdown blocks apart (2026-12-11
+ * review). A file past APPENDED_FILE_MAX_BYTES is renamed to its archive first and a new one starts, whose
+ * heading names the archive.
  */
-async function appendLines(taskId: string, kind: keyof typeof APPENDED, lines: readonly string[], at: string, id: string): Promise<{ added: number }> {
+async function appendLines(taskId: string, kind: keyof typeof APPENDED, lines: readonly string[], at: string, id: string): Promise<boolean> {
   const { file: name, block, head } = APPENDED[kind];
   const dir = notesDirOf(taskId);
   const file = path.join(dir, name);
   await fsp.mkdir(dir, { recursive: true });
   const { notesLockOf } = await import('./migrate.js');
   return withFileLock(notesLockOf(taskId), async () => {
-    let was = await textOf(file);
+    const was = await textOf(file);
     const last = was === null ? undefined : [...was.matchAll(BLOCK_RE)].pop()?.[1];
-    if (last === id) return { added: 0 };
-    const there = kind === 'left' && was !== null ? blockLines(was) : null;
-    const fresh = there ? lines.filter((l) => !there.has(l.trim())) : lines;
-    if (!fresh.some((l) => l.trim())) return { added: 0 };
-    const blockText = `\n## ${block} ${at} (move ${id})\n${fresh.join('\n')}\n`;
+    if (last === id || !lines.length) return false;
+    const blockText = `\n## ${block} ${at} (move ${id})\n${lines.join('\n')}\n`;
+    let fresh = was === null;
     if (was !== null && Buffer.byteLength(was) + Buffer.byteLength(blockText) > APPENDED_FILE_MAX_BYTES) {
       const archive = await archiveName(dir, name, at);
       await fsp.rename(file, path.join(dir, archive));
       log.task.info('agent memory: an appended memory-folder file was full, renamed and a new one started', { taskId, file: name, archive, bytes: Buffer.byteLength(was) });
-      was = null;
+      fresh = true;
     }
+    // A new file's heading names the part before it: the one just renamed, or one a crash after its rename left.
+    const earlier = fresh ? await newestArchive(dir, name) : undefined;
     const fh = await fsp.open(file, 'a');
     try {
-      await fh.write(`${was === null ? head : ''}${blockText}`);
+      await fh.write(`${fresh ? `${head}${earlier ? `${earlierPartLine(earlier)}\n` : ''}` : ''}${blockText}`);
       await fh.sync();
     } finally {
       await fh.close();
     }
-    return { added: fresh.length };
+    return true;
   });
 }
 
@@ -273,21 +298,19 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
         log.task.warn('agent memory: a write had no place for lines of the file; kept in the memory folder', { taskId, lines: missing.length, file: LEFT_OUT_FILE });
       }
       if (guarded) {
-        // Walnut's own lines the file had, and the one naming LEFT_OUT_FILE once lines went there, stay in it.
-        const has = new Set(rest.text.split('\n').map((l) => l.trim()));
-        const pointers = [...new Set([...(current?.text ?? '').split('\n').filter(isWalnutMemoryLine).map((l) => l.trim()), ...(missing.length ? [LEFT_OUT_POINTER] : [])])];
-        for (const p of pointers) if (!has.has(p)) rest.text = `${rest.text.trimEnd()}\n${p}`;
+        // Walnut's own lines the file had, and the one naming LEFT_OUT_FILE once lines went there, stay in it, once each.
+        rest.text = withWalnutLines(rest.text, [...(current?.text ?? '').split('\n').filter(isWalnutMemoryLine).map((l) => l.trim()), ...(missing.length ? [LEFT_OUT_POINTER] : [])]);
       }
       const leftOut = missing.length ? [...(given ?? []), ...missing] : given;
       const idOf = (lines: readonly string[]): string => (moveId ?? moveIdOf(lines)).replace(/[^A-Za-z0-9_.:-]/g, '_');
       if (leftOut?.length) {
         const id = idOf(leftOut);
-        const { added } = await appendLines(taskId, 'left', leftOut, rest.at, id);
-        log.task.info('agent memory: lines a rewrite left out kept in the memory folder', { taskId, lines: leftOut.length, file: LEFT_OUT_FILE, chars: rest.text.length, moveId: id, ...(added < leftOut.length ? { alreadyThere: leftOut.length - added } : {}) });
+        const added = await appendLines(taskId, 'left', leftOut, rest.at, id);
+        log.task.info('agent memory: lines a rewrite left out kept in the memory folder', { taskId, lines: leftOut.length, file: LEFT_OUT_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
       }
       if (out?.length) {
         const id = idOf(out);
-        const { added } = await appendLines(taskId, 'moved', out, rest.at, id);
+        const added = await appendLines(taskId, 'moved', out, rest.at, id);
         log.task.info('agent memory: kept lines it had no room for moved to the memory folder', { taskId, lines: out.length, file: FROM_THE_USER_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
       }
       const moved = out?.length ? { at: rest.at, lines: (current?.moved?.lines ?? 0) + out.length } : rest.moved ?? current?.moved;

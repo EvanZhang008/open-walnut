@@ -39,7 +39,7 @@ import { orgDisplayTitle } from '../org/org-tree.js';
 import { codeLines, guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
-  LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines,
+  LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines, withWalnutLines,
 } from './agent-memory-limits.js';
 
 /** Who made a write: the user, another task, or a caller Walnut cannot name. */
@@ -236,7 +236,9 @@ export function fitAgentMemory(
 ): AgentMemoryFit {
   const before = current.trim();
   const entry = mode === 'append' ? agentMemoryEntry(content, nowIso, opts.tag) : '';
-  let text = mode === 'append' ? [before, entry].filter(Boolean).join('\n') : content.trim();
+  // Walnut's own lines are measured in no size, so each is held once before anything is measured (withWalnutLines).
+  const base = withWalnutLines(before);
+  let text = mode === 'append' ? withWalnutLines([base, entry].filter(Boolean).join('\n')) : withWalnutLines(content.trim());
   let kept: string[] = [];
   let dropped: string[] = [];
   let leftOut: string[] = [];
@@ -245,16 +247,17 @@ export function fitAgentMemory(
     const k = keepGuarded(before.split('\n').filter((l) => !isPointer(l.trim())).join('\n'), text, opts.confirmDrop === true);
     const had = lineSet(before);
     // The pointer to the moved lines stays while they are there.
-    text = had.has(MOVED_POINTER) && !lineSet(k.text).has(MOVED_POINTER) ? `${k.text.trimEnd()}\n${MOVED_POINTER}` : k.text;
+    text = withWalnutLines(k.text, had.has(MOVED_POINTER) ? [MOVED_POINTER] : []);
     kept = k.kept; dropped = k.dropped;
     // Every line the new text does not hold word for word goes to LEFT_OUT_FILE, whole and in order (a line kept
     // in other words, confirm_drop's guarded lines, a heading, code): none leaves disk. Moved lines come out of the
     // new text, so what it holds now is what stays or moves.
     const now = lineSet(text);
     leftOut = before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l));
-    if ((leftOut.length || had.has(LEFT_OUT_POINTER)) && !now.has(LEFT_OUT_POINTER)) text = `${text.trimEnd()}\n${LEFT_OUT_POINTER}`;
+    text = withWalnutLines(text, leftOut.length || had.has(LEFT_OUT_POINTER) ? [LEFT_OUT_POINTER] : []);
   }
-  const pinned = mode === 'append' ? entry.split('\n').length : 0;
+  // An entry's lines are its own; a repeat of a Walnut line it carried is gone, so they are counted from the text.
+  const pinned = mode === 'append' ? text.split('\n').length - (base ? base.split('\n').length : 0) : 0;
   const size = agentMemorySizes(text, pinned);
   const m = moveOverflow(text, pinned);
   // Sizes without Walnut's own lines (agentMemorySizes): a pointer this write adds never makes it longer or refused.
@@ -419,7 +422,9 @@ const movedNote = (m: NonNullable<AgentMemory['moved']>): string =>
  */
 export function agentMemoryHead(text: string): { head: string; more: number } {
   // Walnut's own lines take no room of the limit (agentMemorySizes): a file at the limit with its pointers comes back whole.
-  const max = AGENT_MEMORY_MAX_CHARS + (text.length - withoutWalnutLines(text).length);
+  // Each counts once: a file edited by hand to repeat one gets no more room for it (2026-12-11 review, 60 copies).
+  const own = new Set(text.split('\n').filter(isPointer).map((l) => l.trim()));
+  const max = AGENT_MEMORY_MAX_CHARS + [...own].reduce((n, l) => n + l.length + 1, 0);
   if (text.length <= max) return { head: text, more: 0 };
   const room = cutEnd(text, max);
   const nl = text.lastIndexOf('\n', room);

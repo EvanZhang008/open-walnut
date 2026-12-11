@@ -1466,13 +1466,10 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
   Additive, 2026-12-11 (later): Walnut's own lines in the file (the line naming `from-the-user.md`, the
   line naming `left-out.md`) count in no size: `chars`, `own_chars`, `kept_chars`, the limit check and
   whether a `replace` leaves the file shorter are all measured without them, so `text` may be longer than
-  `chars` by those lines. A line already in `left-out.md` is not appended again; past 256 KB the file
-  (and `from-the-user.md`) is renamed to `<name>-<date>.md` beside it and a new one starts, nothing deleted.
-  `GET /tasks/:id/memory-files/:name` of one of these files (or an earlier part) answers its last 12,000
-  characters from a line start, or `?offset=<n>&limit=<n>` that range (at most 12,000), never the whole
-  file: the answer adds `part` (`{ offset, end, total, lead }`, characters of the file, `lead` the
-  characters of Walnut's line before them in `text`), and `text` opens and closes with a line saying how
-  much is above and below and the `agent_memory_read` call that reads it.
+  `chars` by those lines. Past 256 KB `left-out.md` (and `from-the-user.md`) is renamed to
+  `<name>.part-<date>.md` beside it (`-2` for a second the same day) and a new one starts whose heading
+  names it; nothing is deleted. The folder's list shows these parts with `walnut: true`, and
+  `GET /tasks/:id/memory-files/:name` still answers any of them whole.
 
 ### Task board (additive, 2026-10-01): `/tasks/:id/board`
 

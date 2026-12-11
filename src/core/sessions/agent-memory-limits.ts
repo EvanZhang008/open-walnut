@@ -46,6 +46,24 @@ export const FROM_THE_USER_FILE = AGENT_MEMORY_ROOM.FILE;
  */
 export const LEFT_OUT_FILE = 'left-out.md';
 
+// Both names are plain words and dashes: no character in them needs escaping.
+const APPENDED_RE = new RegExp(`^(${[FROM_THE_USER_FILE, LEFT_OUT_FILE].map((f) => f.slice(0, -'.md'.length)).join('|')})(?:\\.part-(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?)?\\.md$`);
+
+/**
+ * One of the two files Walnut appends MEMORY.md's lines to (FROM_THE_USER_FILE, LEFT_OUT_FILE), or an earlier part of
+ * one, renamed when it was full (artifacts/node-memory.ts appendLines): `left-out.part-2026-12-11.md`, `-2` for a
+ * second the same day. `part` is that part's day and number; undefined for any other name. The `.part-` suffix is one
+ * no agent picks for a note of its own: its `left-out-2026-12-11.md` stays its own (2026-12-11 review). Pure.
+ */
+export function appendedFileOf(name: string): { file: string; part?: { day: string; n: number } } | undefined {
+  const m = APPENDED_RE.exec(name);
+  if (!m) return undefined;
+  return { file: `${m[1]}.md`, ...(m[2] ? { part: { day: m[2], n: Number(m[3] ?? 1) } } : {}) };
+}
+export const isAppendedFile = (name: string): boolean => !!appendedFileOf(name);
+/** The name of an earlier part of one of Walnut's appended files (appendedFileOf reads it back). */
+export const appendedPartName = (file: string, day: string, n: number): string => `${file.slice(0, -'.md'.length)}.part-${day}${n > 1 ? `-${n}` : ''}.md`;
+
 /** The line MEMORY.md keeps once kept lines moved out (agent-memory.ts moveOverflow): neither a kept line itself nor ever moved. */
 export const MOVED_POINTER = `- Walnut moved kept lines this file had no room for, word for word, to ${FROM_THE_USER_FILE} in your memory folder (agent_memory_read {"file":"${FROM_THE_USER_FILE}"}).`;
 /** The line MEMORY.md keeps once a rewrite left lines out (agent-memory.ts fitAgentMemory): like MOVED_POINTER, never left out. */
@@ -64,3 +82,28 @@ export const isWalnutMemoryLine = (line: string): boolean => {
 
 /** A MEMORY.md text without Walnut's own lines: what every size of it is measured on. */
 export const withoutWalnutLines = (text: string): string => text.split('\n').filter((l) => !isWalnutMemoryLine(l)).join('\n');
+
+/**
+ * `text` holding each of Walnut's own lines at most once, and each of `want` it lacks added at its end. The one
+ * place a writer puts the pointers back (agent-memory.ts fitAgentMemory, artifacts/node-memory.ts changeNodeMemory).
+ * A repeat is taken out: the lines count in no size, so 60 copies of one passed the limit and a compaction read
+ * them all back (2026-12-11 review). Pure; a text with nothing to change comes back as it was.
+ */
+export function withWalnutLines(text: string, want: Iterable<string> = []): string {
+  const seen = new Set<string>();
+  const lines = text.split('\n');
+  const kept = lines.filter((l) => {
+    if (!isWalnutMemoryLine(l)) return true;
+    const t = l.trim();
+    if (seen.has(t)) return false;
+    seen.add(t);
+    return true;
+  });
+  let out = kept.length === lines.length ? text : kept.join('\n');
+  for (const p of want) {
+    if (seen.has(p.trim())) continue;
+    seen.add(p.trim());
+    out = out.trim() ? `${out.trimEnd()}\n${p}` : p;
+  }
+  return out;
+}

@@ -18,8 +18,8 @@
  * - Walnut's FROM_THE_USER_FILE: kept lines MEMORY.md had no room for (agent-memory.ts moveOverflow),
  *   only ever appended to (artifacts/node-memory.ts). A node reads it and never writes or removes it.
  *   LEFT_OUT_FILE the same way: every line a rewrite of MEMORY.md left out (agent-memory.ts fitAgentMemory).
- *   Past 256 KB either is renamed to `<name>-<date>.md` (Walnut's too) and a new one starts. A read of one
- *   answers its last APPENDED_READ_CHARS, or the range asked, never the whole file (appendedPart).
+ *   Past 256 KB either is renamed to `<name>.part-<date>.md` (Walnut's too) and a new one starts. A read
+ *   answers the whole file; agent_memory_read shows an agent its end (src/ops/tasks.ts).
  * - The node's own notes: any other `<name>.md`, for detail too long for its MEMORY.md
  *   (agent-memory.ts, the overview of its work, read back whole after every compaction).
  *
@@ -37,7 +37,7 @@ import { withFileLock } from '../../utils/file-lock.js'
 import { memoryCopyOf, NOTE_NAME_RE, notesDirOf, SHARED_KEY, TASK_ID_RE } from '../artifacts/paths.js'
 import { writeTextFile } from '../../utils/fs.js'
 import { byteLength, promptBlock, walnutFileKey, walnutFolderBlock, type PromptOverflow, type PromptPart } from './prompt-blocks.js'
-import { FROM_THE_USER_FILE, LEFT_OUT_FILE } from './agent-memory-limits.js'
+import { FROM_THE_USER_FILE, LEFT_OUT_FILE, isAppendedFile } from './agent-memory-limits.js'
 
 export const SHARED_FOLDER = SHARED_KEY
 export const MEMORY_FILE_NAME_RE = NOTE_NAME_RE
@@ -56,57 +56,9 @@ export function memoryFolderOf(taskId?: string | null): string {
 }
 
 const isShared = (dir: string): boolean => dir === notesDirOf(null)
-/**
- * One of the two files Walnut appends MEMORY.md's lines to (FROM_THE_USER_FILE, LEFT_OUT_FILE), or an archive of
- * one (`left-out-2026-12-11.md`, `-2` for a second the same day: artifacts/node-memory.ts appendLines).
- */
-// Both names are plain words and dashes (agent-memory-limits.ts): no character in them needs escaping.
-const APPENDED_RE = new RegExp(`^(?:${[FROM_THE_USER_FILE, LEFT_OUT_FILE].map((f) => f.slice(0, -'.md'.length)).join('|')})(?:-\\d{4}-\\d{2}-\\d{2}(?:-\\d+)?)?\\.md$`)
-export const isAppendedFile = (name: string): boolean => APPENDED_RE.test(name)
-/** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, or the lines its rewrites left out. */
+export { isAppendedFile } from './agent-memory-limits.js'
+/** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, the lines its rewrites left out, or an earlier part of those two. */
 const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || isAppendedFile(name)
-
-/** The most of an appended file one read answers: its end, or the range asked (appendedPart). */
-export const APPENDED_READ_CHARS = 12_000
-
-/**
- * Where an answered part of an appended file sits in it, in characters: [offset, end) of total. `lead`: the
- * characters of Walnut's line before the file's text in the answer (a page within it maps back by it).
- */
-export interface FilePart { offset: number; end: number; total: number; lead: number }
-
-/**
- * The part of an appended file a read answers. No offset: its last APPENDED_READ_CHARS, from a line start.
- * An offset: from there, up to `limit` (at most APPENDED_READ_CHARS), ending at a line end. A line before and
- * after says how much is left out and the call that reads it. The whole file when it fits. Pure.
- */
-export function appendedPart(text: string, name: string, range: { offset?: number; limit?: number } = {}): { text: string; part?: FilePart } {
-  const total = text.length
-  const room = Math.min(APPENDED_READ_CHARS, Math.max(200, Math.floor(range.limit ?? APPENDED_READ_CHARS)))
-  let start: number
-  let end: number
-  if (range.offset === undefined) {
-    if (total <= room) return { text }
-    start = total - room
-    // From the next line start, unless that leaves nothing (one line longer than the room).
-    const nl = text.indexOf('\n', start - 1)
-    if (text[start - 1] !== '\n' && nl >= 0 && nl + 1 < total) start = nl + 1
-    end = total
-  } else {
-    start = Math.min(Math.max(0, Math.floor(range.offset)), total)
-    end = Math.min(total, start + room)
-    const nl = text.lastIndexOf('\n', end - 1)
-    if (end < total && nl >= start) end = nl + 1
-    if (start === 0 && end === total) return { text }
-  }
-  const call = (offset: number) => `agent_memory_read {"file":"${name}","offset":${offset}}`
-  const before = start > 0
-    ? `(Walnut: ${start.toLocaleString('en-US')} of this file's ${total.toLocaleString('en-US')} characters are above this part. `
-      + `Read a range with ${call(0)} and another offset, up to ${APPENDED_READ_CHARS.toLocaleString('en-US')} characters a read.)\n`
-    : ''
-  const after = end < total ? `\n(Walnut: ${(total - end).toLocaleString('en-US')} more characters below: ${call(end)}.)` : ''
-  return { text: `${before}${text.slice(start, end)}${after}`, part: { offset: start, end, total, lead: before.length } }
-}
 
 /** What an older release left in the folder this one moved from, taken in first (artifacts/migrate.ts). */
 async function takeLegacy(taskId: string | null | undefined): Promise<void> {
@@ -238,8 +190,6 @@ export interface MemoryFileRead {
   shared: boolean
   /** A pointer named an older version of this block, which is gone: this is the block's current file. */
   replaces?: string
-  /** Only a part of an appended file was answered (appendedPart): where it sits. */
-  part?: FilePart
 }
 
 /**
@@ -250,17 +200,11 @@ export interface MemoryFileRead {
  * block and scope (a persona's console agent), saying so, never with not found.
  */
 export async function readMemoryFile(
-  taskId: string | null | undefined, name: string,
-  opts: { regenerate?: () => Promise<readonly PromptOverflow[]>; range?: { offset?: number; limit?: number } } = {},
+  taskId: string | null | undefined, name: string, opts: { regenerate?: () => Promise<readonly PromptOverflow[]> } = {},
 ): Promise<MemoryFileRead> {
   const n = checkName(name)
   if (!isFollower()) await takeLegacy(taskId)
   const found = await readFrom(taskId, n)
-  // Walnut's appended files only grow: a read answers their end, or the range asked, never the whole file.
-  if (found && isAppendedFile(n)) {
-    const { text, part } = appendedPart(found.text, n, opts.range)
-    return { ...found, text, ...(part ? { part } : {}) }
-  }
   if (found) return found
   const key = walnutFileKey(n)
   if (!key) throw notFound(n)
@@ -337,14 +281,11 @@ export function checkOwnNote(taskId: string | null, name: string, content: strin
   if (walnutFolderBlock(n)) {
     throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (the rest of a prompt section); pick another name for your note.`)
   }
-  if (n === FROM_THE_USER_FILE) {
-    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (kept lines moved out of your MEMORY.md, only ever added to); pick another name for your note.`)
-  }
-  if (n === LEFT_OUT_FILE) {
-    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (lines your rewrites of MEMORY.md left out, only ever added to); pick another name for your note.`)
-  }
   if (isAppendedFile(n)) {
-    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (an earlier part of ${FROM_THE_USER_FILE} or ${LEFT_OUT_FILE}, kept as it was); pick another name for your note.`)
+    const what = n === FROM_THE_USER_FILE ? 'kept lines moved out of your MEMORY.md, only ever added to'
+      : n === LEFT_OUT_FILE ? 'lines your rewrites of MEMORY.md left out, only ever added to'
+        : `an earlier part of ${FROM_THE_USER_FILE} or ${LEFT_OUT_FILE}, kept as it was`
+    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (${what}); pick another name for your note.`)
   }
   if (content.length > OWN_NOTE_MAX_CHARS) {
     throw new MemoryFolderError('note_too_long', 413, `This note would be ${content.length} characters, over the ${OWN_NOTE_MAX_CHARS} limit. Nothing was written: split it or write it shorter.`)
