@@ -116,6 +116,8 @@ describe('chunk frames', () => {
     for (let k = 1; k <= FRAME_CHUNKS_MAX_OPEN + 2; k++) asm.take(encodeFrameChunks('m'.repeat(40 * KB), k, 16 * KB)[0]!)
     expect(asm.pending).toBe(FRAME_CHUNKS_MAX_OPEN)
     expect(asm.evicted).toEqual([1, 2])
+    // Answered once, by evicted: a later chunk of an evicted message is dropped quietly.
+    expect(asm.take(encodeFrameChunks('m'.repeat(40 * KB), 1, 16 * KB)[1]!)).toEqual({ kind: 'dropped' })
   })
 })
 

@@ -139,6 +139,9 @@ export class FrameChunkAssembler {
         const oldest = this.open.keys().next().value as number
         this.open.delete(oldest)
         this.evicted.push(oldest)
+        // Answered once (by evicted): its later chunks are dropped quietly.
+        this.dead.add(oldest)
+        if (this.dead.size > DEAD_KEYS_MAX) this.dead.delete(this.dead.values().next().value as number)
       }
     }
     if (!m) return refuse(`chunk ${index} of a message whose first chunk never came`)

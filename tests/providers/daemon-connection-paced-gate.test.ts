@@ -5,8 +5,8 @@
  * whole notes manifest (about 1.7 MB, one frame) took longer than that, so the host cut the
  * channel every two minutes, all day, and every relay answer queued behind it was lost. Pins, each
  * on a real paced forward to a mock daemon:
- *   - P1: a frame that alone takes longer than UPLOAD_FRAME_MAX_SECS at the pace is refused at
- *     once, never written, and the channel and the next small upload are fine;
+ *   - P1: to a daemon without chunks, a frame that alone takes longer than UPLOAD_FRAME_MAX_SECS
+ *     at the pace is refused at once, never written, and the channel and the next small upload are fine;
  *   - P2: a burst of background uploads all arrive in order, and what is written but not yet up
  *     never passes a few seconds of the pace plus one frame;
  *   - P3: a relay answer sent while uploads wait reaches the host before the ones still waiting,
@@ -24,7 +24,11 @@
  *     goes between two (2026-12-10 19:57Z: a 1.15 MB picture manifest in one frame took 54 s, and
  *     the tool lists of two new sessions behind it were answered with an error);
  *   - P12: to a daemon without chunks the upload goes in one frame, as before, and an answer that
- *     cannot get past it in time is still answered at once with the small error.
+ *     cannot get past it in time is still answered at once with the small error;
+ *   - P13: a manifest too slow for one frame at the pace (about 3 MB at 21 KB/s) goes in chunks and
+ *     is delivered, never refused as too slow alone;
+ *   - P14: a chunked upload's clock starts with its first chunk: one that cannot start fails alone
+ *     at the gate (PacedGateWaitError), and the bulk channel and its uploads are not cut.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -35,7 +39,7 @@ import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { _setBulkForwardForTesting } from '../../src/providers/stream-lane.js'
 import { pacedForward } from '../../src/providers/paced-forward.js'
 import { linkFailureKind } from '../../src/providers/link-failure.js'
-import { AHEAD_MAX_SECS, PacedFrameTooSlowError } from '../../src/providers/paced-send-gate.js'
+import { AHEAD_MAX_SECS, FRAME_ALONE_MAX_SECS, PacedFrameTooSlowError, PacedGateWaitError } from '../../src/providers/paced-send-gate.js'
 import { UPLOAD_FRAME_MAX_SECS } from '../../src/providers/ssh-upload-budget.js'
 import { REPLICA_SYNC_GZ_CAPABILITY } from '../../src/providers/replica-sync-gz.js'
 import { FRAME_CHUNKS_CAPABILITY } from '../../src/providers/frame-chunks.js'
@@ -103,6 +107,8 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     ({ relayId, result: { blob: crypto.randomBytes(randomBytes).toString('base64') } })
 
   it('P1: a frame that alone takes longer than the host waits is refused at once; the channel goes on', async () => {
+    // A daemon without chunks gets every frame whole (with chunks the frame would go chunk by chunk: P13).
+    daemon.omitCapabilities([FRAME_CHUNKS_CAPABILITY, ...QUIET_LINK])
     const pace = 8 * KB
     await connectWithForward({ bytesPerSec: pace, burstBytes: 8 * KB })
     const bytes = 900 * KB
@@ -301,7 +307,7 @@ describe('DaemonConnection: the paced own bulk connection admits frames by the p
     const results = await Promise.all(settled)
     const noLink = results.filter((r) => r.err && linkFailureKind(r.err) === 'no-link')
     expect(noLink.length).toBeGreaterThanOrEqual(2)
-    expect(noLink.every((r) => /nothing of them was sent|nothing was sent/.test(r.err!.message))).toBe(true)
+    expect(noLink.every((r) => /nothing of them ran|nothing was sent/.test(r.err!.message))).toBe(true)
     // None of those reached the host, and the ones that did are all from before them.
     const arrived = daemon.getCommandHistoryFor('fs.writePart').map((c) => c.payload.offset as number)
     for (const r of noLink) expect(arrived).not.toContain(r.i)
@@ -384,6 +390,60 @@ describe('DaemonConnection: an answer goes ahead of a big upload already going u
     await manifest
     expect(daemon.getFramesFor('attachments.sync')[0]!.chunks).toBeUndefined()
   }, 45_000)
+
+  /**
+   * A forward that says its pace is `reported` while it carries bytes as `real` lets the paced
+   * rules be judged at a dev host's pace in a few seconds. `frozen`: it says nothing ever went up.
+   */
+  async function connectReporting(reported: number, o: { real?: number; frozen?: boolean } = {}): Promise<void> {
+    _setBulkForwardForTesting(async () => {
+      const f = await proxyForward(daemon.port)
+      forwards.push(f)
+      const paced = await pacedForward(f, { bytesPerSec: o.real ?? 1024 * KB, burstBytes: 64 * KB })
+      return { ...paced, sentBytes: () => (o.frozen ? 0 : paced.sentBytes()), paceBytesPerSec: () => reported }
+    })
+    conn = new DaemonConnection('answer-first-host', TARGET)
+    await conn.connectDirect(`ws://127.0.0.1:${daemon.port}`)
+    await waitFor(() => conn.bulkChannelActive, 5_000, 'bulk channel up')
+    daemon.clearCommandHistory()
+  }
+
+  it('P13: a manifest too slow to go up in one frame at the pace goes in chunks and is delivered', async () => {
+    const pace = 21 * KB
+    await connectReporting(pace)
+    // About 3 MB: some 150 s at 21 KB/s, past the 110 s one frame may take, so one frame would be refused.
+    const big = Array.from({ length: 3000 }, (_, i) => ({ k: `pictures/${'p'.repeat(980)}-${i}.png`, h: 'h', n: i }))
+    const bytes = JSON.stringify(big).length
+    expect(bytes / pace).toBeGreaterThan(FRAME_ALONE_MAX_SECS)
+    const reply = await conn.send('attachments.sync', { home: '/h', entries: big, asOf: 1 }, 60_000)
+    expect(reply.ok).toBe(true)
+    const got = daemon.getCommandHistoryFor('attachments.sync')
+    expect(got).toHaveLength(1)
+    expect(got[0]!.payload.entries).toEqual(big)
+    expect(daemon.getFramesFor('attachments.sync')[0]!.chunks).toBeGreaterThan(100)
+    expect(forwards).toHaveLength(1)
+  }, 60_000)
+
+  it('P14: a chunked upload that cannot start fails alone at the gate; its clock never cut the channel', async () => {
+    // Nothing the forward carries is ever counted as gone up: once a frame is written, the link looks stalled.
+    await connectReporting(32 * KB, { frozen: true })
+    const ws = (conn as unknown as { bulkWs: unknown }).bulkWs
+    // Whole uploads, each under one chunk, while the few seconds of ahead allow: written, and then they sit "ahead" for good.
+    for (let i = 0; i < 4; i++) await conn.send('fs.writePart', part(i, 30 * KB), 10_000)
+    expect((conn as unknown as Inner).bulkQueuedUp()).toBeGreaterThan(AHEAD_MAX_SECS * 32 * KB)
+    // A chunked one whose command times out in 1.5 s: its first chunk waits at the gate behind that.
+    const entries = Array.from({ length: 1500 }, (_, i) => ({ k: `pictures/shot-${i}-${'x'.repeat(100)}.png`, h: 'h', n: i }))
+    const err = await conn.send('attachments.sync', { home: '/h', entries, asOf: 1 }, 1_500).then(() => null, (e: Error) => e)
+    // The gate's own refusal for this upload only (before, its timer ran out first and cut the channel).
+    expect(err).toBeInstanceOf(PacedGateWaitError)
+    expect(err?.message).not.toMatch(/daemon command timeout/)
+    expect(daemon.getCommandHistoryFor('attachments.sync')).toEqual([])
+    expect(daemon.chunkFrames).toBe(0)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(conn.bulkChannelActive).toBe(true)
+    expect((conn as unknown as { bulkWs: unknown }).bulkWs).toBe(ws)
+    expect(forwards).toHaveLength(1)
+  }, 30_000)
 })
 
 // ── P7: the class guard ──────────────────────────────────────────────────────

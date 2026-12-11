@@ -42,6 +42,12 @@ export function chunkBytesAt(bytesPerSec: number): number {
 /**
  * How big the chunks of a frame of `bytes` for `cmd` are, or null: it goes whole (an answer, an
  * unpaced connection, a daemon without chunks, or a frame that fits in one chunk).
+ *
+ * The order contract: a chunked message runs on the host only once its last chunk came, so a
+ * smaller upload sent after it may run first. Every sender that rides the bulk channel awaits each
+ * command's reply before it sends the next that depends on it (fs.writePart, replica.sync/put,
+ * attachments.sync/put, upload.part, fs.write, hooks.configure, skills.sync, host.slice,
+ * sessions.discoverExternal; checked 2026-12-11): keep it so for a new one.
  */
 export function chunkPlan(o: { cmd: string; bytes: number; pace: number | null; takesChunks: boolean }): number | null {
   if (o.pace === null || !o.takesChunks || ANSWERS_FIRST.has(o.cmd)) return null
@@ -73,7 +79,7 @@ export interface ChunkWrite {
   chunkBytes: number
   /** This socket's turns for chunked messages. */
   turns: ChunkTurns
-  /** The gate's turn for one chunk of `bytes`: null now, or a promise (paced-send-gate.ts admit). */
+  /** The gate's turn for one chunk of `bytes`: null now, or a promise (paced-send-gate.ts admit, `yieldable`). */
   admit(bytes: number): Promise<void> | null
   /**
    * Why the message can go no further before chunk `index` (its socket gone, its command ended, or,
@@ -95,19 +101,24 @@ export interface ChunkWrite {
  */
 export async function writeChunks(o: ChunkWrite): Promise<void> {
   const release = await o.turns.turn()
-  const chunks = frameChunks(o.message, o.key, o.chunkBytes)
   let i = 0
   try {
+    const chunks = frameChunks(o.message, o.key, o.chunkBytes)
+    // Checked before a chunk waits at the gate (a message that ended holds no turn or gate place) and
+    // again before it is written (the socket may have gone while it waited).
+    const stop = () => {
+      const why = o.stopped(i)
+      if (!why) return
+      throw markLinkFailure(new Error(i === 0
+        ? `${o.what}: ${why} while it waited to go; nothing was sent, try again`
+        : `${o.what}: ${why} after ${i} of its ${chunks.count} chunks went; it did not run, try again`), 'no-link')
+    }
     for (; i < chunks.count; i++) {
       const chunk = chunks.at(i)
+      stop()
       const turn = o.admit(chunk.length)
       if (turn) await turn
-      const why = o.stopped(i)
-      if (why) {
-        throw markLinkFailure(new Error(i === 0
-          ? `${o.what}: ${why} while it waited to go; nothing was sent, try again`
-          : `${o.what}: ${why} after ${i} of its ${chunks.count} chunks went; it did not run, try again`), 'no-link')
-      }
+      stop()
       o.write(chunk)
     }
   } catch (err) {

@@ -121,6 +121,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     // pushTriggersOnce: a retry of the trigger push, which is no person-only command.
     'sharedJobVerdict timer': 'no-send', 'opReadsJobNamed timer': 'call', 'pushTriggersOnce timer': 'no-send',
     'sendOnce timer': 'call', 'sendOnce timer #2': 'call', 'sendOnce timer #3': 'call', 'sendOnce timer #4': 'call',
+    // A chunked upload's command timer, armed when its first chunk is written (paced-chunk-send.ts): the same call's.
+    'sendOnce timer #5': 'call',
     'drainBeforeAnswering timer': 'call', 'sendGatewayResultOnce timer': 'no-send', 'checkUpstream timer': 'call',
     // A stream the host opened toward this server: made in the link's own events.
     'plugFollowerStream socket': 'link',

@@ -21,8 +21,8 @@
  * Bulk still moves while answers keep coming (2026-12-11): once the upload at the head of the line
  * has been there YIELD_MAX_SECS, an answer no longer skips it; it goes right after it instead, so
  * an upload waits behind answers for a bounded time, and an answer then waits one more frame. Only
- * a short head is yielded to (a chunk, at most YIELD_HEAD_MAX_SECS of the pace): a whole big frame
- * to a daemon without chunks never holds an answer back, as before.
+ * a chunk (`yieldable`, paced-chunk-send.ts) is yielded to, at any pace and whatever its size: a
+ * whole frame, as a daemon without chunks gets, never holds an answer back, as before.
  *
  * tests/providers/paced-send-gate.test.ts holds the rules; tests/providers/daemon-connection-paced-gate.test.ts
  * holds DaemonConnection to them on a real paced forward.
@@ -51,10 +51,6 @@ export const FRAME_ALONE_MAX_SECS = UPLOAD_FRAME_MAX_SECS + 10
 export const AHEAD_MAX_SECS = 3
 /** The longest an upload at the head waits while answers go ahead of it; then the next answer goes behind it. */
 export const YIELD_MAX_SECS = 8
-/** The longest head an answer may be made to wait for: a chunk (paced-chunk-send.ts CHUNK_SECS) with room. */
-export const YIELD_HEAD_MAX_SECS = 2
-/** ...or this many bytes, the smallest chunk (paced-chunk-send.ts CHUNK_MIN_BYTES, held equal by a test). */
-export const YIELD_HEAD_MIN_BYTES = 16 * 1024
 /** How often waiting frames look again. */
 export const GATE_TICK_MS = 200
 
@@ -114,6 +110,8 @@ interface Waiter {
   deadline: number
   /** A relay's answer that waits only for the head upload it yielded to (YIELD_MAX_SECS). */
   first?: boolean
+  /** A chunk of a big upload: an answer may be made to wait for it once it held the head YIELD_MAX_SECS. */
+  yieldable?: boolean
 }
 
 export class PacedSendGate {
@@ -139,8 +137,7 @@ export class PacedSendGate {
     const head = this.waiters[0]
     if (!head || head.first) return false
     if (this.head?.w !== head) this.head = { w: head, at: now }
-    const pace = this.link.bytesPerSec()
-    if (pace === null || head.bytes > Math.max(YIELD_HEAD_MIN_BYTES, pace * YIELD_HEAD_MAX_SECS)) return false
+    if (!head.yieldable || this.link.bytesPerSec() === null) return false
     return now - this.head.at >= (this.opts.yieldMaxSecs ?? YIELD_MAX_SECS) * 1000
   }
 
@@ -158,10 +155,11 @@ export class PacedSendGate {
   /**
    * May a frame of `bytes` be written now? null: write it now, in this same tick. A promise: write
    * it once that resolves. Throws PacedFrameTooSlowError for one that may never go.
-   * `first`: a relay's answer, never behind a waiting frame. `stallMs`: how long it waits while
-   * nothing ahead moves; `maxMs`: how long it waits at most.
+   * `first`: a relay's answer, never behind a waiting frame. `yieldable`: a chunk of a big upload,
+   * which an answer stops skipping once it held the head YIELD_MAX_SECS. `stallMs`: how long it
+   * waits while nothing ahead moves; `maxMs`: how long it waits at most.
    */
-  admit(bytes: number, o: { what: string; first?: boolean; stallMs: number; maxMs: number }): Promise<void> | null {
+  admit(bytes: number, o: { what: string; first?: boolean; yieldable?: boolean; stallMs: number; maxMs: number }): Promise<void> | null {
     const pace = this.link.bytesPerSec()
     if (pace === null) return null
     if (!fitsAlone(bytes, pace)) throw new PacedFrameTooSlowError(o.what, this.host, bytes, pace)
@@ -169,7 +167,7 @@ export class PacedSendGate {
     if (o.first && !this.headYielded(now)) return null
     if (!o.first && this.waiters.length === 0 && this.link.aheadBytes() <= this.aheadMax(pace)) return null
     return new Promise<void>((resolve, reject) => {
-      const w: Waiter = { bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs, ...(o.first ? { first: true } : {}) }
+      const w: Waiter = { bytes, what: o.what, resolve, reject, since: now, movedAt: now, upMark: this.link.upBytes(), stallMs: o.stallMs, deadline: now + o.maxMs, ...(o.first ? { first: true } : {}), ...(o.yieldable ? { yieldable: true } : {}) }
       // An answer goes right after the head it yielded to (and the answers already there), before every other upload.
       if (o.first) {
         let at = 1

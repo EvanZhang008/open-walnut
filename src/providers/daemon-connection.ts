@@ -142,7 +142,7 @@ import { diffHostSlice, sliceKeys, type HostSliceDelta, type SliceKeys } from '.
 import type { HostSlice } from './offline-host-core.js'
 import { pacedForward } from './paced-forward.js'
 import { uploadPaceFor } from './upload-pace.js'
-import { fitsAlone, kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
+import { kbps, PacedFrameTooSlowError, PacedSendGate, relayAnswerSecs, type LateAnswer, type PacedLink } from './paced-send-gate.js'
 import { ANSWERS_FIRST, ChunkTurns, chunkPlan, writeChunks } from './paced-chunk-send.js'
 import { FRAME_CHUNKS_CAPABILITY } from './frame-chunks.js'
 import { packReplicaSyncLists, REPLICA_SYNC_GZ_CAPABILITY } from './replica-sync-gz.js'
@@ -350,7 +350,8 @@ type EventHandler = (event: DaemonEvent) => void
 interface PendingCommand {
   resolve: (result: DaemonCommandResult) => void
   reject: (error: Error) => void
-  timer: ReturnType<typeof setTimeout>
+  /** Unset only while a chunked upload waits for its first chunk to go (its clock starts then). */
+  timer: ReturnType<typeof setTimeout> | undefined
   /** Command name + dispatch time, used to log the round-trip RTT when the
    *  daemon's response resolves this command. Lets `debug` logs surface
    *  SSH-tunnel/daemon latency that the enqueue→delivered `deliveryMs` misses. */
@@ -4078,9 +4079,8 @@ export class DaemonConnection {
       : null
     const gateOpts = { what: cmd, first: ANSWERS_FIRST.has(cmd), stallMs: timeoutMs, maxMs: DaemonConnection.UPLOAD_PROGRESS_CEILING_MS }
     if (ownUp && upload && !inProcess) {
-      // Chunked, the whole still has to fit the host's time alone (the gate's rule, judged here at once).
-      const pace = this.pacedLink().bytesPerSec()
-      if (chunkBytes !== null && pace !== null && !fitsAlone(wireBytes, pace)) throw new PacedFrameTooSlowError(cmd, this.hostKey, wireBytes, pace)
+      // Chunked, each chunk is judged alone by the gate (the host hears every chunk, so its keepalive
+      // never waits for the whole); the command's own ceiling (UPLOAD_PROGRESS_CEILING_MS) still holds.
       const turn = chunkBytes !== null ? null : this.pacedGate.admit(wireBytes, gateOpts)
       if (turn) {
         await turn
@@ -4096,7 +4096,9 @@ export class DaemonConnection {
       throw markLinkFailure(new Error(`${cmd}: the Walnut server on ${this.hostKey} changed while the part waited to go; nothing was sent, try again`), 'no-link')
     }
 
-    const startedAt = Date.now()
+    // A chunked upload's clock starts when its first chunk is written (below): time in line for its
+    // turn and at the gate is the gate's to bound, chunk by chunk (PacedGateWaitError), as a whole frame's was.
+    let startedAt = Date.now()
     const sentOn = bulkSocket ?? this.ws
     // A bulk command's own progress: bytes on the socket it rides. The main
     // socket also carries events and pongs, which say nothing about this reply.
@@ -4197,7 +4199,7 @@ export class DaemonConnection {
         }
         reject(markLinkFailure(new Error(`daemon command timeout: ${cmd} (${timeoutMs}ms) [traceId=${traceId}]`), 'no-answer'))
       }
-      const timer = setTimeout(onTimeout, timeoutMs)
+      const timer = chunkBytes !== null ? undefined : setTimeout(onTimeout, timeoutMs)
 
       const entry: PendingCommand = { resolve, reject, timer, cmd, startedAt, traceId, socket: sentOn, bulk: !!bulkSocket }
       this.pendingCommands.set(id, entry)
@@ -4212,7 +4214,7 @@ export class DaemonConnection {
         const socketOpen = () => this.bulkWs === bulkSocket && bulkSocket.readyState === WebSocket.OPEN
         void writeChunks({
           message, key: id, chunkBytes, what: cmd, turns: this.chunkTurns,
-          admit: (bytes) => this.pacedGate.admit(bytes, gateOpts),
+          admit: (bytes) => this.pacedGate.admit(bytes, { ...gateOpts, yieldable: true }),
           socketOpen,
           // A binary part goes only to the daemon instance it was built for, as a whole one does (rawFor
           // above); once its first chunk went, the rest goes on the same socket, to the same daemon.
@@ -4220,6 +4222,15 @@ export class DaemonConnection {
             : i === 0 && rawFor && rawFor.instance !== this._daemonInstanceId ? `the Walnut server on ${this.hostKey} changed`
             : !this.pendingCommands.has(id) ? 'its command ended' : null,
           write: (chunk) => {
+            if (entry.timer === undefined) {
+              // The first chunk went: the command's clock and its progress marks start here.
+              startedAt = Date.now()
+              entry.startedAt = startedAt
+              upMark = this.bulkUpBytes()
+              progressMark = progressNow()
+              windowAt = armAwake()
+              entry.timer = setTimeout(onTimeout, timeoutMs)
+            }
             this.bulkOwnWritten += chunk.length
             bulkSocket.send(chunk)
             upEnd = Math.max(upEnd, this.bulkUpBytes() + this.bulkQueuedUp() + DaemonConnection.UPLOAD_BUFFERS_BYTES)
@@ -4937,7 +4948,8 @@ export class DaemonConnection {
   /**
    * How late a relay answer would be on the own paced connection, or null: it goes in time (or
    * rides another socket, or the link is unpaced). Judged as the frame would go: behind the bytes
-   * already written to the connection (an answer never waits behind frames not written yet).
+   * already written to the connection, plus the chunk it waits for once a chunked upload held the
+   * head long enough (paced-send-gate.ts answerWaitsBehind); never behind other frames not written yet.
    */
   private lateRelayAnswer(packed: Record<string, unknown>, answerBy: number | undefined): LateAnswer | null {
     if (answerBy === undefined || !DaemonConnection.isUpload('gateway-result', packed)) return null
@@ -10247,7 +10259,7 @@ export class DaemonConnection {
     ws.on('close', () => {
       const lost = this.failPendingOn(ws)
       // Frames waiting to go up it were never written: their senders hear so now.
-      if (own && this._pacedGate && this.bulkWs === ws) this._pacedGate.close(markLinkFailure(new Error(`the upload channel to ${this.hostKey} dropped while frames waited to go up; nothing of them was sent, try again`), 'no-link'))
+      if (own && this._pacedGate && this.bulkWs === ws) this._pacedGate.close(markLinkFailure(new Error(`the upload channel to ${this.hostKey} dropped while frames waited to go up; nothing of them ran, try again`), 'no-link'))
       if (seq !== this.bulkDialSeq) return // superseded or deliberately torn down
       if (this.bulkWs === ws) { this.bulkWs = null; this.bulkSocketOwn = false }
       if (established) {

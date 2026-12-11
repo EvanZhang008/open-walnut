@@ -11,7 +11,8 @@
  *     abort tells the daemon to drop what came; big messages go one at a time, in order;
  *   - C4: bulk still moves while answers keep coming: once the head upload has been the head for
  *     YIELD_MAX_SECS, the next answer goes right after it, and its time counts that upload; the
- *     clock starts when it becomes the head, and a whole big frame is never yielded to;
+ *     clock starts when it becomes the head, and a whole frame is never yielded to; at the lowest
+ *     pace too, a chunked upload moves under a stream of answers that never stops (C4c);
  *   - C5: the class guard: every answer command this Mac sends a host that can ride the bulk
  *     channel is an ANSWERS_FIRST one (a source scan, with a sample that proves it catches a miss).
  */
@@ -22,7 +23,7 @@ import {
   ANSWERS_FIRST, CHUNK_MAX_BYTES, CHUNK_MIN_BYTES, CHUNK_SECS, ChunkTurns, chunkBytesAt, chunkPlan, writeChunks, type ChunkWrite,
 } from '../../src/providers/paced-chunk-send.js'
 import {
-  AHEAD_MAX_SECS, PacedSendGate, relayAnswerSecs, YIELD_HEAD_MIN_BYTES, YIELD_MAX_SECS, type PacedLink,
+  AHEAD_MAX_SECS, PacedSendGate, relayAnswerSecs, YIELD_MAX_SECS, type PacedLink,
 } from '../../src/providers/paced-send-gate.js'
 import { FrameChunkAssembler, FRAME_CHUNK_HEADER_BYTES } from '../../src/providers/frame-chunks.js'
 import { linkFailureKind } from '../../src/providers/link-failure.js'
@@ -134,7 +135,7 @@ describe('paced chunk send', () => {
     const { gate, state, clock, link, drain } = gateOf(pace)
     state.ahead = 10 * pace // answers going up
     let up = false
-    void gate.admit(20 * KB, { what: 'fs.writePart', stallMs: 600_000, maxMs: 600_000 })!.then(() => { up = true })
+    void gate.admit(20 * KB, { what: 'fs.writePart', yieldable: true, stallMs: 600_000, maxMs: 600_000 })!.then(() => { up = true })
     // Before the yield time an answer skips it.
     clock.t += (YIELD_MAX_SECS - 1) * 1000
     expect(gate.answerWaitsBehind()).toBe(0)
@@ -150,7 +151,7 @@ describe('paced chunk send', () => {
     void turn!.then(() => { answered = true })
     // A later upload stays behind that answer.
     let later = false
-    void gate.admit(20 * KB, { what: 'fs.writePart', stallMs: 600_000, maxMs: 600_000 })!.then(() => { later = true })
+    void gate.admit(20 * KB, { what: 'fs.writePart', yieldable: true, stallMs: 600_000, maxMs: 600_000 })!.then(() => { later = true })
     gate.tick(); await tick()
     expect([up, answered, later]).toEqual([false, false, false])
     // Once few seconds are ahead the upload goes, and the answer in the same pass whatever is ahead then.
@@ -159,14 +160,13 @@ describe('paced chunk send', () => {
     expect([up, answered, later]).toEqual([true, true, false])
   })
 
-  it('C4b: the yield clock starts when an upload becomes the head; a whole big frame is never yielded to', async () => {
-    expect(YIELD_HEAD_MIN_BYTES).toBe(CHUNK_MIN_BYTES)
+  it('C4b: the yield clock starts when an upload becomes the head; a whole frame is never yielded to', async () => {
     const pace = 20 * KB
     const { gate, state, clock } = gateOf(pace)
     state.ahead = 10 * pace
     const opts = { stallMs: 600_000, maxMs: 600_000 }
-    void gate.admit(20 * KB, { what: 'fs.writePart', ...opts })
-    void gate.admit(20 * KB, { what: 'fs.writePart', ...opts })
+    void gate.admit(20 * KB, { what: 'fs.writePart', yieldable: true, ...opts })
+    void gate.admit(20 * KB, { what: 'fs.writePart', yieldable: true, ...opts })
     // Both have waited long; the first goes, and the second is only now the head.
     clock.t += (YIELD_MAX_SECS + 5) * 1000
     // Room for one of them under the few seconds ahead, not both.
@@ -185,6 +185,38 @@ describe('paced chunk send', () => {
     big.clock.t += 60_000
     expect(big.gate.answerWaitsBehind()).toBe(0)
     expect(big.gate.admit(30 * KB, { what: 'gateway-result', first: true, ...opts })).toBeNull()
+  })
+
+  it('C4c: at a low pace a chunked upload still moves under answers that never stop; without the yield it would not', async () => {
+    for (const yieldOn of [true, false]) {
+      const pace = 4 * KB // below the smallest chunk a second: a chunk is CHUNK_MIN_BYTES plus its header
+      const { gate, state, drain } = gateOf(pace)
+      const wire: Buffer[] = []
+      const done = write({
+        message: 'm'.repeat(60 * KB), key: 31, chunkBytes: chunkBytesAt(pace),
+        admit: (n) => gate.admit(n, { what: 'attachments.sync', yieldable: yieldOn, stallMs: 600_000, maxMs: 600_000 }),
+        write: (c) => { wire.push(c); state.ahead += c.length },
+      })
+      await tick(); await tick()
+      expect(wire[0]!.length).toBeGreaterThan(CHUNK_MIN_BYTES)
+      // An answer every second, each as big as the pace: the link never has room for an upload on its own.
+      for (let s = 0; s < 120; s++) {
+        const turn = gate.admit(pace, { what: 'gateway-result', first: true, stallMs: 600_000, maxMs: 600_000 })
+        if (turn) void turn.then(() => { state.ahead += pace })
+        else state.ahead += pace
+        drain(1)
+        gate.tick(); await tick(); await tick()
+      }
+      const chunks = Math.ceil(60 * KB / chunkBytesAt(pace))
+      if (yieldOn) {
+        // One chunk at least every YIELD_MAX_SECS and the drain it waits for: all of it in two minutes.
+        expect(wire.length).toBe(chunks)
+        await done
+      } else {
+        // The old rule: answers skip it for as long as they come.
+        expect(wire.length).toBeLessThan(chunks)
+      }
+    }
   })
 })
 
