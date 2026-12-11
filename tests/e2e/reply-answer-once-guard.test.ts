@@ -92,6 +92,8 @@ const CASES: Case[] = [
   ...([...STATE_KINDS, 'none'] as Kind[]).map((k): Case => ({ name: `two messages: ${k}, then merge alone`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [k === 'none' ? w : `${w}\n\n${line(k, x, h)}`, line('merge', x, h)] })),
   { name: 'two messages: working, then words and merge', kinds: ['working', 'merge'], merges: true, msgs: (x, h, w) => [`Looking into it now.\n\n${line('working', x, h)}`, `${w}\n\n${line('merge', x, h)}`] },
   { name: 'two messages: open pair, then merge alone', kinds: ['open', 'answered', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`, line('merge', x, h)] },
+  // QA r13: an opening line on the target (or his thread) whose pair a merge line closes, as sessions join a follow-up.
+  { name: 'one message: open pair on his thread, closed by the merge', kinds: ['open', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${line('merge', x, h)}`] },
   // His thread's own answered line and the merge, each order, the words above either or both, one message or two.
   ...pairCases('answered, then merge', ['answered', 'merge'], (x, h) => line('answered', x, h), (x, h) => line('merge', x, h), { split: [false, true], sameThread: true }),
   ...pairCases('merge, then answered', ['merge', 'answered'], (x, h) => line('merge', x, h), (x, h) => line('answered', x, h), { split: [false, true], sameThread: true }),
@@ -194,12 +196,24 @@ describe('a worded reply files its answer exactly once, whatever lines it carrie
 
   it('threads_reply_said on: every case', async () => {
     await runAll(CASES, home)
-  }, 900_000)
+  }, 1_800_000)
+
+  // QA r13, open: an opening line on the TARGET whose pair only his thread's merge line ends (QA's exact shape)
+  // files nothing on his request ("No answer yet"). Its case, `${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`,
+  // fails today in every run below; it joins CASES with its fix (stage3 left-answer-once.md, round 1).
+  it.todo('one message: open pair on the target, closed by the merge')
+
+  // QA r13: sessions join his follow-up by a merge line, with threads_followup_joins on.
+  it('threads_followup_joins on: every case with a merge', async () => {
+    await setTag(true, { ...FLAGS, threads_reply_said: true, threads_followup_joins: true })
+    await vi.waitFor(() => { expect(replySaidNow()).toBe(true) }, { timeout: 5000 })
+    await runAll(CASES.filter((y) => y.merges), home)
+  }, 1_800_000)
 
   // The said state is read only with threads_reply_said on.
   it('threads_reply_said off: every case with a merge, and the reply with no line', async () => {
     await setTag(true, { ...FLAGS, threads_reply_said: false })
     await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
     await runAll(CASES.filter((y) => (y.merges || y.kinds.join() === 'none') && !y.kinds.includes(SAID_STATE)), home)
-  }, 900_000)
+  }, 1_800_000)
 })
