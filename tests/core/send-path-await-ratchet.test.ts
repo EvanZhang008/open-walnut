@@ -106,6 +106,7 @@ const ALLOWED_AWAITS: Record<string, string> = {
   'outputMode.commit': 'hint-send.ts: records the hints told in the local session record',
   'tellCarried': 'this file: the markTold writes listed here, for the notes the row or the hold carries',
   'coldHold.sessionIsCold': 'cold-hold.ts: the session record\'s prompt cache facts and the runner\'s in-memory turn state',
+  'coldHold.holdIsFull': 'cold-hold.ts: counts this session\'s held rows in this queue file (the hold takes at most COLD_HOLD_MAX_COUNT)',
   'coldHold.releaseColdHolds': 'cold-hold.ts: puts this session\'s held rows back in line, one write of this queue file',
   'coldHold.heldViewOf': 'cold-hold.ts: reads this queue file for the held row\'s note',
   'refreshWalnutSessionProfile': 'personal-ai-lane.ts: one indexed local record read, TTL-bounded rebuild from local config',

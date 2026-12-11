@@ -250,7 +250,7 @@ const INTERNAL_QUEUE_READS: Record<string, number> = {
   'core/org/thread-reply.ts': 1, // deliveredOrWritten: is a delivered reply's row still in its queue (written, not taken yet); nothing is listed to a person
   'core/org/reply-queued.ts': 1, // queuedLines: which of his messages still wait, so a turn's words are not paired with them; nothing is listed to a person
   'core/sessions/queue-after-turn.ts': 1,
-  'core/sessions/cold-hold.ts': 2, // releaseColdHolds: is any row held (a read before the write); heldViewOf: one held row's note, through presentColdHolds
+  'core/sessions/cold-hold.ts': 3, // releaseColdHolds: is any row held (a read before the write); heldViewOf: one held row's note, through presentColdHolds; holdIsFull: how many rows are held
   'core/sessions/session-lifecycle.ts': 6, // Restart's held rows, before and after the respawn; the pending count
   'core/sessions/session-stop.ts': 1,
   'core/sessions/team-stop.ts': 1,
