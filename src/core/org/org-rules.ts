@@ -79,9 +79,9 @@ export function parseOrgRules(text: string): OrgRulesDoc {
       continue;
     }
     if (itemIndent === null) itemIndent = indent;
-    const item: OrgRuleItem = { text: tidyRuleText(m[1]!) };
-    const src = SOURCE_RE.exec(item.text);
-    if (src) { item.source = tidyRuleText(src[1]!); item.text = tidyRuleText(item.text.slice(0, src.index)); }
+    const words = tidyRuleText(m[1]!);
+    const src = SOURCE_RE.exec(words);
+    const item: OrgRuleItem = src ? { text: tidyRuleText(words.slice(0, src.index)), source: tidyRuleText(src[1]!) } : { text: words };
     if (m[2]) {
       try {
         const meta = JSON.parse(m[2]) as Record<string, unknown>;
