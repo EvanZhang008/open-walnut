@@ -78,7 +78,7 @@ describe('the deploy refuses an ended session before anything it cannot undo', (
   it('the refusal comes before the build, the launchd removal and the kill', () => {
     const refuse = devProd.indexOf('Deploy refused: this shell runs in a macOS login session that has ended')
     expect(refuse).toBeGreaterThan(-1)
-    for (const step of ['--bun run web:build', '  if ! remove_launchd_job; then\n', 'kill -15 $existing_pids', 'date +%s > "$ATTEMPT_STAMP"']) {
+    for (const step of ['--bun run web:build', '  if ! planned_stop remove_launchd_job; then\n', 'kill -15 $existing_pids', 'date +%s > "$ATTEMPT_STAMP"']) {
       const at = devProd.indexOf(step)
       expect(at, step).toBeGreaterThan(-1)
       expect(refuse, step).toBeLessThan(at)

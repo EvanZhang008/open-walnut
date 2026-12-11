@@ -292,7 +292,7 @@ svc_stop_foreign_listener() {
     cmd="$(ps -o command= -p "$l" 2>/dev/null || true)"
     svc_keeps_stage "$(svc_stage_of_cmd "$cmd")" && continue
     echo "Stopping PID $l on :$PORT, which the service launcher did not start: $(ps -o command= -p "$l" 2>/dev/null | cut -c1-160)" >&2
-    kill -15 "$l" 2>/dev/null || true
+    planned_stop kill -15 "$l" 2>/dev/null || true
     n=0; while kill -0 "$l" 2>/dev/null && (( n < ${STOP_GRACE_SECS:-8} * 4 )); do sleep 0.25; n=$(( n + 1 )); done
     kill -0 "$l" 2>/dev/null && kill -9 "$l" 2>/dev/null || true
   done
@@ -303,7 +303,7 @@ svc_stop_foreign_listener() {
 svc_uninstall() {
   local svc n=0
   svc="$(svc_service_pid)"
-  remove_launchd_job || true
+  planned_stop remove_launchd_job || true
   # launchd ends a job that does not stop in time with SIGKILL, which leaves its service to run on.
   while [[ -n "$svc" ]] && kill -0 "$svc" 2>/dev/null && (( n < 120 )); do sleep 0.25; n=$(( n + 1 )); done
   if [[ -n "$svc" ]] && kill -0 "$svc" 2>/dev/null; then kill -KILL -"$svc" 2>/dev/null || kill -KILL "$svc" 2>/dev/null || true; fi
@@ -437,18 +437,18 @@ svc_switch() {
   STAGE_IN_USE=1
   STOP_STARTED=1
   echo "Asking the service launcher to switch to $run (a trial until the new server says it is ready)."
-  svc_request switch "$run" "${build:-unknown}"
+  planned_stop svc_request switch "$run" "${build:-unknown}"
   svc_wait_result $(( 60 * 2 + 900 + 30 ))
   echo "Switch: :$PORT answered nothing for ${svc_dark:-under 0.2} s."
   if [[ "$svc_outcome" != committed ]]; then
     echo "The service launcher did not take the new version ($svc_outcome${svc_reason:+: $svc_reason}); it puts the good one back." >&2
-    if [[ "$svc_outcome" == timeout ]]; then svc_request rollback "$run" "the deploy gave up waiting for it"; svc_wait_result 120; fi
+    if [[ "$svc_outcome" == timeout ]]; then planned_stop svc_request rollback "$run" "the deploy gave up waiting for it"; svc_wait_result 120; fi
     svc_report_putback
     return 1
   fi
   if ! svc_check_served; then
     echo "Asking the service launcher to put the previous version back." >&2
-    svc_request rollback "$run" "the deploy's checks after the switch failed"
+    planned_stop svc_request rollback "$run" "the deploy's checks after the switch failed"
     svc_wait_result 300
     echo "Rollback: $svc_outcome${svc_reason:+ ($svc_reason)}." >&2
     svc_report_putback
@@ -496,14 +496,14 @@ svc_first_start() {
   fi
   mkdir -p "$SVC_L" && chmod 700 "$SVC_L"
   local build; build="$(svc_build_commit)"
-  svc_request switch "$svc_run" "${build:0:12}"
+  planned_stop svc_request switch "$svc_run" "${build:0:12}"
   STAGE_IN_USE=1
   LAUNCHD_DOMAIN="${LAUNCHD_DOMAIN:-$(launchd_domain)}"
   # A pid an earlier launcher left must not read as this one.
   rm -f "$SVC_DIR/daemon-boot.pid"
   if ! launchctl bootstrap "$LAUNCHD_DOMAIN" "$SVC_PLIST" 2>&1 || ! svc_wait_launcher 30; then
     echo "launchctl would not load and start the service launcher; starting the server the old way." >&2
-    remove_launchd_job || true
+    planned_stop remove_launchd_job || true
     rm -f "$SVC_PLIST" "$SVC_L/request"; return 1
   fi
   svc_mark

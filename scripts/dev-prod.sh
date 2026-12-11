@@ -670,6 +670,12 @@ write_planned_restart() {
   return 0
 }
 
+# Every stop of a serving server goes through here: a switch, a rollback, the old stop, a listener
+# the deploy did not start. The server that stops takes the marker once, so each stop needs a fresh
+# one; without it the server tells its hosts the stop is no restart (a rollback after the checks
+# failed did). `planned_stop <command...>`; tests/scripts/dev-prod-planned-restart.test.ts lists every stop.
+planned_stop() { write_planned_restart; "$@"; }
+
 # What this deploy runs, in words, for the dry run and the log.
 RUNTIME_DESC="the compiled file walnut-$SELF_TARGET (bun $BUN_VERSION at $BUN_BIN)"
 
@@ -1826,7 +1832,7 @@ restore_serving_dist() {
   apid="$(app_spawned_listener || true)"
   if [[ -n "$apid" ]]; then
     echo "The Mac app's own server (PID $apid) runs this deploy's build: stopping it, so the app restarts the previous one." >&2
-    kill -15 "$apid" 2>/dev/null || true
+    planned_stop kill -15 "$apid" 2>/dev/null || true
     local waited=0
     while kill -0 "$apid" 2>/dev/null && (( waited < 20 )); do sleep 0.5; waited=$(( waited + 1 )); done
   fi
@@ -2104,7 +2110,7 @@ if [[ "$(uname -s)" == "Darwin" ]] && command -v launchctl >/dev/null 2>&1; then
   # The old job got its SIGTERM from the bootout, so this deploy is past the
   # point of refusing: a label launchd will not let go of cannot be loaded
   # again, and the new server starts under nohup instead.
-  if ! remove_launchd_job; then
+  if ! planned_stop remove_launchd_job; then
     echo "Starting the new server with nohup; remove the stuck job later with: launchctl bootout $LAUNCHD_DOMAIN/$LAUNCH_LABEL" >&2
     use_launchd=0
   fi
@@ -2116,7 +2122,7 @@ if [[ -n "$existing_pids" ]]; then
   # A listener can exit between lsof and kill (e.g. it was already shutting
   # down); a vanished PID must not abort the deploy under set -e.
   # shellcheck disable=SC2086
-  kill -15 $existing_pids 2>/dev/null || true
+  planned_stop kill -15 $existing_pids 2>/dev/null || true
   for _ in {1..20}; do
     if [[ -z "$(listener_pids)" ]]; then
       break
@@ -2668,9 +2674,9 @@ stop_new_server() {
   if (( use_launchd )); then
     # A label launchd will not let go of cannot be loaded again: the rollback
     # that follows starts under nohup instead (never an abort under set -e).
-    remove_launchd_job || use_launchd=0
+    planned_stop remove_launchd_job || use_launchd=0
   elif [[ -n "$pid" ]]; then
-    kill -15 "$pid" 2>/dev/null || true
+    planned_stop kill -15 "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   fi
 }

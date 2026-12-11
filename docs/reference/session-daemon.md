@@ -360,7 +360,9 @@ and stalled again and again beside a second Walnut: `tests/providers/daemon-gate
 **A call that needs the leader waits out the leader's restart** (`src/providers/leader-restart-hold.ts`,
 capability `leader-stop-notice-v1`; 2026-11-30: 14 calls from clouddev sessions in 48 h came back
 `needs_leader` "This needs your Mac", every one at a deploy's restart). A leader's server that stops
-for a planned restart (a deploy or an update: the planned-restart marker, or `self-update`) sends
+for a planned restart (a deploy or an update: the planned-restart marker, or `self-update`; a deploy
+writes a fresh marker before each stop it makes, a rollback's included, through `planned_stop` in
+`scripts/dev-prod.sh`, ratchet `tests/scripts/dev-prod-planned-restart.test.ts`) sends
 `leader.stopping` on each daemon link as the first awaited step of its stop, and waits for each
 daemon's answer (at most 1 s) before anything of the stop that may close a link runs
 (`src/core/leader/stop-notice.ts`; every stop logs `leader stop notice` with its outcome, the hosts

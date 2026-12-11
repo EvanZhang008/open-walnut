@@ -75,6 +75,8 @@ function prelude(listener: string, procs: Record<string, Proc>): string {
     '  v="STUB_CMD_$pid"; echo "${!v:-/bin/sleep 30}"',
     '}',
     fn('app_spawned_listener'),
+    // The marker writer is tested in dev-prod-planned-restart.test.ts; here the stop alone.
+    'planned_stop() { "$@"; }',
   ].join('\n')
 }
 
@@ -248,7 +250,7 @@ describe('restore_serving_dist', () => {
     // The flag is set right before the first stop (the launchd bootout).
     const flag = script.search(/^STOP_STARTED=1$/m)
     expect(flag).toBeGreaterThan(script.search(/^write_deploy_switch$/m))
-    expect(flag).toBeLessThan(script.indexOf('if ! remove_launchd_job; then'))
+    expect(flag).toBeLessThan(script.indexOf('if ! planned_stop remove_launchd_job; then'))
   })
 
   it('does nothing without a kept copy (first deploy into this checkout, or the copy failed)', () => {

@@ -66,6 +66,8 @@ function runBlock(pids: number[], graceSecs: number): Promise<{ code: number | n
     `FAKE_PIDS='${pids.join(' ')}'`,
     // A listener stays listed until its SIGTERM trap has freed the port.
     'listener_pids() { for p in $FAKE_PIDS; do [[ -e "$D/closed-$p" ]] || echo "$p"; done; }',
+    // The marker writer is tested in dev-prod-planned-restart.test.ts; here the stop alone.
+    'planned_stop() { "$@"; }',
   ].join('\n')
   const t0 = Date.now()
   const runner = spawn('bash', ['-c', `${prelude}\n${block()}\necho DONE`], { env: { ...process.env, D: dir } })

@@ -106,6 +106,15 @@ function startRun(run: string, env: Record<string, string> = {}): ChildProcess {
 
 const hasPerl = fs.existsSync('/usr/bin/perl')
 
+/** dev-prod.sh's marker writer and planned_stop, which the lib's stops call (tests/scripts/dev-prod-planned-restart.test.ts). */
+function plannedStop(): string {
+  const start = DEV_PROD.indexOf('PLANNED_RESTART_FILE=')
+  const stop = DEV_PROD.indexOf('\nplanned_stop() {', start)
+  expect(start).toBeGreaterThan(-1)
+  expect(stop).toBeGreaterThan(start)
+  return DEV_PROD.slice(start, DEV_PROD.indexOf('\n', stop + 1) + 1)
+}
+
 describe('the PATH a version runs with', () => {
   it('keeps only the absolute entries of the deploying shell\'s PATH (an empty entry stopped a deploy, 2026-11-26)', () => {
     const f = fixture()
@@ -290,7 +299,14 @@ describe('the deploy\'s switch through the launcher', () => {
       '        time.sleep(0.5)',
       'threading.Thread(target=beat, daemon=True).start()',
       'if L: open(L + "/ready", "w").write("pid=%s\\n" % pid)',
-      'import signal; signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))',
+      // A stop takes the planned-restart marker, as the server does (src/core/planned-restart.ts).
+      `M = os.path.join(d, "home", "local", "planned-restart.json")`,
+      'def term(*a):',
+      '    took = os.path.exists(M)',
+      '    if took: os.remove(M)',
+      '    open(os.path.join(d, "server.marks"), "a").write(name + (" took" if took else " none") + "\\n")',
+      '    sys.exit(0)',
+      'import signal; signal.signal(signal.SIGTERM, term)',
       'srv.serve_forever()',
       '',
     ].join('\n'), { mode: 0o755 })
@@ -304,6 +320,8 @@ describe('the deploy\'s switch through the launcher', () => {
     fs.mkdirSync(L, { recursive: true, mode: 0o700 })
     const git = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
     const v1 = stubServer(f.dir, 'v1', 'aaaaaaa1'); const v2 = stubServer(f.dir, 'v2', git); const v3 = stubServer(f.dir, 'v3', git)
+    const v4 = stubServer(f.dir, 'v4', 'bbbbbbb2')
+    fs.mkdirSync(path.join(f.dir, 'home'))
     fs.writeFileSync(path.join(f.dir, 'v3.mode'), 'fail\n')
     // The dev-prod functions the lib calls, as stubs; the rest is the lib itself.
     const prelude = [
@@ -312,6 +330,9 @@ describe('the deploy\'s switch through the launcher', () => {
       `listener_pids() { lsof -nP -iTCP:${port} -sTCP:LISTEN -t 2>/dev/null || ss -ltnpH "sport = :${port}" 2>/dev/null | sed -n 's/.*pid=\\([0-9]*\\).*/\\1/p'; }`,
       'clone_copy() { cp -R "$1" "$2"; }',
       'restore_serving_dist() { echo RESTORED; }',
+      // The marker's writer and planned_stop, as dev-prod.sh defines them, on this test's home.
+      `REHEARSAL_HOME='${f.dir}/home'`,
+      plannedStop(),
     ].join('\n')
     const write = (file: string, run: string) => `server_argv=(WALNUT_RUNTIME_DIR='${f.dir}/runtime' '${file}'); STAGE_DIR='${path.dirname(path.dirname(file))}'; svc_save_version; echo "$svc_run" > '${run}'`
     const r1 = lib(f, `${prelude}\n${write(v1, `${f.dir}/v1.run`)}`, { host: false })
@@ -337,6 +358,17 @@ describe('the deploy\'s switch through the launcher', () => {
     expect(read(path.join(L, 'state'))).toContain(`current=${state}/versions/v1-stage/run`)
     await until(() => spawnSync('curl', ['-sf', `http://127.0.0.1:${port}/api/config`], { encoding: 'utf8' }).stdout.includes('aaaaaaa1'), 15_000, 'v1 serves again', f.log)
 
+    // A version that serves but fails the deploy's checks after the switch (another commit): the
+    // rollback the deploy asks for stops it, and that stop finds a fresh marker of its own. Before
+    // planned_stop, the old one had taken the only marker at the switch and this stop found none.
+    fs.rmSync(path.join(f.dir, 'server.marks'), { force: true })
+    const checks = lib(f, `${prelude}\n${write(v4, `${f.dir}/v4.run`)}\nif svc_switch; then echo SWITCHED; else echo "FAILED $svc_outcome"; fi`, { host: false })
+    expect(checks.stderr).toMatch(/reports commit bbbbbbb2/)
+    expect(checks.stdout).toMatch(/FAILED/)
+    await until(() => read(path.join(f.dir, 'server.marks')).includes('v4 '), 15_000, 'v4 stopped', path.join(L, 'launcher.log'))
+    expect(read(path.join(f.dir, 'server.marks')).trim().split('\n')).toEqual(['v1 took', 'v4 took'])
+    await until(() => spawnSync('curl', ['-sf', `http://127.0.0.1:${port}/api/config`], { encoding: 'utf8' }).stdout.includes('aaaaaaa1'), 15_000, 'v1 serves after the rollback', f.log)
+
     // A stage the temp dir lost (a reboot) is put back from its clone when the launcher starts it again.
     fs.rmSync(path.join(f.dir, 'v1-stage'), { recursive: true, force: true })
     const svc = Number(read(path.join(L, 'service.pid')).split('\n')[0])
@@ -346,7 +378,7 @@ describe('the deploy\'s switch through the launcher', () => {
     fs.writeFileSync(path.join(state, 'daemon-boot.stop'), 'stop\n')
     const now = Number(read(path.join(L, 'service.pid')).split('\n')[0])
     if (now > 1) { try { process.kill(-now, 'SIGKILL') } catch { /* gone */ } }
-  }, 90_000)
+  }, 150_000)
 
   it('waits for a launcher that launchd has not started yet, and never reads a stale pid as it', async () => {
     const f = fixture()

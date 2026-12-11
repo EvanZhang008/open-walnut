@@ -95,9 +95,9 @@ describe('dev-prod.sh launchd domain', () => {
     // The sixth: a session host refusal during readiness, before the same build is relaunched directly.
     // The seventh: a rollback whose host ended badly or wrote nothing, before it is relaunched directly.
     expect(calls.length).toBe(7)
-    for (const l of calls) expect(l).toMatch(/if ! remove_launchd_job; then|remove_launchd_job \|\| /)
+    for (const l of calls) expect(l).toMatch(/if ! (?:planned_stop )?remove_launchd_job; then|remove_launchd_job \|\| /)
     // The first, after the old job got its SIGTERM, starts the new server with nohup.
-    const first = script.slice(script.indexOf('  if ! remove_launchd_job; then'))
+    const first = script.slice(script.indexOf('  if ! planned_stop remove_launchd_job; then'))
     expect(first.slice(0, first.indexOf('\n  fi\n'))).toMatch(/use_launchd=0/)
   })
 
@@ -105,12 +105,14 @@ describe('dev-prod.sh launchd domain', () => {
     const r = bash([
       'use_launchd=1', 'pid=""',
       'remove_launchd_job() { return 1; }',
+      // The stop goes through planned_stop (the marker first: dev-prod-planned-restart.test.ts).
+      'planned_stop() { echo "planned:$1"; "$@"; }',
       fn('stop_new_server'),
       'stop_new_server',
       'echo "rc=$? use_launchd=$use_launchd"',
     ].join('\n'))
     expect(r.status).toBe(0)
-    expect(r.stdout).toBe('rc=0 use_launchd=0\n')
+    expect(r.stdout).toBe('planned:remove_launchd_job\nrc=0 use_launchd=0\n')
   })
 
   it.each([

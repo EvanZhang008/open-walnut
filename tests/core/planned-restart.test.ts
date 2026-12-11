@@ -7,7 +7,8 @@ import {
   PLANNED_RESTART_TTL_MS, lastPlannedStopFile, parsePlannedRestart, plannedRestartFile, plannedRestartReasons,
   readLastPlannedStop, sameBuildRestartReasons, takePlannedRestart, writePlannedRestart,
 } from '../../src/core/planned-restart.js'
-import { markServerStopping, noteServerStopReason, resetServerStopping, serverStopWords } from '../../src/core/server-stopping.js'
+import { isRestartReason, markServerStopping, noteServerStopReason, resetServerStopping, serverStopWords } from '../../src/core/server-stopping.js'
+import { noticeHostsOfRestart } from '../../src/core/leader/stop-notice.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -129,6 +130,26 @@ describe('every planned restart reason is known everywhere', () => {
       expect(reasons.length, `${f} writes a reason`).toBeGreaterThan(0)
       for (const r of reasons) expect(plannedRestartReasons as readonly string[], `${f}: ${r}`).toContain(r)
     }
+  })
+
+  // dev-prod.sh writes the marker before every stop of a serving server (planned_stop; the ratchet is
+  // tests/scripts/dev-prod-planned-restart.test.ts), a rollback's included: the one reason it writes
+  // must make that stop a restart the hosts are told of, or a rollback's stop reads as a crash.
+  it('the reason the deploy writes before each stop, a rollback\'s too, makes the stop a restart the hosts hear of', async () => {
+    const sh = fs.readFileSync(path.join(ROOT, 'scripts/dev-prod.sh'), 'utf8')
+    const writer = sh.slice(sh.indexOf('write_planned_restart() {'), sh.indexOf('\nplanned_stop() {'))
+    const reasons = [...writer.matchAll(/\\?"reason\\?":\s*\\?"([a-z-]+)\\?"/g)].map((m) => m[1]!)
+    expect(reasons).toEqual(['deploy'])
+    expect(sh).toMatch(/\nplanned_stop\(\) \{ write_planned_restart; "\$@"; \}\n/)
+    expect(isRestartReason('deploy')).toBe(true)
+    let told = 0
+    const notice = await noticeHostsOfRestart({
+      follower: false, reason: 'SIGTERM', plannedReason: async () => reasons[0], notice: async () => { told++; return { held: ['h1'], unanswered: [] } },
+    })
+    expect(notice.outcome).toBe('sent')
+    expect(told).toBe(1)
+    // With no marker, the same signal is no restart: what a rollback's stop said before planned_stop.
+    expect((await noticeHostsOfRestart({ follower: false, reason: 'SIGTERM', plannedReason: async () => undefined, notice: async () => ({ held: [], unanswered: [] }) })).outcome).toBe('not_a_restart')
   })
 
   // Every way the Mac app stops a server or quits for another app is listed with what it does
