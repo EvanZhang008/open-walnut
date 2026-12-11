@@ -27,13 +27,18 @@
  * (2026-12-11 review: a lead's 19,464-character file held 6,185 of lines Walnut keeps, so no rewrite
  * could come under and every write was refused). Kept lines past half the limit move, word for word,
  * to FROM_THE_USER_FILE in the memory folder (moveOverflow). Walnut never cuts a word on disk.
+ *
+ * No line a writer had ever leaves disk (2026-12-11: leads' rewrites to the new limit lost about 165 and 120
+ * of their own rule lines, listed only, capped, in the file's header): every line a replace leaves out,
+ * confirm_drop's included, goes word for word to LEFT_OUT_FILE beside FROM_THE_USER_FILE (fitAgentMemory's
+ * `leftOut`, appended by node-memory.ts under the same locks), and MEMORY.md keeps LEFT_OUT_POINTER.
  */
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
 import { codeLines, guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
 } from './agent-memory-limits.js';
 
 /** Who made a write: the user, another task, or a caller Walnut cannot name. */
@@ -57,8 +62,11 @@ export interface AgentMemory {
   by?: AgentMemoryWriter;
   by_name?: string;
   by_at?: string;
-  /** What the owner's last whole rewrite left out (agent-memory-keep.ts): said once in the next ask. */
-  dropped?: { at: string; items: string[]; kept: number };
+  /**
+   * What the owner's last whole rewrite left out (agent-memory-keep.ts): said once in the next ask. `left`:
+   * how many of the file's lines it left out, kept word for word in LEFT_OUT_FILE.
+   */
+  dropped?: { at: string; items: string[]; kept: number; left?: number };
   /** Kept lines Walnut moved to FROM_THE_USER_FILE (moveOverflow): the last move and how many lines in all. */
   moved?: { at: string; lines: number };
 }
@@ -100,7 +108,7 @@ export function agentMemoryWriterNote(memory: Pick<AgentMemory, 'at' | 'by' | 'b
   return `Last written by ${writerName(memory.by, memory.by_name)} at ${memory.by_at ?? memory.at}.`;
 }
 
-export { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE } from './agent-memory-limits.js';
+export { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE } from './agent-memory-limits.js';
 
 /** Main, every lead, and every task leading open subtasks keeps one; a plain worker uses its task note. */
 export function keepsAgentMemory(task: Pick<Task, 'org_role'>, hasOpenSubtasks: boolean): boolean {
@@ -140,6 +148,10 @@ export function agentMemoryEntry(content: string, nowIso: string, tag?: string):
 
 /** The line MEMORY.md keeps once kept lines moved out (moveOverflow): neither a kept line itself nor ever moved. */
 export const MOVED_POINTER = `- Walnut moved kept lines this file had no room for, word for word, to ${FROM_THE_USER_FILE} in your memory folder (agent_memory_read {"file":"${FROM_THE_USER_FILE}"}).`;
+/** The line MEMORY.md keeps once a rewrite left lines out (fitAgentMemory): like MOVED_POINTER, counted with the kept lines and never left out. */
+export const LEFT_OUT_POINTER = `- Walnut keeps every line your rewrites left out, word for word, in ${LEFT_OUT_FILE} in your memory folder (agent_memory_read {"file":"${LEFT_OUT_FILE}"}).`;
+/** One of Walnut's own lines in the file: neither the writer's text nor a kept line, never moved or left out. */
+const isPointer = (line: string): boolean => line === MOVED_POINTER || line === LEFT_OUT_POINTER;
 /** Kept lines always have this much room; past it they move out when the file is over the limit. */
 const KEPT_ROOM = ROOM.KEPT_ROOM;
 
@@ -150,7 +162,7 @@ const KEPT_ROOM = ROOM.KEPT_ROOM;
  */
 function keptMask(lines: readonly string[]): boolean[] {
   const code = codeLines(lines);
-  return lines.map((l, i) => l !== MOVED_POINTER && !code[i] && !/^\s*(?:#|\|)/.test(l) && !!guardOf(l));
+  return lines.map((l, i) => !isPointer(l) && !code[i] && !/^\s*(?:#|\|)/.test(l) && !!guardOf(l));
 }
 
 /** Characters of the file that are not kept lines (nor the pointer): the writer's own share. Its last `pinned` lines count as its own. */
@@ -158,7 +170,7 @@ export function ownChars(text: string, pinned = 0): number {
   const lines = text.split('\n');
   const kept = keptMask(lines);
   let other = 0;
-  lines.forEach((l, i) => { if (i < lines.length - pinned && (l === MOVED_POINTER || kept[i])) other += l.length + 1; });
+  lines.forEach((l, i) => { if (i < lines.length - pinned && (isPointer(l) || kept[i])) other += l.length + 1; });
   return Math.max(0, text.length - other);
 }
 
@@ -200,8 +212,14 @@ export function moveOverflow(text: string, pinned = 0): { text: string; moved: s
   return { text: left.join('\n').trim(), moved: [...out].map((i) => lines[i]!) };
 }
 
-/** What a write leaves: the text, what a rewrite kept and left out (agent-memory-keep.ts), the kept lines moved out. */
-export interface AgentMemoryFit { text: string; kept: string[]; dropped: string[]; moved: string[] }
+/**
+ * What a write leaves: the text, what a rewrite kept and left out (agent-memory-keep.ts, the sentences said
+ * back), the kept lines moved out, and `leftOut`: every line of the file it held that is in neither the new
+ * text nor `moved`, whole and in order, for LEFT_OUT_FILE.
+ */
+export interface AgentMemoryFit { text: string; kept: string[]; dropped: string[]; moved: string[]; leftOut: string[] }
+
+const lineSet = (text: string): Set<string> => new Set(text.split('\n').map((l) => l.trim()).filter(Boolean));
 
 /**
  * The one rule every writer of the file follows (the route, the turn-end answer, a replay of a write
@@ -219,11 +237,19 @@ export function fitAgentMemory(
   let text = mode === 'append' ? [before, entry].filter(Boolean).join('\n') : content.trim();
   let kept: string[] = [];
   let dropped: string[] = [];
+  let leftOut: string[] = [];
   if (mode === 'replace' && before) {
     const k = keepGuarded(before, text, opts.confirmDrop === true);
+    const had = lineSet(before);
     // The pointer to the moved lines stays while they are there.
-    text = before.includes(MOVED_POINTER) && !k.text.includes(MOVED_POINTER) ? `${k.text.trimEnd()}\n${MOVED_POINTER}` : k.text;
+    text = had.has(MOVED_POINTER) && !lineSet(k.text).has(MOVED_POINTER) ? `${k.text.trimEnd()}\n${MOVED_POINTER}` : k.text;
     kept = k.kept; dropped = k.dropped;
+    // Every line the new text does not hold word for word goes to LEFT_OUT_FILE, whole and in order (a line kept
+    // in other words, confirm_drop's guarded lines, a heading, code): none leaves disk. Moved lines come out of the
+    // new text, so what it holds now is what stays or moves.
+    const now = lineSet(text);
+    leftOut = before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && l.trim() !== LEFT_OUT_POINTER);
+    if ((leftOut.length || had.has(LEFT_OUT_POINTER)) && !now.has(LEFT_OUT_POINTER)) text = `${text.trimEnd()}\n${LEFT_OUT_POINTER}`;
   }
   const pinned = mode === 'append' ? entry.split('\n').length : 0;
   const size = agentMemorySizes(text, pinned);
@@ -233,7 +259,13 @@ export function fitAgentMemory(
   if (!shorter && (!ROOM.fits(size.own, size.kept) || m.text.length > AGENT_MEMORY_MAX_CHARS)) {
     throw new AgentMemoryTooLongError(size.own, size.kept, before.length);
   }
-  return { text: m.text, kept, dropped, moved: m.moved };
+  return { text: m.text, kept, dropped, moved: m.moved, leftOut };
+}
+
+/** The left-out record a replace leaves for the next ask (AgentMemory.dropped), or undefined when it left nothing out. */
+export function droppedRecord(f: AgentMemoryFit, nowIso: string): AgentMemory['dropped'] {
+  if (!f.kept.length && !f.dropped.length && !f.leftOut.length) return undefined;
+  return { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}) };
 }
 
 // The field's label at a line start, bold or not ("AGENT_MEMORY:", "**AGENT_MEMORY:**", "**AGENT_MEMORY**:"),
@@ -276,15 +308,18 @@ export function readAgentMemoryField(field: string | null): AgentMemoryAsk | nul
  */
 export function applyAgentMemoryAnswer(
   current: AgentMemory | undefined, ask: AgentMemoryAsk, shownAt: string | undefined, nowIso: string,
-): { memory: AgentMemory & { move_out?: string[] }; outcome: 'written' | 'refused' } | { memory: null; outcome: 'stale' } {
+): { memory: AgentMemory & { move_out?: string[]; left_out?: string[] }; outcome: 'written' | 'refused' } | { memory: null; outcome: 'stale' } {
   if (ask.mode === 'replace' && (current?.at ?? undefined) !== shownAt) return { memory: null, outcome: 'stale' };
   try {
     // The owner's own answer: an entry keeps the record of another's write, a whole rewrite clears it.
     // A whole rewrite keeps the lines another session or the user wrote, and his words; what else left is said once.
     const f = fitAgentMemory(current?.text ?? '', ask.content, ask.mode, nowIso);
-    const dropped: AgentMemory['dropped'] = ask.mode === 'replace' && (f.kept.length || f.dropped.length) ? { at: nowIso, items: f.dropped, kept: f.kept.length } : undefined;
+    const dropped = ask.mode === 'replace' ? droppedRecord(f, nowIso) : undefined;
     return {
-      memory: { text: f.text, at: nowIso, ...agentMemoryWriterAfter(current, ask.mode, null, nowIso), ...(dropped ? { dropped } : {}), ...(f.moved.length ? { move_out: f.moved } : {}) },
+      memory: {
+        text: f.text, at: nowIso, ...agentMemoryWriterAfter(current, ask.mode, null, nowIso), ...(dropped ? { dropped } : {}),
+        ...(f.moved.length ? { move_out: f.moved } : {}), ...(f.leftOut.length ? { left_out: f.leftOut } : {}),
+      },
       outcome: 'written',
     };
   } catch (err) {
@@ -303,6 +338,7 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const refused = memory?.refused
     ? `\nYour last answer (${memory.refused.chars} characters) was NOT written: ${ROOM.sizeWords(memory.refused.chars - (memory.refused.kept ?? 0), memory.refused.kept ?? 0)}.`
       + (size > AGENT_MEMORY_MAX_CHARS ? ' A replace that leaves the file shorter than now always lands.' : '')
+      + ` A rewrite loses no line: what it leaves out is kept in ${LEFT_OUT_FILE}.`
     : '';
   // Said the turn after a write moved kept lines out (the file names where in its own line from then on), with where a rule among them goes.
   const moved = memory?.moved && memory.moved.at === memory.at ? `\n${movedNote(memory.moved)} A standing rule among them belongs in ORG rules (org_rule_write).` : '';
@@ -340,14 +376,19 @@ function overNote(text: string): string {
 
 /** What the last rewrite left out, said once: '' when nothing. */
 export function droppedNote(d: AgentMemory['dropped']): string {
-  if (!d || (!d.items.length && !d.kept)) return '';
+  if (!d || (!d.items.length && !d.kept && !d.left)) return '';
   const items = d.items.length
     ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`
     : '';
   const kept = d.kept
     ? `\nIt also dropped ${d.kept} line${d.kept === 1 ? '' : 's'} another session or the user wrote, or holding his own words: they were kept, under "${KEPT_HEADING}". A rule the user gave belongs in ORG rules (org_rule_write); one no longer valid goes only through agent_memory_write mode replace with confirm_drop.`
     : '';
-  return `${items}${kept}`;
+  // Said once: the file's pointer line names it from then on.
+  const left = d.left
+    ? `\nThe ${d.left} line${d.left === 1 ? '' : 's'} it left out ${d.left === 1 ? 'is' : 'are'} kept word for word in ${LEFT_OUT_FILE} (agent_memory_read {"file":"${LEFT_OUT_FILE}"}); `
+      + 'a standing rule among them belongs in ORG rules (org_rule_write) or a note of your own (agent_memory_write file).'
+    : '';
+  return `${items}${kept}${left}`;
 }
 
 /** Where a write moved kept lines, as the readback and the next ask say it. */

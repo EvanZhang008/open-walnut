@@ -17,6 +17,7 @@
  *   changed, and removed when the block fits again. A node never writes one.
  * - Walnut's FROM_THE_USER_FILE: kept lines MEMORY.md had no room for (agent-memory.ts moveOverflow),
  *   only ever appended to (artifacts/node-memory.ts). A node reads it and never writes or removes it.
+ *   LEFT_OUT_FILE the same way: every line a rewrite of MEMORY.md left out (agent-memory.ts fitAgentMemory).
  * - The node's own notes: any other `<name>.md`, for detail too long for its MEMORY.md
  *   (agent-memory.ts, the overview of its work, read back whole after every compaction).
  *
@@ -34,7 +35,7 @@ import { withFileLock } from '../../utils/file-lock.js'
 import { memoryCopyOf, NOTE_NAME_RE, notesDirOf, SHARED_KEY, TASK_ID_RE } from '../artifacts/paths.js'
 import { writeTextFile } from '../../utils/fs.js'
 import { byteLength, promptBlock, walnutFileKey, walnutFolderBlock, type PromptOverflow, type PromptPart } from './prompt-blocks.js'
-import { FROM_THE_USER_FILE } from './agent-memory-limits.js'
+import { FROM_THE_USER_FILE, LEFT_OUT_FILE } from './agent-memory-limits.js'
 
 export const SHARED_FOLDER = SHARED_KEY
 export const MEMORY_FILE_NAME_RE = NOTE_NAME_RE
@@ -53,8 +54,8 @@ export function memoryFolderOf(taskId?: string | null): string {
 }
 
 const isShared = (dir: string): boolean => dir === notesDirOf(null)
-/** A file Walnut writes: a moved block, or the kept lines moved out of MEMORY.md. */
-const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || name === FROM_THE_USER_FILE
+/** A file Walnut writes: a moved block, the kept lines moved out of MEMORY.md, or the lines its rewrites left out. */
+const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || name === FROM_THE_USER_FILE || name === LEFT_OUT_FILE
 
 /** What an older release left in the folder this one moved from, taken in first (artifacts/migrate.ts). */
 async function takeLegacy(taskId: string | null | undefined): Promise<void> {
@@ -279,6 +280,9 @@ export function checkOwnNote(taskId: string | null, name: string, content: strin
   }
   if (n === FROM_THE_USER_FILE) {
     throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (kept lines moved out of your MEMORY.md, only ever added to); pick another name for your note.`)
+  }
+  if (n === LEFT_OUT_FILE) {
+    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (lines your rewrites of MEMORY.md left out, only ever added to); pick another name for your note.`)
   }
   if (content.length > OWN_NOTE_MAX_CHARS) {
     throw new MemoryFolderError('note_too_long', 413, `This note would be ${content.length} characters, over the ${OWN_NOTE_MAX_CHARS} limit. Nothing was written: split it or write it shorter.`)

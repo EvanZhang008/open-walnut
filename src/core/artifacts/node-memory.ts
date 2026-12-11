@@ -17,6 +17,8 @@
  * leaves the lines in both places, never in neither. The block carries the move's id (`move_id`, the
  * offline op key, else a digest of the lines), and a retry whose id is the file's last block appends
  * nothing: the lines are there once. An older release reading the file ignores the `moved_*` fields.
+ * A change that carries `left_out` (the lines a rewrite left out, agent-memory.ts fitAgentMemory) appends
+ * them to LEFT_OUT_FILE the same way, with the same id, before the file is written: no line leaves disk.
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
@@ -26,7 +28,7 @@ import { withFileLock } from '../../utils/file-lock.js';
 import { writeTextFile } from '../../utils/fs.js';
 import { isFollower } from '../server-role.js';
 import { artifactsByProject, artifactsDir, memoryCopyOf, notesDirOf, TASK_ID_RE } from './paths.js';
-import { FROM_THE_USER_FILE } from '../sessions/agent-memory-limits.js';
+import { FROM_THE_USER_FILE, LEFT_OUT_FILE } from '../sessions/agent-memory-limits.js';
 import { log } from '../../logging/index.js';
 import { TREE_PROJECTS_DIR } from './unify/layout.js';
 import { keepMasked, type MaskedStore } from '../credential-originals.js';
@@ -36,6 +38,8 @@ export interface StoredMemory extends AgentMemory {
   ops?: string[];
   /** Kept lines this change moves out to FROM_THE_USER_FILE (never stored here: changeNodeMemory writes them there). */
   move_out?: string[];
+  /** Lines a rewrite left out, for LEFT_OUT_FILE (never stored here: changeNodeMemory writes them there). */
+  left_out?: string[];
   /** The move's id (an offline op key); absent, a digest of the lines. Never stored here. */
   move_id?: string;
 }
@@ -72,9 +76,10 @@ function value(raw: string): string {
 function droppedOf(raw: string | undefined): StoredMemory['dropped'] {
   if (!raw) return undefined;
   try {
-    const d = JSON.parse(raw) as { at?: unknown; items?: unknown; kept?: unknown };
+    const d = JSON.parse(raw) as { at?: unknown; items?: unknown; kept?: unknown; left?: unknown };
     if (typeof d.at !== 'string' || !Array.isArray(d.items)) return undefined;
-    return { at: d.at, items: d.items.filter((x): x is string => typeof x === 'string').slice(0, 20), kept: Number.isInteger(d.kept) ? d.kept as number : 0 };
+    const left = Number.isInteger(d.left) && (d.left as number) > 0 ? { left: d.left as number } : {};
+    return { at: d.at, items: d.items.filter((x): x is string => typeof x === 'string').slice(0, 20), kept: Number.isInteger(d.kept) ? d.kept as number : 0, ...left };
   } catch { return undefined; }
 }
 
@@ -124,37 +129,67 @@ export async function readMemoryFileAt(file: string): Promise<MemoryFileRead> {
 
 const publicOf = (m: StoredMemory | undefined): AgentMemory | undefined => {
   if (!m || !m.text.trim()) return undefined;
-  const { ops: _ops, move_out: _out, move_id: _id, ...rest } = m;
+  const { ops: _ops, move_out: _out, left_out: _left, move_id: _id, ...rest } = m;
   return rest;
 };
 
-const MOVED_BLOCK_RE = /^## Moved \S+ \(move ([^)\s]+)\)$/gm;
+const BLOCK_RE = /^## (?:Moved|Left out) \S+ \(move ([^)\s]+)\)$/gm;
+
+/** The two files Walnut appends MEMORY.md's lines to: each one's heading, written the first time, and its blocks' title. */
+const APPENDED = {
+  moved: {
+    file: FROM_THE_USER_FILE, block: 'Moved',
+    head: '# Kept lines moved from MEMORY.md\n\n(Walnut keeps this file: lines another session or the user wrote, or holding the user\'s '
+      + 'words, that MEMORY.md had no room for, word for word and in order. Walnut only adds to it.)\n',
+  },
+  left: {
+    file: LEFT_OUT_FILE, block: 'Left out',
+    head: '# Lines left out of MEMORY.md\n\n(Walnut keeps this file: every line a rewrite of MEMORY.md left out, word for word and in '
+      + 'order, under the time of the write. Walnut only adds to it.)\n',
+  },
+} as const;
+
+/** How much of a file's end is read for its last block's id: one block is one write's lines, far less than this. */
+const TAIL_BYTES = 1 << 20;
+
+/** The end of a file (all of a small one), or null when it is not there. */
+async function tailOf(file: string): Promise<string | null> {
+  let fh: fsp.FileHandle;
+  try { fh = await fsp.open(file, 'r'); } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+    throw err;
+  }
+  try {
+    const { size } = await fh.stat();
+    const len = Math.min(size, TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    return buf.toString('utf-8');
+  } finally {
+    await fh.close();
+  }
+}
 
 /**
- * Kept lines MEMORY.md had no room for, appended word for word and in order to FROM_THE_USER_FILE
- * (made with its heading the first time), under the folder's lock its other writers take
- * (memory-folder.ts writeOwnNote). Only appended: nothing in it is ever rewritten or cut. A block whose
- * move id is already the file's last is not appended again (a write retried after a crash between
- * this append and MEMORY.md's): false then.
+ * Lines of MEMORY.md appended word for word and in order to one of Walnut's files in the memory folder
+ * (FROM_THE_USER_FILE: kept lines it had no room for; LEFT_OUT_FILE: lines a rewrite left out), made with
+ * its heading the first time, under the folder's lock its other writers take (memory-folder.ts
+ * writeOwnNote). Only appended: nothing in it is ever rewritten or cut. A block whose move id is already
+ * the file's last is not appended again (a write retried after a crash between this append and
+ * MEMORY.md's): false then.
  */
-async function appendMovedLines(taskId: string, lines: readonly string[], at: string, id: string): Promise<boolean> {
-  const file = path.join(notesDirOf(taskId), FROM_THE_USER_FILE);
+async function appendLines(taskId: string, kind: keyof typeof APPENDED, lines: readonly string[], at: string, id: string): Promise<boolean> {
+  const { file: name, block, head } = APPENDED[kind];
+  const file = path.join(notesDirOf(taskId), name);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const { notesLockOf } = await import('./migrate.js');
   return withFileLock(notesLockOf(taskId), async () => {
-    const was = await fsp.readFile(file, 'utf-8').catch((err: NodeJS.ErrnoException) => {
-      if (err?.code === 'ENOENT') return null;
-      throw err;
-    });
-    const last = was === null ? undefined : [...was.matchAll(MOVED_BLOCK_RE)].pop()?.[1];
+    const was = await tailOf(file);
+    const last = was === null ? undefined : [...was.matchAll(BLOCK_RE)].pop()?.[1];
     if (last === id) return false;
-    const head = was === null
-      ? '# Kept lines moved from MEMORY.md\n\n(Walnut keeps this file: lines another session or the user wrote, or holding the user\'s '
-        + 'words, that MEMORY.md had no room for, word for word and in order. Walnut only adds to it.)\n'
-      : '';
     const fh = await fsp.open(file, 'a');
     try {
-      await fh.write(`${head}\n## Moved ${at} (move ${id})\n${lines.join('\n')}\n`);
+      await fh.write(`${was === null ? head : ''}\n## ${block} ${at} (move ${id})\n${lines.join('\n')}\n`);
       await fh.sync();
     } finally {
       await fh.close();
@@ -188,11 +223,17 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
     const change1 = opts.shouldWrite && !(await opts.shouldWrite()) ? null : change(current);
     let asked: StoredMemory | null = change1;
     if (change1) {
-      // Lines it moves out are in their file before the file is written without them (never in neither).
-      const { move_out: out, move_id: moveId, ...rest } = change1;
+      // Lines it moves out or leaves out are in their file before the file is written without them (never in neither).
+      const { move_out: out, left_out: leftOut, move_id: moveId, ...rest } = change1;
+      const idOf = (lines: readonly string[]): string => (moveId ?? moveIdOf(lines)).replace(/[^A-Za-z0-9_.:-]/g, '_');
+      if (leftOut?.length) {
+        const id = idOf(leftOut);
+        const added = await appendLines(taskId, 'left', leftOut, rest.at, id);
+        log.task.info('agent memory: lines a rewrite left out kept in the memory folder', { taskId, lines: leftOut.length, file: LEFT_OUT_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
+      }
       if (out?.length) {
-        const id = (moveId ?? moveIdOf(out)).replace(/[^A-Za-z0-9_.:-]/g, '_');
-        const added = await appendMovedLines(taskId, out, rest.at, id);
+        const id = idOf(out);
+        const added = await appendLines(taskId, 'moved', out, rest.at, id);
         log.task.info('agent memory: kept lines it had no room for moved to the memory folder', { taskId, lines: out.length, file: FROM_THE_USER_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
       }
       const moved = out?.length ? { at: rest.at, lines: (current?.moved?.lines ?? 0) + out.length } : rest.moved ?? current?.moved;

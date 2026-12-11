@@ -22,7 +22,7 @@ import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM
 import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
-import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE } from '../core/sessions/agent-memory-limits.js'
+import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE, LEFT_OUT_FILE } from '../core/sessions/agent-memory-limits.js'
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js'
 import { routingView } from '../core/task-deliverable.js'
 import { fullTaskRows, TASK_LIST_BINDING } from './task-routing-rows.js'
@@ -1338,7 +1338,7 @@ defineOp({
         body.removed ? 'No further action is required.' : 'Your prompt lists it from your next session start; name it in your MEMORY.md so you find it after a compaction.')
     }
     const body = await call('PUT', `/tasks/${encodeURIComponent(id)}/agent-memory`, { content: args.content, mode: args.mode ?? 'append', ...(args.confirm_drop === true ? { confirm_drop: true } : {}) }) as
-      { title?: string; soft_limit?: number; limit?: number; tighten_at?: number; dropped?: string[]; kept?: string[]; moved?: number } & MemorySizesBody
+      { title?: string; soft_limit?: number; limit?: number; tighten_at?: number; dropped?: string[]; kept?: string[]; moved?: number; left_out?: number } & MemorySizesBody
     const away = awayAnswer(body)
     if (away) return away
     const chars = body.chars ?? 0
@@ -1349,9 +1349,11 @@ defineOp({
     const left = body.dropped?.length ? ` It left out: ${body.dropped.map((x) => `"${x}"`).join('; ')}.` : ''
     const kept = body.kept?.length ? ` ${body.kept.length} line${body.kept.length === 1 ? '' : 's'} another session or the user wrote, or holding his words, ${body.kept.length === 1 ? 'was' : 'were'} kept at its end, under a Kept heading (confirm_drop drops one no longer valid).` : ''
     const moved = body.moved ? ` ${body.moved} kept line${body.moved === 1 ? '' : 's'} it had no room for moved, word for word, to ${FROM_THE_USER_FILE} in its memory folder.` : ''
+    // No line leaves disk: what the rewrite left out is in its file, and a standing rule among it has a better place.
+    const leftOut = body.left_out ? ` The ${body.left_out} line${body.left_out === 1 ? '' : 's'} it left out ${body.left_out === 1 ? 'is' : 'are'} kept word for word in ${LEFT_OUT_FILE} in its memory folder; a standing rule among them belongs in ORG rules (org_rule_write) or a note of its own.` : ''
     return withOutcome(
       body,
-      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${memorySize(chars, limit)}.${overLimit ? ` ${memoryOverLine(body)}` : ''}${left}${kept}${moved}`,
+      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${memorySize(chars, limit)}.${overLimit ? ` ${memoryOverLine(body)}` : ''}${left}${kept}${moved}${leftOut}`,
       left ? 'Put back with append any of what it left out that is still valid (a rule someone gave you, a correction, his words).'
         : overLimit && !memoryTakesEntries(body) ? `Rewrite it shorter again (mode replace), toward ${limit}: each replace shorter than now lands.`
         : overLimit ? 'No further action is required.'

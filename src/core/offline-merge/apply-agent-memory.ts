@@ -63,7 +63,7 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
   }
   if (opKey && pre.applied_ops?.includes(opKey)) { ctx.result.skipped++; return; }
   const stamp = await writerStamp(record, taskId);
-  const { AgentMemoryTooLongError, agentMemoryWriterAfter, fitAgentMemory } = await import('../sessions/agent-memory.js');
+  const { AgentMemoryTooLongError, agentMemoryWriterAfter, droppedRecord, fitAgentMemory } = await import('../sessions/agent-memory.js');
   const { writerTag } = await import('../sessions/agent-memory-keep.js');
   const at = new Date(ctx.at).toISOString();
   const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; refusal?: string } = { outcome: 'skipped' };
@@ -80,7 +80,7 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
       // The route's one rule (agent-memory.ts fitAgentMemory): another writer's entry says whose it is, a rewrite made
       // while away keeps the lines another session or the user wrote, and his words, and those past their room move out.
       f = fitAgentMemory(current, content, mode, at, { tag: stamp ? writerTag(stamp) : undefined });
-      if (mode === 'replace' && current && !stamp) left = f.kept.length || f.dropped.length ? { at, items: f.dropped, kept: f.kept.length } : undefined;
+      if (mode === 'replace' && current && !stamp) left = droppedRecord(f, at);
     } catch (err) {
       if (err instanceof AgentMemoryTooLongError) { st.outcome = 'too-long'; st.refusal = err.message; return null; }
       throw err;
@@ -88,7 +88,9 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
     st.outcome = 'applied';
     return {
       text: f.text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}),
-      ...(f.moved.length ? { move_out: f.moved, ...(opKey ? { move_id: opKey } : {}) } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}),
+      // The lines it moves or leaves out go to their files first, in blocks named by the op key (node-memory.ts).
+      ...(f.moved.length ? { move_out: f.moved } : {}), ...(f.leftOut.length ? { left_out: f.leftOut } : {}),
+      ...(opKey && (f.moved.length || f.leftOut.length) ? { move_id: opKey } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}),
     };
   }, { shouldWrite: async () => { const now = await exactTask(taskId); if (now?.phase === 'COMPLETE') { st.outcome = 'complete'; return false } return true } });
   if (st.outcome === 'complete') throw new RefusedWrite(`"${pre.title}" is complete: its MEMORY.md is kept as it was.`);

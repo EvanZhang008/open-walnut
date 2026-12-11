@@ -31,7 +31,10 @@ import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host
 import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
 import { agentMemoryHash } from '../../../src/core/offline-merge/apply-agent-memory.js'
 import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
-import { AGENT_MEMORY_MAX_CHARS } from '../../../src/core/sessions/agent-memory-limits.js'
+import { AGENT_MEMORY_MAX_CHARS, LEFT_OUT_FILE } from '../../../src/core/sessions/agent-memory-limits.js'
+import { LEFT_OUT_POINTER } from '../../../src/core/sessions/agent-memory.js'
+import { notesDirOf } from '../../../src/core/artifacts/paths.js'
+import path from 'node:path'
 import express from 'express'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -197,10 +200,13 @@ describe('an away MEMORY.md append at wake', () => {
 })
 
 describe('an away MEMORY.md replace at wake', () => {
-  it('over the very text it was made on: it lands', async () => {
+  it('over the very text it was made on: it lands, and the line it left out is kept word for word in left-out.md', async () => {
     const id = await owner('old text')
     await drain([memRec(id, { mode: 'replace', content: 'new whole file', baseHash: agentMemoryHash('old text') })])
-    expect((await readNodeMemory(id))!.text).toBe('new whole file')
+    expect((await readNodeMemory(id))!.text).toBe(`new whole file\n${LEFT_OUT_POINTER}`)
+    // The same rule as the route (agent-memory-no-drop.test.ts): no line leaves disk, the block named by the op key.
+    const left = fs.readFileSync(path.join(notesDirOf(id), LEFT_OUT_FILE), 'utf-8')
+    expect(left).toMatch(/^## Left out \S+ \(move [^)\s]+\)\nold text$/m)
   })
 
   it('over a text the Mac changed since, or with no base named: a conflict, the Mac\'s file kept, the replacement logged whole', async () => {

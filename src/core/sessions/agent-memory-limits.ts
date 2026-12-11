@@ -36,3 +36,12 @@ export const AGENT_MEMORY_ELSEWHERE = AGENT_MEMORY_ROOM.ELSEWHERE;
  * for. Walnut only appends to it; a node never writes or removes it.
  */
 export const FROM_THE_USER_FILE = AGENT_MEMORY_ROOM.FILE;
+
+/**
+ * The file in the task's memory folder that takes, word for word, in order and dated, every line a
+ * rewrite of MEMORY.md left out (agent-memory.ts fitAgentMemory), so no line a writer had ever leaves
+ * disk (2026-12-11: leads' rewrites to the new limit lost about 165 and 120 of their own rule lines).
+ * Walnut only appends to it; a node reads it on demand and never writes or removes it; no prompt
+ * reads it back whole, and it is not counted in MEMORY.md's size.
+ */
+export const LEFT_OUT_FILE = 'left-out.md';

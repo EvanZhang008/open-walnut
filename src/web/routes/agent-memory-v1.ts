@@ -5,10 +5,11 @@
  *   GET  /api/v1/tasks/:id/agent-memory   { task_id, title, memory: {text, at} | null, chars, own_chars, kept_chars, soft_limit, limit, tighten_at }
  *   PUT  /api/v1/tasks/:id/agent-memory   { content, mode?: 'append' (default) | 'replace', confirm_drop?: true }
  *        answers { ..., dropped?: [sentences a replace left out], kept?: [lines it left out that were kept],
- *        moved?: n }: a replace keeps a line another session or the user wrote, or one holding his words, under
- *        the Kept heading unless confirm_drop (agent-memory-keep.ts); `moved` kept lines it had no room for went to
- *        FROM_THE_USER_FILE in the memory folder (agent-memory.ts fitAgentMemory). Another's append carries
- *        "(by <writer>)" after its date.
+ *        moved?: n, left_out?: n }: a replace keeps a line another session or the user wrote, or one holding his
+ *        words, under the Kept heading unless confirm_drop (agent-memory-keep.ts); `moved` kept lines it had no room
+ *        for went to FROM_THE_USER_FILE in the memory folder (agent-memory.ts fitAgentMemory); `left_out` lines of
+ *        the file the replace left out (confirm_drop's included) went word for word to LEFT_OUT_FILE beside it.
+ *        Another's append carries "(by <writer>)" after its date.
  *   `soft_limit` is the size a client shows `chars` against: since 2026-12-11 the limit itself (the shipped
  *   phone app shows "chars of soft_limit" and reads it against 6,000 with no change); `tighten_at` is where
  *   Walnut starts asking the agent to rewrite it shorter. `own_chars` and `kept_chars` split `chars` into the
@@ -35,7 +36,7 @@ import { Router, type Request, type Response } from 'express'
 import { isFollower, role } from '../../core/server-role.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemorySizes, agentMemoryWriterAfter, agentMemoryWriterName,
-  fitAgentMemory, type AgentMemoryWriterStamp,
+  droppedRecord, fitAgentMemory, type AgentMemoryWriterStamp,
 } from '../../core/sessions/agent-memory.js'
 import type { StoredMemory } from '../../core/artifacts/node-memory.js'
 import { resolveCaller } from '../../core/sessions/session-send-core.js'
@@ -112,6 +113,7 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
   let dropped: string[] = []
   let kept: string[] = []
   let moved = 0
+  let leftOut = 0
   let complete = false
   // Read-modify-write under the file's lock: an append racing a turn-end answer keeps both.
   const after = await changeNodeMemory(task.id, (current) => {
@@ -119,13 +121,16 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
     // what else left is said back (2026-11-29 org reflection, agent-memory-keep.ts). Those past their room move out.
     const f = fitAgentMemory(current?.text ?? '', b.content as string, mode, now, { tag: stamp ? writerTag(stamp) : undefined, confirmDrop: b.confirm_drop === true })
     const text = f.text
-    kept = f.kept; dropped = f.dropped; moved = f.moved.length
+    kept = f.kept; dropped = f.dropped; moved = f.moved.length; leftOut = f.leftOut.length
     // The owner's next ask says what its own rewrite left out; any other write leaves that note where it was.
     // An entry the owner put back since is not asked for again (2026-11-29 review: it was appended twice).
     const pending = current?.dropped && !stamp ? { ...current.dropped, items: stillLeft(current.dropped.items, text) } : current?.dropped
     const left = stamp || mode === 'append' ? (pending && (pending.items.length || pending.kept) ? pending : undefined)
-      : kept.length || dropped.length ? { at: now, items: dropped, kept: kept.length } : undefined
-    written = { text, at: now, ...agentMemoryWriterAfter(current, mode, stamp, now), ...(left ? { dropped: left } : {}), ...(f.moved.length ? { move_out: f.moved } : {}) }
+      : droppedRecord(f, now)
+    written = {
+      text, at: now, ...agentMemoryWriterAfter(current, mode, stamp, now), ...(left ? { dropped: left } : {}),
+      ...(f.moved.length ? { move_out: f.moved } : {}), ...(f.leftOut.length ? { left_out: f.leftOut } : {}),
+    }
     return written
   }, { shouldWrite: async () => { complete = (await getTask(task.id)).phase === 'COMPLETE'; return !complete } })
   if (complete) throw new RouteError(409, 'task_complete', `"${task.title}" is complete: its MEMORY.md is kept as it was. Reopen the task to change it.`)
@@ -133,11 +138,11 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
     log.task.info('agent memory written by another task\'s session', { taskId: task.id, mode, callerSid: sid, callerTaskId, chars: written.text.length })
   }
   // As a read now would answer it: `moved` is the file's own count, which the write adds to (node-memory.ts).
-  const { move_out: _out, move_id: _id, ...memory } = written
+  const { move_out: _out, left_out: _left, move_id: _id, ...memory } = written
   res.json({
     task_id: task.id, title: task.title, memory: { ...memory, ...(after?.moved ? { moved: after.moved } : {}) },
     ...sizesOf(written.text), ...SIZES,
-    ...(dropped.length ? { dropped } : {}), ...(kept.length ? { kept } : {}), ...(moved ? { moved } : {}),
+    ...(dropped.length ? { dropped } : {}), ...(kept.length ? { kept } : {}), ...(moved ? { moved } : {}), ...(leftOut ? { left_out: leftOut } : {}),
   })
 }))
 
