@@ -65,13 +65,13 @@ const EMPTY: OpenItems = { subtasks: [], moreSubtasks: 0, waitingOn: [], askedOf
  * for it (one of `of`). Told once every part was served; one longer than all the hooks together is left
  * to the next message, which carries it whole (instruction-hook-parts.ts).
  */
-async function instructionPart(record: SessionRecord, task: Task, sid: string, part: number, of: number): Promise<OpenItems> {
+async function instructionPart(record: SessionRecord, task: Task, sid: string, part: number, of: number, preview = false): Promise<OpenItems> {
   await (await import('./prompt-inputs.js')).refreshPromptInputs();
   const { instructionRestatementParts, noteInstructionNoticeStatedByHook } = await import('./instruction-notice.js');
   const split = instructionRestatementParts(record, task, HOOK_CONTEXT_MAX);
   const count = split?.parts.length ?? 0;
   if (!split || part > Math.min(count, of)) return { ...EMPTY, instructionPart: { part, of: count } };
-  if (count <= of && notePartServed(sid, split.key, part, count)) await noteInstructionNoticeStatedByHook(record, task);
+  if (!preview && count <= of && notePartServed(sid, split.key, part, count)) await noteInstructionNoticeStatedByHook(record, task);
   return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count } };
 }
 
@@ -145,11 +145,15 @@ export async function overdueFor(sid: string, taskId: string, now = Date.now()):
   };
 }
 
-/** Everything still open for the calling session. Never throws: a reminder is best effort. */
+/**
+ * Everything still open for the calling session. Never throws: a reminder is best effort.
+ * `preview`: the text the compaction hook would get now, with nothing recorded as told (the place,
+ * the hints, the instruction notice): a session's "What it reads" view (session-context-layers.ts).
+ */
 export async function collectOpenItems(
   callerSid: string | undefined,
   now = Date.now(),
-  opts: { afterCompaction?: boolean; full?: boolean; parts?: number; part?: number; of?: number } = {},
+  opts: { afterCompaction?: boolean; full?: boolean; parts?: number; part?: number; of?: number; preview?: boolean } = {},
 ): Promise<OpenItems> {
   const sid = (callerSid ?? '').trim();
   if (!sid) return EMPTY;
@@ -163,7 +167,7 @@ export async function collectOpenItems(
     const task = await tm.getTask(caller.record.taskId).catch(() => undefined);
     if (!task) return EMPTY;
     // One compaction hook of the instructions' own: only its part (instruction-hook-parts.ts).
-    if (opts.part) return await instructionPart(caller.record, task, sid, opts.part, opts.of ?? INSTRUCTION_HOOK_PARTS);
+    if (opts.part) return await instructionPart(caller.record, task, sid, opts.part, opts.of ?? INSTRUCTION_HOOK_PARTS, !!opts.preview);
 
     const { subtasks, more: moreSubtasks } = await listOpenSubtasks(task.id);
 
@@ -206,7 +210,7 @@ export async function collectOpenItems(
     }
     // Where the task stands, read back after a compaction (place-notice.ts).
     const { statePlaceAfterCompaction } = await import('./place-notice.js');
-    const place = await statePlaceAfterCompaction(caller.record, task, { byHook: !!opts.afterCompaction && !opts.full });
+    const place = await statePlaceAfterCompaction(caller.record, task, { byHook: !!opts.afterCompaction && !opts.full, preview: !!opts.preview });
     if (place) {
       items.place = {
         project: place.project,
@@ -231,7 +235,7 @@ export async function collectOpenItems(
     // turn is covered before the next send (hints/hint-send.ts).
     if (opts.afterCompaction) {
       const { stateHintsAfterCompaction } = await import('../hints/hint-send.js');
-      const hints = await stateHintsAfterCompaction(caller.record, task);
+      const hints = await stateHintsAfterCompaction(caller.record, task, undefined, now, { preview: !!opts.preview });
       if (hints) items.text = [items.text, hints].filter(Boolean).join('\n\n');
       // A plugin's AI-only brief comes back whole with the next message; here only that it comes (app-brief.ts).
       const { briefAfterCompactionLine } = await import('./app-brief.js');
@@ -287,7 +291,7 @@ export async function collectOpenItems(
       } else if (changed && (opts.full || changed.length + head(items.text).length + 2 <= HOOK_CONTEXT_MAX)) {
         items.text = head([changed, items.text].filter(Boolean).join('\n\n'));
         // A full read reaches the model as a tool result Claude Code may cut too: it tells nothing.
-        if (!opts.full) await noteInstructionNoticeStatedByHook(caller.record, task);
+        if (!opts.full && !opts.preview) await noteInstructionNoticeStatedByHook(caller.record, task);
       } else if (changed) {
         // First, so a cut of the rest never takes it.
         items.text = head([INSTRUCTIONS_LATER, items.text].filter(Boolean).join('\n\n'));

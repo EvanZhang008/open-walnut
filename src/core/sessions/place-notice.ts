@@ -266,7 +266,7 @@ export async function notePlaceCompaction(
  * there is nothing to state: no task, an ask, a replica, or the prompt is still
  * right. Never throws.
  */
-export async function statePlaceAfterCompaction(record: SessionRecord, task: Task, opts: { byHook?: boolean } = { byHook: true }): Promise<SessionPlace | null> {
+export async function statePlaceAfterCompaction(record: SessionRecord, task: Task, opts: { byHook?: boolean; preview?: boolean } = { byHook: true }): Promise<SessionPlace | null> {
   try {
     const { role } = await import('../server-role.js');
     if (role() !== 'leader' || isAskPlacement(task)) return null;
@@ -274,7 +274,8 @@ export async function statePlaceAfterCompaction(record: SessionRecord, task: Tas
     const prompt = placeFromPrompt(record.appliedAppendSystemPrompt, task.id) ?? { project: record.project ?? '' };
     if (placeChanges(prompt, live).length === 0) return null;
     // Only the post-compaction hook's statement waits for a boundary; a plain open_items read is told now.
-    await recordTold(record.claudeSessionId, { ...notedFor(record, live), ...(opts.byHook ? { byHookAt: new Date().toISOString() } : {}) });
+    // A preview ("What it reads") says what the hook would state, and records nothing.
+    if (!opts.preview) await recordTold(record.claudeSessionId, { ...notedFor(record, live), ...(opts.byHook ? { byHookAt: new Date().toISOString() } : {}) });
     return live;
   } catch {
     return null;

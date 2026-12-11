@@ -3689,6 +3689,14 @@ export interface SessionMcpServer {
  * whether it is blank. `sha256` is absent on a stub the cache scan made of an older row (SQLite
  * cannot hash): a reader that needs to compare texts reads the record whole.
  */
+/** SessionRecord.appliedPromptLayers: a prompt's layer boundaries, nothing of its text. */
+export interface SessionPromptLayers {
+  /** The hash of the prompt the spans index (sessions/instruction-diff.ts hash). */
+  promptHash: string;
+  /** A layer id (prompt-layers.ts PROMPT_LAYERS, or 'caller'), and its [start, end) in characters. */
+  spans: Array<{ layer: string; start: number; end: number }>;
+}
+
 export interface SessionPromptRef {
   sha256?: string;
   bytes: number;
@@ -4163,6 +4171,13 @@ export interface SessionRecord {
    * cache_read collapsed to the 15K shared base, 217K re-written).
    */
   appliedAppendSystemPrompt?: string;
+  /**
+   * Where each layer of `appliedAppendSystemPrompt` begins and ends (sessions/prompt-layers.ts), as
+   * the spawn built it, and the hash of the prompt they belong to: a writer that replaces the prompt
+   * without them (a refresh, a fork) leaves a hash that no longer matches, and the reader then names
+   * only the parts it finds word for word. Absent on a session spawned before Walnut recorded it.
+   */
+  appliedPromptLayers?: SessionPromptLayers;
   /**
    * The hooks version (providers/session-settings-hooks.ts sessionHooksVersion) this session's last
    * spawn ran with; absent for a spawn before Walnut recorded it. Another than the build's: its next

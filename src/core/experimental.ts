@@ -1012,7 +1012,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'session_context_layers',
     name: 'See what a task session reads',
     summary: 'A session\'s menu shows each part of what it reads, with its size and its words.',
-    description: 'A task session\'s menu gets "What it reads": one row per part Walnut gave it when it started (its opening and settings, where work lives, how we work, your USER.md, and any core instructions), the parts sent with its first message and after each compaction (ORG rules and memory, team guidance, its own MEMORY.md), what a compaction sends again, and how much of its first request Walnut did not write (the engine\'s own prompt and tools, the skill list, the repository\'s instruction files). A click on a row shows its words. A Director\'s menu also gets Memory & instructions, to read its own MEMORY.md. Off: neither shows; the sessions read the same either way.',
+    description: 'A task session\'s menu (on the phone too) gets "What it reads", in three groups. At its start: each part of the prompt it started with, as stored (its opening and settings, where work lives, how we work, your USER.md, any core instructions). With its messages: a preview of what its next message would carry now (Walnut\'s tool instructions, the ORG rules and memory, team guidance and the other notes due then), and when each was last told. After a compaction: a preview of what Walnut would add if it compacted now. Its first request\'s measured size is said at the foot. A click on a row shows its words. A Director\'s menu also gets Memory & instructions, to read its own MEMORY.md. Off: neither shows; the sessions read the same either way.',
     default: false,
   },
   {

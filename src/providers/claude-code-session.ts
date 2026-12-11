@@ -16263,6 +16263,7 @@ export class SessionRunner {
     session.pendingDescription = naming.slice(0, 500)
 
     let appendSystemPrompt: string | undefined
+    let promptSpans: import('../core/sessions/prompt-layers.js').LayerSpan[] | undefined
     const isFork = !!data.forkedFromSessionId
 
     // Side-thread forks reproduce the PARENT's prefix and build nothing of their
@@ -16307,6 +16308,8 @@ export class SessionRunner {
         log.session.info('using caller-provided system prompt', { taskId, promptLength: data.appendSystemPrompt.length })
       }
 
+      // Where each layer of the prompt begins and ends, stored beside it ("What it reads"): a caller's own prompt alone is one.
+      if (appendSystemPrompt) promptSpans = [{ layer: 'caller', start: 0, end: appendSystemPrompt.length }]
       // Session context (walnut gateway + walnut skill pointer). Task-independent —
       // every managed session gets it, taskless ones included, except a slim profile, whose
       // prompt is the caller's alone (an app's ai.run lane).
@@ -16314,8 +16317,11 @@ export class SessionRunner {
         const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
         const ctx = await buildSessionContext(taskId ?? '', cwd, data.host)
         if (ctx.systemPrompt) {
+          const callerPrompt = appendSystemPrompt
           // Combine: caller-provided prompt takes priority, task context appended after
           appendSystemPrompt = joinCallerAndContext(appendSystemPrompt, ctx.systemPrompt)
+          const { joinedLayerSpans } = await import('../core/sessions/prompt-layers.js')
+          promptSpans = joinedLayerSpans(callerPrompt, ctx.layers, ctx.systemPrompt.length)
           log.session.info('session context built', { taskId, promptLength: ctx.systemPrompt.length })
         }
       } catch (err) {
@@ -16331,17 +16337,21 @@ export class SessionRunner {
         && Buffer.byteLength(appendSystemPrompt, 'utf8') <= 65536) {
       const promptToStore = appendSystemPrompt
       const sidToStore = data.preassignedSessionId
+      const spansToStore = promptSpans
       void (async () => {
         const { updateSessionRecord } = await sessionPort().records.loadTracker()
+        const { promptLayersRecord } = await import('../core/sessions/prompt-layers.js')
+        const layers = promptLayersRecord(promptToStore, spansToStore)
+        const patch = { appliedAppendSystemPrompt: promptToStore, ...(layers ? { appliedPromptLayers: layers } : {}) }
         try {
-          await updateSessionRecord(sidToStore, { appliedAppendSystemPrompt: promptToStore })
+          await updateSessionRecord(sidToStore, patch)
         } catch {
           // Not all start paths pre-seed the record (task_start emits with only a
           // preassigned id; the row is first written from the CLI's init line).
           // Wait for the spawn to land, then retry once — without this, every
           // task-started parent silently loses the cache-prefix inheritance.
           await new Promise((r) => setTimeout(r, 10_000))
-          await updateSessionRecord(sidToStore, { appliedAppendSystemPrompt: promptToStore })
+          await updateSessionRecord(sidToStore, patch)
         }
       })().catch((err) => log.session.warn('applied-system-prompt persist failed — side threads of this session will miss the cache prefix', {
         sessionId: sidToStore, error: err instanceof Error ? err.message : String(err),

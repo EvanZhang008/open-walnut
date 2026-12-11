@@ -153,6 +153,8 @@ export const SAFEGUARD_SWITCH_RULE = 'When Claude Code answers "API Error: ...\'
 
 export interface SessionContext {
   systemPrompt: string
+  /** Where each layer of `systemPrompt` begins and ends (prompt-layers.ts), for the spawn to store beside it. */
+  layers?: import('./prompt-layers.js').LayerSpan[]
 }
 
 /** Every Walnut session prompt opens with this (composePrompt); a prompt without it is the caller's own. */
@@ -726,7 +728,8 @@ export async function buildSessionContext(
   // What a cap moved goes to the task's memory folder before the session can read the pointer to it.
   const { writeOverflows } = await import('./memory-folder.js')
   await writeOverflows(task?.id, 'context', composed.overflows)
-  return { systemPrompt: composed.text() }
+  const { promptLayerSpans } = await import('./prompt-layers.js')
+  return { systemPrompt: composed.text(), layers: promptLayerSpans(composed.blocks) }
 }
 
 /**

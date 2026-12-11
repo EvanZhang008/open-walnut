@@ -44,8 +44,9 @@ export const SESSIONS_REMOVAL_FLOOR = 200
 export const PROCESS_FIELDS: readonly string[] = [
   'pid', 'outputFile', 'pgid', 'costWatermark', 'costWatermarkPid', 'lineLifecyclePid', 'lineQueuedPid',
   'consumedOffset', 'followupSaidV', 'streamEpoch', 'acpRuntimeId', 'acpJournalPath', 'pendingResumeSessionAt',
-  // The spawn prompt and its stub (session-prompts.ts): a copy holds no prompt, so no stub of one either.
-  'appliedAppendSystemPrompt', 'appliedAppendSystemPromptRef', 'autoRecover', 'mcpMountStatus', 'hostname',
+  // The spawn prompt, its stub (session-prompts.ts) and its layer boundaries (prompt-layers.ts): a copy
+  // holds no prompt, so no stub of one and nothing that indexes it either.
+  'appliedAppendSystemPrompt', 'appliedAppendSystemPromptRef', 'appliedPromptLayers', 'autoRecover', 'mcpMountStatus', 'hostname',
   // The spawn bundle (system prompt, MCP servers with their env): it only feeds
   // the Mac's argv builder, and an MCP server's env may hold a credential.
   'profile',

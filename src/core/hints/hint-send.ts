@@ -685,6 +685,7 @@ export async function prepareQueuedHintedSend(
  * context (open-items.ts), recorded as told by the hook. Every enabled hint that
  * has `after_compaction` and applies to this session is stated, whatever it was
  * told before, so the rest of an interrupted turn holds them too. Empty when none.
+ * `preview`: what it would state now, recorded as nothing (a session's "What it reads" view).
  * Never throws.
  */
 export async function stateHintsAfterCompaction(
@@ -692,6 +693,7 @@ export async function stateHintsAfterCompaction(
   task?: Pick<Task, 'id' | 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
   config?: HintConfig,
   now = Date.now(),
+  opts: { preview?: boolean } = {},
 ): Promise<string> {
   try {
     const cfg = config !== undefined ? config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
@@ -711,7 +713,7 @@ export async function stateHintsAfterCompaction(
       hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules,
     });
     if (!plan.carried.length) return '';
-    await writeHintState(record.claudeSessionId, (cur) => ({
+    if (!opts.preview) await writeHintState(record.claudeSessionId, (cur) => ({
       hintState: advanceHintState(cur.hintState, cur, plan.told, { now, byHook: true, count: false }),
       ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown', outputModeHookAt: new Date(now).toISOString() } : {}),
     }));

@@ -1,63 +1,70 @@
 /**
  * What a task session reads, part by part, for the session's "What it reads" view
- * (web/routes/context-session-layers.ts, experiment `session_context_layers`).
+ * (GET /api/context/layers, experiment `session_context_layers`).
  *
- * Four kinds of part, each said as what it is:
- *  - its start prompt (the stored `--append-system-prompt`, SessionRecord.appliedAppendSystemPrompt),
- *    split into layers by today's builder (prompt-layers.ts splitIntoLayers): the words it holds;
- *  - Walnut's tool instructions, which the engine adds to the system prompt (src/mcp/instructions.ts);
- *  - the parts sent with its first message and after each compaction (the ORG rules and team
- *    guidance hints, its own MEMORY.md read back), as they read now, with when it was last told each;
- *  - what a compaction sends again, measured now, and when the last one was;
- *  - its first request's input tokens, from the engine's transcript, when the session runs here.
+ * The rule over every part (2026-12-11, the design review): the view shows what the session really
+ * got, and says plainly when a part is a preview of now rather than a record. Three groups, named by
+ * when their contents reach the session:
+ *  - At its start: its stored start prompt (SessionRecord.appliedAppendSystemPrompt), a record, split
+ *    by the layer boundaries its spawn recorded (prompt-layers.ts splitByRecord), else by the blocks
+ *    found word for word (splitByMatch);
+ *  - With its messages, a preview of now: Walnut's tool instructions (the engine puts them in the
+ *    system prompt of every request), and the hints its next message would carry, planned by the
+ *    send pipeline itself (hints/hint-send.ts prepareHintedSend, never committed); what each hint
+ *    was last told is the record (hintState.told);
+ *  - After a compaction, a preview of now: what the compaction hooks would put in if it compacted
+ *    now (open-items.ts collectOpenItems in its preview mode, the instruction parts, own-readback.ts).
+ * Its first request's input tokens, measured from the engine's transcript, stand alone: nothing is
+ * subtracted from a past total.
  *
- * Read-only: nothing here notes anything as told (instructionNoticeFor with ignoreTold, the
- * hints' text functions, the read-back's text). Every read that can wait has a deadline.
+ * Read-only: every read here records nothing as told. Every read that can wait has a deadline.
  */
 import fsp from 'node:fs/promises'
 import type { SessionRecord, Task } from '../types.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
-import { PROMPT_LAYERS, splitIntoLayers, type LayerSlice } from './prompt-layers.js'
+import { PROMPT_LAYERS, splitByMatch, splitByRecord, type LayerSlice } from './prompt-layers.js'
 
-/** A part sent beside the prompt (a hint or a hook), as it reads now. */
-export interface SentPart {
+/** A part beside the prompt, as Walnut would send it now. */
+export interface ContextPart {
   id: string
   name: string
+  /** Who writes it and when it goes out, in a few words. */
   source: string
-  /** When it goes out, in a few words. */
-  when: string
   chars: number
   text: string
-  /** When this session was last told it (ISO), if known. */
-  toldAt?: string
 }
 
 export interface SessionContextLayers {
   sessionId: string
   taskId?: string
   engine: string
-  /** The stored start prompt is there to split (a session started before Walnut stored it has none). */
-  stored: boolean
-  promptChars: number
-  layers: LayerSlice[]
-  /** Today's builder could not run in time: the layers are one row of the whole text. */
-  unsplit?: true
-  sent: SentPart[]
-  compaction: {
-    /** When Walnut last read a compaction boundary in this session. */
-    lastAt?: string
-    /** What a compaction sends again now, measured now. */
-    parts: Array<{ id: string; name: string; chars: number }>
+  /** At its start: a record. */
+  start: {
+    /** The stored start prompt is there to split (a session started before Walnut stored it has none). */
+    stored: boolean
+    promptChars: number
+    /** recorded: by the spawn's own boundaries; matched: only blocks found word for word are named; whole: one row. */
+    split: 'recorded' | 'matched' | 'whole'
+    layers: LayerSlice[]
   }
-  /** The first request's input tokens (input, cache write and cache read), when known. */
-  firstRequest?: { tokens: number; walnutTokens: number }
+  /** With its messages: a preview of now, and when each hint was last told (a record). */
+  messages: {
+    parts: ContextPart[]
+    told: Array<{ kind: string; name: string; at: string }>
+  }
+  /** After a compaction: a preview of now. */
+  compaction: { lastAt?: string; parts: ContextPart[] }
+  /** The first request's input tokens (input, cache write and cache read), when known: measured. */
+  firstRequest?: { tokens: number }
   /** Why the first request is not known, in a few words. */
   firstRequestWhy?: string
 }
 
 const COMPOSE_MS = 4_000
 const READ_MS = 3_000
+/** The compaction hook's own deadline is 20 s (compact-open-items-hook.ts); the preview waits less. */
+const HOOK_MS = 6_000
 /** How much of the transcript's head is read for its first request: a few lines. */
 const HEAD_BYTES = 512 * 1024
 
@@ -98,101 +105,94 @@ export async function firstRequestTokens(record: Pick<SessionRecord, 'claudeSess
   }
 }
 
+const part = (id: string, name: string, source: string, text: string): ContextPart => ({ id, name, source, chars: text.length, text })
+
+async function startLayers(record: SessionRecord, task: Task | undefined): Promise<SessionContextLayers['start']> {
+  const stored = record.appliedAppendSystemPrompt ?? ''
+  if (!stored) return { stored: false, promptChars: 0, split: 'whole', layers: [] }
+  const recorded = splitByRecord(stored, record.appliedPromptLayers)
+  if (recorded) return { stored: true, promptChars: stored.length, split: 'recorded', layers: recorded }
+  // No record of its own: today's blocks for this task, found word for word.
+  const composed = await quietly('compose', (async () => {
+    const { composeSessionContext } = await import('./session-context.js')
+    return (await composeSessionContext(record.taskId ?? '', record.host, task ? { task } : undefined)).composed
+  })(), COMPOSE_MS, null)
+  return { stored: true, promptChars: stored.length, split: composed ? 'matched' : 'whole', layers: splitByMatch(stored, composed?.blocks ?? []) }
+}
+
+/** With its messages, now: the tool instructions, and the hints its next message would carry (never committed). */
+async function messageParts(record: SessionRecord): Promise<SessionContextLayers['messages']> {
+  const parts: ContextPart[] = []
+  if (record.mcpMountStatus?.walnut || record.profile?.mcpServers?.walnut) {
+    const { walnutMcpInstructions } = await import('../../mcp/instructions.js')
+    const def = PROMPT_LAYERS.find((l) => l.id === 'mcp')!
+    parts.push(part('mcp', def.name, 'Walnut\'s tool server; the engine puts them in the system prompt of every request', walnutMcpInstructions()))
+  }
+  const { prepareHintedSend } = await import('../hints/hint-send.js')
+  // A message you type into its chat now, with no words: what the pipeline would add to it. Never
+  // filed as one of your requests (threads: false), and its commit is never called.
+  const planned = await quietly('next-send', prepareHintedSend(record.claudeSessionId, record, '', { sentBy: 'person', inChat: true, threads: false }), READ_MS, null)
+  const { effectiveHints } = await import('../hints/hint-registry.js')
+  const config = await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null)
+  const labels = new Map(effectiveHints(config).map((h) => [h.kind, h.label]))
+  const name = (kind: string) => labels.get(kind) ?? kind
+  for (const h of planned?.hints ?? []) parts.push(part(`hint-${h.kind}`, name(h.kind), 'A message hint, added to the message it rides', h.text))
+  const carried = new Set((planned?.hints ?? []).map((h) => h.kind))
+  const told = Object.entries(record.hintState?.told ?? {})
+    .filter(([kind, t]) => !carried.has(kind) && !!t.at && Date.parse(t.at) > 0)
+    .map(([kind, t]) => ({ kind, name: name(kind), at: t.at }))
+    .sort((a, b) => b.at.localeCompare(a.at))
+  return { parts, told }
+}
+
+/** After a compaction, now: the main hook's text, the instruction parts' hooks, and the own readback. */
+async function compactionParts(record: SessionRecord, task: Task | undefined): Promise<ContextPart[]> {
+  if (!task) return []
+  const { collectOpenItems } = await import('./open-items.js')
+  const { INSTRUCTION_HOOK_PARTS } = await import('./instruction-hook-parts.js')
+  const sid = record.claudeSessionId
+  const now = Date.now()
+  // The hooks every Claude Code session gets (compact-open-items-hook.ts): the main one, then one per part.
+  const [main, ...pieces] = await Promise.all([
+    quietly('hook', collectOpenItems(sid, now, { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS, preview: true }), HOOK_MS, null),
+    ...Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) =>
+      quietly('hook-part', collectOpenItems(sid, now, { afterCompaction: true, part: i + 1, of: INSTRUCTION_HOOK_PARTS, preview: true }), HOOK_MS, null)),
+  ])
+  const out: ContextPart[] = []
+  if (main?.text) out.push(part('hook', 'Walnut\'s note after a compaction', 'Its open work, its place, your recent words, the message hints and more, read again', main.text))
+  const changed = pieces.map((p) => p?.text ?? '').filter(Boolean).join('\n\n')
+  if (changed) out.push(part('instructions', 'Changed default instructions', 'What Walnut\'s default instructions say now that its start prompt does not', changed))
+  const { ownReadbackHooked, ownReadbackText } = await import('./own-readback.js')
+  if (ownReadbackHooked(record)) {
+    const own = await quietly('own-readback', ownReadbackText(task, 'compact', now), READ_MS, '')
+    if (own) out.push(part('own-readback', 'Its own MEMORY.md, skills and recent work', 'What it keeps for itself, read back', own))
+  }
+  return out
+}
+
 export async function readSessionContextLayers(record: SessionRecord): Promise<SessionContextLayers> {
   const { engineCaps } = await import('../agents/engine-registry.js')
   const caps = engineCaps(record.engine)
-  const stored = record.appliedAppendSystemPrompt ?? ''
   const task: Task | undefined = record.taskId
     ? await quietly('task', import('../task-manager.js').then((m) => m.getTask(record.taskId!)), READ_MS, undefined)
     : undefined
-
-  // The layers: today's blocks for this task, found in the stored prompt.
-  let layers: LayerSlice[] = []
-  let unsplit: true | undefined
-  if (stored) {
-    const composed = await quietly('compose', (async () => {
-      const { composeSessionContext } = await import('./session-context.js')
-      return (await composeSessionContext(record.taskId ?? '', record.host, task ? { task } : undefined)).composed
-    })(), COMPOSE_MS, null)
-    if (composed) layers = splitIntoLayers(stored, composed.blocks)
-    else {
-      unsplit = true
-      layers = splitIntoLayers(stored, [])
-    }
-  }
-
-  const sent: SentPart[] = []
-  const told = record.hintState?.told ?? {}
-  // Walnut's tool instructions: in the system prompt of a session that has Walnut's tools.
-  if (record.mcpMountStatus?.walnut || record.profile?.mcpServers?.walnut) {
-    const { walnutMcpInstructions } = await import('../../mcp/instructions.js')
-    const text = walnutMcpInstructions()
-    const def = PROMPT_LAYERS.find((l) => l.id === 'mcp')!
-    sent.push({ id: 'mcp', name: def.name, source: def.source, when: 'In the system prompt of every request', chars: text.length, text })
-  }
-
-  let orgRules = ''
-  let guidance = ''
-  let ownMemory = ''
-  if (task) {
-    const [rulesState, guidanceState] = await Promise.all([
-      quietly('org-rules', import('../org/org-rules-hint.js').then((m) => m.orgRulesFor(task)), READ_MS, null),
-      quietly('team-guidance', import('../org/reflection/team-guidance-hint.js').then((m) => m.teamGuidanceFor(task)), READ_MS, null),
-    ])
-    if (rulesState?.layers.length) {
-      orgRules = (await import('../org/org-rules-hint.js')).orgRulesText(rulesState) ?? ''
-    }
-    if (guidanceState) guidance = (await import('../org/reflection/team-guidance-hint.js')).teamGuidanceText(guidanceState)
-    const { ownReadbackHooked, ownReadbackText } = await import('./own-readback.js')
-    ownMemory = ownReadbackHooked(record)
-      ? await quietly('own-readback', ownReadbackText(task, 'startup'), READ_MS, '')
-      : await quietly('own-memory', (async () => {
-        const [{ agentMemoryAfterCompaction }, { readNodeMemory }] = await Promise.all([import('./agent-memory.js'), import('../artifacts/node-memory.js')])
-        return agentMemoryAfterCompaction(task, await readNodeMemory(task.id).catch(() => undefined))
-      })(), READ_MS, '')
-  }
-  const at = (kind: string) => told[kind]?.at
-  if (orgRules) sent.push({ id: 'org-rules', name: 'ORG rules and memory', source: 'The CEO, its VP and its Directors, on the Org page', when: 'With its first message, after each compaction, and when they change', chars: orgRules.length, text: orgRules, ...(at('org-rules') ? { toldAt: at('org-rules') } : {}) })
-  if (guidance) sent.push({ id: 'team-guidance', name: 'Team guidance', source: 'Its manager\'s reflection, and the org\'s skills', when: 'With its first message, after each compaction, and when it changes', chars: guidance.length, text: guidance, ...(at('team-guidance') ? { toldAt: at('team-guidance') } : {}) })
-  if (ownMemory) sent.push({ id: 'own-memory', name: 'Its own MEMORY.md', source: 'The session itself writes it (agent_memory_write)', when: 'When a new conversation starts and after each compaction', chars: ownMemory.length, text: ownMemory })
-
-  // What a compaction sends again, measured now (open-items.ts collectOpenItems, its hook branch).
-  const parts: SessionContextLayers['compaction']['parts'] = []
-  if (task && stored) {
-    const changed = await quietly('instructions', (async () => {
-      await (await import('./prompt-inputs.js')).refreshPromptInputs()
-      return (await import('./instruction-notice.js')).instructionNoticeFor(record, task, { ignoreTold: true }) ?? ''
-    })(), READ_MS, '')
-    if (changed) parts.push({ id: 'instructions', name: 'Changed default instructions', chars: changed.length })
-    if ((task.org_role === 'main' || task.org_role === 'lead') && task.phase !== 'COMPLETE') {
-      const core = (await import('./session-context.js')).coreInstructionsBlock(task)
-      if (core) parts.push({ id: 'core', name: 'Core instructions', chars: core.length })
-    }
-  }
-  for (const p of sent) if (p.id !== 'mcp') parts.push({ id: p.id, name: p.name, chars: p.chars })
-
-  const result: SessionContextLayers = {
+  const [start, messages, parts, first] = await Promise.all([
+    startLayers(record, task),
+    messageParts(record),
+    compactionParts(record, task),
+    quietly('first-request', firstRequestTokens(record), READ_MS, null),
+  ])
+  return {
     sessionId: record.claudeSessionId,
     ...(record.taskId ? { taskId: record.taskId } : {}),
     engine: caps.id,
-    stored: !!stored,
-    promptChars: stored.length,
-    layers,
-    ...(unsplit ? { unsplit } : {}),
-    sent,
+    start,
+    messages,
     compaction: { ...(record.lastCompactAt ? { lastAt: record.lastCompactAt } : {}), parts },
+    ...(first ? { firstRequest: { tokens: first } } : {
+      firstRequestWhy: record.host && record.host !== '__local__'
+        ? 'It runs on another machine, whose transcript is not read for this.'
+        : 'Its first request is not in its transcript yet.',
+    }),
   }
-
-  const first = await quietly('first-request', firstRequestTokens(record), READ_MS, null)
-  if (first) {
-    const { estimateTokens } = await import('../daily-log.js')
-    // Walnut's words in that request: the prompt and every part sent beside it (as they read now).
-    const walnut = estimateTokens(stored) + sent.reduce((n, p) => n + estimateTokens(p.text), 0)
-    result.firstRequest = { tokens: first, walnutTokens: walnut }
-  } else {
-    result.firstRequestWhy = record.host && record.host !== '__local__'
-      ? 'It runs on another machine, whose transcript is not read for this.'
-      : 'Its first request is not in its transcript yet.'
-  }
-  return result
 }

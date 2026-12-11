@@ -1,9 +1,10 @@
 /**
  * GET /api/context/layers on a real server (src/core/sessions/session-context-layers.ts): a task
- * session's stored start prompt, split into the layers prompt-layers.ts names, by the same builder
- * the spawn uses; the parts sent beside it; what a compaction sends again; and its first request's
- * size, read from the engine's transcript on this machine. Only the Claude CLI is absent (no
- * session runs: the record and transcript are written as a spawn and a first turn leave them).
+ * session's stored start prompt, split by the layer boundaries its spawn recorded (prompt-layers.ts),
+ * else by the blocks found word for word; what its next message would carry and what a compaction
+ * would add, both previews that record nothing; and its first request's measured size, read from the
+ * engine's transcript on this machine. Only the Claude CLI is absent (no session runs: the record and
+ * transcript are written as a spawn and a first turn leave them).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -17,8 +18,9 @@ process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask } from '../../src/core/task-manager.js'
-import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { buildSessionContext, composeSessionContext } from '../../src/core/sessions/session-context.js'
+import { promptLayersRecord } from '../../src/core/sessions/prompt-layers.js'
 import { canonicalJsonlPath } from '../../src/core/session-file-reader.js'
 import { seedFixtureHome } from '../helpers/prompt-size-fixture.js'
 
@@ -27,12 +29,12 @@ let base = ''
 let taskId = ''
 let prompt = ''
 
+type Part = { id: string; name: string; chars: number; text: string }
 type Layers = {
-  stored: boolean; promptChars: number
-  layers: Array<{ id: string; name: string; chars: number; text: string; changed?: true }>
-  sent: Array<{ id: string; chars: number }>
-  compaction: { lastAt?: string; parts: Array<{ id: string; chars: number }> }
-  firstRequest?: { tokens: number; walnutTokens: number }
+  start: { stored: boolean; promptChars: number; split: string; layers: Part[] }
+  messages: { parts: Part[]; told: Array<{ kind: string; at: string }> }
+  compaction: { lastAt?: string; parts: Part[] }
+  firstRequest?: { tokens: number; walnutTokens?: number }
 }
 
 async function layers(): Promise<Layers> {
@@ -49,9 +51,13 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   taskId = (await addTask({ title: 'Sort the garden seed list', project: 'Garden' })).task.id
   // The prompt a spawn of this task stores (claude-code-session.ts appliedAppendSystemPrompt).
-  prompt = (await buildSessionContext(taskId, WALNUT_HOME)).systemPrompt
+  const ctx = await buildSessionContext(taskId, WALNUT_HOME)
+  prompt = ctx.systemPrompt
   await createSessionRecord(SID, taskId, 'Garden', WALNUT_HOME)
-  await updateSessionRecord(SID, { process_status: 'stopped', appliedAppendSystemPrompt: prompt, mcpMountStatus: { walnut: 'connected' } })
+  await updateSessionRecord(SID, {
+    process_status: 'stopped', appliedAppendSystemPrompt: prompt, appliedPromptLayers: promptLayersRecord(prompt, ctx.layers)!,
+    mcpMountStatus: { walnut: 'connected' },
+  })
   // Its first turn, as the engine writes its transcript: a user line, then the reply with its usage.
   const file = canonicalJsonlPath(SID, WALNUT_HOME)
   await fs.mkdir(path.dirname(file), { recursive: true })
@@ -68,36 +74,48 @@ afterAll(async () => {
 })
 
 describe('GET /api/context/layers', () => {
-  it('splits the stored start prompt into named layers that hold every character', async () => {
-    const got = await layers()
-    expect(got.stored).toBe(true)
-    expect(got.promptChars).toBe(prompt.length)
-    expect(got.layers.map((l) => l.name)).toEqual(['Opening and settings', 'Where work lives', 'How we work', 'USER.md'])
-    expect(got.layers.reduce((n, l) => n + l.chars, 0)).toBe(prompt.length)
-    expect(got.layers.every((l) => !l.changed)).toBe(true)
-    expect(got.layers.find((l) => l.id === 'charter')!.text).toContain('## How we work')
+  it('splits the stored start prompt by the boundaries its spawn recorded, every character in one layer', async () => {
+    const { start } = await layers()
+    expect(start).toMatchObject({ stored: true, promptChars: prompt.length, split: 'recorded' })
+    expect(start.layers.map((l) => l.name)).toEqual(['Opening and settings', 'Where work lives', 'How we work', 'USER.md'])
+    expect(start.layers.reduce((n, l) => n + l.chars, 0)).toBe(prompt.length)
+    expect(start.layers.find((l) => l.id === 'charter')!.text).toContain('## How we work')
   })
 
-  it('lists Walnut\'s tool instructions beside it and the first request\'s size', async () => {
+  it('previews its messages and a compaction from the send logic, and records nothing', async () => {
+    const before = await getSessionByClaudeId(SID)
     const got = await layers()
-    expect(got.sent.map((p) => p.id)).toContain('mcp')
-    expect(got.firstRequest?.tokens).toBe(70_715)
-    expect(got.firstRequest!.walnutTokens).toBeGreaterThan(1_000)
-    expect(got.firstRequest!.walnutTokens).toBeLessThan(70_715)
+    const mcp = got.messages.parts.find((p) => p.id === 'mcp')!
+    expect(mcp.chars).toBe(mcp.text.length)
+    for (const p of [...got.messages.parts, ...got.compaction.parts]) expect(p.text.length, p.id).toBe(p.chars)
+    // Every message hint row is one the send pipeline planned (hint-send.ts), with its words.
+    for (const p of got.messages.parts.filter((x) => x.id.startsWith('hint-'))) expect(p.text.trim().length).toBeGreaterThan(0)
+    expect(got.compaction.lastAt).toBeUndefined()
+    const after = await getSessionByClaudeId(SID)
+    expect(after?.hintState ?? null).toEqual(before?.hintState ?? null)
+    expect(after?.placeNoted ?? null).toEqual(before?.placeNoted ?? null)
   })
 
-  it('marks a layer the session holds in an older wording, and a compaction sends the change again', async () => {
+  it('says the first request\'s measured size alone, nothing subtracted', async () => {
+    const got = await layers()
+    expect(got.firstRequest).toEqual({ tokens: 70_715 })
+  })
+
+  it('without a record of its own, names only what matches word for word; an older wording is its own row', async () => {
     const { composed } = await composeSessionContext(taskId)
     const charter = composed.blocks.find((b) => b.id === 'how-we-work')!.text
     const older = prompt.replace(charter, () => '## How we work\n\nAn older charter this session started with.\n\n')
+    // A refresh writes the prompt without boundaries: the old ones no longer match its hash.
     await updateSessionRecord(SID, { appliedAppendSystemPrompt: older })
-    const got = await layers()
-    const layer = got.layers.find((l) => l.id === 'charter')!
-    expect(layer.changed).toBe(true)
-    expect(layer.text).toContain('An older charter')
-    expect(got.layers.reduce((n, l) => n + l.chars, 0)).toBe(older.length)
-    expect(got.compaction.parts.find((p) => p.id === 'instructions')?.chars).toBeGreaterThan(0)
+    const { start } = await layers()
+    expect(start.split).toBe('matched')
+    expect(start.layers.find((l) => l.id === 'charter')).toBeUndefined()
+    const row = start.layers.find((l) => l.id.startsWith('unmatched-'))!
+    expect(row.name).toBe('Not matched (older wording)')
+    expect(row.text).toContain('An older charter')
+    expect(start.layers.reduce((n, l) => n + l.chars, 0)).toBe(older.length)
     await updateSessionRecord(SID, { appliedAppendSystemPrompt: prompt })
+    expect((await layers()).start.split).toBe('recorded')
   })
 
   it('refuses a missing id and answers 404 for an unknown session', async () => {
