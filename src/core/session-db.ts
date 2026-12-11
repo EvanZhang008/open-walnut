@@ -1834,6 +1834,32 @@ export function setPromptSplitMarker(handle: DatabaseType, on: boolean): void {
 }
 
 /**
+ * The record fields a status snapshot reads (session-tracker.ts toSessionStatusSnapshot), and the
+ * rows that hold only them: their columns, and a payload SQLite cut down to the few payload fields
+ * among them. A full row of a busy session carries tens of KB of bookkeeping (what it was told, its
+ * hints, its status history); the 100 most recent rows on the Mac (2026-12-11) came to 2.5 MB, and
+ * the web client asks for that many on every list refresh (17 times in the two minutes after one
+ * wake). A field added to the snapshot is added here too: tests/core/session-status-snapshot-rows.test.ts
+ * fails until it is.
+ */
+export const STATUS_SNAPSHOT_FIELDS = [
+  'claudeSessionId', 'taskId', 'process_status', 'activity', 'mode', 'planCompleted', 'archived', 'errorMessage',
+  'provider', 'engine', 'pendingPermission', 'statusRevision', 'statusUpdatedAt', 'last_status_change', 'lastActiveAt', 'startedAt',
+] as const;
+export type StatusSnapshotField = typeof STATUS_SNAPSHOT_FIELDS[number];
+
+export function statusSnapshotRows(handle: DatabaseType, ids: readonly string[]): Record<string, any>[] {
+  const columns = STATUS_SNAPSHOT_FIELDS.flatMap((f) => (FIELD_TO_COLUMN[f] ? [FIELD_TO_COLUMN[f]] : []));
+  const inPayload = STATUS_SNAPSHOT_FIELDS.filter((f) => !FIELD_TO_COLUMN[f]);
+  // Each name goes into the SQL text as a literal and a JSON path.
+  if (inPayload.some((f) => !/^[A-Za-z_]\w*$/.test(f))) throw new Error('statusSnapshotRows: a payload field name that is not a plain identifier');
+  // json_patch onto {} drops a member whose value is null, as a field missing from the payload is.
+  const payload = `CASE WHEN json_valid(payload) THEN json_patch('{}', json_object(${inPayload.map((f) => `'${f}', payload -> '$.${f}'`).join(', ')})) END AS payload`;
+  return handle.prepare(`SELECT ${columns.join(', ')}, ${payload} FROM sessions WHERE claude_session_id IN (${ids.map(() => '?').join(', ')})`)
+    .all(...ids) as Record<string, any>[];
+}
+
+/**
  * The store cache's full scan of session rows (session-tracker.ts loadStoreRows): the columns, and a
  * payload SQLite already took both prompt texts out of, with their stubs from the row's
  * `prompt_text_refs` column (or, for a row a build before the split wrote, each text's size and a

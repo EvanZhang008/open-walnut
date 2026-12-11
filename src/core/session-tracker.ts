@@ -18,7 +18,7 @@ import type {
   SessionStatusSnapshot,
 } from './types.js';
 import {
-  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle,
+  PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle, statusSnapshotRows, type StatusSnapshotField,
   ownRowHostKey, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
@@ -431,7 +431,9 @@ function commitStatusVersion(
 }
 
 /** Convert a durable record into the complete public status contract. */
-export function toSessionStatusSnapshot(record: SessionRecord): SessionStatusSnapshot {
+// Typed by STATUS_SNAPSHOT_FIELDS: statusSnapshotRows reads only those fields, so a read of any
+// other field here (or in a helper this calls) fails the type check until the list names it.
+export function toSessionStatusSnapshot(record: Pick<SessionRecord, StatusSnapshotField>): SessionStatusSnapshot {
   return {
     sessionId: record.claudeSessionId,
     ...canonicalStatusProjection(record),
@@ -1857,11 +1859,7 @@ export async function getSessionStatusSnapshots(
   const db = getDb();
   if (!db) return {};
   const ids = [...new Set(providerSessionIds)];
-  const placeholders = ids.map(() => '?').join(', ');
-  const rows = db.prepare(`
-    SELECT * FROM sessions
-    WHERE claude_session_id IN (${placeholders})
-  `).all(...ids) as Record<string, any>[];
+  const rows = statusSnapshotRows(db, ids);
   const byId = new Map(
     rows.map((row) => {
       const record = decodeSessionRow(row);
